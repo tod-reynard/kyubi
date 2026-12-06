@@ -76,7 +76,7 @@ use super::spaces::{
     self, ChildPreview, Hierarchies, HierarchyError, HierarchyUpdate, JoinedRoom, LeaveRoom,
     SpaceRef, SpaceTarget,
 };
-use super::threads::{Roots, ThreadCommand, ThreadEvent, Threads, next_generic};
+use super::threads::{self, Roots, ThreadCommand, ThreadEvent, Threads, next_generic};
 use crate::key_pool::{self, Ask, KeyPool, Seat};
 use crate::log_events;
 use crate::storage::{AcctId, SecretStore, StoreKey, StoredSession};
@@ -983,7 +983,8 @@ pub async fn start_with(
         events.clone(),
         Arc::clone(&thread_key),
     )
-    .with_active(threads_active);
+    .with_active(threads_active)
+    .with_polls(polls.watch());
     let pins = Pins::new(client.clone(), keys.clone(), events.clone());
     let receipts = Receipts::new(client.clone(), acct, options.room_settings.clone());
     let send_checks = SendChecks::new(acct, options.room_settings.clone());
@@ -1515,10 +1516,19 @@ async fn serve(mut actor: Actor) {
                 let _busy = actor.busy.raise();
                 match actor.module_send_permit(command.send_check()).await {
                     Ok(permit) => {
-                        let timeline = actor
-                            .timelines
-                            .get(&command.room())
-                            .map(|open| (Arc::clone(&open.timeline), open.generation));
+                        // A row of a thread panel is looked for in the
+                        // thread's open timeline, in its own key space.
+                        let room = command.room();
+                        let timeline = match command.thread() {
+                            Some(thread) => actor
+                                .threads
+                                .open_timeline(room, thread)
+                                .map(|open| (open, threads::row_generation(thread))),
+                            None => actor
+                                .timelines
+                                .get(&room)
+                                .map(|open| (Arc::clone(&open.timeline), open.generation)),
+                        };
                         actor.polls.command(command, timeline, permit).await;
                     }
                     Err(refusal) => command.refuse(refusal),
@@ -2384,8 +2394,9 @@ async fn next_info<S: futures_util::Stream + Unpin>(info: &mut Option<S>) -> Opt
     }
 }
 
-/// The next change signal from the key pool; outside a pool, never.
-async fn next_change(
+/// The next change signal from the key pool or the poll store; without a
+/// receiver, never.
+pub(super) async fn next_change(
     changes: &mut Option<broadcast::Receiver<OwnedRoomId>>,
 ) -> Result<OwnedRoomId, broadcast::error::RecvError> {
     match changes {

@@ -9,16 +9,20 @@
 //! is not active makes no request; and creating, answering and ending a
 //! poll send the identifier set the command names, with the core's
 //! generated text (AT-5 of verification.md, component 17) as the fallback
-//! of a start and of an end.
+//! of a start and of an end; a vote toggles one answer and sends the
+//! core's next ballot (PL-13 to PL-16), and nothing before the poll's
+//! relations are loaded.
 
 use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
 
 use kyubi_core::attachment::{Generated, generated_text};
+use kyubi_core::poll::BallotRefusal;
 use kyubi_core::poll::DraftFault;
 use kyubi_matrix::account::actor::SendError;
 use kyubi_matrix::account::filter::{self, TimelineClaims};
+use kyubi_matrix::account::poll_start::AnswerRef;
 use kyubi_matrix::account::polls::{
     NewPollKind, PollCommand, PollError, PollNames, PollRelations, Polls,
 };
@@ -64,6 +68,19 @@ fn poll_start() -> Value {
             },
         },
     })
+}
+
+/// An unstable poll start with three answers, `a`, `b` and `c`, of which
+/// one user may select two.
+fn poll_of_two() -> Value {
+    let mut start = poll_start();
+    start["content"]["org.matrix.msc3381.poll.start"]["max_selections"] = json!(2);
+    start["content"]["org.matrix.msc3381.poll.start"]["answers"] = json!([
+        { "id": "a", "org.matrix.msc1767.text": "Pizza" },
+        { "id": "b", "org.matrix.msc1767.text": "Soup" },
+        { "id": "c", "org.matrix.msc1767.text": "Salad" },
+    ]);
+    start
 }
 
 fn create() -> Value {
@@ -494,15 +511,25 @@ async fn sends_use_the_names_given() {
         })
         .await;
     created.expect("the poll is queued");
+    // A vote reads the account's ballot from the poll's relations, so they
+    // are loaded first (none here).
+    a.server
+        .mock_room_relations()
+        .ok(RoomRelationsResponseTemplate::default())
+        .mount()
+        .await;
+    a.activate().await;
+    a.until("the back-fill", |p| p.complete).await;
     let row = a.row().await.key;
     let answered = a
         .command(|done| PollCommand::Respond {
             send_as,
             target,
             room,
+            thread: None,
             row,
             names: PollNames::Unstable,
-            answers: vec!["a".to_owned()],
+            answer: AnswerRef::Id("a".to_owned()),
             done,
         })
         .await;
@@ -512,6 +539,7 @@ async fn sends_use_the_names_given() {
             send_as,
             target,
             room,
+            thread: None,
             row,
             names: PollNames::Stable,
             done,
@@ -729,9 +757,10 @@ async fn only_poll_rows_take_responses() {
             send_as,
             target,
             room,
+            thread: None,
             row: rows::RowKey(u64::MAX),
             names: PollNames::Unstable,
-            answers: vec!["a".to_owned()],
+            answer: AnswerRef::Id("a".to_owned()),
             done,
         })
         .await;
@@ -755,6 +784,7 @@ async fn only_the_creator_or_a_moderator_ends() {
             send_as,
             target,
             room,
+            thread: None,
             row,
             names: PollNames::Unstable,
             done,
@@ -845,9 +875,10 @@ async fn a_stable_poll_is_read_and_answered() {
             send_as,
             target,
             room,
+            thread: None,
             row: key,
             names: PollNames::Unstable,
-            answers: vec!["b".to_owned()],
+            answer: AnswerRef::Id("b".to_owned()),
             done,
         })
         .await;
@@ -898,9 +929,10 @@ async fn poll_sends_take_the_send_as_permit() {
             send_as: SendAs::new(target.acct),
             target: elsewhere,
             room,
+            thread: None,
             row,
             names: PollNames::Unstable,
-            answers: vec!["a".to_owned()],
+            answer: AnswerRef::Id("a".to_owned()),
             done,
         })
         .await;
@@ -918,6 +950,7 @@ async fn poll_sends_take_the_send_as_permit() {
                 send_as: SendAs::new(target.acct),
                 target,
                 room,
+                thread: None,
                 row,
                 names: PollNames::Unstable,
                 done,
@@ -930,5 +963,125 @@ async fn poll_sends_take_the_send_as_permit() {
         answer.await.expect("answered"),
         Err(PollError::NoPermit)
     ));
+    assert!(a.sent().await.is_empty(), "nothing was sent");
+}
+
+/// The answers of each response the account sent, in the order sent.
+async fn sent_ballots(a: &Account, count: usize) -> Vec<Value> {
+    a.until_sent(count)
+        .await
+        .into_iter()
+        .filter(|(k, _)| k == "org.matrix.msc3381.poll.response")
+        .map(|(_, v)| v["org.matrix.msc3381.poll.response"]["answers"].clone())
+        .collect()
+}
+
+/// An account in a room with `start`, whose own earlier response selects
+/// `own`, with the poll's relations loaded and sends answered.
+async fn voter(start: &Value, own: &[&str]) -> Account {
+    let mut a = account_with(0, start).await;
+    let user = a.client.user_id().expect("logged in").to_string();
+    a.server
+        .mock_room_relations()
+        .ok(RoomRelationsResponseTemplate::default().events(vec![
+            serde_json::from_value::<Raw<_>>(response("$own:hs.test", &user, 2_000, false, own))
+                .expect("raw"),
+        ]))
+        .mount()
+        .await;
+    a.activate().await;
+    a.until("the back-fill", |p| p.complete).await;
+    a.server.mock_room_state_encryption().plain().mount().await;
+    a.server
+        .mock_room_send()
+        .ok(event_id!("$sent:hs.test"))
+        .mount()
+        .await;
+    a
+}
+
+/// Toggles `answer` of the poll's row as the account's own panel.
+async fn toggle(a: &mut Account, answer: AnswerRef) -> Result<(), PollError> {
+    let (room, send_as, target) = a.sends();
+    let row = a.row().await.key;
+    a.command(|done| PollCommand::Respond {
+        send_as,
+        target,
+        room,
+        thread: None,
+        row,
+        names: PollNames::Unstable,
+        answer,
+        done,
+    })
+    .await
+}
+
+/// PL-13 to PL-16 in the actor: in a poll of two selections where the
+/// tally counts the account for `a`, toggling `b` sends both, and toggling
+/// `a` (by its number, as a key binding names it) takes it out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_toggle_sends_the_cores_next_ballot() {
+    let mut a = voter(&poll_of_two(), &["a"]).await;
+    toggle(&mut a, AnswerRef::Id("b".to_owned()))
+        .await
+        .expect("the ballot with both answers is queued");
+    toggle(&mut a, AnswerRef::Number(1))
+        .await
+        .expect("the ballot without the first answer is queued");
+    assert_eq!(
+        sent_ballots(&a, 2).await,
+        [json!(["a", "b"]), json!([])],
+        "the core's ballots, each from the relations the actor held"
+    );
+}
+
+/// In a poll of one selection a new answer replaces the old one (PL-14).
+#[tokio::test(flavor = "multi_thread")]
+async fn one_selection_is_replaced() {
+    let mut a = voter(&poll_start(), &["a"]).await;
+    toggle(&mut a, AnswerRef::Id("b".to_owned()))
+        .await
+        .expect("queued");
+    assert_eq!(sent_ballots(&a, 1).await, [json!(["b"])]);
+}
+
+/// PL-15 in the actor: a full ballot, an answer the poll lacks and a number
+/// past its answers send nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_toggle_sends_nothing() {
+    let mut a = voter(&poll_of_two(), &["a", "b"]).await;
+    assert!(matches!(
+        toggle(&mut a, AnswerRef::Id("c".to_owned())).await,
+        Err(PollError::Ballot(BallotRefusal::Full))
+    ));
+    assert!(matches!(
+        toggle(&mut a, AnswerRef::Id("z".to_owned())).await,
+        Err(PollError::Ballot(BallotRefusal::UnknownAnswer))
+    ));
+    assert!(matches!(
+        toggle(&mut a, AnswerRef::Number(4)).await,
+        Err(PollError::Ballot(BallotRefusal::UnknownAnswer))
+    ));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(a.sent().await.is_empty(), "nothing was sent");
+}
+
+/// Before the poll's relations are loaded the account's ballot is unknown,
+/// and a vote is refused rather than guessed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_vote_waits_for_the_relations() {
+    let mut a = account().await;
+    a.server.mock_room_state_encryption().plain().mount().await;
+    a.server
+        .mock_room_send()
+        .ok(event_id!("$sent:hs.test"))
+        .mount()
+        .await;
+    assert!(matches!(
+        toggle(&mut a, AnswerRef::Id("a".to_owned())).await,
+        Err(PollError::NotLoaded)
+    ));
+    tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(a.sent().await.is_empty(), "nothing was sent");
 }

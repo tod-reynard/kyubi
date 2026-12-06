@@ -27,7 +27,8 @@ use crate::theme::Tokens;
 use crate::widgets::RowKit;
 
 /// A drawn row: its accessible label and its element. A hidden row is not
-/// drawn at all.
+/// drawn at all. The label is the sender, then the module's own label
+/// where its renderer gives one, else the event type.
 pub(crate) struct DrawnRow {
     /// The row's label: sender, then what it shows.
     pub(crate) label: String,
@@ -174,12 +175,13 @@ pub(crate) struct RendererRow {
     resolution: Resolution,
     setting: UnsupportedEvents,
     tokens: Tokens,
+    view: &'static str,
     panel: u64,
 }
 
 impl RenderOnce for RendererRow {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let kit = RowKit::new(self.tokens.clone(), self.panel, self.row.key.0);
+        let kit = RowKit::in_view(self.tokens.clone(), self.view, self.panel, self.row.key.0);
         let render_cx = RenderCx {
             row: &self.row,
             json: self.row.json(),
@@ -210,19 +212,39 @@ pub(crate) fn prepare(
     tokens: &Tokens,
     panel: u64,
 ) -> Option<DrawnRow> {
+    prepare_in("timeline", row, choice, setting, tokens, panel)
+}
+
+/// As [`prepare`], in panel `panel` whose view is `view` (`timeline` or
+/// `thread`), which names the row's controls.
+pub(crate) fn prepare_in(
+    view: &'static str,
+    row: &TimelineRow,
+    choice: Choice<'_>,
+    setting: UnsupportedEvents,
+    tokens: &Tokens,
+    panel: u64,
+) -> Option<DrawnRow> {
     match choice {
         Choice::Fallback(fallback) => draw_fallback(row, fallback, tokens),
-        Choice::Renderer { entry, resolution } => Some(DrawnRow {
-            label: format!("{}, {}", row.sender_name, type_name(row)),
-            body: RendererRow {
-                row: row.clone(),
-                entry: *entry,
-                resolution,
-                setting,
-                tokens: tokens.clone(),
-                panel,
-            }
-            .into_any_element(),
-        }),
+        Choice::Renderer { entry, resolution } => {
+            let what = entry
+                .label
+                .and_then(|label| label(row, row.json()))
+                .unwrap_or_else(|| type_name(row));
+            Some(DrawnRow {
+                label: format!("{}, {what}", row.sender_name),
+                body: RendererRow {
+                    row: row.clone(),
+                    entry: *entry,
+                    resolution,
+                    setting,
+                    tokens: tokens.clone(),
+                    view,
+                    panel,
+                }
+                .into_any_element(),
+            })
+        }
     }
 }

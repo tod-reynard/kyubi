@@ -37,7 +37,9 @@ use kyubi_core::thread_rules::{
     self, RoomBadge, Subscription, ThreadBadge, ThreadFilter, ThreadMark, UnreadCounts, UnreadMove,
 };
 use kyubi_feature_api::actions::ActionCx;
-use kyubi_feature_api::host::{HeldSend, HostError, HostRequest, ViewHost, ViewHostGlobal};
+use kyubi_feature_api::host::{
+    HeldSend, HostError, HostRequest, PanelPlace, ViewHost, ViewHostGlobal,
+};
 use kyubi_matrix::account::actor::{Command, SendError};
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, RowPool, SendState, TimelineRow};
 use kyubi_matrix::account::send_as::{SendAs, Target};
@@ -305,7 +307,37 @@ impl Global for Hosts {}
 
 struct Host;
 
+/// The workspace of `window`, which hosts its modules' views.
+fn workspace_of(window: &Window, app: &App) -> Result<Entity<Workspace>, HostError> {
+    let id = window.window_handle().window_id();
+    app.try_global::<Hosts>()
+        .and_then(|h| h.0.get(&id).cloned())
+        .and_then(|w| w.upgrade())
+        .ok_or(HostError::NoHost)
+}
+
 impl ViewHost for Host {
+    fn place(&self, cx: &ActionCx, window: &Window, app: &App) -> Result<PanelPlace, HostError> {
+        let workspace = workspace_of(window, app)?;
+        workspace.read(app).panel_place(cx.panel)
+    }
+
+    fn tell(
+        &self,
+        text: String,
+        _cx: &ActionCx,
+        window: &mut Window,
+        app: &mut App,
+    ) -> Result<(), HostError> {
+        let workspace = workspace_of(window, app)?;
+        workspace.update(app, |ws, wcx| {
+            ws.status = Some(text.into());
+            ws.data_revision += 1;
+            wcx.notify();
+        });
+        Ok(())
+    }
+
     fn request(
         &self,
         request: HostRequest,
@@ -584,17 +616,16 @@ impl Workspace {
                 | HostRequest::SelectThreadRoot,
                 PanelKind::Thread(account, room, thread),
             ) => {
+                let modules = super::row_actions::modules_or_none(cx);
+                let dispatched = self.thread_dispatched(&modules, account, room, cx);
                 let keys: Vec<RowKey> =
                     self.threads
                         .rows(account, room, thread)
                         .map_or_else(Vec::new, |rows| {
-                            super::row_actions::listed(
-                                rows,
-                                super::row_actions::Dispatched::NotDrawn,
-                            )
-                            .iter()
-                            .map(|r| r.key)
-                            .collect()
+                            super::row_actions::listed(rows, dispatched)
+                                .iter()
+                                .map(|r| r.key)
+                                .collect()
                         });
                 let ui = self.threads.panels.entry(panel.raw()).or_default();
                 // The root is the thread timeline's first event.
@@ -684,6 +715,11 @@ impl Workspace {
                 | HostRequest::ReportSelectedSender,
                 PanelKind::Timeline(account, room),
             ) => self.open_report(request, panel.raw(), account, room, window, cx),
+            // The polls module's dialog (`poll_dialog.rs`).
+            (HostRequest::OpenPollDialog, PanelKind::Timeline(..)) => {
+                self.open_poll_dialog(panel.raw(), window, cx);
+                Ok(())
+            }
             _ => Err(HostError::NotHere),
         };
         if let Err(e) = &result {
@@ -692,6 +728,74 @@ impl Workspace {
         self.data_revision += 1;
         cx.notify();
         result
+    }
+
+    /// The selection and thread of panel `panel`, for a module's action
+    /// that acts on the selected row: a timeline's selected row, or a
+    /// thread panel's with its thread.
+    pub(super) fn panel_place(&self, panel: u64) -> Result<PanelPlace, HostError> {
+        let id = self
+            .layout
+            .panels()
+            .into_iter()
+            .find(|p| p.raw() == panel)
+            .ok_or(HostError::NotHere)?;
+        match self.panel_kind(id) {
+            PanelKind::Timeline(..) => Ok(PanelPlace {
+                selected: self.timeline_ui.get(&panel).and_then(|u| u.selected),
+                thread: None,
+            }),
+            PanelKind::Thread(_, _, thread) => Ok(PanelPlace {
+                selected: self.threads.panels.get(&panel).and_then(|u| u.row),
+                thread: Some(thread),
+            }),
+            _ => Err(HostError::NotHere),
+        }
+    }
+
+    /// How a thread panel of `account` in `room` draws the rows the core
+    /// timeline does not: as the room's timeline does, by the core's choice
+    /// for the room's resolutions (D55).
+    pub(super) fn thread_dispatched<'a>(
+        &'a self,
+        modules: &'a kyubi_feature_api::registry::Modules,
+        account: usize,
+        room: RoomKey,
+        cx: &App,
+    ) -> super::row_actions::Dispatched<'a> {
+        let Some(model) = self.accounts.get(account) else {
+            return super::row_actions::Dispatched::NotDrawn;
+        };
+        super::row_actions::Dispatched::Chosen {
+            modules,
+            resolutions: self.features.resolutions(account, Some(room)),
+            setting: self
+                .features
+                .unsupported_events(account, room, &model.acct.to_string(), cx),
+        }
+    }
+
+    /// A thread panel's row a module's renderer or the fallback draws, in
+    /// panel `p`; `None` for the rows the panel draws itself.
+    fn thread_module_row(
+        &self,
+        row: &TimelineRow,
+        dispatched: super::row_actions::Dispatched<'_>,
+        p: u64,
+    ) -> Option<crate::module_rows::DrawnRow> {
+        let super::row_actions::Dispatched::Chosen {
+            modules,
+            resolutions,
+            setting,
+        } = dispatched
+        else {
+            return None;
+        };
+        if !row.content.is_dispatched() {
+            return None;
+        }
+        let choice = modules.choose(row, resolutions, setting)?;
+        crate::module_rows::prepare_in(THREAD_VIEW, row, choice, setting, &self.tokens, p)
     }
 
     /// The thread list's entries its filter shows, in the actor's order:
@@ -1240,6 +1344,7 @@ impl Workspace {
         account: usize,
         room: RoomKey,
         thread: ThreadKey,
+        cx: &App,
     ) -> AnyElement {
         let t = self.tokens.clone();
         let p = panel.raw();
@@ -1254,17 +1359,44 @@ impl Workspace {
         let badge = info.map(|i| thread_rules::thread_badge(i.facts()));
         let offered = info.is_some_and(|i| thread_rules::subscription_offered(i.subscription));
         let selected = self.threads.panels.get(&p).and_then(|u| u.row);
+        // A module's rows, such as a poll in the thread, are drawn by the
+        // renderer the core chooses, as in the room's timeline.
+        let modules = super::row_actions::modules_or_none(cx);
+        let dispatched = self.thread_dispatched(&modules, account, room, cx);
         let rows: Vec<AnyElement> =
             self.threads
                 .rows(account, room, thread)
                 .map_or_else(Vec::new, |rows| {
-                    let listed =
-                        super::row_actions::listed(rows, super::row_actions::Dispatched::NotDrawn);
+                    let listed = super::row_actions::listed(rows, dispatched);
                     let loaded = listed.len();
                     listed
                         .into_iter()
                         .enumerate()
                         .filter_map(|(at, r)| {
+                            if let Some(drawn) = self.thread_module_row(r, dispatched, p) {
+                                let is_selected = selected == Some(r.key);
+                                return Some(
+                                    div()
+                                        .id(SharedString::from(format!(
+                                            "thread-row-{p}-{}",
+                                            r.key.0
+                                        )))
+                                        .role(Role::Article)
+                                        .aria_label(drawn.label)
+                                        .aria_selected(is_selected)
+                                        .aria_position_in_set(at + 1)
+                                        .aria_size_of_set(loaded)
+                                        .accessibility_id(format!(
+                                            "kyubi.panel.{THREAD_VIEW}.{p}.row.{}",
+                                            r.key.0
+                                        ))
+                                        .flex()
+                                        .flex_col()
+                                        .when(is_selected, |d| d.bg(t.accent_bg))
+                                        .child(drawn.body)
+                                        .into_any_element(),
+                                );
+                            }
                             let text = row_text(r)?;
                             let is_selected = selected == Some(r.key);
                             let mut label = format!("{}, {text}", r.sender_name);
@@ -1545,11 +1677,13 @@ impl Workspace {
                 let info = self.threads.info(account, room, thread);
                 let facts = info.map(|(_, i)| *i);
                 let badge = facts.map(|i| thread_rules::thread_badge(i.facts()));
+                let modules = super::row_actions::modules_or_none(cx);
+                let dispatched = self.thread_dispatched(&modules, account, room, cx);
                 let rows = self
                     .threads
                     .rows(account, room, thread)
                     .map_or_else(Vec::new, |rows| {
-                        super::row_actions::listed(rows, super::row_actions::Dispatched::NotDrawn)
+                        super::row_actions::listed(rows, dispatched)
                             .into_iter()
                             .map(|r| RowSnap {
                                 key: r.key.0,

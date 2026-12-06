@@ -53,6 +53,7 @@ mod hints;
 mod nav_tab;
 mod notifier;
 mod pins;
+mod poll_dialog;
 mod receipts;
 mod reporting;
 mod rich_rows;
@@ -69,6 +70,7 @@ mod view_tests;
 
 pub use hints::actions as hint_actions;
 pub use pins::actions as pins_actions;
+pub use poll_dialog::actions as poll_dialog_actions;
 pub use reporting::actions as report_dialog_actions;
 pub use rich_rows::actions as rich_text_actions;
 use row_actions::{Act, TimelineUi};
@@ -191,6 +193,8 @@ pub struct Workspace {
     announcer: announcer::AnnouncerUi,
     /// The report dialogs of timeline panels (`reporting.rs`).
     reports: reporting::ReportsUi,
+    /// The poll dialogs of timeline panels (`poll_dialog.rs`).
+    poll_dialogs: poll_dialog::PollDialogs,
     /// Automatic read receipts and typing notices (`receipts.rs`).
     receipts: receipts::ReceiptsUi,
     /// The desktop notifications this window posted (`notifier.rs`).
@@ -251,6 +255,7 @@ impl Workspace {
             hints: hints::HintUi::default(),
             announcer: announcer::AnnouncerUi::default(),
             reports: reporting::ReportsUi::default(),
+            poll_dialogs: poll_dialog::PollDialogs::default(),
             receipts: receipts::ReceiptsUi::default(),
             notifier: notifier::Notifier::default(),
             title: None,
@@ -877,6 +882,7 @@ impl Workspace {
         self.editors.retain(|raw, _| live.contains(raw));
         self.keep_pinned(&live);
         self.keep_reports(&live);
+        self.keep_poll_dialogs(&live);
         for panel in panels {
             match self.panel_kind(panel) {
                 PanelKind::Timeline(..) if !self.composers.contains_key(&panel.raw()) => {
@@ -1669,7 +1675,7 @@ impl Workspace {
                     body.child(self.render_space_browser(panel, context))
                 }
                 PanelKind::Thread(account, room, thread) => {
-                    body.child(self.render_thread(panel, account, room, thread))
+                    body.child(self.render_thread(panel, account, room, thread, cx))
                 }
                 PanelKind::ThreadList(account, room) => {
                     body.child(self.render_thread_list(panel, account, room))
@@ -2240,6 +2246,7 @@ impl Workspace {
             .children(confirm)
             .children(send_confirm)
             .children(self.render_report(p, &room_name))
+            .children(self.render_poll_dialog(p))
             .children(composer)
             .into_any_element()
     }
@@ -2658,6 +2665,42 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &reporting::actions::Cancel, w, cx| {
                 this.cancel_report(w, cx);
             }))
+            .on_action(cx.listener(|this, _: &poll_dialog::actions::Next, w, cx| {
+                this.poll_dialog_step(poll_dialog::PollStep::Next, w, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &poll_dialog::actions::AddAnswer, w, cx| {
+                    this.poll_dialog_step(poll_dialog::PollStep::AddAnswer, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &poll_dialog::actions::RemoveAnswer, w, cx| {
+                    this.poll_dialog_step(poll_dialog::PollStep::RemoveAnswer, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &poll_dialog::actions::ToggleDisclosed, w, cx| {
+                    this.poll_dialog_step(poll_dialog::PollStep::ToggleDisclosed, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &poll_dialog::actions::MoreSelections, w, cx| {
+                    this.poll_dialog_step(poll_dialog::PollStep::MoreSelections, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &poll_dialog::actions::FewerSelections, w, cx| {
+                    this.poll_dialog_step(poll_dialog::PollStep::FewerSelections, w, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, _: &poll_dialog::actions::Send, w, cx| {
+                this.poll_dialog_step(poll_dialog::PollStep::Send, w, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &poll_dialog::actions::Cancel, w, cx| {
+                    this.poll_dialog_step(poll_dialog::PollStep::Cancel, w, cx);
+                }),
+            )
             .child(
                 div()
                     .flex()

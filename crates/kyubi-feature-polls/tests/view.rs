@@ -6,7 +6,8 @@
 //! answer and, to its creator, an end; a closed one offers neither; an
 //! edited unstable poll is drawn from its edit; a stable start's edit row
 //! is hidden; JSON that holds no poll goes to the fallback with its note;
-//! and a local echo is drawn as one being sent.
+//! and a local echo is drawn as one being sent. The row's accessible label
+//! is the view's, and a vote the account holds offers to take it back.
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -19,7 +20,7 @@ use kyubi_feature_api::registry::{ModuleEntry, Modules};
 use kyubi_feature_api::render::{RenderCx, Rendered};
 use kyubi_feature_api::widgets::{ButtonAction, WidgetKit};
 use kyubi_feature_polls::Polls;
-use kyubi_feature_polls::render::render;
+use kyubi_feature_polls::render::{label, render, vote_label};
 use kyubi_matrix::account::facts::ServerFactsData;
 use kyubi_matrix::account::polls::{EndFacts, PollRelations};
 use kyubi_matrix::account::rows::{
@@ -239,4 +240,41 @@ fn a_local_echo_is_drawn_as_sending(cx: &mut gpui::TestAppContext) {
     let (rendered, buttons) = draw(cx, &row(typed(), None, None));
     assert!(matches!(rendered, Rendered::Element(_)));
     assert!(buttons.is_empty(), "a poll being sent offers nothing");
+}
+
+/// The row's label is the poll's own: what it asks, whether it is open,
+/// how many voted and whether the account did; a local echo is one being
+/// sent; JSON without a poll keeps the generic label.
+#[test]
+fn the_row_label_is_the_polls() {
+    let json =
+        json!({ "type": "org.matrix.msc3381.poll.start", "content": start_content() }).to_string();
+    let voted = PollRelations {
+        responses: vec![kyubi_matrix::account::polls::ResponseFacts {
+            sender: UserKey(CREATOR),
+            ts: 3,
+            answers: vec!["b".to_owned()],
+        }],
+        ..own_relations(vec![])
+    };
+    assert_eq!(
+        label(
+            &row(typed(), Some(&json), Some(own_relations(vec![]))),
+            Some(&json)
+        )
+        .as_deref(),
+        Some("poll, open: Lunch?, 0 voted")
+    );
+    assert_eq!(
+        label(&row(typed(), Some(&json), Some(voted)), Some(&json)).as_deref(),
+        Some("poll, open: Lunch?, 1 voted, you voted")
+    );
+    assert_eq!(
+        label(&row(typed(), None, None), None).as_deref(),
+        Some("sending a poll")
+    );
+    let empty = json!({ "type": "m.poll.start", "content": {} }).to_string();
+    assert_eq!(label(&row(typed(), Some(&empty), None), Some(&empty)), None);
+    assert_eq!(vote_label("Soup", false), "Vote for Soup");
+    assert_eq!(vote_label("Soup", true), "Take back your vote for Soup");
 }

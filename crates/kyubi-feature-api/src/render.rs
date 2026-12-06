@@ -78,6 +78,13 @@ pub struct RenderCx<'a> {
 /// A renderer: draws one row, or sends it to the fallback.
 pub type RenderFn = fn(&RenderCx<'_>, &mut Window, &mut App) -> Rendered;
 
+/// What a row a renderer draws says to the accessibility tree, after its
+/// sender: read from the row and its latest JSON, without a window, as the
+/// label is made before the row is drawn. `None` keeps the generic label,
+/// the event type. It may hold message content, as a message row's label
+/// does, and never an identifier.
+pub type LabelFn = fn(&TimelineRow, Option<&str>) -> Option<String>;
+
 /// One registered renderer.
 #[derive(Clone, Copy)]
 pub struct RendererEntry {
@@ -87,6 +94,8 @@ pub struct RendererEntry {
     pub key: RendererKey,
     /// The function.
     pub render: RenderFn,
+    /// The row's accessible label, where the module gives one.
+    pub label: Option<LabelFn>,
 }
 
 impl std::fmt::Debug for RendererEntry {
@@ -120,6 +129,18 @@ impl RendererRegistry {
             module: self.module,
             key,
             render,
+            label: None,
+        });
+    }
+
+    /// Registers `render` for rows with `key`, with `label` giving each
+    /// row's accessible label.
+    pub fn register_labelled(&mut self, key: RendererKey, render: RenderFn, label: LabelFn) {
+        self.entries.push(RendererEntry {
+            module: self.module,
+            key,
+            render,
+            label: Some(label),
         });
     }
 

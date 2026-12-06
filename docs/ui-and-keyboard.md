@@ -1693,6 +1693,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `g r` | select the root of the thread this reply is in, where replies show inline (`timeline::SelectThreadRoot`) | yes |
 | `space p p` / `space p u` | pin the event / unpin it, or the pinned list's selected entry (`pins::Pin` / `pins::Unpin`; pins module, only where the user may send `m.room.pinned_events`) | yes |
 | `space r r` / `space r e` / `space r u` | report the room / this event / its sender to the account's own homeserver, through the report dialog (`reporting::ReportRoom` / `ReportEvent` / `ReportUser`; reporting module) | yes |
+| `space v 1` … `space v 9` / `space v e` | toggle the nth answer of the selected poll / end it (`polls::Vote` with `number`, `polls::End`; polls module, also in a thread panel) | yes |
 | `.`, `shift-f10`, `menu` | the action menu for this event | yes for `.` |
 
 *Built (2026-12-02):* `j`/`down` and `k`/`up` (`timeline::SelectNextRow`
@@ -1764,6 +1765,34 @@ focus returns to the panel. The status line says whether the homeserver
 took the report. A panel's snapshot gives the shown list (entries and
 selection) and the open dialog (what it reports, and the reason's length
 only).
+
+*Built (2026-12-06, M6):* the polls module's keys and its dialog.
+`space v 1` to `space v 9` toggle that answer of the selected poll row
+(`polls::Vote` with the answer's `number`, since answer IDs are random)
+and `space v e` ends it (`polls::End`), in
+`(Timeline || ThreadPanel) && !Input`; given no `row`, both act on the
+panel's selected row, which the view host gives the module with the
+panel's thread (`PanelPlace`). A refused vote or end says why in the
+status line. A poll row's label is the poll's own: "sender, poll, open:
+question, N voted, you voted" (a renderer may give its row's label,
+`RendererRegistry::register_labelled`), and a vote button an answer
+counts the account for reads "Take back your vote for …". A thread panel
+draws a module's rows as the timeline does, named under
+`kyubi.panel.thread.<p>.row.<k>`. The palette's "Create poll"
+(`polls::Create` with no question) opens the poll dialog under the
+timeline's rows, a `Dialog` (`kyubi.panel.timeline.<p>.poll`) with the
+question (`.poll.question`), the answers added so far (`ListItem`s
+`.poll.answer_<n>`) and the next answer's field (`.poll.answer`). The
+question takes focus; `enter` moves to the answer field
+(`poll_dialog::Next`, in `PollQuestion > Input`), where `enter` adds the
+answer (`poll_dialog::AddAnswer`, in `PollAnswer > Input`). In both
+fields `alt-x` removes the last answer, `alt-d` switches whether results
+wait for the end, `alt-up` and `alt-down` change how many answers each
+person may select, `ctrl-enter` sends (`poll_dialog::Send`, the answer
+field's text counting as the last answer) and `escape` drops the draft.
+The send asks the core's `check_poll_draft` first and keeps the dialog
+open with the reason in the status line when it refuses. Not yet in the
+panel's automation snapshot (TODO.md).
 
 #### Composer
 

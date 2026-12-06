@@ -5,11 +5,11 @@
 //! (`kyubi_feature_api::widgets::WidgetKit`;
 //! [features-and-mscs.md, The `FeatureModule` trait](../../../docs/features-and-mscs.md#the-featuremodule-trait)).
 //!
-//! The kit is made for one row of one timeline panel: it carries the
-//! panel's theme tokens and the row's ids, so every element it returns has
-//! an element ID unique in the window and, where it is a control, a role, a
-//! label and an `accessibility_id` under the row's
-//! (`kyubi.panel.timeline.<p>.row.<k>.<id>`; D25). A button dispatches its
+//! The kit is made for one row of one timeline or thread panel: it carries
+//! the panel's theme tokens and the row's ids, so every element it returns
+//! has an element ID unique in the window and, where it is a control, a
+//! role, a label and an `accessibility_id` under the row's
+//! (`kyubi.panel.<view>.<p>.row.<k>.<id>`; D25). A button dispatches its
 //! action by name, as the palette does, so every click is also a named
 //! action. A thumbnail is drawn from bytes the module holds and never
 //! fetched (architecture, One network constructor).
@@ -28,6 +28,9 @@ use crate::theme::Tokens;
 /// The kit for one row: what its elements are named under.
 pub struct RowKit {
     tokens: Tokens,
+    /// The panel's view, as its `accessibility_id` names it: `timeline` or
+    /// `thread`.
+    view: &'static str,
     /// The panel's raw ID.
     panel: u64,
     /// The row's interned key.
@@ -37,7 +40,17 @@ pub struct RowKit {
 impl RowKit {
     /// The kit for row `row` of timeline panel `panel`.
     pub fn new(tokens: Tokens, panel: u64, row: u64) -> Self {
-        Self { tokens, panel, row }
+        Self::in_view(tokens, "timeline", panel, row)
+    }
+
+    /// The kit for row `row` of panel `panel`, whose view is `view`.
+    pub fn in_view(tokens: Tokens, view: &'static str, panel: u64, row: u64) -> Self {
+        Self {
+            tokens,
+            view,
+            panel,
+            row,
+        }
     }
 
     /// An element ID under the row's.
@@ -51,8 +64,8 @@ impl RowKit {
     /// An `accessibility_id` under the row's.
     fn a11y(&self, part: &str) -> String {
         format!(
-            "kyubi.panel.timeline.{}.row.{}.{part}",
-            self.panel, self.row
+            "kyubi.panel.{}.{}.row.{}.{part}",
+            self.view, self.panel, self.row
         )
     }
 }

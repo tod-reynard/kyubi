@@ -22,6 +22,8 @@
 use std::rc::Rc;
 
 use gpui::{App, Global, Window};
+use kyubi_matrix::account::rows::RowKey;
+use kyubi_matrix::account::threads::ThreadKey;
 
 use crate::actions::ActionCx;
 
@@ -141,6 +143,9 @@ pub enum HostRequest {
     /// Stop showing the selected subspace's children in place, or, on a
     /// child shown in place, its parent's (`spaces::Collapse`).
     CollapseSpaceChild,
+    /// Open the dialog that drafts a new poll in the panel's room
+    /// (`polls::Create` given no question).
+    OpenPollDialog,
 }
 
 /// Why a request was not carried out. The messages name no identifier.
@@ -190,6 +195,17 @@ impl std::fmt::Debug for HeldSend {
     }
 }
 
+/// Where a module's action runs: what the panel has selected, and the
+/// thread a thread panel shows. A module's handler reads it for an action
+/// that acts on the selected row when it names none.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PanelPlace {
+    /// The panel's selected row, by its interned key.
+    pub selected: Option<RowKey>,
+    /// The thread of a thread panel; `None` in a room's timeline.
+    pub thread: Option<ThreadKey>,
+}
+
 /// The views `kyubi-ui` hosts for modules.
 pub trait ViewHost {
     /// Carries out `request` for the panel `cx` names.
@@ -222,6 +238,64 @@ pub trait ViewHost {
         let _unused = (held, cx, window, app);
         Err(HostError::NotHere)
     }
+
+    /// The selection and thread of the panel `cx` names.
+    ///
+    /// # Errors
+    ///
+    /// [`HostError::NotHere`] when the panel has no rows, which is what a
+    /// host without panels answers.
+    fn place(&self, _cx: &ActionCx, _window: &Window, _app: &App) -> Result<PanelPlace, HostError> {
+        Err(HostError::NotHere)
+    }
+
+    /// Shows `text` in the status line of the panel's window: why an
+    /// action the module ran did nothing. The text names no identifier.
+    ///
+    /// # Errors
+    ///
+    /// [`HostError::NotHere`] where the host has no status line.
+    fn tell(
+        &self,
+        text: String,
+        _cx: &ActionCx,
+        _window: &mut Window,
+        _app: &mut App,
+    ) -> Result<(), HostError> {
+        drop(text);
+        Err(HostError::NotHere)
+    }
+}
+
+/// The installed view host.
+fn installed(app: &App) -> Result<Rc<dyn ViewHost>, HostError> {
+    app.try_global::<ViewHostGlobal>()
+        .map(|g| Rc::clone(&g.0))
+        .ok_or(HostError::NoHost)
+}
+
+/// The selection and thread of the panel `cx` names, from the installed
+/// view host.
+///
+/// # Errors
+///
+/// [`HostError::NoHost`] without one, else the host's answer.
+pub fn place(cx: &ActionCx, window: &Window, app: &App) -> Result<PanelPlace, HostError> {
+    installed(app)?.place(cx, window, app)
+}
+
+/// Shows `text` in the status line, through the installed view host.
+///
+/// # Errors
+///
+/// [`HostError::NoHost`] without one, else the host's answer.
+pub fn tell(
+    text: String,
+    cx: &ActionCx,
+    window: &mut Window,
+    app: &mut App,
+) -> Result<(), HostError> {
+    installed(app)?.tell(text, cx, window, app)
 }
 
 /// The installed view host, as a GPUI global.

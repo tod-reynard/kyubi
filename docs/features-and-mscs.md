@@ -1353,7 +1353,19 @@ A module cannot add a kind. Consequences:
   first shows and adds each new one from a room event handler, drops
   redacted ones, and carries them on the poll's row as plain data with
   interned users and each end's `can_redact`. The module converts them
-  and asks `kyubi-core::poll`.
+  and asks `kyubi-core::poll`. A vote toggles one answer (built
+  2026-12-06): the actor parses the poll's start from its row
+  (`kyubi_matrix::account::poll_start`, which the module re-exports for
+  its view), asks the core's `tally` which answers it counts the account
+  for and `next_ballot` (PL-13 to PL-16) which ballot to send, and sends
+  that ballot. It sends nothing until the poll's back-fill has ended,
+  since the account's earlier answers may be missing
+  ([Q150](open-questions.md#for-the-user)). Thread timelines carry poll
+  relations too, and a vote or end from a thread panel names its thread,
+  so the actor finds the row in the thread's timeline. The palette's
+  "Create poll" opens a dialog in the timeline panel that asks the
+  core's `check_poll_draft` before it dispatches `polls::Create` with
+  the draft ([ui-and-keyboard.md](ui-and-keyboard.md#timelineevent)).
 - **Reactions on custom items.** The SDK aggregates `m.reaction` by
   target event ID. Whether that fills the reaction list of a
   `MsgLikeKind::Other` item is

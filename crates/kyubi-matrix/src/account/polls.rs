@@ -33,7 +33,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use kyubi_core::attachment::{Generated, generated_text};
-use kyubi_core::poll::{DraftFault, check_poll_draft};
+use kyubi_core::poll::{BallotRefusal, DraftFault, check_poll_draft};
 use kyubi_core::send::SendPermit;
 use matrix_sdk::event_handler::EventHandlerHandle;
 use matrix_sdk::room::{IncludeRelations, RelationsOptions};
@@ -60,8 +60,10 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use tracing::Instrument as _;
 
 use super::actor::SendError;
+use super::poll_start::{AnswerRef, ballot, parse_start};
 use super::rows::{ContentKind, Keys, RoomKey, RowContent, RowKey, TimelineRow, UserKey};
 use super::send_as::{SendAs, Target};
+use super::threads::ThreadKey;
 use crate::log_events;
 
 /// The stable start type, which matrix-sdk-ui keeps as `Other`.
@@ -178,8 +180,10 @@ pub enum PollCommand {
         /// Answered when queued.
         done: oneshot::Sender<Result<(), PollError>>,
     },
-    /// Answer a poll a row of the room's open timeline shows, selecting
-    /// exactly `answers`.
+    /// Toggle an answer of a poll a row of the room's open timeline, or of
+    /// one of its open thread timelines, shows: the ballot sent is the
+    /// core's `next_ballot` over the account's answers the tally counts
+    /// (PL-13 to PL-16).
     Respond {
         /// The panel's account, and the user's confirmation.
         send_as: SendAs,
@@ -187,12 +191,15 @@ pub enum PollCommand {
         target: Target,
         /// The room; its timeline must be open.
         room: RoomKey,
+        /// The thread whose open timeline shows the row, or `None` for the
+        /// room's live timeline.
+        thread: Option<ThreadKey>,
         /// The poll's row.
         row: RowKey,
         /// The identifier set to send.
         names: PollNames,
-        /// The answer IDs selected.
-        answers: Vec<String>,
+        /// The answer toggled.
+        answer: AnswerRef,
         /// Answered when queued.
         done: oneshot::Sender<Result<(), PollError>>,
     },
@@ -205,6 +212,9 @@ pub enum PollCommand {
         target: Target,
         /// The room; its timeline must be open.
         room: RoomKey,
+        /// The thread whose open timeline shows the row, or `None` for the
+        /// room's live timeline.
+        thread: Option<ThreadKey>,
         /// The poll's row.
         row: RowKey,
         /// The identifier set to send.
@@ -222,6 +232,15 @@ impl PollCommand {
             | Self::Create { room, .. }
             | Self::Respond { room, .. }
             | Self::End { room, .. } => *room,
+        }
+    }
+
+    /// The thread whose open timeline shows the command's row, or `None`
+    /// for the room's live timeline.
+    pub fn thread(&self) -> Option<ThreadKey> {
+        match self {
+            Self::Respond { thread, .. } | Self::End { thread, .. } => *thread,
+            Self::Room { .. } | Self::Create { .. } => None,
         }
     }
 
@@ -277,6 +296,15 @@ pub enum PollError {
     /// number of selections from 1 to the number of its answers.
     #[error("{}", draft_text(.0))]
     Draft(DraftFault),
+    /// The core sends no ballot for the toggle (`next_ballot`, PL-15): the
+    /// poll is closed, has no such answer, or the account's ballot is
+    /// full.
+    #[error("{}", ballot_text(.0))]
+    Ballot(BallotRefusal),
+    /// The poll's responses are still being loaded, so the account's
+    /// ballot cannot be read yet.
+    #[error("the poll's responses are still loading")]
+    NotLoaded,
     /// ruma refused the answers: a poll has 1 to 20.
     #[error("a poll needs 1 to 20 answers")]
     Answers,
@@ -311,6 +339,12 @@ impl PollError {
                 DraftFault::NoSelections => "no_selections",
                 DraftFault::TooManySelections => "too_many_selections",
             },
+            Self::Ballot(refusal) => match refusal {
+                BallotRefusal::Closed => "ballot_closed",
+                BallotRefusal::UnknownAnswer => "ballot_unknown_answer",
+                BallotRefusal::Full => "ballot_full",
+            },
+            Self::NotLoaded => "not_loaded",
             Self::Answers => "answers",
             Self::Queue => "queue",
             Self::SendAs(_) => "send_as",
@@ -334,6 +368,19 @@ fn draft_text(fault: &DraftFault) -> &'static str {
         DraftFault::NoSelections | DraftFault::TooManySelections => {
             "a poll lets a user select from 1 to as many answers as it has"
         }
+    }
+}
+
+/// What the user is told about a toggle the core sends no ballot for.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "thiserror hands the variant's field by reference"
+)]
+fn ballot_text(refusal: &BallotRefusal) -> &'static str {
+    match refusal {
+        BallotRefusal::Closed => "the poll has ended",
+        BallotRefusal::UnknownAnswer => "the poll has no such answer",
+        BallotRefusal::Full => "you have selected as many answers as the poll allows",
     }
 }
 
@@ -452,8 +499,10 @@ enum Kept {
 struct Entry {
     /// Its related events, in the order learnt, by event ID.
     kept: Vec<(OwnedEventId, OwnedUserId, u64, Kept)>,
-    /// Whether the back-fill finished.
+    /// Whether the back-fill succeeded.
     complete: bool,
+    /// Whether the back-fill ended, by success or failure.
+    finished: bool,
     /// What its row carries, after the last publish.
     published: Option<Arc<PollRelations>>,
 }
@@ -513,6 +562,22 @@ impl PollWatch {
         let _asked = self
             .requests
             .send(Request::Watch(room.to_owned(), event.to_owned()));
+    }
+
+    /// What the actor published for the poll whose start is `poll`, in
+    /// `room`: `None` while its back-fill has not ended, or where the
+    /// room's polls are not kept.
+    fn relations(&self, room: &RoomId, poll: &OwnedEventId) -> Option<Arc<PollRelations>> {
+        let store = self
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let entry = store.polls.get(room)?.get(poll)?;
+        if entry.finished {
+            entry.published.clone()
+        } else {
+            None
+        }
     }
 
     /// A receiver of the rooms whose poll relations changed.
@@ -617,14 +682,17 @@ impl Polls {
             PollCommand::Respond {
                 row,
                 names,
-                answers,
+                answer,
                 done,
                 ..
             } => {
                 let result = match Box::pin(self.poll_of(room, row, timeline)).await {
-                    Ok((sdk_room, poll, _creator)) => {
-                        Box::pin(respond(permit, &sdk_room, names, poll, answers)).await
-                    }
+                    Ok(found) => match self.ballot(&found, &answer) {
+                        Ok(answers) => {
+                            Box::pin(respond(permit, &found.room, names, found.poll, answers)).await
+                        }
+                        Err(e) => Err(e),
+                    },
                     Err(e) => Err(e),
                 };
                 let _answered = done.send(logged("respond", result));
@@ -633,9 +701,9 @@ impl Polls {
                 row, names, done, ..
             } => {
                 let result = match Box::pin(self.poll_of(room, row, timeline)).await {
-                    Ok((sdk_room, poll, creator)) => {
-                        if self.may_end(&sdk_room, &creator).await {
-                            Box::pin(end(permit, &sdk_room, names, poll)).await
+                    Ok(found) => {
+                        if self.may_end(&found.room, &found.creator).await {
+                            Box::pin(end(permit, &found.room, names, found.poll)).await
                         } else {
                             Err(PollError::NotAllowed)
                         }
@@ -698,13 +766,41 @@ impl Polls {
         kyubi_core::poll::may_end(self.keys.user(creator).0, self.keys.user(own).0, can_redact)
     }
 
+    /// The ballot a toggle of `answer` sends in the poll `found`: the start
+    /// parsed from its row's JSON and the relations the actor published,
+    /// converted, and the core's answer (`poll_start::ballot`). Until the
+    /// poll's back-fill has ended nothing is sent, since the account's
+    /// earlier answers may be missing; after that the ballot is read from
+    /// what the actor holds (all of it when the back-fill failed), which
+    /// gains the account's own response only when the server echoes it.
+    fn ballot(&self, found: &FoundPoll, answer: &AnswerRef) -> Result<Vec<String>, PollError> {
+        let start = found
+            .json
+            .as_deref()
+            .and_then(parse_start)
+            .ok_or(PollError::NoSuchPoll)?;
+        let relations = self
+            .watch
+            .relations(found.room.room_id(), &found.poll)
+            .ok_or(PollError::NotLoaded)?;
+        let own = self.client.user_id().ok_or(PollError::Gone)?;
+        ballot(
+            &start,
+            self.keys.user(&found.creator).0,
+            self.keys.user(own).0,
+            &relations,
+            answer,
+        )
+        .map_err(PollError::Ballot)
+    }
+
     /// The room and start event of a poll a row shows, and its creator.
     async fn poll_of(
         &self,
         room: RoomKey,
         row: RowKey,
         timeline: Option<(Arc<Timeline>, u64)>,
-    ) -> Result<(Room, OwnedEventId, OwnedUserId), PollError> {
+    ) -> Result<FoundPoll, PollError> {
         let (timeline, generation) = timeline.ok_or(PollError::NotOpen)?;
         let room_id = self.keys.room_id(room).ok_or(PollError::NotOpen)?;
         let sdk_room = self.client.get_room(&room_id).ok_or(PollError::NotOpen)?;
@@ -719,8 +815,22 @@ impl Polls {
             return Err(PollError::NoSuchPoll);
         }
         let poll = event.event_id().ok_or(PollError::NoSuchPoll)?.to_owned();
-        Ok((sdk_room, poll, event.sender().to_owned()))
+        Ok(FoundPoll {
+            room: sdk_room,
+            poll,
+            creator: event.sender().to_owned(),
+            json: converted.json().map(str::to_owned),
+        })
     }
+}
+
+/// A poll a row shows: its room, its start event and creator, and the
+/// row's latest JSON.
+struct FoundPoll {
+    room: Room,
+    poll: OwnedEventId,
+    creator: OwnedUserId,
+    json: Option<String>,
 }
 
 impl std::fmt::Debug for Polls {
@@ -997,6 +1107,7 @@ async fn backfill(
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(entry) = store.polls.get_mut(&room_id).and_then(|p| p.get_mut(&poll)) {
             entry.complete = ok;
+            entry.finished = true;
         }
     }
     tracing::info!(name: log_events::ACCOUNT_POLL_BACKFILLED, ok, pages);

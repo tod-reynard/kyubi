@@ -5,155 +5,19 @@
 //! ([verification.md §26](../../../docs/verification.md#26-poll-tally)).
 //!
 //! A poll's start is parsed from its row's latest JSON, under either name,
-//! with ruma's content types; its related events come from the account
-//! actor on the row ([`PollRelations`]). This module interns them into the
-//! core's [`Poll`], [`PollEnd`] and [`PollResponse`], asks the core
-//! [`tally`], [`may_end`] and [`results_visible`], and puts the answers into
-//! a [`PollView`] the renderer draws. It counts nothing itself (D15).
-//!
-//! Interning follows §26: users are the actor's `UserKey`s; an answer's key
-//! is the position of the first answer the start event lists under its
-//! ID, so two answers listed under one ID share a key, and a selection that
-//! names no listed answer gets [`UNKNOWN_ANSWER`], which no answer has.
+//! and its related events, which come from the account actor on the row
+//! ([`PollRelations`]), are interned into the core's inputs by
+//! `kyubi_matrix::account::poll_start` (re-exported here), which the
+//! actor's vote path uses too. This module asks the core [`tally`],
+//! [`may_end`] and [`results_visible`] and puts the answers into a
+//! [`PollView`] the renderer draws. It counts nothing itself (D15).
 
-use kyubi_core::poll::{
-    Poll, PollEnd, PollKind, PollResponse, PollTally, may_end, results_visible, tally,
+use kyubi_core::poll::{PollTally, may_end, results_visible, tally};
+pub use kyubi_matrix::account::poll_start::{
+    Start, UNKNOWN_ANSWER, answer_key, core_inputs, parse_start,
 };
 use kyubi_matrix::account::polls::PollRelations;
 use kyubi_matrix::account::rows::TimelineRow;
-use ruma::events::poll::start::{PollContentBlock, PollKind as RumaKind};
-use ruma::events::poll::unstable_start::UnstablePollStartContentBlock;
-
-/// The key of a selection that names no answer of the poll.
-pub const UNKNOWN_ANSWER: u64 = u64::MAX;
-
-/// A poll's start, as its row's JSON describes it.
-#[derive(Clone, PartialEq, Eq)]
-pub struct Start {
-    /// The question's plain text.
-    pub question: String,
-    /// The listed answers, in order: ID and plain text. ruma keeps the
-    /// first 20, as MSC3381 asks.
-    pub answers: Vec<(String, String)>,
-    /// Its kind.
-    pub kind: PollKind,
-    /// How many answers one user may select.
-    pub max_selections: u64,
-}
-
-impl std::fmt::Debug for Start {
-    /// Without the question and answers, which are message content.
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Start")
-            .field("answers", &self.answers.len())
-            .field("max_selections", &self.max_selections)
-            .finish_non_exhaustive()
-    }
-}
-
-/// The core's kind of a ruma poll kind: one it does not know is
-/// `Unknown`, which the core treats as undisclosed (PL-11).
-fn kind(kind: &RumaKind) -> PollKind {
-    match kind {
-        RumaKind::Disclosed => PollKind::Disclosed,
-        RumaKind::Undisclosed => PollKind::Undisclosed,
-        _ => PollKind::Unknown,
-    }
-}
-
-/// The plain text of an extensible text block, or else its first
-/// representation.
-fn plain(text: &ruma::events::message::TextContentBlock) -> String {
-    text.find_plain()
-        .map(str::to_owned)
-        .or_else(|| text.iter().next().map(|t| t.body.clone()))
-        .unwrap_or_default()
-}
-
-/// Parses a poll start from an event's JSON: the unstable block
-/// (`org.matrix.msc3381.poll.start`) or the stable one (`m.poll`), from the
-/// content or, for an edit, its `m.new_content`. `None` when neither
-/// parses.
-pub fn parse_start(json: &str) -> Option<Start> {
-    let event: serde_json::Value = serde_json::from_str(json).ok()?;
-    let content = event.get("content")?;
-    let content = content.get("m.new_content").unwrap_or(content);
-    if let Some(block) = content.get("org.matrix.msc3381.poll.start") {
-        let block: UnstablePollStartContentBlock = serde_json::from_value(block.clone()).ok()?;
-        return Some(Start {
-            question: block.question.text.clone(),
-            answers: block
-                .answers
-                .iter()
-                .map(|a| (a.id.clone(), a.text.clone()))
-                .collect(),
-            kind: kind(&block.kind),
-            max_selections: block.max_selections.into(),
-        });
-    }
-    let block: PollContentBlock = serde_json::from_value(content.get("m.poll")?.clone()).ok()?;
-    Some(Start {
-        question: plain(&block.question.text),
-        answers: block
-            .answers
-            .iter()
-            .map(|a| (a.id.clone(), plain(&a.text)))
-            .collect(),
-        kind: kind(&block.kind),
-        max_selections: block.max_selections.into(),
-    })
-}
-
-/// The key of an answer ID: the position of the first listed answer with
-/// that ID, or [`UNKNOWN_ANSWER`].
-pub fn answer_key(start: &Start, id: &str) -> u64 {
-    start
-        .answers
-        .iter()
-        .position(|(listed, _)| listed == id)
-        .map_or(UNKNOWN_ANSWER, |at| at as u64)
-}
-
-/// The core's inputs for a poll: its start, its creator, and its related
-/// events in the order the actor learnt them.
-pub fn core_inputs(
-    start: &Start,
-    creator: u64,
-    relations: &PollRelations,
-) -> (Poll, Vec<PollEnd>, Vec<PollResponse>) {
-    let poll = Poll {
-        answers: start
-            .answers
-            .iter()
-            .map(|(id, _)| answer_key(start, id))
-            .collect(),
-        max_selections: start.max_selections,
-        creator,
-    };
-    let ends = relations
-        .ends
-        .iter()
-        .map(|end| PollEnd {
-            sender: end.sender.0,
-            ts: end.ts,
-            can_redact: end.can_redact,
-        })
-        .collect();
-    let responses = relations
-        .responses
-        .iter()
-        .map(|response| PollResponse {
-            sender: response.sender.0,
-            ts: response.ts,
-            selections: response
-                .answers
-                .iter()
-                .map(|id| answer_key(start, id))
-                .collect(),
-        })
-        .collect();
-    (poll, ends, responses)
-}
 
 /// One answer as the renderer draws it.
 #[derive(Clone, PartialEq, Eq)]
@@ -254,8 +118,9 @@ impl PollView {
     }
 
     /// The accessible label of the poll: what it asks, whether it is open,
-    /// and the result where it is shown. It holds message content, as a
-    /// message row's label does, and no identifier.
+    /// how many voted where results show, and whether the account voted.
+    /// It holds message content, as a message row's label does, and no
+    /// identifier.
     pub fn label(&self) -> String {
         let state = if self.closed { "closed" } else { "open" };
         let mut label = format!("poll, {state}: {}", self.question);

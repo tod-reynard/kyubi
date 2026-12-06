@@ -4,9 +4,10 @@
 //! View tests of a whole workspace under GPUI's test platform, with fake
 //! accounts whose actors answer as a test says: the confirmation
 //! `composer.confirm_send` asks for (`send_as.rs`), drawn and answered
-//! through the real actions and the semantic snapshot; and a space
-//! browser's marks of which local accounts joined each row
-//! (`space_edit.rs`, SH-7).
+//! through the real actions and the semantic snapshot; a space browser's
+//! marks of which local accounts joined each row (`space_edit.rs`, SH-7);
+//! and the poll dialog (`poll_dialog.rs`), drafted through its actions and
+//! sent as `polls::Create` once the core's draft check lets it go.
 
 use std::sync::{Arc, Mutex};
 
@@ -305,5 +306,106 @@ fn a_browser_row_marks_the_accounts_that_joined_it(cx: &mut TestAppContext) {
             ("lobby".to_owned(), vec![2]),
             ("office".to_owned(), vec![1, 2]),
         ]
+    );
+}
+
+/// The test's stand-in for the polls module's `polls::Create`, which the
+/// dialog dispatches by name; the module crate is not linked into
+/// `kyubi-ui`'s tests.
+#[derive(Clone, PartialEq, Debug, serde::Deserialize, schemars::JsonSchema, gpui::Action)]
+#[expect(
+    clippy::unsafe_derive_deserialize,
+    reason = "the unsafe is in the impls gpui's Action derive generates; the arguments are plain values"
+)]
+#[action(namespace = polls)]
+struct Create {
+    question: String,
+    answers: Vec<String>,
+    undisclosed: bool,
+    max_selections: u64,
+}
+
+/// The poll dialog drafts a poll through its actions: the question, two
+/// answers each added from the answer field, two selections and hidden
+/// results. A draft the core refuses (no answers yet) stays open with the
+/// reason in the status line; one it lets go closes the dialog and
+/// dispatches `polls::Create` with the draft on the panel.
+#[gpui::test]
+fn the_poll_dialog_drafts_and_sends_a_poll(cx: &mut TestAppContext) {
+    use super::poll_dialog::{PollDraftSnap, actions as poll};
+    let created: Arc<Mutex<Vec<Create>>> = Arc::default();
+    let seen = Arc::clone(&created);
+    cx.update(|cx| {
+        cx.on_action(move |action: &Create, _| {
+            if let Ok(mut all) = seen.lock() {
+                all.push(action.clone());
+            }
+        });
+    });
+    let handle: Arc<dyn AccountHandle> = Arc::new(Joined {
+        acct: AcctId::new_random(),
+        rooms: Vec::new(),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
+    workspace.update_in(cx, |ws, window, cx| ws.open_poll_dialog(panel, window, cx));
+    cx.run_until_parked();
+    let type_in = |cx: &mut VisualTestContext, answer: bool, text: &'static str| {
+        workspace.update_in(cx, |ws, window, cx| {
+            let draft = ws.poll_dialogs.dialogs.get(&panel).expect("the dialog");
+            let field = if answer {
+                draft.answer.clone()
+            } else {
+                draft.question.clone()
+            };
+            field.update(cx, |state, cx| state.set_value(text, window, cx));
+        });
+    };
+    let draft = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| workspace.read(cx).poll_draft_snap(panel, cx))
+    };
+    type_in(cx, false, "Lunch?");
+    cx.dispatch_action(poll::Next);
+    cx.dispatch_action(poll::Send);
+    cx.run_until_parked();
+    let status = cx.update(|_, cx| workspace.read(cx).status.clone());
+    assert_eq!(
+        status.as_deref(),
+        Some("Poll not sent: a poll needs 1 to 20 answers"),
+        "the core's refusal, with the dialog still open"
+    );
+    assert!(draft(cx).is_some());
+    for answer in ["Pizza", "Soup"] {
+        type_in(cx, true, answer);
+        cx.dispatch_action(poll::AddAnswer);
+    }
+    cx.dispatch_action(poll::MoreSelections);
+    cx.dispatch_action(poll::ToggleDisclosed);
+    cx.run_until_parked();
+    assert_eq!(
+        draft(cx),
+        Some(PollDraftSnap {
+            question_chars: 6,
+            answers: 2,
+            undisclosed: true,
+            max_selections: 2,
+        })
+    );
+    cx.dispatch_action(poll::Send);
+    cx.run_until_parked();
+    assert_eq!(draft(cx), None, "the dialog closed");
+    let sent = created.lock().map_or_else(|_| Vec::new(), |c| c.clone());
+    assert_eq!(
+        sent,
+        [Create {
+            question: "Lunch?".to_owned(),
+            answers: vec!["Pizza".to_owned(), "Soup".to_owned()],
+            undisclosed: true,
+            max_selections: 2,
+        }]
     );
 }
