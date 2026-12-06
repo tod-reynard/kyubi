@@ -6,19 +6,23 @@
 //! count as, and the text that is posted.
 //!
 //! Component 10 of [verification.md](../../../../docs/verification.md),
-//! properties NT-10 to NT-15. The account's actor and the window's notifier
-//! pass what they read, as it is, and the core picks what an unknown, unread
-//! or missing fact counts as (D15):
+//! properties NT-10 to NT-16 and NT-20. The account's actor and the window's
+//! notifier pass what they read, as it is, and the core picks what an
+//! unknown, unread or missing fact counts as (D15):
 //!
 //! - [`NotifySession::step`] hears, in the order they arrive, each event the
 //!   push rules flag and each state of the account's room list. An event is
-//!   reported only after a state that follows a completed sync, and only
-//!   when it is a timeline event: an invite's stripped state is not.
+//!   reported only after a state that follows a completed sync, only when
+//!   it is a timeline event (an invite's stripped state is not), and only
+//!   when it is not older than the session's start (D65).
 //! - [`counts_as_encrypted`] reads a room whose encryption state is not
 //!   known as encrypted.
 //! - [`settings_as_read`] gives the settings of an event's (account, room)
 //!   from what reading each gave: nothing when one could not be read, and
-//!   the registered default for one that is absent.
+//!   the registered default for one that is absent. [`muted_as_read`] does
+//!   the same for the account's mute, `notifications.muted` (D66), and
+//!   [`muted_for_badge`] says what a mute as read is for the badge total,
+//!   where a mute that could not be read hides nothing.
 //! - [`thread_rules_apply`] says whether a reply in a thread is put to the
 //!   thread rules: where the threads module is active for the room, and
 //!   where the room's own answer is not known, for the account.
@@ -51,6 +55,16 @@ pub closed spec fn spec_synced_after(synced: bool, passed: Passed) -> bool {
 /// push rules flagged, heard after a sync of the session completed.
 pub closed spec fn spec_reports(synced: bool, passed: Passed) -> bool {
     synced && passed == Passed::Flagged(FlaggedAs::Sync)
+}
+
+/// NT-16. Whether an event is not older than the session's start: both
+/// times are known, and the event's is the start's or a later one. The times
+/// are milliseconds since the Unix epoch, as `origin_server_ts` counts them.
+pub closed spec fn spec_not_older(started: Option<u64>, sent: Option<u64>) -> bool {
+    match (started, sent) {
+        (Some(start), Some(at)) => at >= start,
+        _ => false,
+    }
 }
 
 /// NT-10. Whether a sync of the session has completed after the first `n`
@@ -121,6 +135,12 @@ pub closed spec fn spec_settings_as_read(
         ),
         _ => None,
     }
+}
+
+/// NT-20. Whether an account is left out of the badge total: only when its
+/// mute was read and is on.
+pub closed spec fn spec_muted_for_badge(read: Read<bool>) -> bool {
+    read == Read::Value(true)
 }
 
 /// NT-13. Whether a reply in a thread is put to the thread rules: where
@@ -231,13 +251,29 @@ fn follows_a_sync(state: ListState) -> (r: bool)
     matches!(state, ListState::SettingUp | ListState::Recovering | ListState::Running)
 }
 
+/// Whether an event is not older than the session's start (NT-16).
+fn not_older(started: Option<u64>, sent: Option<u64>) -> (r: bool)
+    ensures
+        r == spec_not_older(started, sent),
+{
+    if let (Some(start), Some(at)) = (started, sent) {
+        at >= start
+    } else {
+        false
+    }
+}
+
 /// What the notification path keeps of an account's session: whether a
-/// sync has completed (NT-10). Its field is private: a session starts from
-/// [`NotifySession::start`], and only a step that hears a state which
-/// follows a completed sync changes it.
+/// sync has completed (NT-10), and when the session started (NT-16). Its
+/// fields are private: a session starts from [`NotifySession::start`], only
+/// a step that hears a state which follows a completed sync changes the
+/// first, and nothing changes the second.
 pub struct NotifySession {
     /// Whether a sync of the session has completed.
     synced: bool,
+    /// When the session started, in milliseconds since the Unix epoch, or
+    /// `None` where the clock gave no such time.
+    started: Option<u64>,
 }
 
 /// What a step of the session answers.
@@ -254,17 +290,28 @@ impl NotifySession {
         self.synced
     }
 
-    /// The session of an account whose sync has not started.
-    ///
-    /// NT-10: no sync has completed in it.
-    pub fn start() -> (session: NotifySession)
-        ensures
-            !session.synced(),
-    {
-        NotifySession { synced: false }
+    /// When the session started, where the clock said.
+    pub closed spec fn started(self) -> Option<u64> {
+        self.started
     }
 
-    /// Hears one thing, and says whether it is reported.
+    /// The session of an account whose sync has not started. `started` is
+    /// the wall clock's time now, in milliseconds since the Unix epoch, or
+    /// `None` where the clock gives no such time.
+    ///
+    /// NT-10: no sync has completed in it. NT-16: it started at `started`.
+    pub fn start(started: Option<u64>) -> (session: NotifySession)
+        ensures
+            !session.synced(),
+            session.started() == started,
+    {
+        NotifySession { synced: false, started }
+    }
+
+    /// Hears one thing, and says whether it is reported. For an event,
+    /// `sent` is its `origin_server_ts`, in milliseconds since the Unix
+    /// epoch, or `None` where it has none that can be read; for a state of
+    /// the room list it is not read.
     ///
     /// - NT-10: an event is reported only when a state that follows a
     ///   completed sync was heard before it, so nothing the account's first
@@ -273,11 +320,20 @@ impl NotifySession {
     ///   nothing.
     /// - NT-14: only an event of a room's timeline is reported. An
     ///   invite's stripped state is not.
+    /// - NT-16 (D65): an event older than the session's start is not
+    ///   reported, whenever it arrives. Neither is an event whose time
+    ///   cannot be read, nor any event of a session whose start is not
+    ///   known. An event dated at the start or after it, the future
+    ///   included, is not older. No step changes the session's start.
     /// - The function has no precondition and never panics.
-    pub fn step(self, passed: Passed) -> (r: SessionStep)
+    pub fn step(self, passed: Passed, sent: Option<u64>) -> (r: SessionStep)
         ensures
             r.session.synced() == spec_synced_after(self.synced(), passed),
-            r.reports == spec_reports(self.synced(), passed),
+            r.session.started() == self.started(),
+            r.reports == (spec_reports(self.synced(), passed) && spec_not_older(
+                self.started(),
+                sent,
+            )),
             // NT-10. Nothing before the first completed sync.
             r.reports ==> self.synced(),
             self.synced() ==> r.session.synced(),
@@ -287,16 +343,26 @@ impl NotifySession {
             // NT-14. Only a timeline event.
             r.reports ==> passed == Passed::Flagged(FlaggedAs::Sync),
             passed == Passed::Flagged(FlaggedAs::Stripped) ==> !r.reports,
+            // NT-16. Nothing older than the session's start.
+            r.reports ==> (self.started() matches Some(start) && sent matches Some(at) && at
+                >= start),
+            self.started() is None || sent is None ==> !r.reports,
     {
         match passed {
             Passed::Flagged(flagged) => {
-                let reports = self.synced && matches!(flagged, FlaggedAs::Sync);
+                let reports = self.synced && matches!(flagged, FlaggedAs::Sync) && not_older(
+                    self.started,
+                    sent,
+                );
                 SessionStep { session: self, reports }
             },
             Passed::State(state) => {
                 let follows = follows_a_sync(state);
                 SessionStep {
-                    session: NotifySession { synced: self.synced || follows },
+                    session: NotifySession {
+                        synced: self.synced || follows,
+                        started: self.started,
+                    },
                     reports: false,
                 }
             },
@@ -454,6 +520,43 @@ pub fn settings_as_read(reads: NotifyReads, muted: bool, do_not_disturb: bool) -
     }
 }
 
+/// Decides the account's mute for an event's notification, the `muted` of
+/// [`settings_as_read`], from what reading `notifications.muted` gave
+/// (D66).
+///
+/// NT-20: a value read is the mute. Where there is nothing to read the
+/// account is not muted, the setting's registered default. Where the read
+/// failed the answer is none, and the event is not reported: no
+/// notification is shown under a mute that could not be read. The function
+/// has no precondition and never panics.
+pub fn muted_as_read(read: Read<bool>) -> (muted: Option<bool>)
+    ensures
+        muted == spec_read(read, false),
+        read matches Read::Value(value) ==> muted == Some(value),
+        read is Absent ==> muted == Some(false),
+        read is Failed <==> muted is None,
+{
+    read_or(read, false)
+}
+
+/// Decides the account's mute for the badge total, the `muted` of
+/// `AccountCounts`, from what reading `notifications.muted` gave (D66).
+///
+/// NT-20: a value read is the mute, and an account whose mute is absent or
+/// could not be read counts as not muted. So only a mute that was read
+/// leaves an account's highlights out of the total: a failed read hides
+/// none. The function has no precondition and never panics.
+pub fn muted_for_badge(read: &Read<bool>) -> (muted: bool)
+    ensures
+        muted == spec_muted_for_badge(*read),
+        muted <==> *read == Read::Value(true),
+{
+    match read {
+        Read::Value(value) => *value,
+        Read::Failed | Read::Absent => false,
+    }
+}
+
 /// Decides whether an event is put to the thread rules (NT-9). `in_thread`
 /// says whether the event is a reply in a thread; `room_active` is the
 /// gate's answer for the threads module in the event's room, or `None`
@@ -595,6 +698,64 @@ pub proof fn lemma_nt10_nothing_before_the_first_completed_sync(run: Seq<Passed>
                 || state is Running,
 {
     lemma_synced_after_a_state(run, i as nat);
+}
+
+/// NT-16. Nothing older than the session's start: an event counts as not
+/// older exactly when the session's start and the event's time are both
+/// known and the event's is the start's or a later one. So an event dated
+/// before the start is held back, as is one whose time cannot be read and
+/// every event of a session whose start is not known; an event dated in the
+/// future is not.
+pub proof fn lemma_nt16_nothing_older_than_the_start(started: Option<u64>, sent: Option<u64>)
+    ensures
+        spec_not_older(started, sent) <==> (started matches Some(start) && sent matches Some(at)
+            && at >= start),
+        !spec_not_older(None, sent),
+        !spec_not_older(started, None),
+        forall|start: u64, at: u64|
+            at < start ==> !#[trigger] spec_not_older(Some(start), Some(at)),
+        forall|start: u64, at: u64|
+            at >= start ==> #[trigger] spec_not_older(Some(start), Some(at)),
+{
+}
+
+/// NT-10, NT-14, NT-16. What a session reports: in any run of things heard
+/// from a session's start, the thing heard at `i`, sent at `sent`, is
+/// reported exactly when it is a timeline event, a state that follows a
+/// completed sync was heard before it, and it is not older than the
+/// session's start. NT-16 only takes away from what NT-10 and NT-14 report.
+pub proof fn lemma_nt16_a_session_reports(
+    run: Seq<Passed>,
+    started: Option<u64>,
+    sent: Option<u64>,
+    i: int,
+)
+    requires
+        0 <= i < run.len(),
+    ensures
+        spec_reports(spec_session_run(run, i as nat), run[i]) && spec_not_older(started, sent)
+            <==> run[i] == Passed::Flagged(FlaggedAs::Sync) && (exists|j: int|
+            0 <= j < i && (#[trigger] run[j] matches Passed::State(state) && (state is SettingUp
+                || state is Recovering || state is Running))) && (started matches Some(start)
+            && sent matches Some(at) && at >= start),
+{
+    lemma_nt10_nothing_before_the_first_completed_sync(run, i);
+}
+
+/// NT-20. The mute as read: a value read is the mute, for the
+/// notification and for the badge alike, and an absent setting is its
+/// default, not muted. A failed read gives the notification path nothing,
+/// so no notification is shown, and counts as not muted for the badge, so
+/// no highlight is hidden.
+pub proof fn lemma_nt20_the_mute_as_read(value: bool)
+    ensures
+        spec_read(Read::Value(value), false) == Some(value),
+        spec_read(Read::<bool>::Absent, false) == Some(false),
+        spec_read(Read::<bool>::Failed, false) == None::<bool>,
+        spec_muted_for_badge(Read::Value(value)) == value,
+        !spec_muted_for_badge(Read::<bool>::Absent),
+        !spec_muted_for_badge(Read::<bool>::Failed),
+{
 }
 
 /// NT-14. Only a timeline event is reported: an invite's stripped state is

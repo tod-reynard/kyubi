@@ -748,46 +748,70 @@ What M6 built is under Done. What is left of the rules in
     NT-10), tested by `kyubi-matrix`'s
     `notify::facts::nothing_from_the_first_sync_is_reported`. With
     sliding sync the room list fills over several responses, and an old
-    event of a room that first arrives later is still reported; which
-    rule holds those back is
-    [Q147](docs/open-questions.md#for-the-user);
+    event of a room that first arrives later was still reported. Built
+    2026-12-06 (run F8, [D65](docs/architecture.md#decision-records),
+    NT-16): the session starts with the wall clock's time, the task
+    passes each flagged event's `origin_server_ts`, and the core's step
+    reports no event older than the start
+    (`notify::facts::an_event_older_than_the_session_is_not_reported`).
+    Left: the rule compares the homeserver's clock with this machine's
+    and allows for no difference
+    ([Q153](docs/open-questions.md#for-the-user)). In `just e2e` the
+    homeserver's clock is the WSL distribution's: where it runs behind
+    Windows' by more than the seconds between a session's start and a
+    peer's message, that message is held back and the T1b step
+    `notifications_withheld` fails. Not seen: measured once on
+    2026-12-06, the two clocks were within a second of each other. A
+    check of the two clocks before the gui tier would say so in place of
+    a failed step;
   - dropping a record when its notification is dismissed or expires:
     GPUI 0.3.14 reports neither (read again 2026-12-05 in
     `gpui-pre-windows` 0.3.14's `system_notifications.rs`, which handles
     `Activated` alone), so records are kept for the window's life;
-  - what a `notifications.muted` that cannot be read means is decided in
-    the shell (2026-12-06): the actor reports nothing for the event, as
-    NT-12 does for the other settings, and the window counts the account
-    as not muted in the badge total and says so in the status line. The
-    core's `settings_as_read` takes `muted` as a plain value; taking it
-    as a read (absent, a value, failed) beside the others, and the
-    badge's `AccountCounts` from a read, would move both into the core
-    (inputs: the read; property: a failed read never shows a
-    notification and never hides a highlight);
+  - what a `notifications.muted` that cannot be read means was decided
+    in the shell (2026-12-06): the actor reports nothing for the event,
+    as NT-12 does for the other settings, and the window counts the
+    account as not muted in the badge total and says so in the status
+    line. Both are the core's since 2026-12-06 (run F8, NT-20): the
+    actor passes what the read gave to `muted_as_read` and the window to
+    `muted_for_badge`, so a failed read never shows a notification and
+    never hides a highlight;
   - a timed "do not disturb" (`notifications::DoNotDisturb { minutes }`,
-    configuration.md): whether it still holds at a given time is a
-    decision for the core (inputs: when it was set, its length, the
-    monotonic clock; property: it holds exactly until then). Built
-    2026-12-05 (M6 S-wire4) is the untimed toggle:
-    `notifications::DoNotDisturb` (`space n d`) sets the session toggle
-    of `notifications.enabled` to off, which every context then reads,
-    or ends it (`Store::session_toggle` tells which); the snapshot's
-    `notifications.do_not_disturb` says whether it is on. The core's
-    separate `do_not_disturb` input stays `false`. That it silences is
-    read from the code, not tested: the actor's notify path asks the
-    room-scope lookup for every event, and the store puts the session
-    layer in every context's stack (`Store::stack`, read 2026-12-05).
-    Left: a T1b step that turns it on, has a peer send, and sees
-    `notifications.withheld` stay where it was;
+    configuration.md): whether it still holds at a given time is the
+    core's `dnd_holds` since 2026-12-06 (run F8, NT-17: a `DoNotDisturb`
+    that is off, runs until exit or was set at a time for a number of
+    minutes, and a time on a monotonic clock; a timed one holds exactly
+    until its end). No shell code calls it: the shell has no timer and
+    keeps no time for the toggle, so the caller is a shell task's. It
+    needs the action's `minutes` argument, the time the toggle was set
+    from a clock that never runs backwards (not the wall clock),
+    `dnd_holds` asked where the toggle is read (the notifier, the
+    snapshot, the toggle itself), and either the answer passed as the
+    decision's `do_not_disturb` or the session toggle of
+    `notifications.enabled` ended when it stops holding. If the shell
+    wants to wake at the end instead of asking, how long to wait is one
+    more decision for the core. Built 2026-12-05 (M6 S-wire4) is the
+    untimed toggle: `notifications::DoNotDisturb` (`space n d`) sets the
+    session toggle of `notifications.enabled` to off, which every
+    context then reads, or ends it (`Store::session_toggle` tells
+    which); the snapshot's `notifications.do_not_disturb` says whether
+    it is on. The core's separate `do_not_disturb` input stays `false`.
+    That it silences is read from the code, not tested: the actor's
+    notify path asks the room-scope lookup for every event, and the
+    store puts the session layer in every context's stack
+    (`Store::stack`, read 2026-12-05). Left: a T1b step that turns it
+    on, has a peer send, and sees `notifications.withheld` stay where it
+    was;
   - the taskbar badge: GPUI 0.3.14 has no badge or overlay-icon API (no
     match in the `gpui-pre` platform crates, 2026-12-05). Built
     2026-12-05 (M6 S-wire4): the window title shows the core's
     `badge_total` as `(N) Kyubi`, over each account's rooms' unread
     highlights (`RoomEntry::highlights`, the SDK's client-side
     `num_unread_mentions`), and the snapshot's `notifications.badge`
-    gives it. Each account's sum over its rooms is a saturating sum in
-    the shell (`notifier.rs`, `account_counts`), a decision the core
-    could take (the rooms' counts in, the total out, NT-5's cap). Test:
+    gives it. Each account's sum over its rooms was a saturating sum in
+    the shell (`notifier.rs`, `account_counts`); it is the core's
+    `account_counts` since 2026-12-06 (run F8, NT-18), with the proof
+    that the total is the sum over every unmuted account's rooms. Test:
     `workspace::notifier::tests::the_title_shows_the_unmuted_highlights`.
     Left: hovering a total, or the account manager, breaking it down by
     account; whether the room list re-sends a room when only its counts
@@ -821,7 +845,11 @@ What M6 built is under Done. What is left of the rules in
   (GPUI's recording platform sees nothing) and the T1b step
   `notifications_withheld` in `kyubi-e2e/tests/gui.rs` (a peer's reply
   counted as withheld, none posted). A registry entry an earlier
-  automation session wrote stays until someone removes it.
+  automation session wrote stays until someone removes it. Which
+  delivery a session chooses, and that a process which never chose one
+  withholds, are the core's since 2026-12-06 (run F8, NT-19): `kyubi`
+  asks `delivery_for` through `Delivery::for_session`, and
+  `kyubi_ui::notify` asks `delivery_of` before every post.
 
   Built 2026-12-06 (M6 S5c,
   [D66](docs/architecture.md#decision-records)): an account's mute is
@@ -838,8 +866,8 @@ What M6 built is under Done. What is left of the rules in
   `workspace::notifier::tests::a_muted_account_adds_nothing_to_the_badge`
   (an account's own layer mutes it alone, and the total leaves it out).
 
-  Done when Q147 is answered, the badge and title show `badge_total`,
-  and the T1b tier sees a notification.
+  Done when Q147 is answered (it is, 2026-12-06: D65, built), the badge
+  and title show `badge_total`, and the T1b tier sees a notification.
 
 - [ ] Network decisions not yet made
   ([verification.md](docs/verification.md#account-policy-and-accepted-urls);

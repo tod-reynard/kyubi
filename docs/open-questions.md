@@ -817,6 +817,19 @@ document in brackets at the end of an entry is the one that raised it.
   keeps its live tail and context. Recorded as
   [D68](architecture.md#decision-records).
 
+- **Q153. Should the session-start rule allow for clock differences?**
+  D65 holds back an event whose `origin_server_ts` is older than the
+  session's start (NT-16, built 2026-12-06). The start is this machine's
+  clock and the timestamp is the sending server's. With no allowance, a
+  new event from a server whose clock runs behind this machine's by more
+  than the time since the session started is held back, and while this
+  machine's clock runs ahead of the servers', every event of that span
+  after the start is. Should the rule take a tolerance (how large), take
+  the start from the homeserver's clock where one is known, or stay as
+  it is? Two smaller readings are the owner's too: an event dated
+  exactly at the start is reported, and one whose time cannot be read is
+  not. [verification.md, accounts-and-crypto.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

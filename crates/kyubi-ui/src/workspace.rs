@@ -626,12 +626,15 @@ impl Workspace {
                 Ok(markers) => account.marker = Marker::new(account.order, &markers),
                 Err(_) => failed = true,
             }
-            // An account's mute (D66). One that cannot be read counts as
-            // not muted, so the badge total never hides highlights, and the
-            // status line says so.
+            // An account's mute (D66). What reading it gave counts as for
+            // the badge total is the core's (NT-20): one that cannot be read
+            // hides no highlights, and the status line says so.
             let muted = notifier::account_muted(&settings.0, &acct);
             mute_failed |= muted.is_none();
-            account.muted = muted.unwrap_or(false);
+            account.muted = kyubi_core::notify::muted_for_badge(&muted.map_or(
+                kyubi_core::notify::Read::Failed,
+                kyubi_core::notify::Read::Value,
+            ));
         }
         if failed {
             self.status = Some("An account marker could not be read from the settings".into());

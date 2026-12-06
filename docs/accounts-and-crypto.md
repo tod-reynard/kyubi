@@ -841,8 +841,11 @@ yet ([Q148](open-questions.md#for-the-user)). *Built (2026-12-05):*
 nothing that an account's first sync of a session delivers is reported,
 so the backlog of that sync does not notify (NT-10 of
 [verification.md](verification.md#10-notification-decision)). Later
-responses can still bring old events of rooms the session had not seen;
-which of those may notify is [Q147](open-questions.md#for-the-user).
+responses can still bring old events of rooms the session had not seen.
+*Built (2026-12-06, [D65][dr]):* an event whose `origin_server_ts` is
+older than the session's start is not reported either (NT-16), which
+answers [Q147](open-questions.md#for-the-user); the rule compares the
+sending server's clock with this machine's.
 *Built (2026-12-06, [D66][dr]):* an account's mute is the account-scope
 setting `notifications.muted`. Its actor reads it with the other
 notification settings of each event's (account, room), so a muted
