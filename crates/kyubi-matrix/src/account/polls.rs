@@ -18,6 +18,13 @@
 //! `kyubi_core::poll`'s inputs and asks `tally`, `may_end` and
 //! `results_visible` (D15, PL-1 to PL-12). Nothing here counts a vote.
 //!
+//! A vote's ballot is the core's too (`vote_ballot`, D67, PL-18 and
+//! PL-19): the actor passes where a poll's back-fill stands and the
+//! account's own responses that are still on their way. It notes each
+//! response when the room's send queue takes it, and drops the note when
+//! the queue reports the response cancelled, or once the event the queue
+//! says the server made of it is among the events held.
+//!
 //! The actor knows no module. The polls module's account hook sends
 //! [`PollCommand::Room`] with its resolution for a room, and the actor
 //! keeps poll relations only for rooms where that resolution is active:
@@ -33,7 +40,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use kyubi_core::attachment::{Generated, generated_text};
-use kyubi_core::poll::{BallotRefusal, DraftFault, check_poll_draft};
+use kyubi_core::poll::{Backfill, BallotRefusal, DraftFault, VoteRefusal, check_poll_draft};
 use kyubi_core::send::SendPermit;
 use matrix_sdk::event_handler::EventHandlerHandle;
 use matrix_sdk::room::{IncludeRelations, RelationsOptions};
@@ -53,7 +60,10 @@ use matrix_sdk::ruma::events::poll::unstable_start::{
 use matrix_sdk::ruma::events::relation::RelationType;
 use matrix_sdk::ruma::events::{AnyMessageLikeEventContent, AnySyncTimelineEvent};
 use matrix_sdk::ruma::serde::Raw;
-use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, TransactionId, UInt};
+use matrix_sdk::ruma::{
+    OwnedEventId, OwnedRoomId, OwnedTransactionId, OwnedUserId, RoomId, TransactionId, UInt,
+};
+use matrix_sdk::send_queue::RoomSendQueueUpdate;
 use matrix_sdk::{Client, Room};
 use matrix_sdk_ui::timeline::{Timeline, TimelineItem};
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -182,8 +192,8 @@ pub enum PollCommand {
     },
     /// Toggle an answer of a poll a row of the room's open timeline, or of
     /// one of its open thread timelines, shows: the ballot sent is the
-    /// core's `next_ballot` over the account's answers the tally counts
-    /// (PL-13 to PL-16).
+    /// core's `vote_ballot` over the events held and the account's own
+    /// responses still on their way (PL-13 to PL-19, D67).
     Respond {
         /// The panel's account, and the user's confirmation.
         send_as: SendAs,
@@ -302,9 +312,14 @@ pub enum PollError {
     #[error("{}", ballot_text(.0))]
     Ballot(BallotRefusal),
     /// The poll's responses are still being loaded, so the account's
-    /// ballot cannot be read yet.
+    /// ballot cannot be read yet (the core's `vote_ballot`, PL-18).
     #[error("the poll's responses are still loading")]
     NotLoaded,
+    /// The poll's earlier responses could not be loaded, so an answer the
+    /// account gave before may be missing from its ballot: no vote is sent
+    /// (the core's `vote_ballot`, PL-18, D67).
+    #[error("the poll's earlier responses could not be loaded, so a vote could drop an answer")]
+    Incomplete,
     /// ruma refused the answers: a poll has 1 to 20.
     #[error("a poll needs 1 to 20 answers")]
     Answers,
@@ -345,6 +360,7 @@ impl PollError {
                 BallotRefusal::Full => "ballot_full",
             },
             Self::NotLoaded => "not_loaded",
+            Self::Incomplete => "incomplete",
             Self::Answers => "answers",
             Self::Queue => "queue",
             Self::SendAs(_) => "send_as",
@@ -494,6 +510,18 @@ enum Kept {
     End,
 }
 
+/// A response of the account's own that the room's send queue took and
+/// that is not among a poll's kept events yet (PL-19).
+struct Queued {
+    /// The transaction the send queue queued it under.
+    txn: OwnedTransactionId,
+    /// The event the server made of it, once the queue said so: its echo
+    /// is known by this ID.
+    event: Option<OwnedEventId>,
+    /// The answer IDs it selects.
+    answers: Vec<String>,
+}
+
 /// One poll the actor keeps relations for.
 #[derive(Default)]
 struct Entry {
@@ -505,6 +533,9 @@ struct Entry {
     finished: bool,
     /// What its row carries, after the last publish.
     published: Option<Arc<PollRelations>>,
+    /// The account's own responses to the poll that are on their way, in
+    /// the order queued.
+    queued: Vec<Queued>,
 }
 
 /// The polls the actor keeps relations for, per room.
@@ -522,6 +553,12 @@ enum Request {
     Watch(OwnedRoomId, OwnedEventId),
     /// Keep a related event that arrived by sync.
     Live(OwnedRoomId, Raw<AnySyncTimelineEvent>),
+    /// The room's send queue reports that the server took the event queued
+    /// under a transaction, and which event it made of it.
+    Sent(OwnedRoomId, OwnedTransactionId, OwnedEventId),
+    /// The room's send queue reports that an event it held was cancelled
+    /// before it was sent.
+    Cancelled(OwnedRoomId, OwnedTransactionId),
 }
 
 /// The handle the actor's timeline tasks use: which poll relations a row
@@ -564,19 +601,62 @@ impl PollWatch {
             .send(Request::Watch(room.to_owned(), event.to_owned()));
     }
 
-    /// What the actor published for the poll whose start is `poll`, in
-    /// `room`: `None` while its back-fill has not ended, or where the
-    /// room's polls are not kept.
-    fn relations(&self, room: &RoomId, poll: &OwnedEventId) -> Option<Arc<PollRelations>> {
+    /// What a vote reads of the poll whose start is `poll`, in `room`, as
+    /// the core's `vote_ballot` takes it: where the poll's back-fill
+    /// stands, what the actor published for it, and the answers of each
+    /// response of the account's own that is still on its way, in the
+    /// order queued. This converts: a back-fill that has not ended is
+    /// `Loading`, as is that of a poll the actor keeps nothing for, whose
+    /// back-fill has not begun; one that ended is `Complete` or `Failed`
+    /// as it brought every page or not.
+    fn vote_facts(
+        &self,
+        room: &RoomId,
+        poll: &OwnedEventId,
+    ) -> (Backfill, Arc<PollRelations>, Vec<Vec<String>>) {
         let store = self
             .store
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let entry = store.polls.get(room)?.get(poll)?;
-        if entry.finished {
-            entry.published.clone()
-        } else {
-            None
+        let Some(entry) = store.polls.get(room).and_then(|polls| polls.get(poll)) else {
+            return (Backfill::Loading, Arc::default(), Vec::new());
+        };
+        let backfill = match (entry.finished, entry.complete) {
+            (false, _) => Backfill::Loading,
+            (true, true) => Backfill::Complete,
+            (true, false) => Backfill::Failed,
+        };
+        (
+            backfill,
+            entry.published.clone().unwrap_or_default(),
+            entry.queued.iter().map(|q| q.answers.clone()).collect(),
+        )
+    }
+
+    /// Notes that the room's send queue took a response of the account's
+    /// own to `poll`, with `answers`, under the transaction `txn`: until
+    /// its echo is kept, a vote starts from it (PL-19).
+    fn queued(
+        &self,
+        room: &RoomId,
+        poll: &OwnedEventId,
+        txn: OwnedTransactionId,
+        answers: Vec<String>,
+    ) {
+        let mut store = self
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(entry) = store
+            .polls
+            .get_mut(room)
+            .and_then(|polls| polls.get_mut(poll))
+        {
+            entry.queued.push(Queued {
+                txn,
+                event: None,
+                answers,
+            });
         }
     }
 
@@ -593,6 +673,9 @@ pub struct Polls {
     keys: Keys,
     watch: PollWatch,
     handlers: HashMap<OwnedRoomId, EventHandlerHandle>,
+    /// Per room whose polls are kept, the task that passes on what its
+    /// send queue reports.
+    queues: HashMap<OwnedRoomId, tokio::task::JoinHandle<()>>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -617,6 +700,7 @@ impl Polls {
             keys,
             watch,
             handlers: HashMap::new(),
+            queues: HashMap::new(),
             task,
         }
     }
@@ -631,6 +715,9 @@ impl Polls {
         self.task.abort();
         for (_, handle) in self.handlers.drain() {
             self.client.remove_event_handler(handle);
+        }
+        for (_, task) in self.queues.drain() {
+            task.abort();
         }
     }
 
@@ -689,7 +776,20 @@ impl Polls {
                 let result = match Box::pin(self.poll_of(room, row, timeline)).await {
                     Ok(found) => match self.ballot(&found, &answer) {
                         Ok(answers) => {
-                            Box::pin(respond(permit, &found.room, names, found.poll, answers)).await
+                            let queued = Box::pin(respond(
+                                permit,
+                                &found.room,
+                                names,
+                                found.poll.clone(),
+                                answers.clone(),
+                            ))
+                            .await;
+                            // The next vote starts from this response until
+                            // its echo is among the events held (PL-19).
+                            queued.map(|txn| {
+                                self.watch
+                                    .queued(found.room.room_id(), &found.poll, txn, answers);
+                            })
                         }
                         Err(e) => Err(e),
                     },
@@ -749,6 +849,43 @@ impl Polls {
         if !active && let Some(handle) = self.handlers.remove(&room_id) {
             self.client.remove_event_handler(handle);
         }
+        // What the room's send queue reports of the events it took goes to
+        // the aggregator, which knows the account's own poll responses by
+        // their transactions (PL-19).
+        if active
+            && !self.queues.contains_key(&room_id)
+            && let Some(sdk_room) = self.client.get_room(&room_id)
+        {
+            let requests = self.watch.requests.clone();
+            let id = room_id.clone();
+            let queue = sdk_room.send_queue();
+            let reports = async move {
+                let Ok((_waiting, mut updates)) = queue.subscribe().await else {
+                    return;
+                };
+                loop {
+                    let request = match updates.recv().await {
+                        Ok(RoomSendQueueUpdate::SentEvent {
+                            transaction_id,
+                            event_id,
+                        }) => Request::Sent(id.clone(), transaction_id, event_id),
+                        Ok(RoomSendQueueUpdate::CancelledLocalEvent { transaction_id }) => {
+                            Request::Cancelled(id.clone(), transaction_id)
+                        }
+                        Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(broadcast::error::RecvError::Closed) => break,
+                    };
+                    if requests.send(request).is_err() {
+                        break;
+                    }
+                }
+            };
+            self.queues
+                .insert(room_id.clone(), tokio::spawn(reports.in_current_span()));
+        }
+        if !active && let Some(task) = self.queues.remove(&room_id) {
+            task.abort();
+        }
         // Rows are converted again: they gain or lose their relations.
         let _signalled = self.watch.changes.send(room_id);
     }
@@ -767,31 +904,37 @@ impl Polls {
     }
 
     /// The ballot a toggle of `answer` sends in the poll `found`: the start
-    /// parsed from its row's JSON and the relations the actor published,
-    /// converted, and the core's answer (`poll_start::ballot`). Until the
-    /// poll's back-fill has ended nothing is sent, since the account's
-    /// earlier answers may be missing; after that the ballot is read from
-    /// what the actor holds (all of it when the back-fill failed), which
-    /// gains the account's own response only when the server echoes it.
+    /// parsed from its row's JSON, the relations the actor published, where
+    /// their back-fill stands and the account's own responses still on
+    /// their way, converted, and the core's answer (`poll_start::ballot`,
+    /// the core's `vote_ballot`). The core sends nothing until the poll's
+    /// back-fill has ended, nor after it failed, since an earlier answer of
+    /// the account may be missing; and it starts the vote from the
+    /// account's own response queued last where one is not echoed yet
+    /// (PL-18, PL-19, D67).
     fn ballot(&self, found: &FoundPoll, answer: &AnswerRef) -> Result<Vec<String>, PollError> {
         let start = found
             .json
             .as_deref()
             .and_then(parse_start)
             .ok_or(PollError::NoSuchPoll)?;
-        let relations = self
-            .watch
-            .relations(found.room.room_id(), &found.poll)
-            .ok_or(PollError::NotLoaded)?;
+        let (backfill, relations, queued) =
+            self.watch.vote_facts(found.room.room_id(), &found.poll);
         let own = self.client.user_id().ok_or(PollError::Gone)?;
         ballot(
             &start,
             self.keys.user(&found.creator).0,
             self.keys.user(own).0,
             &relations,
+            backfill,
+            &queued,
             answer,
         )
-        .map_err(PollError::Ballot)
+        .map_err(|refusal| match refusal {
+            VoteRefusal::Loading => PollError::NotLoaded,
+            VoteRefusal::Incomplete => PollError::Incomplete,
+            VoteRefusal::Ballot(refusal) => PollError::Ballot(refusal),
+        })
     }
 
     /// The room and start event of a poll a row shows, and its creator.
@@ -935,14 +1078,14 @@ async fn create(
 }
 
 /// Queues a response through the room's send queue, under the send-as
-/// check's permit.
+/// check's permit, and returns the transaction it was queued under.
 async fn respond(
     _permit: SendPermit,
     room: &Room,
     names: PollNames,
     poll: OwnedEventId,
     answers: Vec<String>,
-) -> Result<(), PollError> {
+) -> Result<OwnedTransactionId, PollError> {
     let content = match names {
         PollNames::Unstable => AnyMessageLikeEventContent::UnstablePollResponse(
             UnstablePollResponseEventContent::new(answers, poll),
@@ -954,7 +1097,7 @@ async fn respond(
     room.send_queue()
         .send(content)
         .await
-        .map(|_handle| ())
+        .map(|handle| handle.transaction_id().to_owned())
         .map_err(|_refused| PollError::Queue)
 }
 
@@ -1007,6 +1150,12 @@ impl Aggregator {
                                 backfill(client, keys, watch, room, poll).in_current_span(),
                             );
                         }
+                        Some(Request::Sent(room, txn, event)) => {
+                            sent(&self.watch, &room, &txn, &event);
+                        }
+                        Some(Request::Cancelled(room, txn)) => {
+                            cancelled(&self.watch, &room, &txn);
+                        }
                         Some(Request::Live(room, raw)) => {
                             let changed = match parse_related(raw.json().get()) {
                                 Some(related) => keep(&self.watch, &room, related),
@@ -1026,6 +1175,41 @@ impl Aggregator {
                 Some(_done) = backfills.join_next(), if !backfills.is_empty() => {}
             }
         }
+    }
+}
+
+/// Notes that the server made `event` of the response queued under `txn`:
+/// its echo is known by that ID from now on, and where the echo is among
+/// the events held already, the response is no longer on its way.
+fn sent(watch: &PollWatch, room: &RoomId, txn: &TransactionId, event: &OwnedEventId) {
+    let mut store = watch
+        .store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(polls) = store.polls.get_mut(room) else {
+        return;
+    };
+    for entry in polls.values_mut() {
+        if entry.kept.iter().any(|(id, ..)| id == event) {
+            entry.queued.retain(|q| q.txn != txn);
+        } else if let Some(queued) = entry.queued.iter_mut().find(|q| q.txn == txn) {
+            queued.event = Some(event.clone());
+        }
+    }
+}
+
+/// Forgets a response the send queue cancelled before it was sent: it is
+/// no longer on its way.
+fn cancelled(watch: &PollWatch, room: &RoomId, txn: &TransactionId) {
+    let mut store = watch
+        .store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(polls) = store.polls.get_mut(room) else {
+        return;
+    };
+    for entry in polls.values_mut() {
+        entry.queued.retain(|q| q.txn != txn);
     }
 }
 
@@ -1056,6 +1240,9 @@ fn keep(watch: &PollWatch, room: &RoomId, event: RelatedEvent) -> bool {
     let Some(entry) = polls.get_mut(&poll) else {
         return false;
     };
+    // The echo of a response the account queued here: it is among the
+    // events held from now on, and no longer on its way (PL-19).
+    entry.queued.retain(|q| q.event.as_ref() != Some(&event.id));
     if entry.kept.iter().any(|(id, ..)| *id == event.id) {
         return false;
     }

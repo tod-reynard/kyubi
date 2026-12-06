@@ -2407,6 +2407,21 @@ debug_variants!(crate::poll::DraftFault {
     NoSelections,
     TooManySelections,
 });
+debug_variants!(crate::poll::Backfill {
+    Loading,
+    Complete,
+    Failed,
+});
+
+impl fmt::Debug for crate::poll::VoteRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Loading => f.write_str("Loading"),
+            Self::Incomplete => f.write_str("Incomplete"),
+            Self::Ballot(refusal) => f.debug_tuple("Ballot").field(refusal).finish(),
+        }
+    }
+}
 
 // Attachment decisions (AT-1 to AT-8). A poll's question and answers, a
 // caption and an original file name are the user's: kinds are named and

@@ -3,7 +3,7 @@
 //! The poll tally: which responses to a poll count, and for which answers.
 //!
 //! Component 26 of [verification.md](../../../docs/verification.md),
-//! properties PL-1 to PL-17. The rules are MSC3381's (read 2026-12-03 from
+//! properties PL-1 to PL-19. The rules are MSC3381's (read 2026-12-03 from
 //! the proposal's text on the `main` branch of matrix-spec-proposals), in the
 //! reading of ruma-events 0.36.0's `compile_poll_results`, which matrix-sdk
 //! 0.20 uses for the polls it aggregates itself:
@@ -30,6 +30,12 @@
 //! and [`check_poll_draft`], whether a drafted poll can be sent (PL-17).
 //! The second reads the question and the answers as text, to tell a blank
 //! one, and keeps none of it.
+//!
+//! [`vote_ballot`] is the whole of a vote (D67, PL-18 and PL-19): whether
+//! the account can vote at all, which waits for the poll's related events
+//! to be back-filled and is refused when that failed, and the ballot the
+//! toggle starts from, which is the account's own response that is still
+//! on its way where there is one, and what the tally counts otherwise.
 use vstd::prelude::*;
 
 verus! {
@@ -344,6 +350,96 @@ pub closed spec fn spec_next_ballot(
     }
 }
 
+/// PL-19. The answers the tally counts a user for, among the poll's first
+/// `n` answers, in the poll's order.
+pub closed spec fn spec_counted_upto(
+    answers: Seq<u64>,
+    max_selections: u64,
+    responses: Seq<PollResponse>,
+    closed_at: Option<u64>,
+    user: u64,
+    n: nat,
+) -> Seq<u64>
+    recommends
+        n <= answers.len(),
+    decreases n,
+{
+    if n == 0 {
+        Seq::empty()
+    } else {
+        let before = spec_counted_upto(
+            answers,
+            max_selections,
+            responses,
+            closed_at,
+            user,
+            (n - 1) as nat,
+        );
+        if spec_votes(answers, max_selections, responses, closed_at, answers[n - 1]).contains(
+            user,
+        ) {
+            before.push(answers[n - 1])
+        } else {
+            before
+        }
+    }
+}
+
+/// PL-19. The answers the tally counts a user for, in the poll's order.
+pub closed spec fn spec_counted(
+    answers: Seq<u64>,
+    max_selections: u64,
+    responses: Seq<PollResponse>,
+    closed_at: Option<u64>,
+    user: u64,
+) -> Seq<u64> {
+    spec_counted_upto(answers, max_selections, responses, closed_at, user, answers.len())
+}
+
+/// PL-19. The ballot a vote starts from: the selections of the account's
+/// own response queued last, where one is still on its way, and otherwise
+/// the answers the tally counts the account for.
+pub closed spec fn spec_vote_start(counted: Seq<u64>, queued: Seq<Vec<u64>>) -> Seq<u64> {
+    if queued.len() > 0 {
+        queued.last()@
+    } else {
+        counted
+    }
+}
+
+/// PL-18, PL-19. The ballot an account sends when it toggles `answer`, or
+/// why it sends none. While the poll's related events are still being
+/// back-filled, and after the back-fill failed, nothing is sent and nothing
+/// else is read. Otherwise the toggle is `spec_next_ballot`'s over the
+/// ballot the vote starts from, for the poll as the events held close it.
+pub closed spec fn spec_vote_ballot(
+    answers: Seq<u64>,
+    max_selections: u64,
+    creator: u64,
+    ends: Seq<PollEnd>,
+    responses: Seq<PollResponse>,
+    own: u64,
+    backfill: Backfill,
+    queued: Seq<Vec<u64>>,
+    answer: u64,
+) -> Result<Seq<u64>, VoteRefusal> {
+    match backfill {
+        Backfill::Loading => Err(VoteRefusal::Loading),
+        Backfill::Failed => Err(VoteRefusal::Incomplete),
+        Backfill::Complete => {
+            let closed_at = spec_closed_at(creator, ends);
+            let start = spec_vote_start(
+                spec_counted(answers, max_selections, responses, closed_at, own),
+                queued,
+            );
+            match spec_next_ballot(answers, max_selections, closed_at is Some, start, answer) {
+                Ok(ballot) => Ok(ballot),
+                Err(refusal) => Err(VoteRefusal::Ballot(refusal)),
+            }
+        },
+    }
+}
+
 /// PL-17. Whether a byte is blank: a space, a tab, a line feed or a carriage
 /// return.
 pub closed spec fn spec_blank_byte(byte: u8) -> bool {
@@ -401,6 +497,30 @@ pub enum BallotRefusal {
     /// The account's ballot already holds as many answers as one user may
     /// select.
     Full,
+}
+
+/// Where the back-fill of a poll's related events stands.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Backfill {
+    /// It has not ended: older related events may be missing.
+    Loading,
+    /// It ended and brought every page.
+    Complete,
+    /// It ended on an error: older related events may be missing for good.
+    Failed,
+}
+
+/// Why a vote sends no ballot. The variants are in the order the conditions
+/// are checked.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum VoteRefusal {
+    /// The poll's related events are still being back-filled.
+    Loading,
+    /// The back-fill failed, so an earlier answer of the account may be
+    /// missing.
+    Incomplete,
+    /// The toggle itself sends none.
+    Ballot(BallotRefusal),
 }
 
 /// What keeps a drafted poll from being sent. The variants are in the order
@@ -1057,6 +1177,161 @@ pub fn next_ballot(poll: &Poll, closed: bool, counted: &[u64], answer: u64) -> (
     } else {
         held.push(answer);
         Ok(held)
+    }
+}
+
+/// The answers the tally counts a user for, from the tally's lists
+/// (PL-19).
+fn counted_for(
+    answers: &[u64],
+    votes: &[Vec<u64>],
+    user: u64,
+    Ghost(max_selections): Ghost<u64>,
+    Ghost(responses): Ghost<Seq<PollResponse>>,
+    Ghost(closed_at): Ghost<Option<u64>>,
+) -> (counted: Vec<u64>)
+    requires
+        votes@.len() == answers@.len(),
+        forall|b: int|
+            0 <= b < votes@.len() ==> (#[trigger] votes@[b])@ == spec_votes(
+                answers@,
+                max_selections,
+                responses,
+                closed_at,
+                answers@[b],
+            ),
+    ensures
+        counted@ == spec_counted(answers@, max_selections, responses, closed_at, user),
+{
+    let mut counted: Vec<u64> = Vec::new();
+    let mut a: usize = 0;
+    while a < answers.len()
+        invariant
+            a <= answers@.len(),
+            votes@.len() == answers@.len(),
+            forall|b: int|
+                0 <= b < votes@.len() ==> (#[trigger] votes@[b])@ == spec_votes(
+                    answers@,
+                    max_selections,
+                    responses,
+                    closed_at,
+                    answers@[b],
+                ),
+            counted@ == spec_counted_upto(
+                answers@,
+                max_selections,
+                responses,
+                closed_at,
+                user,
+                a as nat,
+            ),
+        decreases answers@.len() - a,
+    {
+        if is_answer(votes[a].as_slice(), user) {
+            counted.push(answers[a]);
+        }
+        a += 1;
+    }
+    counted
+}
+
+/// Decides the ballot an account sends when the user toggles the answer
+/// `answer` of a poll, or why it sends none, from everything the account
+/// knows of the poll. `ends` and `responses` are the poll's related events
+/// the account holds, as [`tally`] takes them, and `own` is the account's
+/// user. `backfill` says where the back-fill of those events stands.
+/// `queued` holds the selections of each response of the account's own to
+/// this poll that is not among `responses` yet, queued or sent and not yet
+/// echoed, in the order they were queued.
+///
+/// - PL-18 (D67): while the back-fill has not ended, and after it failed,
+///   no ballot is sent and nothing else is read: an earlier answer of the
+///   account may be missing from the events held.
+/// - PL-19 (D67): the vote starts from the account's own response queued
+///   last, where one is still on its way, and otherwise from the answers
+///   the tally counts the account for. So a second toggle before the first
+///   one's echo keeps the first one's answer.
+/// - PL-13 to PL-16: from there the ballot is [`next_ballot`]'s, for the
+///   poll as the events held close it.
+/// - PL-12: the function has no precondition and never panics.
+///
+/// # Errors
+///
+/// PL-18 and PL-15: why no ballot is sent, the first condition that fails
+/// in the order of [`VoteRefusal`]'s variants.
+pub fn vote_ballot(
+    poll: &Poll,
+    ends: &[PollEnd],
+    responses: &[PollResponse],
+    own: u64,
+    backfill: Backfill,
+    queued: &[Vec<u64>],
+    answer: u64,
+) -> (r: Result<Vec<u64>, VoteRefusal>)
+    ensures
+        r matches Ok(ballot) ==> spec_vote_ballot(
+            spec_answers(poll.answers@),
+            poll.max_selections,
+            poll.creator,
+            ends@,
+            responses@,
+            own,
+            backfill,
+            queued@,
+            answer,
+        ) == Ok::<Seq<u64>, VoteRefusal>(ballot@),
+        r matches Err(refusal) ==> spec_vote_ballot(
+            spec_answers(poll.answers@),
+            poll.max_selections,
+            poll.creator,
+            ends@,
+            responses@,
+            own,
+            backfill,
+            queued@,
+            answer,
+        ) == Err::<Seq<u64>, VoteRefusal>(refusal),
+        // PL-18. No vote before the back-fill ended, or after it failed.
+        backfill is Loading ==> r == Err::<Vec<u64>, VoteRefusal>(VoteRefusal::Loading),
+        backfill is Failed ==> r == Err::<Vec<u64>, VoteRefusal>(VoteRefusal::Incomplete),
+        r is Ok ==> backfill is Complete,
+        // PL-15. Never for a closed poll or an answer the poll lacks.
+        r is Ok ==> spec_closed_at(poll.creator, ends@) is None && spec_answers(
+            poll.answers@,
+        ).contains(answer),
+        // PL-16. The tally counts the ballot exactly as it is sent.
+        r matches Ok(ballot) ==> {
+            &&& ballot@.len() <= poll.max_selections
+            &&& ballot@.no_duplicates()
+            &&& !spec_spoiled(spec_answers(poll.answers@), ballot@)
+            &&& spec_ballot(spec_answers(poll.answers@), poll.max_selections, ballot@) == ballot@
+        },
+{
+    match backfill {
+        Backfill::Loading => Err(VoteRefusal::Loading),
+        Backfill::Failed => Err(VoteRefusal::Incomplete),
+        Backfill::Complete => {
+            let tallied = tally(poll, ends, responses);
+            let answers = kept_answers(poll.answers.as_slice());
+            let counted = counted_for(
+                answers.as_slice(),
+                tallied.votes.as_slice(),
+                own,
+                Ghost(poll.max_selections),
+                Ghost(responses@),
+                Ghost(tallied.closed_at),
+            );
+            let waiting = queued.len();
+            let start = if waiting > 0 {
+                queued[waiting - 1].as_slice()
+            } else {
+                counted.as_slice()
+            };
+            match next_ballot(poll, tallied.closed_at.is_some(), start, answer) {
+                Ok(ballot) => Ok(ballot),
+                Err(refusal) => Err(VoteRefusal::Ballot(refusal)),
+            }
+        },
     }
 }
 
@@ -2160,6 +2435,198 @@ pub proof fn lemma_pl16_a_ballot_is_counted_as_sent(
             assert(ballot.contains(ballot[i]));
         }
     }
+}
+
+/// A list with one more entry holds what it held and the new entry.
+proof fn lemma_push_holds(list: Seq<u64>, key: u64)
+    ensures
+        forall|k: u64| #[trigger] list.push(key).contains(k) <==> list.contains(k) || k == key,
+{
+    let grown = list.push(key);
+    assert forall|k: u64| #[trigger] grown.contains(k) <==> list.contains(k) || k == key by {
+        if list.contains(k) {
+            let i = choose|i: int| 0 <= i < list.len() && list[i] == k;
+            assert(grown[i] == k);
+        }
+        if k == key {
+            assert(grown[list.len() as int] == k);
+        }
+        if grown.contains(k) {
+            let i = choose|i: int| 0 <= i < grown.len() && grown[i] == k;
+        }
+    }
+}
+
+/// The answers counted for a user among the poll's first `n` are exactly
+/// those of them whose list of votes holds the user (PL-19).
+proof fn lemma_counted_upto(
+    answers: Seq<u64>,
+    max_selections: u64,
+    responses: Seq<PollResponse>,
+    closed_at: Option<u64>,
+    user: u64,
+    n: nat,
+)
+    requires
+        n <= answers.len(),
+    ensures
+        forall|k: u64| #[trigger]
+            spec_counted_upto(answers, max_selections, responses, closed_at, user, n).contains(k)
+                <==> answers.take(n as int).contains(k) && spec_votes(
+                answers,
+                max_selections,
+                responses,
+                closed_at,
+                k,
+            ).contains(user),
+        spec_counted_upto(answers, max_selections, responses, closed_at, user, n).len() <= n,
+    decreases n,
+{
+    if n > 0 {
+        let before = spec_counted_upto(
+            answers,
+            max_selections,
+            responses,
+            closed_at,
+            user,
+            (n - 1) as nat,
+        );
+        let last = answers[n - 1];
+        lemma_counted_upto(answers, max_selections, responses, closed_at, user, (n - 1) as nat);
+        lemma_push_holds(before, last);
+        assert forall|k: u64|
+            answers.take(n as int).contains(k) <==> answers.take(n - 1).contains(k) || last
+                == k by {
+            lemma_take_contains_step(answers, n, k);
+        }
+    } else {
+        assert(answers.take(0) =~= Seq::<u64>::empty());
+    }
+}
+
+/// PL-18. No vote before the back-fill ended, or after it failed: while
+/// the poll's related events are being back-filled the vote is refused as
+/// `Loading`, and after a failed back-fill as `Incomplete`, whatever the
+/// events held, the responses queued and the answer are. A ballot is sent
+/// only after a complete back-fill, and then it is `spec_next_ballot`'s
+/// over the ballot the vote starts from, with its refusals passed on.
+pub proof fn lemma_pl18_no_vote_before_the_backfill_ended(
+    answers: Seq<u64>,
+    max_selections: u64,
+    creator: u64,
+    ends: Seq<PollEnd>,
+    responses: Seq<PollResponse>,
+    own: u64,
+    backfill: Backfill,
+    queued: Seq<Vec<u64>>,
+    answer: u64,
+)
+    ensures
+        ({
+            let vote = spec_vote_ballot(
+                answers,
+                max_selections,
+                creator,
+                ends,
+                responses,
+                own,
+                backfill,
+                queued,
+                answer,
+            );
+            let closed_at = spec_closed_at(creator, ends);
+            let toggle = spec_next_ballot(
+                answers,
+                max_selections,
+                closed_at is Some,
+                spec_vote_start(
+                    spec_counted(answers, max_selections, responses, closed_at, own),
+                    queued,
+                ),
+                answer,
+            );
+            &&& backfill is Loading ==> vote == Err::<Seq<u64>, VoteRefusal>(VoteRefusal::Loading)
+            &&& backfill is Failed ==> vote == Err::<Seq<u64>, VoteRefusal>(VoteRefusal::Incomplete)
+            &&& vote is Ok ==> backfill is Complete
+            &&& backfill is Complete ==> (toggle matches Ok(ballot) ==> vote == Ok::<
+                Seq<u64>,
+                VoteRefusal,
+            >(ballot))
+            &&& backfill is Complete ==> (toggle matches Err(refusal) ==> vote == Err::<
+                Seq<u64>,
+                VoteRefusal,
+            >(VoteRefusal::Ballot(refusal)))
+        }),
+{
+}
+
+/// PL-19. The ballot a vote starts from: with no response of the account's
+/// own on its way, the answers the tally counts the account for, which are
+/// exactly the poll's answers whose list of votes holds the account; and
+/// otherwise the selections of the response queued last, whatever the
+/// tally counts.
+pub proof fn lemma_pl19_the_ballot_a_vote_starts_from(
+    answers: Seq<u64>,
+    max_selections: u64,
+    responses: Seq<PollResponse>,
+    closed_at: Option<u64>,
+    own: u64,
+    queued: Seq<Vec<u64>>,
+    last: Vec<u64>,
+    key: u64,
+)
+    ensures
+        ({
+            let counted = spec_counted(answers, max_selections, responses, closed_at, own);
+            &&& spec_vote_start(counted, Seq::empty()) == counted
+            &&& spec_vote_start(counted, queued.push(last)) == last@
+            &&& counted.contains(key) <==> answers.contains(key) && spec_votes(
+                answers,
+                max_selections,
+                responses,
+                closed_at,
+                key,
+            ).contains(own)
+            &&& counted.len() <= answers.len()
+        }),
+{
+    lemma_counted_upto(answers, max_selections, responses, closed_at, own, answers.len());
+    assert(answers.take(answers.len() as int) =~= answers);
+}
+
+/// PL-19. A second toggle keeps the first one's answer. The ballot a first
+/// toggle queued is held as it is when the next vote starts from it. So a
+/// second toggle that takes an answer out leaves every other answer of the
+/// queued ballot, and one that puts an answer in, in a poll of more than
+/// one selection with room left, keeps every answer of the queued ballot
+/// beside the new one.
+pub proof fn lemma_pl19_a_second_toggle_keeps_the_first(
+    answers: Seq<u64>,
+    max_selections: u64,
+    counted: Seq<u64>,
+    first: u64,
+    second: u64,
+    key: u64,
+)
+    requires
+        spec_next_ballot(answers, max_selections, false, counted, first) is Ok,
+        answers.contains(second),
+    ensures
+        ({
+            let queued = spec_next_ballot(answers, max_selections, false, counted, first)->Ok_0;
+            let next = spec_next_ballot(answers, max_selections, false, queued, second);
+            &&& spec_held(answers, max_selections, queued) == queued
+            &&& queued.contains(second) ==> (next matches Ok(ballot) && (ballot.contains(key)
+                <==> queued.contains(key) && key != second))
+            &&& !queued.contains(second) && max_selections != 1 && queued.len() < max_selections
+                ==> (next matches Ok(ballot) && (ballot.contains(key) <==> queued.contains(key)
+                || key == second))
+        }),
+{
+    let queued = spec_next_ballot(answers, max_selections, false, counted, first)->Ok_0;
+    lemma_pl16_a_ballot_is_counted_as_sent(answers, max_selections, false, counted, first);
+    lemma_pl13_the_held_ballot(answers, max_selections, queued);
+    lemma_pl14_toggling_takes_out_or_puts_in(answers, max_selections, queued, second, key);
 }
 
 /// PL-17. A drafted poll that can be sent: its question is not blank, it

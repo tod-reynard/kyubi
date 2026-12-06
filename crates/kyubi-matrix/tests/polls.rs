@@ -1017,9 +1017,11 @@ async fn toggle(a: &mut Account, answer: AnswerRef) -> Result<(), PollError> {
     .await
 }
 
-/// PL-13 to PL-16 in the actor: in a poll of two selections where the
-/// tally counts the account for `a`, toggling `b` sends both, and toggling
-/// `a` (by its number, as a key binding names it) takes it out.
+/// PL-13 to PL-16 and PL-19 in the actor: in a poll of two selections
+/// where the tally counts the account for `a`, toggling `b` sends both.
+/// Toggling `a` then (by its number, as a key binding names it), before
+/// the first response's echo, starts from the ballot just queued and takes
+/// `a` out of it: `b` stays (D67).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_toggle_sends_the_cores_next_ballot() {
     let mut a = voter(&poll_of_two(), &["a"]).await;
@@ -1031,9 +1033,71 @@ async fn a_toggle_sends_the_cores_next_ballot() {
         .expect("the ballot without the first answer is queued");
     assert_eq!(
         sent_ballots(&a, 2).await,
-        [json!(["a", "b"]), json!([])],
-        "the core's ballots, each from the relations the actor held"
+        [json!(["a", "b"]), json!(["b"])],
+        "the second toggle starts from the response still on its way"
     );
+}
+
+/// PL-19 in the actor: once a queued response's echo is among the events
+/// the actor holds, the next vote starts from the tally again. The account
+/// queues `a` and `b`; the server takes the response as `$sent`, and its
+/// echo arrives by sync; then a later response of the account, from
+/// another device, takes its vote back. Toggling `a` now sends `a` alone:
+/// the response that was queued no longer stands in for the tally.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_echoed_response_no_longer_stands_in_for_the_tally() {
+    let mut a = voter(&poll_of_two(), &["a"]).await;
+    let user = a.client.user_id().expect("logged in").to_string();
+    toggle(&mut a, AnswerRef::Id("b".to_owned()))
+        .await
+        .expect("queued");
+    assert_eq!(sent_ballots(&a, 1).await, [json!(["a", "b"])]);
+    // The send queue's report that the server took it reaches the actor
+    // before the echo does.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let echo = response("$sent:hs.test", &user, 3_000, false, &["a", "b"]);
+    let elsewhere = response("$elsewhere:hs.test", &user, 4_000, false, &[]);
+    a.server
+        .sync_room(
+            &a.client,
+            JoinedRoomBuilder::new(room())
+                .add_timeline_event(sync_event(&echo))
+                .add_timeline_event(sync_event(&elsewhere)),
+        )
+        .await;
+    let _held = a.until("the echo", |p| p.responses.len() == 3).await;
+    toggle(&mut a, AnswerRef::Id("a".to_owned()))
+        .await
+        .expect("queued");
+    assert_eq!(
+        sent_ballots(&a, 2).await,
+        [json!(["a", "b"]), json!(["a"])],
+        "the vote starts from the tally once the echo is held"
+    );
+}
+
+/// PL-18 in the actor (D67): after the poll's back-fill failed, an earlier
+/// answer of the account may be missing from what the actor holds, and a
+/// vote is refused rather than sent over it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_vote_after_a_failed_backfill_is_refused() {
+    let mut a = account_with(0, &poll_of_two()).await;
+    a.server.mock_room_relations().error500().mount().await;
+    a.activate().await;
+    let failed = a.until("the back-fill's end", |_| true).await;
+    assert!(!failed.complete, "the back-fill failed");
+    a.server.mock_room_state_encryption().plain().mount().await;
+    a.server
+        .mock_room_send()
+        .ok(event_id!("$sent:hs.test"))
+        .mount()
+        .await;
+    assert!(matches!(
+        toggle(&mut a, AnswerRef::Id("a".to_owned())).await,
+        Err(PollError::Incomplete)
+    ));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(a.sent().await.is_empty(), "nothing was sent");
 }
 
 /// In a poll of one selection a new answer replaces the old one (PL-14).
