@@ -17,7 +17,7 @@ use kyubi_core::room_list::{EditorFacts, space_edit_permit, space_editors};
 use kyubi_core::space::{BrowserContext, browse_as, hierarchy_permit};
 use kyubi_e2e_peer::Peer;
 use kyubi_matrix::account::actor::{AccountHandle as _, Command};
-use kyubi_matrix::account::space_edits::{EditorLocal, SpaceEdit};
+use kyubi_matrix::account::space_edits::{EditorLocal, SpaceEdit, SpaceEditError};
 use kyubi_matrix::account::spaces::{
     HierarchyUpdate, JoinedRoom, Membership, Paging, SpaceChild, SpaceRef, SpaceTarget, join_reply,
     space_reply,
@@ -256,6 +256,19 @@ async fn edit_child(
     child: &SpaceRef,
     edit: SpaceEdit,
 ) {
+    try_edit_child(kyubi, permit, space, child, edit)
+        .await
+        .expect("the edit is made");
+}
+
+/// Sends an edit as [`edit_child`] does and returns the actor's answer.
+async fn try_edit_child(
+    kyubi: &Kyubi,
+    permit: kyubi_core::room_list::SpaceEditPermit,
+    space: &SpaceRef,
+    child: &SpaceRef,
+    edit: SpaceEdit,
+) -> Result<(), SpaceEditError> {
     let (done, answer) = space_reply();
     kyubi
         .handle
@@ -267,10 +280,7 @@ async fn edit_child(
             done,
         })
         .expect("the actor takes commands");
-    answer
-        .await
-        .expect("the actor answers")
-        .expect("the edit is made");
+    answer.await.expect("the actor answers")
 }
 
 /// The `via` list of `space`'s `m.space.child` event for `child`, as
@@ -304,8 +314,9 @@ async fn via(peer: &Peer, space: &OwnedRoomId, child: &OwnedRoomId) -> Option<Ve
 /// (D63, RL-7, RL-15): peer-a makes a space and a room, invites kyubi-a to
 /// both and gives it the level `m.space.child` needs in the space. kyubi-a
 /// joins them; its actor reports, from local state, an editor the core
-/// offers; the core's permit for it adds the room to the space and then
-/// removes it, and peer-a reads each change. kyubi-b, which has joined
+/// offers; the core's permit for it adds the room to the space and then,
+/// once kyubi-a's own state shows the child, removes it, and peer-a reads
+/// each change. kyubi-b, which has joined
 /// neither, is offered nothing and gets no permit.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the T1a homeserver; run it through `just e2e`"]
@@ -407,8 +418,19 @@ async fn a_space_child_is_added_and_removed_through_the_permitted_account() {
         "peer-a reads the room as a child of the space"
     );
 
-    let permit = space_edit_permit(1, &candidates, AcctRef::new(1)).expect("kyubi-a's permit");
-    edit_child(&a, permit, &space, &child, SpaceEdit::Remove).await;
+    // kyubi-a removes the room once its own sync has brought the child
+    // event back: until then its state shows no child, and the removal is
+    // refused rather than reported as made with nothing sent.
+    let mut removal = Err(SpaceEditError::NotAChild);
+    for _ in 0..100 {
+        let permit = space_edit_permit(1, &candidates, AcctRef::new(1)).expect("kyubi-a's permit");
+        removal = try_edit_child(&a, permit, &space, &child, SpaceEdit::Remove).await;
+        if !matches!(removal, Err(SpaceEditError::NotAChild)) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    removal.expect("kyubi-a's state shows the child, and the removal is made");
     let mut seen = Some(vec!["not yet".to_owned()]);
     for _ in 0..100 {
         seen = via(&peer, &space_id, &child_id).await;
