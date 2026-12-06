@@ -739,6 +739,11 @@ document in brackets at the end of an entry is the one that raised it.
   connection be held back, which needs a fact matrix-sdk does not hand
   the notification handler? [accounts-and-crypto.md, verification.md]
 
+  *Answered by the user, 2026-12-06:* also hold back any event whose
+  timestamp is older than the session's start, accepting that this
+  trusts the sending server's clock. Recorded as
+  [D65](architecture.md#decision-records).
+
 - **Q148. What is an account's mute?** accounts-and-crypto.md gives each
   account "its own mute and do-not-disturb, set at account scope", and
   the badge total leaves muted accounts out (NT-5). configuration.md
@@ -750,6 +755,11 @@ document in brackets at the end of an entry is the one that raised it.
   `muted: false` for every account. [accounts-and-crypto.md,
   configuration.md]
 
+  *Answered by the user, 2026-12-06:* a new account-scope setting,
+  `notifications.muted` (default off): no notifications and no badge
+  count for that account, push rules untouched. Recorded as
+  [D66](architecture.md#decision-records).
+
 - **Q149. Are the readings of a poll toggle right?** Where MSC3381
   leaves the choice, `next_ballot` (PL-13 to PL-16, 2026-12-05) refuses
   a toggle at a full ballot and leaves the ballot as it is, and in a
@@ -758,6 +768,10 @@ document in brackets at the end of an entry is the one that raised it.
   Should a full ballot instead drop its oldest answer, and should a
   one-selection poll ask before it replaces? [verification.md,
   features-and-mscs.md]
+
+  *Answered by the user, 2026-12-06:* keep both readings: a toggle at a
+  full ballot is refused, and a one-selection poll replaces without
+  asking. PL-13 to PL-16 stand.
 
 - **Q150. Which ballot does a vote start from?** The actor reads the
   account's ballot from the poll's related events it holds (built
@@ -770,6 +784,11 @@ document in brackets at the end of an entry is the one that raised it.
   failed (now: it votes from the events it has)? [features-and-mscs.md,
   verification.md]
 
+  *Answered by the user, 2026-12-06:* count the account's own queued
+  response at once, and refuse to vote, with a reason in the status
+  line, when the back-fill failed. Recorded as
+  [D67](architecture.md#decision-records).
+
 - **Q151. May reporting be turned off?** The roadmap calls the reporting
   module basic safety, yet `features.reporting` is an ordinary module
   flag: on by default, room scope, merge kind `replace`, so the user, a
@@ -778,6 +797,9 @@ document in brackets at the end of an entry is the one that raised it.
   `restricted` so only the user's own layers may turn it off, or should
   reporting not be a flag at all? [features-and-mscs.md,
   configuration.md]
+
+  *Answered by the user, 2026-12-06:* the flag stays an ordinary module
+  flag, as built.
 
 - **Q152. Where does an event that is not loaded open?** Jumping from a
   pinned-events list entry, or from an "in thread" link, to an event the
@@ -789,6 +811,11 @@ document in brackets at the end of an entry is the one that raised it.
   core's open rules, or should the live timeline page back until it
   reaches the event? Each changes what the panel's context and its rows
   mean. [ui-and-keyboard.md, features-and-mscs.md]
+
+  *Answered by the user, 2026-12-06:* in a new panel or preview beside
+  the timeline, by the layout core's open rules; the original timeline
+  keeps its live tail and context. Recorded as
+  [D68](architecture.md#decision-records).
 
 ## Settled by a test or prototype
 

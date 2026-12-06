@@ -1870,14 +1870,14 @@ and the navigator's selection is not used.
 Reason: it works for rooms without an alias, keeps Matrix identifiers
 out of a text field, and avoids adding whatever happens to be selected.
 
-### D64. Automation sessions withhold desktop notifications (proposed)
+### D64. Automation sessions withhold desktop notifications (accepted)
 
-Proposed on 2026-12-05 by the M6 S-wire4 shell work; the owner has not
-reviewed it. A session whose automation endpoint started (a development
-build with the `automation` feature, given `--automation` and admitted
-by the core's `automation_may_start`, D25 and AG-1 to AG-4) delivers no
-desktop notification to the operating system. It does not set the
-process's identity, so nothing is written under
+Proposed on 2026-12-05 by the M6 S-wire4 shell work and accepted by the
+owner on 2026-12-06. A session whose automation endpoint started (a
+development build with the `automation` feature, given `--automation`
+and admitted by the core's `automation_may_start`, D25 and AG-1 to AG-4)
+delivers no desktop notification to the operating system. It does not
+set the process's identity, so nothing is written under
 `HKCU\Software\Classes\AppUserModelId` on Windows; it posts nothing
 through `show_system_notification`; and it clears no toast history,
 since it made none. The window's notifier still asks
@@ -1892,3 +1892,56 @@ the snapshot is enough for the harness to see that the decision ran.
 Rejected: posting in automation sessions and clearing afterwards (a
 killed session never clears), and an environment variable to choose (D20
 and D26 keep behaviour off the environment).
+
+### D65. Events older than the session's start do not notify (accepted)
+
+The owner chose it on 2026-12-06, answering
+[Q147](open-questions.md#for-the-user). Besides what NT-10 holds back
+(everything before an account's first completed sync), an event whose
+`origin_server_ts` is older than the session's start does not notify.
+This is a change to the core's notification session (verification.md
+§10), for the verus-prover.
+
+Reason: with sliding sync the room list fills over several responses, so
+the first-sync rule alone lets old events of rooms that arrive later
+notify on every login. The timestamp is the sending server's claim; an
+event dated in the future by a wrong clock may still notify, which is
+the lesser fault.
+
+### D66. An account's mute is the setting `notifications.muted` (accepted)
+
+The owner chose it on 2026-12-06, answering
+[Q148](open-questions.md#for-the-user). `notifications.muted` is a new
+account-scope boolean setting, default `false`. A muted account posts no
+desktop notification and is left out of the badge total (NT-5); its push
+rules on the homeserver are not changed, so nothing leaves the machine.
+
+Reason: it keeps mute distinct from do-not-disturb (the session toggle
+of `notifications.enabled`) and needs no server-side change.
+
+### D67. A poll vote counts its own queued response and refuses after a failed back-fill (accepted)
+
+The owner chose it on 2026-12-06, answering
+[Q150](open-questions.md#for-the-user). The actor computes a vote's
+ballot from the poll's related events it holds plus the account's own
+response still in the send queue, so a second toggle before the server's
+echo keeps the first one's answer. When the poll's back-fill from
+`/relations` failed, a vote is refused with a reason in the status line.
+Which ballot a vote starts from is a decision over plain data (D15): the
+vote-readiness rule is the verus-prover's.
+
+Reason: dropping a quick second toggle's first answer, or voting over a
+ballot that may miss an earlier answer, both send a ballot the user did
+not mean.
+
+### D68. An event that is not loaded opens in a new panel beside the timeline (accepted)
+
+The owner chose it on 2026-12-06, answering
+[Q152](open-questions.md#for-the-user). Jumping from a pinned-events
+entry or an "in thread" link to an event the panel's timeline has not
+loaded opens an event-focused timeline (`TimelineFocus::Event`) in a new
+panel or preview, placed by the layout core's open rules (D8, D17). The
+original timeline keeps its live tail and its context.
+
+Reason: a panel's rows keep one meaning, and the user does not lose
+their place in the live timeline.
