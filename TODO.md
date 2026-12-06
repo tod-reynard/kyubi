@@ -1445,11 +1445,27 @@ What is left:
     the shell's `insert` still puts a docked timeline's thread tab in
     the dock, which LT-16 does not cover (`insert` is not an open).
     Left: a T1b check of the tab mode through `kyubi-ctl`.
-  - Thread timelines offer no pooled decryption (D46): their rows carry
-    no key-pool mark. `threads::Open` on a row the key pool shows from
-    another account's keys is refused when replying to it asks first
-    (`needs_confirmation`, KS-24), because the thread panel has no
-    confirmation of its own yet.
+  - Pooled decryption in thread timelines (D46). Built 2026-12-06 (M6
+    S5c): a thread timeline's forwarder holds the account's seat in the
+    key pool, as the room timeline's does: it tells the pool's asker
+    which rows its own client cannot decrypt, marks each row from the
+    seat, and converts the rows again when the pool's results for the
+    room change. A thread panel's row the pool shows carries the
+    shared-key badge in its label and its snapshot's `pool`. Test: the
+    T1a test `e2ee::key_pool_decrypts_a_thread_for_another_account` (A
+    starts a thread and replies before B is invited; B's thread timeline
+    shows the reply decrypted by A, marked with A). Left:
+    `threads::Open` on a row the key pool shows from another account's
+    keys is still refused when replying to it asks first
+    (`needs_confirmation`, KS-24). The thread panel now has a
+    confirmation of its own for sends (`composer.confirm_send`, held
+    module sends), but the actor's `ThreadCommand::Send` carries no
+    KS-24 confirmation for its root, so the actor could not check one;
+    the refusal stays until the send takes the confirmation (inputs: the
+    root's provenance from the seat, the user's answer; the core's
+    `needs_confirmation(Reply, ..)`), and `threads::Open` can then ask
+    through the timeline panel's pooled-row confirmation as
+    `reporting::ReportEvent` does.
   - The client's threading support follows `features.threads` and
     `threads.subscriptions` resolved for the window's profile when the
     account manager is built, while the gate reads the flag at account

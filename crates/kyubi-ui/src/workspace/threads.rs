@@ -1438,7 +1438,21 @@ impl Workspace {
                             }
                             let text = row_text(r)?;
                             let is_selected = selected == Some(r.key);
+                            // A row the key pool shows from another
+                            // account's keys carries the shared-key badge,
+                            // as in the room's timeline (D46).
+                            let badge = match r.pool {
+                                Some(RowPool::Shown { by, .. }) => {
+                                    let (_, by_label) = self.decrypter(by);
+                                    Some(super::row_actions::badge_text(&by_label))
+                                }
+                                _ => None,
+                            };
                             let mut label = format!("{}, {text}", r.sender_name);
+                            if let Some(badge) = &badge {
+                                label.push_str(", ");
+                                label.push_str(badge);
+                            }
                             match r.send_state {
                                 SendState::Sending => label.push_str(", sending"),
                                 SendState::Failed(failure) => {
@@ -1465,6 +1479,7 @@ impl Workspace {
                                     .when(is_selected, |d| d.bg(t.accent_bg))
                                     .child(div().text_color(t.accent).child(r.sender_name.clone()))
                                     .child(text)
+                                    .children(badge.map(|b| div().text_color(t.muted).child(b)))
                                     .into_any_element(),
                             )
                         })
@@ -1743,7 +1758,7 @@ impl Workspace {
                                 },
                                 undecryptable: r.content == RowContent::Undecryptable,
                                 pinned: false,
-                                pool: None,
+                                pool: r.pool.map(|pool| self.pool_snap(pool)),
                                 thread: None,
                             })
                             .collect()

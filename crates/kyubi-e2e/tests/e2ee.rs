@@ -39,6 +39,7 @@ use kyubi_matrix::account::rows::{
     RoomEntry, RoomKey, RowContent, RowKey, RowPool, SendFailure, SendState, TimelineRow,
 };
 use kyubi_matrix::account::send_as::{SendAs, Target};
+use kyubi_matrix::account::threads::{ThreadCommand, ThreadEvent, ThreadKey};
 use kyubi_matrix::account::{
     AccountDirs, BackupDownload, ClientSpec, ReceiveFrom, login_password, url_parts,
 };
@@ -137,6 +138,8 @@ struct Account {
     steps: Vec<(FlowKey, VerificationStep)>,
     device: Option<DeviceStatus>,
     failed_invites: Vec<InviteKey>,
+    /// The rows of each open thread timeline.
+    threads: HashMap<ThreadKey, Vector<TimelineRow>>,
 }
 
 impl Account {
@@ -213,6 +216,7 @@ impl Account {
             steps: Vec::new(),
             device: None,
             failed_invites: Vec::new(),
+            threads: HashMap::new(),
         }
     }
 
@@ -232,6 +236,12 @@ impl Account {
             AccountEvent::Verification { flow, step } => self.steps.push((flow, step)),
             AccountEvent::Device(status) => self.device = Some(status),
             AccountEvent::InviteFailed { invite, .. } => self.failed_invites.push(invite),
+            AccountEvent::Threads(ThreadEvent::Timeline { thread, diffs, .. }) => {
+                let rows = self.threads.entry(thread).or_default();
+                for diff in diffs {
+                    diff.apply(rows);
+                }
+            }
             AccountEvent::State(_)
             | AccountEvent::Spaces(_)
             | AccountEvent::TabRooms { .. }
@@ -1669,4 +1679,110 @@ async fn a_second_device_that_is_not_verified_says_why_its_send_fails() {
     // The first device, which the identity signed, still sends there.
     let at_first = first.room(&name).await;
     first.send(at_first, "the first device still sends").await;
+}
+
+/// The local key pool in a thread panel (D46): A starts a thread and
+/// replies in it in an encrypted room before B is invited, so B's device
+/// has no key for either. B opens the thread from the root's row, and its
+/// thread timeline shows the reply decrypted by A's client, marked with A
+/// as the decrypter, as B's room timeline does.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn key_pool_decrypts_a_thread_for_another_account() {
+    let fixture = fixture();
+    let a = new_user(&fixture, "tpool-a").await;
+    let b = new_user(&fixture, "tpool-b").await;
+    let pool = KeyPool::new();
+    pool.set_enabled(PROFILE, EnabledRead::Value(true));
+    let how = |order| How::pooled(&pool, PROFILE, order, ReceiveFrom::CrossSignedOrLegacy);
+    let mut first = Account::login_with(&fixture.homeserver, &a, "tpool-a", how(0)).await;
+    let mut second = Account::login_with(&fixture.homeserver, &b, "tpool-b", how(1)).await;
+
+    let name = format!("tpool-{}", random_tag());
+    let (peer, room_id) = pool_room(&fixture, &name, std::slice::from_ref(&a.user_id)).await;
+    let at_a = first.room(&name).await;
+    first.join(at_a).await;
+    first.open(at_a);
+    let root = format!("thread root {}", random_tag());
+    first.send(at_a, &root).await;
+    let root_row = first.row_of(at_a, &root).expect("A's root row").key;
+    let thread: Option<ThreadKey> = first
+        .ask(|done| {
+            Command::Threads(ThreadCommand::Resolve {
+                room: at_a,
+                row: root_row,
+                done,
+            })
+        })
+        .await;
+    let thread = thread.expect("the root's thread");
+    let reply = format!("thread reply {}", random_tag());
+    let acct = first.acct;
+    let sent: Result<(), kyubi_matrix::account::threads::ThreadError> = first
+        .ask(|done| {
+            Command::Threads(ThreadCommand::Send {
+                send_as: SendAs::new(acct),
+                target: Target { acct, room: at_a },
+                room: at_a,
+                thread,
+                body: reply.clone(),
+                done,
+            })
+        })
+        .await;
+    sent.expect("A's reply in the thread is queued");
+    first
+        .handle
+        .command(Command::Threads(ThreadCommand::Open { room: at_a, thread }))
+        .expect("the actor takes commands");
+    first
+        .until("A's reply sent in its thread", |s| {
+            s.threads.values().flatten().any(|r| {
+                r.send_state == SendState::Sent
+                    && matches!(&r.content, RowContent::Message { body } if *body == reply)
+            })
+        })
+        .await;
+
+    // B is invited only now, so A's session was never shared with B.
+    peer.invite(&room_id, &b.user_id)
+        .await
+        .expect("the creator invites B");
+    let at_b = second.room(&name).await;
+    second.join(at_b).await;
+    second.open(at_b);
+    let by = first.acct;
+    second
+        .until("B's root row shown from the pool", |s| {
+            s.row_of(at_b, &root).is_some_and(|r| shown_by(r, by))
+        })
+        .await;
+    let b_root = second.row_of(at_b, &root).expect("B's root row").key;
+    let b_thread: Option<ThreadKey> = second
+        .ask(|done| {
+            Command::Threads(ThreadCommand::Resolve {
+                room: at_b,
+                row: b_root,
+                done,
+            })
+        })
+        .await;
+    let b_thread = b_thread.expect("B resolves the root's thread");
+    second
+        .handle
+        .command(Command::Threads(ThreadCommand::Open {
+            room: at_b,
+            thread: b_thread,
+        }))
+        .expect("the actor takes commands");
+    second
+        .until("B's thread reply shown from the pool", |s| {
+            s.threads.get(&b_thread).is_some_and(|rows| {
+                rows.iter().any(|r| {
+                    shown_by(r, by)
+                        && matches!(&r.content, RowContent::Message { body } if *body == reply)
+                })
+            })
+        })
+        .await;
 }

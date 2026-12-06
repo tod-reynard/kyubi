@@ -1228,6 +1228,31 @@ impl Workspace {
         }
     }
 
+    /// How a row stands in the key pool, for the snapshot (D46): shown with
+    /// the shared-key badge, or hidden, naming the decrypting account.
+    fn pool_snap(&self, pool: RowPool) -> PoolSnap {
+        match pool {
+            RowPool::Shown { by, .. } => {
+                let (place, label) = self.decrypter(by);
+                PoolSnap {
+                    state: "shown",
+                    by: place,
+                    text: row_actions::badge_text(&label),
+                    by_label: label,
+                }
+            }
+            RowPool::Hidden { by } => {
+                let (place, label) = self.decrypter(by);
+                PoolSnap {
+                    state: "hidden",
+                    by: place,
+                    text: row_actions::hidden_text(&label),
+                    by_label: label,
+                }
+            }
+        }
+    }
+
     /// A panel's view model for the snapshot: what it lists or shows, with
     /// keys for identities and the display text as it is (the automation
     /// endpoint redacts it).
@@ -1305,26 +1330,7 @@ impl Workspace {
                             },
                             undecryptable: r.content == RowContent::Undecryptable,
                             pinned: r.pinned,
-                            pool: r.pool.map(|pool| match pool {
-                                RowPool::Shown { by, .. } => {
-                                    let (place, label) = self.decrypter(by);
-                                    PoolSnap {
-                                        state: "shown",
-                                        by: place,
-                                        text: row_actions::badge_text(&label),
-                                        by_label: label,
-                                    }
-                                }
-                                RowPool::Hidden { by } => {
-                                    let (place, label) = self.decrypter(by);
-                                    PoolSnap {
-                                        state: "hidden",
-                                        by: place,
-                                        text: row_actions::hidden_text(&label),
-                                        by_label: label,
-                                    }
-                                }
-                            }),
+                            pool: r.pool.map(|pool| self.pool_snap(pool)),
                             thread: r.thread.as_ref().map(thread_rows::snap),
                         })
                         .collect()
