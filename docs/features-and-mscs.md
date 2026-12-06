@@ -1931,7 +1931,14 @@ joined. Actions:
   over that account's joined rooms, ranked like the palette, and
   `RemoveChild` acts on the selected child. Whether the child's
   `m.space.parent`, which the SDK also writes, needs its own check is
-  [Q146](open-questions.md#for-the-user).
+  [Q146](open-questions.md#for-the-user). A removal is refused
+  (`SpaceEditError::NotAChild`) while the account's own state holds no
+  `m.space.child` event for the child: matrix-sdk-ui 0.20.0's
+  `remove_child_from_space` (`spaces/mod.rs`) would then send nothing
+  and answer success. That explains the T1a test's failure on Linux CI,
+  where the removal followed an addition before the account's sync could
+  bring the event back (2026-12-06: read from the SDK source and pinned
+  by a T0 test; the CI failure did not recur locally).
 - Each row's marks of the local accounts that have joined it are the
   core's `joined_by` (SH-7, built 2026-12-05), over each account's
   joined rooms from its own room list.
