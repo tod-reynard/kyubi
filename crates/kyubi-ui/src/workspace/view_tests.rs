@@ -618,3 +618,72 @@ fn the_report_dialog_sends_through_the_panels_account(cx: &mut TestAppContext) {
         "one report, the first"
     );
 }
+
+/// A module's send held in a thread panel, such as a vote on a poll in the
+/// thread that `composer.confirm_send` asks about, waits behind the thread
+/// panel's own confirmation, which names its account: `send_as::Confirm`
+/// has the module send it again, and `send_as::Cancel` drops a second one
+/// unsent (TODO.md, the polls module).
+#[gpui::test]
+fn a_thread_panel_holds_a_modules_send_until_it_is_answered(cx: &mut TestAppContext) {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use kyubi_feature_api::host::HeldSend;
+    use kyubi_matrix::account::threads::ThreadKey;
+
+    let handle: Arc<dyn AccountHandle> = Arc::new(Joined {
+        acct: AcctId::new_random(),
+        rooms: Vec::new(),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+        let from = ws.layout.focused_panel();
+        ws.open_thread(from, 0, RoomKey(1), ThreadKey(7), window, cx);
+    });
+    cx.run_until_parked();
+    let thread_waiting = |workspace: &Entity<Workspace>, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            match ws.panel_model(ws.layout.focused_panel(), cx) {
+                Some(ModelSnap::Thread {
+                    send_as: Some(s), ..
+                }) => Some((s.send.to_owned(), s.text)),
+                Some(ModelSnap::Thread { .. }) => None,
+                _ => Some(("not a thread panel".to_owned(), String::new())),
+            }
+        })
+    };
+    assert_eq!(thread_waiting(&workspace, cx), None, "a thread panel");
+
+    let resent = Rc::new(Cell::new(0));
+    let hold = |workspace: &Entity<Workspace>, cx: &mut VisualTestContext, resent: &Rc<Cell<u32>>| {
+        let resent = Rc::clone(resent);
+        workspace.update_in(cx, |ws, window, cx| {
+            let panel = ws.layout.focused_panel().raw();
+            let held = HeldSend {
+                kind: "poll_response",
+                resend: Box::new(move |_, _| resent.set(resent.get() + 1)),
+            };
+            ws.hold_module_send(panel, held, window, cx)
+        })
+    };
+    hold(&workspace, cx, &resent).expect("a thread panel holds a module's send");
+    cx.run_until_parked();
+    let (send, text) = thread_waiting(&workspace, cx).expect("the dialog waits");
+    assert_eq!(send, "poll_response");
+    assert!(text.contains("Account 1"), "{text}");
+    cx.dispatch_action(send_as::Confirm);
+    cx.run_until_parked();
+    assert_eq!(thread_waiting(&workspace, cx), None, "answered");
+    assert_eq!(resent.get(), 1, "the module sent it again");
+
+    hold(&workspace, cx, &resent).expect("held again");
+    cx.run_until_parked();
+    assert!(thread_waiting(&workspace, cx).is_some());
+    cx.dispatch_action(send_as::Cancel);
+    cx.run_until_parked();
+    assert_eq!(thread_waiting(&workspace, cx), None, "dropped");
+    assert_eq!(resent.get(), 1, "the cancelled one is not sent");
+}

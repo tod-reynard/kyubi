@@ -530,14 +530,15 @@ needs another request adds its variant. The bridge is
 [D57](architecture.md#decision-records) (proposed). A send the account's
 actor asks the user to confirm (`composer.confirm_send`) goes to the
 host as a typed `HeldSend` through `host::hold_send` (2026-12-05, the
-polls module): the panel holds it behind its send confirmation, and the
-confirmation calls back into the module to send it again confirmed. A
-handler whose action names no row reads the panel's selected row, and a
-thread panel's thread, through `host::place` (`PanelPlace`), and tells
-the user why it did nothing through `host::tell`, which the status line
-shows (2026-12-06, the polls module). A renderer may give its row's
-accessible label with `RendererRegistry::register_labelled`, a function
-of the row and its JSON that runs without a window.
+polls module): the panel, a timeline or (2026-12-06) a thread panel,
+holds it behind its send confirmation, and the confirmation calls back
+into the module to send it again confirmed. A handler whose action names
+no row reads the panel's selected row, and a thread panel's thread,
+through `host::place` (`PanelPlace`), and tells the user why it did
+nothing through `host::tell`, which the status line shows (2026-12-06,
+the polls module). A renderer may give its row's accessible label with
+`RendererRegistry::register_labelled`, a function of the row and its
+JSON that runs without a window.
 
 ### Key binding fragments
 
