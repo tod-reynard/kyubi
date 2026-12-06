@@ -8,7 +8,9 @@
 //! marks of which local accounts joined each row (`space_edit.rs`, SH-7);
 //! the poll dialog (`poll_dialog.rs`), drafted through its actions and
 //! sent as `polls::Create` once the core's draft check lets it go; and
-//! the pinned mark on a row and `timeline::GoToPinned` (`pins.rs`).
+//! the pinned mark on a row and `timeline::GoToPinned` (`pins.rs`); and
+//! the report dialog (`reporting.rs`), sent and cancelled through its
+//! actions.
 
 use std::sync::{Arc, Mutex};
 
@@ -529,5 +531,89 @@ fn a_pinned_row_is_marked_and_the_list_goes_to_it(cx: &mut TestAppContext) {
     assert_eq!(
         status.as_deref(),
         Some("Refused: the pinned event is not loaded in this timeline")
+    );
+}
+
+/// What a fake actor saw of each report: what it named and the reason.
+type Reports = Arc<Mutex<Vec<(kyubi_matrix::account::reporting::Subject, String)>>>;
+
+/// An actor that takes every report.
+struct Reporting {
+    acct: AcctId,
+    seen: Reports,
+}
+
+impl AccountHandle for Reporting {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        if let Command::Report(report) = command {
+            if let Ok(mut seen) = self.seen.lock() {
+                seen.push((report.subject, report.reason));
+            }
+            let _answered = report.done.send(Ok(()));
+        }
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// The report dialog: `report_dialog::Send` sends the reason typed
+/// through the panel's account and says so, and closes the dialog;
+/// `report_dialog::Cancel` closes a second one without sending.
+#[gpui::test]
+fn the_report_dialog_sends_through_the_panels_account(cx: &mut TestAppContext) {
+    use kyubi_matrix::account::reporting::Subject;
+
+    use super::reporting::actions as report;
+    let seen = Reports::default();
+    let handle: Arc<dyn AccountHandle> = Arc::new(Reporting {
+        acct: AcctId::new_random(),
+        seen: Arc::clone(&seen),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
+    let open = |cx: &mut VisualTestContext| {
+        workspace.update_in(cx, |ws, window, cx| {
+            ws.open_report_dialog(Subject::Room, panel, 0, RoomKey(1), false, window, cx);
+        });
+        cx.run_until_parked();
+    };
+    let dialog =
+        |cx: &mut VisualTestContext| cx.update(|_, cx| workspace.read(cx).report_snap(panel, cx));
+    open(cx);
+    workspace.update_in(cx, |ws, window, cx| {
+        if let Some(input) = ws.reason_input(panel) {
+            input.update(cx, |state, cx| state.set_value("spam", window, cx));
+        }
+    });
+    assert_eq!(
+        dialog(cx).map(|d| (d.subject, d.reason_chars)),
+        Some(("room", 4))
+    );
+    cx.dispatch_action(report::Send);
+    cx.run_until_parked();
+    assert_eq!(dialog(cx), None, "the dialog closed");
+    let notice = cx.update(|_, cx| workspace.read(cx).notice.clone());
+    assert_eq!(notice.as_deref(), Some("Report sent to your homeserver"));
+
+    open(cx);
+    cx.dispatch_action(report::Cancel);
+    cx.run_until_parked();
+    assert_eq!(dialog(cx), None, "cancelled");
+    let sent = seen.lock().map_or_else(|_| Vec::new(), |s| s.clone());
+    assert_eq!(
+        sent,
+        [(Subject::Room, "spam".to_owned())],
+        "one report, the first"
     );
 }

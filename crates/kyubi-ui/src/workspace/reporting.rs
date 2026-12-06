@@ -274,6 +274,12 @@ impl Workspace {
         )
     }
 
+    /// The reason field of panel `panel`'s open dialog, for a view test.
+    #[cfg(test)]
+    pub(super) fn reason_input(&self, panel: u64) -> Option<Entity<InputState>> {
+        self.reports.dialogs.get(&panel).map(|d| d.input.clone())
+    }
+
     /// The panel's report dialog, for its snapshot.
     pub(super) fn report_snap(&self, p: u64, cx: &gpui::App) -> Option<ReportSnap> {
         let dialog = self.reports.dialogs.get(&p)?;
