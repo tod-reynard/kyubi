@@ -1433,7 +1433,9 @@ What is left:
     `workspace::view_tests::a_pinned_row_is_marked_and_the_list_goes_to_it`.
     Left: an event the timeline has not loaded is refused ("not loaded
     in this timeline"); where it should open is
-    [Q152](docs/open-questions.md#for-the-user). The mark is not in the
+    [Q152](docs/open-questions.md#for-the-user). The row selected may
+    lie above the rows the panel draws (`ROWS_DRAWN`), which only the
+    `ListState` timeline will scroll to. The mark is not in the
     automation protocol's row yet (`kyubi-automation-proto`), so
     `kyubi-ctl` does not show it.
   - Not planned for the first release (the owner, 2026-12-06): the
@@ -1479,37 +1481,41 @@ What is left:
     (the reason sent through the panel's account, the notice, the dialog
     closed; a cancelled one sends nothing).
 - [ ] The polls module, what is left after 2026-12-06
-      ([features-and-mscs.md](docs/features-and-mscs.md#limits-of-the-module-path),
-      MSC3381):
-      - the `/poll` slash command, once the composer's slash split is in
-      the core (the item above); - the poll dialog's state in the
-      panel's automation snapshot (`kyubi-automation-proto`), and a
-      T1b step that drafts and sends a poll through `kyubi-ctl`; the
-      dialog is tested in GPUI's test dispatcher only; - the owner's
-      word on the toggle's readings
-      ([Q149](docs/open-questions.md#for-the-user)) and on which
-      ballot a vote starts from
-      ([Q150](docs/open-questions.md#for-the-user)); - a vote or end
-      from a thread panel that `composer.confirm_send` asks about is
-      refused, not held: the view host holds a module's send only in a
-      timeline panel (`hold_module_send`); - a poll that roots a
-      thread shows no thread part in the room timeline (the threads
-      item); - the encrypted poll round
-      ([Q48](docs/open-questions.md#settled-by-a-test-or-prototype)).
-      Tried again on 2026-12-06 in `e2ee.rs`'s harness (a fresh kyubi
-      user through `Account::login`, a room `room_with_history` makes,
-      the peer waiting until it sees kyubi joined): kyubi's row for
-      the peer's poll start was not decrypted within 60 s, and a text
-      kyubi sent there did not reach the peer's `wait_for_text` within
-      60 s either, as on 2026-12-03. So the gap is in the E2EE set-up
-      between a freshly registered peer and a kyubi account in such a
-      room, before polls; the key-pool tests' rooms, whose peers do
-      decrypt, are the next lead. The test is kept aside, not
-      committed. Done when the round passes in an encrypted room,
-      which answers Q48; - an a11y-tier step that reads a poll row's
-      label from the live window: the label is tested in
-      `kyubi-feature-polls` and drawn by `module_rows::prepare_in`,
-      not read through `kyubi-ctl a11y`.
+  ([features-and-mscs.md](docs/features-and-mscs.md#limits-of-the-module-path),
+  MSC3381). Left:
+  - The `/poll` slash command, once the composer's slash split is in the
+    core (the item above).
+  - The poll dialog's state in the panel's automation snapshot
+    (`kyubi-automation-proto`), and a T1b step that drafts and sends a
+    poll through `kyubi-ctl`. The dialog is tested in GPUI's test
+    dispatcher only, with a stand-in for `polls::Create`; the module's
+    handler opening it is tested apart, so the two meet only by the
+    action's name.
+  - The owner's word on the toggle's readings
+    ([Q149](docs/open-questions.md#for-the-user)) and on which ballot a
+    vote starts from ([Q150](docs/open-questions.md#for-the-user)).
+  - A vote or end from a thread panel that `composer.confirm_send` asks
+    about is dropped with only the actor's log line: the view host holds
+    a module's send only in a timeline panel (`hold_module_send`).
+  - A poll that roots a thread shows no thread part in the room timeline
+    (the threads item).
+  - The encrypted poll round
+    ([Q48](docs/open-questions.md#settled-by-a-test-or-prototype)).
+    Tried again on 2026-12-06 in `e2ee.rs`'s harness (a fresh kyubi user
+    through `Account::login`, a room `room_with_history` makes, the peer
+    waiting until it sees kyubi joined): kyubi's row for the peer's poll
+    start was not decrypted within 60 s, and a text kyubi sent there did
+    not reach the peer's `wait_for_text` within 60 s either, as on
+    2026-12-03. The lead is trust, not timing: kyubi shares room keys
+    with `IdentityBasedStrategy` and receives under
+    `CrossSignedOrLegacy` (`kyubi_matrix::account`), and neither the
+    fresh creator peer nor the fresh kyubi user bootstrapped
+    cross-signing, as the verification tests' peers do
+    (`Peer::bootstrap_cross_signing`). Done when the round passes in an
+    encrypted room, which answers Q48.
+  - An a11y-tier step that reads a poll row's label from the live
+    window: the label is tested in `kyubi-feature-polls` and drawn by
+    `module_rows::prepare_in`, not read through `kyubi-ctl a11y`.
 
 ## Spikes that settle open questions
 
