@@ -876,16 +876,13 @@ fn report_from_navigator(ctl: &Ctl) {
     let started = Instant::now();
     let outcome = loop {
         let logs = ctl.run(&["logs"]);
-        let names: Vec<String> = logs["records"]
-            .as_array()
-            .map(|records| {
-                records
-                    .iter()
-                    .filter_map(|r| r["name"].as_str().map(str::to_owned))
-                    .filter(|n| n.starts_with("account.report_"))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let names: Vec<String> = logs["records"].as_array().map_or_default(|records| {
+            records
+                .iter()
+                .filter_map(|r| r["name"].as_str().map(str::to_owned))
+                .filter(|n| n.starts_with("account.report_"))
+                .collect()
+        });
         if let Some(name) = names.last() {
             break name.clone();
         }
