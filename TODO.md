@@ -1463,37 +1463,35 @@ What is left:
 - [ ] The polls module, what is left after 2026-12-06
       ([features-and-mscs.md](docs/features-and-mscs.md#limits-of-the-module-path),
       MSC3381):
-      - the `/poll` slash command, once the composer's slash split is
-        in the core (the item above);
-      - the poll dialog's state in the panel's automation snapshot
-        (`kyubi-automation-proto`), and a T1b step that drafts and sends
-        a poll through `kyubi-ctl`; the dialog is tested in GPUI's test
-        dispatcher only;
-      - the owner's word on the toggle's readings
-        ([Q149](docs/open-questions.md#for-the-user)) and on which
-        ballot a vote starts from
-        ([Q150](docs/open-questions.md#for-the-user));
-      - a vote or end from a thread panel that `composer.confirm_send`
-        asks about is refused, not held: the view host holds a module's
-        send only in a timeline panel (`hold_module_send`);
-      - a poll that roots a thread shows no thread part in the room
-        timeline (the threads item);
-      - the encrypted poll round
-        ([Q48](docs/open-questions.md#settled-by-a-test-or-prototype)).
-        Tried again on 2026-12-06 in `e2ee.rs`'s harness (a fresh kyubi
-        user through `Account::login`, a room `room_with_history` makes,
-        the peer waiting until it sees kyubi joined): kyubi's row for the
-        peer's poll start was not decrypted within 60 s, and a text kyubi
-        sent there did not reach the peer's `wait_for_text` within 60 s
-        either, as on 2026-12-03. So the gap is in the E2EE set-up
-        between a freshly registered peer and a kyubi account in such a
-        room, before polls; the key-pool tests' rooms, whose peers do
-        decrypt, are the next lead. The test is kept aside, not
-        committed. Done when the round passes in an encrypted room, which
-        answers Q48;
-      - an a11y-tier step that reads a poll row's label from the live
-        window: the label is tested in `kyubi-feature-polls` and drawn by
-        `module_rows::prepare_in`, not read through `kyubi-ctl a11y`.
+      - the `/poll` slash command, once the composer's slash split is in
+      the core (the item above); - the poll dialog's state in the
+      panel's automation snapshot (`kyubi-automation-proto`), and a
+      T1b step that drafts and sends a poll through `kyubi-ctl`; the
+      dialog is tested in GPUI's test dispatcher only; - the owner's
+      word on the toggle's readings
+      ([Q149](docs/open-questions.md#for-the-user)) and on which
+      ballot a vote starts from
+      ([Q150](docs/open-questions.md#for-the-user)); - a vote or end
+      from a thread panel that `composer.confirm_send` asks about is
+      refused, not held: the view host holds a module's send only in a
+      timeline panel (`hold_module_send`); - a poll that roots a
+      thread shows no thread part in the room timeline (the threads
+      item); - the encrypted poll round
+      ([Q48](docs/open-questions.md#settled-by-a-test-or-prototype)).
+      Tried again on 2026-12-06 in `e2ee.rs`'s harness (a fresh kyubi
+      user through `Account::login`, a room `room_with_history` makes,
+      the peer waiting until it sees kyubi joined): kyubi's row for
+      the peer's poll start was not decrypted within 60 s, and a text
+      kyubi sent there did not reach the peer's `wait_for_text` within
+      60 s either, as on 2026-12-03. So the gap is in the E2EE set-up
+      between a freshly registered peer and a kyubi account in such a
+      room, before polls; the key-pool tests' rooms, whose peers do
+      decrypt, are the next lead. The test is kept aside, not
+      committed. Done when the round passes in an encrypted room,
+      which answers Q48; - an a11y-tier step that reads a poll row's
+      label from the live window: the label is tested in
+      `kyubi-feature-polls` and drawn by `module_rows::prepare_in`,
+      not read through `kyubi-ctl a11y`.
 
 ## Spikes that settle open questions
 
@@ -1802,41 +1800,41 @@ What is left:
 - [x] The polls module's first-release items (M6 S5a, 2026-12-06): the
       create dialog, key bindings for `polls::Vote` and `polls::End`,
       voting for more than one answer, a poll row's accessible label and
-      poll rows in thread timelines. Built:
-      `parse_start` and `core_inputs` moved to
-      `kyubi_matrix::account::poll_start`, and the actor's `Respond`
-      takes the toggled answer (`AnswerRef`, by ID or by number), reads
-      the account's counted answers from the core's `tally` over the
-      relations it holds and sends the core's `next_ballot` (refused as
-      `NotLoaded` until the poll's back-fill has ended, and as
-      `Ballot(..)` where the core sends nothing); `polls::Vote` and
-      `polls::End` take an optional row and act on the panel's
-      selection, in a thread panel on its thread
-      (`kyubi_feature_api::host::PanelPlace` through the view host's
-      new `place`), with bindings `space v 1` to `space v 9` and
-      `space v e` in `(Timeline || ThreadPanel) && !Input`; a refusal is
-      told in the status line (`host::tell`); the renderer's vote
-      button toggles ("Take back your vote for …"); a renderer may give
-      its row's label (`RendererRegistry::register_labelled`), and the
-      polls module gives `PollView::label`; thread timelines attach poll
-      relations and a thread panel draws module rows as the timeline
-      does; and the palette's "Create poll" opens the poll dialog
-      (`HostRequest::OpenPollDialog`, `kyubi-ui/src/workspace/poll_dialog.rs`),
-      which asks `check_poll_draft` before it dispatches `polls::Create`
-      with the draft. Evidence: `kyubi-matrix`'s
+      poll rows in thread timelines. Built: `parse_start` and
+      `core_inputs` moved to `kyubi_matrix::account::poll_start`, and
+      the actor's `Respond` takes the toggled answer (`AnswerRef`, by ID
+      or by number), reads the account's counted answers from the core's
+      `tally` over the relations it holds and sends the core's
+      `next_ballot` (refused as `NotLoaded` until the poll's back-fill
+      has ended, and as `Ballot(..)` where the core sends nothing);
+      `polls::Vote` and `polls::End` take an optional row and act on the
+      panel's selection, in a thread panel on its thread
+      (`kyubi_feature_api::host::PanelPlace` through the view host's new
+      `place`), with bindings `space v 1` to `space v 9` and `space v e`
+      in `(Timeline || ThreadPanel) && !Input`; a refusal is told in the
+      status line (`host::tell`); the renderer's vote button toggles
+      ("Take back your vote for …"); a renderer may give its row's label
+      (`RendererRegistry::register_labelled`), and the polls module
+      gives `PollView::label`; thread timelines attach poll relations
+      and a thread panel draws module rows as the timeline does; and the
+      palette's "Create poll" opens the poll dialog
+      (`HostRequest::OpenPollDialog`,
+      `kyubi-ui/src/workspace/poll_dialog.rs`), which asks
+      `check_poll_draft` before it dispatches `polls::Create` with the
+      draft. Evidence: `kyubi-matrix`'s
       `polls::a_toggle_sends_the_cores_next_ballot`,
       `one_selection_is_replaced`, `a_refused_toggle_sends_nothing` and
-      `a_vote_waits_for_the_relations` (mock server); `kyubi-feature-polls`'
+      `a_vote_waits_for_the_relations` (mock server);
+      `kyubi-feature-polls`'
       `confirm::actions_without_a_row_act_on_the_selection` and
       `view::the_row_label_is_the_polls`; `kyubi-ui`'s
       `workspace::view_tests::the_poll_dialog_drafts_and_sends_a_poll`;
       the T1a tests `polls::a_poll_is_tallied_voted_on_and_ended` (now
       voting for both answers of a poll of two selections) and
       `polls::a_poll_in_a_thread_is_tallied_and_takes_a_vote`, both run
-      on 2026-12-06 against a live tuwunel (`just e2e-up`). What is left,
-      the encrypted round among it, is the open item "The polls module,
-      what is left after 2026-12-06".
-
+      on 2026-12-06 against a live tuwunel (`just e2e-up`). What is
+      left, the encrypted round among it, is the open item "The polls
+      module, what is left after 2026-12-06".
 - [x] The test layers in
       [testing-and-automation.md](docs/testing-and-automation.md) as
       `just` recipes (M6, 2026-12-06). Each layer runs from one command:
