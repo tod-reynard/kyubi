@@ -501,15 +501,23 @@ fn thread_rows(kyubi: &Kyubi, thread: ThreadKey) -> Vec<TimelineRow> {
 }
 
 /// The poll asking `question` in a thread's timeline, with its view once
-/// its relations arrived.
+/// its relations arrived. The row is found by its kind as well as its
+/// JSON: once the server bundles the thread's latest event into the
+/// root's `unsigned` (`m.relations`, `m.thread`), the root's JSON names the
+/// question too, and the root comes first.
 fn thread_poll(
     kyubi: &Kyubi,
     thread: ThreadKey,
     question: &str,
 ) -> Option<(TimelineRow, PollView)> {
-    let row = thread_rows(kyubi, thread)
-        .into_iter()
-        .find(|r| r.json().is_some_and(|j| j.contains(question)))?;
+    let row = thread_rows(kyubi, thread).into_iter().find(|r| {
+        matches!(
+            r.content,
+            RowContent::Typed {
+                kind: ContentKind::Poll
+            }
+        ) && r.json().is_some_and(|j| j.contains(question))
+    })?;
     row.poll.as_ref()?;
     let view = PollView::of_row(&row, row.json()?)?;
     Some((row, view))
