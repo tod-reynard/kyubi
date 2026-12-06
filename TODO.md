@@ -1328,11 +1328,12 @@ What is left:
       the facts the workspace reports, not the workspace's own wiring.
     - `threads::MarkRead` stays as it is, without a permit, until
       [Q135](docs/open-questions.md#for-the-user) is answered.
-  - The room list's badge with thread counts (TH-6, TH-7): `RoomEntry`
-    has no unread counts at all yet. `room_badge` is drawn only in the
-    thread list's header, over the threads it has loaded, because the
-    SDK offers no way to list a room's threads' counts without the
-    thread list.
+  - Not planned for the first release (the owner, 2026-12-06): the room
+    list's badge with thread counts (TH-6, TH-7). `RoomEntry` has no
+    unread counts at all yet. `room_badge` is drawn only in the thread
+    list's header, over the threads it has loaded, because the SDK
+    offers no way to list a room's threads' counts without the thread
+    list.
   - Desktop notifications for thread replies. The decision is built
     (2026-12-04): `kyubi_core::notify::decide_notification` puts an
     event the shell reports as a thread reply to `reply_notifies`, with
@@ -1410,7 +1411,8 @@ What is left:
   - A pinned mark on the timeline's rows, and jumping from a list entry
     to its event, which needs an event-focused timeline
     (`TimelineFocus::Event`).
-  - The MSC4238 pinned read marker, once it is accepted.
+  - Not planned for the first release (the owner, 2026-12-06): the
+    MSC4238 pinned read marker, once it is accepted.
   - A view test of the list and the pin actions in GPUI's test
     dispatcher, and a T1b test that pins through `kyubi-ctl`.
   - A pin made just after the account starts, before the room

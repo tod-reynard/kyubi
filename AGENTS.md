@@ -449,13 +449,18 @@ matrix-sdk 0.20. The development machine has the tools installed
   binaries with cargo-binstall;
 - the Visual Studio 2022 Build Tools with the C++ workload;
 - NASM 3.02 through Scoop, for aws-lc-sys
-  ([Q29](docs/open-questions.md#for-the-user), 2026-11-29).
+  ([Q29](docs/open-questions.md#for-the-user), 2026-11-29);
+- cargo-insta 1.49.0 and cargo-fuzz 0.13.2 through cargo-binstall, and a
+  Rust nightly toolchain through rustup for cargo-fuzz alone
+  (2026-12-06, the versions in
+  [docs/dependencies.md](docs/dependencies.md)). The workspace still
+  builds with the pinned 1.100.0; only `cargo +nightly fuzz` uses
+  nightly.
 
 Do not install other versions over them. Installing anything not listed
-here (a nightly toolchain, cargo-insta, cargo-fuzz, kani-verifier) waits
-on the user's go-ahead. A dependency change is one commit: the manifest,
-the lockfile and its row in
-[docs/dependencies.md](docs/dependencies.md). `[patch.crates-io]`
+here (kani-verifier, a second nightly) waits on the user's go-ahead. A
+dependency change is one commit: the manifest, the lockfile and its row
+in [docs/dependencies.md](docs/dependencies.md). `[patch.crates-io]`
 entries and git dependencies need a D-record. A version bump goes
 through dependencies.md and D1 like any other dependency change.
 [docs/dependencies.md](docs/dependencies.md) records every planned
