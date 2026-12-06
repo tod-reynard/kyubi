@@ -984,7 +984,8 @@ pub async fn start_with(
         Arc::clone(&thread_key),
     )
     .with_active(threads_active)
-    .with_polls(polls.watch());
+    .with_polls(polls.watch())
+    .with_seat(seat.clone());
     let pins = Pins::new(client.clone(), keys.clone(), events.clone());
     let receipts = Receipts::new(client.clone(), acct, options.room_settings.clone());
     let send_checks = SendChecks::new(acct, options.room_settings.clone());
@@ -2401,7 +2402,7 @@ impl Forward {
 }
 
 /// The items a diff brings in.
-fn diff_values(diff: &VectorDiff<Arc<TimelineItem>>) -> Vec<&Arc<TimelineItem>> {
+pub(super) fn diff_values(diff: &VectorDiff<Arc<TimelineItem>>) -> Vec<&Arc<TimelineItem>> {
     match diff {
         VectorDiff::Append { values } | VectorDiff::Reset { values } => values.iter().collect(),
         VectorDiff::PushFront { value }

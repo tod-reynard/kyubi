@@ -39,8 +39,8 @@ use matrix_sdk_ui::timeline::thread_list_service::{
     ThreadListItem, ThreadListItemEvent, ThreadListPaginationState, ThreadListService,
 };
 use matrix_sdk_ui::timeline::{
-    Profile, Timeline, TimelineBuilder, TimelineDetails, TimelineFocus, TimelineItem,
-    TimelineReadReceiptTracking,
+    EncryptedMessage, Profile, Timeline, TimelineBuilder, TimelineDetails, TimelineFocus,
+    TimelineItem, TimelineReadReceiptTracking,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, mpsc, oneshot};
@@ -51,6 +51,7 @@ use super::actor::{AccountEvent, SendError};
 use super::polls::PollWatch;
 use super::rows::{self, Keys, RoomKey, RootSummary, RowThread, TimelineRow};
 use super::send_as::{SendAs, Target};
+use crate::key_pool::{Ask, Seat};
 use crate::log_events;
 use crate::storage::StoreKey;
 use crate::storage::sealed::{Purpose, open, seal};
@@ -555,6 +556,9 @@ pub struct Threads {
     /// The poll relations a thread timeline's poll row carries, as the
     /// room timelines' rows carry them.
     polls: Option<PollWatch>,
+    /// The account's seat in the key pool (D46), which a thread timeline's
+    /// rows are marked from, as a room timeline's are.
+    seat: Option<Seat>,
 }
 
 impl Threads {
@@ -578,7 +582,16 @@ impl Threads {
             timelines: HashMap::new(),
             lists: HashMap::new(),
             polls: None,
+            seat: None,
         }
+    }
+
+    /// Marks the thread timelines' rows from the account's seat in the key
+    /// pool, and tells it which rows its own client cannot decrypt.
+    #[must_use]
+    pub(crate) fn with_seat(mut self, seat: Option<Seat>) -> Self {
+        self.seat = seat;
+        self
     }
 
     /// Gives the thread timelines' poll rows their relations from `polls`,
@@ -757,6 +770,7 @@ impl Threads {
             root: root.clone(),
             room_id: sdk_room.room_id().to_owned(),
             polls: self.polls.clone(),
+            seat: self.seat.clone(),
             sdk_room: sdk_room.clone(),
             keys: self.keys.clone(),
             memory: self.memory.clone(),
@@ -1358,6 +1372,8 @@ struct ForwardThread {
     room_id: OwnedRoomId,
     /// The actor's poll store, so a poll row carries its relations.
     polls: Option<PollWatch>,
+    /// The account's seat in the key pool (D46).
+    seat: Option<Seat>,
     sdk_room: Room,
     keys: Keys,
     memory: ThreadMemory,
@@ -1365,15 +1381,20 @@ struct ForwardThread {
 }
 
 impl ForwardThread {
+    /// Converts an item with what the key pool holds for it (D46), as the
+    /// room timeline's forwarder does; whether the item is undecryptable is
+    /// read from it now (KS-33).
     fn convert(&self, item: &Arc<TimelineItem>) -> TimelineRow {
-        // Pooled decryption (D46) is not offered in thread timelines yet
-        // (TODO.md, the threads module).
+        let mark = self
+            .seat
+            .as_ref()
+            .and_then(|seat| seat.mark(item.as_event()?.event_id()?));
         let mut row = rows::row(
             &self.keys,
             self.room,
             row_generation(self.thread),
             item,
-            None,
+            mark,
         );
         if let Some(polls) = &self.polls {
             polls.attach(&self.room_id, item, &mut row);
@@ -1401,6 +1422,35 @@ impl ForwardThread {
 
     fn send(&self, event: ThreadEvent) -> bool {
         self.events.send(AccountEvent::Threads(event)).is_ok()
+    }
+
+    /// Tells the pool's asker how an event stands in the account's own
+    /// client, as the room timeline's forwarder does: undecryptable, with
+    /// its Megolm session if it names one, or not (any longer). The asker
+    /// asks the core which undecryptable events the pool takes.
+    fn report(&self, item: &Arc<TimelineItem>) {
+        let Some(seat) = &self.seat else { return };
+        let Some(event) = item.as_event() else { return };
+        let Some(event_id) = event.event_id() else {
+            return;
+        };
+        let ask = match event.content().as_unable_to_decrypt() {
+            Some(encrypted) => Ask::Seen {
+                room: self.room_id.clone(),
+                event: event_id.to_owned(),
+                session: match encrypted {
+                    EncryptedMessage::MegolmV1AesSha2 { session_id, .. } => {
+                        Some(session_id.clone())
+                    }
+                    _ => None,
+                },
+                sender: event.sender().to_owned(),
+            },
+            None => Ask::Decrypted {
+                event: event_id.to_owned(),
+            },
+        };
+        let _sent = seat.asks().send(ask);
     }
 
     /// The root's sender and text, and whether the user sent the root or a
@@ -1476,6 +1526,12 @@ impl ForwardThread {
         let mut mirror = items;
         let mut shown: eyeball_im::Vector<TimelineRow> =
             mirror.iter().map(|i| self.convert(i)).collect();
+        for item in &mirror {
+            self.report(item);
+        }
+        // What the key pool shows for the thread's rows changes when another
+        // account of the profile decrypts one (D46).
+        let mut pool_changes = self.seat.as_ref().map(Seat::changes);
         if !self.send(ThreadEvent::Timeline {
             room: self.room,
             thread: self.thread,
@@ -1498,6 +1554,9 @@ impl ForwardThread {
                     let Some(diffs) = diffs else { break };
                     let mut out = Vec::with_capacity(diffs.len());
                     for diff in diffs {
+                        for item in super::actor::diff_values(&diff) {
+                            self.report(item);
+                        }
                         let rows = diff.clone().map(|item| self.convert(&item));
                         diff.apply(&mut mirror);
                         rows.clone().apply(&mut shown);
@@ -1511,6 +1570,23 @@ impl ForwardThread {
                     if changed.is_none() {
                         break;
                     }
+                }
+                change = super::actor::next_change(&mut pool_changes) => {
+                    match change {
+                        Ok(room) if room != self.room_id => continue,
+                        Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                            pool_changes = None;
+                            continue;
+                        }
+                    }
+                    let out = self.reconvert(&mirror, &mut shown);
+                    if !out.is_empty()
+                        && !self.send(ThreadEvent::Timeline { room: self.room, thread: self.thread, diffs: out })
+                    {
+                        break;
+                    }
+                    continue;
                 }
                 change = super::actor::next_change(&mut poll_changes) => {
                     match change {
