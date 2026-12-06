@@ -99,13 +99,17 @@ environment variables. CI installs its own tools
 | cargo-nextest | 0.9.152 (`26ebeda79`, 2026-11-13) | cargo-binstall, prebuilt binary | |
 | cargo-vet | 0.10.3 | cargo-binstall, prebuilt binary | |
 | verusfmt | 0.7.4 | cargo-binstall, prebuilt binary | |
+| cargo-insta | 1.49.0 | cargo-binstall, prebuilt binary, on 2026-12-06 with the owner's go-ahead | `cargo insta review` for insta snapshots |
+| cargo-fuzz | 0.13.2 | cargo-binstall, prebuilt binary, on 2026-12-06 with the owner's go-ahead | runs under the nightly toolchain below |
+| Rust nightly | `rustc 1.102.0-nightly (61893d563 2026-12-04)` | rustup, `--profile minimal`, on 2026-12-06 with the owner's go-ahead | for cargo-fuzz only; the workspace stays on the pinned 1.100.0 (D1) |
 | Visual Studio 2022 Build Tools | 17.14 (winget package `Microsoft.VisualStudio.2022.BuildTools`) | winget, with the C++ workload | provides `link.exe` and the C compiler ([Windows](#windows-msvc-build-tools-and-native-code)) |
 | NASM | 3.02 (`nasm -v`: "NASM version 3.02 compiled on Jun 28 2026") | Scoop, `main` bucket, on 2026-11-29 ([Q29](open-questions.md#for-the-user)) | assembles aws-lc-sys's x86-64 code ([Windows](#windows-msvc-build-tools-and-native-code)) |
 
-Not installed: a nightly toolchain, cargo-fuzz, cargo-insta and
-kani-verifier. Each still needs the user's go-ahead. Q3's record says
-cargo-binstall fetched the four Cargo tools as prebuilt binaries, so
-none was compiled locally.
+Not installed: kani-verifier, which still needs the user's go-ahead. The
+owner approved the nightly toolchain, cargo-fuzz and cargo-insta on
+2026-12-06, for M6's test layers. Q3's record says cargo-binstall
+fetched the first four Cargo tools as prebuilt binaries, so none was
+compiled locally; cargo-insta and cargo-fuzz were fetched the same way.
 
 ### Rust
 
@@ -251,8 +255,8 @@ yet on the development machine still needs the user's go-ahead.
 | `cargo-vet` | 0.10.3 | 2026-10-22 | Apache-2.0/MIT | 1.85 | cargo-binstall (installed) | audits of `gpui-pre` snapshots and other single-publisher crates |
 | `cargo-nextest` | 0.9.152 | 2026-11-13 | Apache-2.0 OR MIT | 1.91 | cargo-binstall (installed) | test runner for the plain-cargo test jobs ([verification.md](verification.md#ci)) |
 | `verusfmt` | 0.7.4 | 2026-09-26 | MIT | not declared | cargo-binstall (installed) | formatting inside `verus!` |
-| `cargo-insta` | 1.49.0 | 2026-10-03 | Apache-2.0 | 1.66.0 | `cargo install` (not installed) | `cargo insta review` for insta snapshots ([Errors, tests and fuzzing](#errors-tests-and-fuzzing)) |
-| `cargo-fuzz` | 0.13.2 | 2026-06-09 | MIT OR Apache-2.0 | not declared | `cargo install` (not installed); runs on a nightly toolchain | fuzz targets in `fuzz/` ([Errors, tests and fuzzing](#errors-tests-and-fuzzing)); Linux CI and WSL until Windows is tried ([Q94](open-questions.md#settled-by-a-test-or-prototype)) |
+| `cargo-insta` | 1.49.0 | 2026-10-03 | Apache-2.0 | 1.66.0 | cargo-binstall (installed 2026-12-06) | `cargo insta review` for insta snapshots ([Errors, tests and fuzzing](#errors-tests-and-fuzzing)) |
+| `cargo-fuzz` | 0.13.2 | 2026-06-09 | MIT OR Apache-2.0 | not declared | cargo-binstall (installed 2026-12-06); runs on a nightly toolchain | fuzz targets in `fuzz/` ([Errors, tests and fuzzing](#errors-tests-and-fuzzing)); Linux CI and WSL until Windows is tried ([Q94](open-questions.md#settled-by-a-test-or-prototype)) |
 | `kani-verifier` | 0.68.0 | 2026-09-16 | MIT OR Apache-2.0 | not declared | `cargo install`, then `cargo kani setup` (not installed) | candidate only: bounded model checking of shell parsers (below; [Q84](open-questions.md#for-the-user)) |
 | `rumdl` | 0.3.8 | 2026-11-27 | MIT | 1.98.0 | nothing: the `justfile` pins it and runs `uvx rumdl@0.3.8` | Markdown formatter and linter for every `.md` file (`just fmt`, `just check`), with settings in `.rumdl.toml` |
 
