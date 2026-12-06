@@ -14,6 +14,9 @@
 //! in the panel: the reason is typed there, and nothing is sent until the
 //! user sends it. The request runs in the account actor
 //! (`kyubi_matrix::account::reporting`), through the panel's account (D11).
+//! All three act in a timeline panel; `reporting::ReportRoom` acts in the
+//! navigator too, on its selected room through the browsed account
+//! (2026-12-06).
 //!
 //! **Which endpoint.** One gate serves the three kinds. Event reports are
 //! in spec v1.1, so the module is `Tiered` on v1.1, which every server
@@ -114,13 +117,18 @@ actions!(
 /// Every action with its palette entry and the request it hands the host.
 const ACTIONS: [(PaletteEntry, HostRequest); 3] = [
     (
-        palette("Report room", "Report this room to your homeserver"),
+        palette(
+            "Report room",
+            "Report this room, or the navigator's selected room, to your homeserver",
+            "Timeline || Navigator",
+        ),
         HostRequest::ReportRoom,
     ),
     (
         palette(
             "Report event",
             "Report the selected event to your homeserver",
+            "Timeline",
         ),
         HostRequest::ReportSelectedEvent,
     ),
@@ -128,17 +136,22 @@ const ACTIONS: [(PaletteEntry, HostRequest); 3] = [
         palette(
             "Report user",
             "Report the selected event's sender to your homeserver",
+            "Timeline",
         ),
         HostRequest::ReportSelectedSender,
     ),
 ];
 
-const fn palette(title: &'static str, description: &'static str) -> PaletteEntry {
+const fn palette(
+    title: &'static str,
+    description: &'static str,
+    when: &'static str,
+) -> PaletteEntry {
     PaletteEntry {
         title,
         description,
         category: "Reporting",
-        when: "Timeline",
+        when,
     }
 }
 
@@ -158,17 +171,23 @@ fn register<A: Action>(reg: &mut ActionRegistry, index: usize) {
     );
 }
 
-/// The default bindings (ui-and-keyboard.md, `TimelineEvent`): `space r`
-/// then `r` (room), `e` (event) or `u` (user).
-static BINDINGS: [KeyBindingSpec; 3] = [
-    bind("space r r", "reporting::ReportRoom"),
-    bind("space r e", "reporting::ReportEvent"),
-    bind("space r u", "reporting::ReportUser"),
+/// The default bindings (ui-and-keyboard.md, `TimelineEvent` and
+/// `Navigator`): `space r` then `r` (room), `e` (event) or `u` (user) in a
+/// timeline, and `space r r` for the selected room in the navigator.
+static BINDINGS: [KeyBindingSpec; 4] = [
+    bind("Timeline && !Input", "space r r", "reporting::ReportRoom"),
+    bind("Timeline && !Input", "space r e", "reporting::ReportEvent"),
+    bind("Timeline && !Input", "space r u", "reporting::ReportUser"),
+    bind("Navigator && !Input", "space r r", "reporting::ReportRoom"),
 ];
 
-const fn bind(keystrokes: &'static str, action: &'static str) -> KeyBindingSpec {
+const fn bind(
+    context: &'static str,
+    keystrokes: &'static str,
+    action: &'static str,
+) -> KeyBindingSpec {
     KeyBindingSpec {
-        context: "Timeline && !Input",
+        context,
         keystrokes,
         action,
         args: None,

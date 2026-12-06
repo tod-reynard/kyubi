@@ -160,6 +160,14 @@ fn panel_node(panel: &PanelSnapshot, active: bool, snapshot: &Snapshot) -> Node 
     }
 }
 
+/// An open report dialog: what it reports and the reason's length only.
+fn report_node(report: &kyubi_automation_proto::ReportSnapshot) -> Node {
+    Node::new("dialog", "report")
+        .attr("subject", report.subject.clone())
+        .attr_opt("row", report.row.clone())
+        .attr("reason", format!("{} chars", report.reason_chars))
+}
+
 fn model_nodes(panel: Node, model: &PanelModel) -> Node {
     match model {
         PanelModel::Navigator {
@@ -167,6 +175,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             rail,
             tabs,
             entries,
+            report,
         } => {
             let mut accounts = Node::new("toolbar", "accounts");
             for marker in rail {
@@ -195,11 +204,15 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         .attr("account", entry.account.clone()),
                 );
             }
-            panel
+            let mut panel = panel
                 .attr_opt("account", account.clone())
                 .child(accounts)
                 .child(spaces)
-                .child(rooms)
+                .child(rooms);
+            if let Some(report) = report {
+                panel = panel.child(report_node(report));
+            }
+            panel
         }
         PanelModel::Timeline {
             account,
@@ -214,6 +227,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             reply_to,
             confirm,
             send_as,
+            poll,
         } => {
             let mut panel = panel
                 .attr("account", account.clone())
@@ -227,7 +241,9 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                     .attr_opt("from", row.from.clone())
                     .flag("own", row.own)
                     .attr("state", row.state.clone())
-                    .flag("undecryptable", row.undecryptable);
+                    .attr_opt("failure", row.failure.clone())
+                    .flag("undecryptable", row.undecryptable)
+                    .flag("pinned", row.pinned);
                 if let Some(pool) = &row.pool {
                     article = article
                         .attr("pool", pool.state.clone())
@@ -271,11 +287,15 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 panel = panel.child(list);
             }
             if let Some(report) = report {
+                panel = panel.child(report_node(report));
+            }
+            if let Some(poll) = poll {
                 panel = panel.child(
-                    Node::new("dialog", "report")
-                        .attr("subject", report.subject.clone())
-                        .attr_opt("row", report.row.clone())
-                        .attr("reason", format!("{} chars", report.reason_chars)),
+                    Node::new("dialog", "poll")
+                        .attr("question", format!("{} chars", poll.question_chars))
+                        .attr("answers", poll.answers.to_string())
+                        .flag("undisclosed", poll.undisclosed)
+                        .attr("max-selections", poll.max_selections.to_string()),
                 );
             }
             panel

@@ -29,7 +29,8 @@ use kyubi_automation_proto::{
     AccountSnapshot, ActionInfo, ConfirmSnapshot, DISCOVERY_DIR, Discovery, EntrySnapshot,
     ErrorCode, FieldOutline, HintSnapshot, LogOutline, NodeSnapshot, NotificationsSnapshot,
     PROTOCOL_VERSION, PanelModel, PanelSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
-    PoolRowSnapshot, RailSnapshot, RegionSnapshot, Reply, ReportSnapshot, Request, Response,
+    PollDraftSnapshot, PoolRowSnapshot, RailSnapshot, RegionSnapshot, Reply, ReportSnapshot,
+    Request, Response,
     RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, SettingRowSnapshot,
     SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, TabSnapshot, ThreadEntrySnapshot,
 };
@@ -1007,6 +1008,16 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
             withheld: snap.notifications.withheld,
             do_not_disturb: snap.notifications.do_not_disturb,
             badge: snap.notifications.badge,
+            latest_title: snap
+                .notifications
+                .latest
+                .as_ref()
+                .map(|(title, _)| shown(title, clear)),
+            latest_body: snap
+                .notifications
+                .latest
+                .as_ref()
+                .map(|(_, body)| shown(body, clear)),
         },
     }
 }
@@ -1018,6 +1029,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             rail,
             tabs,
             entries,
+            report,
         } => PanelModel::Navigator {
             account: account.map(|a| format!("acct:{a}")),
             rail: rail
@@ -1053,6 +1065,11 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     selected: e.selected,
                 })
                 .collect(),
+            report: report.as_ref().map(|r| ReportSnapshot {
+                subject: r.subject.to_owned(),
+                row: r.row.map(|k| format!("msg:{k}")),
+                reason_chars: r.reason_chars,
+            }),
         },
         ModelSnap::Timeline {
             account,
@@ -1067,6 +1084,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             reply_to,
             confirm,
             send_as,
+            poll,
         } => PanelModel::Timeline {
             account: format!("acct:{account}"),
             account_label: shown(account_label, clear),
@@ -1079,8 +1097,10 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     from: r.sender.map(|s| format!("user:{s}")),
                     own: r.own,
                     state: r.state.to_owned(),
+                    failure: r.failure.map(str::to_owned),
                     text: r.text.as_deref().map(|t| shown(t, clear)),
                     undecryptable: r.undecryptable,
+                    pinned: r.pinned,
                     pool: r.pool.as_ref().map(|p| PoolRowSnapshot {
                         state: p.state.to_owned(),
                         by: p.by.map(|n| format!("acct:{n}")),
@@ -1129,6 +1149,12 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 subject: r.subject.to_owned(),
                 row: r.row.map(|k| format!("msg:{k}")),
                 reason_chars: r.reason_chars,
+            }),
+            poll: poll.map(|p| PollDraftSnapshot {
+                question_chars: p.question_chars,
+                answers: p.answers,
+                undisclosed: p.undisclosed,
+                max_selections: p.max_selections,
             }),
         },
         ModelSnap::Settings {
@@ -1280,8 +1306,10 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     from: r.sender.map(|s| format!("user:{s}")),
                     own: r.own,
                     state: r.state.to_owned(),
+                    failure: r.failure.map(str::to_owned),
                     text: r.text.as_deref().map(|t| shown(t, clear)),
                     undecryptable: r.undecryptable,
+                    pinned: r.pinned,
                     pool: None,
                     thread: None,
                 })

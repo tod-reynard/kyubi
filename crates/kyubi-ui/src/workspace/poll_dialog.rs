@@ -320,10 +320,9 @@ impl Workspace {
         )
     }
 
-    /// The panel's poll dialog, for a view test: the question's length,
+    /// The panel's poll dialog, for its snapshot: the question's length,
     /// how many answers it has, whether results are hidden and how many
     /// answers one user may select.
-    #[cfg(test)]
     pub(super) fn poll_draft_snap(&self, p: u64, cx: &gpui::App) -> Option<PollDraftSnap> {
         let draft = self.poll_dialogs.dialogs.get(&p)?;
         Some(PollDraftSnap {
@@ -348,17 +347,16 @@ pub(super) enum PollStep {
     Cancel,
 }
 
-/// What a panel's open poll dialog holds, without its text. Not yet in
-/// the automation snapshot (TODO.md, the polls module's create dialog).
-#[cfg(test)]
+/// What a panel's open poll dialog holds, without its text: the
+/// timeline's snapshot gives it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct PollDraftSnap {
+pub struct PollDraftSnap {
     /// How many characters the question holds.
-    pub(crate) question_chars: usize,
+    pub question_chars: usize,
     /// How many answers were added.
-    pub(crate) answers: usize,
+    pub answers: usize,
     /// Whether results stay hidden until the poll ends.
-    pub(crate) undisclosed: bool,
+    pub undisclosed: bool,
     /// How many answers one user may select.
-    pub(crate) max_selections: u64,
+    pub max_selections: u64,
 }

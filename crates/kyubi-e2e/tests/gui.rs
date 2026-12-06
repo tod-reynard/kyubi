@@ -487,11 +487,18 @@ fn editor_of<'a>(snapshot: &'a Value, account: &str) -> Option<&'a Value> {
 
 /// Browses `n` on the navigator's rail, waits until its pinned tab lists
 /// `name`, moves the selection onto it and opens it with `open`.
+fn open_room(ctl: &Ctl, n: usize, name: &str, open: &str) {
+    select_in_navigator(ctl, n, name);
+    ctl.act(open, None);
+}
+
+/// Browses account `n` in the navigator and selects `name` in its pinned
+/// tab.
 #[expect(
     clippy::panic,
-    reason = "a test helper: a room that cannot be selected fails the test"
+    reason = "a test helper that fails the test with what it could not select"
 )]
-fn open_room(ctl: &Ctl, n: usize, name: &str, open: &str) {
+fn select_in_navigator(ctl: &Ctl, n: usize, name: &str) {
     let account = format!("acct:{n}");
     ctl.act("workspace::OpenNavigator", None);
     ctl.act("navigator::BrowseAccount", Some(json!({ "account": n })));
@@ -513,7 +520,6 @@ fn open_room(ctl: &Ctl, n: usize, name: &str, open: &str) {
             .and_then(|e| e["name"].as_str())
             .map(str::to_owned);
         if selected.as_deref() == Some(name) {
-            ctl.act(open, None);
             return;
         }
         ctl.act("navigator::SelectNext", None);
@@ -815,12 +821,15 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
     assert_eq!(row(b, &text_a).expect("a in b")["own"], false);
     assert_eq!(row(a, &reply).expect("reply in a")["own"], false);
     assert_eq!(row(b, &reply).expect("reply in b")["own"], false);
-    notifications_withheld(&ctl);
+    notifications_withheld(&ctl, &reply);
+    pinned_mark(&ctl, &reply);
+    poll_dialog(&ctl);
 
     thread_panel(&ctl, &reply);
     edit_settings(&ctl);
     key_pool(&ctl, &fixture);
     space_browser(&ctl);
+    report_from_navigator(&ctl);
     matrix_link(&ctl);
     hint_mode(&ctl);
     announcer(&ctl, &fixture);
@@ -835,17 +844,123 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
     }
 }
 
+/// Reporting from the navigator (`reporting::ReportRoom`, `space r r`):
+/// with `general` selected through account 1, the keys open the report
+/// dialog in the navigator panel, whose snapshot gives it; the reason is
+/// typed into its field, and the homeserver takes the report.
+fn report_from_navigator(ctl: &Ctl) {
+    select_in_navigator(ctl, 1, "general");
+    ctl.run(&["keys", "space r r"]);
+    let report = ctl.until("the navigator's report dialog", Duration::from_secs(30), |s| {
+        let report = &model(s, "navigator")?["report"];
+        (!report.is_null()).then(|| report.clone())
+    });
+    assert_eq!(report["subject"], "room");
+    assert!(report["row"].is_null());
+    let reason = "a T1b test report";
+    ctl.run(&["type", reason]);
+    let chars = reason.chars().count() as u64;
+    ctl.until("the reason typed", Duration::from_secs(10), |s| {
+        (model(s, "navigator")?["report"]["reason_chars"].as_u64()? == chars).then_some(())
+    });
+    ctl.act("report_dialog::Send", None);
+    ctl.run(&[
+        "wait",
+        "text",
+        "Report sent to your homeserver",
+        "--timeout",
+        "60s",
+    ]);
+    ctl.until("the dialog closed", Duration::from_secs(10), |s| {
+        model(s, "navigator")?["report"].is_null().then_some(())
+    });
+}
+
 /// An automation session posts no desktop notification (`kyubi_ui::notify`,
 /// `Delivery::Withheld`): the peer's reply is one the core says to show,
 /// and the snapshot counts it as withheld, with nothing posted to the
-/// operating system.
-fn notifications_withheld(ctl: &Ctl) {
+/// operating system. What it would have said is in the snapshot: at the
+/// default `notifications.content = generic` it names an account and not
+/// the message's text (NT-2, NT-15).
+fn notifications_withheld(ctl: &Ctl, reply: &str) {
     let notifications = ctl.until("a withheld notification", Duration::from_secs(60), |s| {
         let n = &s["notifications"];
-        (n["withheld"].as_u64()? > 0).then(|| n.clone())
+        (n["withheld"].as_u64()? > 0 && n["latest_title"].is_string()).then(|| n.clone())
     });
     assert_eq!(notifications["delivery"], "withheld");
     assert_eq!(notifications["posted"], 0, "nothing reached the OS");
+    let title = notifications["latest_title"].as_str().unwrap_or_default();
+    let body = notifications["latest_body"].as_str().unwrap_or_default();
+    assert!(
+        !title.is_empty() || !body.is_empty(),
+        "the latest notification's text: {notifications}"
+    );
+    assert!(
+        !title.contains(reply) && !body.contains(reply),
+        "a generic notification holds no message text: {notifications}"
+    );
+    assert!(
+        title.contains("Account") || body.contains("Account"),
+        "it names the account (notifications.show_account): {notifications}"
+    );
+}
+
+/// The pinned mark through `kyubi-ctl`: `peer-a`, who made `general`, pins
+/// the peer's reply, and account 1's row for it says `pinned` (pins
+/// module; the actor follows the room's pinned events).
+fn pinned_mark(ctl: &Ctl, reply: &str) {
+    ctl.run(&["peer", "peer-a", "pin", "general", reply, "--timeout", "60s"]);
+    ctl.until("the reply marked pinned", Duration::from_secs(60), |s| {
+        let a = timeline_of(s, "acct:1")?;
+        (row(a, reply)?["pinned"] == true).then_some(())
+    });
+}
+
+/// The poll dialog in the automation snapshot (polls module): `polls::Create`
+/// with no question opens it in account 1's `general` panel, the snapshot
+/// follows the question and the answers as they are drafted, and sending
+/// closes it and puts the account's own poll in the timeline.
+fn poll_dialog(ctl: &Ctl) {
+    focus_room(ctl, 1, "general");
+    let own_rows = |s: &Value| {
+        timeline_in(s, "acct:1", "general")
+            .and_then(|t| t["rows"].as_array())
+            .map(|rows| {
+                rows.iter()
+                    .filter(|r| r["own"] == true && r["text"].is_null())
+                    .count()
+            })
+    };
+    let before = own_rows(&ctl.snapshot()).unwrap_or_default();
+    ctl.act("polls::Create", Some(json!({})));
+    let draft = |s: &Value| {
+        let poll = &timeline_in(s, "acct:1", "general")?["poll"];
+        (!poll.is_null()).then(|| poll.clone())
+    };
+    let opened = ctl.until("the poll dialog", Duration::from_secs(30), draft);
+    assert_eq!(opened["answers"], 0);
+    assert_eq!(opened["max_selections"], 1);
+    ctl.run(&["type", "Lunch?"]);
+    ctl.until("the question", Duration::from_secs(10), |s| {
+        (draft(s)?["question_chars"].as_u64()? == 6).then_some(())
+    });
+    ctl.act("poll_dialog::Next", None);
+    for (n, answer) in [(1, "Pizza"), (2, "Soup")] {
+        ctl.run(&["type", answer]);
+        ctl.act("poll_dialog::AddAnswer", None);
+        ctl.until("the answer added", Duration::from_secs(10), |s| {
+            (draft(s)?["answers"].as_u64()? == n).then_some(())
+        });
+    }
+    ctl.act("poll_dialog::Send", None);
+    ctl.until("the dialog closed", Duration::from_secs(10), |s| {
+        timeline_in(s, "acct:1", "general")?["poll"]
+            .is_null()
+            .then_some(())
+    });
+    ctl.until("the account's own poll row", Duration::from_secs(60), |s| {
+        (own_rows(s)? > before).then_some(())
+    });
 }
 
 /// The focused panel's model, if the focused panel is `account`'s timeline
