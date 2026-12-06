@@ -1671,9 +1671,8 @@ async fn a_second_device_that_is_not_verified_says_why_its_send_fails() {
         .expect("the message is queued");
     second
         .until("the send to fail, saying why", |a| {
-            a.row_of(room, &body).is_some_and(|r| {
-                r.send_state == SendState::Failed(SendFailure::UnverifiedDevice)
-            })
+            a.row_of(room, &body)
+                .is_some_and(|r| r.send_state == SendState::Failed(SendFailure::UnverifiedDevice))
         })
         .await;
     // The first device, which the identity signed, still sends there.
