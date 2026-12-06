@@ -211,7 +211,16 @@ fn the_generated_schemas_are_pinned() {
         ("policy", SchemaFile::Policy),
     ] {
         let mut s = schema(file);
-        platform_neutral(&mut s);
+        let marked = platform_neutral(&mut s, "");
+        let expected = if matches!(file, SchemaFile::Account) {
+            0
+        } else {
+            3
+        };
+        assert_eq!(
+            marked, expected,
+            "{name}: the platform default should be marked flat, under its group and nested"
+        );
         insta::assert_json_snapshot!(name, s);
     }
 }
@@ -220,21 +229,46 @@ fn the_generated_schemas_are_pinned() {
 /// `privacy.screen_capture.exclude` is on by default on Windows alone (D42).
 const PLATFORM_DEFAULTS: [&str; 1] = ["privacy.screen_capture.exclude"];
 
-/// Replaces the default of every setting in [`PLATFORM_DEFAULTS`], wherever
-/// the schema lists it, with the marker `"(platform)"`.
-fn platform_neutral(value: &mut Value) {
+/// Replaces the default of every setting in [`PLATFORM_DEFAULTS`] with the
+/// marker `"(platform)"`, however the schema spells its key: flat at the top
+/// (`privacy.screen_capture.exclude`), dotted under a group
+/// (`screen_capture.exclude` under `privacy`) or fully nested. `prefix` is
+/// the dotted setting path of the object `value` sits at; only a step through
+/// `properties` extends it, so condition blocks and `$defs` start from the
+/// path they sit at. Returns how many defaults it replaced.
+fn platform_neutral(value: &mut Value, prefix: &str) -> usize {
+    let mut marked = 0;
     match value {
         Value::Object(map) => {
             for (key, entry) in map.iter_mut() {
-                if PLATFORM_DEFAULTS.contains(&key.as_str())
-                    && let Some(default) = entry.get_mut("default")
+                if key == "properties"
+                    && let Value::Object(properties) = entry
                 {
-                    *default = json!("(platform)");
+                    for (name, setting) in properties.iter_mut() {
+                        let path = if prefix.is_empty() {
+                            name.clone()
+                        } else {
+                            format!("{prefix}.{name}")
+                        };
+                        if PLATFORM_DEFAULTS.contains(&path.as_str())
+                            && let Some(default) = setting.get_mut("default")
+                        {
+                            *default = json!("(platform)");
+                            marked += 1;
+                        }
+                        marked += platform_neutral(setting, &path);
+                    }
+                } else {
+                    marked += platform_neutral(entry, prefix);
                 }
-                platform_neutral(entry);
             }
         }
-        Value::Array(items) => items.iter_mut().for_each(platform_neutral),
+        Value::Array(items) => {
+            for item in items {
+                marked += platform_neutral(item, prefix);
+            }
+        }
         _ => {}
     }
+    marked
 }
