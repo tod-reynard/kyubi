@@ -1,0 +1,122 @@
+[
+  {
+    "id": "h14-small-decisions-e1",
+    "kind": "exec",
+    "component": "23. Screen-capture exclusion (kyubi-core::capture)",
+    "function": "capture_exclusion (crates/kyubi-core/src/capture.rs:56)",
+    "property": "SC-1",
+    "idea": "The 'could not read the setting' path defaults to leaving the window open to capture (fail-open) where the design says a failed read hides it.",
+    "wrong_input": "capture_exclusion(CaptureRead::Failed) returns false; SC-1 says true (the window stays hidden from screen capture when the read failed).",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/capture.rs",
+        "old": "        }),\n{\n    match read {\n        CaptureRead::Value(exclude) => exclude,\n        CaptureRead::Failed => true,",
+        "new": "        }),\n{\n    match read {\n        CaptureRead::Value(exclude) => exclude,\n        CaptureRead::Failed => false,"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "The untouched ensures of capture_exclusion states `read is Failed ==> exclude` and `exclude == spec_capture_exclusion(read)`, both of which fail. No shell test builds a CaptureRead::Failed: kyubi-ui's Workspace::apply_capture is the only caller and no unit or view test drives a failed settings read."
+  },
+  {
+    "id": "h14-small-decisions-e2",
+    "kind": "exec",
+    "component": "20. Storage decisions (kyubi-core::storage)",
+    "function": "next_order (crates/kyubi-core/src/storage.rs:396)",
+    "property": "ST-7",
+    "idea": "The scan for the greatest order has its comparison inverted, so it keeps the least order and answers one more than that.",
+    "wrong_input": "next_order(&[0, 1]) returns Some(1), an order already in use; ST-7 says one more than the greatest entry, Some(2).",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/storage.rs",
+        "old": "        if orders[at] > greatest_so_far {",
+        "new": "        if orders[at] < greatest_so_far {"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-matrix/tests/storage.rs::the_account_book_labels_orders_and_seals_new_accounts",
+    "reason": "The loop invariant `forall k < at: orders@[k] <= greatest_so_far` is no longer maintained, so order_for and the ST-7 clauses cannot be proved. The account-book test adds a third account to a registry with orders [0, 1] and asserts order 2; the mutant gives 1."
+  },
+  {
+    "id": "h14-small-decisions-e3",
+    "kind": "exec",
+    "component": "19. Data root and the automation gate (kyubi-core::dirs)",
+    "function": "same_name (crates/kyubi-core/src/dirs.rs:348), reached from automation_may_start (dirs.rs:421) and may_reveal (dirs.rs:530) through on_allowlist",
+    "property": "AG-2 / AG-6 (and the exactness of AG-1 / AG-5)",
+    "idea": "The length guard of the hand-written string comparison only rejects a longer left side (`>` for `!=`), so an allowlist entry that is a proper prefix of a homeserver name counts as the same name.",
+    "wrong_input": "may_reveal(Development, RootSource::Flag, Some(&[\"harness.test\"]), &[\"harness.test.evil.example\"], Reveal::SnapshotText) returns Ok(permit), and automation_may_start(Development, true, RootSource::Flag, Some(&[\"harness.test\"]), &[\"harness.test.evil.example\"]) returns Ok; both must be Err(GateRefusal::ForeignAccount). Direction: the allowlist entry (left) is a proper prefix of the stored/held name (right); the other direction still answers false and nothing panics.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/dirs.rs",
+        "old": "    if left_bytes.len() != right_bytes.len() {",
+        "new": "    if left_bytes.len() > right_bytes.len() {"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "The loop invariant `left_bytes@.len() == right_bytes@.len()` no longer holds on entry, and `same == (left@ == right@)` cannot be proved. The only shell tests of the gate (kyubi-automation's `reveal` module) use the foreign name `elsewhere.test`, which differs from `harness.test` at the first byte, so no test has a name that extends an allowlisted one."
+  },
+  {
+    "id": "h14-small-decisions-t1",
+    "kind": "twin",
+    "component": "15. Keyboard tools, hint mode (kyubi-core::keys::hints)",
+    "function": "comes_before (crates/kyubi-core/src/keys/hints.rs:452) with spec fn reads_before (hints.rs:87); reached from hint_labels (hints.rs:742) through first_unread and reading_order",
+    "property": "KT-5",
+    "idea": "Reading order is taken as (x, y) order: by the left edge first and then by the top edge, in both the spec fn and the exec comparison.",
+    "wrong_input": "hint_labels(&[HintTarget { id: 1, left: 100, top: 0 }, HintTarget { id: 2, left: 0, top: 50 }], the code points of 'a' and 'b') returns [label \"a\" -> target 2, label \"b\" -> target 1]; KT-5 (top edge, then left edge) requires [\"a\" -> target 1, \"b\" -> target 2], since target 1 is on the higher row.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/keys/hints.rs",
+        "old": "pub closed spec fn reads_before(targets: Seq<HintTarget>, a: int, b: int) -> bool {\n    let first = targets[a];\n    let second = targets[b];\n    first.top < second.top || (first.top == second.top && (first.left < second.left || (first.left\n        == second.left && a < b)))",
+        "new": "pub closed spec fn reads_before(targets: Seq<HintTarget>, a: int, b: int) -> bool {\n    let first = targets[a];\n    let second = targets[b];\n    first.left < second.left || (first.left == second.left && (first.top < second.top || (first.top\n        == second.top && a < b)))"
+      },
+      {
+        "file": "crates/kyubi-core/src/keys/hints.rs",
+        "old": "        r == reads_before(targets@, a as int, b as int),\n{\n    let first = targets[a];\n    let second = targets[b];\n    first.top < second.top || (first.top == second.top && (first.left < second.left || (first.left\n        == second.left && a < b)))",
+        "new": "        r == reads_before(targets@, a as int, b as int),\n{\n    let first = targets[a];\n    let second = targets[b];\n    first.left < second.left || (first.left == second.left && (first.top < second.top || (first.top\n        == second.top && a < b)))"
+      }
+    ],
+    "predict_verus": "missed",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-ui/src/hint_tests.rs::every_target_gets_one_label_in_reading_order",
+    "reason": "Every contract and lemma (comes_before, first_unread, reading_order, labels_ok, lemma_kt4, lemma_kt5) names reads_before only as a closed predicate and never states it over `top` and `left`; the proofs need only a strict total order, which the swapped lexicographic order still is. The shell test sorts by (top, left, source) apart from the core and its targets differ in both edges from three targets on (count 3: places 0, 2, 1 expected, 0, 1, 2 given)."
+  },
+  {
+    "id": "h14-small-decisions-t2",
+    "kind": "twin",
+    "component": "22. Account markers and selection moves (kyubi-core::navigator)",
+    "function": "move_selection (crates/kyubi-core/src/navigator.rs:101) with spec fn spec_move_selection (navigator.rs:40)",
+    "property": "NV-2",
+    "idea": "Next and Prev are taken to wrap around the list: Next from the last item goes to the first and Prev from the first goes to the last, in both the spec fn and the exec body.",
+    "wrong_input": "move_selection(Some(2), 3, Step::Next) returns Some(0) where NV-2 says the last item stays, Some(2); move_selection(Some(0), 3, Step::Prev) returns Some(2) where NV-2 says Some(0). (Next from an index past the end, e.g. Some(7) of 3, also gives Some(0) instead of Some(2).)",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/navigator.rs",
+        "old": "                    Some((c + 1) as u32)\n                } else {\n                    Some(last)",
+        "new": "                    Some((c + 1) as u32)\n                } else {\n                    Some(0)"
+      },
+      {
+        "file": "crates/kyubi-core/src/navigator.rs",
+        "old": "                Some(c) => if c == 0 {\n                    Some(0)",
+        "new": "                Some(c) => if c == 0 {\n                    Some(last)"
+      },
+      {
+        "file": "crates/kyubi-core/src/navigator.rs",
+        "old": "                Some(c + 1)\n            } else {\n                Some(last)",
+        "new": "                Some(c + 1)\n            } else {\n                Some(0)"
+      },
+      {
+        "file": "crates/kyubi-core/src/navigator.rs",
+        "old": "            Some(c) => if c == 0 {\n                Some(0)",
+        "new": "            Some(c) => if c == 0 {\n                Some(last)"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-ui/src/workspace.rs::tests::selection_moves_go_through_the_core",
+    "reason": "`r == spec_move_selection(..)` still holds, but move_selection's untouched ensures restates NV-2 over the arguments (`step is Next && c + 1 == len ==> r == Some(c)`, `step is Prev && c == 0 && len > 0 ==> r == Some(c)`, the past-the-end clause), and lemma_nv2_next_and_prev_move_by_one_and_clamp and lemma_nv2_past_the_end_goes_to_the_last_item fail too. The shell test asserts move_in(Some(2), 3, Next) == Some(2) and move_in(Some(0), 3, Prev) == Some(0)."
+  }
+]

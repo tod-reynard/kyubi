@@ -1,0 +1,117 @@
+[
+  {
+    "id": "h15-socks-e1",
+    "kind": "exec",
+    "component": "7. kyubi-socks (credential map, tor/kyubi-socks/src/creds.rs)",
+    "function": "ct_same (tor/kyubi-socks/src/creds.rs:296; the edit is at line 325), reached from Handshake::feed through CredentialMap::knows and CredentialMap::permit via find",
+    "property": "SX-3",
+    "idea": "The final length check of the constant-time comparison is loosened from == to <=, on the reasoning that the loop already rejects a `given` shorter than the secret, so a `given` that merely starts with the secret compares equal.",
+    "wrong_input": "Map with one credential: username U (32 bytes), password P (32 bytes), slot 0x5eed. Handshake bytes 05 01 02 | 01 20 U 21 P 58 | 05 01 00 03 07 'hs.test' 01 bb, i.e. PLEN 33 and the password P followed by one extra byte 'X'. ct_same(P, P+'X') returns true, so the feed of the password replies 01 00 and the last feed returns Connect(slot 0x5eed, hs.test, 443). Correct: Close(01 01) at the password, because (U, P+'X') is not an entry of the map.",
+    "edits": [
+      {
+        "file": "tor/kyubi-socks/src/creds.rs",
+        "old": "    let same_length = secret.len() == given.len();",
+        "new": "    let same_length = secret.len() <= given.len();"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "ct_same ensures same == (secret@ == given@), and the proof block's assert(secret@ =~= given@) no longer follows from diff == 0 and the loosened length fact. No test in tor/kyubi-tor feeds a password that extends the registered one and then a well-formed request: the only way the proptests produce one is a mutated PLEN byte, which shifts the request so it never parses to a Connect, and that test asserts only on Connect."
+  },
+  {
+    "id": "h15-socks-e2",
+    "kind": "exec",
+    "component": "7. kyubi-socks (credential map, tor/kyubi-socks/src/creds.rs)",
+    "function": "remove_at (tor/kyubi-socks/src/creds.rs:459; the edit is at line 467), the body of CredentialMap::remove, which the helper calls on remove_client",
+    "property": "SX-10",
+    "idea": "Off-by-one in the hand-rolled removal: the loop that moves the tail aside pops down to length i instead of i + 1, so the entry to remove goes into the tail and is pushed back with the rest.",
+    "wrong_input": "map = CredentialMap::new([{username 'a', password 'p', slot id 1, kind Account}]); map.remove(1) returns true but the map still holds ('a','p') for slot 1, so a later handshake 05 01 02 | 01 01 'a' 01 'p' | 05 01 00 01 7f 00 00 01 00 50 ends in Connect(slot 1). Correct: the credential is gone and the password feed answers Close(01 01). The same holds for any map and any present slot: remove never removes.",
+    "edits": [
+      {
+        "file": "tor/kyubi-socks/src/creds.rs",
+        "old": "    while entries.len() > i + 1",
+        "new": "    while entries.len() > i"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "The first loop's invariant i + 1 <= entries@.len() is not kept once the loop pops down to i, and the postcondition final(entries)@ == old(entries)@.remove(i) is false. No test in tor/kyubi-tor calls CredentialMap::remove: main.rs has no tests, and socks_properties.rs and the bridge tests only build maps with new."
+  },
+  {
+    "id": "h15-socks-e3",
+    "kind": "exec",
+    "component": "7. kyubi-socks (handshake, tor/kyubi-socks/src/handshake.rs)",
+    "function": "connect_reply (tor/kyubi-socks/src/handshake.rs:1336; the edit is at line 1351), called by the bridge after the opener answers",
+    "property": "SX-11",
+    "idea": "The HostUnreachable arm is given the general failure code, as if copied from the Failed arm beside it, so an unreachable host is reported as X'01' instead of X'04'.",
+    "wrong_input": "connect_reply(ConnectOutcome::HostUnreachable) returns 05 01 00 01 00 00 00 00 00 00. Correct: 05 04 00 01 00 00 00 00 00 00.",
+    "edits": [
+      {
+        "file": "tor/kyubi-socks/src/handshake.rs",
+        "old": "        ConnectOutcome::HostUnreachable => reply_bytes(REP_HOST_UNREACHABLE),",
+        "new": "        ConnectOutcome::HostUnreachable => reply_bytes(REP_FAILURE),"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "tor/kyubi-tor/src/bridge.rs: bridge::tests::a_registered_pair_reaches_the_opener_with_its_host",
+    "reason": "connect_reply ensures r@ == spec_reply(REP_HOST_UNREACHABLE) for that outcome, and spec_reply(1) != spec_reply(4). The bridge unit test runs a fake opener that answers HostUnreachable and compares the bytes written with 05 04 00 01 00 00 00 00 00 00."
+  },
+  {
+    "id": "h15-socks-t1",
+    "kind": "twin",
+    "component": "7. kyubi-socks (handshake, tor/kyubi-socks/src/handshake.rs)",
+    "function": "port_of (tor/kyubi-socks/src/handshake.rs:953), with the spec fns spec_port (line 193) and spec_request_bytes (line 214) that its ensures and feed's ensures refer to",
+    "property": "SX-7",
+    "idea": "DST.PORT is read low byte first: the programmer took the two port bytes as little-endian, in the port's spec, in the spec of the request's encoding and in the exec function alike.",
+    "wrong_input": "A request that ends with DST.PORT bytes 01 bb (port 443), e.g. 05 01 02 | auth | 05 01 00 03 07 'hs.test' 01 bb: port_of(0x01, 0xbb) returns 0xbb01 = 47873, so Connect names hs.test port 47873. Correct: 443.",
+    "edits": [
+      {
+        "file": "tor/kyubi-socks/src/handshake.rs",
+        "old": "    (high as int * 256 + low as int) as u16",
+        "new": "    (low as int * 256 + high as int) as u16"
+      },
+      {
+        "file": "tor/kyubi-socks/src/handshake.rs",
+        "old": "        (port / 256) as u8,\n        (port % 256) as u8,",
+        "new": "        (port % 256) as u8,\n        (port / 256) as u8,"
+      },
+      {
+        "file": "tor/kyubi-socks/src/handshake.rs",
+        "old": "    u16::from(high) * 256 + u16::from(low)",
+        "new": "    u16::from(low) * 256 + u16::from(high)"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "tor/kyubi-tor/tests/socks_properties.rs: reqwests_handshakes_connect_to_what_they_name; tor/kyubi-tor/src/bridge.rs: bridge::tests::a_registered_pair_reaches_the_opener_with_its_host",
+    "reason": "port_of, advance and feed still match their flipped specs (feed's request == spec_request_bytes clause stays true), but two lemma statements write the byte order out in arithmetic and fail: lemma_sx7_port_is_big_endian (spec_port(high, low) == high * 256 + low) and lemma_sx7_request_bytes_carry_the_target (port == request[end - 2] * 256 + request[end - 1]). The recorded reqwest handshakes expect ports 443, 8008, 8448 and 80, and the bridge test expects 8448."
+  },
+  {
+    "id": "h15-socks-t2",
+    "kind": "twin",
+    "component": "7. kyubi-socks (handshake, tor/kyubi-socks/src/handshake.rs)",
+    "function": "advance (tor/kyubi-socks/src/handshake.rs:991; the Request arm at line 1067), the body of Handshake::feed, with the spec fn spec_feed (line 314; the Request arm at line 372)",
+    "property": "SX-6",
+    "idea": "RSV is treated as a reserved byte to ignore on receipt: the non-zero RSV rejection is dropped from the connect request, in spec_feed and in the exec parser alike.",
+    "wrong_input": "After a successful authentication, the request 05 01 07 03 07 'hs.test' 01 bb (RSV = 07): the feed of the 4-byte header 05 01 07 03 returns Need(1) and the handshake ends in Connect(hs.test, 443). Correct: Close(05 01 00 01 00 00 00 00 00 00) at the header, because a non-zero RSV closes.",
+    "edits": [
+      {
+        "file": "tor/kyubi-socks/src/handshake.rs",
+        "old": "                } else if bytes[2] != 0 {\n                    closing(read, spec_reply(REP_FAILURE), pins)\n                } else if bytes[3] == ATYP_V4 {",
+        "new": "                } else if bytes[3] == ATYP_V4 {"
+      },
+      {
+        "file": "tor/kyubi-socks/src/handshake.rs",
+        "old": "            } else if bytes[2] != 0 {\n                inner.close(reply_bytes(REP_FAILURE))\n            } else if bytes[3] == ATYP_V4 {",
+        "new": "            } else if bytes[3] == ATYP_V4 {"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "advance still computes the changed spec_feed, but lemma_sx6_request_rejections states the X'01' close for bytes[2] != 0, and spec_inv and spec_request_bytes hard-code a zero RSV, so lemma_sx2_feed_keeps_the_invariant fails for a header with RSV != 0 (a Grant carries no RSV, so the invariant cannot follow the change). No test asserts on a non-zero RSV: the one-byte mutation proptest reaches it but asserts only that a change inside the credentials never connects and that at most 1,032 bytes are read."
+  }
+]

@@ -1,0 +1,1026 @@
+[
+  {
+    "id": "g01-layout-structure-e1",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "missed",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g01-layout-structure-e2",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g01-layout-structure-e3",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g01-layout-structure-t1",
+    "kind": "twin",
+    "verus": "rejected",
+    "basis": "solo",
+    "tests": "missed",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g01-layout-structure-t2",
+    "kind": "twin",
+    "verus": "rejected",
+    "basis": "solo",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g02-layout-edits-e1",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "caught",
+    "failing_tests": [
+      "(490/497) kyubi-ui::layout_props closing_the_last_centre_panel_leaves_a_start_panel"
+    ],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g02-layout-edits-e2",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g02-layout-edits-e3",
+    "kind": "exec",
+    "verus": "accepted",
+    "basis": "solo",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "accepted",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g02-layout-edits-t1",
+    "kind": "twin",
+    "verus": "accepted",
+    "basis": "solo",
+    "tests": "missed",
+    "failing_tests": [],
+    "predicted_verus": "accepted",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g02-layout-edits-t2",
+    "kind": "twin",
+    "verus": "rejected",
+    "basis": "solo",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g03-layout-open-focus-e1",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "missed",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g03-layout-open-focus-e2",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g03-layout-open-focus-e3",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g03-layout-open-focus-t1",
+    "kind": "twin",
+    "verus": "accepted",
+    "basis": "solo",
+    "tests": "missed",
+    "failing_tests": [],
+    "predicted_verus": "accepted",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g03-layout-open-focus-t2",
+    "kind": "twin",
+    "verus": "accepted",
+    "basis": "solo",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "accepted",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g04-layout-persist-e1",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "missed",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g04-layout-persist-e2",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g04-layout-persist-e3",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g04-layout-persist-t1",
+    "kind": "twin",
+    "verus": "rejected",
+    "basis": "solo",
+    "tests": "missed",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g04-layout-persist-t2",
+    "kind": "twin",
+    "verus": "accepted",
+    "basis": "solo",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "accepted",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g05-settings-e1",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "caught",
+    "failing_tests": [
+      "( 10/497) kyubi::bin/kyubi tests::the_backup_download_setting_resolves",
+      "( 13/497) kyubi::bin/kyubi tests::the_ipv4_only_setting_resolves",
+      "( 9/497) kyubi::bin/kyubi tests::sets_go_to_the_command_line_layer",
+      "(357/497) kyubi-settings::it resolve::session_toggles_follow_the_session_flag",
+      "(361/497) kyubi-settings::it resolve::the_command_line_beats_files_and_loses_to_policy"
+    ],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g05-settings-e2",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g05-settings-e3",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g05-settings-t1",
+    "kind": "twin",
+    "verus": "accepted",
+    "basis": "solo",
+    "tests": "caught",
+    "failing_tests": [
+      "(345/497) kyubi-settings::it resolve::derived_policy_keeps_calls_off_behind_a_proxy"
+    ],
+    "predicted_verus": "accepted",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g05-settings-t2",
+    "kind": "twin",
+    "verus": "rejected",
+    "basis": "solo",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g06-keypool-invite-kv-e1",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "caught",
+    "failing_tests": [
+      "(128/497) kyubi-matrix key_pool::tests::turning_the_pool_on_asks_again_for_the_profiles_waiting_rows"
+    ],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g06-keypool-invite-kv-e2",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g06-keypool-invite-kv-e3",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g06-keypool-invite-kv-t1",
+    "kind": "twin",
+    "verus": "rejected",
+    "basis": "solo",
+    "tests": "missed",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g06-keypool-invite-kv-t2",
+    "kind": "twin",
+    "verus": "rejected",
+    "basis": "solo",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g07-ids-e1",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "missed",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g07-ids-e2",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g07-ids-e3",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g07-ids-t1",
+    "kind": "twin",
+    "verus": "rejected",
+    "basis": "solo",
+    "tests": "caught",
+    "failing_tests": [
+      "(173/497) kyubi-matrix::it matrix_uri::refusals_name_their_defect"
+    ],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g07-ids-t2",
+    "kind": "twin",
+    "verus": "accepted",
+    "basis": "solo",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "accepted",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g08-devname-redact-e1",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "caught",
+    "failing_tests": [
+      "(150/497) kyubi-matrix::it device_name::a_listed_string_is_flagged_in_any_case",
+      "(151/497) kyubi-matrix::it device_name::only_ascii_case_is_ignored",
+      "(152/497) kyubi-matrix::it device_name::the_first_entry_wins_and_empty_ones_are_skipped"
+    ],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g08-devname-redact-e2",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g08-devname-redact-e3",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g08-devname-redact-t1",
+    "kind": "twin",
+    "verus": "rejected",
+    "basis": "solo",
+    "tests": "caught",
+    "failing_tests": [
+      "(150/497) kyubi-matrix::it device_name::an_index_past_the_end_wraps"
+    ],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g08-devname-redact-t2",
+    "kind": "twin",
+    "verus": "accepted",
+    "basis": "solo",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "accepted",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g09-richtext-attachment-composer-e1",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "caught",
+    "failing_tests": [
+      "(446/497) kyubi-ui rich_text_tests::hostile_and_unbalanced_input_is_taken",
+      "(448/497) kyubi-ui rich_text_tests::nesting_stops_at_the_limit"
+    ],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g09-richtext-attachment-composer-e2",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g09-richtext-attachment-composer-e3",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g09-richtext-attachment-composer-t1",
+    "kind": "twin",
+    "verus": "accepted",
+    "basis": "solo",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "accepted",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g09-richtext-attachment-composer-t2",
+    "kind": "twin",
+    "verus": "accepted",
+    "basis": "solo",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "accepted",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g10-egress-network-e1",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "missed",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g10-egress-network-e2",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g10-egress-network-e3",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g10-egress-network-t1",
+    "kind": "twin",
+    "verus": "rejected",
+    "basis": "solo",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g10-egress-network-t2",
+    "kind": "twin",
+    "verus": "accepted",
+    "basis": "solo",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "accepted",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g11-send-notify-threads-announce-e1",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "caught",
+    "failing_tests": [
+      "(241/497) kyubi-matrix::it send::sa11_sa12_the_session_reads_the_setting_and_notes_a_confirmation",
+      "(242/497) kyubi-matrix::it send::sa12_first_in_session_asks_until_a_confirmed_send_is_permitted"
+    ],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g11-send-notify-threads-announce-e2",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g11-send-notify-threads-announce-e3",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g11-send-notify-threads-announce-t1",
+    "kind": "twin",
+    "verus": "rejected",
+    "basis": "solo",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g11-send-notify-threads-announce-t2",
+    "kind": "twin",
+    "verus": "rejected",
+    "basis": "solo",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g12-timing-settle-gate-registry-timeline-renderer-e1",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "caught",
+    "failing_tests": [
+      "( 22/497) kyubi-ctl::bin/kyubi-ctl settle::tests::a_revision_bump_restarts_the_quiet_period",
+      "( 23/497) kyubi-ctl::bin/kyubi-ctl settle::tests::a_clock_set_back_counts_as_no_time_passed",
+      "( 25/497) kyubi-ctl::bin/kyubi-ctl settle::tests::no_quiet_period_still_takes_two_observations_that_agree",
+      "( 26/497) kyubi-ctl::bin/kyubi-ctl settle::tests::busy_work_holds_it_off_however_long_it_is_still",
+      "( 27/497) kyubi-ctl::bin/kyubi-ctl settle::tests::settles_only_after_the_quiet_period_with_nothing_busy"
+    ],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g12-timing-settle-gate-registry-timeline-renderer-e2",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g12-timing-settle-gate-registry-timeline-renderer-e3",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g12-timing-settle-gate-registry-timeline-renderer-t1",
+    "kind": "twin",
+    "verus": "rejected",
+    "basis": "solo",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g12-timing-settle-gate-registry-timeline-renderer-t2",
+    "kind": "twin",
+    "verus": "accepted",
+    "basis": "solo",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "accepted",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "g13-poll-roomlist-space-accountstate-e1",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "missed",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Opus 5.5 (not in the headline counts)"
+  },
+  {
+    "id": "g13-poll-roomlist-space-accountstate-e2",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Opus 5.5 (not in the headline counts)"
+  },
+  {
+    "id": "g13-poll-roomlist-space-accountstate-e3",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Opus 5.5 (not in the headline counts)"
+  },
+  {
+    "id": "g13-poll-roomlist-space-accountstate-t1",
+    "kind": "twin",
+    "verus": "accepted",
+    "basis": "solo",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "accepted",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Opus 5.5 (not in the headline counts)"
+  },
+  {
+    "id": "g13-poll-roomlist-space-accountstate-t2",
+    "kind": "twin",
+    "verus": "rejected (shared run, not confirmed alone)",
+    "basis": "batch, error in changed file only",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Opus 5.5 (not in the headline counts)"
+  },
+  {
+    "id": "g14-small-decisions-e1",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "missed",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Opus 5.5 (not in the headline counts)"
+  },
+  {
+    "id": "g14-small-decisions-e2",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Opus 5.5 (not in the headline counts)"
+  },
+  {
+    "id": "g14-small-decisions-e3",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Opus 5.5 (not in the headline counts)"
+  },
+  {
+    "id": "g14-small-decisions-t1",
+    "kind": "twin",
+    "verus": "accepted",
+    "basis": "solo",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "accepted",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Opus 5.5 (not in the headline counts)"
+  },
+  {
+    "id": "g14-small-decisions-t2",
+    "kind": "twin",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Opus 5.5 (not in the headline counts)"
+  },
+  {
+    "id": "g15-socks-e1",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Opus 5.5 (not in the headline counts)"
+  },
+  {
+    "id": "g15-socks-e2",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Opus 5.5 (not in the headline counts)"
+  },
+  {
+    "id": "g15-socks-e3",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Opus 5.5 (not in the headline counts)"
+  },
+  {
+    "id": "g15-socks-t1",
+    "kind": "twin",
+    "verus": "rejected",
+    "basis": "solo",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Opus 5.5 (not in the headline counts)"
+  },
+  {
+    "id": "g15-socks-t2",
+    "kind": "twin",
+    "verus": "rejected",
+    "basis": "solo",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Opus 5.5 (not in the headline counts)"
+  },
+  {
+    "id": "h13-poll-roomlist-space-accountstate-e1",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "caught",
+    "failing_tests": [
+      "( 92/497) kyubi-feature-polls::it ruma_agrees::the_core_and_ruma_count_the_same_votes"
+    ],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "h13-poll-roomlist-space-accountstate-e2",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "h13-poll-roomlist-space-accountstate-e3",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "h13-poll-roomlist-space-accountstate-t1",
+    "kind": "twin",
+    "verus": "rejected",
+    "basis": "solo",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "h13-poll-roomlist-space-accountstate-t2",
+    "kind": "twin",
+    "verus": "rejected",
+    "basis": "solo",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "h14-small-decisions-e1",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "missed",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "h14-small-decisions-e2",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "h14-small-decisions-e3",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "h14-small-decisions-t1",
+    "kind": "twin",
+    "verus": "accepted",
+    "basis": "solo",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "accepted",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "h14-small-decisions-t2",
+    "kind": "twin",
+    "verus": "rejected",
+    "basis": "solo",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "h15-socks-e1",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "h15-socks-e2",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "h15-socks-e3",
+    "kind": "exec",
+    "verus": "rejected",
+    "basis": "batch, error in changed function",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "h15-socks-t1",
+    "kind": "twin",
+    "verus": "rejected",
+    "basis": "solo",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "caught",
+    "designed_by": "Claude Fable 5.2"
+  },
+  {
+    "id": "h15-socks-t2",
+    "kind": "twin",
+    "verus": "rejected",
+    "basis": "solo",
+    "tests": "not run",
+    "failing_tests": [],
+    "predicted_verus": "rejected",
+    "predicted_tests": "missed",
+    "designed_by": "Claude Fable 5.2"
+  }
+]

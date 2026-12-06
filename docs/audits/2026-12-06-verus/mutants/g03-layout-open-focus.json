@@ -1,0 +1,117 @@
+[
+  {
+    "id": "g03-layout-open-focus-e1",
+    "kind": "exec",
+    "component": "1. Workspace and layout tree: opening a context (layout/open.rs)",
+    "function": "Arena::open_place, crates/kyubi-core/src/layout/open.rs:1292 (the OpenPlan::Tab arm, line 1350); reached from Layout::open and Layout::open_thread_tab through open_create, and from reopen_closed and jump through summon_op and open_plain",
+    "property": "LT-43 (a thread tab lands 'as a new tab after the active one'); the same Tab plan carries LT-16's rule for open ('a new tab after the active one')",
+    "idea": "Off-by-one on the tab index: the new panel is inserted at the active tab's index instead of one past it, so it lands before the active tab.",
+    "wrong_input": "Layout::single; g = focus; room = insert(timeline 10, g, 0); other = insert(other 5, g, 1); activate(g, 0), so g's tabs are [room, other] with room active. open_thread_tab(room, timeline 11): the tabs must become [room, thread, other] (index 1, after the active tab); the mutant gives [thread, room, other] (index 0, before it). An open(.., Target) into any group with the Tab plan is shifted the same way.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/layout/open.rs",
+        "old": "self.add_panel(g, a + 1, p, facts, a + 1);",
+        "new": "self.add_panel(g, a, p, facts, a);"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "open_place ensures placed_tree, whose `placed` says tabs == old.insert(active + 1, p) and active == old active + 1, so the postcondition fails. The thread-tab tests in crates/kyubi-ui/tests/layout_props.rs only check the group, the focused panel and that the second thread takes the first one's index, all of which still hold; the two view tests (crates/kyubi-ui/src/workspace/view_tests.rs) open into the centre group that holds only the start panel (Replace plan), and no test calls reopen_closed or jump."
+  },
+  {
+    "id": "g03-layout-open-focus-e2",
+    "kind": "exec",
+    "component": "1. Workspace and layout tree: keyboard edits (layout/keyboard.rs)",
+    "function": "Arena::resize_toward_op, crates/kyubi-core/src/layout/keyboard.rs:622 (the sign of delta, line 686); reached from Layout::resize_toward",
+    "property": "LT-41 (Right and Down grow the child holding g, Left and Up shrink it; for a split's last child the border before it moves)",
+    "idea": "The sign of the weight moved across the boundary forgets the last-child case: delta is +step for a growing direction whichever child holds g.",
+    "wrong_input": "A region whose root is a horizontal split [A, B] with weights [5000, 5000]; resize_toward(B, Direction::Right, 500). B is the split's last child, so the boundary before it moves and B must grow: weights [4500, 5500]. The mutant gives [5500, 4500]: Right shrinks B (and Left grows it). Children that are not last are unaffected.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/layout/keyboard.rs",
+        "old": "let delta = if grows == last {",
+        "new": "let delta = if !grows {"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "The ensures fixes the result to resize_result(m, s, toward_child(m, c), toward_delta(m, c, dir, step)), and toward_delta flips the sign for the last child, so the Ok postcondition fails. No test in the ordinary suite calls resize_toward (only the workspace's key actions do)."
+  },
+  {
+    "id": "g03-layout-open-focus-e3",
+    "kind": "exec",
+    "component": "1. Workspace and layout tree: links (layout/links.rs)",
+    "function": "Arena::link_op, crates/kyubi-core/src/layout/links.rs:451 (the cycle check of the Link::Filter arm, lines 586-587); reached from Layout::link",
+    "property": "LT-17 (filter links have no cycles; link(Filter { from, to }) returns Cycle and changes nothing when the new edge would close a cycle), with WF-11",
+    "idea": "Swapped operands in the cycle check: it walks the filter links from `from` and looks for `to`, where it must walk from `to` and look for `from`.",
+    "wrong_input": "Navigation panels A and B with the filter link A -> B. link(Link::Filter { from: B, to: A }, FilterPair::Supported) must return Err(Cycle) and change nothing; the mutant returns Ok(()) and the link set holds the cycle A -> B -> A. In the other direction, with A -> B and B -> C, link(Filter { from: A, to: C }) closes no cycle but is refused with Cycle.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/layout/links.rs",
+        "old": "let reached = self.reach_op(to);",
+        "new": "let reached = self.reach_op(from);"
+      },
+      {
+        "file": "crates/kyubi-core/src/layout/links.rs",
+        "old": "index_of_panel(&reached, from).is_some();",
+        "new": "index_of_panel(&reached, to).is_some();"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "link_op must establish link_allowed (filter_acyclic of the links with the new edge) on Ok and link_err on Err; lemma_cycle_added and lemma_no_cycle_added need reachability from `to`, which reach_op(from) does not give. No test in the ordinary suite makes a filter link; the shell's one call passes FilterPair::Unsupported."
+  },
+  {
+    "id": "g03-layout-open-focus-t1",
+    "kind": "twin",
+    "component": "1. Workspace and layout tree: opening a context (layout/open.rs)",
+    "function": "Arena::default_target_op, crates/kyubi-core/src/layout/open.rs:1020 (ensures r == default_target(self@, from); spec fn default_target at line 158); reached from Layout::open, Layout::open_thread_tab and Layout::default_target",
+    "property": "LT-16 with D17's default_target (the centre's most recently focused tab group; if `from` is itself in that group, the most recent other centre group; if the centre has no other group, a new group to the right of `from`'s group)",
+    "idea": "The default target is read as just 'the centre's most recently focused tab group': the exclusion of the opener's own group is dropped from the spec's history pick and from the exec's mru_pick alike.",
+    "wrong_input": "A centre with tab groups A and B, a navigation panel N (no target link) in A, and A focused, so A is first in mru. open(N, facts of a context that is not open, OpenKind::Target) must land in B, the most recent other centre group; the twin plans Tab(A) and the panel becomes a tab of N's own group. With one centre group A = [N] the documented answer is RightOf(A), a new group to the right; the twin again opens a tab in A, and RightOf is never returned while any centre group is in mru.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/layout/open.rs",
+        "old": "match first_such(m.mru, pick_pred(m.nodes, Some(Region::Centre), Some(gf), false)) {",
+        "new": "match first_such(m.mru, pick_pred(m.nodes, Some(Region::Centre), None, false)) {"
+      },
+      {
+        "file": "crates/kyubi-core/src/layout/open.rs",
+        "old": "if let Some(g) = self.mru_pick(Some(Region::Centre), Some(gf), false) {",
+        "new": "if let Some(g) = self.mru_pick(Some(Region::Centre), None, false) {"
+      }
+    ],
+    "predict_verus": "missed",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "default_target is named only inside open.rs; the separately stated open lemmas (props.rs: lemma_lt16_open_stays_out_of_docks, lemma_lt19_*, lemma_lt20_*, lemma_lt30_*) and plan_lands ask only that the landing group is a live centre group, which still holds, so nothing pins 'another group than the opener's'. The tests open into a centre that holds one start-panel group (view tests), from a centre timeline through thread_tab_plan, or from a docked timeline; in none of them is the opener in the centre's most recent non-start group, so the exclusion changes nothing."
+  },
+  {
+    "id": "g03-layout-open-focus-t2",
+    "kind": "twin",
+    "component": "1. Workspace and layout tree: directional focus (layout/focus.rs)",
+    "function": "Arena::cand_exec, crates/kyubi-core/src/layout/focus.rs:204 (ensures r.0 == cand_pred(self@, f, dir, edge)(c); spec fn is_edge_cand at line 108); reached from Layout::focus_move through pick_cand and focus_move_op",
+    "property": "LT-8 (the edge step goes from the centre to the dock on that side, never into a dock with no tree or a Hidden one; focus_move returns None exactly when neither step yields a group)",
+    "idea": "The edge step is read as 'only into a dock that is Shown': an auto-hide dock is treated like a hidden one, in is_edge_cand and in the exec check alike.",
+    "wrong_input": "A centre with one tab group F, focused, and a left dock holding one tab group L with visibility AutoHide. focus_move(Direction::Left, true) must return Some(L) and move focus into the dock (it has a tree and is not Hidden); the twin returns None and changes nothing, so the keyboard cannot step into an auto-hide dock.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/layout/focus.rs",
+        "old": "&&& (t is Centre || m.dock_visibility[t] !is Hidden)",
+        "new": "&&& (t is Centre || m.dock_visibility[t] is Shown)"
+      },
+      {
+        "file": "crates/kyubi-core/src/layout/focus.rs",
+        "old": "_ => !matches!(self.dock_visibility(target), Visibility::Hidden),",
+        "new": "_ => matches!(self.dock_visibility(target), Visibility::Shown),"
+      }
+    ],
+    "predict_verus": "missed",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "The lemmas that name the edge step (lemmas.rs: lemma_lt8_none_means_no_candidate, lemma_lt8_focus_move_stays_in_region; tiling.rs: lemma_lt8_pick_is_unique) quantify over is_edge_cand and best_of without saying which visibilities qualify, and a narrower candidate set keeps wf and focused_post. The proptest edits_keep_the_layout_sound calls focus_move(dir, true) with auto-hide docks, but on None it only checks that the picture is unchanged."
+  }
+]

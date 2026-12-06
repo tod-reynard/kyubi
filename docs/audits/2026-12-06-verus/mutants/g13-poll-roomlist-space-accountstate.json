@@ -1,0 +1,117 @@
+[
+  {
+    "id": "g13-poll-roomlist-space-accountstate-e1",
+    "kind": "exec",
+    "component": "26. Poll tally",
+    "function": "voters_of (crates/kyubi-core/src/poll.rs:765), reached through tally (:825)",
+    "property": "PL-8 (with PL-6: with max_selections at 0 every ballot is empty)",
+    "idea": "When re-deriving 'the deciding ballot is not empty' as a direct test, the programmer forgets that max_selections 0 truncates every ballot to nothing and drops the `max_selections > 0` conjunct.",
+    "wrong_input": "tally(Poll { answers: [1, 2], max_selections: 0, creator: 1 }, ends = [], responses = [PollResponse { sender: 9, ts: 5, selections: [1] }]) gives voters == [9] (votes == [[], []]); the property requires voters == [] because the deciding ballot is empty.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/poll.rs",
+        "old": "        if flags[i] && max_selections > 0 && selected > 0 && !spoiled(answers, selections) {",
+        "new": "        if flags[i] && selected > 0 && !spoiled(answers, selections) {"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "voters_of's ensures and loop invariant equate the list with spec_voters_upto, whose ballot is empty at max 0, so the invariant fails. The shell tests never use max_selections 0: ruma_agrees.rs draws max from 1..=3 and compares only the per-answer lists, not the voters, and convert.rs uses max 1 or 2."
+  },
+  {
+    "id": "g13-poll-roomlist-space-accountstate-e2",
+    "kind": "exec",
+    "component": "14. Room list",
+    "function": "room_facts (crates/kyubi-core/src/room_list.rs:369)",
+    "property": "RL-17 (and through it RL-11, RL-12)",
+    "idea": "The membership-to-left conversion folds Banned into the not-left case and counts only Left as having left the room.",
+    "wrong_input": "room_facts(5, Membership::Banned, false) gives RoomFacts { room: 5, left: false, is_space: false }, so tab_lists(Tab::Outside, that, []) is true and the banned room shows on the pinned tab; RL-17 requires left == true and the room on no tab.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/room_list.rs",
+        "old": "    RoomFacts { room, left: matches!(membership, Membership::Left | Membership::Banned), is_space }",
+        "new": "    RoomFacts { room, left: matches!(membership, Membership::Left), is_space }"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-matrix/tests/room_list.rs: rl17_a_left_or_banned_room_is_on_no_tab",
+    "reason": "room_facts ensures facts.left == spec_has_left(membership) and spells out Left || Banned. The rl17 test lists (Membership::Banned, true) and asserts facts.left and that no tab lists the room."
+  },
+  {
+    "id": "g13-poll-roomlist-space-accountstate-e3",
+    "kind": "exec",
+    "component": "28. Space hierarchy paging",
+    "function": "chain_leads (crates/kyubi-core/src/space.rs:286), reached through descendant_permit (:254)",
+    "property": "SH-5, SH-6",
+    "idea": "The chain walk checks only that each link continues from the previous one and drops the check that every link was listed by a page of the asking account.",
+    "wrong_input": "descendant_permit(Some(BrowserContext { account: A1, space: 7 }), A1, 9, [ChildLink { parent: 7, child: 9, listed_by: A2 }]) gives Some(permit for A1, space 9); SH-5 and SH-6 require None because another account's page listed the link.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/space.rs",
+        "old": "        if link.parent != expected || !link.listed_by.same(account) {",
+        "new": "        if link.parent != expected {"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-ui/src/workspace/space_browser.rs (tests module): a_subspace_pages_only_through_the_panels_own_listing; crates/kyubi-matrix/tests/spaces.rs: a_subspace_pages_in_place_only_through_the_panels_listing",
+    "reason": "chain_leads' loop invariant forall j < i: chain[j].listed_by == account is no longer maintained, so the proof fails. Both shell tests assert descendant_permit(...).is_none() for a well-formed chain whose link another account listed."
+  },
+  {
+    "id": "g13-poll-roomlist-space-accountstate-t1",
+    "kind": "twin",
+    "component": "26. Poll tally",
+    "function": "blank (crates/kyubi-core/src/poll.rs:1064), reached through check_poll_draft (:1124); spec spec_blank_byte (:349)",
+    "property": "PL-17",
+    "idea": "The programmer takes 'blank' to mean ASCII whitespace as Rust's u8::is_ascii_whitespace has it, which also includes form feed 0x0C, and adds it to both the spec byte set and the exec check.",
+    "wrong_input": "check_poll_draft(\"\\u{c}\", [\"Yes\", \"No\"], 1) gives Err(DraftFault::NoQuestion); PL-17 says a text is blank only when it holds nothing but spaces, tabs, line feeds and carriage returns, so the answer must be Ok(()). Likewise an answer \"\\u{c}\" is refused as BlankAnswer.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/poll.rs",
+        "old": "pub closed spec fn spec_blank_byte(byte: u8) -> bool {\n    byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0D\n}",
+        "new": "pub closed spec fn spec_blank_byte(byte: u8) -> bool {\n    byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0C || byte == 0x0D\n}"
+      },
+      {
+        "file": "crates/kyubi-core/src/poll.rs",
+        "old": "        if !(byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0D) {",
+        "new": "        if !(byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0C || byte == 0x0D) {"
+      }
+    ],
+    "predict_verus": "missed",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "Every ensures and both PL-17 lemmas speak of spec_blank and never name the byte set, so the changed spec_blank_byte is a transcript the exec still matches. The shell's draft tests (ballot.rs a_draft_is_sent_only_within_its_bounds, kyubi-matrix polls.rs a_draft_the_core_refuses_is_not_sent) use only space, tab, CR, LF and U+00A0, never 0x0C."
+  },
+  {
+    "id": "g13-poll-roomlist-space-accountstate-t2",
+    "kind": "twin",
+    "component": "18. Account state",
+    "function": "after_sync (crates/kyubi-core/src/account_state.rs:266); spec spec_syncs_or_sends (:49)",
+    "property": "AS-5 (and AS-2, AS-7)",
+    "idea": "The programmer reads an account whose sync stopped on an error as no longer syncing or sending, as the actor did before 2026-12-05, and drops Error from both spec_syncs_or_sends and the moving arm of after_sync, so a sync report never moves an Error account.",
+    "wrong_input": "after_sync(AccountState::Error, SyncReport::Running) gives Error; AS-5 requires Syncing. Through sync_phase, the facts are then never read again on a recovery from Error (AS-7, GT-13).",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/account_state.rs",
+        "old": "    state is Starting || state is WaitingForTor || state is Syncing || state is Offline\n        || state is Error\n}",
+        "new": "    state is Starting || state is WaitingForTor || state is Syncing || state is Offline\n}"
+      },
+      {
+        "file": "crates/kyubi-core/src/account_state.rs",
+        "old": "        | AccountState::Offline\n        | AccountState::Error => match report {",
+        "new": "        | AccountState::Offline => match report {"
+      },
+      {
+        "file": "crates/kyubi-core/src/account_state.rs",
+        "old": "        | AccountState::SignedOut\n        | AccountState::Stopped => current,",
+        "new": "        | AccountState::SignedOut\n        | AccountState::Error\n        | AccountState::Stopped => current,"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-matrix/tests/account_state.rs: a_sync_report_moves_only_a_live_account, a_step_reports_a_recovery_and_a_gone_receiver (possibly also the_cell_signs_out_from_every_state_the_actor_enters)",
+    "reason": "Every exec ensures still holds against the changed spec, but lemma_as2_never_syncs_or_sends' unchanged statement spells out the five states, Error included, so its proof fails. The shell's table test keeps its own live() set with Error and expects Error + Running to give Syncing, and the StateCell test expects a refresh on Running after Error."
+  }
+]

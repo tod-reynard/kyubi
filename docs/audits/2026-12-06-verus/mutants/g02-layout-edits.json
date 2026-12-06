@@ -1,0 +1,117 @@
+[
+  {
+    "id": "g02-layout-edits-e1",
+    "kind": "exec",
+    "component": "1. Workspace and layout tree",
+    "function": "Arena::close_op (crates/kyubi-core/src/layout/ops.rs:308), reached through Layout::close (crates/kyubi-core/src/layout/edit.rs:310)",
+    "property": "LT-4 (with WF-10: no start panel is recorded in closed)",
+    "idea": "The refusal of the centre's lone start panel is dropped, so closing it falls through to the branch that replaces the centre's last panel by a fresh start panel.",
+    "wrong_input": "Layout::single(k), then close(the start panel): the mutant returns Ok(Some(fresh start panel)), pushes an undo entry, advances the panel counter and puts the old start panel's facts at the front of the closed list; the design returns Err(LastPanel) and changes nothing.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/layout/ops.rs",
+        "old": "                if is_start {\n                    return Err(EditError::LastPanel);\n                }\n                if next_panel == u64::MAX {\n",
+        "new": "                if next_panel == u64::MAX {\n"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-ui/tests/layout_props.rs::closing_the_last_centre_panel_leaves_a_start_panel (the final layout.close(start).unwrap_err())",
+    "reason": "close_op's ensures has out.entry == close_entry(old, p), and close_entry is None for a start panel while the fall-through branch returns Some(entry); close_post itself would accept the replacement. The fixed test closes the lone start panel and unwraps the error."
+  },
+  {
+    "id": "g02-layout-edits-e2",
+    "kind": "exec",
+    "component": "1. Workspace and layout tree",
+    "function": "Arena::insert_op (crates/kyubi-core/src/layout/moves.rs:432), reached through Layout::insert (crates/kyubi-core/src/layout/edit.rs:254)",
+    "property": "LT-3 (insert adds exactly one panel at the tab index given; OutOfRange only when the index is past the end of the group)",
+    "idea": "Off-by-one on the bound check: the index equal to the tab count, which appends a tab, is refused as out of range.",
+    "wrong_input": "A group g holding exactly one panel that is not the start panel; insert(facts, g, 1) returns Err(OutOfRange) and changes nothing, where the design returns Ok(p) with p as the second and active tab. The shell's thread-as-tab open (crates/kyubi-ui/src/workspace/threads.rs:827) passes index = panels.len(), so it takes this path every time.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/layout/moves.rs",
+        "old": "        if index > self.tab_count(group) {\n",
+        "new": "        if index >= self.tab_count(group) {\n"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-ui/tests/layout_props.rs::a_thread_tab_takes_the_place_of_the_timelines_earlier_one, ::a_thread_tab_needs_a_live_timeline, ::a_docked_timelines_thread_tab_stays_out_of_the_dock (each unwraps insert(.., g, 1) on a one-panel group)",
+    "reason": "insert_err allows OutOfRange only when index > tabs.len(); at index == len it demands Exhausted with a spent counter, so the early return fails insert_op's Err postcondition. Three fixed tests insert at index == len and unwrap."
+  },
+  {
+    "id": "g02-layout-edits-e3",
+    "kind": "exec",
+    "component": "1. Workspace and layout tree",
+    "function": "Arena::plan_group (crates/kyubi-core/src/layout/relocate.rs:984), reached through Arena::move_group_op and Layout::move_group (crates/kyubi-core/src/layout/edit.rs:1218)",
+    "property": "LT-33 (reading fixed by proof: move_group stacks vertically into a side dock that has a tree; the centre and the bottom dock put groups side by side)",
+    "idea": "The two arms that choose the axis of the new group are swapped, the usual confusion between the axis groups are laid out along and the direction of the divider.",
+    "wrong_input": "Left dock holds one tab group L, the centre holds groups A and B; move_group(B, Dest::Region(Region::Left)) makes the left dock a Horizontal split [L | B'] (side by side in a narrow side dock) where the design makes a Vertical split with B' stacked after L. Into the centre or the bottom dock the new group is stacked instead of placed side by side.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/layout/relocate.rs",
+        "old": "                            Region::Left | Region::Right => Axis::Vertical,\n                            _ => Axis::Horizontal,\n",
+        "new": "                            Region::Left | Region::Right => Axis::Horizontal,\n                            _ => Axis::Vertical,\n"
+      }
+    ],
+    "predict_verus": "missed",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "plan_group ensures only group_plan_ok, and group_plan_ok, group_put and move_group_post match Plan::Beside(t, _, _) without reading the axis or the side; lemma_lt33_move_group_keeps_panels speaks of the panel set only. No test calls move_group: layout_props.rs has no such op and the view tests never move a group."
+  },
+  {
+    "id": "g02-layout-edits-t1",
+    "kind": "twin",
+    "component": "1. Workspace and layout tree",
+    "function": "Arena::plan_move (crates/kyubi-core/src/layout/relocate.rs:570) with spec fn dock_edge (relocate.rs:96), reached through Arena::move_panel_op and Layout::move_panel (crates/kyubi-core/src/layout/edit.rs:388)",
+    "property": "LT-5 (a navigation panel moved by Region(Centre) from a dock lands beside the most recent centre group on the edge nearest that dock: left of it from the left dock, right from the right, below from the bottom)",
+    "idea": "Side is read as where the existing group ends up relative to the new one, so every dock's side is inverted in both dock_edge and the exec match, and the panel lands on the centre group's far edge.",
+    "wrong_input": "A navigation panel p alone in the left dock and a centre that is one tab group C; move_panel(p, Dest::Region(Region::Centre)) plans Beside(C, Horizontal, After) and puts p's new group to the right of C, where the design puts it to the left (Before). From the right dock it lands on the left, and from the bottom dock above C.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/layout/relocate.rs",
+        "old": "        Region::Left => Some((Axis::Horizontal, Side::Before)),\n        Region::Right => Some((Axis::Horizontal, Side::After)),\n        Region::Bottom => Some((Axis::Vertical, Side::After)),\n",
+        "new": "        Region::Left => Some((Axis::Horizontal, Side::After)),\n        Region::Right => Some((Axis::Horizontal, Side::Before)),\n        Region::Bottom => Some((Axis::Vertical, Side::Before)),\n"
+      },
+      {
+        "file": "crates/kyubi-core/src/layout/relocate.rs",
+        "old": "                            (Region::Centre, Region::Left) => Some(\n                                (Axis::Horizontal, Side::Before),\n                            ),\n                            (Region::Centre, Region::Right) => Some(\n                                (Axis::Horizontal, Side::After),\n                            ),\n                            (Region::Centre, Region::Bottom) => Some((Axis::Vertical, Side::After)),\n",
+        "new": "                            (Region::Centre, Region::Left) => Some(\n                                (Axis::Horizontal, Side::After),\n                            ),\n                            (Region::Centre, Region::Right) => Some(\n                                (Axis::Horizontal, Side::Before),\n                            ),\n                            (Region::Centre, Region::Bottom) => Some(\n                                (Axis::Vertical, Side::Before),\n                            ),\n"
+      }
+    ],
+    "predict_verus": "missed",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "The only statement about the edge, lemma_lt5_navigation_panel_lands_beside (lemmas.rs:250), is written with dock_edge itself, and dock_edge has no other user than region_plan, so no clause names a side independently. layout_props.rs moves navigation panels (context 2) from docks to the centre but checks only the panel set, placement uniqueness and focus."
+  },
+  {
+    "id": "g02-layout-edits-t2",
+    "kind": "twin",
+    "component": "1. Workspace and layout tree",
+    "function": "Arena::close_op (crates/kyubi-core/src/layout/ops.rs:308) with spec fns focus_after_removal (ops.rs:96) and close_frame (ops.rs:182), reached through Layout::close (crates/kyubi-core/src/layout/edit.rs:310)",
+    "property": "LT-4 (after close removes the focused group, focus moves to the most recent live group of the same region in mru, else to the promoted sibling's first tab group; only an emptied dock sends focus to the most recent group of any region)",
+    "idea": "The emptied-dock rule is taken for the general rule: focus goes to the most recent live group of any region, in focus_after_removal and in the exec pick, and close_frame's clause that focus stays in the region is dropped to match.",
+    "wrong_input": "Centre split [A | B], left dock group L shown; focus B, then L, then A, so mru is A, L, B; close the only panel of A. The mutant focuses L in the left dock, where the design focuses B, the most recent group of the centre. close_group and close_others inherit the same jump out of the region.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/layout/ops.rs",
+        "old": "                pick_pred(m2.nodes, Some(m.nodes[g].region), None, false),\n",
+        "new": "                pick_pred(m2.nodes, None, None, false),\n"
+      },
+      {
+        "file": "crates/kyubi-core/src/layout/ops.rs",
+        "old": "        &&& m2.nodes == nodes_after_removal(m, g)\n        &&& (m.focus == g && m.nodes[g].parent is Some ==> m2.nodes[m2.focus].region\n            == m.nodes[g].region)\n",
+        "new": "        m2.nodes == nodes_after_removal(m, g)\n"
+      },
+      {
+        "file": "crates/kyubi-core/src/layout/ops.rs",
+        "old": "                        Some((h, _before)) => match self.mru_pick(Some(region), None, false) {\n",
+        "new": "                        Some((h, _before)) => match self.mru_pick(None, None, false) {\n"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "close_op should still meet its changed spec, and nothing pins plain close on its own. The region rule is restated in group_closed (trace.rs:215), which lemma_lt4_close_group_steps (trace.rs:638) must establish from the per-step close_frame and no longer can; close_others' focus proof leans on the same conjunct. The tests check only that focus is a live tab group holding the focused panel."
+  }
+]

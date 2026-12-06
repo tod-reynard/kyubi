@@ -1,0 +1,142 @@
+[
+  {
+    "id": "g04-layout-persist-e1",
+    "kind": "exec",
+    "component": "1. Workspace and layout tree (g04-layout-persist)",
+    "function": "Arena::finish, crates/kyubi-core/src/layout/repair.rs:580 (mutated line 622)",
+    "property": "LT-30",
+    "idea": "The end of every edit clears any mark on the newly focused group's active panel, folding the Thread mark into the Preview case, where only a preview ends when focus enters it.",
+    "wrong_input": "Layout::single; g = focus(); room = insert(timeline(10), g, 0); insert(other, g, 1); activate(g, 0); first = open_thread_tab(room, timeline(11)); focus_group(g) (focus enters `first`, whose mark is (room, Thread)); second = open_thread_tab(room, timeline(12)). Expected: `second` takes `first`'s tab index and `first` is closed, 3 panels. Mutant: focus_group cleared `first`'s Thread mark, so `first` stays and `second` is a fourth panel in a new tab.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/layout/repair.rs",
+        "old": "        let preview = matches!(self.panel_mark(p), Some((_, OpenedAs::Preview)));",
+        "new": "        let preview = matches!(self.panel_mark(p), Some((_, _)));"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "finish's own ensures marks_finished (through unpreviewed) says a sound Thread mark on q's active panel is unchanged, so the proof of finish fails. In crates/kyubi-ui/tests/layout_props.rs the thread-tab tests set the mark after finish and never open another thread after focus has re-entered a marked thread panel, and the random-edit test opens no threads."
+  },
+  {
+    "id": "g04-layout-persist-e2",
+    "kind": "exec",
+    "component": "1. Workspace and layout tree (g04-layout-persist)",
+    "function": "Layout::draw_state, crates/kyubi-core/src/layout/read.rs:272 (mutated line 324)",
+    "property": "LT-27",
+    "idea": "The exception that a collapsed group is still drawn in full while it holds focus is dropped, so every collapsed group is a strip.",
+    "wrong_input": "Layout::single; g = focus(); insert(facts, g, 0); split(g, Horizontal, After, facts2) makes and focuses group h; collapse(h) moves focus to g; focus_group(h). Then draw_state(h, 200, 60) must be Full (h is the focused group); the mutant returns Strip.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/layout/read.rs",
+        "old": "        } else if self.arena.is_collapsed(g) && !g.same(focus) {",
+        "new": "        } else if self.arena.is_collapsed(g) {"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "Both ensures of Layout::draw_state fail: res == draw_state(model, ..) and g == focus ==> res is Full. No test calls draw_state: layout_props.rs reads trees, docks, focus and panels only, and the GPUI view tests of kyubi-ui that render the workspace never collapse a group."
+  },
+  {
+    "id": "g04-layout-persist-e3",
+    "kind": "exec",
+    "component": "1. Workspace and layout tree (g04-layout-persist)",
+    "function": "Layout::commit_at, crates/kyubi-core/src/layout.rs:703 (mutated line 778)",
+    "property": "WF-17 (with LT-36)",
+    "idea": "Off-by-one on the undo stack's bound: the oldest entry is dropped only when the stack is already over UNDO_MAX, so it holds 51 arrangements.",
+    "wrong_input": "Layout::single, then 51 successful edits that each push one undo entry (for example 51 calls of insert(facts(c), focus(), 0)); then call undo() until it fails. Expected: 50 calls return Ok and the 51st returns NothingToUndo (the stack never exceeds UNDO_MAX = 50). Mutant: 51 calls return Ok, the last restoring the arrangement that should have been dropped.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/layout.rs",
+        "old": "            if undo.len() >= UNDO_MAX {",
+        "new": "            if undo.len() > UNDO_MAX {"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "With 50 entries the pushed stack is no longer push_bounded(old undo, old now), so commit_at's assert and ensures fail, and the type invariant's undo.len() <= UNDO_MAX cannot be re-established. The random-edit test runs at most 40 edits on a fresh layout, and no test or shell code calls undo or reads the stack."
+  },
+  {
+    "id": "g04-layout-persist-t1",
+    "kind": "twin",
+    "component": "1. Workspace and layout tree (g04-layout-persist)",
+    "function": "region_checks, crates/kyubi-core/src/layout/restore.rs:749 (spec fn passing, restore.rs:233)",
+    "property": "LT-37 (restore_session; the reading fixed by proof: a region passes together with the regions accepted before it, in the order centre, left, right, bottom)",
+    "idea": "The independent reading that verification.md calls false: each region of the session is checked alone against the fallback's other regions, not together with the regions already accepted.",
+    "wrong_input": "Fallback f: sound centre, empty left and bottom docks, a malformed right dock (its one tab group has active = 3 with one panel). Session d: sound centre, empty left dock, a sound right dock and a sound bottom dock of one group each, and d.focus naming centre node index 9, which is out of range, so d is not loaded as written. Expected: the centre and left checks fail (the fallback's right dock is in them), right passes, and bottom passes together with the accepted right dock: mask (F,F,T,T), rejected [Centre, Left], the session's bottom dock is loaded. Twin: bottom is checked beside the fallback's malformed right dock and fails: mask (F,F,T,F), rejected [Centre, Left, Bottom], and the session's sound bottom dock is replaced by the fallback's empty one.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/layout/restore.rs",
+        "old": "    let l = desc_wf(merged(d, f, (c, true, false, false), true));",
+        "new": "    let l = desc_wf(merged(d, f, (false, true, false, false), true));"
+      },
+      {
+        "file": "crates/kyubi-core/src/layout/restore.rs",
+        "old": "    let r = desc_wf(merged(d, f, (c, l, true, false), true));",
+        "new": "    let r = desc_wf(merged(d, f, (false, false, true, false), true));"
+      },
+      {
+        "file": "crates/kyubi-core/src/layout/restore.rs",
+        "old": "    let b = desc_wf(merged(d, f, (c, l, r, true), true));",
+        "new": "    let b = desc_wf(merged(d, f, (false, false, false, true), true));"
+      },
+      {
+        "file": "crates/kyubi-core/src/layout/restore.rs",
+        "old": "    let left = Arena::load(&merge(d, fallback, (centre_ok, true, false, false), true)).err();",
+        "new": "    let left = Arena::load(&merge(d, fallback, (false, true, false, false), true)).err();"
+      },
+      {
+        "file": "crates/kyubi-core/src/layout/restore.rs",
+        "old": "    let right = Arena::load(&merge(d, fallback, (centre_ok, left_ok, true, false), true)).err();",
+        "new": "    let right = Arena::load(&merge(d, fallback, (false, false, true, false), true)).err();"
+      },
+      {
+        "file": "crates/kyubi-core/src/layout/restore.rs",
+        "old": "    let bottom = Arena::load(&merge(d, fallback, (centre_ok, left_ok, right_ok, true), true)).err();",
+        "new": "    let bottom = Arena::load(&merge(d, fallback, (false, false, false, true), true)).err();"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "region_checks still matches the changed passing, but lemma_lt37_passing_regions_are_sound_together (restore.rs:1124, empty body) states that the plain merge of all passing regions is well formed, which holds only because the last cumulative check is that merge; with independent checks it is unprovable for two or more passing regions, so that lemma should fail. No test and no shell crate calls restore_session."
+  },
+  {
+    "id": "g04-layout-persist-t2",
+    "kind": "twin",
+    "component": "1. Workspace and layout tree (g04-layout-persist)",
+    "function": "link_in_mask, crates/kyubi-core/src/layout/restore.rs:578 (spec fn link_kept, restore.rs:131)",
+    "property": "LT-37 (restore_session: links with an end in a replaced region are dropped, and every dropped link is reported)",
+    "idea": "A session link is kept when either of its ends is in a kept region, so only links with both ends in replaced regions are dropped.",
+    "wrong_input": "Session d: a sound centre whose one group holds a Navigation panel (centre panel 0); a malformed left dock (its tab group has active = 5 with one panel); empty right and bottom docks; links = [Target { from: (Centre, 0), to: (Left, 0) }]; focus (Centre, 0); no mru. Fallback f: sound centre, a left dock whose node 0 is a tab group holding one Other panel, empty right and bottom. The left dock is replaced (mask (T,F,T,T)). Expected: the link is dropped, layout.links() is empty and report.dropped_links == [0]. Twin: the link is kept and now targets the fallback's left group, the merge is well formed and loads as Merged with that link, and report.dropped_links is empty.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/layout/restore.rs",
+        "old": "        LinkDesc::Target { from, to } => kept(mask, from.region) && kept(mask, to.region),",
+        "new": "        LinkDesc::Target { from, to } => kept(mask, from.region) || kept(mask, to.region),"
+      },
+      {
+        "file": "crates/kyubi-core/src/layout/restore.rs",
+        "old": "        LinkDesc::Filter { from, to } => kept(mask, from.region) && kept(mask, to.region),",
+        "new": "        LinkDesc::Filter { from, to } => kept(mask, from.region) || kept(mask, to.region),"
+      },
+      {
+        "file": "crates/kyubi-core/src/layout/restore.rs",
+        "old": "        LinkDesc::Target { from, to } => in_mask(mask, from.region) && in_mask(mask, to.region),",
+        "new": "        LinkDesc::Target { from, to } => in_mask(mask, from.region) || in_mask(mask, to.region),"
+      },
+      {
+        "file": "crates/kyubi-core/src/layout/restore.rs",
+        "old": "        LinkDesc::Filter { from, to } => in_mask(mask, from.region) && in_mask(mask, to.region),",
+        "new": "        LinkDesc::Filter { from, to } => in_mask(mask, from.region) || in_mask(mask, to.region),"
+      }
+    ],
+    "predict_verus": "missed",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "merged, link_stays, reported and lemma_lt37_restore_session_reports_what_it_dropped (props.rs:1461) all speak of kept links only through link_kept, and no lemma says that a kept link has both ends in kept regions, so every proof should still go through. No test and no shell crate calls restore_session."
+  }
+]

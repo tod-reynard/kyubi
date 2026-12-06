@@ -1,0 +1,117 @@
+[
+  {
+    "id": "g01-layout-structure-e1",
+    "kind": "exec",
+    "component": "1. Workspace and layout tree (g01-layout-structure)",
+    "function": "Arena::free_node, crates/kyubi-core/src/layout/arena.rs:1036",
+    "property": "LT-10",
+    "idea": "The freed slot is put back on the free list without its generation being bumped, so the next node allocated there gets the ID the removed node had.",
+    "wrong_input": "Layout::single; insert A into the centre group g0; split(g0, Horizontal, After, B) makes group h = NodeId{index 1, generation 0} and a split in slot 2; close(B) frees both; split(g0, Vertical, After, C) then reuses slot 1 at generation 0. The stale h now resolves: node(h) returns C's group, and focus(h), merge(h, ..) or a recorded closed-panel group act on it, where LT-10 says a freed ID makes every edit return Stale and never act on another node.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/layout/arena.rs",
+        "old": "            self.slots.as_mut_slice()[i] = Slot { generation: id.generation + 1, node: None };",
+        "new": "            self.slots.as_mut_slice()[i] = Slot { generation: id.generation, node: None };"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "free_node's own ensures (dead() gains id) and the lemma_slots_clear step fail: a slot with the old generation that sits on the free list is not dead. crates/kyubi-ui/tests/layout_props.rs never presents a stale NodeId to an edit and has no undo, reopen or stale-ID case, so the reused ID goes unnoticed."
+  },
+  {
+    "id": "g01-layout-structure-e2",
+    "kind": "exec",
+    "component": "1. Workspace and layout tree (g01-layout-structure)",
+    "function": "Arena::remove_panel, crates/kyubi-core/src/layout/tree.rs:397",
+    "property": "LT-4 (the active tab after close, which LT-4 leaves to ui-and-keyboard.md's Edit operations: the tab before the closed active tab becomes active) and WF-6 through LT-1",
+    "idea": "The active index is stepped back only when a tab before the active one is removed (i < a), forgetting the case where the removed tab is the active one.",
+    "wrong_input": "A group with tabs [A, B] and B active (insert A at 0, then B at 1); close(B). Expected: tabs [A], active 0. Mutant: active stays 1 on a one-tab group, which breaks WF-6, and the next read of the group's active panel indexes out of range. With [A, B, C] and B active, close(B) leaves C active where the rule says A.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/layout/tree.rs",
+        "old": "        let active = if i <= a && a > 0 {",
+        "new": "        let active = if i < a {"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-ui/tests/layout_props.rs: a_thread_tab_needs_a_live_timeline, edits_keep_the_layout_sound",
+    "reason": "The model after set_tabs no longer equals the one written with active_after_remove, so lemma_remove_panel's requires and remove_panel's ensures fail. In a plain build close_op calls finish right after, which reads tabs[active] through util::get and panics with an index out of range when the last tab was the active one; a_thread_tab_needs_a_live_timeline closes exactly such a tab."
+  },
+  {
+    "id": "g01-layout-structure-e3",
+    "kind": "exec",
+    "component": "1. Workspace and layout tree (g01-layout-structure)",
+    "function": "Arena::add_sibling, crates/kyubi-core/src/layout/tree.rs:586",
+    "property": "LT-3 (and LT-5 Beside): the new group stands beside the named group on the side asked for (placed_beside, reading of 2026-12-05)",
+    "idea": "The two arms that turn Side into the insertion index among the parent's children are swapped.",
+    "wrong_input": "Centre root is a Horizontal split with children [g0, g1] at weights [5000, 5000]; split(g0, Horizontal, Side::After, facts). Expected children [g0, h, g1]; the mutant returns Ok with [h, g0, g1], the new group before g0. Side::Before puts it after. Weights and well-formedness stay sound.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/layout/tree.rs",
+        "old": "            Side::Before => i,\n            Side::After => i + 1,",
+        "new": "            Side::Before => i + 1,\n            Side::After => i,"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "lemma_placed_sibling requires the children to be ch.insert(i for Before, i + 1 for After, h), so its precondition and the placed_beside ensures fail. layout_props.rs checks panel counts, one group per panel, focus and refused-edit equality, never the order of a split's children."
+  },
+  {
+    "id": "g01-layout-structure-t1",
+    "kind": "twin",
+    "component": "1. Workspace and layout tree (g01-layout-structure)",
+    "function": "Arena::check_node, crates/kyubi-core/src/layout/check.rs:213 (spec LayoutModel::node_wf, crates/kyubi-core/src/layout/model.rs:253)",
+    "property": "WF-14 (every region with a tree shows at least one group) and LT-12 (the restoring constructor returns Ok exactly when its input is well formed)",
+    "idea": "WF-14 is read as its first sentence only (every split keeps a child that is not a collapsed group), so the rule that a tab group which is its region's root is never collapsed is left out of both the invariant and the loader's check.",
+    "wrong_input": "Layout::from_nested of a description whose centre is one plain tab group holding focus and whose left dock is a single Tabs node {parent: None, depth: 0, one panel, active: 0, collapsed: true}. The mutant returns Ok where WF-14 and LT-12 require NotWellFormed: the dock has a tree whose only group is drawn as a strip, so the region shows no group.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/layout/model.rs",
+        "old": "            KindModel::TabGroup { panels, active, collapsed } => {",
+        "new": "            KindModel::TabGroup { panels, active, collapsed: _ } => {"
+      },
+      {
+        "file": "crates/kyubi-core/src/layout/model.rs",
+        "old": "                        && self.info[panels[i]].group == n\n                &&& (nd.parent is None ==> !collapsed)",
+        "new": "                        && self.info[panels[i]].group == n"
+      },
+      {
+        "file": "crates/kyubi-core/src/layout/check.rs",
+        "old": "            if par.is_none() && self.is_collapsed(n) {\n                return false;\n            }\n            distinct_panels(&tabs) && self.tabs_ok(n, &tabs)",
+        "new": "            distinct_panels(&tabs) && self.tabs_ok(n, &tabs)"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "No separately stated lemma names the root rule; the expected catch is a use site of the invariant: collapse_op in local.rs, for a group that is already collapsed, takes its parent with unwrap and calls lemma_node on it, which needs node_wf to say a collapsed group has a parent. check_node itself still matches the weakened node_wf. No shell test calls from_nested or any loader."
+  },
+  {
+    "id": "g01-layout-structure-t2",
+    "kind": "twin",
+    "component": "1. Workspace and layout tree (g01-layout-structure)",
+    "function": "Arena::shape_only_op, crates/kyubi-core/src/layout/shape.rs:400 (spec shaped_out, crates/kyubi-core/src/layout/shape.rs:44; reached through Layout::shape_only)",
+    "property": "LT-37 (shape_only removes exactly the panels with per_room and their links)",
+    "idea": "Navigation panels are taken to be part of the workspace's shape, so a shape-only save keeps a navigation panel even when its context names a room, thread or space.",
+    "wrong_input": "A workspace with a room timeline {role: Timeline, per_room: true} in the centre and a space browser {role: Navigation, per_room: true} in the left dock (the facts kyubi-ui gives its space browser and thread list). shape_only() drops the timeline but keeps the space browser, whose ContextKey names a space, where LT-37 says every per_room panel leaves.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/layout/shape.rs",
+        "old": "    f.per_room && f.role !is Start",
+        "new": "    f.per_room && f.role !is Start && f.role !is Navigation"
+      },
+      {
+        "file": "crates/kyubi-core/src/layout/shape.rs",
+        "old": "            if facts.per_room && !matches!(facts.role, PanelRole::Start) {",
+        "new": "            if facts.per_room && !matches!(facts.role, PanelRole::Start | PanelRole::Navigation) {"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "shape_only_op, close_listed and Layout::shape_only name shaped_out only through shape_post, so they still verify; the expected catch is the separately stated lemma_lt37_shape_only_removes_exactly_the_rooms in props.rs, whose ensures writes the rule out (per_room and not Start) instead of naming shaped_out. No shell crate calls or tests shape_only."
+  }
+]

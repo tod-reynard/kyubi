@@ -1,0 +1,112 @@
+[
+  {
+    "id": "g05-settings-e1",
+    "kind": "exec",
+    "component": "Settings resolver (kyubi-core::settings::layer)",
+    "function": "permits (crates/kyubi-core/src/settings/layer.rs:770)",
+    "property": "SR-22 (and SR-14)",
+    "idea": "The session-flag rule drops its command-line exemption, so a command-line layer is treated like a UI session toggle and needs the `session` flag.",
+    "wrong_input": "meta { session: false, restricted: false, max_scope: Application, on_homeserver: false, nonempty_scopes: every scope }, layer { scope: Session, source: CommandLine, condition: None } (for example `kyubi --set composer.send_key=ctrl-enter`): permits must return Permit::Any and returns Permit::Never(Ignored::SessionFlag), so the command-line value is refused.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/settings/layer.rs",
+        "old": "    } else if session_scope && !command_line && !meta.session {",
+        "new": "    } else if session_scope && !meta.session {"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-settings/tests/resolve.rs::the_command_line_beats_files_and_loses_to_policy; crates/kyubi-ui/src/settings_editor.rs::tests::rows_show_values_origins_and_indicators",
+    "reason": "permits ensures `permit == spec_permits(meta@, *layer)`, and spec_permits keeps the `!(key.source is CommandLine)` exemption, so the postcondition fails. Both tests call Settings::set_command_line(\"composer.send_key\", ..).expect(..), and composer.send_key lacks the session flag (the session test expects Refusal::SessionFlag for it), so the expect panics."
+  },
+  {
+    "id": "g05-settings-e2",
+    "kind": "exec",
+    "component": "Settings resolver (kyubi-core::settings::resolve)",
+    "function": "fold_stack (crates/kyubi-core/src/settings/resolve.rs:169), the fold behind resolve and inspect",
+    "property": "SR-8 (and the diagnostic half of SR-3)",
+    "idea": "In the Meet arm the `tightened` test compares the meet with the layer's own value instead of with the result so far, the same comparand the `clamped` test two lines below uses.",
+    "wrong_input": "tighten-only Bool setting with safe = false; application layer sets true (the anchor), a later trusted profile layer sets false. The meet is false and differs from the result so far (true), so inspect must report the profile layer as Role::Met { tightened: true, clamped: false }. The mutant records nothing for it and inspect reports Role::Overridden, although that layer is the one limiting the result. A layer whose value is clamped is reported tightened as well.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/settings/resolve.rs",
+        "old": "                    if !met.same(&f.acc) {",
+        "new": "                    if !met.same(value) {"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-settings/tests/resolve.rs::example_1_a_narrower_scope_cannot_loosen_a_tighten_only_setting",
+    "reason": "fold_stack ensures `f@ == trace(...)` and tstep pushes onto `tightened` exactly when `next.acc != t.v.acc`, so the in-loop `assert(f@.tightened == expected.tightened)` and the loop invariant fail. Worked example 1 asserts the exact roles (Met tightened for the profile, Met clamped for the account), which the mutant changes; the resolved value itself is unchanged."
+  },
+  {
+    "id": "g05-settings-e3",
+    "kind": "exec",
+    "component": "Settings resolver (kyubi-core::settings::chain)",
+    "function": "can_send_child (crates/kyubi-core/src/settings/chain.rs:600), called by space_chain through is_event_valid",
+    "property": "SR-6",
+    "idea": "The power-level test for sending `m.space.child` is strict (`>`) where Matrix and the spec require at-least (`>=`), so a sender exactly at the required level does not count.",
+    "wrong_input": "graph: space S { joined_space: true, children: [], child_level: 50 }, room X { parents: [ { parent: S, canonical: true, sender_level: 50 } ] }. The parent event is valid (its sender may send m.space.child in S), so space_chain(graph, X, Room) must be [S, Canonical]. The mutant finds the event invalid and returns an empty chain, so S's layer no longer applies to X: an untrusted space value that would tighten a security-ordered setting there (say privacy.media.autoload = never) is dropped.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/settings/chain.rs",
+        "old": "        if level >= node.child_level && bytes_eq(node.id.as_slice(), p) {",
+        "new": "        if level > node.child_level && bytes_eq(node.id.as_slice(), p) {"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "The loop invariant `!node_lets_send(graph@[k], p@, level)` (with node_lets_send using `>=`) cannot be re-established when the branch is skipped at level == child_level, so can_send_child fails to verify. Every space graph in the tests uses sender_level 100 against child_level 50 and also lists the child, so no test reaches the boundary."
+  },
+  {
+    "id": "g05-settings-t1",
+    "kind": "twin",
+    "component": "Settings resolver (kyubi-core::settings::derived)",
+    "function": "derived_policy (crates/kyubi-core/src/settings/derived.rs:102), with spec fn calls_are_off (derived.rs:55)",
+    "property": "SR-15 (D48)",
+    "idea": "Calls are forced off only for Tor accounts (`tor`, `tor-external`), the rule as it stood before D48 added `proxy`; spec and exec both leave `proxy` out.",
+    "wrong_input": "derived_policy(env with no Tails or Whonix marker, detect_environment = true, Some(NetworkPolicy::Proxy)) must return a policy layer holding features.calls = false and returns a layer with no entry. A proxy account whose application file says features.calls = true then resolves calls to true, unlocked.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/settings/derived.rs",
+        "old": "    account == Some(NetworkPolicy::Tor) || account == Some(NetworkPolicy::TorExternal) || account\n        == Some(NetworkPolicy::Proxy)",
+        "new": "    account == Some(NetworkPolicy::Tor) || account == Some(NetworkPolicy::TorExternal)"
+      },
+      {
+        "file": "crates/kyubi-core/src/settings/derived.rs",
+        "old": "        Some(NetworkPolicy::Tor | NetworkPolicy::TorExternal | NetworkPolicy::Proxy)",
+        "new": "        Some(NetworkPolicy::Tor | NetworkPolicy::TorExternal)"
+      }
+    ],
+    "predict_verus": "missed",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-settings/tests/resolve.rs::derived_policy_keeps_calls_off_behind_a_proxy",
+    "reason": "The only statements about the calls rule (derived_policy's ensures, lemma_sr15_derived_policy_holds_exactly_its_rules, lemma_sr15_derived_values_are_safe_ends) are written in terms of calls_are_off itself, and nothing else in kyubi-core names it, so no lemma says which network policies it covers. The shell test builds a Proxy account with features.calls = true in the application file and asserts the value is false, locked, with a Derived layer last."
+  },
+  {
+    "id": "g05-settings-t2",
+    "kind": "twin",
+    "component": "Settings resolver (kyubi-core::settings::chain, trust derivation used by LayerStack::new)",
+    "function": "SpaceChain::pinned_through (crates/kyubi-core/src/settings/chain.rs:496), with spec fn pinned_through (chain.rs:250); called by trust_of in LayerStack::new",
+    "property": "SR-13 (and SR-11 through it)",
+    "idea": "A space layer is trusted when the hop that brought its own space into the chain was a pin, instead of when every hop from the context up to it was; spec and exec both look at the one entry.",
+    "wrong_input": "chain for room X: hops[0] = S1 selected by a canonical parent event (unpinned), hops[1] = S2 selected by S1's settings_parent pin. pinned_through(chain, 1) must be false, so S2's layer is untrusted and can only tighten; the twin returns true. With S2's table setting privacy.receipts.public = true (default false, security-ordered), X resolves to true through a binding another user controls, where it must stay false.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/settings/chain.rs",
+        "old": "    &&& forall|i: int| 0 <= i <= depth ==> !((#[trigger] chain.hops[i]).how is Canonical)",
+        "new": "    &&& !(chain.hops[depth].how is Canonical)"
+      },
+      {
+        "file": "crates/kyubi-core/src/settings/chain.rs",
+        "old": "        let mut i: usize = 0;\n        while i <= last\n            invariant\n                last == depth,\n                last < self.hops@.len(),\n                i <= last + 1,\n                forall|k: int| 0 <= k < i ==> !((#[trigger] self@.hops[k]).how is Canonical),\n            decreases last + 1 - i,\n        {\n            if matches!(self.hops.as_slice()[i].how, Hop::Canonical) {\n                proof {\n                    assert(self@.hops[i as int].how is Canonical);\n                }\n                return false;\n            }\n            i += 1;\n        }\n        true",
+        "new": "        !matches!(self.hops.as_slice()[last].how, Hop::Canonical)"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "lemma_sr13_one_unpinned_hop_breaks_the_rest (chain.rs:1698) states, independently of the definition, that pinned_through(depth) implies pinned_through(lower) and that one Canonical hop at or below breaks it; its empty proof fails against the one-entry spec. The exec body is straight-line and should still match the changed spec. No shell test has a chain of two hops whose nearer hop is unpinned: every test chain has one entry (Canonical, Pin or Own)."
+  }
+]

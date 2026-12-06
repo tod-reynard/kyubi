@@ -1,0 +1,117 @@
+[
+  {
+    "id": "g15-socks-e1",
+    "kind": "exec",
+    "component": "7. kyubi-socks (SOCKS5 subset parser and credential map)",
+    "function": "advance (tor/kyubi-socks/src/handshake.rs:991), Phase::Request arm at line 1067",
+    "property": "SX-6",
+    "idea": "The RSV check of the connect request is dropped, so a request with a non-zero reserved byte goes on to the address instead of closing.",
+    "wrong_input": "Registered map {USER, PASS -> slot 0x5eed Account}; client sends 05 01 02, 01 20 USER 20 PASS, then the request 05 01 01 03 07 'hs.test' 01 bb (RSV = 01). Expected: Close(05 01 00 01 00 00 00 00 00 00). Mutant: Connect(slot 0x5eed, Domain 'hs.test', 443).",
+    "edits": [
+      {
+        "file": "tor/kyubi-socks/src/handshake.rs",
+        "old": "            } else if bytes[2] != 0 {\n                inner.close(reply_bytes(REP_FAILURE))\n            } else if bytes[3] == ATYP_V4 {",
+        "new": "            } else if bytes[3] == ATYP_V4 {"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "advance's ensures equates its outcome with spec_feed, which still closes on a non-zero RSV, so the postcondition fails. The only test that mutates the RSV byte (socks_properties::mutated_handshakes_connect_only_as_their_bytes_say) asserts nothing about connects outside the credential bytes, and no test checks the RSV rejection."
+  },
+  {
+    "id": "g15-socks-e2",
+    "kind": "exec",
+    "component": "7. kyubi-socks (SOCKS5 subset parser and credential map)",
+    "function": "ct_same (tor/kyubi-socks/src/creds.rs:296)",
+    "property": "SX-3",
+    "idea": "The constant-time comparison's length check is loosened from == to <=, so a given value that extends the secret (all of the secret's bytes match) is accepted.",
+    "wrong_input": "Map {USER (32 bytes), PASS (32 bytes) -> slot 0x5eed}; the client authenticates with username USER and password PASS + 'x' (PLEN 33). Expected: status 01 01 and Close. Mutant: status 01 00, and a following valid request returns Connect(slot 0x5eed) for a password that is not registered.",
+    "edits": [
+      {
+        "file": "tor/kyubi-socks/src/creds.rs",
+        "old": "    let same_length = secret.len() == given.len();",
+        "new": "    let same_length = secret.len() <= given.len();"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "ct_same's ensures says same == (secret@ == given@), which fails when given is a strict extension of secret (the post-loop =~= assert also loses its premise). The tests use credentials of equal length (bridge.rs 'nope' vs 'pass', socks_properties 'not the password'), and a one-byte change to ULEN or PLEN in the recorded handshakes either starves or fails at the request version, so no test sees a Connect."
+  },
+  {
+    "id": "g15-socks-e3",
+    "kind": "exec",
+    "component": "7. kyubi-socks (SOCKS5 subset parser and credential map)",
+    "function": "CredentialMap::permit (tor/kyubi-socks/src/creds.rs:719), match on slot.kind at line 756",
+    "property": "SX-9",
+    "idea": "SlotKind::Throwaway is folded into the per-destination arm, so a throwaway onboarding slot is pinned to its first host and refused for any other.",
+    "wrong_input": "Map with one credential on Slot { id: 7, kind: Throwaway }; a handshake to Domain 'hs.test':443 connects, then a second handshake with the same credentials to IPv4 127.0.0.1:8008. Expected: Connect for the second too, and pins() stays empty. Mutant: the first feed pins slot 7 and the second closes with 05 02 00 01 00 00 00 00 00 00.",
+    "edits": [
+      {
+        "file": "tor/kyubi-socks/src/creds.rs",
+        "old": "                    SlotKind::Account | SlotKind::Throwaway => Admission::Granted(slot),\n                    SlotKind::PerDestination => {",
+        "new": "                    SlotKind::Account => Admission::Granted(slot),\n                    SlotKind::Throwaway | SlotKind::PerDestination => {"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "permit's Granted clause requires final pins == spec_pins_after, which leaves a non-per-destination slot unpinned, and the call to lemma_sx9_pin_entry needs PerDestination, so verification fails. Every test uses an Account slot except a_pinned_slot_refuses_a_second_host, which uses PerDestination; no test drives a Throwaway slot."
+  },
+  {
+    "id": "g15-socks-t1",
+    "kind": "twin",
+    "component": "7. kyubi-socks (SOCKS5 subset parser and credential map)",
+    "function": "refusal (tor/kyubi-socks/src/creds.rs:375), with spec fn spec_length_ok (creds.rs:49)",
+    "property": "SX-4 (and SX-10)",
+    "idea": "The programmer reads RFC 1929 as allowing an empty username or password and changes both the length spec and the exec length checks to accept 0 to 255 bytes.",
+    "wrong_input": "CredentialMap::new(&[Credential { username: b\"u\", password: b\"\" (empty), slot: { id: 1, kind: Account } }]). Expected: Err(MapError::PasswordLength). Twin: Ok(map) holding a credential with an empty password; insert of the same credential also returns Ok.",
+    "edits": [
+      {
+        "file": "tor/kyubi-socks/src/creds.rs",
+        "old": "pub closed spec fn spec_length_ok(len: nat) -> bool {\n    1 <= len <= 255\n}",
+        "new": "pub closed spec fn spec_length_ok(len: nat) -> bool {\n    len <= 255\n}"
+      },
+      {
+        "file": "tor/kyubi-socks/src/creds.rs",
+        "old": "    if username.is_empty() || username.len() > 255 {",
+        "new": "    if username.len() > 255 {"
+      },
+      {
+        "file": "tor/kyubi-socks/src/creds.rs",
+        "old": "    if password.is_empty() || password.len() > 255 {",
+        "new": "    if password.len() > 255 {"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "new, insert and refusal still verify against the changed spec_length_ok, but lemma_sx4_terms_mean independently states spec_length_ok(len) <==> 1 <= len <= 255 and the spec_breaks clauses with !(1 <= len <= 255), and its empty body can no longer prove them. No shell test builds a map with an empty username or password."
+  },
+  {
+    "id": "g15-socks-t2",
+    "kind": "twin",
+    "component": "7. kyubi-socks (SOCKS5 subset parser and credential map)",
+    "function": "advance (tor/kyubi-socks/src/handshake.rs:991), Phase::Request arm at line 1076, with spec fn spec_feed (handshake.rs:314)",
+    "property": "SX-6",
+    "idea": "The programmer treats an unsupported address type as a general failure and replies X'01' instead of X'08', in both spec_feed and advance.",
+    "wrong_input": "After a valid method selection and authentication, the request 05 01 00 02 ... (ATYP = 02). Expected: Close(05 08 00 01 00 00 00 00 00 00). Twin: Close(05 01 00 01 00 00 00 00 00 00).",
+    "edits": [
+      {
+        "file": "tor/kyubi-socks/src/handshake.rs",
+        "old": "                    closing(read, spec_reply(REP_ADDRESS_TYPE), pins)",
+        "new": "                    closing(read, spec_reply(REP_FAILURE), pins)"
+      },
+      {
+        "file": "tor/kyubi-socks/src/handshake.rs",
+        "old": "                inner.close(reply_bytes(REP_ADDRESS_TYPE))",
+        "new": "                inner.close(reply_bytes(REP_FAILURE))"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "feed and advance still match the changed spec_feed, but lemma_sx6_request_rejections states separately that a bad ATYP closes with spec_reply(REP_ADDRESS_TYPE), and its empty body cannot prove that any more. No shell test checks the reply code of a request with an unsupported address type; the mutated-handshake proptest checks only connects and the byte bound."
+  }
+]

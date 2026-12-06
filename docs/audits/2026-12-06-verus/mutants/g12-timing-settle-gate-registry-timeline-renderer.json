@@ -1,0 +1,112 @@
+[
+  {
+    "id": "g12-timing-settle-gate-registry-timeline-renderer-e1",
+    "kind": "exec",
+    "component": "33. The idle settle rule (kyubi-core::settle)",
+    "function": "Settle::observe (crates/kyubi-core/src/settle.rs:180, mutated line 207)",
+    "property": "IS-3 (and IS-2's zero quiet period)",
+    "idea": "The quiet-period comparison is written strictly, `elapsed > quiet_ms` for `elapsed >= quiet_ms`, so a still run that lasted exactly the quiet period does not settle.",
+    "wrong_input": "Settle::start(50), then observe {at_ms: 0, busy: 0, revision: 1, data_revision: 1} and observe {at_ms: 50, busy: 0, revision: 1, data_revision: 1}: the second answer should be true (the observations are the quiet period apart) and the mutant answers false. With a quiet period of 0, two agreeing observations at the same millisecond never settle.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/settle.rs",
+        "old": "let settled = elapsed >= quiet_ms;",
+        "new": "let settled = elapsed > quiet_ms;"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-ctl/src/settle.rs: tests::settles_only_after_the_quiet_period_with_nothing_busy, tests::a_revision_bump_restarts_the_quiet_period, tests::busy_work_holds_it_off_however_long_it_is_still, tests::no_quiet_period_still_takes_two_observations_that_agree, tests::a_clock_set_back_counts_as_no_time_passed",
+    "reason": "observe ensures r.1 == spec_settled(..), whose last conjunct is `spec_elapsed(..) >= quiet_ms`, so the body no longer meets its postcondition. Every fixed run in kyubi-ctl's settle tests settles at exactly the quiet period (50 ms after the run began, or 0 ms with no quiet period)."
+  },
+  {
+    "id": "g12-timing-settle-gate-registry-timeline-renderer-e2",
+    "kind": "exec",
+    "component": "8. Gate evaluation (kyubi-core::gate)",
+    "function": "flag_on (crates/kyubi-core/src/gate.rs:567, mutated line 579), reached through tier_of from the public resolve (crates/kyubi-core/src/gate.rs:780)",
+    "property": "GT-2 (a flag advertised as `false` counts as absent)",
+    "idea": "The check of the advertised value is dropped, so an `unstable_features` entry counts as soon as its name matches, whether the server gives it as `true` or `false`.",
+    "wrong_input": "flag_on(&[AdvertisedFlag { name: \"org.matrix.msc3440\", enabled: false }], \"org.matrix.msc3440\") returns true and should return false. Carried out by resolve: a gate with ServerRequirement::Tiered { version: Some(v1.4), stable_flag: Some(\"org.matrix.msc3440.stable\"), unstable_flag: Some(\"org.matrix.msc3440\") }, flag on, HttpOnly, and a server with versions [v1.3] and unstable_features [(\"org.matrix.msc3440\", false)] resolves to active at tier Unstable with reason Active(Unstable); it should be inactive, tier Unsupported, reason Server.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/gate.rs",
+        "old": "if flags[at].enabled && same_text(flags[at].name.as_str(), name) {",
+        "new": "if same_text(flags[at].name.as_str(), name) {"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "flag_on ensures on == spec_flag_on(flags@, name@), which asks for an entry with the name that is enabled, so `return true` on a disabled entry fails the postcondition. Every server-fact helper in the shell tests I read (kyubi-feature-threads, -polls, -spaces, -reporting, -pins, kyubi-feature-api tests/it/gate.rs, kyubi-ui features/tests.rs) builds its flags with `true`, and I found no test that passes a flag advertised `false` to resolve, although verification.md's test table names that case."
+  },
+  {
+    "id": "g12-timing-settle-gate-registry-timeline-renderer-e3",
+    "kind": "exec",
+    "component": "31. Renderer choice and fallback row (kyubi-core::renderer)",
+    "function": "fallback_row (crates/kyubi-core/src/renderer.rs:398, mutated lines 416-421)",
+    "property": "RN-4 (an unknown state event is the one-line stub whatever else was extracted)",
+    "idea": "The two guard clauses are in the other order, so the relation check runs before the state check and a state event that replaces another is hidden.",
+    "wrong_input": "fallback_row(&FallbackFacts { state: true, replaces: true, has_body: false, text: vec![] }, UnsupportedEvents::Show) returns FallbackRow::Hidden and should return FallbackRow::StateStub (the same under Stub and Hide). The shell reaches it with an unknown state event whose content has m.relates_to with rel_type m.replace.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/renderer.rs",
+        "old": "    if facts.state {\n        return FallbackRow::StateStub;\n    }\n    if facts.replaces {\n        return FallbackRow::Hidden;\n    }\n",
+        "new": "    if facts.replaces {\n        return FallbackRow::Hidden;\n    }\n    if facts.state {\n        return FallbackRow::StateStub;\n    }\n"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "fallback_row ensures spec_fallback_row(*facts, setting, row) and `facts.state <==> row is StateStub`, both of which fail for a state event with replaces set. The shell tests of the fallback (kyubi-ui features/tests.rs: the_renderer_is_chosen_through_the_core, the_selection_reaches_module_and_fallback_rows) use a state row without a relation and message-like rows only, so no test has a state event that also replaces."
+  },
+  {
+    "id": "g12-timing-settle-gate-registry-timeline-renderer-t1",
+    "kind": "twin",
+    "component": "11. Timing schedule (kyubi-core::timing)",
+    "function": "fan_out_schedule (crates/kyubi-core/src/timing.rs:676, mutated lines 701-705) with spec fn spec_gap_floor (crates/kyubi-core/src/timing.rs:205)",
+    "property": "TM-3 (consecutive actions of a fan-out are separated, so no two accounts act in the same instant)",
+    "idea": "MIN_GAP is read as `bounds.min` and nothing more: the least gap is `bounds.min` itself, with no floor of one unit, in the spec fn and in the schedule alike.",
+    "wrong_input": "fan_out_schedule(&[Draw { account: A, seed: 5 }, Draw { account: B, seed: 9 }], GapBounds { min: 0, max: 0 }) gives both steps wait 0, so A and B act at the same instant; each wait should be 1. With GapBounds { min: 0, max: 5 } a seed that is a multiple of 6 gets a gap of 0 where it should get 1.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/timing.rs",
+        "old": "pub closed spec fn spec_gap_floor(bounds: GapBounds) -> u32 {\n    if bounds.min < FAN_OUT_MIN_GAP {\n        FAN_OUT_MIN_GAP\n    } else {\n        bounds.min\n    }\n}",
+        "new": "pub closed spec fn spec_gap_floor(bounds: GapBounds) -> u32 {\n    bounds.min\n}"
+      },
+      {
+        "file": "crates/kyubi-core/src/timing.rs",
+        "old": "    let floor = if bounds.min < FAN_OUT_MIN_GAP {\n        FAN_OUT_MIN_GAP\n    } else {\n        bounds.min\n    };",
+        "new": "    let floor = bounds.min;"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-net/tests/timing.rs: a_fan_out_keeps_its_accounts_apart",
+    "reason": "fan_out_schedule still proves fan_out_ok against the changed spec, but lemma_tm1_gaps_are_within_bounds states `spec_gap_floor(bounds) >= FAN_OUT_MIN_GAP` on its own and no longer holds for bounds.min == 0. The test works its floor out apart as `bounds.min.max(FAN_OUT_MIN_GAP)`, runs the bounds {0, 0} and {0, 5}, and asserts each wait equals delay_in(seed, floor, max), is at least the floor, and that times strictly increase."
+  },
+  {
+    "id": "g12-timing-settle-gate-registry-timeline-renderer-t2",
+    "kind": "twin",
+    "component": "29. Registry duplicates, a module's declaration (kyubi-core::registry::declaration)",
+    "function": "entry_is (crates/kyubi-core/src/registry/declaration.rs:281, mutated line 288) with spec fn spec_entry_is (crates/kyubi-core/src/registry/declaration.rs:38, lines 44-47); the answer is carried out by the public check_declaration (crates/kyubi-core/src/registry/declaration.rs:350) and sound",
+    "property": "RG-9 (a Webview module must declare both a (ThirdParty, Tcp) and a (ThirdParty, Udp) entry switched by its own flag)",
+    "idea": "The webview rule is read like the general switch rule: a third-party entry counts as flagged when it names any switch, not only the module's own `features.<id>` flag.",
+    "wrong_input": "check_declaration(&ModuleDeclaration { maturity: Maturity::Accepted, transport: TransportNeeds::Webview, egress: vec![DeclaredEgress { class: ThirdParty, transport: Tcp, switch: OtherSetting }, DeclaredEgress { class: ThirdParty, transport: Udp, switch: OtherSetting }], flag_default_on: false, flag_merge: FlagMerge::TightenOnly }) reports webview_undeclared == false and sound(..) == true; it should report webview_undeclared == true and refuse the module, since neither entry is switched by the module's own flag. In entry_is itself: entry_is(DeclaredEgress { class: ThirdParty, transport: Tcp, switch: OtherSetting }, EntryQuery::FlaggedThirdPartyTcp) returns true and should return false.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/registry/declaration.rs",
+        "old": "        EntryQuery::FlaggedThirdPartyTcp => entry.class is ThirdParty && entry.transport is Tcp\n            && entry.switch is ModuleFlag,\n        EntryQuery::FlaggedThirdPartyUdp => entry.class is ThirdParty && entry.transport is Udp\n            && entry.switch is ModuleFlag,",
+        "new": "        EntryQuery::FlaggedThirdPartyTcp => entry.class is ThirdParty && entry.transport is Tcp\n            && !(entry.switch is None),\n        EntryQuery::FlaggedThirdPartyUdp => entry.class is ThirdParty && entry.transport is Udp\n            && !(entry.switch is None),"
+      },
+      {
+        "file": "crates/kyubi-core/src/registry/declaration.rs",
+        "old": "let flagged = matches!(entry.switch, DeclaredSwitch::ModuleFlag);",
+        "new": "let flagged = !matches!(entry.switch, DeclaredSwitch::None);"
+      }
+    ],
+    "predict_verus": "missed",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "check_declaration's own ensures restate every fault except webview_undeclared, lemma_any_entry unfolds only four of the six queries, and lemma_rg9 states the webview clause through the closed spec_any_entry(.., FlaggedThirdPartyTcp/Udp), so no statement says that `flagged` means the module's own flag. The one Webview module in the shell tests (WEBBY in crates/kyubi-feature-api/tests/it/declaration.rs) has no egress entries, and no test or linked module declares a Webview with entries switched by another setting."
+  }
+]
