@@ -1363,11 +1363,16 @@ A module cannot add a kind. Consequences:
   and asks `kyubi-core::poll`. A vote toggles one answer (built
   2026-12-06): the actor parses the poll's start from its row
   (`kyubi_matrix::account::poll_start`, which the module re-exports for
-  its view), asks the core's `tally` which answers it counts the account
-  for and `next_ballot` (PL-13 to PL-16) which ballot to send, and sends
-  that ballot. It sends nothing until the poll's back-fill has ended,
-  since the account's earlier answers may be missing
-  ([Q150](open-questions.md#for-the-user)). Thread timelines carry poll
+  its view) and asks the core's `vote_ballot` (PL-13 to PL-19) which
+  ballot to send, with the related events it holds, where their
+  back-fill stands and the account's own responses that are still on
+  their way, and sends that ballot. Nothing is sent until the poll's
+  back-fill has ended, nor after it failed, since the account's earlier
+  answers may be missing; and a vote starts from the account's own
+  response queued last while its echo has not arrived, so a second
+  toggle keeps the first one's answer
+  ([D67](architecture.md#decision-records), answering
+  [Q150](open-questions.md#for-the-user)). Thread timelines carry poll
   relations too, and a vote or end from a thread panel names its thread,
   so the actor finds the row in the thread's timeline. The palette's
   "Create poll" opens a dialog in the timeline panel that asks the

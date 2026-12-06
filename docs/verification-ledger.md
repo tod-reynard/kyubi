@@ -10717,3 +10717,106 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   task. TODO.md records it. The mock-server tests date their events at
   1,000 ms, so `watch_from` takes the session's start and `watch` reads
   the clock.
+
+### 2026-12-06, Poll tally (vote readiness and the ballot a vote starts from), verified
+
+- **Component and properties**:
+  [26. Poll tally](verification.md#26-poll-tally), in
+  `kyubi-core::poll`. This entry continues
+  [the one on ballots and drafts](#2026-12-05-poll-ballots-and-drafts-verified).
+  The owner decided on 2026-12-06
+  ([D67](architecture.md#decision-records), answering Q150) which ballot
+  a vote starts from and that a vote is refused after a failed
+  back-fill. Attempted and proved, both new: PL-18 and PL-19.
+  - Both are `vote_ballot`, over the poll, the related events the
+    account holds, its user, where the back-fill stands (`Backfill`) and
+    the selections of each of its own responses that is still on its
+    way. It asks `tally` and `next_ballot`, which are unchanged, and its
+    `ensures` gives the answer as `spec_vote_ballot` and restates PL-15
+    and PL-16 for the ballot sent.
+  - PL-18: `lemma_pl18_no_vote_before_the_backfill_ended`.
+  - PL-19: `lemma_pl19_the_ballot_a_vote_starts_from` (the answers the
+    tally counts the account for are exactly the poll's answers whose
+    list of votes holds it, and a queued response stands in for them)
+    and `lemma_pl19_a_second_toggle_keeps_the_first`, which is D67's
+    reason as a statement: the ballot a first toggle queued is held as
+    it is, so a second toggle keeps its other answers.
+
+  Proved along the way, where the shell computed before: which answers
+  the tally counts the account for (`counted_for`, a filter over the
+  tally's lists that `kyubi_matrix::account::poll_start` wrote with
+  `zip` and `filter`), and that the poll counts as closed exactly when
+  the tally closes it.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: claude-fable-5-2, run F8 of milestone M6, as the
+  verus-prover; harness, effort and advisor as in the entry above. The
+  advisor said of this component: to leave `next_ballot` and
+  `BallotRefusal` untouched and compose a new function with a refusal
+  type of its own, so that PL-13 to PL-16 stay frozen, and to state the
+  order of the refusals; that D67's "before the server's echo" covers
+  the time between the server's answer and the echo, so the core's input
+  is the account's own responses that are not among the events held, and
+  reading the send queue alone would leave the decision partly wired; to
+  check that the refusal reaches the status line; and to record that a
+  failed back-fill is never retried.
+
+- **Size**: 69 exec lines and 309 proof lines added (75 spec, 234
+  proof), ratio 4.5, all in `poll.rs`. Counted by the script of the
+  entry above. Most of the proof lines are the three long `ensures`
+  lists that name nine arguments each.
+
+- **Effort**: about 15 minutes to write, in the same session, on the
+  copy of the crate. The module verified on its first run, 85
+  obligations with the 7 new ones. The two public lemmas of PL-19 lean
+  on PL-13's, PL-14's and PL-16's lemmas as they stand, and one helper
+  lemma says what the counted answers hold. Nothing was retried.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - planted `false` in each new function and lemma, all in one run:
+    Verus rejected six of the seven, and
+    `lemma_pl19_the_ballot_a_vote_starts_from`, which calls a planted
+    helper, when it was planted alone;
+  - wrote property tests in `kyubi-feature-polls` (`ballot::`): random
+    polls, ends, responses, queued responses and back-fill states
+    against a model of the tally's count for one user written apart, and
+    a second toggle before the echo that keeps the first answer;
+  - wrote actor tests in `kyubi-matrix` against a mock server:
+    `polls::a_vote_after_a_failed_backfill_is_refused`,
+    `an_echoed_response_no_longer_stands_in_for_the_tally`, and
+    `a_toggle_sends_the_cores_next_ballot`, whose second ballot was `[]`
+    before D67 (the first toggle's answer dropped) and is `["b"]`.
+
+  The readings are in section 26 for the owner.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: how the actor knows which of its own responses
+  are on their way (EX-4: it notes a response when the room's send queue
+  takes it and follows the queue's reports in a task of its own, through
+  the aggregator's channel); the conversion of answer IDs to keys and
+  back, and of the aggregator's two flags to a `Backfill`. A response
+  still queued from an earlier run of kyubi is not noted, a report of
+  the queue the actor misses leaves a note in place, and nothing retries
+  a failed back-fill: TODO.md has each.
+
+- **Notes**: the first wiring matched a response's echo by the
+  transaction ID in its `unsigned`. It was replaced before it was
+  committed by the send queue's own report of the event the server made
+  of the response, which does not depend on what a server puts in
+  `unsigned`. In the run with `false` planted in every new function, an
+  untouched lemma that came after two failing functions
+  (`lemma_collect_agrees`, of 2026-12-03) was reported as failing a
+  precondition of its own recursive call; alone, in the same file, it
+  verified, as it does in every clean run. A result that follows a
+  failure in the same run of a module is not to be trusted.

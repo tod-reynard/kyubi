@@ -120,7 +120,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 23 | Screen-capture exclusion | `kyubi-core::capture` | SC-1 to SC-4 | A failed read of the setting hides the window from capture, and a value that was read decides ([D42](architecture.md#decision-records)) |
 | 24 | Pending invites | `kyubi-core::invite` | IV-1 to IV-10 | An invite goes out without its history share only by the user's choice for an invite that failed and was reported; nothing is sent again on its own; a failed invite keeps its room and user, and a key never names two invites ([D46](architecture.md#decision-records)) |
 | 25 | Verification actions | `kyubi-core::key_verification` | KV-1 to KV-8 | The emoji are confirmed only while they are shown; a flow that has ended on either side takes no action, and every step before that can be cancelled ([D25](architecture.md#decision-records)) |
-| 26 | Poll tally | `kyubi-core::poll` | PL-1 to PL-17 | Each user counts at most once for an answer, by the latest response sent before the poll closed; a response that names an unknown answer counts for nothing; no user counts for more than `max_selections` answers; only the creator or a user who may redact ends a poll; no count exceeds the number of voters; the ballot a toggle sends names answers of the poll alone, each once and at most `max_selections`, so it is counted as sent; a poll is sent only with a question, 1 to 20 answers and a number of selections it can honour |
+| 26 | Poll tally | `kyubi-core::poll` | PL-1 to PL-19 | Each user counts at most once for an answer, by the latest response sent before the poll closed; a response that names an unknown answer counts for nothing; no user counts for more than `max_selections` answers; only the creator or a user who may redact ends a poll; no count exceeds the number of voters; the ballot a toggle sends names answers of the poll alone, each once and at most `max_selections`, so it is counted as sent; no vote is sent before the poll's related events are back-filled or after the back-fill failed, and a vote starts from the account's own response that is still on its way ([D67](architecture.md#decision-records)); a poll is sent only with a question, 1 to 20 answers and a number of selections it can honour |
 | 27 | Thread rules | `kyubi-core::thread_rules` | TH-1 to TH-13 | A thread that is not subscribed adds nothing but its mentions to a badge and never makes its room unread without one; a thread reply never notifies against the push rules, and without a mention only in a thread `threads.notify` follows; without server subscriptions only threads the user took part in or was mentioned in count as subscribed, for the badges and the thread list alone |
 | 28 | Space hierarchy paging | `kyubi-core::space` | SH-1 to SH-8 | A space's hierarchy is paged only through the space browser's own account, with a `HierarchyPermit`, so one panel never pages it through two accounts ([D11](architecture.md#decision-records)) |
 | 29 | Registry duplicates | `kyubi-core::registry` | RG-1 to RG-12 | Of the feature modules' registrations the first of each key is kept and no two kept ones share a key; every other registration is reported with the one it lost to; a debug build refuses to start on any duplicate, and every build on two renderers for one key; a slash command is a key by its name and a default binding by its keystrokes and context ([D10](architecture.md#decision-records)) |
@@ -383,7 +383,7 @@ existing one:
 | Whether a window is hidden from screen capture, when the setting was read, when its read failed and when there are no settings | [23. Screen-capture exclusion](#23-screen-capture-exclusion) | [D42](architecture.md#decision-records), [privacy-and-security.md](privacy-and-security.md#screen-capture) |
 | Which invites are pending, what the user's invite, retry and invite-without-history and the outcome of a send do to them, and when an invite goes out without its history share | [24. Pending invites](#24-pending-invites) | [D46](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#when-the-history-share-fails-q70) |
 | Which of the verification panel's actions a flow takes at its step, and which of the request's and the SAS's states says where the flow stands | [25. Verification actions](#25-verification-actions) | [D25](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#verification) |
-| Which responses to a poll count and for which answers, when a poll closed, who may end it, and whether its results are shown | [26. Poll tally](#26-poll-tally) | [features-and-mscs.md](features-and-mscs.md#limits-of-the-module-path), MSC3381 |
+| Which responses to a poll count and for which answers, when a poll closed, who may end it, and whether its results are shown; whether an account can vote yet and which ballot its vote starts from | [26. Poll tally](#26-poll-tally) | [features-and-mscs.md](features-and-mscs.md#limits-of-the-module-path), MSC3381 |
 | Which threads are treated as subscribed, what a thread adds to its own and its room's badge, whether a thread reply notifies, which threads the thread list's filter shows, and whether the subscription toggle is offered | [27. Thread rules](#27-thread-rules) | [features-and-mscs.md](features-and-mscs.md#threads), MSC4306 |
 | Which account pages a space's hierarchy, and the `HierarchyPermit`; whether a child's preview is read from the account's own store or asked of its homeserver | [28. Space hierarchy paging](#28-space-hierarchy-paging) | [features-and-mscs.md](features-and-mscs.md#spaces), [D11](architecture.md#decision-records) |
 | Which of the feature modules' registrations are kept when two name the same thing (module IDs, event types, actions, renderer keys, slash commands and default bindings), which are reported, and whether kyubi then starts; how a module's flag is read for the check of its declaration | [29. Registry duplicates](#29-registry-duplicates) | [features-and-mscs.md](features-and-mscs.md#the-featuremodule-trait), [D10](architecture.md#decision-records) |
@@ -6949,7 +6949,12 @@ account sends were added on 2026-12-05 (ledger entry "Poll ballots and
 drafts"): `next_ballot`, the ballot a toggle of one answer sends, which
 no shell code calls yet, and `check_poll_draft`, whether a drafted poll
 can be sent, which the account actor asks before it builds a poll start
-(`kyubi_matrix::account::polls`).
+(`kyubi_matrix::account::polls`). The whole of a vote was added on
+2026-12-06 for the owner's [D67](architecture.md#decision-records)
+(ledger entry "Poll tally (vote readiness and the ballot a vote starts
+from)"): `vote_ballot`, which the account actor's vote path asks
+(`kyubi_matrix::account::poll_start::ballot`) and which asks `tally` and
+`next_ballot` itself.
 
 The rules are MSC3381's, read on 2026-12-03 from
 [the proposal's text](https://github.com/matrix-org/matrix-spec-proposals/blob/main/proposals/3381-polls.md)
@@ -6995,6 +7000,13 @@ pub enum DraftFault { NoQuestion, NoAnswers, TooManyAnswers, BlankAnswer,
                       NoSelections, TooManySelections }
 pub fn check_poll_draft(question: &str, answers: &[String], max_selections: u64)
     -> (r: Result<(), DraftFault>);
+
+// Added 2026-12-06 (PL-18, PL-19).
+pub enum Backfill { Loading, Complete, Failed }
+pub enum VoteRefusal { Loading, Incomplete, Ballot(BallotRefusal) }
+pub fn vote_ballot(poll: &Poll, ends: &[PollEnd], responses: &[PollResponse], own: u64,
+                   backfill: Backfill, queued: &[Vec<u64>], answer: u64)
+    -> (r: Result<Vec<u64>, VoteRefusal>);
 ```
 
 The polls module keeps a poll's related events, converts each end event
@@ -7019,6 +7031,15 @@ required, and the answers are "truncated to 20 maximum options".
 ruma-events 0.36.0 refuses a poll start with no answer or more than 20
 (`PollAnswers::try_from`, `src/poll/start.rs`, read in the cargo
 registry the same day) and checks nothing else.
+
+For `vote_ballot`, `ends` and `responses` are the poll's related events
+the account holds, as `tally` takes them, and `own` is the account's
+user. `backfill` says where the back-fill of those events from
+`/relations` stands: it has not ended, it ended and brought every page,
+or it ended on an error. `queued` holds the selections of each response
+of the account's own to this poll that is not among `responses` yet,
+queued or sent and not yet echoed, in the order they were queued.
+`answer` is the answer the user toggles.
 
 **Properties.**
 
@@ -7063,9 +7084,9 @@ registry the same day) and checks nothing else.
 - PL-11. Undisclosed results wait for the end. `results_visible` holds
   for a closed poll whatever its kind, and for an open one only when it
   is disclosed. A kind kyubi does not know counts as undisclosed.
-- PL-12. Determinism and totality. The five functions have no
-  precondition, never panic, and their answers depend only on their
-  arguments.
+- PL-12. Determinism and totality. The five functions, and `vote_ballot`
+  since 2026-12-06, have no precondition, never panic, and their answers
+  depend only on their arguments.
 - PL-13. The ballot an account holds (added 2026-12-05, with PL-14 to
   PL-17). `next_ballot` reads it from `counted`: the entries that name
   an answer of the poll, each once, in their order, up to
@@ -7092,6 +7113,29 @@ registry the same day) and checks nothing else.
   of `DraftFault`'s variants. Such a poll has every answer it lists
   (PL-10). A text is blank when it is empty or holds nothing but spaces,
   tabs, line feeds and carriage returns.
+- PL-18. No vote before the back-fill ended, or after it failed (added
+  2026-12-06 with PL-19, [D67](architecture.md#decision-records)).
+  `vote_ballot` refuses with `Loading` while the poll's related events
+  are still being back-filled and with `Incomplete` after the back-fill
+  failed, whatever the events held, the responses queued and the answer
+  are: an earlier answer of the account may be missing from what it
+  holds, and a ballot computed without it would take that answer back
+  unseen. A ballot is sent only after a complete back-fill. The refusals
+  come in the order of `VoteRefusal`'s variants, the toggle's own
+  (PL-15) last.
+- PL-19. The ballot a vote starts from. After a complete back-fill the
+  ballot sent is `next_ballot`'s (PL-13 to PL-16), for the poll as the
+  events held close it, over the ballot the vote starts from. Where a
+  response of the account's own is still on its way, that is the
+  selections of the one queued last, whatever the tally counts. Where
+  none is, it is the answers the tally counts the account for: exactly
+  the poll's answers whose list of votes holds the account, in the
+  poll's order. A ballot `next_ballot` gave is held as it is when the
+  next vote starts from it, so a second toggle before the first one's
+  echo keeps the first one's answers: one that takes an answer out
+  leaves every other answer of the queued ballot, and one that puts an
+  answer in, in a poll of more than one selection with room left, keeps
+  them all beside the new one.
 
 Where MSC3381 leaves a choice, these readings were made on 2026-12-05,
 for the owner to confirm. A toggle at a full ballot is refused, and the
@@ -7103,6 +7147,18 @@ of answers, which no ballot could use. It refuses a blank question and a
 blank answer, which the MSC's "required" does not spell out. Blank is
 decided over the UTF-8 bytes, so a text of other Unicode spaces alone is
 not blank.
+
+Readings made on 2026-12-06 (run F8) where D67 leaves a choice, for the
+owner to confirm. Of several responses of the account's own that are on
+their way, the one queued last is the ballot the vote starts from: each
+response carries a whole ballot, and the server will date the last one
+latest. A queued response is believed over the tally also when a
+response of the account from another device arrived meanwhile, which the
+next toggle then overwrites; D67 accepts that for the time a response is
+on its way. A poll the actor keeps nothing for is reported as still
+loading. A vote is refused for a poll whose back-fill failed until the
+actor loads the poll's related events again, and nothing retries a
+failed back-fill yet ([TODO.md](../TODO.md)).
 
 **Not proved.** That the module feeds every end event and response that
 relates to the poll, each once, and none that was redacted (MSC3381: a
@@ -7120,18 +7176,31 @@ closed poll. Two answers the start event lists under one ID have one key
 and so the same list. matrix-sdk tallies the unstable polls it
 aggregates with ruma's function, not this one; PL-4's and PL-5's
 readings are chosen so that the two agree, except on a timestamp of 0.
-For `next_ballot` (asked by the account actor's vote path since
-2026-12-06, `kyubi_matrix::account::poll_start::ballot`): that `counted`
-is the account's ballot as the tally of the events known now counts it,
-and `closed` that tally's answer; that the response sent carries exactly
-the ballot, with each key turned back into its answer's ID; that another
-response of the account, sent from another device before this one
-arrives, is not overwritten unseen. For `check_poll_draft`: that the
-account actor asks it before every poll start it builds, which is the
-one place that builds one (`kyubi_matrix::account::polls::create`; the
-mock-server tests `a_poll_needs_an_answer` and
-`a_draft_the_core_refuses_is_not_sent` exercise it), and passes the
-question, the answers and the number as they are sent.
+For `vote_ballot` (asked by the account actor's vote path since
+2026-12-06, `kyubi_matrix::account::poll_start::ballot`; that the ballot
+a vote starts from is the tally's count for the account, and that the
+poll counts as closed exactly when the tally closes it, are proved since
+then, where the shell computed both before): that the events given are
+those the actor holds for the poll, and the back-fill's state what its
+aggregator recorded; that `queued` holds exactly the account's own
+responses that are not among the events held. The actor notes each
+response when the room's send queue takes it, under the queue's
+transaction ID. When the queue reports that the server took it, the note
+gains the event's ID, and it is dropped once that event is among those
+held; it is dropped too when the queue reports the response cancelled. A
+response the queue could not send stays in the queue and stays noted. A
+response still queued from an earlier run of kyubi is not noted, and a
+report of the queue that the actor misses leaves its note until the
+room's polls are dropped ([TODO.md](../TODO.md)). Also: that the
+response sent carries exactly the ballot, with each key turned back into
+its answer's ID; that another response of the account, sent from another
+device before this one arrives, is not overwritten unseen. For
+`check_poll_draft`: that the account actor asks it before every poll
+start it builds, which is the one place that builds one
+(`kyubi_matrix::account::polls::create`; the mock-server tests
+`a_poll_needs_an_answer` and `a_draft_the_core_refuses_is_not_sent`
+exercise it), and passes the question, the answers and the number as
+they are sent.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -8363,7 +8432,7 @@ island lands.
 | Account state | `kyubi-matrix` | Every state under every step against tables written from the prose; every run of four events from every state for AS-4 and AS-8; the states entered from `Starting`; the actor's `StateCell` driven through soft and hard rejections from every state the actor enters, publishing the core's answer each time (`tests/account_state.rs`, 2026-12-05). Open: a running actor against a mock server whose `UnknownToken`, soft and hard, stops sync and sending |
 | Pending invites | `kyubi-matrix` | Random runs of the four inputs against a naive model written from accounts-and-crypto.md's prose: no send without a user input, without history only after a reported failure, no key for two invites; an actor test with a share made to fail that nothing is sent until a choice, that each choice sends once, and that an unknown key and a second outcome do nothing |
 | Verification actions | `kyubi-matrix`, `kyubi-ui` (the panel) | Every pair of a request state and a SAS state against the table; an actor test that a command its step does not take reaches no SDK call, `Cancel` after a finished SAS included; the SDK's own flow driven to each state, checking that every action the table allows there is one the SDK call acts on |
-| Poll tally | `kyubi-feature-polls` | Random end events and responses against ruma's `compile_poll_results`, the function matrix-sdk tallies unstable polls with, leaving out timestamps of 0; the cases MSC3381 names: a changed vote, a vote withdrawn with an empty selection, a spoiled vote, a vote after the end, an end by a user who may not end the poll, a second end; for the ballot a toggle sends, random polls, counted selections and answers against a model written with sets, and against the core's own tally: every answer of the ballot, and no other, counts the voter; toggling twice gives the ballot back; the draft check on each of its bounds, and in `kyubi-matrix` an actor test that a draft the core refuses is not sent |
+| Poll tally | `kyubi-feature-polls` | Random end events and responses against ruma's `compile_poll_results`, the function matrix-sdk tallies unstable polls with, leaving out timestamps of 0; the cases MSC3381 names: a changed vote, a vote withdrawn with an empty selection, a spoiled vote, a vote after the end, an end by a user who may not end the poll, a second end; for the ballot a toggle sends, random polls, counted selections and answers against a model written with sets, and against the core's own tally: every answer of the ballot, and no other, counts the voter; toggling twice gives the ballot back; the draft check on each of its bounds, and in `kyubi-matrix` an actor test that a draft the core refuses is not sent; for a vote (2026-12-06), random polls, ends, responses, queued responses and back-fill states against a model of the tally's count for one user written apart, a second toggle before the echo that keeps the first answer, and in `kyubi-matrix` actor tests that a vote after a failed back-fill sends nothing, that a second toggle starts from the response still on its way, and that it starts from the tally again once the echo is held |
 | Thread rules | `kyubi-feature-threads` | Tables of subscription state, participation, mention, counts and `threads.notify` written from features-and-mscs.md's prose; random thread sets against a naive sum; a module test that no thread reply notifies when the push rules say none |
 | Space hierarchy paging | `kyubi-feature-spaces` | A module test that no page of a hierarchy is requested without a permit, and that a space two accounts have joined is paged through the panel's account alone, before and after "browse as" |
 | Registry duplicates | `kyubi-feature-api` | Random lists of keys against a naive first-seen map; the registry test of features-and-mscs.md's "Adding a module" over the linked modules; a renderer key held twice refused under both values of `debug_build`; a slash command and a default binding registered twice, refused in a debug build and dropped in a release build, and one keystroke in two contexts kept |

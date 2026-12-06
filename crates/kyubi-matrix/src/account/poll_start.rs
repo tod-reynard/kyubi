@@ -8,9 +8,11 @@
 //! with ruma's content types; its related events are what the actor keeps
 //! ([`PollRelations`]). This module interns them into the core's [`Poll`],
 //! [`PollEnd`] and [`PollResponse`]. The polls module draws a poll from
-//! them, and the actor's `Respond` path asks the core's `tally` and
-//! `next_ballot` with them for the ballot a toggle sends ([`ballot`]). It
-//! counts nothing itself (D15).
+//! them, and the actor's `Respond` path asks the core's `vote_ballot` with
+//! them for the ballot a toggle sends ([`ballot`]): whether the account
+//! can vote yet, which ballot the vote starts from and what the toggle
+//! makes of it are all the core's (D67, PL-13 to PL-19). It counts nothing
+//! itself (D15).
 //!
 //! Interning follows §26: users are the actor's `UserKey`s; an answer's key
 //! is the position of the first answer the start event lists under its
@@ -20,7 +22,7 @@
 //! Moved here from the polls module's `convert` on 2026-12-06, so the
 //! ballot is decided next to the send, where the relations are current.
 
-use kyubi_core::poll::{BallotRefusal, Poll, PollEnd, PollKind, PollResponse, next_ballot, tally};
+use kyubi_core::poll::{Backfill, Poll, PollEnd, PollKind, PollResponse, VoteRefusal, vote_ballot};
 use matrix_sdk::ruma::events::message::TextContentBlock;
 use matrix_sdk::ruma::events::poll::start::{PollContentBlock, PollKind as RumaKind};
 use matrix_sdk::ruma::events::poll::unstable_start::UnstablePollStartContentBlock;
@@ -193,32 +195,33 @@ pub fn answer_ref_key(start: &Start, answer: &AnswerRef) -> u64 {
 }
 
 /// The ballot the account sends when the user toggles `answer` of a poll,
-/// as the answer IDs to send, or why it sends none: the core's `tally`
-/// gives the answers it counts the account `own` for, and its
-/// `next_ballot` the ballot (PL-13 to PL-16). The keys of the core's
+/// as the answer IDs to send, or why it sends none: the core's
+/// `vote_ballot` (PL-13 to PL-19) over the poll, the related events the
+/// actor holds, where their back-fill stands, and the answers of each
+/// response of the account's own that is not among them yet, in the order
+/// queued. This converts and decides nothing: the tally, the ballot the
+/// vote starts from and the toggle are the core's. The keys of the core's
 /// answer are positions of the start's list, so each maps back to its ID.
 ///
 /// # Errors
 ///
-/// The core's [`BallotRefusal`] (PL-15).
+/// The core's [`VoteRefusal`] (PL-18, PL-15).
 pub fn ballot(
     start: &Start,
     creator: u64,
     own: u64,
     relations: &PollRelations,
+    backfill: Backfill,
+    queued: &[Vec<String>],
     answer: &AnswerRef,
-) -> Result<Vec<String>, BallotRefusal> {
+) -> Result<Vec<String>, VoteRefusal> {
     let (poll, ends, responses) = core_inputs(start, creator, relations);
-    let tallied = tally(&poll, &ends, &responses);
-    let counted: Vec<u64> = poll
-        .answers
+    let queued: Vec<Vec<u64>> = queued
         .iter()
-        .zip(&tallied.votes)
-        .filter(|(_, voters)| voters.contains(&own))
-        .map(|(key, _)| *key)
+        .map(|answers| answers.iter().map(|id| answer_key(start, id)).collect())
         .collect();
     let toggled = answer_ref_key(start, answer);
-    let keys = next_ballot(&poll, tallied.closed_at.is_some(), &counted, toggled)?;
+    let keys = vote_ballot(&poll, &ends, &responses, own, backfill, &queued, toggled)?;
     Ok(keys
         .into_iter()
         .filter_map(|key| {

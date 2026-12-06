@@ -1664,9 +1664,44 @@ What is left:
   MSC3381). Left:
   - The `/poll` slash command, once the composer's slash split is in the
     core (the item above).
-  - The owner's word on the toggle's readings
-    ([Q149](docs/open-questions.md#for-the-user)) and on which ballot a
-    vote starts from ([Q150](docs/open-questions.md#for-the-user)).
+  - The owner kept the toggle's readings
+    ([Q149](docs/open-questions.md#for-the-user), 2026-12-06) and
+    decided which ballot a vote starts from
+    ([Q150](docs/open-questions.md#for-the-user),
+    [D67](docs/architecture.md#decision-records)). Built 2026-12-06 (run
+    F8): the whole of a vote is the core's `vote_ballot`
+    ([verification.md §26](docs/verification.md#26-poll-tally), PL-18
+    and PL-19), which the actor asks with the events it holds, where
+    their back-fill stands and the account's own responses still on
+    their way. The actor notes each response when the room's send queue
+    takes it and drops the note once the event the queue says the server
+    made of it is among those held, or when the queue reports it
+    cancelled. A vote after a failed back-fill is refused
+    (`PollError::Incomplete`, said in the status line like every poll
+    refusal). Tests: `kyubi-feature-polls`'s `ballot::` (the core
+    against a model), and `kyubi-matrix`'s
+    `polls::a_toggle_sends_the_cores_next_ballot` (a second toggle
+    before the echo keeps the first answer),
+    `an_echoed_response_no_longer_stands_in_for_the_tally` and
+    `a_vote_after_a_failed_backfill_is_refused`. Left:
+    - nothing retries a failed back-fill, so a poll whose back-fill
+      failed takes no vote until the room's polls are dropped and kept
+      again (the module turned off and on for the room, or a restart).
+      Done when the actor asks `/relations` again, by a rule the core
+      gives (when, how often), and a vote goes through afterwards;
+    - a response still in the send queue from an earlier run of kyubi is
+      not noted, so the first vote after a restart starts from the
+      tally. The queue's `subscribe` hands over what it holds; noting
+      those needs a note that outlives the poll's entry;
+    - a report of the send queue that the actor misses (its broadcast
+      lagging) leaves a note in place until the room's polls are
+      dropped, and a later vote then starts from that response. So does
+      a report that the server took a response which reaches the
+      aggregator before the actor has noted that response: the two run
+      on different tasks, and the note then never learns its event.
+      Keeping the reports no note matched, for the note to find, would
+      close it;
+    - a T1a check of two toggles in quick succession against tuwunel.
   - A poll that roots a thread shows no thread part in the room timeline
     (the threads item).
   - An a11y-tier step that reads a poll row's label from the live
