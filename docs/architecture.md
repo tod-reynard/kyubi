@@ -1945,3 +1945,46 @@ original timeline keeps its live tail and its context.
 
 Reason: a panel's rows keep one meaning, and the user does not lose
 their place in the live timeline.
+
+### D69. The session-start rule allows five minutes of clock difference (accepted)
+
+The owner chose it on 2026-12-06, answering
+[Q153](open-questions.md#for-the-user). D65's rule holds back an event
+only when its `origin_server_ts` is more than five minutes older than
+the session's start, so a sending server whose clock runs a little
+behind this machine's does not silence new messages. NT-16 changes
+accordingly, for the verus-specifier.
+
+Reason: the start comes from this machine's clock and the timestamp from
+the sending server's; a small allowance keeps the rule's purpose (no old
+backlog on login) without losing fresh messages to clock skew.
+
+### D70. A send that must wait while another waits is refused (accepted)
+
+The owner chose it on 2026-12-06, answering
+[Q154](open-questions.md#for-the-user). While a panel holds a send
+behind a confirmation, a second send that would also have to wait is
+refused, with a reason in the status line; the held send and its dialog
+stay as they are. SA-15 (`hold_send`) changes from replacing to
+refusing, for the verus-specifier.
+
+Reason: the confirmation the user is reading must not change under them,
+and replacing it lost a reply's target.
+
+### D71. Verus work is split between a specifier and a prover (accepted)
+
+The owner chose it on 2026-12-06. Each verified component is first
+specified by the `verus-specifier` subagent (Fable 5.2 at `xhigh`): its
+properties in verification.md, its spec functions and its exec
+signatures with full `requires` and `ensures`, committed as a frozen
+spec. The `verus-prover` subagent (Opus 5.5 at `xhigh`) then proves it
+and may not change the spec; a spec it believes wrong, or an obligation
+that resists three approaches, goes back to the specifier for review.
+The ledger records each role's model.
+
+Reason: the specification is where judgement and the experiment's risk
+sit (a proof of a wrong spec proves nothing), and Fable's usage is
+limited; proof work against a fixed target is where a cheaper model can
+be tried, and the ledger will show how far it reaches. Before this, one
+Fable `verus-prover` did both, and most runs landed spec and proof in
+one commit.

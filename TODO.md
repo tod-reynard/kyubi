@@ -1085,9 +1085,9 @@ What M6 built is under Done. What is left of the rules in
       key-pool test sorts first and is the only one that logs `kyubi-b`
       in. Seeding each kyubi user's identity with a recovery key in the
       fixture, and recovering in each instance's `fixture login`, would
-      let tests log a seeded user in more than once. Done when two gui
-      tests that each log `kyubi-b` in and send encrypted pass in either
-      order.
+      let tests log a seeded user in more than once; the owner chose
+      this on 2026-12-06. Done when two gui tests that each log
+      `kyubi-b` in and send encrypted pass in either order.
 
 - [ ] The automation endpoint and `kyubi-ctl` (D25, D26). Built (M1 to
       M3): `kyubi-automation` serves `hello`, `actions`, `do`, `keys`,
@@ -1674,14 +1674,17 @@ What is left:
     the core's `needs_confirmation` (KS-24) again. Left: a test that
     drives the panel's confirmation, as for pins.
   - Reporting from a member list, which waits for a member list view
-    (none exists yet), and reporting a room the account has not joined
-    from a room directory entry. Built 2026-12-06 (M6 S5c):
-    `reporting::ReportRoom` in the navigator, which is the room list in
-    this build (`space r r` in `Navigator && !Input`), reports the
-    selected room through the browsed account, an invited room included
-    since the navigator lists invites (Q137); the dialog is the
-    navigator's (`kyubi.panel.navigator.<p>.report`, the snapshot's
-    `report`). Tests: `kyubi-ui`'s
+    (none exists yet; the owner decided on 2026-12-06 that M6 builds
+    one: a member list view of a room, with its actions, bindings,
+    accessibility ids and Snapshot, from which reporting a user works),
+    and reporting a room the account has not joined from a room
+    directory entry. Built 2026-12-06 (M6 S5c): `reporting::ReportRoom`
+    in the navigator, which is the room list in this build (`space r r`
+    in `Navigator && !Input`), reports the selected room through the
+    browsed account, an invited room included since the navigator lists
+    invites (Q137); the dialog is the navigator's
+    (`kyubi.panel.navigator.<p>.report`, the snapshot's `report`).
+    Tests: `kyubi-ui`'s
     `workspace::view_tests::the_navigator_reports_its_selected_room`,
     `kyubi-feature-reporting`'s module test (the binding), and the T1b
     step `report_from_navigator` in
