@@ -1387,9 +1387,14 @@ What is left:
     account whose own value differs gets the profile's in its client.
     Reading both per account needs the account to exist before its
     client is built, which it does not for a new login.
-  - MSC4308: nothing of kyubi's asserts the sliding-sync extension;
-    `RoomListService` adds it where subscriptions are enabled (SDK
-    behaviour, not tested here).
+  - MSC4308: tested since 2026-12-06 (M6 S5a). `kyubi-matrix`'s
+    `threads::the_sync_asks_for_thread_subscriptions_exactly_where_they_are_on`
+    (mock server) runs the room list's sliding sync, the SDK path the
+    actor's `SyncService` uses, and finds
+    `io.element.msc4308.thread_subscriptions` enabled in the request
+    exactly when the client has subscriptions and the server advertises
+    `org.matrix.msc4306`. Left: the same through the actor's own
+    `SyncService` start.
   - `participated` comes from the root and latest reply being the user's
     own and from replies the user sent through kyubi or saw in an open
     thread timeline; the bundled `current_user_participated` is not

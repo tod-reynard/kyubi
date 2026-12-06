@@ -6,8 +6,9 @@
 //! into kyubi-owned entries, what the core's facts say of each thread, and
 //! thread subscriptions (MSC4306), which go to the server only where the
 //! account's client was built with them and the server advertises
-//! `org.matrix.msc4306`; and what a room's main timeline rows carry of
-//! their thread. Every identifier is synthetic.
+//! `org.matrix.msc4306`, with the room list's sliding sync asking for the
+//! MSC4308 extension in exactly that case; and what a room's main timeline
+//! rows carry of their thread. Every identifier is synthetic.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -678,4 +679,65 @@ async fn without_threading_support_a_later_reply_summarises_its_root() {
         })
     );
     let _removed = std::fs::remove_dir_all(dir);
+}
+
+/// The JSON body of the first sliding-sync request `server` received.
+async fn first_sliding_sync(server: &MatrixMockServer) -> Option<serde_json::Value> {
+    server
+        .server()
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .iter()
+        .find(|r| r.url.path().ends_with("simplified_msc3575/sync"))
+        .and_then(|r| serde_json::from_slice(&r.body).ok())
+}
+
+/// MSC4308 through the SDK path the actor's sync uses: the room list's
+/// sliding sync asks for the thread subscriptions extension where the
+/// account's client was built with subscriptions and the server
+/// advertises `org.matrix.msc4306`, and in no other case.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_sync_asks_for_thread_subscriptions_exactly_where_they_are_on() {
+    let on = ThreadingSupport::Enabled {
+        with_subscriptions: true,
+    };
+    let off = ThreadingSupport::Enabled {
+        with_subscriptions: false,
+    };
+    let cases: [(ThreadingSupport, &[&'static str], bool); 4] = [
+        (on, &["org.matrix.msc4306"], true),
+        (off, &["org.matrix.msc4306"], false),
+        (on, &[], false),
+        (ThreadingSupport::Disabled, &["org.matrix.msc4306"], false),
+    ];
+    for (threading, flags, asked) in cases {
+        let server = MatrixMockServer::new().await;
+        let client = client(&server, threading, flags).await;
+        server
+            .mock_sliding_sync()
+            .ok_json(json!({ "pos": "0" }))
+            .mount()
+            .await;
+        let service = matrix_sdk_ui::room_list_service::RoomListService::new(client)
+            .await
+            .expect("the room list service");
+        let sync = service.sync();
+        let mut sync = std::pin::pin!(sync);
+        let _first = tokio::time::timeout(
+            Duration::from_secs(10),
+            futures_util::StreamExt::next(&mut sync),
+        )
+        .await;
+        let body = first_sliding_sync(&server)
+            .await
+            .expect("a sliding-sync request");
+        let extension = body["extensions"]["io.element.msc4308.thread_subscriptions"]["enabled"]
+            .as_bool()
+            == Some(true);
+        assert_eq!(
+            extension, asked,
+            "threading {threading:?} with flags {flags:?}"
+        );
+    }
 }
