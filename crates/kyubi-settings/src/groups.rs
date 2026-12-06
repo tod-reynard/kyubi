@@ -503,6 +503,11 @@ pub struct Notifications {
     /// Notify for messages that another of your accounts here sent.
     #[setting(keywords = ["own", "accounts", "self"])]
     pub from_own_accounts: bool,
+    /// Mute this account: it shows no desktop notification and adds nothing
+    /// to the unread total in the window title. Its push rules on the
+    /// homeserver stay as they are.
+    #[setting(max_scope = "account", keywords = ["mute", "silence", "quiet", "account"])]
+    pub muted: bool,
 }
 
 impl Default for Notifications {
@@ -513,6 +518,7 @@ impl Default for Notifications {
             images: false,
             show_account: true,
             from_own_accounts: false,
+            muted: false,
         }
     }
 }

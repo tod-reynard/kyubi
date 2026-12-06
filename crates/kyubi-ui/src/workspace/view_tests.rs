@@ -105,6 +105,7 @@ fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel {
         order,
         profile: "default".to_owned(),
         marker: Marker::new(order, &kyubi_settings::groups::AccountMarkers::default()),
+        muted: false,
         homeserver: "https://hs.invalid".to_owned(),
         state: kyubi_matrix::account::actor::AccountState::Syncing,
         rooms: eyeball_im::Vector::new(),

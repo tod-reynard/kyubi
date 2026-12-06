@@ -206,6 +206,9 @@ pub struct AccountModel {
     pub profile: String,
     /// Its marker's colour and tag, from its settings.
     pub marker: Marker,
+    /// Whether `notifications.muted` resolves `true` for it (D66), read
+    /// with its marker: a muted account adds nothing to the badge total.
+    pub muted: bool,
     /// The homeserver it was added on, for the automation endpoint's
     /// fixture-session check.
     pub homeserver: String,

@@ -141,6 +141,19 @@ pub(super) fn do_not_disturb(cx: &App) -> bool {
         .is_some_and(|s| s.0.session_toggle(ENABLED).is_some())
 }
 
+/// Whether `notifications.muted` resolves `true` for account `acct` at
+/// account scope (D66); `None` when the setting cannot be read.
+pub(super) fn account_muted(settings: &kyubi_settings::store::Settings, acct: &str) -> Option<bool> {
+    settings
+        .stack(&kyubi_settings::store::Context::Account {
+            account: acct,
+            place: kyubi_settings::store::Place::Account,
+        })
+        .and_then(|stack| stack.group::<kyubi_settings::groups::Notifications>())
+        .ok()
+        .map(|group| group.muted)
+}
+
 /// One account's counts for `badge_total`: the sum of its rooms'
 /// highlights, stopping at the largest count rather than wrapping.
 fn account_counts(rooms: impl Iterator<Item = u64>, muted: bool) -> AccountCounts {
@@ -227,13 +240,13 @@ impl Workspace {
     }
 
     /// The core's `badge_total` over the window's accounts: each account's
-    /// highlights, as its room list counts them, and whether it is muted.
-    /// No account has a mute yet (TODO.md, desktop notifications).
+    /// highlights, as its room list counts them, and whether it is muted
+    /// (`notifications.muted`, D66).
     pub(super) fn badge(&self) -> u64 {
         let counts: Vec<AccountCounts> = self
             .accounts
             .iter()
-            .map(|a| account_counts(a.rooms.iter().map(|r| r.highlights), false))
+            .map(|a| account_counts(a.rooms.iter().map(|r| r.highlights), a.muted))
             .collect();
         badge_total(&counts)
     }
@@ -294,6 +307,60 @@ mod tests {
         assert_eq!(kyubi_core::notify::badge_total(&[one, muted]), 5);
         assert_eq!(title(0), "Kyubi");
         assert_eq!(title(5), "(5) Kyubi");
+    }
+
+    /// D66: `notifications.muted` set in one account's own layer mutes that
+    /// account alone, and the badge total over the two accounts leaves its
+    /// highlights out.
+    #[test]
+    fn a_muted_account_adds_nothing_to_the_badge() {
+        use kyubi_core::egress::NetworkPolicy;
+        use kyubi_settings::schema::FileFormat;
+        use kyubi_settings::store::{AccountInfo, Options, Settings};
+
+        const MUTED: &str = "acct-00000000-0000-4000-8000-0000000000a1";
+        const LOUD: &str = "acct-00000000-0000-4000-8000-0000000000a2";
+        let dir =
+            std::env::temp_dir().join(format!("kyubi-notifier-muted-{}", std::process::id()));
+        let _clean = std::fs::remove_dir_all(&dir);
+        let account_dir = dir.join("accounts").join(MUTED);
+        std::fs::create_dir_all(&account_dir).expect("the account's config directory");
+        std::fs::write(dir.join("settings.jsonc"), "{}").expect("the user file");
+        std::fs::write(
+            account_dir.join("settings.toml"),
+            "[notifications]\nmuted = true\n",
+        )
+        .expect("the account's layer");
+        let mut settings = Settings::load(Options {
+            config: dir.clone(),
+            machine_policy: None,
+            env: kyubi_core::network::EnvFindings {
+                whonix_workstation_file: false,
+                whonix_marker_file: false,
+                tails_version_file: false,
+                tor_socks_vars: false,
+            },
+            new_file_format: FileFormat::Jsonc,
+        })
+        .expect("the settings load");
+        for acct in [MUTED, LOUD] {
+            settings.set_account(
+                acct,
+                AccountInfo {
+                    profile: "default".to_owned(),
+                    network: NetworkPolicy::Direct,
+                },
+            );
+        }
+        let muted = super::account_muted(&settings, MUTED);
+        let loud = super::account_muted(&settings, LOUD);
+        let _clean = std::fs::remove_dir_all(&dir);
+        assert_eq!((muted, loud), (Some(true), Some(false)));
+        let counts = [
+            account_counts([4].into_iter(), muted.unwrap_or(false)),
+            account_counts([2].into_iter(), loud.unwrap_or(false)),
+        ];
+        assert_eq!(kyubi_core::notify::badge_total(&counts), 2);
     }
 
     const SENDER_NAME: &str = "a sender's name";

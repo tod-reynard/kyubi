@@ -430,6 +430,7 @@ impl Workspace {
                                 started.added.order,
                                 &kyubi_settings::groups::AccountMarkers::default(),
                             ),
+                            muted: false,
                             homeserver: started.homeserver,
                             state: AccountState::Starting,
                             rooms: eyeball_im::Vector::new(),
@@ -610,6 +611,7 @@ impl Workspace {
             return;
         };
         let mut failed = false;
+        let mut mute_failed = false;
         for account in &mut self.accounts {
             let acct = account.acct.to_string();
             let read = settings
@@ -623,9 +625,17 @@ impl Workspace {
                 Ok(markers) => account.marker = Marker::new(account.order, &markers),
                 Err(_) => failed = true,
             }
+            // An account's mute (D66). One that cannot be read counts as
+            // not muted, so the badge total never hides highlights, and the
+            // status line says so.
+            let muted = notifier::account_muted(&settings.0, &acct);
+            mute_failed |= muted.is_none();
+            account.muted = muted.unwrap_or(false);
         }
         if failed {
             self.status = Some("An account marker could not be read from the settings".into());
+        } else if mute_failed {
+            self.status = Some("An account's mute could not be read from the settings".into());
         }
         // What reading `key_pool.enabled` gave for each profile with an
         // account here goes to the key pool (D46), which asks the core's

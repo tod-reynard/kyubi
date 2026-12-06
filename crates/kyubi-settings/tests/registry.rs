@@ -54,6 +54,7 @@ fn inventory_collects_every_first_setting() {
         "notifications.images",
         "notifications.show_account",
         "notifications.from_own_accounts",
+        "notifications.muted",
     ] {
         assert!(keys.contains(&key), "{key} is not registered");
     }
@@ -95,6 +96,7 @@ fn defaults_are_the_documented_ones() {
         ("notifications.images", json!(false)),
         ("notifications.show_account", json!(true)),
         ("notifications.from_own_accounts", json!(false)),
+        ("notifications.muted", json!(false)),
     ];
     for (key, value) in expect {
         assert_eq!(defaults.get(key), Some(&value), "default of {key}");
@@ -132,6 +134,8 @@ fn documented_scopes_and_merge_kinds() {
         Scope::Room
     );
     assert_eq!(meta("notifications.show_account").max_scope, Scope::Account);
+    // D66: an account's mute is set at account scope.
+    assert_eq!(meta("notifications.muted").max_scope, Scope::Account);
     assert_eq!(meta("composer.confirm_send").merge, MergeKind::Replace);
     assert_eq!(meta("privacy.typing.send").merge, MergeKind::Replace);
     assert_eq!(

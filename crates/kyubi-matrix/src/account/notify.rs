@@ -69,13 +69,16 @@ use crate::log_events;
 use crate::storage::AcctId;
 
 /// The settings a notification's facts carry, in the order they are asked.
-const KEYS: [&str; 6] = [
+/// `notifications.muted` is the account's mute (D66), an account-scope
+/// setting the room-scope lookup resolves like the others.
+const KEYS: [&str; 7] = [
     "notifications.enabled",
     "notifications.content",
     "notifications.images",
     "notifications.show_account",
     "notifications.from_own_accounts",
     "threads.notify",
+    "notifications.muted",
 ];
 
 /// One number for each event and each user, the same for every local
@@ -460,6 +463,23 @@ fn reads(answer: &Reads<'_>) -> NotifyReads {
     }
 }
 
+/// What reading `notifications.muted` gave, for `settings_as_read`'s
+/// `muted`, which takes a plain value. Without a settings route the setting
+/// is absent and takes its registered default, `false`. A value that is
+/// missing or not a boolean is a failed read, `None`: as for the settings
+/// NT-12 reads, nothing is then reported (a shell decision the core does
+/// not take yet, TODO.md, desktop notifications). Where nothing serves the
+/// lookups any more, `settings_as_read` gives no settings either way.
+fn muted(answer: &Reads<'_>) -> Option<bool> {
+    match answer {
+        Reads::NoRoute | Reads::Gone => Some(false),
+        Reads::Answered(values) => values
+            .get(6)
+            .and_then(Option::as_ref)
+            .and_then(Value::as_bool),
+    }
+}
+
 /// What became of asking the settings of an event's (account, room).
 enum Reads<'a> {
     /// The actor has no settings route.
@@ -499,11 +519,13 @@ async fn facts(watch: &Watch, notification: &Notification, room: &Room) -> Optio
     };
     // The settings, from what reading each gave, are the core's answer
     // (NT-12): none where a read failed, and then nothing is reported. The
-    // account's mute and do-not-disturb have no state yet.
+    // account's mute is `notifications.muted` (D66); its separate
+    // do-not-disturb input has no state (the toggle is the session layer of
+    // `notifications.enabled`).
     let Some(AsRead {
         settings,
         threads_notify: mode,
-    }) = settings_as_read(reads(&answer), false, false)
+    }) = muted(&answer).and_then(|muted| settings_as_read(reads(&answer), muted, false))
     else {
         tracing::warn!(
             name: log_events::ACCOUNT_NOTIFICATION_SKIPPED,
