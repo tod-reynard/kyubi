@@ -1294,7 +1294,7 @@ impl Workspace {
                                 SendState::Remote => "remote",
                                 SendState::Sending => "sending",
                                 SendState::Sent => "sent",
-                                SendState::Failed => "failed",
+                                SendState::Failed(_) => "failed",
                             },
                             text: match &r.content {
                                 RowContent::Message { body } => Some(body.clone()),
@@ -2080,7 +2080,7 @@ impl Workspace {
                         }
                         _ => None,
                     };
-                    let pending = matches!(r.send_state, SendState::Sending | SendState::Failed);
+                    let pending = matches!(r.send_state, SendState::Sending | SendState::Failed(_));
                     let is_selected = selected == Some(r.key);
                     // "sender, text", then the badge and the send state.
                     // The time is not in the row model yet (TODO.md,
@@ -2099,7 +2099,10 @@ impl Workspace {
                     }
                     match r.send_state {
                         SendState::Sending => label.push_str(", sending"),
-                        SendState::Failed => label.push_str(", not sent"),
+                        SendState::Failed(failure) => {
+                            label.push_str(", not sent: ");
+                            label.push_str(failure.text());
+                        }
                         _ => {}
                     }
                     Some(

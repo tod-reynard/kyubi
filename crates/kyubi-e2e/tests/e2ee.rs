@@ -36,7 +36,7 @@ use kyubi_matrix::account::crypto::{
 use kyubi_matrix::account::pins::{PinCommand, PinError, PinOutcome};
 use kyubi_matrix::account::reporting::{ReportCommand, ReportError, ReportOutcome, Subject};
 use kyubi_matrix::account::rows::{
-    RoomEntry, RoomKey, RowContent, RowKey, RowPool, SendState, TimelineRow,
+    RoomEntry, RoomKey, RowContent, RowKey, RowPool, SendFailure, SendState, TimelineRow,
 };
 use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::account::{
@@ -1596,4 +1596,77 @@ async fn key_pool_asks_again_when_another_account_receives_the_key() {
         waiting.contains(&row),
         "the same row that waited, in the timeline opened before"
     );
+}
+
+/// A device left behind (TODO.md, "An encrypted send failed after another
+/// session left devices behind"). A user's first kyubi login bootstraps the
+/// cross-signing identity, and its session is left running and never
+/// logged out, as the T1b `kyubi-ctl` session left `kyubi-b`'s. A second
+/// login on a fresh data root is a device that identity never signed, and
+/// it holds none of the identity's private keys: under
+/// `IdentityBasedStrategy` (MSC4153, `encryption.send_to`'s default) the
+/// SDK refuses to encrypt from it (`SendingFromUnverifiedDevice`). The
+/// account says its device is unverified, and the row says why it was not
+/// sent, while the first device sends in the same room.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn a_second_device_that_is_not_verified_says_why_its_send_fails() {
+    let fixture = fixture();
+    let user = new_user(&fixture, "leftover").await;
+    let mut first = Account::login(
+        &fixture.homeserver,
+        &user,
+        "leftover-1",
+        BackupDownload::Once,
+    )
+    .await;
+    let name = format!("leftover-{}", random_tag());
+    let (_peer, _room_id, _at_first) = room_with_history(
+        &fixture,
+        &mut first,
+        &user,
+        &name,
+        &["from the first device"],
+    )
+    .await;
+
+    let mut second = Account::login(
+        &fixture.homeserver,
+        &user,
+        "leftover-2",
+        BackupDownload::Once,
+    )
+    .await;
+    second
+        .until("the second device reported unverified", |a| {
+            a.device == Some(DeviceStatus::Unverified)
+        })
+        .await;
+    let room = second.room(&name).await;
+    second.open(room);
+    let body = format!("from the second device {}", random_tag());
+    let (done, queued) = oneshot::channel();
+    second
+        .handle
+        .command(Command::SendText {
+            send_as: SendAs::new(second.acct),
+            room,
+            body: body.clone(),
+            done,
+        })
+        .expect("the actor takes commands");
+    queued
+        .await
+        .expect("the actor answers")
+        .expect("the message is queued");
+    second
+        .until("the send to fail, saying why", |a| {
+            a.row_of(room, &body).is_some_and(|r| {
+                r.send_state == SendState::Failed(SendFailure::UnverifiedDevice)
+            })
+        })
+        .await;
+    // The first device, which the identity signed, still sends there.
+    let at_first = first.room(&name).await;
+    first.send(at_first, "the first device still sends").await;
 }

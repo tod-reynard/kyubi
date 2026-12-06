@@ -1240,8 +1240,11 @@ fn space_browser(ctl: &Ctl) {
 /// subcommands M6 added. Every response that came from the app carries
 /// `revision` and `frame`. Its peer is `peer-b`, which no other test uses,
 /// and its name sorts it after the key-pool test: the gui tier runs one
-/// test at a time in name order, and a run in which this test went first
-/// left that test's encrypted reply in `vault` failed (2026-12-06, TODO.md).
+/// test at a time in name order. It logs `kyubi-b` in, and the first
+/// instance to do so bootstraps `kyubi-b`'s cross-signing identity; a later
+/// instance is a device that identity never signed and cannot send
+/// encrypted, so with this test first the key-pool test's encrypted reply
+/// in `vault` failed (2026-12-06, TODO.md).
 #[test]
 #[ignore = "needs the T1b homeserver and the automation build; run it through `just e2e`"]
 fn with_kyubi_ctl_alone_a_room_is_opened_and_a_message_read_back() {

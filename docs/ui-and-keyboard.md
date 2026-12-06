@@ -2945,7 +2945,8 @@ above, with the gaps listed below. The roles in use:
 - The navigator's content is `Navigation`, and an empty view's lines are
   a `Heading` and `Paragraph`s.
 - The timeline is a `Feed` of `Article`s labelled "sender, text", plus
-  the shared-key badge and "sending" or "not sent".
+  the shared-key badge and "sending" or "not sent" with the reason
+  (2026-12-06), such as "this device is not verified".
 - The palette is a `Dialog` with a `ListBox` of `ListBoxOption`s, each
   with its selected state, its binding as `aria_keyshortcuts`, its
   documentation as description, and a Click handler that runs it.

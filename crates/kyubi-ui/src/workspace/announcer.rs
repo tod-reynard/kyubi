@@ -226,7 +226,7 @@ fn carried_row(diff: usize, row: &TimelineRow) -> CarriedRow {
             SendState::Remote => RowOrigin::Remote,
             SendState::Sending => RowOrigin::Sending,
             SendState::Sent => RowOrigin::Sent,
-            SendState::Failed => RowOrigin::Failed,
+            SendState::Failed(_) => RowOrigin::Failed,
         },
         sender: row.sender.map(|sender| sender.0),
     }

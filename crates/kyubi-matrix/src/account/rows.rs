@@ -25,6 +25,7 @@ use std::sync::{Arc, Mutex};
 use kyubi_core::key_pool::{PoolResult, RowStanding, row_standing};
 use matrix_sdk::ruma::events::room::message::{MessageFormat, MessageType};
 use matrix_sdk::ruma::serde::Raw;
+use matrix_sdk::QueueWedgeError;
 use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId, RoomId, UserId};
 use matrix_sdk_ui::room_list_service::RoomListItem;
 use matrix_sdk_ui::spaces::SpaceRoom;
@@ -100,8 +101,72 @@ pub enum SendState {
     Sending,
     /// A local echo the server acknowledged.
     Sent,
-    /// A local echo whose send failed.
-    Failed,
+    /// A local echo whose send failed, and why.
+    Failed(SendFailure),
+}
+
+/// Why a local echo's send failed, as the SDK's send queue classifies the
+/// error (matrix-sdk 0.20.0's `QueueWedgeError`, from `&matrix_sdk::Error`).
+/// It carries no identifier: the users and devices the SDK names are left
+/// out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SendFailure {
+    /// This device is not signed by the account's cross-signing identity,
+    /// or the account has none. Under `IdentityBasedStrategy` (MSC4153,
+    /// `encryption.send_to = cross-signed-devices`) the SDK refuses to
+    /// encrypt from it (`SendingFromUnverifiedDevice`,
+    /// `CrossSigningNotSetup`) until it is verified with another device,
+    /// recovered with the recovery key, or the identity is reset
+    /// (accounts-and-crypto.md, Cross-signing bootstrap).
+    UnverifiedDevice,
+    /// A user this account had verified has a new identity.
+    IdentityChanged,
+    /// A user this account had verified has a device their identity did
+    /// not sign.
+    InsecureDevices,
+    /// The server rejected the session's access token.
+    SignedOut,
+    /// Any other error.
+    Other,
+}
+
+impl SendFailure {
+    /// What the row says about it, after "not sent".
+    #[must_use]
+    pub const fn text(self) -> &'static str {
+        match self {
+            Self::UnverifiedDevice => {
+                "this device is not verified: verify it with another device or the recovery key"
+            }
+            Self::IdentityChanged => "a verified user's identity changed",
+            Self::InsecureDevices => "a verified user has an unverified device",
+            Self::SignedOut => "the account was signed out",
+            Self::Other => "the server or the connection refused it",
+        }
+    }
+
+    /// The failure's name in a snapshot.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::UnverifiedDevice => "unverified_device",
+            Self::IdentityChanged => "identity_changed",
+            Self::InsecureDevices => "insecure_devices",
+            Self::SignedOut => "signed_out",
+            Self::Other => "other",
+        }
+    }
+
+    /// The failure of a send the SDK's send queue reports with `error`.
+    fn of(error: &matrix_sdk::Error) -> Self {
+        match QueueWedgeError::from(error) {
+            QueueWedgeError::CrossVerificationRequired => Self::UnverifiedDevice,
+            QueueWedgeError::IdentityViolations { .. } => Self::IdentityChanged,
+            QueueWedgeError::InsecureDevices { .. } => Self::InsecureDevices,
+            QueueWedgeError::ExpiredAccessToken => Self::SignedOut,
+            _ => Self::Other,
+        }
+    }
 }
 
 /// A kind of content the SDK understands and the core timeline has no
@@ -724,7 +789,9 @@ pub fn row(
         None => SendState::Remote,
         Some(EventSendState::NotSentYet { .. }) => SendState::Sending,
         Some(EventSendState::Sent { .. }) => SendState::Sent,
-        Some(_) => SendState::Failed,
+        Some(EventSendState::SendingFailed { error, .. }) => {
+            SendState::Failed(SendFailure::of(error))
+        }
     };
     let undecryptable = event.content().is_unable_to_decrypt();
     let result = mark.as_ref().map_or(PoolResult::Nothing, PoolMark::result);
