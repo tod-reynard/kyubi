@@ -726,17 +726,18 @@ fn a_thread_panel_holds_a_modules_send_until_it_is_answered(cx: &mut TestAppCont
     assert_eq!(thread_waiting(&workspace, cx), None, "a thread panel");
 
     let resent = Rc::new(Cell::new(0));
-    let hold = |workspace: &Entity<Workspace>, cx: &mut VisualTestContext, resent: &Rc<Cell<u32>>| {
-        let resent = Rc::clone(resent);
-        workspace.update_in(cx, |ws, window, cx| {
-            let panel = ws.layout.focused_panel().raw();
-            let held = HeldSend {
-                kind: "poll_response",
-                resend: Box::new(move |_, _| resent.set(resent.get() + 1)),
-            };
-            ws.hold_module_send(panel, held, window, cx)
-        })
-    };
+    let hold =
+        |workspace: &Entity<Workspace>, cx: &mut VisualTestContext, resent: &Rc<Cell<u32>>| {
+            let resent = Rc::clone(resent);
+            workspace.update_in(cx, |ws, window, cx| {
+                let panel = ws.layout.focused_panel().raw();
+                let held = HeldSend {
+                    kind: "poll_response",
+                    resend: Box::new(move |_, _| resent.set(resent.get() + 1)),
+                };
+                ws.hold_module_send(panel, held, window, cx)
+            })
+        };
     hold(&workspace, cx, &resent).expect("a thread panel holds a module's send");
     cx.run_until_parked();
     let (send, text) = thread_waiting(&workspace, cx).expect("the dialog waits");

@@ -151,7 +151,10 @@ pub(super) fn do_not_disturb(cx: &App) -> bool {
 
 /// Whether `notifications.muted` resolves `true` for account `acct` at
 /// account scope (D66); `None` when the setting cannot be read.
-pub(super) fn account_muted(settings: &kyubi_settings::store::Settings, acct: &str) -> Option<bool> {
+pub(super) fn account_muted(
+    settings: &kyubi_settings::store::Settings,
+    acct: &str,
+) -> Option<bool> {
     settings
         .stack(&kyubi_settings::store::Context::Account {
             account: acct,
@@ -327,8 +330,7 @@ mod tests {
 
         const MUTED: &str = "acct-00000000-0000-4000-8000-0000000000a1";
         const LOUD: &str = "acct-00000000-0000-4000-8000-0000000000a2";
-        let dir =
-            std::env::temp_dir().join(format!("kyubi-notifier-muted-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kyubi-notifier-muted-{}", std::process::id()));
         let _clean = std::fs::remove_dir_all(&dir);
         let account_dir = dir.join("accounts").join(MUTED);
         std::fs::create_dir_all(&account_dir).expect("the account's config directory");
