@@ -30,6 +30,7 @@ yet. What exists:
 | [tor/](tor/) | The second workspace (D5): `kyubi-tor` and `kyubi-socks` |
 | `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, `tor/clippy.toml`, `deny.toml`, `.cargo/config.toml` | The pinned toolchain (D1), formatter, lint, supply-chain and Cargo settings ([docs/implementation/rust.md](docs/implementation/rust.md)) |
 | `lint-canary/` | A crate outside both workspaces that clippy must reject (Q54) |
+| `fuzz/` | The fuzz targets, a third workspace on the nightly toolchain (`just fuzz`) |
 | `scripts/sweep.py` | Deletes build output cargo no longer uses (`just sweep`) |
 | `REUSE.toml`, [LICENSES/](LICENSES/) | REUSE licence metadata and texts |
 | `.github/workflows/ci.yml` | CI for Windows, Linux and macOS, run by GitHub Actions on every push to `master` |
@@ -308,7 +309,8 @@ What the recipes do:
   under cargo's own lock), `md-check` (rumdl), `skills-check`, `reuse`
   (REUSE compliance), `fmt-check`, `lint` (the lint canary, then clippy
   and rustdoc on both workspaces with warnings denied), `deny`
-  (cargo-deny on both), `test` (nextest and doctests on both), `verify`
+  (cargo-deny on both), `test` (nextest, with insta snapshots checked
+  through `cargo insta test`, and doctests, on both), `verify`
   (`cargo verus verify` with `--no-cheating` and the API-safety check on
   `kyubi-core` and `kyubi-socks`) and `erasure` (plain `cargo build` of
   both verified crates). Each recipe also runs alone, as `just lint` and
@@ -339,6 +341,16 @@ What the recipes do:
   `kyubi-net`, `kyubi-matrix`'s client construction or anything that
   opens a connection
   ([docs/testing-and-automation.md](docs/testing-and-automation.md#11-the-network-leak-harness)).
+- `just test-ui` runs the tests of `kyubi-ui` and the feature crates,
+  where the `#[gpui::test]` view tests live; `SEED` and `ITERATIONS`
+  pass through. `just snapshots` lists the insta snapshots a run left
+  pending. Read each diff and justify it in the commit before accepting
+  it with `cargo insta review`; never accept blindly.
+- `just fuzz [<target>|all] [seconds]` runs the fuzz targets in `fuzz/`
+  through cargo-fuzz on the nightly toolchain, 60 seconds each by
+  default, and is not part of `just check`. Run it for the targets a
+  parser change touches
+  ([docs/testing-and-automation.md](docs/testing-and-automation.md#8-fuzzing)).
 
 Do not document a recipe here before it runs. The testing layers an
 agent runs before committing, and how to check UI work against the live

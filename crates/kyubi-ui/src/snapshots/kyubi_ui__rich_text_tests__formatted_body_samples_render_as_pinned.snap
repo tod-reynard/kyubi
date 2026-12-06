@@ -1,0 +1,28 @@
+---
+source: crates/kyubi-ui/src/rich_text_tests.rs
+expression: out
+---
+inline light: b[bold] i[it] s[gone] u[under] code[x]
+inline dark: b[bold] i[it] s[gone] u[under] code[x]
+link light: matrix(https://matrix.to/#/@alice:example.org)[Alice] and matrix(matrix:r/somewhere:example.org)[a room]
+link dark: matrix(https://matrix.to/#/@alice:example.org)[Alice] and matrix(matrix:r/somewhere:example.org)[a room]
+reply light: the reply
+reply dark: the reply
+colour light: red colour(#007f00)[green]
+colour dark: red colour(#00ff00)[green]
+code light: pre[code(rust)[fn main() {}]]
+code dark: pre[code(rust)[fn main() {}]]
+lists light: ol(3)[li[three]li[fourul[li[nested]]]]
+lists dark: ol(3)[li[three]li[fourul[li[nested]]]]
+table light: table[tr[th[a]]tr[td[1]]]
+table dark: table[tr[th[a]]tr[td[1]]]
+image light: <img mxc://example.org/abc a cat>
+image dark: <img mxc://example.org/abc a cat>
+heading light: h1[one]h6[six]<hr>p[para<br>line]details[summary[s]d]
+heading dark: h1[one]h6[six]<hr>p[para<br>line]details[summary[s]d]
+spoiler light: spoiler(why)[secret] x
+spoiler dark: spoiler(why)[secret] x
+broken light: b[i[unclosed p[para ]table[tr[td[cell & <tag>]]]]]
+broken dark: b[i[unclosed p[para ]table[tr[td[cell & <tag>]]]]]
+script light: text
+script dark: text

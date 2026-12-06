@@ -37,4 +37,5 @@ windows = { workspace = true, features = ["Win32_Foundation", "Win32_UI_WindowsA
 [dev-dependencies]
 # GPUI's test dispatcher for the feature-module tests (`features::tests`).
 gpui = { workspace = true, features = ["test-support"] }
+insta.workspace = true
 proptest.workspace = true

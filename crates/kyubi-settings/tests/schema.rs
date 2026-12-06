@@ -195,3 +195,19 @@ fn schemas_are_written_only_when_they_change() {
     assert!(second.iter().all(|(_, changed)| !*changed));
     let _removed = std::fs::remove_dir_all(&dir);
 }
+
+/// The four generated scope schemas, pinned as insta snapshots
+/// (testing-and-automation.md, 6. Snapshot tests): output too large to write
+/// by hand. Adding, removing or retyping a setting, or a change to what the
+/// core permits where, is a snapshot diff the commit justifies.
+#[test]
+fn the_generated_schemas_are_pinned() {
+    for (name, file) in [
+        ("application", SchemaFile::Application),
+        ("profile", SchemaFile::Profile),
+        ("account", SchemaFile::Account),
+        ("policy", SchemaFile::Policy),
+    ] {
+        insta::assert_json_snapshot!(name, schema(file));
+    }
+}

@@ -134,6 +134,9 @@ blake3 = { version = "1.8.7", default-features = false, features = ["std"] }
 # Errors, logging, directories.
 anyhow = "1.0.105"
 proptest = "1.12.0"
+# Snapshot tests (docs/testing-and-automation.md, 6. Snapshot tests): a
+# dev-dependency only, run through `cargo insta test` in `just test`.
+insta = { version = "1.49.0", features = ["json", "yaml"] }
 directories = "6.0.0"
 thiserror = "2.0.21"
 # The connect gate is a reqwest connector_layer: tower's Layer and Service

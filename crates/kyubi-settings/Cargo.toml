@@ -35,4 +35,5 @@ tracing.workspace = true
 yaml-edit.workspace = true
 
 [dev-dependencies]
+insta.workspace = true
 proptest.workspace = true

@@ -8,6 +8,13 @@
 /tor/target/
 /lint-canary/target/
 
+# The fuzz workspace's build output and what its runs find (scripts/fuzz.sh);
+# the committed seeds are fuzz/seeds/.
+/fuzz/target/
+/fuzz/corpus/
+/fuzz/artifacts/
+/fuzz/coverage/
+
 # Local secrets and scratch space.
 .env.local
 .tmp/

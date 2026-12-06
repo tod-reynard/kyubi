@@ -1,0 +1,62 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The fuzz targets in fuzz/ (docs/testing-and-automation.md, 8. Fuzzing and
+# CI matrix): a smoke run of every target on each push or pull request that
+# touches a fuzzed parser or the fuzz workspace, and a longer run nightly.
+# Fuzzing is not part of `just check` or ci.yml: it needs a nightly
+# toolchain and a sanitizer build of its own. The nightly is pinned by date
+# here; locally `just fuzz` uses the installed `nightly`. Actions are pinned
+# by commit SHA; each comment names the tag the SHA was read from.
+name: fuzz
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - "fuzz/**"
+      - "scripts/fuzz.sh"
+      - "crates/kyubi-core/src/ids.rs"
+      - "crates/kyubi-core/src/ids/**"
+      - "crates/kyubi-core/src/rich_text.rs"
+      - "crates/kyubi-ui/src/html.rs"
+      - "tor/kyubi-socks/**"
+      - ".github/workflows/fuzz.yml"
+  pull_request:
+    paths:
+      - "fuzz/**"
+      - "scripts/fuzz.sh"
+      - "crates/kyubi-core/src/ids.rs"
+      - "crates/kyubi-core/src/ids/**"
+      - "crates/kyubi-core/src/rich_text.rs"
+      - "crates/kyubi-ui/src/html.rs"
+      - "tor/kyubi-socks/**"
+      - ".github/workflows/fuzz.yml"
+  schedule:
+    - cron: "41 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  KYUBI_FUZZ_TOOLCHAIN: nightly-2026-12-04
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the pinned nightly
+        run: rustup toolchain install "$KYUBI_FUZZ_TOOLCHAIN" --profile minimal
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: just@1.59.0,cargo-fuzz@0.13.2
+      # 60 s per target on a push or pull request, 15 minutes nightly.
+      - run: just fuzz all ${{ github.event_name == 'schedule' && '900' || '60' }}

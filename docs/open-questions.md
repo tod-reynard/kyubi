@@ -1571,6 +1571,15 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q94.** Does cargo-fuzz work on Windows with MSVC AddressSanitizer on
   the pinned nightly, as the Rust Fuzz Book describes and the cargo-fuzz
   README denies? [testing-and-automation.md]
+  *Answered by a run, 2026-12-06 (M6): yes.* cargo-fuzz 0.13.2 on
+  `rustc 1.102.0-nightly (2026-12-04)` built `fuzz/`'s three targets
+  with its default address sanitizer, and each ran for 60 seconds once
+  the directory of `clang_rt.asan_dynamic-x86_64.dll` from the Visual
+  Studio 2022 Build Tools was on `PATH` (it was already installed);
+  without it the targets exit with `STATUS_DLL_NOT_FOUND`.
+  `scripts/fuzz.sh` adds the directory, so `just fuzz` runs on Windows
+  as on Linux
+  ([testing-and-automation.md, 8. Fuzzing](testing-and-automation.md#8-fuzzing)).
 - **Q95.** Can the Matrix proxy for coding agents be pointed at the
   local harness homeserver with throwaway accounts?
   [testing-and-automation.md]
