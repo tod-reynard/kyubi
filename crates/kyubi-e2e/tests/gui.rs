@@ -868,16 +868,34 @@ fn report_from_navigator(ctl: &Ctl) {
         (model(s, "navigator")?["report"]["reason_chars"].as_u64()? == chars).then_some(())
     });
     ctl.act("report_dialog::Send", None);
-    ctl.run(&[
-        "wait",
-        "text",
-        "Report sent to your homeserver",
-        "--timeout",
-        "60s",
-    ]);
     ctl.until("the dialog closed", Duration::from_secs(10), |s| {
         model(s, "navigator")?["report"].is_null().then_some(())
     });
+    // The status line is not in the snapshot; the actor's log outline names
+    // what became of the report, by its event name alone (D22).
+    let started = Instant::now();
+    let outcome = loop {
+        let logs = ctl.run(&["logs"]);
+        let names: Vec<String> = logs["records"]
+            .as_array()
+            .map(|records| {
+                records
+                    .iter()
+                    .filter_map(|r| r["name"].as_str().map(str::to_owned))
+                    .filter(|n| n.starts_with("account.report_"))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if let Some(name) = names.last() {
+            break name.clone();
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "no report outcome in the logs"
+        );
+        pause(Duration::from_millis(500));
+    };
+    assert_eq!(outcome, "account.report_sent", "the homeserver took it");
 }
 
 /// An automation session posts no desktop notification (`kyubi_ui::notify`,
