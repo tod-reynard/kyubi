@@ -260,6 +260,27 @@ pub fn bind_defaults(cx: &mut App) {
             KeyBinding::new("escape", report::Cancel, REPORT),
         ]);
     }
+    // The poll dialog (`polls::Create` from the palette): its two fields
+    // push `Input` inside `PollQuestion` and `PollAnswer`.
+    {
+        use crate::workspace::poll_dialog_actions as poll;
+        const QUESTION: Option<&str> = Some("PollQuestion > Input");
+        const ANSWER: Option<&str> = Some("PollAnswer > Input");
+        cx.bind_keys([
+            KeyBinding::new("enter", poll::Next, QUESTION),
+            KeyBinding::new("enter", poll::AddAnswer, ANSWER),
+        ]);
+        cx.bind_keys([QUESTION, ANSWER].into_iter().flat_map(|field| {
+            [
+                KeyBinding::new("ctrl-enter", poll::Send, field),
+                KeyBinding::new("escape", poll::Cancel, field),
+                KeyBinding::new("alt-x", poll::RemoveAnswer, field),
+                KeyBinding::new("alt-d", poll::ToggleDisclosed, field),
+                KeyBinding::new("alt-up", poll::MoreSelections, field),
+                KeyBinding::new("alt-down", poll::FewerSelections, field),
+            ]
+        }));
+    }
     // The settings editor (ui-and-keyboard.md, Default keymap: SettingsEditor).
     cx.bind_keys([
         KeyBinding::new("ctrl-,", actions::OpenSettings, Some("Workspace")),

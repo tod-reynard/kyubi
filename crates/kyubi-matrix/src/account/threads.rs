@@ -48,6 +48,7 @@ use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, SendError};
+use super::polls::PollWatch;
 use super::rows::{self, Keys, RoomKey, RootSummary, RowThread, TimelineRow};
 use super::send_as::{SendAs, Target};
 use crate::log_events;
@@ -63,6 +64,12 @@ pub struct ThreadKey(pub u64);
 /// matrix-sdk-ui numbers each timeline's items from 0, so a thread
 /// timeline's items would otherwise share keys with its room's.
 const THREAD_ROW_SPACE: u64 = 1 << 40;
+
+/// The generation a thread timeline's row keys are made with, in the
+/// thread timelines' own key space.
+pub fn row_generation(thread: ThreadKey) -> u64 {
+    THREAD_ROW_SPACE + thread.0
+}
 
 /// What is known of one thread, as plain data: the core's inputs
 /// (`ThreadFacts`), and nothing that names it.
@@ -545,6 +552,9 @@ pub struct Threads {
     active: super::notify::ThreadsActive,
     timelines: HashMap<(RoomKey, ThreadKey), OpenThread>,
     lists: HashMap<RoomKey, OpenList>,
+    /// The poll relations a thread timeline's poll row carries, as the
+    /// room timelines' rows carry them.
+    polls: Option<PollWatch>,
 }
 
 impl Threads {
@@ -567,7 +577,16 @@ impl Threads {
             active: super::notify::ThreadsActive::default(),
             timelines: HashMap::new(),
             lists: HashMap::new(),
+            polls: None,
         }
+    }
+
+    /// Gives the thread timelines' poll rows their relations from `polls`,
+    /// the actor's poll store.
+    #[must_use]
+    pub fn with_polls(mut self, polls: PollWatch) -> Self {
+        self.polls = Some(polls);
+        self
     }
 
     /// Shares `active` with the account's notification task, which reads a
@@ -736,6 +755,8 @@ impl Threads {
             room,
             thread,
             root: root.clone(),
+            room_id: sdk_room.room_id().to_owned(),
+            polls: self.polls.clone(),
             sdk_room: sdk_room.clone(),
             keys: self.keys.clone(),
             memory: self.memory.clone(),
@@ -1334,6 +1355,9 @@ struct ForwardThread {
     room: RoomKey,
     thread: ThreadKey,
     root: OwnedEventId,
+    room_id: OwnedRoomId,
+    /// The actor's poll store, so a poll row carries its relations.
+    polls: Option<PollWatch>,
     sdk_room: Room,
     keys: Keys,
     memory: ThreadMemory,
@@ -1344,13 +1368,35 @@ impl ForwardThread {
     fn convert(&self, item: &Arc<TimelineItem>) -> TimelineRow {
         // Pooled decryption (D46) is not offered in thread timelines yet
         // (TODO.md, the threads module).
-        rows::row(
+        let mut row = rows::row(
             &self.keys,
             self.room,
-            THREAD_ROW_SPACE + self.thread.0,
+            row_generation(self.thread),
             item,
             None,
-        )
+        );
+        if let Some(polls) = &self.polls {
+            polls.attach(&self.room_id, item, &mut row);
+        }
+        row
+    }
+
+    /// Converts every item again and returns a `Set` for each row that
+    /// changed: after a poll's relations changed.
+    fn reconvert(
+        &self,
+        mirror: &eyeball_im::Vector<Arc<TimelineItem>>,
+        shown: &mut eyeball_im::Vector<TimelineRow>,
+    ) -> Vec<VectorDiff<TimelineRow>> {
+        let mut out = Vec::new();
+        for (index, item) in mirror.iter().enumerate() {
+            let row = self.convert(item);
+            if shown.get(index) != Some(&row) {
+                shown.set(index, row.clone());
+                out.push(VectorDiff::Set { index, value: row });
+            }
+        }
+        out
     }
 
     fn send(&self, event: ThreadEvent) -> bool {
@@ -1428,11 +1474,14 @@ impl ForwardThread {
                 .await;
         }
         let mut mirror = items;
-        let rows = mirror.iter().map(|i| self.convert(i)).collect();
+        let mut shown: eyeball_im::Vector<TimelineRow> =
+            mirror.iter().map(|i| self.convert(i)).collect();
         if !self.send(ThreadEvent::Timeline {
             room: self.room,
             thread: self.thread,
-            diffs: vec![VectorDiff::Reset { values: rows }],
+            diffs: vec![VectorDiff::Reset {
+                values: shown.clone(),
+            }],
         }) {
             return;
         }
@@ -1442,14 +1491,17 @@ impl ForwardThread {
         }
         let mut stream = std::pin::pin!(stream);
         let mut info = self.sdk_room.subscribe_info();
+        let mut poll_changes = self.polls.as_ref().map(PollWatch::changes);
         loop {
             tokio::select! {
                 diffs = stream.next() => {
                     let Some(diffs) = diffs else { break };
                     let mut out = Vec::with_capacity(diffs.len());
                     for diff in diffs {
-                        out.push(diff.clone().map(|item| self.convert(&item)));
+                        let rows = diff.clone().map(|item| self.convert(&item));
                         diff.apply(&mut mirror);
+                        rows.clone().apply(&mut shown);
+                        out.push(rows);
                     }
                     if !self.send(ThreadEvent::Timeline { room: self.room, thread: self.thread, diffs: out }) {
                         break;
@@ -1459,6 +1511,24 @@ impl ForwardThread {
                     if changed.is_none() {
                         break;
                     }
+                }
+                change = super::actor::next_change(&mut poll_changes) => {
+                    match change {
+                        Ok(room) if room != self.room_id => continue,
+                        // A lagged signal lost changes: every row is checked.
+                        Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                            poll_changes = None;
+                            continue;
+                        }
+                    }
+                    let out = self.reconvert(&mirror, &mut shown);
+                    if !out.is_empty()
+                        && !self.send(ThreadEvent::Timeline { room: self.room, thread: self.thread, diffs: out })
+                    {
+                        break;
+                    }
+                    continue;
                 }
             }
             let facts = self.info(&mirror).await;

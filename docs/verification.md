@@ -7000,10 +7000,11 @@ closed poll. Two answers the start event lists under one ID have one key
 and so the same list. matrix-sdk tallies the unstable polls it
 aggregates with ruma's function, not this one; PL-4's and PL-5's
 readings are chosen so that the two agree, except on a timestamp of 0.
-For `next_ballot` (no shell code calls it yet): that `counted` is the
-account's ballot as the tally of the events known now counts it, and
-`closed` that tally's answer; that the response sent carries exactly the
-ballot, with each key turned back into its answer's ID; that another
+For `next_ballot` (asked by the account actor's vote path since
+2026-12-06, `kyubi_matrix::account::poll_start::ballot`): that `counted`
+is the account's ballot as the tally of the events known now counts it,
+and `closed` that tally's answer; that the response sent carries exactly
+the ballot, with each key turned back into its answer's ID; that another
 response of the account, sent from another device before this one
 arrives, is not overwritten unseen. For `check_poll_draft`: that the
 account actor asks it before every poll start it builds, which is the

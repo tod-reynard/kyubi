@@ -5,8 +5,9 @@
 //! (`ContentKind::Poll`) and the stable start it keeps as `Other`
 //! (`m.poll.start`). It draws a [`PollView`] with the widget kit; every
 //! count and every offer on it is the core's answer (D15). Each button is a
-//! named action (D25): `polls::Vote` with the row and the answer's ID, and
-//! `polls::End` with the row.
+//! named action (D25): `polls::Vote` with the row and the answer's ID, which
+//! toggles that answer, and `polls::End` with the row. The row's accessible
+//! label is [`label`], the view's own.
 
 use gpui::{App, IntoElement as _, ParentElement as _, SharedString, Styled as _, Window, div};
 use kyubi_feature_api::dispatch::PARSE_NOTE;
@@ -65,6 +66,16 @@ pub fn answer_line(text: &str, votes: Option<usize>, mine: bool) -> String {
     line
 }
 
+/// What a vote button says: a vote is toggled, so an answer the account's
+/// vote counts for offers to take it back.
+pub fn vote_label(text: &str, mine: bool) -> String {
+    if mine {
+        format!("Take back your vote for {text}")
+    } else {
+        format!("Vote for {text}")
+    }
+}
+
 /// Draws a view.
 pub fn draw(row: &TimelineRow, view: &PollView, kit: &dyn WidgetKit) -> gpui::AnyElement {
     let answers = view.answers.iter().zip(VOTE_IDS).map(|(answer, id)| {
@@ -73,7 +84,7 @@ pub fn draw(row: &TimelineRow, view: &PollView, kit: &dyn WidgetKit) -> gpui::An
         if !view.closed {
             item = item.child(kit.button(
                 id,
-                SharedString::from(format!("Vote for {}", answer.text)),
+                SharedString::from(vote_label(&answer.text, answer.mine)),
                 ButtonAction {
                     action: "polls::Vote",
                     args: Some(vote_args(row, &answer.id)),
@@ -108,6 +119,19 @@ pub fn draw(row: &TimelineRow, view: &PollView, kit: &dyn WidgetKit) -> gpui::An
 pub fn is_unapplied_edit(row: &TimelineRow) -> bool {
     matches!(row.content, RowContent::OtherMessageLike { .. })
         && row.fallback.as_deref().is_some_and(|f| f.replaces)
+}
+
+/// The accessible label of a poll's row, after its sender: the view's
+/// (`PollView::label`), or what the row shows while it is sent. `None`
+/// for a row whose JSON holds no poll, which keeps the generic label.
+pub fn label(row: &TimelineRow, json: Option<&str>) -> Option<String> {
+    if is_unapplied_edit(row) {
+        return None;
+    }
+    match json {
+        None => Some("sending a poll".to_owned()),
+        Some(json) => PollView::of_row(row, json).map(|view| view.label()),
+    }
 }
 
 /// The renderer registered for both start types.

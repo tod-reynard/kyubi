@@ -20,6 +20,7 @@ use kyubi_feature_polls::{
 };
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::facts::ServerFactsData;
+use kyubi_matrix::account::poll_start::AnswerRef;
 use kyubi_matrix::account::polls::{NewPollKind, PollCommand, PollNames};
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 use kyubi_matrix::account::send_as::{SendAs, Target};
@@ -99,7 +100,8 @@ fn the_module_is_registered() {
 
 /// Its claims: the start under both names as an item with two renderers;
 /// responses and ends under both names as aggregations; three actions in
-/// its namespace; no command or binding.
+/// its namespace; no command; the vote and end bindings on the selected
+/// row of a timeline or thread panel.
 #[test]
 fn the_module_claims_the_start_and_aggregates_the_rest() {
     let modules = modules();
@@ -124,7 +126,25 @@ fn the_module_claims_the_start_and_aggregates_the_rest() {
     actions.sort_unstable();
     assert_eq!(actions, ["polls::Create", "polls::End", "polls::Vote"]);
     assert_eq!(claims.commands, []);
-    assert_eq!(claims.bindings, []);
+    let bindings: Vec<_> = claims.bindings.iter().map(|(_, (_, keys))| *keys).collect();
+    assert_eq!(
+        bindings,
+        [
+            "space v 1",
+            "space v 2",
+            "space v 3",
+            "space v 4",
+            "space v 5",
+            "space v 6",
+            "space v 7",
+            "space v 8",
+            "space v 9",
+            "space v e",
+        ]
+    );
+    for spec in Polls.keybindings() {
+        assert_eq!(spec.context, "(Timeline || ThreadPanel) && !Input");
+    }
     for t in Polls.event_types() {
         assert_eq!(t.kind, EventKind::MessageLike);
         assert_eq!(t.unstable.len(), 1);
@@ -191,17 +211,19 @@ fn actions_become_commands() {
     let room = Some(RoomKey(5));
     let acct = AcctId::new_random();
     let vote = Vote {
-        row: 7,
-        answer: "a".to_owned(),
+        row: Some(7),
+        answer: Some("a".to_owned()),
+        number: None,
     };
     match vote_command(&vote, acct, room, active()) {
         Some(PollCommand::Respond {
             send_as,
             target,
             room,
+            thread,
             row,
             names,
-            answers,
+            answer,
             ..
         }) => {
             assert_eq!(
@@ -211,14 +233,37 @@ fn actions_become_commands() {
             // Sent as the panel's account, the row selected in its panel.
             assert_eq!(send_as, SendAs::new(acct));
             assert_eq!(target, Target { acct, room });
-            assert_eq!(answers, ["a"]);
+            assert_eq!(thread, None);
+            assert_eq!(answer, AnswerRef::Id("a".to_owned()));
         }
         other => panic!("not a response: {other:?}"),
     }
+    // A key binding names the answer by its number.
+    let by_number = Vote {
+        number: Some(2),
+        answer: None,
+        ..vote.clone()
+    };
+    assert!(matches!(
+        vote_command(&by_number, acct, room, active()),
+        Some(PollCommand::Respond {
+            answer: AnswerRef::Number(2),
+            ..
+        })
+    ));
+    // Without a row, and with no panel to give its selection, or without
+    // an answer, nothing is sent.
+    let no_row = Vote {
+        row: None,
+        ..vote.clone()
+    };
+    assert!(vote_command(&no_row, acct, room, active()).is_none());
+    assert!(vote_command(&Vote::default(), acct, room, active()).is_none());
     assert!(vote_command(&vote, acct, None, active()).is_none());
     assert!(vote_command(&vote, acct, room, inactive()).is_none());
+    assert!(end_command(&End::default(), acct, room, active()).is_none());
     assert!(matches!(
-        end_command(&End { row: 7 }, acct, room, active()),
+        end_command(&End { row: Some(7) }, acct, room, active()),
         Some(PollCommand::End {
             row: RowKey(7),
             names: PollNames::Unstable,

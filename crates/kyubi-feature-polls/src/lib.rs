@@ -50,10 +50,12 @@ use kyubi_feature_api::gate::{
     DestinationClass, EgressNeed, Gate, Maturity, ServerRequirement, TransportNeeds,
 };
 use kyubi_feature_api::hooks::AccountHooks;
-use kyubi_feature_api::host::{self, HeldSend};
+use kyubi_feature_api::host::{self, HeldSend, HostRequest, PanelPlace};
+use kyubi_feature_api::keys::KeyBindingSpec;
 use kyubi_feature_api::render::{ContentKind, RendererKey, RendererRegistry};
 use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, feature_flag, register_module};
 use kyubi_matrix::account::actor::{AccountHandle, Command, SendError};
+use kyubi_matrix::account::poll_start::AnswerRef;
 use kyubi_matrix::account::polls::{
     self, NewPollKind, PollCommand, PollError, PollNames, PollReply,
 };
@@ -142,32 +144,45 @@ static EVENT_TYPES: [EventTypeSpec; 3] = [
 
 static SETTINGS: [&SettingGroup; 1] = [&POLLS_FLAG];
 
-/// Vote in a poll: select exactly the answer `answer` of the poll in row
-/// `row` of the panel's timeline, replacing the account's earlier vote.
-#[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+/// Vote in a poll: toggle one answer of the poll in row `row` of the
+/// panel's timeline or thread, or of its selected row. The ballot sent is
+/// the core's (`next_ballot`): the answer taken out when the account holds
+/// it, else put in, beside the others or, where one answer may be selected,
+/// in place of the old one.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
 #[expect(
     clippy::unsafe_derive_deserialize,
     reason = "the unsafe is in the impls gpui's Action derive generates; the arguments are plain values"
 )]
 #[action(namespace = polls)]
 pub struct Vote {
-    /// The poll's row, by its interned key.
-    pub row: u64,
+    /// The poll's row, by its interned key; the panel's selected row when
+    /// absent.
+    #[serde(default)]
+    pub row: Option<u64>,
     /// The answer's ID, as the poll lists it.
-    pub answer: String,
+    #[serde(default)]
+    pub answer: Option<String>,
+    /// The answer's number, from 1, in the poll's list, where no ID is
+    /// given.
+    #[serde(default)]
+    pub number: Option<u64>,
 }
 
-/// End the poll in row `row` of the panel's timeline. The account actor
-/// sends it only when the core's `may_end` allows the account.
-#[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+/// End the poll in row `row` of the panel's timeline or thread, or its
+/// selected row. The account actor sends it only when the core's
+/// `may_end` allows the account.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
 #[expect(
     clippy::unsafe_derive_deserialize,
     reason = "the unsafe is in the impls gpui's Action derive generates; the arguments are plain values"
 )]
 #[action(namespace = polls)]
 pub struct End {
-    /// The poll's row, by its interned key.
-    pub row: u64,
+    /// The poll's row, by its interned key; the panel's selected row when
+    /// absent.
+    #[serde(default)]
+    pub row: Option<u64>,
 }
 
 fn one() -> u64 {
@@ -175,6 +190,7 @@ fn one() -> u64 {
 }
 
 /// Start a poll in the panel's room with a question and 1 to 20 answers.
+/// Given no question, it opens the dialog that drafts one.
 #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
 #[expect(
     clippy::unsafe_derive_deserialize,
@@ -211,7 +227,8 @@ pub fn names(resolution: Resolution) -> Option<PollNames> {
 pub type Sent = (PollCommand, PollReply);
 
 /// The command an action becomes in the context of a panel of `acct`, or
-/// `None` where the panel has no room or the core sends nothing. It is sent
+/// `None` where the panel has no room, the action names no row and none is
+/// selected, a vote names no answer, or the core sends nothing. It is sent
 /// as `acct`, and a response's or end's row as one selected in that panel,
 /// so the actor's send-as check applies (SA-4, SA-5). The reply is dropped;
 /// the action handlers use [`vote_send`], which keeps it.
@@ -221,19 +238,38 @@ pub fn vote_command(
     room: Option<RoomKey>,
     resolution: Resolution,
 ) -> Option<PollCommand> {
-    vote_send(action, SendAs::new(acct), room, resolution).map(|(command, _reply)| command)
+    vote_send(
+        action,
+        SendAs::new(acct),
+        room,
+        PanelPlace::default(),
+        resolution,
+    )
+    .map(|(command, _reply)| command)
+}
+
+/// The answer a vote names: its ID, or else its number.
+fn answer_ref(action: &Vote) -> Option<AnswerRef> {
+    match (&action.answer, action.number) {
+        (Some(id), _) => Some(AnswerRef::Id(id.clone())),
+        (None, Some(number)) => Some(AnswerRef::Number(number)),
+        (None, None) => None,
+    }
 }
 
 /// As [`vote_command`], sent as `send_as`, which may carry the user's
-/// confirmation, with the receiver of the actor's answer.
+/// confirmation, in the panel `place` describes, with the receiver of the
+/// actor's answer.
 pub fn vote_send(
     action: &Vote,
     send_as: SendAs,
     room: Option<RoomKey>,
+    place: PanelPlace,
     resolution: Resolution,
 ) -> Option<Sent> {
     let (done, reply) = polls::reply();
     let room = room?;
+    let row = action.row.map(RowKey).or(place.selected)?;
     let command = PollCommand::Respond {
         send_as,
         target: Target {
@@ -241,9 +277,10 @@ pub fn vote_send(
             room,
         },
         room,
-        row: RowKey(action.row),
+        thread: place.thread,
+        row,
         names: names(resolution)?,
-        answers: vec![action.answer.clone()],
+        answer: answer_ref(action)?,
         done,
     };
     Some((command, reply))
@@ -256,7 +293,14 @@ pub fn end_command(
     room: Option<RoomKey>,
     resolution: Resolution,
 ) -> Option<PollCommand> {
-    end_send(action, SendAs::new(acct), room, resolution).map(|(command, _reply)| command)
+    end_send(
+        action,
+        SendAs::new(acct),
+        room,
+        PanelPlace::default(),
+        resolution,
+    )
+    .map(|(command, _reply)| command)
 }
 
 /// As [`vote_send`], for `polls::End`.
@@ -264,10 +308,12 @@ pub fn end_send(
     action: &End,
     send_as: SendAs,
     room: Option<RoomKey>,
+    place: PanelPlace,
     resolution: Resolution,
 ) -> Option<Sent> {
     let (done, reply) = polls::reply();
     let room = room?;
+    let row = action.row.map(RowKey).or(place.selected)?;
     let command = PollCommand::End {
         send_as,
         target: Target {
@@ -275,7 +321,8 @@ pub fn end_send(
             room,
         },
         room,
-        row: RowKey(action.row),
+        thread: place.thread,
+        row,
         names: names(resolution)?,
         done,
     };
@@ -289,14 +336,23 @@ pub fn create_command(
     room: Option<RoomKey>,
     resolution: Resolution,
 ) -> Option<PollCommand> {
-    create_send(action, SendAs::new(acct), room, resolution).map(|(command, _reply)| command)
+    create_send(
+        action,
+        SendAs::new(acct),
+        room,
+        PanelPlace::default(),
+        resolution,
+    )
+    .map(|(command, _reply)| command)
 }
 
-/// As [`vote_send`], for `polls::Create`.
+/// As [`vote_send`], for `polls::Create`. A poll is started in the room's
+/// timeline, whatever the panel's place.
 pub fn create_send(
     action: &Create,
     send_as: SendAs,
     room: Option<RoomKey>,
+    _place: PanelPlace,
     resolution: Resolution,
 ) -> Option<Sent> {
     let (done, reply) = polls::reply();
@@ -318,15 +374,17 @@ pub fn create_send(
 }
 
 /// What builds an action's command, sent as a given `SendAs`.
-type Make<A> = fn(&A, SendAs, Option<RoomKey>, Resolution) -> Option<Sent>;
+type Make<A> = fn(&A, SendAs, Option<RoomKey>, PanelPlace, Resolution) -> Option<Sent>;
 
 /// Sends the command `make` builds for `action` in the panel `cx` names,
 /// as the panel's account; with `confirmed`, carrying the user's
-/// confirmation for it. When the actor answers that `composer.confirm_send`
-/// asks the user first, the send is handed to the view host to wait in the
-/// panel behind the confirmation dialog, whose `send_as::Confirm` sends it
-/// again confirmed (`HeldSend`). Any other refusal is the actor's to log
-/// (`account.poll_sent`).
+/// confirmation for it. The panel's selection and thread come from the view
+/// host, for an action that names no row. When the actor answers that
+/// `composer.confirm_send` asks the user first, the send is handed to the
+/// view host to wait in the panel behind the confirmation dialog, whose
+/// `send_as::Confirm` sends it again confirmed (`HeldSend`). Any other
+/// refusal is logged by the actor (`account.poll_sent`) and shown in the
+/// status line.
 fn send<A: Clone + 'static>(
     action: A,
     cx: ActionCx,
@@ -341,20 +399,27 @@ fn send<A: Clone + 'static>(
         acct,
         confirmed_for: confirmed.then_some(acct),
     };
-    let Some((command, reply)) = make(&action, send_as, cx.room, cx.resolution) else {
+    let place = host::place(&cx, window, app).unwrap_or_default();
+    let Some((command, reply)) = make(&action, send_as, cx.room, place, cx.resolution) else {
+        let _told = host::tell(NOTHING_SELECTED.to_owned(), &cx, window, app);
         return;
     };
     if cx.account.command(Command::Polls(command)).is_err() {
         return;
     }
-    if confirmed {
-        return;
-    }
     window
         .spawn(app, async move |wcx| {
-            let Ok(Err(PollError::SendAs(SendError::ConfirmSend))) = reply.await else {
-                return;
+            let refusal = match reply.await {
+                Ok(Err(PollError::SendAs(SendError::ConfirmSend))) if !confirmed => None,
+                Ok(Err(e)) => Some(e),
+                _ => return,
             };
+            if let Some(e) = refusal {
+                let _told = wcx.update(|window, app| {
+                    host::tell(format!("Poll not sent: {e}"), &cx, window, app)
+                });
+                return;
+            }
             let _held = wcx.update(|window, app| {
                 let held = HeldSend {
                     kind,
@@ -371,6 +436,9 @@ fn send<A: Clone + 'static>(
         .detach();
 }
 
+/// What the status line says when an action finds no poll to act on.
+const NOTHING_SELECTED: &str = "Select a poll first";
+
 /// Registers an action whose handler sends the command `make` builds.
 fn register<A: Action + Clone>(
     reg: &mut ActionRegistry,
@@ -384,6 +452,42 @@ fn register<A: Action + Clone>(
             send(action.clone(), cx.clone(), make, kind, false, window, app);
         },
     );
+}
+
+/// The default bindings (ui-and-keyboard.md, `TimelineEvent`), on the
+/// selected row of a timeline or thread panel: `space v 1` to `space v 9`
+/// toggle that answer of the selected poll, and `space v e` ends it. Answer
+/// IDs are random, so a binding names an answer by its number; a poll's
+/// later answers take their buttons, the palette or `kyubi-ctl do`.
+static BINDINGS: [KeyBindingSpec; 10] = [
+    vote_key("space v 1", r#"{"number":1}"#),
+    vote_key("space v 2", r#"{"number":2}"#),
+    vote_key("space v 3", r#"{"number":3}"#),
+    vote_key("space v 4", r#"{"number":4}"#),
+    vote_key("space v 5", r#"{"number":5}"#),
+    vote_key("space v 6", r#"{"number":6}"#),
+    vote_key("space v 7", r#"{"number":7}"#),
+    vote_key("space v 8", r#"{"number":8}"#),
+    vote_key("space v 9", r#"{"number":9}"#),
+    KeyBindingSpec {
+        context: BOUND_IN,
+        keystrokes: "space v e",
+        action: "polls::End",
+        args: None,
+    },
+];
+
+/// Where the bindings hold: a timeline or thread panel, outside its
+/// composer.
+const BOUND_IN: &str = "(Timeline || ThreadPanel) && !Input";
+
+const fn vote_key(keystrokes: &'static str, args: &'static str) -> KeyBindingSpec {
+    KeyBindingSpec {
+        context: BOUND_IN,
+        keystrokes,
+        action: "polls::Vote",
+        args: Some(args),
+    }
 }
 
 /// The account hook: tells the actor, per room, whether to keep the
@@ -427,8 +531,16 @@ impl FeatureModule for Polls {
     }
 
     fn renderers(&self, reg: &mut RendererRegistry) {
-        reg.register(RendererKey::Content(ContentKind::Poll), render::render);
-        reg.register(RendererKey::EventType("m.poll.start"), render::render);
+        reg.register_labelled(
+            RendererKey::Content(ContentKind::Poll),
+            render::render,
+            render::label,
+        );
+        reg.register_labelled(
+            RendererKey::EventType("m.poll.start"),
+            render::render,
+            render::label,
+        );
     }
 
     fn actions(&self, reg: &mut ActionRegistry) {
@@ -436,9 +548,9 @@ impl FeatureModule for Polls {
             reg,
             PaletteEntry {
                 title: "Vote in poll",
-                description: "Select one answer of a poll in this room",
+                description: "Select or deselect an answer of the selected poll",
                 category: "Polls",
-                when: "Timeline",
+                when: "Timeline || ThreadPanel",
             },
             vote_send,
             "poll_response",
@@ -449,22 +561,41 @@ impl FeatureModule for Polls {
                 title: "End poll",
                 description: "End a poll you started or may moderate",
                 category: "Polls",
-                when: "Timeline",
+                when: "Timeline || ThreadPanel",
             },
             end_send,
             "poll_end",
         );
-        register::<Create>(
-            reg,
+        reg.register::<Create>(
             PaletteEntry {
                 title: "Create poll",
                 description: "Start a poll in this room",
                 category: "Polls",
                 when: "Composer || Timeline",
             },
-            create_send,
-            "poll",
+            |action: &Create, cx: &ActionCx, window: &mut Window, app: &mut App| {
+                // The palette dispatches it with no question: the view host
+                // opens the dialog that drafts one, which dispatches the
+                // action again with the draft.
+                if action.question.is_empty() && action.answers.is_empty() {
+                    let _opened = host::request(HostRequest::OpenPollDialog, cx, window, app);
+                    return;
+                }
+                send(
+                    action.clone(),
+                    cx.clone(),
+                    create_send,
+                    "poll",
+                    false,
+                    window,
+                    app,
+                );
+            },
         );
+    }
+
+    fn keybindings(&self) -> &'static [KeyBindingSpec] {
+        &BINDINGS
     }
 
     fn settings(&self) -> &'static [&'static SettingGroup] {

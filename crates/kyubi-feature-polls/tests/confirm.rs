@@ -6,6 +6,11 @@
 //! confirmation, and the confirmation sends it again carrying the user's
 //! confirmation for the panel's account (accounts-and-crypto.md, Never
 //! sending from the wrong account). A send the actor takes is not held.
+//!
+//! The same panel shows the rest of what the module asks of the view host:
+//! a vote or end given no row acts on the panel's selected row, in its
+//! thread; `polls::Create` given no question asks for the dialog; and a
+//! send the actor refuses is told in the status line.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -17,12 +22,16 @@ use gpui::{
 };
 use kyubi_core::gate::{GateReason, Resolution, ServerTier};
 use kyubi_feature_api::actions::ActionCx;
-use kyubi_feature_api::host::{HeldSend, HostError, HostRequest, ViewHost, ViewHostGlobal};
+use kyubi_feature_api::host::{
+    HeldSend, HostError, HostRequest, PanelPlace, ViewHost, ViewHostGlobal,
+};
 use kyubi_feature_api::registry::Modules;
 use kyubi_feature_polls::{Create, End, ID, Polls, Vote};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, SendError};
+use kyubi_matrix::account::poll_start::AnswerRef;
 use kyubi_matrix::account::polls::{PollCommand, PollError};
-use kyubi_matrix::account::rows::RoomKey;
+use kyubi_matrix::account::rows::{RoomKey, RowKey};
+use kyubi_matrix::account::threads::ThreadKey;
 use kyubi_matrix::storage::AcctId;
 
 /// What the fake actor saw of each poll send: its kind and whether it
@@ -121,6 +130,20 @@ impl Render for Panel {
     }
 }
 
+/// Every default binding builds against the registered actions and
+/// parses, so none is dropped at startup.
+#[gpui::test]
+fn every_default_binding_loads(cx: &mut TestAppContext) {
+    use kyubi_feature_api::FeatureModule as _;
+    cx.update(|cx| {
+        for spec in Polls.keybindings() {
+            if let Err(e) = spec.load(cx) {
+                unreachable!("{} in {} did not load: {e}", spec.keystrokes, spec.context);
+            }
+        }
+    });
+}
+
 /// Each poll action the actor answers `ConfirmSend` waits in its panel
 /// with the host, named by its kind; the host's confirmation sends it
 /// again, confirmed for the panel's account, and that send is not held.
@@ -143,10 +166,11 @@ fn a_poll_send_waits_for_the_confirmation_and_goes_out_confirmed(cx: &mut TestAp
     cx.run_until_parked();
     let actions: [Box<dyn gpui::Action>; 3] = [
         Box::new(Vote {
-            row: 4,
-            answer: "a".to_owned(),
+            row: Some(4),
+            answer: Some("a".to_owned()),
+            number: None,
         }),
-        Box::new(End { row: 4 }),
+        Box::new(End { row: Some(4) }),
         Box::new(Create {
             question: "Lunch?".to_owned(),
             answers: vec!["Yes".to_owned(), "No".to_owned()],
@@ -188,5 +212,150 @@ fn a_poll_send_waits_for_the_confirmation_and_goes_out_confirmed(cx: &mut TestAp
             ("end", Some(acct)),
             ("create", Some(acct)),
         ]
+    );
+}
+
+/// What a fake actor saw of each send: the row, thread and answer it
+/// named.
+type Targets = Arc<Mutex<Vec<(RowKey, Option<ThreadKey>, Option<AnswerRef>)>>>;
+
+/// An actor that records each vote and end and refuses it as closed.
+struct Refusing {
+    acct: AcctId,
+    seen: Targets,
+}
+
+impl AccountHandle for Refusing {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        let Command::Polls(command) = command else {
+            return Ok(());
+        };
+        let (seen, done) = match command {
+            PollCommand::Respond {
+                row,
+                thread,
+                answer,
+                done,
+                ..
+            } => ((row, thread, Some(answer)), done),
+            PollCommand::End {
+                row, thread, done, ..
+            } => ((row, thread, None), done),
+            PollCommand::Create { .. } | PollCommand::Room { .. } => return Ok(()),
+        };
+        if let Ok(mut all) = self.seen.lock() {
+            all.push(seen);
+        }
+        let _answered = done.send(Err(PollError::Ballot(
+            kyubi_core::poll::BallotRefusal::Closed,
+        )));
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// A view host whose panel is a thread panel with a row selected, and
+/// that records the requests and the status lines it is given.
+#[derive(Default)]
+struct Placing {
+    requests: RefCell<Vec<HostRequest>>,
+    told: RefCell<Vec<String>>,
+}
+
+impl ViewHost for Placing {
+    fn request(
+        &self,
+        request: HostRequest,
+        _cx: &ActionCx,
+        _window: &mut Window,
+        _app: &mut App,
+    ) -> Result<(), HostError> {
+        self.requests.borrow_mut().push(request);
+        Ok(())
+    }
+
+    fn place(&self, _cx: &ActionCx, _window: &Window, _app: &App) -> Result<PanelPlace, HostError> {
+        Ok(PanelPlace {
+            selected: Some(RowKey(6)),
+            thread: Some(ThreadKey(2)),
+        })
+    }
+
+    fn tell(
+        &self,
+        text: String,
+        _cx: &ActionCx,
+        _window: &mut Window,
+        _app: &mut App,
+    ) -> Result<(), HostError> {
+        self.told.borrow_mut().push(text);
+        Ok(())
+    }
+}
+
+/// A vote by number and an end given no row act on the panel's selected
+/// row in its thread; a vote naming its row keeps it; `polls::Create` with
+/// no question asks the host for the dialog and sends nothing; and the
+/// actor's refusal reaches the status line.
+#[gpui::test]
+fn actions_without_a_row_act_on_the_selection(cx: &mut TestAppContext) {
+    let seen = Targets::default();
+    let host = Rc::new(Placing::default());
+    let global = Rc::clone(&host);
+    cx.update(|cx| cx.set_global(ViewHostGlobal(global as Rc<dyn ViewHost>)));
+    let account: Arc<dyn AccountHandle> = Arc::new(Refusing {
+        acct: AcctId::new_random(),
+        seen: Arc::clone(&seen),
+    });
+    let (_view, cx) = cx.add_window_view(|window, cx| {
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        Panel { focus, account }
+    });
+    cx.run_until_parked();
+    let actions: [Box<dyn gpui::Action>; 4] = [
+        Box::new(Vote {
+            number: Some(2),
+            ..Vote::default()
+        }),
+        Box::new(Vote {
+            row: Some(4),
+            answer: Some("a".to_owned()),
+            number: None,
+        }),
+        Box::new(End::default()),
+        Box::new(Create {
+            question: String::new(),
+            answers: Vec::new(),
+            undisclosed: false,
+            max_selections: 1,
+        }),
+    ];
+    for action in &actions {
+        cx.update(|window, cx| window.dispatch_action(action.boxed_clone(), cx));
+    }
+    cx.run_until_parked();
+    let sent = seen.lock().map_or_else(|_| Vec::new(), |s| s.clone());
+    let thread = Some(ThreadKey(2));
+    assert_eq!(
+        sent,
+        [
+            (RowKey(6), thread, Some(AnswerRef::Number(2))),
+            (RowKey(4), thread, Some(AnswerRef::Id("a".to_owned()))),
+            (RowKey(6), thread, None),
+        ]
+    );
+    assert_eq!(*host.requests.borrow(), [HostRequest::OpenPollDialog]);
+    assert_eq!(
+        *host.told.borrow(),
+        ["Poll not sent: the poll has ended"; 3],
+        "each refusal is told"
     );
 }

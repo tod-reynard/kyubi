@@ -6,8 +6,12 @@
 //! poll's related events on its row, and the module's conversion shows the
 //! core's tally. kyubi votes, is refused an end it may not make (PL-1),
 //! ends the poll once the peer makes it a moderator, a vote after the end
-//! does not count, and a poll kyubi starts shows on its own row. The same round in an encrypted room, which
-//! would settle Q48, is not here yet (TODO.md, the encrypted poll round).
+//! does not count, and a poll kyubi starts shows on its own row, where it
+//! votes for both answers of a poll of two selections, one toggle at a
+//! time. A poll started in a thread shows its tally in the thread's
+//! timeline and takes a vote there. The same round in an encrypted room,
+//! which would settle Q48, is not here yet (TODO.md, the encrypted poll
+//! round).
 
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::gate::Resolution;
@@ -17,8 +21,11 @@ use kyubi_feature_polls::convert::PollView;
 use kyubi_feature_polls::{Create, End, Polls, Vote, create_command, end_command, vote_command};
 use kyubi_matrix::account::actor::{AccountHandle as _, Command};
 use kyubi_matrix::account::facts::ServerFactsData;
-use kyubi_matrix::account::polls::{PollCommand, PollError};
+use kyubi_matrix::account::poll_start::AnswerRef;
+use kyubi_matrix::account::polls::{PollCommand, PollError, PollNames};
 use kyubi_matrix::account::rows::{ContentKind, RoomKey, RowContent, TimelineRow};
+use kyubi_matrix::account::send_as::{SendAs, Target};
+use kyubi_matrix::account::threads::{ThreadCommand, ThreadEvent, ThreadKey};
 use matrix_sdk::ruma::{Int, OwnedEventId, OwnedRoomId};
 use serde_json::json;
 use tokio::sync::oneshot;
@@ -109,23 +116,26 @@ fn with_reply(command: PollCommand, done: oneshot::Sender<Result<(), PollError>>
             send_as,
             target,
             room,
+            thread,
             row,
             names,
-            answers,
+            answer,
             ..
         } => PollCommand::Respond {
             send_as,
             target,
             room,
+            thread,
             row,
             names,
-            answers,
+            answer,
             done,
         },
         PollCommand::End {
             send_as,
             target,
             room,
+            thread,
             row,
             names,
             ..
@@ -133,6 +143,7 @@ fn with_reply(command: PollCommand, done: oneshot::Sender<Result<(), PollError>>
             send_as,
             target,
             room,
+            thread,
             row,
             names,
             done,
@@ -236,9 +247,11 @@ async fn round() {
         })
         .await;
     vote(&peer, &room_id, &poll, "pizza").await;
+    // A vote waits for the poll's back-fill to end (`NotLoaded` before),
+    // which the view's `complete` shows.
     kyubi
-        .until("the peer's vote on the poll's row", |k| {
-            view(k, &question).is_some_and(|v| counts(&v) == [Some(1), Some(0)])
+        .until("the peer's vote on the poll's row, back-filled", |k| {
+            view(k, &question).is_some_and(|v| v.complete && counts(&v) == [Some(1), Some(0)])
         })
         .await;
     let row = poll_row(&kyubi, &question).expect("the poll row").key;
@@ -248,8 +261,9 @@ async fn round() {
     // kyubi-a votes through the module's action.
     let resolution = resolution();
     let action = Vote {
-        row: row.0,
-        answer: "soup".to_owned(),
+        row: Some(row.0),
+        answer: Some("soup".to_owned()),
+        number: None,
     };
     let made =
         vote_command(&action, kyubi.handle.acct(), Some(room), resolution).expect("a command");
@@ -264,7 +278,7 @@ async fn round() {
 
     // Not the creator and no moderator: refused, nothing sent (PL-1).
     let made = end_command(
-        &End { row: row.0 },
+        &End { row: Some(row.0) },
         kyubi.handle.acct(),
         Some(room),
         resolution,
@@ -286,7 +300,7 @@ async fn round() {
         })
         .await;
     let made = end_command(
-        &End { row: row.0 },
+        &End { row: Some(row.0) },
         kyubi.handle.acct(),
         Some(room),
         resolution,
@@ -314,13 +328,14 @@ async fn round() {
     assert_eq!(counts(&closed), [Some(1), Some(1)]);
     assert!(closed.complete, "every relation was back-filled");
 
-    // kyubi-a starts a poll of its own; its row shows it once echoed.
+    // kyubi-a starts a poll of its own, of two selections; its row shows
+    // it once echoed.
     let own_question = format!("Tea {}?", fixture.run_id);
     let create = Create {
         question: own_question.clone(),
         answers: vec!["Yes".to_owned(), "No".to_owned()],
         undisclosed: false,
-        max_selections: 1,
+        max_selections: 2,
     };
     let made =
         create_command(&create, kyubi.handle.acct(), Some(room), resolution).expect("a command");
@@ -332,10 +347,223 @@ async fn round() {
             view(k, &own_question).is_some_and(|v| !v.closed && v.may_end && v.answers.len() == 2)
         })
         .await;
+
+    // kyubi-a votes for both answers, one toggle at a time, by number as a
+    // key binding does: the second ballot holds both (PL-14).
+    let own_row = poll_row(&kyubi, &own_question)
+        .expect("the own poll row")
+        .key;
+    for (number, counted) in [(1, [Some(1), Some(0)]), (2, [Some(1), Some(1)])] {
+        let action = Vote {
+            row: Some(own_row.0),
+            answer: None,
+            number: Some(number),
+        };
+        let made =
+            vote_command(&action, kyubi.handle.acct(), Some(room), resolution).expect("a command");
+        // The first toggle may come before the back-fill of a fresh poll
+        // has ended; it is refused, and asked again.
+        let mut queued = command(&kyubi, |done| with_reply(made, done)).await;
+        for _ in 0..50 {
+            if !matches!(queued, Err(PollError::NotLoaded)) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            let made = vote_command(&action, kyubi.handle.acct(), Some(room), resolution)
+                .expect("a command");
+            queued = command(&kyubi, |done| with_reply(made, done)).await;
+        }
+        queued.expect("the toggle is queued");
+        kyubi
+            .until("kyubi-a's ballot counted", |k| {
+                view(k, &own_question).is_some_and(|v| v.voted && counts(&v) == counted)
+            })
+            .await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the T1a homeserver; run it through `just e2e`"]
 async fn a_poll_is_tallied_voted_on_and_ended() {
     round().await;
+}
+
+/// The rows of a thread timeline, from every timeline event so far.
+fn thread_rows(kyubi: &Kyubi, thread: ThreadKey) -> Vec<TimelineRow> {
+    let mut rows = eyeball_im::Vector::new();
+    for event in &kyubi.threads {
+        if let ThreadEvent::Timeline {
+            thread: t, diffs, ..
+        } = event
+            && *t == thread
+        {
+            for diff in diffs.clone() {
+                diff.apply(&mut rows);
+            }
+        }
+    }
+    rows.into_iter().collect()
+}
+
+/// The poll asking `question` in a thread's timeline, with its view once
+/// its relations arrived.
+fn thread_poll(
+    kyubi: &Kyubi,
+    thread: ThreadKey,
+    question: &str,
+) -> Option<(TimelineRow, PollView)> {
+    let row = thread_rows(kyubi, thread)
+        .into_iter()
+        .find(|r| r.json().is_some_and(|j| j.contains(question)))?;
+    row.poll.as_ref()?;
+    let view = PollView::of_row(&row, row.json()?)?;
+    Some((row, view))
+}
+
+/// A poll started in a thread: the thread's timeline carries its relations,
+/// so its row shows the peer's vote, and kyubi's vote from the thread
+/// panel finds the row in the thread's timeline and counts there.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn a_poll_in_a_thread_is_tallied_and_takes_a_vote() {
+    let fixture = fixture();
+    let kyubi_id = fixture.user("kyubi-a").expect("kyubi-a").user_id.clone();
+    let tag = format!(
+        "{}-{}",
+        fixture.run_id,
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos())
+    );
+    let peer = Peer::register(
+        &fixture.homeserver,
+        &format!("threadpoller-{tag}"),
+        "synthetic-password",
+        &fixture.registration_token,
+        None,
+    )
+    .await
+    .expect("the peer registers through the token stage");
+    let name = format!("thread-polls-{tag}");
+    let room_id = peer
+        .create_room(&name, std::slice::from_ref(&kyubi_id))
+        .await
+        .expect("the peer creates the room");
+    let mut kyubi = Kyubi::login_as(&fixture, "kyubi-a", &name).await;
+    kyubi
+        .until("the invite in the room list", |k| {
+            k.rooms.iter().any(|e| e.name == name)
+        })
+        .await;
+    let room: RoomKey = kyubi
+        .rooms
+        .iter()
+        .find(|e| e.name == name)
+        .map(|e| e.room)
+        .expect("the room is listed");
+    let (done, joined) = oneshot::channel();
+    kyubi
+        .handle
+        .command(Command::Join { room, done })
+        .expect("the actor takes commands");
+    joined
+        .await
+        .expect("the actor answers")
+        .expect("kyubi-a joins");
+    kyubi.open(&name).await;
+    kyubi
+        .handle
+        .command(Command::Polls(PollCommand::Room { room, active: true }))
+        .expect("the actor takes commands");
+
+    peer.sync_once().await.expect("the peer syncs");
+    let root_body = format!("thread root {tag}");
+    let root = peer
+        .send_text(&room_id, &root_body)
+        .await
+        .expect("the peer starts the thread");
+    let question = format!("Thread lunch {tag}?");
+    let start = json!({
+        "org.matrix.msc3381.poll.start": {
+            "question": { "org.matrix.msc1767.text": question },
+            "kind": "org.matrix.msc3381.poll.disclosed",
+            "max_selections": 1,
+            "answers": [
+                { "id": "pizza", "org.matrix.msc1767.text": "Pizza" },
+                { "id": "soup", "org.matrix.msc1767.text": "Soup" },
+            ],
+        },
+        "org.matrix.msc1767.text": question,
+        "m.relates_to": {
+            "rel_type": "m.thread",
+            "event_id": root,
+            "is_falling_back": true,
+            "m.in_reply_to": { "event_id": root },
+        },
+    });
+    let poll = send(&peer, &room_id, "org.matrix.msc3381.poll.start", start).await;
+    kyubi
+        .until("the thread's root", |k| {
+            k.rows
+                .iter()
+                .any(|r| matches!(&r.content, RowContent::Message { body } if *body == root_body))
+        })
+        .await;
+    let root_row = kyubi
+        .rows
+        .iter()
+        .find(|r| matches!(&r.content, RowContent::Message { body } if *body == root_body))
+        .map(|r| r.key)
+        .expect("the root's row");
+    let (done, resolved) = oneshot::channel();
+    kyubi
+        .handle
+        .command(Command::Threads(ThreadCommand::Resolve {
+            room,
+            row: root_row,
+            done,
+        }))
+        .expect("the actor takes commands");
+    let thread = resolved
+        .await
+        .expect("the actor answers")
+        .expect("the root's thread");
+    kyubi
+        .handle
+        .command(Command::Threads(ThreadCommand::Open { room, thread }))
+        .expect("the actor takes commands");
+    kyubi
+        .until(
+            "the poll in the thread's timeline, with its relations",
+            |k| thread_poll(k, thread, &question).is_some(),
+        )
+        .await;
+    vote(&peer, &room_id, &poll, "pizza").await;
+    kyubi
+        .until("the peer's vote in the thread", |k| {
+            thread_poll(k, thread, &question).is_some_and(|(_, v)| counts(&v) == [Some(1), Some(0)])
+        })
+        .await;
+
+    // kyubi-a votes from the thread panel: the command names the thread.
+    let (row, _) = thread_poll(&kyubi, thread, &question).expect("the poll");
+    let acct = kyubi.handle.acct();
+    command(&kyubi, |done| PollCommand::Respond {
+        send_as: SendAs::new(acct),
+        target: Target { acct, room },
+        room,
+        thread: Some(thread),
+        row: row.key,
+        names: PollNames::Unstable,
+        answer: AnswerRef::Id("soup".to_owned()),
+        done,
+    })
+    .await
+    .expect("the vote from the thread is queued");
+    kyubi
+        .until("kyubi-a's vote in the thread", |k| {
+            thread_poll(k, thread, &question)
+                .is_some_and(|(_, v)| v.voted && counts(&v) == [Some(1), Some(1)])
+        })
+        .await;
 }

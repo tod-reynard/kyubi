@@ -1,0 +1,364 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The dialog that drafts a new poll in a timeline panel
+//! ([features-and-mscs.md, Roadmap](../../../../docs/features-and-mscs.md#roadmap),
+//! MSC3381; [ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#timeline)).
+//!
+//! The palette dispatches `polls::Create` with no question, and the polls
+//! module's handler asks the view host for this dialog
+//! (`HostRequest::OpenPollDialog`). It opens under the panel's rows, like
+//! the report dialog, with a field for the question and one for the next
+//! answer, and focuses the question. `enter` in the question moves to the
+//! answer field (`poll_dialog::Next`); `enter` in the answer field adds the
+//! answer to the list (`poll_dialog::AddAnswer`), `alt-x` takes the last one
+//! out (`RemoveAnswer`), `alt-d` switches whether results show before the
+//! end (`ToggleDisclosed`), `alt-up` and `alt-down` change how many answers
+//! one user may select (`MoreSelections`, `FewerSelections`), `ctrl-enter`
+//! sends (`Send`) and `escape` drops the draft (`Cancel`).
+//!
+//! Whether the draft may be sent is the core's `check_poll_draft` (PL-17),
+//! asked before the dialog lets it go; a refusal stays in the dialog with
+//! the reason in the status line. The send itself is the module's: the
+//! dialog dispatches `polls::Create` with the draft on the panel, so it
+//! goes through the module's handler, the actor's send-as check and the
+//! same check again. Nothing leaves the machine before `Send`.
+//!
+//! The draft is message content: it is never logged, and the snapshot
+//! gives only counts.
+
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+
+use gpui::{
+    AnyElement, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div,
+};
+use gpui_base::input::{Input, InputAccessibility, InputState};
+use kyubi_core::poll::check_poll_draft;
+use kyubi_matrix::account::polls::PollError;
+
+use super::Workspace;
+
+/// The dialog's actions, bound in its two fields.
+pub mod actions {
+    gpui::actions!(
+        poll_dialog,
+        [
+            /// Move from the question to the answer field.
+            Next,
+            /// Add the answer field's text to the poll's answers.
+            AddAnswer,
+            /// Take the last answer out of the poll.
+            RemoveAnswer,
+            /// Switch whether the results show before the poll ends.
+            ToggleDisclosed,
+            /// Let each user select one more answer.
+            MoreSelections,
+            /// Let each user select one answer fewer.
+            FewerSelections,
+            /// Send the poll to the room.
+            Send,
+            /// Close the poll dialog without sending.
+            Cancel,
+        ]
+    );
+}
+
+/// One panel's open dialog.
+pub(super) struct PollDraft {
+    pub(super) question: Entity<InputState>,
+    pub(super) answer: Entity<InputState>,
+    /// The answers added so far, in order.
+    answers: Vec<String>,
+    /// Whether results stay hidden until the poll ends.
+    undisclosed: bool,
+    /// How many answers one user may select.
+    max_selections: u64,
+}
+
+/// The open poll dialogs, by `PanelId`.
+#[derive(Default)]
+pub(super) struct PollDialogs {
+    pub(super) dialogs: HashMap<u64, PollDraft>,
+}
+
+/// A text field of the dialog, named under the panel's
+/// `accessibility_id`.
+fn field(
+    label: &'static str,
+    id: String,
+    window: &mut Window,
+    cx: &mut Context<'_, Workspace>,
+) -> Entity<InputState> {
+    cx.new(|cx| {
+        let mut state = InputState::new(window, cx);
+        state.set_accessibility(
+            InputAccessibility::new(Some(Role::TextInput))
+                .with_label(Some(label.into()))
+                .with_accessibility_id(Some(id.into())),
+        );
+        state
+    })
+}
+
+impl Workspace {
+    /// Opens the poll dialog in timeline panel `panel` and focuses its
+    /// question; a dialog already open there is focused as it is.
+    pub(super) fn open_poll_dialog(
+        &mut self,
+        panel: u64,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Entry::Vacant(vacant) = self.poll_dialogs.dialogs.entry(panel) {
+            let base = format!("kyubi.panel.timeline.{panel}.poll");
+            let question = field("Question", format!("{base}.question"), window, cx);
+            let answer = field("Next answer", format!("{base}.answer"), window, cx);
+            vacant.insert(PollDraft {
+                question,
+                answer,
+                answers: Vec::new(),
+                undisclosed: false,
+                max_selections: 1,
+            });
+        }
+        if let Some(draft) = self.poll_dialogs.dialogs.get(&panel) {
+            let handle = draft.question.read(cx).focus_handle(cx);
+            window.focus(&handle, cx);
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// The focused panel's open dialog.
+    fn focused_poll_draft(&mut self) -> Option<&mut PollDraft> {
+        let panel = self.layout.focused_panel().raw();
+        self.poll_dialogs.dialogs.get_mut(&panel)
+    }
+
+    /// Changes the focused panel's draft with `edit`, and redraws.
+    fn edit_poll_draft(&mut self, cx: &mut Context<'_, Self>, edit: impl FnOnce(&mut PollDraft)) {
+        if let Some(draft) = self.focused_poll_draft() {
+            edit(draft);
+            self.data_revision += 1;
+            cx.notify();
+        }
+    }
+
+    /// Carries out one of the dialog's actions on the focused panel's
+    /// dialog.
+    pub(super) fn poll_dialog_step(
+        &mut self,
+        step: PollStep,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        match step {
+            PollStep::Next => {
+                if let Some(draft) = self.focused_poll_draft() {
+                    let handle = draft.answer.read(cx).focus_handle(cx);
+                    window.focus(&handle, cx);
+                }
+            }
+            PollStep::AddAnswer => {
+                let Some(draft) = self.focused_poll_draft() else {
+                    return;
+                };
+                let text = draft.answer.read(cx).value().to_string();
+                if text.is_empty() {
+                    return;
+                }
+                draft.answers.push(text);
+                let answer = draft.answer.clone();
+                answer.update(cx, |state, cx| state.set_value("", window, cx));
+                self.data_revision += 1;
+                cx.notify();
+            }
+            PollStep::RemoveAnswer => self.edit_poll_draft(cx, |d| {
+                d.answers.pop();
+            }),
+            PollStep::ToggleDisclosed => self.edit_poll_draft(cx, |d| {
+                d.undisclosed = !d.undisclosed;
+            }),
+            PollStep::MoreSelections => self.edit_poll_draft(cx, |d| {
+                d.max_selections = d.max_selections.saturating_add(1);
+            }),
+            PollStep::FewerSelections => self.edit_poll_draft(cx, |d| {
+                d.max_selections = d.max_selections.saturating_sub(1);
+            }),
+            PollStep::Send => self.send_poll_draft(window, cx),
+            PollStep::Cancel => {
+                let panel = self.layout.focused_panel();
+                if self.poll_dialogs.dialogs.remove(&panel.raw()).is_some() {
+                    let handle = self.handle_for(panel, cx);
+                    window.focus(&handle, cx);
+                    self.data_revision += 1;
+                    cx.notify();
+                }
+            }
+        }
+    }
+
+    /// Sends the focused panel's draft, when the core lets it go: closes
+    /// the dialog and dispatches `polls::Create` with the draft on the
+    /// panel. The answer field's text, when there is any, is the last
+    /// answer.
+    fn send_poll_draft(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let panel = self.layout.focused_panel();
+        let Some(draft) = self.poll_dialogs.dialogs.get(&panel.raw()) else {
+            return;
+        };
+        let question = draft.question.read(cx).value().to_string();
+        let mut answers = draft.answers.clone();
+        let pending = draft.answer.read(cx).value().to_string();
+        if !pending.is_empty() {
+            answers.push(pending);
+        }
+        // PL-17: the same check the actor asks before it builds the event.
+        if let Err(fault) = check_poll_draft(&question, &answers, draft.max_selections) {
+            self.status = Some(format!("Poll not sent: {}", PollError::Draft(fault)).into());
+            self.data_revision += 1;
+            cx.notify();
+            return;
+        }
+        let args = serde_json::json!({
+            "question": question,
+            "answers": answers,
+            "undisclosed": draft.undisclosed,
+            "max_selections": draft.max_selections,
+        });
+        self.poll_dialogs.dialogs.remove(&panel.raw());
+        let handle = self.handle_for(panel, cx);
+        window.focus(&handle, cx);
+        self.data_revision += 1;
+        cx.notify();
+        match cx.build_action("polls::Create", Some(args)) {
+            // Dispatched once this update has ended: the module's handler
+            // reaches the workspace again through the view host.
+            Ok(action) => window.defer(cx, move |window, cx| {
+                handle.dispatch_action(action.as_ref(), window, cx);
+            }),
+            Err(_) => self.status = Some("Poll not sent: polls are off here".into()),
+        }
+    }
+
+    /// Forgets the dialogs of panels that are gone. `live` lists the open
+    /// panels' raw IDs.
+    pub(super) fn keep_poll_dialogs(&mut self, live: &[u64]) {
+        self.poll_dialogs
+            .dialogs
+            .retain(|raw, _| live.contains(raw));
+    }
+
+    /// The panel's poll dialog, while it is open.
+    pub(super) fn render_poll_dialog(&self, p: u64) -> Option<AnyElement> {
+        let draft = self.poll_dialogs.dialogs.get(&p)?;
+        let t = &self.tokens;
+        let text = "New poll in this room";
+        let kind = if draft.undisclosed {
+            "Results show when the poll ends (alt-d)"
+        } else {
+            "Results show while the poll is open (alt-d)"
+        };
+        let selections = format!(
+            "Each person may select {} (alt-up, alt-down)",
+            if draft.max_selections == 1 {
+                "1 answer".to_owned()
+            } else {
+                format!("{} answers", draft.max_selections)
+            }
+        );
+        let answers = draft.answers.iter().enumerate().map(|(at, answer)| {
+            div()
+                .id(SharedString::from(format!("poll-draft-{p}-{at}")))
+                .role(Role::ListItem)
+                .aria_label(SharedString::from(format!("Answer {}: {answer}", at + 1)))
+                .accessibility_id(format!("kyubi.panel.timeline.{p}.poll.answer_{at}"))
+                .child(format!("{}. {answer}", at + 1))
+        });
+        Some(
+            div()
+                .id(SharedString::from(format!("poll-dialog-{p}")))
+                .role(Role::Dialog)
+                .aria_label(text)
+                .accessibility_id(format!("kyubi.panel.timeline.{p}.poll"))
+                .key_context("PollDialog")
+                .border_1()
+                .border_color(t.border)
+                .p_1()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(text)
+                .child(
+                    div()
+                        .key_context("PollQuestion")
+                        .child(Input::new(&draft.question)),
+                )
+                .children(answers)
+                .child(
+                    div()
+                        .key_context("PollAnswer")
+                        .child(Input::new(&draft.answer)),
+                )
+                .child(div().text_color(t.muted).child(kind))
+                .child(div().text_color(t.muted).child(selections))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap_2()
+                        .text_color(t.muted)
+                        .child("enter: next field or add the answer")
+                        .child("alt-x: remove the last answer")
+                        .child("ctrl-enter: send")
+                        .child("escape: cancel"),
+                )
+                .into_any_element(),
+        )
+    }
+
+    /// The panel's poll dialog, for a view test: the question's length,
+    /// how many answers it has, whether results are hidden and how many
+    /// answers one user may select.
+    #[cfg(test)]
+    pub(super) fn poll_draft_snap(&self, p: u64, cx: &gpui::App) -> Option<PollDraftSnap> {
+        let draft = self.poll_dialogs.dialogs.get(&p)?;
+        Some(PollDraftSnap {
+            question_chars: draft.question.read(cx).value().chars().count(),
+            answers: draft.answers.len(),
+            undisclosed: draft.undisclosed,
+            max_selections: draft.max_selections,
+        })
+    }
+}
+
+/// One of the dialog's actions, as [`Workspace::poll_dialog_step`] takes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PollStep {
+    Next,
+    AddAnswer,
+    RemoveAnswer,
+    ToggleDisclosed,
+    MoreSelections,
+    FewerSelections,
+    Send,
+    Cancel,
+}
+
+/// What a panel's open poll dialog holds, without its text. Not yet in
+/// the automation snapshot (TODO.md, the polls module's create dialog).
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PollDraftSnap {
+    /// How many characters the question holds.
+    pub(crate) question_chars: usize,
+    /// How many answers were added.
+    pub(crate) answers: usize,
+    /// Whether results stay hidden until the poll ends.
+    pub(crate) undisclosed: bool,
+    /// How many answers one user may select.
+    pub(crate) max_selections: u64,
+}

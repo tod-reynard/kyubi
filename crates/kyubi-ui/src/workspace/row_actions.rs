@@ -128,8 +128,8 @@ pub(crate) enum Dispatched<'a> {
         /// The resolved `timeline.unsupported_events`.
         setting: UnsupportedEvents,
     },
-    /// A view that draws none of them: the thread panel (TODO.md, poll
-    /// rows in thread timelines).
+    /// A view that draws none of them, such as a thread panel whose
+    /// account has no model.
     NotDrawn,
 }
 

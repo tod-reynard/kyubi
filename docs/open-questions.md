@@ -750,6 +750,26 @@ document in brackets at the end of an entry is the one that raised it.
   `muted: false` for every account. [accounts-and-crypto.md,
   configuration.md]
 
+- **Q149. Are the readings of a poll toggle right?** Where MSC3381
+  leaves the choice, `next_ballot` (PL-13 to PL-16, 2026-12-05) refuses
+  a toggle at a full ballot and leaves the ballot as it is, and in a
+  poll of one selection lets a new answer replace the old one, as a
+  radio button does. The shell sends what it answers since 2026-12-06.
+  Should a full ballot instead drop its oldest answer, and should a
+  one-selection poll ask before it replaces? [verification.md,
+  features-and-mscs.md]
+
+- **Q150. Which ballot does a vote start from?** The actor reads the
+  account's ballot from the poll's related events it holds (built
+  2026-12-06). It refuses a vote until the poll's back-fill from
+  `/relations` has ended, since an earlier answer may be missing, and
+  its own response joins what it holds only when the server echoes it,
+  so a second toggle sent before that echo starts from the old ballot
+  and drops the first toggle's answer. Should the actor count its own
+  queued response at once, and what should it do when the back-fill
+  failed (now: it votes from the events it has)? [features-and-mscs.md,
+  verification.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
