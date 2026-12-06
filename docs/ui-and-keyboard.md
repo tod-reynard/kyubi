@@ -2337,10 +2337,11 @@ through the `AccountHandle`
 ([architecture.md](architecture.md#runtimes-and-threads), glossary).
 **Proposed** fields: a stable ID from `TimelineItem::unique_id()`,
 sender, timestamp, a content enum, shield state, and access to the raw
-JSON for feature renderers (whether that JSON is decrypted for encrypted
-items is [Q48](open-questions.md#settled-by-a-test-or-prototype)). The
-renderer registry ([features-and-mscs.md](features-and-mscs.md)) matches
-on `TimelineRow` content.
+JSON for feature renderers (for an encrypted item it is the decrypted
+event: [Q48](open-questions.md#settled-by-a-test-or-prototype), answered
+2026-12-06). The renderer registry
+([features-and-mscs.md](features-and-mscs.md)) matches on `TimelineRow`
+content.
 
 ### Applying VectorDiffs
 
@@ -3130,7 +3131,8 @@ Questions this document depends on, all held in
 - [Q45](open-questions.md#settled-by-a-test-or-prototype):
   layout-dependent keys and `alt-digit` on macOS.
 - [Q48](open-questions.md#settled-by-a-test-or-prototype): raw JSON of
-  encrypted rows for feature renderers.
+  encrypted rows for feature renderers (answered 2026-12-06: the
+  decrypted event).
 - [Q58](open-questions.md#settled-by-a-test-or-prototype): testing the
   appearance glue.
 - [Q59](open-questions.md#settled-by-a-test-or-prototype): freeing

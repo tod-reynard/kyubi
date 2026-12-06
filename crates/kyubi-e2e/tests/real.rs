@@ -200,6 +200,28 @@ impl Kyubi {
         let user = fixture
             .user(role)
             .expect("the default scenario seeds the kyubi users");
+        Self::login_credentials(
+            fixture,
+            &user.localpart,
+            &user.password,
+            name,
+            threading,
+            room_settings,
+        )
+        .await
+    }
+
+    /// Logs the user `localpart` in with `password`, as [`Self::login_full`]
+    /// does a fixture user: for a user a test registers itself, whose
+    /// cross-signing identity this login bootstraps.
+    pub(crate) async fn login_credentials(
+        fixture: &Fixture,
+        localpart: &str,
+        password: &str,
+        name: &str,
+        threading: kyubi_matrix::account::Threading,
+        room_settings: Option<kyubi_matrix::account::room_settings::RoomSettingsLookups>,
+    ) -> Self {
         let root =
             TempRoot(std::env::temp_dir().join(format!("kyubi-t1a-{name}-{}", fixture.run_id)));
         let acct = AcctId::new_random();
@@ -223,7 +245,7 @@ impl Kyubi {
             receive_from: kyubi_matrix::account::ReceiveFrom::CrossSignedOrLegacy,
             threading,
         };
-        let (client, session) = login_password(&spec, &user.localpart, &user.password)
+        let (client, session) = login_password(&spec, localpart, password)
             .await
             .expect("kyubi logs in to the harness through its own constructors");
         let place = kyubi_matrix::storage::session::persist(

@@ -464,11 +464,11 @@ Two cases need care:
   echoes the event. A module that sends a custom type keeps the content
   it sent, keyed by transaction ID, until the remote echo replaces the
   local one. It renders the local echo from that copy.
-- **Encrypted events.** Whether the JSON of an item that arrived
-  encrypted is the decrypted event is
-  [Q48](open-questions.md#settled-by-a-test-or-prototype). The renderer
-  contract assumes decrypted JSON, and the polls module's tests check
-  the assumption.
+- **Encrypted events.** The JSON of an item that arrived encrypted is
+  the decrypted event
+  ([Q48](open-questions.md#settled-by-a-test-or-prototype), answered by
+  the T1a test of an encrypted poll round, 2026-12-06), as the renderer
+  contract assumes.
 
 Exactly one renderer may hold each key. A clash is a startup error,
 found by the same `kyubi-core` duplicate check as module IDs, and caught

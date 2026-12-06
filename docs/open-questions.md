@@ -1238,7 +1238,18 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q48. Raw JSON of encrypted items.** For an item that arrived
   encrypted, does `original_json()` / `latest_json()` return the
   decrypted event that module renderers need, or the `m.room.encrypted`
-  envelope? [features-and-mscs.md]
+  envelope? [features-and-mscs.md] *Answered by a test, 2026-12-06:* the
+  decrypted event. In the T1a test
+  `polls::an_encrypted_poll_is_tallied_voted_on_and_ended`
+  (matrix-sdk-ui 0.20.0, tuwunel v2.1.0) a peer's poll start that
+  arrived encrypted gives a row whose source is marked encrypted and
+  whose JSON has the type `org.matrix.msc3381.poll.start` and not
+  `m.room.encrypted`; the polls module's conversion reads it and the
+  round votes, ends and creates a poll there. The earlier attempts
+  failed on trust, not on the JSON: under kyubi's MSC4153 defaults
+  neither side shares a room key with, or accepts one from, a device its
+  owner never cross-signed, and the test's peer now bootstraps
+  cross-signing.
 - **Q49. Reactions on custom-type items.** Does matrix-sdk-ui 0.20
   aggregate `m.reaction` onto `MsgLikeKind::Other` items, or must
   modules aggregate reactions themselves? [features-and-mscs.md]

@@ -85,13 +85,13 @@ fn random_tag() -> String {
 
 /// A synthetic user registered for one test, logged out again so it holds
 /// no device.
-struct User {
-    localpart: String,
-    password: String,
-    user_id: OwnedUserId,
+pub(crate) struct User {
+    pub(crate) localpart: String,
+    pub(crate) password: String,
+    pub(crate) user_id: OwnedUserId,
 }
 
-async fn new_user(fixture: &Fixture, role: &str) -> User {
+pub(crate) async fn new_user(fixture: &Fixture, role: &str) -> User {
     let suffix = random_tag();
     let localpart = format!("{role}-{}{suffix}", fixture.run_id);
     let password = format!("synthetic-{suffix}");
