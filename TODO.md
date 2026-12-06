@@ -71,6 +71,21 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       gpui-component's CI. Done when a run passes everywhere it is meant
       to.
 
+- [ ] GitHub's Dependabot security update for `rsa` fails on every push
+      to `master` (runs 47499688773, 47544222174 and 47627560085, from
+      2026-12-05). Alert 1 (GHSA-c38w-74pg-36hr, RUSTSEC-2023-0071) is
+      `rsa` 0.9.10 in `tor/Cargo.lock`, through arti; the job reports
+      `security_update_not_possible` because arti's requirements allow
+      nothing newer, and the fix is 0.10.0. There is no
+      `.github/dependabot.yml`: the job comes from the repository's
+      Dependabot security updates setting, so no configuration of ours
+      is wrong. `deny.toml` already ignores the advisory with its reason
+      and an expiry of 2027-03-01
+      ([dependencies.md](docs/dependencies.md#the-first-lockfiles)). The
+      owner may dismiss the alert as a tolerable risk with the same
+      reason, which stops the failing job, or leave it. Done when arti
+      takes `rsa` 0.10 and the alert closes, or the alert is dismissed.
+
 - [ ] A `deny.toml` skip list for duplicate crate versions, one entry
       per duplicate with its reason. The first lockfiles have about 110
       ([dependencies.md](docs/dependencies.md#the-first-lockfiles));
