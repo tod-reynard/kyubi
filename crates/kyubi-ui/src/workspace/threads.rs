@@ -1795,10 +1795,12 @@ impl Workspace {
                     mark: badge.map_or("none", |b| mark_name(b.mark)),
                     count: badge.map_or(0, |b| b.count),
                     mentions: badge.map_or(0, |b| b.mentions),
-                    send_as: self.thread_send_waiting(panel.raw()).map(|send| SendAsSnap {
-                        send,
-                        text: super::send_as::confirm_text(&model.label),
-                    }),
+                    send_as: self
+                        .thread_send_waiting(panel.raw())
+                        .map(|send| SendAsSnap {
+                            send,
+                            text: super::send_as::confirm_text(&model.label),
+                        }),
                 })
             }
             PanelKind::ThreadList(account, room) => {

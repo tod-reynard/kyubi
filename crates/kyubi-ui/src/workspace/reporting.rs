@@ -242,9 +242,8 @@ impl Workspace {
             .filter(|(id, _)| id.as_str() == MODULE)
             .copied()
             .collect();
-        let here =
-            gpui::KeyContext::parse(crate::views::ViewKind::Navigator.key_context())
-                .unwrap_or_default();
+        let here = gpui::KeyContext::parse(crate::views::ViewKind::Navigator.key_context())
+            .unwrap_or_default();
         modules.0.install_actions_where(
             element,
             &resolutions,
@@ -258,13 +257,16 @@ impl Workspace {
     /// The navigator's open report dialog, drawn under its rooms.
     pub(super) fn render_navigator_report(&self, p: u64) -> Option<AnyElement> {
         let dialog = self.reports.dialogs.get(&p)?;
-        let name = self.accounts.get(dialog.account).map_or_else(String::new, |m| {
-            m.tab_rooms
-                .iter()
-                .chain(m.rooms.iter())
-                .find(|e| e.room == dialog.room)
-                .map_or_else(String::new, |e| e.name.clone())
-        });
+        let name = self
+            .accounts
+            .get(dialog.account)
+            .map_or_else(String::new, |m| {
+                m.tab_rooms
+                    .iter()
+                    .chain(m.rooms.iter())
+                    .find(|e| e.room == dialog.room)
+                    .map_or_else(String::new, |e| e.name.clone())
+            });
         self.render_report(p, &name)
     }
 
