@@ -16,6 +16,7 @@
 //! `kyubi_core::thread_rules`' answers (TH-1 to TH-12); this file converts
 //! the actor's [`ThreadInfo`] into the core's facts and draws the answer.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -48,6 +49,7 @@ use kyubi_matrix::account::threads::{
     ThreadKey, subscription_name,
 };
 
+use super::send_as::PendingSend;
 use super::{PanelKind, Workspace, move_in};
 use crate::settings::SettingsGlobal;
 use crate::snapshot::{ModelSnap, RowSnap, SendAsSnap, ThreadEntrySnap};
@@ -101,9 +103,11 @@ struct PanelUi {
     /// A thread panel's draft, sent and waiting for the actor's answer;
     /// the draft stays in the composer until it is queued.
     sending: bool,
-    /// A thread panel's reply that `composer.confirm_send` asks about,
-    /// waiting for `send_as::Confirm` or `send_as::Cancel`.
-    send_confirm: Option<String>,
+    /// A thread panel's send that `composer.confirm_send` asks about,
+    /// waiting for `send_as::Confirm` or `send_as::Cancel`: its reply, as
+    /// `PendingSend::Text` without a reply target, or a module's send held
+    /// in it, such as a poll vote (`PendingSend::Module`).
+    send_confirm: Option<PendingSend>,
     /// A thread list's selected thread.
     thread: Option<ThreadKey>,
     /// A thread list's filter.
@@ -887,7 +891,7 @@ impl Workspace {
     /// other, to stream it (D11). From a timeline it lands in the
     /// timeline's thread place as `threads.open_in` says; from anywhere
     /// else in the default target.
-    fn open_thread(
+    pub(super) fn open_thread(
         &mut self,
         from: PanelId,
         account: usize,
@@ -1270,7 +1274,7 @@ impl Workspace {
                     .panels
                     .entry(panel.raw())
                     .or_default()
-                    .send_confirm = Some(body);
+                    .send_confirm = Some(PendingSend::Text { body, reply: None });
                 // The dialog takes the keys: focus leaves the composer for
                 // the panel.
                 self.sync_focus(window, cx);
@@ -1282,7 +1286,7 @@ impl Workspace {
     }
 
     /// Whether the thread panel `panel` waits for the user to confirm a
-    /// reply (`send_as::Confirm`, `send_as::Cancel`).
+    /// send (`send_as::Confirm`, `send_as::Cancel`).
     pub(super) fn thread_send_confirming(&self, panel: u64) -> bool {
         self.threads
             .panels
@@ -1290,15 +1294,38 @@ impl Workspace {
             .is_some_and(|u| u.send_confirm.is_some())
     }
 
+    /// What thread panel `panel` waits to send, as snapshots name it:
+    /// `thread_reply`, or the module's kind of a send held in it.
+    fn thread_send_waiting(&self, panel: u64) -> Option<&'static str> {
+        match self.threads.panels.get(&panel)?.send_confirm.as_ref()? {
+            PendingSend::Module { kind, .. } => Some(*kind),
+            PendingSend::Text { .. } | PendingSend::React { .. } => Some("thread_reply"),
+        }
+    }
+
+    /// Keeps a module's send in thread panel `panel` behind the panel's
+    /// confirmation, as a timeline panel keeps one (`send_as.rs`).
+    pub(super) fn hold_thread_send(&mut self, panel: PanelId, held: HeldSend) {
+        self.threads
+            .panels
+            .entry(panel.raw())
+            .or_default()
+            .send_confirm = Some(PendingSend::Module {
+            kind: held.kind,
+            held: Rc::new(RefCell::new(Some(held))),
+        });
+    }
+
     /// `send_as::Confirm` in a thread panel: sends its waiting reply again
-    /// with the user's confirmation for the panel's account.
+    /// with the user's confirmation for the panel's account, or has the
+    /// module send its held send again, confirmed.
     pub(super) fn thread_send_confirm_continue(
         &mut self,
         panel: PanelId,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(body) = self
+        let Some(pending) = self
             .threads
             .panels
             .get_mut(&panel.raw())
@@ -1306,7 +1333,19 @@ impl Workspace {
         else {
             return;
         };
-        self.dispatch_thread_send(panel, body, true, window, cx);
+        match pending {
+            PendingSend::Text { body, .. } => {
+                self.dispatch_thread_send(panel, body, true, window, cx);
+            }
+            PendingSend::Module { held, .. } => {
+                let taken = held.borrow_mut().take();
+                if let Some(held) = taken {
+                    (held.resend)(window, cx);
+                }
+            }
+            // A thread panel holds no reaction.
+            PendingSend::React { .. } => {}
+        }
         self.data_revision += 1;
         cx.notify();
     }
@@ -1734,12 +1773,10 @@ impl Workspace {
                     mark: badge.map_or("none", |b| mark_name(b.mark)),
                     count: badge.map_or(0, |b| b.count),
                     mentions: badge.map_or(0, |b| b.mentions),
-                    send_as: self
-                        .thread_send_confirming(panel.raw())
-                        .then(|| SendAsSnap {
-                            send: "thread_reply",
-                            text: super::send_as::confirm_text(&model.label),
-                        }),
+                    send_as: self.thread_send_waiting(panel.raw()).map(|send| SendAsSnap {
+                        send,
+                        text: super::send_as::confirm_text(&model.label),
+                    }),
                 })
             }
             PanelKind::ThreadList(account, room) => {

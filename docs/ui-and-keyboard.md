@@ -1734,12 +1734,15 @@ module's send from a timeline panel waits behind the same dialog
 (2026-12-05): the polls module hands the view host the vote, end or new
 poll the actor asked about (`HeldSend`), `send_as::Confirm` has the
 module send it again with the confirmation, and the snapshot's `send_as`
-names `poll_response`, `poll_end` or `poll`. *Built (2026-12-03):* `g s`
-(`timeline::ViewSource`) shows the selected row's source below the rows,
-in a `Group` labelled with how the event was encrypted
-(`kyubi.panel.timeline.<p>.source`), and `g c` (`timeline::CopySource`)
-or its button (`kyubi.panel.timeline.<p>.source.copy`) copies it; the
-JSON itself carries no role or label
+names `poll_response`, `poll_end` or `poll`. From a thread panel, such
+as a vote on a poll in the thread, it waits behind the thread panel's
+own dialog (2026-12-06), whose snapshot's `send_as` names the module's
+kind. *Built (2026-12-03):* `g s` (`timeline::ViewSource`) shows the
+selected row's source below the rows, in a `Group` labelled with how the
+event was encrypted (`kyubi.panel.timeline.<p>.source`), and `g c`
+(`timeline::CopySource`) or its button
+(`kyubi.panel.timeline.<p>.source.copy`) copies it; the JSON itself
+carries no role or label
 ([features-and-mscs.md](features-and-mscs.md#the-generic-fallback-and-view-source)).
 Rows a feature module's renderer or the generic fallback draws are
 `Article`s of the feed too, and the widget kit names a module's controls

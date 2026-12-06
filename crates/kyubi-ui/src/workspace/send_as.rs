@@ -16,8 +16,8 @@
 //! that account, `send_as::Cancel` (`escape`) drops it. The draft stays in
 //! the composer until the message is queued, and a reply's target stays set
 //! when the send is cancelled. A thread panel's reply asks the same way
-//! (`threads.rs`). So does a module's send from a timeline panel, such as a
-//! poll's: the module hands the host a `HeldSend`
+//! (`threads.rs`). So does a module's send from a timeline or thread
+//! panel, such as a poll's: the module hands the host a `HeldSend`
 //! ([`Workspace::hold_module_send`]), which waits behind the same dialog,
 //! and `send_as::Confirm` lets the module send it again confirmed.
 
@@ -244,9 +244,8 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Keeps a module's send in timeline panel `panel` behind the
-    /// confirmation dialog, which names the panel's account; only a
-    /// timeline panel takes one.
+    /// Keeps a module's send in timeline or thread panel `panel` behind the
+    /// confirmation dialog, which names the panel's account.
     pub(super) fn hold_module_send(
         &mut self,
         panel: u64,
@@ -260,13 +259,19 @@ impl Workspace {
             .into_iter()
             .find(|p| p.raw() == panel)
             .ok_or(HostError::NotHere)?;
-        if !matches!(self.panel_kind(id), PanelKind::Timeline(..)) {
-            return Err(HostError::NotHere);
+        match self.panel_kind(id) {
+            PanelKind::Timeline(..) => {
+                self.timeline_ui.entry(panel).or_default().send_confirm =
+                    Some(PendingSend::Module {
+                        kind: held.kind,
+                        held: Rc::new(RefCell::new(Some(held))),
+                    });
+            }
+            // A thread panel's own confirmation holds it (`threads.rs`),
+            // such as a poll vote from a poll in the thread.
+            PanelKind::Thread(..) => self.hold_thread_send(id, held),
+            _ => return Err(HostError::NotHere),
         }
-        self.timeline_ui.entry(panel).or_default().send_confirm = Some(PendingSend::Module {
-            kind: held.kind,
-            held: Rc::new(RefCell::new(Some(held))),
-        });
         self.sync_focus(window, cx);
         self.data_revision += 1;
         cx.notify();

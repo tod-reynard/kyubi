@@ -1549,9 +1549,6 @@ What is left:
   - The owner's word on the toggle's readings
     ([Q149](docs/open-questions.md#for-the-user)) and on which ballot a
     vote starts from ([Q150](docs/open-questions.md#for-the-user)).
-  - A vote or end from a thread panel that `composer.confirm_send` asks
-    about is dropped with only the actor's log line: the view host holds
-    a module's send only in a timeline panel (`hold_module_send`).
   - A poll that roots a thread shows no thread part in the room timeline
     (the threads item).
   - The encrypted poll round
@@ -1876,6 +1873,19 @@ What is left:
 
 ## Done
 
+- [x] A poll vote or end from a thread panel that
+      `composer.confirm_send` asks about is held, not dropped (M6 S5c,
+      2026-12-06). The view host's `hold_module_send` takes a thread
+      panel as well as a timeline panel: the thread panel's own
+      confirmation (`send_as::Confirm`, `send_as::Cancel`, its
+      `AlertDialog` `kyubi.panel.thread.<p>.send_confirm`) holds the
+      module's `HeldSend` beside its own reply, `send_as::Confirm` has
+      the module send it again confirmed, and the snapshot's `send_as`
+      names the module's kind (`poll_response`, `poll_end`). Evidence:
+      `kyubi-ui`'s
+      `workspace::view_tests::a_thread_panel_holds_a_modules_send_until_it_is_answered`
+      (held, confirmed once and sent again; held again and cancelled,
+      not sent).
 - [x] An encrypted send failed after another session left devices behind
       (T1b, 2026-12-06; found in M6 S5b, explained in S5c). The cause is
       not a device left logged in but the identity the earlier session
