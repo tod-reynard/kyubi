@@ -1715,6 +1715,14 @@ async fn key_pool_decrypts_a_thread_for_another_account() {
         })
         .await;
     let thread = thread.expect("the root's thread");
+    // A thread reply goes through the thread's open timeline.
+    first
+        .handle
+        .command(Command::Threads(ThreadCommand::Open { room: at_a, thread }))
+        .expect("the actor takes commands");
+    first
+        .until("A's thread timeline", |s| s.threads.contains_key(&thread))
+        .await;
     let reply = format!("thread reply {}", random_tag());
     let acct = first.acct;
     let sent: Result<(), kyubi_matrix::account::threads::ThreadError> = first
@@ -1730,10 +1738,6 @@ async fn key_pool_decrypts_a_thread_for_another_account() {
         })
         .await;
     sent.expect("A's reply in the thread is queued");
-    first
-        .handle
-        .command(Command::Threads(ThreadCommand::Open { room: at_a, thread }))
-        .expect("the actor takes commands");
     first
         .until("A's reply sent in its thread", |s| {
             s.threads.values().flatten().any(|r| {
