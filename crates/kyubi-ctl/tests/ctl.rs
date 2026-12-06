@@ -604,7 +604,7 @@ fn a_rebuilt_binary_marks_every_output_stale() {
 #[test]
 fn every_answer_carries_the_revision_and_frame_it_came_at() {
     let root = temp_root("stamp");
-    fake_app(&root);
+    let started_at = fake_app(&root);
     let r = root_arg(&root);
     let (code, value, _) = ctl(&["--data-root", &r, "snapshot", "--panel", "3"]);
     assert_eq!(code, 0, "{value}");
@@ -612,13 +612,14 @@ fn every_answer_carries_the_revision_and_frame_it_came_at() {
     assert_eq!(value["frame"], 42);
     let (_, value, _) = ctl(&["--data-root", &r, "logs"]);
     assert_eq!(value["frame"], 42, "{value}");
+    let _gone = std::fs::remove_file(recording(&root, started_at));
     let _gone = std::fs::remove_dir_all(&root);
 }
 
 #[test]
 fn actions_filter_by_name_text_and_availability() {
     let root = temp_root("actions");
-    fake_app(&root);
+    let started_at = fake_app(&root);
     let r = root_arg(&root);
     let names = |value: &Value| -> Vec<String> {
         value["actions"]
@@ -647,13 +648,14 @@ fn actions_filter_by_name_text_and_availability() {
     let (code, none, _) = ctl(&["--data-root", &r, "actions", "no::Such"]);
     assert_eq!(code, 1, "{none}");
     assert_eq!(none["error"]["kind"], "NotFound");
+    let _gone = std::fs::remove_file(recording(&root, started_at));
     let _gone = std::fs::remove_dir_all(&root);
 }
 
 #[test]
 fn do_with_a_panel_names_it_by_ref_and_refuses_an_unknown_one() {
     let root = temp_root("do-panel");
-    fake_app(&root);
+    let started_at = fake_app(&root);
     let r = root_arg(&root);
     let (code, value, _) = ctl(&[
         "--data-root",
@@ -676,13 +678,14 @@ fn do_with_a_panel_names_it_by_ref_and_refuses_an_unknown_one() {
     ]);
     assert_eq!(code, 1, "{value}");
     assert_eq!(value["error"]["kind"], "NotFound");
+    let _gone = std::fs::remove_file(recording(&root, started_at));
     let _gone = std::fs::remove_dir_all(&root);
 }
 
 #[test]
 fn snapshot_narrows_to_a_subtree_a_depth_and_a_part() {
     let root = temp_root("narrow");
-    fake_app(&root);
+    let started_at = fake_app(&root);
     let r = root_arg(&root);
     let (code, value, _) = ctl(&[
         "--data-root",
@@ -711,13 +714,14 @@ fn snapshot_narrows_to_a_subtree_a_depth_and_a_part() {
     let (code, missing, _) = ctl(&["--data-root", &r, "snapshot", "--root", "panel:x#9"]);
     assert_eq!(code, 1, "{missing}");
     assert_eq!(missing["error"]["kind"], "NotFound");
+    let _gone = std::fs::remove_file(recording(&root, started_at));
     let _gone = std::fs::remove_dir_all(&root);
 }
 
 #[test]
 fn wait_conditions_match_the_snapshot_or_time_out() {
     let root = temp_root("wait");
-    fake_app(&root);
+    let started_at = fake_app(&root);
     let r = root_arg(&root);
     for args in [
         &["wait", "focus", "panel:timeline#3"][..],
@@ -744,6 +748,7 @@ fn wait_conditions_match_the_snapshot_or_time_out() {
     let (code, value, _) = ctl(&["--data-root", &r, "wait", "account", "acct:1"]);
     assert_eq!(code, 2, "{value}");
     assert_eq!(value["error"]["kind"], "Usage");
+    let _gone = std::fs::remove_file(recording(&root, started_at));
     let _gone = std::fs::remove_dir_all(&root);
 }
 
@@ -752,7 +757,7 @@ fn wait_conditions_match_the_snapshot_or_time_out() {
 #[test]
 fn the_data_root_variable_and_pid_choose_the_instance() {
     let root = temp_root("env");
-    fake_app(&root);
+    let started_at = fake_app(&root);
     let out = Command::new(env!("CARGO_BIN_EXE_kyubi-ctl"))
         .args(["snapshot", "--panel", "3"])
         .env("KYUBI_DATA_ROOT", &root)
@@ -764,5 +769,6 @@ fn the_data_root_variable_and_pid_choose_the_instance() {
     let (code, value, _) = ctl(&["--data-root", &root_arg(&root), "--pid", "1", "snapshot"]);
     assert_eq!(code, 3, "{value}");
     assert_eq!(value["error"]["kind"], "NoInstance");
+    let _gone = std::fs::remove_file(recording(&root, started_at));
     let _gone = std::fs::remove_dir_all(&root);
 }

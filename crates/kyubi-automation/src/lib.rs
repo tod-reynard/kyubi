@@ -467,11 +467,21 @@ async fn handle(
                     .iter()
                     .map(|a| a.name())
                     .collect();
+                // The focused element's own context stack: the frame-wide
+                // lookup reads the context stack left at the end of the
+                // frame, which matched no context-bound binding (seen
+                // 2026-12-06: `tab_group::Close` had none).
+                let focused = window.focused(cx);
                 let bindings: Vec<Option<String>> = names
                     .iter()
                     .map(|name| {
                         let action = cx.build_action(name, None).ok()?;
-                        let binding = window.highest_precedence_binding_for_action(&*action)?;
+                        let binding = match &focused {
+                            Some(handle) => {
+                                window.highest_precedence_binding_for_action_in(&*action, handle)
+                            }
+                            None => window.highest_precedence_binding_for_action(&*action),
+                        }?;
                         let strokes: Vec<String> =
                             binding.keystrokes().iter().map(|k| k.unparse(os)).collect();
                         Some(strokes.join(" "))
