@@ -1106,7 +1106,7 @@ security-ordered, with the safe end first.
 | `features.threads` | **`true`**, `false` | room | replace | the threads module's flag |
 | `features.polls` | bool | room | replace | |
 | `features.pins` | **`true`**, `false` | room | replace | the pins module's flag ([features-and-mscs.md](features-and-mscs.md#pinned-events)); built 2026-12-03 |
-| `features.reporting` | **`true`**, `false` | room | replace | the reporting module's flag ([features-and-mscs.md](features-and-mscs.md#reporting)); built 2026-12-03. Whether reporting may be turned off at all is open ([TODO.md](../TODO.md), Reporting) |
+| `features.reporting` | **`true`**, `false` | room | replace | the reporting module's flag ([features-and-mscs.md](features-and-mscs.md#reporting)); built 2026-12-03. Whether reporting may be turned off at all is open ([Q151](open-questions.md#for-the-user)) |
 | `features.calls` | **`false`**, `true` | room | tighten-only | ordered `false` ⊑ `true`; restricted; tag `third-party`. Off whatever the calls module's maturity, by [D16](architecture.md#decision-records)'s review rule (see `features.<id>`). A [derived policy value](#derived-policy-values) pins `false` for `tor`, `tor-external` and `proxy` accounts ([D48](architecture.md#decision-records), Q19) |
 | `features.gifs` | **`false`**, `true` | room | tighten-only | ordered; restricted; tag `third-party`; not in the first release |
 | `features.widgets` | **`false`**, `true` | room | tighten-only | ordered; restricted; tag `third-party`; not in the first release, and no module is planned. A widget runs in a webview with its own network stack, and kyubi embeds none ([features-and-mscs.md](features-and-mscs.md#modules-that-reach-third-parties)) |
