@@ -33,6 +33,13 @@
 //! own on the panel's account's actor, which checks the permit against it
 //! as it does a browser's. "Browse as" and closing the panel drop every
 //! expansion.
+//!
+//! What the browser does with the rows it shows is the core's too (SH-9 to
+//! SH-13): this file converts its lists and rows to plain data and asks
+//! `may_ask_page` before it asks for a page, `list_holding` for the list a
+//! join goes through, `collapse_target` and `dropped_with` for what
+//! `spaces::Collapse` drops, and `expand_answer` for what `spaces::Expand`
+//! does on a row (`space_edit.rs` asks `may_remove`).
 
 use eyeball_im::Vector;
 use gpui::{
@@ -42,7 +49,9 @@ use gpui::{
 use kyubi_core::layout::{AcctRef, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole};
 use kyubi_core::navigator::Step;
 use kyubi_core::space::{
-    BrowserContext, ChildLink, browse_as, descendant_permit, hierarchy_permit,
+    BrowserContext, ChildLink, CollapseTarget, ExpandAnswer, Expanded, HeldBy, ListPaging,
+    ShownRow, browse_as, collapse_target, descendant_permit, dropped_with, expand_answer,
+    hierarchy_permit, list_holding, may_ask_page,
 };
 use kyubi_feature_api::host::{HostError, HostRequest};
 use kyubi_matrix::account::actor::{Command, Tab};
@@ -154,6 +163,16 @@ fn chain_below(
     Some(chain)
 }
 
+/// Where a list's paging stands, as the core names it: the variant of the
+/// same name.
+fn list_paging(paging: Paging) -> ListPaging {
+    match paging {
+        Paging::Idle { end } => ListPaging::Idle { end },
+        Paging::Loading => ListPaging::Loading,
+        Paging::Failed => ListPaging::Failed,
+    }
+}
+
 /// A child's summary in a browser (`spaces::Preview`).
 pub(super) struct PreviewUi {
     /// The child.
@@ -261,30 +280,29 @@ impl BrowserUi {
         self.shown().get(self.selection).copied()
     }
 
-    /// The expansion whose page lists `room`, the first where several do,
-    /// by its number; `None` for the browser's own space, or a room no
-    /// list holds. The actor finds the child's `via` servers in that list.
-    fn list_of(&self, room: RoomKey) -> Option<u64> {
-        self.shown()
+    /// Which list holds `room`: the core's `list_holding` (SH-10) over the
+    /// rows shown, in their order. The actor finds the child's `via`
+    /// servers in that list.
+    fn list_of(&self, room: RoomKey) -> HeldBy {
+        let rows: Vec<ShownRow> = self
+            .shown()
             .iter()
-            .find(|s| s.child.room == room)
-            .and_then(|s| s.list)
+            .map(|s| ShownRow {
+                list: s.list,
+                room: s.child.room.0,
+            })
+            .collect();
+        list_holding(&rows, room.0)
     }
 
-    /// The expansion of the selected subspace, numbered `browser` and
+    /// The expansion of the selected row's subspace, numbered `browser` and
     /// interned as `space`, for the actor of the browser's account: the
     /// chain is its parent's, and one link more, listed by the account
-    /// whose page listed the row. `None` when the selection is no subspace
-    /// or is expanded already.
+    /// whose page listed the row. Whether the row expands at all is the
+    /// core's `expand_answer`, which the caller asks first (SH-13). `None`
+    /// without a selection, or when the list that holds the row is gone.
     fn expansion_of_selected(&self, browser: u64, space: u64) -> Option<Expansion> {
         let selected = self.selected()?;
-        if !selected.child.is_space
-            || self
-                .expansion_at(selected.list, selected.child.room)
-                .is_some()
-        {
-            return None;
-        }
         let chain = match selected.list {
             None => chain_below(self.space, &[], self.account, space)?,
             Some(list) => {
@@ -305,19 +323,19 @@ impl BrowserUi {
     }
 
     /// Drops expansion `browser` and every expansion under it, and returns
-    /// their numbers, for their actors to close.
+    /// their numbers, for their actors to close. Which expansions go is
+    /// the core's `dropped_with` (SH-11), over the expansions in the order
+    /// they were made: each stands after the one that lists its row.
     fn collapse(&mut self, browser: u64) -> Vec<u64> {
-        let mut gone = vec![browser];
-        let mut grew = true;
-        while grew {
-            grew = false;
-            for e in &self.expanded {
-                if e.parent.is_some_and(|p| gone.contains(&p)) && !gone.contains(&e.browser) {
-                    gone.push(e.browser);
-                    grew = true;
-                }
-            }
-        }
+        let expanded: Vec<Expanded> = self
+            .expanded
+            .iter()
+            .map(|e| Expanded {
+                number: e.browser,
+                parent: e.parent,
+            })
+            .collect();
+        let gone = dropped_with(&expanded, browser);
         self.expanded.retain(|e| !gone.contains(&e.browser));
         gone
     }
@@ -799,7 +817,8 @@ impl Workspace {
         let Some(ui) = self.browsers.get(&context) else {
             return;
         };
-        if matches!(ui.paging, Paging::Loading | Paging::Idle { end: true }) {
+        // Whether the list is asked at all is the core's answer (SH-9).
+        if !may_ask_page(list_paging(ui.paging)) {
             return;
         }
         let panel_context = self.panel_browser_context(context, ui.space);
@@ -860,10 +879,8 @@ impl Workspace {
         let Some(expansion) = ui.expanded.iter().find(|e| e.browser == browser) else {
             return;
         };
-        if matches!(
-            expansion.paging,
-            Paging::Loading | Paging::Idle { end: true }
-        ) {
+        // Whether the list is asked at all is the core's answer (SH-9).
+        if !may_ask_page(list_paging(expansion.paging)) {
             return;
         }
         let panel_context = self.panel_browser_context(context, ui.space);
@@ -921,13 +938,20 @@ impl Workspace {
             self.refuse("Refused: no room selected", cx);
             return Err(HostError::NothingSelected);
         };
-        if !selected.child.is_space {
-            self.refuse("Refused: only a subspace expands", cx);
-            return Err(HostError::NotHere);
+        // What `Expand` does on the row is the core's answer (SH-13).
+        let shown = ui
+            .expansion_at(selected.list, selected.child.room)
+            .is_some();
+        match expand_answer(selected.child.is_space, shown) {
+            ExpandAnswer::NotASpace => {
+                self.refuse("Refused: only a subspace expands", cx);
+                return Err(HostError::NotHere);
+            }
+            ExpandAnswer::AlreadyShown => return Ok(()),
+            ExpandAnswer::Expand => {}
         }
         let Some(expansion) = ui.expansion_of_selected(browser, space) else {
-            // Already shown in place.
-            return Ok(());
+            return Err(HostError::NotHere);
         };
         let Some(model) = self.accounts.get(expansion.account) else {
             return Err(HostError::NotHere);
@@ -971,15 +995,20 @@ impl Workspace {
             self.refuse("Refused: no room selected", cx);
             return Err(HostError::NothingSelected);
         };
-        let (target, to_parent) =
-            if let Some(e) = ui.expansion_at(selected.list, selected.child.room) {
-                (e.browser, false)
-            } else if let Some(list) = selected.list {
-                (list, true)
-            } else {
-                self.refuse("Refused: nothing is expanded here", cx);
-                return Err(HostError::NotHere);
-            };
+        // What `Collapse` on the row drops, and whether the selection
+        // moves to the collapsed subspace's row, is the core's answer
+        // (SH-11).
+        let own = ui
+            .expansion_at(selected.list, selected.child.room)
+            .map(|e| e.browser);
+        let Some(CollapseTarget {
+            number: target,
+            selects_parent: to_parent,
+        }) = collapse_target(own, selected.list)
+        else {
+            self.refuse("Refused: nothing is expanded here", cx);
+            return Err(HostError::NotHere);
+        };
         let Some((parent, room, account)) = ui
             .expanded
             .iter()
@@ -1192,6 +1221,16 @@ impl Workspace {
             self.refuse("Refused: no join is waiting", cx);
             return Err(HostError::NothingSelected);
         };
+        // The list the join goes through is the core's answer (SH-10);
+        // where no row names the room any more, nothing is joined.
+        let browser = match list {
+            HeldBy::Own => context,
+            HeldBy::Expansion(number) => number,
+            HeldBy::Nothing => {
+                self.refuse("Refused: the room is no longer listed", cx);
+                return Err(HostError::NotHere);
+            }
+        };
         let Some(model) = self.accounts.get(account) else {
             return Err(HostError::NotHere);
         };
@@ -1199,7 +1238,7 @@ impl Workspace {
         if model
             .handle
             .command(Command::JoinChild {
-                browser: list.unwrap_or(context),
+                browser,
                 room,
                 done,
             })
@@ -1998,11 +2037,13 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use kyubi_core::layout::AcctRef;
-    use kyubi_core::space::{BrowserContext, ChildLink, descendant_permit};
+    use kyubi_core::space::{
+        BrowserContext, ChildLink, HeldBy, ListPaging, descendant_permit, may_ask_page,
+    };
     use kyubi_matrix::account::rows::RoomKey;
     use kyubi_matrix::account::spaces::{LeaveRoom, Paging};
 
-    use super::{BrowserUi, Expansion, LeaveUi, chain_below};
+    use super::{BrowserUi, Expansion, LeaveUi, chain_below, list_paging};
 
     fn room(key: u64, is_target: bool) -> LeaveRoom {
         LeaveRoom {
@@ -2115,6 +2156,27 @@ mod tests {
         // The chain names the subspace it leads to, and no other.
         assert!(descendant_permit(panel, one, 21, &first).is_none());
         assert!(descendant_permit(None, one, 11, &first).is_none());
+    }
+
+    /// A join goes through the list of the first row that names the room,
+    /// and through none when no row does (SH-10); a page is asked only of
+    /// a list that has more and is not loading (SH-9).
+    #[test]
+    fn a_join_goes_through_the_list_that_holds_the_room() {
+        let ui = browser();
+        assert_eq!(ui.list_of(RoomKey(5)), HeldBy::Nothing);
+        for (paging, asks) in [
+            (Paging::Idle { end: false }, true),
+            (Paging::Failed, true),
+            (Paging::Loading, false),
+            (Paging::Idle { end: true }, false),
+        ] {
+            assert_eq!(may_ask_page(list_paging(paging)), asks, "{paging:?}");
+        }
+        assert_eq!(
+            list_paging(Paging::Idle { end: true }),
+            ListPaging::Idle { end: true }
+        );
     }
 
     /// Collapsing an expansion drops every expansion under it and nothing

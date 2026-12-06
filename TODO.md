@@ -658,6 +658,43 @@ What M6 built is under Done. What is left of the rules in
   threads module's activity; and the window's notifier asks
   `posted_text` for the title and the body.
 
+  Moved on 2026-12-06 by run F8: what the M6 S-wire4 shell work decided
+  on the way. The space browser asks the core about the rows it shows
+  ([§28](docs/verification.md#28-space-hierarchy-paging), SH-9 to
+  SH-13): `may_ask_page` before it asks a list for a page,
+  `list_holding` for the list a join goes through, `collapse_target` and
+  `dropped_with` for what `spaces::Collapse` drops, `may_remove` for
+  `spaces::RemoveChild`, and `expand_answer` for `spaces::Expand`
+  (`workspace/space_browser.rs`, `workspace/space_edit.rs`). An
+  account's highlight sum, the session's delivery and the mute as read
+  are the core's too
+  ([§10](docs/verification.md#10-notification-decision), NT-18 to NT-20;
+  the notifications item below). That the window reads the client's own
+  highlight count and not the server's is where the number comes from
+  and no decision over it: it is listed under section 10's "Not proved".
+  Left:
+  - which send waits behind a panel's confirmation is the core's
+    `hold_send` ([§9](docs/verification.md#9-sending-account-checks),
+    SA-15), and no shell code asks it. `kyubi-ui` still puts a send that
+    has to wait in the place of the one that waited
+    (`workspace/send_as.rs`: `sent` and `hold_module_send`;
+    `workspace/threads.rs`: the thread panel's two), and a reply that
+    waited loses its target. Done when each of them passes the waiting
+    send and the arriving one to `hold_send`, keeps `waits`, and treats
+    `cancelled` as `send_as::Cancel` does, with a view test that a
+    replaced reply's target is set again. Whether the arriving send
+    should be refused instead is
+    [Q154](docs/open-questions.md#for-the-user);
+  - a browser asks its own list for the next page when the selection
+    reaches the last row shown (`browser_select`, since 2026-12-03),
+    also when that row stands in a subspace's list. The rule is a
+    decision over two numbers and belongs in the core beside SH-9;
+  - `spaces::Open` and `spaces::Join` read a child's membership
+    themselves (a subspace opens a browser, a joined room its timeline,
+    any other room asks to join; a joined room is not joined again): the
+    same kind of decision, in `browser_open` and `browser_join` since
+    2026-12-03.
+
   Both things this item also asked of the core are written since
   2026-12-05: the actor's state is the core's (the item "The account
   actor's next steps"), and `kept_tab_after` decides over a change that

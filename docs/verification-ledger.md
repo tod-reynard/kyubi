@@ -10820,3 +10820,104 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   precondition of its own recursive call; alone, in the same file, it
   verified, as it does in every clean run. A result that follows a
   failure in the same run of a module is not to be trusted.
+
+### 2026-12-06, Space hierarchy paging (a browser's rows) and the send that waits, verified
+
+- **Component and properties**:
+  [28. Space hierarchy paging](verification.md#28-space-hierarchy-paging),
+  in `kyubi-core::space` (SH-9 to SH-13), and
+  [9. Sending-account checks](verification.md#9-sending-account-checks),
+  in `kyubi-core::send` (SA-15). This entry continues
+  [the one on descendants and the joined accounts](#2026-12-04-space-hierarchy-paging-descendants-and-the-joined-accounts-verified).
+  The M6 shell work that expanded subspaces in place and held a module's
+  send behind the confirmation decided these in `kyubi-ui`. Attempted
+  and proved, all new: SH-9 to SH-13 and SA-15.
+  - SH-9 is `may_ask_page` over a `ListPaging`;
+    `lemma_sh9_no_page_while_one_loads`.
+  - SH-10 is `list_holding` over the rows shown; its `ensures` gives the
+    answer as `spec_list_holding` and spells out that it is the list of
+    the first row that names the room.
+    `lemma_sh10_the_first_row_that_names_the_room`.
+  - SH-11 is `collapse_target` and `dropped_with`. The second is one
+    pass over the expansions in the order they were made;
+    `lemma_sh11_collapsing_drops_what_is_under_the_target` says the
+    target is dropped where it is listed, an expansion whose parent was
+    dropped before it is dropped, and every expansion dropped is one of
+    those.
+  - SH-12 is `may_remove` and SH-13 is `expand_answer`;
+    `lemma_sh12_sh13_what_a_row_takes`.
+  - SA-15 is `hold_send`, generic over the shell's send;
+    `lemma_sa15_one_send_waits`.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: claude-fable-5-2, run F8 of milestone M6, as the
+  verus-prover; harness, effort and advisor as in the first entry of
+  this date. The advisor said of these: to specify a collapse as one
+  forward pass over the expansions in order, as `spec_named` reads its
+  records, since a parent always stands before its children, and not as
+  a fixed point, "where this run could sink"; to land `hold_send` with
+  its tests and leave its callers to the shell task that was changing
+  them at that moment; and to check what a replaced send does to a
+  reply's target before choosing the property. The check found that a
+  replaced reply lost its target, so the function hands the replaced
+  send back as cancelled where the agent had planned to drop it.
+
+- **Size**: 103 exec lines and 302 proof lines added (63 spec, 239
+  proof), ratio 2.9: `space.rs` 95 and 284, `send.rs` 8 and 18. Counted
+  by the script of the first entry of this date.
+
+- **Effort**: about 25 minutes to write, in the same session, on the
+  copy of the crate. `space` failed its first run on one obligation: the
+  loop invariant of `list_holding` before the loop, which wanted the
+  fact that a list's whole range is the list; with that line it
+  verified, 45 obligations. `send` verified on its first run, 48. One
+  change after that, not to a specification: clippy's `manual_map`
+  refused `collapse_target`'s `if let` chain in the gate's lint stage,
+  and it became one `match` over the pair.
+
+- **Human help**: none.
+
+- **Unsupported features met**: clippy asks for `Option::map` with a
+  closure where an `else if let` gives `Some` and the `else` gives
+  `None`; exec code takes no closure, so the function matches on the
+  pair of options. A generic struct with public fields (`Held<T>`), a
+  generic specification function, a generic exec function and a generic
+  lemma over it verified and passed the API-safety check; the entry of
+  2026-12-05 had tried a generic enum.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - planted `false` in each new function and lemma, all of a module in
+    one run: Verus rejected all twelve in `space` and both in `send`;
+  - wrote tests in `kyubi-matrix` against rules written apart:
+    `room_list::sh9_` to `sh12_sh13_` (every sequence of up to four rows
+    against a search; every way to nest five expansions, for every
+    target, against a fixed point and against the chain of each
+    expansion's parents) and `send::sa15_`; and kept the shell's own
+    test of a collapse, which now runs through the core.
+
+  The readings are in sections 28 and 9 for the owner, and SA-15's is a
+  question, [Q154](open-questions.md#for-the-user). One changes
+  behaviour: a join of a room that no row names any more is refused,
+  where the shell sent it to the browser's own list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: `hold_send` has no caller: `kyubi-ui` still
+  replaces a waiting send itself, in four places (TODO.md). The
+  browser's conversion of its lists and rows into the core's plain data,
+  and of the actor's paging state variant by variant. Two older
+  decisions of the browser are still in the shell and are listed in
+  TODO.md: that the selection reaching the last row asks the browser's
+  own list for a page, and what `spaces::Open` and `spaces::Join` do
+  with a child's membership.
+
+- **Notes**: `dropped_with` is exact only for expansions given in the
+  order they were made. For any other order it drops what is reached
+  through parents listed earlier, which the lemma states as it is; the
+  shell's list is in that order because it only ever appends.

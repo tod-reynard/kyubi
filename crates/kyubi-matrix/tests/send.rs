@@ -7,14 +7,14 @@
 //! references written here from the prose of ui-and-keyboard.md's focus
 //! rules and accounts-and-crypto.md's "Never sending from the wrong
 //! account", independently of the specs. SA-1 to SA-6 and SA-9 to SA-12,
-//! and D61's thread.
+//! D61's thread, and SA-15, which send waits behind a confirmation.
 
 use kyubi_core::key_pool::AcctId;
 use kyubi_core::layout::AcctRef;
 use kyubi_core::send::{
     ConfirmRead, ConfirmSend, FocusFacts, PanelContext, PrivacyRead, ReceiptKind, Refusal,
-    SendAnswer, SendContext, SendFacts, SendSession, receipt_permit, receipt_public, send_check,
-    typing_step,
+    SendAnswer, SendContext, SendFacts, SendSession, hold_send, receipt_permit, receipt_public,
+    send_check, typing_step,
 };
 
 const BOOLS: [bool; 2] = [false, true];
@@ -496,6 +496,29 @@ fn sa5_a_relation_to_another_context_is_refused() {
         let answer = send_check(cmd, own, true, ConfirmSend::Never, true);
         assert!(matches!(answer, SendAnswer::Refused(Refusal::CrossContext)));
     }
+}
+
+/// SA-15: one send waits a panel. A send that has to wait takes the place
+/// of the one that waited, which is handed back as cancelled, once; with
+/// none waiting nothing is cancelled. Over a run of sends, the last one
+/// waits and every earlier one was handed back in the order it arrived.
+#[test]
+fn sa15_a_send_that_arrives_replaces_the_one_that_waited() {
+    let first = hold_send(None, "a reply");
+    assert_eq!(first.waits, "a reply");
+    assert_eq!(first.cancelled, None);
+    let second = hold_send(Some(first.waits), "a poll vote");
+    assert_eq!(second.waits, "a poll vote");
+    assert_eq!(second.cancelled, Some("a reply"));
+    let mut waiting: Option<u32> = None;
+    let mut cancelled: Vec<u32> = Vec::new();
+    for arriving in 1..=5 {
+        let held = hold_send(waiting, arriving);
+        cancelled.extend(held.cancelled);
+        waiting = Some(held.waits);
+    }
+    assert_eq!(waiting, Some(5));
+    assert_eq!(cancelled, [1, 2, 3, 4]);
 }
 
 #[test]

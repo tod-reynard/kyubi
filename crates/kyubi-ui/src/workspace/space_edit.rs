@@ -31,7 +31,7 @@ use kyubi_core::layout::AcctRef;
 use kyubi_core::room_list::{
     EditorFacts, first_editor, next_editor, space_edit_permit, space_editors,
 };
-use kyubi_core::space::{JoinedRooms, joined_by};
+use kyubi_core::space::{JoinedRooms, joined_by, may_remove};
 use kyubi_feature_api::host::HostError;
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::space_edits::{EditorLocal, SpaceEdit, SpaceEditError};
@@ -211,8 +211,9 @@ impl Workspace {
                 return Err(HostError::NothingSelected);
             };
             // A child shown in place belongs to its subspace, whose own
-            // browser edits it.
-            if selected.list.is_some() {
+            // browser edits it: whether the row can be removed here is the
+            // core's answer (SH-12).
+            if !may_remove(selected.list) {
                 self.refuse(
                     "Refused: remove it from its own space's browser (space o b)",
                     cx,
