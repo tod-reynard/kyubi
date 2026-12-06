@@ -6,8 +6,8 @@
 # variant the design inferred: Xvfb with Mesa lavapipe, at-spi-bus-launcher,
 # org.a11y.Status IsEnabled set to true, and no Orca. Its log answers Q89 in
 # the lines that begin "Q89:" and the final "Q89-RESULT"; a launch failure
-# answers Q100 instead. Nightly, by hand, and on a push to master that
-# touches the accessibility code or this workflow.
+# answers Q100 instead. Nightly, by hand, and on a push to master or a
+# `ci/*` branch that touches the accessibility code or this workflow.
 # Actions are pinned by commit SHA; each comment names the tag the SHA was
 # read from.
 name: a11y-linux
@@ -17,7 +17,7 @@ on:
     - cron: "41 3 * * *"
   workflow_dispatch:
   push:
-    branches: [master]
+    branches: [master, "ci/**"]
     paths:
       - .github/workflows/a11y-linux.yml
       - .github/scripts/a11y-linux.sh
@@ -47,6 +47,8 @@ jobs:
             xvfb mesa-vulkan-drivers dbus-x11 at-spi2-core libglib2.0-bin \
             fonts-dejavu-core
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: just@1.59.0,cargo-nextest@0.9.152

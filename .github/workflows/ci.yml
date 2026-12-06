@@ -7,12 +7,18 @@
 # macOS job away for capacity on 2026-12-02, which left every push red.
 # Actions are pinned by commit SHA; each comment names the tag the SHA was
 # read from.
+#
+# CI is the gate before master (AGENTS.md, Committing): an agent pushes its
+# commit to a branch `ci/<task>`, and the commit goes to master only once
+# the `gate` job below has passed on it. Every job runs on every push, with
+# no path filter, so `gate` always reports: a documentation change can fail
+# a test too (crates/kyubi-e2e/tests/inventory.rs reads two documents).
 name: ci
 
 on:
   pull_request:
   push:
-    branches: [main, master]
+    branches: [main, master, "ci/**"]
 
 permissions:
   contents: read
@@ -64,6 +70,10 @@ jobs:
           # info in .pdb files); saving it ran 45 minutes and failed the
           # job on 2026-12-02. Windows keeps only the cargo registry.
           cache-targets: ${{ runner.os != 'Windows' }}
+          # A run restores only its own branch's caches and the default
+          # branch's, so caches saved by `ci/*` runs would serve nobody and
+          # evict master's from the 10 GB the repository gets.
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: just@1.59.0,cargo-deny@0.22.2
@@ -93,6 +103,10 @@ jobs:
           # info in .pdb files); saving it ran 45 minutes and failed the
           # job on 2026-12-02. Windows keeps only the cargo registry.
           cache-targets: ${{ runner.os != 'Windows' }}
+          # A run restores only its own branch's caches and the default
+          # branch's, so caches saved by `ci/*` runs would serve nobody and
+          # evict master's from the 10 GB the repository gets.
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: just@1.59.0,cargo-nextest@0.9.152,cargo-insta@1.49.0
@@ -131,8 +145,29 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: .github/scripts/linux-deps.sh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: just@1.59.0,cargo-nextest@0.9.152
       - run: just e2e-setup
       - run: just e2e
+
+  # The one check master's ruleset requires (docs/testing-and-automation.md,
+  # CI as the gate): it passes only when every job it needs passed. A job
+  # skipped or cancelled fails it, so a run cut short never counts as green.
+  # Requiring this one name keeps the ruleset unchanged when a job is added
+  # or a matrix entry renamed (the verify jobs' names carry a checksum).
+  gate:
+    if: always()
+    needs: [fmt, lint, test, verify, e2e]
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Every job this run needs passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = success ] || exit 1
+          done
