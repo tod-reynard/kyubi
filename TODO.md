@@ -916,16 +916,23 @@ What M6 built is under Done. What is left of the rules in
       once in the app too. Done when one is in and the test has passed
       repeated runs under load.
 
-- [ ] The test layers in
-      [testing-and-automation.md](docs/testing-and-automation.md) as
-      `just` recipes. Built: unit and property tests and the pinned log
-      event names (D22) run in `just test`, inside `just check`, which
-      AGENTS.md lists as the pre-commit gate; integration tests are one
-      binary per crate (2026-12-02). Left: GPUI view tests
-      (`#[gpui::test]`, none written yet), snapshot tests (cargo-insta,
-      not installed: Q3), and fuzzing of every parser of untrusted input
-      (cargo-fuzz and a nightly toolchain, not installed). Done when
-      each layer runs from one command.
+- [ ] What the test layers still lack, after each runs from one command
+      (Done below, 2026-12-06;
+      [testing-and-automation.md](docs/testing-and-automation.md#assurance-layers-for-the-shell)):
+      - view tests: the action-registry drift test and the accessibility
+      contract test every view gets (layer 4), with gpui-base's
+      `test_support` helpers
+      ([Q75](docs/open-questions.md#settled-by-a-test-or-prototype)),
+      and `iterations = 50` for the async wiring tests in CI; -
+      snapshots: the keymap schema, golden semantic snapshots of
+      views, and the log-event lists (layer 7) pinned through insta
+      instead of by hand; - fuzz targets for the other parsers the
+      design names: the settings readers (JSONC, YAML, TOML), the
+      keymap parser, the helper's stdout protocol, saved layouts and
+      `session/windows.enc`. Each needs a target whose graph leaves
+      out GPUI and matrix-sdk; `kyubi-settings` pulls `jsonschema` and
+      `notify`, which is a build to measure first. EXIF and image
+      re-parsing waits on `kyubi-media`, which is empty.
 
 - [ ] The end-to-end harness
       ([testing-and-automation.md](docs/testing-and-automation.md#end-to-end-matrix-tests)).
@@ -1638,14 +1645,6 @@ What is left:
       helper restart on a new port, with each gate opening after its own
       delay.
 
-- [ ] A fuzz target on `kyubi_socks::handshake::Handshake::feed`
-      ([verification.md](docs/verification.md#property-tests-in-the-shell)).
-      It needs cargo-fuzz and a nightly toolchain, which wait on the
-      user's go-ahead (AGENTS.md, The toolchain). The property tests in
-      `tor/kyubi-tor/tests/socks_properties.rs` cover random, truncated
-      and mutated inputs meanwhile. Done when `fuzz/` holds the target
-      and a run of it is recorded.
-
 - [ ] IPv4-only `direct` clients, what is left
       ([D43](docs/architecture.md#decision-records)): a change to
       `network.direct.ipv4_only` applies only to accounts added after
@@ -1843,6 +1842,32 @@ What is left:
 
 ## Done
 
+- [x] The test layers in
+      [testing-and-automation.md](docs/testing-and-automation.md) as
+      `just` recipes (M6, 2026-12-06). Each layer runs from one command:
+      unit, property and integration tests and the pinned log event
+      names in `just test`; the GPUI view tests in `kyubi-ui` and the
+      feature crates in `just test` and alone in `just test-ui`; insta
+      snapshot tests (the generated settings schemas, `formatted_body`
+      rendering, the automation protocol's schema) checked by
+      `just test` through
+      `cargo insta test --check --unreferenced=reject`, with
+      `just snapshots` for review; and `just fuzz` for the `fuzz/`
+      workspace's `matrix_uri`, `formatted_body` and `socks_feed`
+      targets, each run for 60 seconds on Windows on 2026-12-06 with no
+      finding
+      ([Q94](docs/open-questions.md#settled-by-a-test-or-prototype)
+      answered). Fuzzing stays out of `just check`, in its own recipe
+      and `.github/workflows/fuzz.yml`. What the layers still lack is
+      open under Testing and automation.
+- [x] A fuzz target on `kyubi_socks::handshake::Handshake::feed` (M6,
+      2026-12-06;
+      [verification.md](docs/verification.md#property-tests-in-the-shell)).
+      `fuzz/fuzz_targets/socks_feed.rs` drives it as the helper's bridge
+      does, seeded with the four handshakes reqwest recorded, and
+      asserts SX-8's bounds and that no handshake connects without the
+      registered credentials. Its first run (60 seconds, 17,131 inputs,
+      Windows) found nothing.
 - [x] EG-6 and SR-15 tightened for D48 (no calls on `proxy` accounts,
       from [Q19](docs/open-questions.md#for-the-user); M6, 2026-12-05).
       `kyubi-core::egress::route` gives a `proxy` account no UDP permit

@@ -24,6 +24,7 @@ fmt:
     cargo verus fmt --all -- --edition 2024
     cargo verus fmt --all --manifest-path tor/Cargo.toml -- --edition 2024
     cargo fmt --manifest-path lint-canary/Cargo.toml
+    cargo fmt --manifest-path fuzz/Cargo.toml
     {{ rumdl }} fmt .
     just sync-skills
 
@@ -58,12 +59,13 @@ skills-check:
 reuse:
     {{ reuse }} lint
 
-# Fail on unformatted Rust in either workspace or the canary.
+# Fail on unformatted Rust in either workspace, the canary or the fuzz targets.
 fmt-check:
     verusfmt --version | grep -q ' 0.7.4' || (echo 'verusfmt 0.7.4 required' >&2; exit 1)
     cargo verus fmt --check --all -- --edition 2024
     cargo verus fmt --check --all --manifest-path tor/Cargo.toml -- --edition 2024
     cargo fmt --check --manifest-path lint-canary/Cargo.toml
+    cargo fmt --check --manifest-path fuzz/Cargo.toml
 
 # Clippy and rustdoc on both workspaces with warnings denied, then the canary.
 lint: lint-canary
@@ -107,14 +109,43 @@ deny-dups:
     cargo deny check bans 2>&1 | grep 'duplicate entries' || true
     cargo deny --manifest-path tor/Cargo.toml check bans 2>&1 | grep 'duplicate entries' || true
 
-# Tests on both workspaces. No crate has tests yet, so nextest is told that an
-# empty run passes. Snapshot tests are skipped until cargo-insta is installed.
+# Tests on both workspaces: nextest, then the doctests. The root workspace runs
+# through `cargo insta test`, so its insta snapshots must match and an
+# unreferenced snapshot file fails (docs/testing-and-automation.md, 6). Without
+# cargo-insta it runs nextest with INSTA_UPDATE=no, which still fails on a
+# changed snapshot, and reports the unreferenced-file check as skipped.
 test:
-    cargo nextest run --workspace --locked --no-tests=pass
+    #!/usr/bin/env sh
+    set -eu
+    if cargo insta --version >/dev/null 2>&1; then
+        # cargo insta takes no --locked, so the lockfile is checked first.
+        cargo metadata --locked --format-version 1 >/dev/null
+        cargo insta test --workspace --test-runner nextest --check --unreferenced=reject --disable-nextest-doctest
+    else
+        INSTA_UPDATE=no cargo nextest run --workspace --locked --no-tests=pass
+        echo 'SKIPPED tier=insta-unreferenced reason=cargo-insta is not installed'
+    fi
     cargo nextest run --workspace --locked --no-tests=pass --manifest-path tor/Cargo.toml
     cargo test --doc --workspace --locked
     cargo test --doc --workspace --locked --manifest-path tor/Cargo.toml
-    @echo 'SKIPPED tier=insta reason=cargo-insta is not installed (Q3)'
+
+# The GPUI view tests alone: the tests of kyubi-ui and the feature crates,
+# where every #[gpui::test] lives. SEED and ITERATIONS pass through to GPUI's
+# test dispatcher (docs/testing-and-automation.md, 4).
+test-ui:
+    INSTA_UPDATE=no cargo nextest run --workspace --locked -E 'package(kyubi-ui) | package(/^kyubi-feature-/)'
+
+# List the insta snapshots a test run left pending, for review with
+# `cargo insta review`. Never accept one without reading its diff and saying
+# why in the commit (docs/testing-and-automation.md, 6).
+snapshots:
+    cargo insta pending-snapshots --workspace
+
+# Run the fuzz targets in fuzz/ for `seconds` each (default 60): every target,
+# or the one named. cargo-fuzz on the nightly toolchain; on Windows with the
+# MSVC AddressSanitizer runtime (scripts/fuzz.sh). Not part of `check`.
+fuzz target="all" seconds="60":
+    sh scripts/fuzz.sh {{ target }} {{ seconds }}
 
 # Verus with --no-cheating and the API-safety check, on both verified crates.
 # --fwd-verus-args-to roots keeps --no-cheating away from vstd (Q51). Warnings

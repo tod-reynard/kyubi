@@ -1,0 +1,49 @@
+# The fuzz targets (docs/testing-and-automation.md, 8. Fuzzing): a third Cargo
+# workspace, outside the root and tor/ (D5), built by cargo-fuzz on the nightly
+# toolchain (`cargo +nightly fuzz run <target>`, or `just fuzz <target>`).
+# Every target here is a parser of untrusted input. The ones that would need
+# GPUI, matrix-sdk or arti are left out, because their graphs do not belong in
+# a nightly sanitizer build (TODO.md, the test layers item).
+
+[package]
+name = "kyubi-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+kyubi-core = { path = "../crates/kyubi-core" }
+kyubi-socks = { path = "../tor/kyubi-socks" }
+# The version of the root workspace's html5ever, which kyubi-ui's parser uses
+# (`html` below includes that parser's source file).
+html5ever = "=0.39.0"
+
+# Its own workspace, so neither of the other two takes it in.
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "matrix_uri"
+path = "fuzz_targets/matrix_uri.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "formatted_body"
+path = "fuzz_targets/formatted_body.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "socks_feed"
+path = "fuzz_targets/socks_feed.rs"
+test = false
+doc = false
+bench = false

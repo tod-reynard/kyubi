@@ -256,7 +256,7 @@ yet on the development machine still needs the user's go-ahead.
 | `cargo-nextest` | 0.9.152 | 2026-11-13 | Apache-2.0 OR MIT | 1.91 | cargo-binstall (installed) | test runner for the plain-cargo test jobs ([verification.md](verification.md#ci)) |
 | `verusfmt` | 0.7.4 | 2026-09-26 | MIT | not declared | cargo-binstall (installed) | formatting inside `verus!` |
 | `cargo-insta` | 1.49.0 | 2026-10-03 | Apache-2.0 | 1.66.0 | cargo-binstall (installed 2026-12-06) | `cargo insta review` for insta snapshots ([Errors, tests and fuzzing](#errors-tests-and-fuzzing)) |
-| `cargo-fuzz` | 0.13.2 | 2026-06-09 | MIT OR Apache-2.0 | not declared | cargo-binstall (installed 2026-12-06); runs on a nightly toolchain | fuzz targets in `fuzz/` ([Errors, tests and fuzzing](#errors-tests-and-fuzzing)); Linux CI and WSL until Windows is tried ([Q94](open-questions.md#settled-by-a-test-or-prototype)) |
+| `cargo-fuzz` | 0.13.2 | 2026-06-09 | MIT OR Apache-2.0 | not declared | cargo-binstall (installed 2026-12-06); runs on a nightly toolchain | fuzz targets in `fuzz/` ([Errors, tests and fuzzing](#errors-tests-and-fuzzing)); Linux CI, and Windows with MSVC's AddressSanitizer runtime ([Q94](open-questions.md#settled-by-a-test-or-prototype), answered 2026-12-06) |
 | `kani-verifier` | 0.68.0 | 2026-09-16 | MIT OR Apache-2.0 | not declared | `cargo install`, then `cargo kani setup` (not installed) | candidate only: bounded model checking of shell parsers (below; [Q84](open-questions.md#for-the-user)) |
 | `rumdl` | 0.3.8 | 2026-11-27 | MIT | 1.98.0 | nothing: the `justfile` pins it and runs `uvx rumdl@0.3.8` | Markdown formatter and linter for every `.md` file (`just fmt`, `just check`), with settings in `.rumdl.toml` |
 
@@ -726,13 +726,13 @@ or `kyubi-socks` ([kyubi-core](#kyubi-core)).
 | `anyhow` | `1.0.105` | 2026-11-23 | MIT OR Apache-2.0 | 1.68 | kyubi's own code: the `kyubi` and `kyubi-tor` binaries' startup code, and tests. The vendored `gpui_tokio` also uses it, as upstream does | default | API |
 | `proptest` | `1.12.0` | 2026-10-10 | MIT OR Apache-2.0 | 1.88 | dev: the shell crates that test core components, first `kyubi-ui`'s layout property test (M1, 2026-11-29) (`kyubi-settings`, `kyubi-ui`, `kyubi-matrix`, `kyubi`, `kyubi-tor`, `kyubi-feature-polls`; [verification.md](verification.md#property-tests-in-the-shell)) | default | API |
 | `proptest-state-machine` | `0.9.0` | 2026-10-10 | MIT OR Apache-2.0 | 1.88 | dev: candidate for `kyubi-ui`'s random layout-edit sequences checked against a reference model ([verification.md](verification.md#property-tests-in-the-shell)) | default | API. No design document names it yet |
-| `insta` | `1.49.0` | 2026-10-03 | Apache-2.0 | 1.66.0 | dev: output too large to write by hand: the generated schemas and diagnostics in `kyubi-settings`, the keymap schema, golden semantic snapshots of views, `formatted_body` rendering ([testing-and-automation.md](testing-and-automation.md#6-snapshot-tests)) | `json`, `yaml` (the semantic snapshots), `redactions`. Default `colors` kept | API (rechecked 2026-11-29: `json` = `serde`; `yaml` and `redactions` exist) |
+| `insta` | `1.49.0` | 2026-10-03 | Apache-2.0 | 1.66.0 | dev (since 2026-12-06): `kyubi-settings` (the generated scope schemas), `kyubi-ui` (`formatted_body` rendering), `kyubi-automation-proto` (the protocol schema); planned: the keymap schema, golden semantic snapshots of views ([testing-and-automation.md](testing-and-automation.md#6-snapshot-tests)) | `json`, `yaml` (the semantic snapshots). Default `colors` kept. `redactions` stays off until a snapshot needs one: it pulls pest, whose stack guard brings `psm`, `stacker`, `object` and `pest_stack_guard`, four build scripts `deny.toml` does not admit (checked with `cargo deny check bans`, 2026-12-06) | API (rechecked 2026-11-29: `json` = `serde`; `yaml` and `redactions` exist). The lockfile added `console` 0.16.6 and `encode_unicode` 1.0.0 with it |
 | `rstest` | `0.29.0` | 2026-11-22 | MIT OR Apache-2.0 | 1.85.0 | dev: fixtures and named parameter tables (`#[case::name]`) in any shell crate's tests ([rust skill, testing](../.agents/skills/rust/references/testing.md#fixtures-with-rstest)). A `const` table with one loop is an equal alternative that needs no crate | defaults `async-timeout`, `crate-name` | API, read 2026-11-29. The rust skill's testing reference says breaking 0.x releases are frequent; the caret on `0.29` pins the minor |
 | `mockall` | `0.15.0` | 2026-06-28 | MIT OR Apache-2.0 | 1.77.0 | dev, **candidate only**: only where the call expectations are themselves the assertion. Hand-written fakes behind kyubi-owned traits come first ([testing-and-automation.md](testing-and-automation.md)) | none (its one feature, `nightly`, stays off) | API, read 2026-11-29. No design names a use yet |
 | `matrix-sdk`, feature `testing` | `0.20.0` | 2026-11-25 | Apache-2.0 | 1.96 | dev: `kyubi-matrix` (`MatrixMockServer`) | `testing` = `matrix-sdk-base/testing`, `matrix-sdk-sqlite?/testing`, `matrix-sdk-indexeddb?/testing`, `wiremock`, `matrix-sdk-test`, `strass`, `dep:regex` | API |
 | `matrix-sdk-test` | `0.20.0`, through `testing` | 2026-11-25 | Apache-2.0 | 1.96 | dev: sync-response builders, `EventFactory`, `async_test` | none | API; matrix-sdk requires `^0.20.0` |
 | `wiremock` | `0.6.5`, through `testing` | 2025-08-24 | MIT/Apache-2.0 | not declared | dev: the mock server under `MatrixMockServer`, re-exported as `matrix_sdk::test_utils::wiremock` for endpoints it lacks | none | API; matrix-sdk requires `^0.6.5` |
-| `libfuzzer-sys` | `0.4.13` | 2026-06-04 | (MIT OR Apache-2.0) AND NCSA | not declared | the `fuzz/` crate only | default | API |
+| `libfuzzer-sys` | `0.4.13` | 2026-06-04 | (MIT OR Apache-2.0) AND NCSA | not declared | the `fuzz/` crate only (since 2026-12-06, pinned `=0.4.13` in `fuzz/Cargo.toml`, with `html5ever` `=0.39.0` beside it for the `formatted_body` target) | default | API |
 
 Notes:
 
@@ -749,11 +749,14 @@ Notes:
 - **`fuzz/` is a third Cargo workspace.** `cargo fuzz init` creates it
   with its own `[workspace]`, outside the two in
   [Two workspaces](#two-workspaces-and-the-libsqlite3-sys-conflict).
-  cargo-fuzz needs nightly, so fuzzing runs as its own Linux CI job with
-  `cargo +nightly fuzz run <target>`. Installing nightly waits on the
-  user. Whether it also runs on Windows with MSVC AddressSanitizer is
-  [Q94](open-questions.md#settled-by-a-test-or-prototype). The targets
-  are listed in
+  cargo-fuzz needs nightly, so fuzzing runs as its own Linux CI job
+  (`.github/workflows/fuzz.yml`) and locally through `just fuzz`, with
+  `cargo +nightly fuzz run <target>`. It also runs on Windows with MSVC
+  AddressSanitizer
+  ([Q94](open-questions.md#settled-by-a-test-or-prototype), answered
+  2026-12-06). `fuzz/` keeps its own `Cargo.lock` and its build output
+  in `fuzz/target/`, and `cargo deny` does not check it. The targets are
+  listed in
   [testing-and-automation.md](testing-and-automation.md#8-fuzzing).
   libfuzzer-sys's `NCSA` licence is allowed for it alone
   ([cargo-deny](#cargo-deny)).

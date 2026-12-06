@@ -95,7 +95,7 @@ jobs:
           cache-targets: ${{ runner.os != 'Windows' }}
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
-          tool: just@1.59.0,cargo-nextest@0.9.152
+          tool: just@1.59.0,cargo-nextest@0.9.152,cargo-insta@1.49.0
       - run: just test
 
   # Verus with --no-cheating, and the plain-cargo erasure build, on Linux and

@@ -1,0 +1,2283 @@
+---
+source: crates/kyubi-automation-proto/tests/it/main.rs
+expression: schema
+---
+{
+  "protocol_version": 6,
+  "discovery": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Discovery",
+    "description": "What the app writes to `<data root>/automation/<pid>.json`, owner-only.",
+    "type": "object",
+    "properties": {
+      "pid": {
+        "description": "The app's process ID.",
+        "type": "integer",
+        "format": "uint32",
+        "minimum": 0
+      },
+      "started_at": {
+        "description": "When the app started, in Unix milliseconds.",
+        "type": "integer",
+        "format": "uint64",
+        "minimum": 0
+      },
+      "endpoint": {
+        "description": "The endpoint: a named pipe path on Windows, a socket path elsewhere.",
+        "type": "string"
+      },
+      "token": {
+        "description": "The connection token, 64 hex digits.",
+        "type": "string"
+      },
+      "protocol_version": {
+        "description": "[`PROTOCOL_VERSION`] of the app.",
+        "type": "integer",
+        "format": "uint32",
+        "minimum": 0
+      },
+      "build_id": {
+        "description": "The build ID, which carries the release-check sentinel.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "pid",
+      "started_at",
+      "endpoint",
+      "token",
+      "protocol_version",
+      "build_id"
+    ]
+  },
+  "request": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Request",
+    "description": "One request from `kyubi-ctl`.",
+    "oneOf": [
+      {
+        "description": "The first message: the token and the client's protocol version.",
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "hello"
+          },
+          "token": {
+            "description": "The token from the discovery file.",
+            "type": "string"
+          },
+          "protocol_version": {
+            "description": "The client's [`PROTOCOL_VERSION`].",
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "op",
+          "token",
+          "protocol_version"
+        ]
+      },
+      {
+        "description": "List every registered action with its documentation.",
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "actions"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      },
+      {
+        "description": "Dispatch one action by name, with optional JSON arguments, to the\nfocused element.",
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "do"
+          },
+          "action": {
+            "description": "`namespace::Name`.",
+            "type": "string"
+          },
+          "args": {
+            "description": "The action's arguments, or null.",
+            "default": null
+          }
+        },
+        "required": [
+          "op",
+          "action"
+        ]
+      },
+      {
+        "description": "Send keystrokes through the real keymap, space-separated as GPUI\nwrites them (`ctrl-w v`).",
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "keys"
+          },
+          "keys": {
+            "description": "The keystrokes.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "keys"
+        ]
+      },
+      {
+        "description": "The semantic snapshot: regions, groups, panels, focus and the\npanels' view models. Display text is redacted to a length marker\nunless `unredacted` is set and the session is a fixture automation\nsession.",
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "snapshot"
+          },
+          "unredacted": {
+            "description": "Ask for the display text in clear.",
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "op"
+        ]
+      },
+      {
+        "description": "Type text into the focused element, one keystroke per character,\nthrough the real keymap.",
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "type"
+          },
+          "text": {
+            "description": "The text.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "text"
+        ]
+      },
+      {
+        "description": "The idle signal's inputs.",
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "idle"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      },
+      {
+        "description": "The log outline (D22): records after `since`, with the stored,\nredacted values of the fields named in `show` only.",
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "logs"
+          },
+          "since": {
+            "description": "The last sequence number already seen; 0 for all.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "default": 0
+          },
+          "show": {
+            "description": "Field names whose values to include.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          }
+        },
+        "required": [
+          "op"
+        ]
+      },
+      {
+        "description": "Render the window to a PNG file at `path`.",
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "screenshot"
+          },
+          "path": {
+            "description": "An absolute path the app writes the PNG to.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "path"
+        ]
+      },
+      {
+        "description": "Close the window and exit.",
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "shutdown"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      },
+      {
+        "description": "Whether this automation session is a fixture one. `kyubi-ctl`'s\nOS-channel `a11y` subcommands ask before they read the OS tree,\nwhich bypasses the snapshot's redaction. The app draws a frame\nfirst, so that the OS tree is current.",
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "session"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      },
+      {
+        "description": "The accessibility tree GPUI last sent to the platform\n(`Window::debug_a11y_tree_json`), after drawing a frame. Labels,\nvalues and descriptions are redacted to a length marker unless\n`unredacted` is set and the session is a fixture automation session.",
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "a11y_dump"
+          },
+          "unredacted": {
+            "description": "Ask for the text in clear.",
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "op"
+        ]
+      }
+    ]
+  },
+  "response": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Response",
+    "description": "One response from the app.",
+    "oneOf": [
+      {
+        "description": "The answer to `hello`.",
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string",
+            "const": "hello"
+          },
+          "protocol_version": {
+            "description": "The app's [`PROTOCOL_VERSION`].",
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "build_id": {
+            "description": "The app's build ID.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "result",
+          "protocol_version",
+          "build_id"
+        ]
+      },
+      {
+        "description": "The answer to `actions`.",
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string",
+            "const": "actions"
+          },
+          "actions": {
+            "description": "Every action, sorted by name.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/ActionInfo"
+            }
+          }
+        },
+        "required": [
+          "result",
+          "actions"
+        ]
+      },
+      {
+        "description": "The request succeeded and has no other payload.",
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string",
+            "const": "done"
+          }
+        },
+        "required": [
+          "result"
+        ]
+      },
+      {
+        "description": "The answer to `do` and `keys`: the input was dispatched and the next\nframe drawn.",
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string",
+            "const": "dispatched"
+          },
+          "revision_changed": {
+            "description": "Whether the workspace changed (its edit revision moved).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "result",
+          "revision_changed"
+        ]
+      },
+      {
+        "description": "The answer to `snapshot`.",
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string",
+            "const": "snapshot"
+          }
+        },
+        "$ref": "#/$defs/Snapshot",
+        "required": [
+          "result"
+        ]
+      },
+      {
+        "description": "The answer to `logs`.",
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string",
+            "const": "logs"
+          },
+          "records": {
+            "description": "The records, oldest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/LogOutline"
+            }
+          }
+        },
+        "required": [
+          "result",
+          "records"
+        ]
+      },
+      {
+        "description": "The answer to `idle`.",
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string",
+            "const": "idle"
+          },
+          "busy": {
+            "description": "Operations the UI waits on that are in flight.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "revision": {
+            "description": "The workspace's edit revision.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "data_revision": {
+            "description": "The account-data revision.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "result",
+          "busy",
+          "revision",
+          "data_revision"
+        ]
+      },
+      {
+        "description": "The answer to `session`.",
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string",
+            "const": "session"
+          },
+          "fixture": {
+            "description": "Whether every account in the session is on the harness\nhomeserver, so it is a fixture automation session.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "result",
+          "fixture"
+        ]
+      },
+      {
+        "description": "The answer to `a11y_dump`: GPUI's JSON dump, with its text\nredacted unless revealed.",
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string",
+            "const": "a11y_tree"
+          },
+          "tree": {
+            "description": "The dump: `root`, `gpui_focus`, `frame` and `nodes`."
+          },
+          "unredacted": {
+            "description": "Whether the text in it is in clear.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "result",
+          "tree",
+          "unredacted"
+        ]
+      },
+      {
+        "description": "The request failed.",
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string",
+            "const": "error"
+          },
+          "code": {
+            "description": "A stable machine-readable code.",
+            "$ref": "#/$defs/ErrorCode"
+          },
+          "message": {
+            "description": "A message that names the step, never the data.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "result",
+          "code",
+          "message"
+        ]
+      }
+    ],
+    "$defs": {
+      "ActionInfo": {
+        "description": "One registered action.",
+        "type": "object",
+        "properties": {
+          "name": {
+            "description": "`namespace::Name`.",
+            "type": "string"
+          },
+          "doc": {
+            "description": "The first line of its documentation, if it has any.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "RegionSnapshot": {
+        "description": "One region of the workspace.",
+        "type": "object",
+        "properties": {
+          "region": {
+            "description": "`centre`, `left`, `right` or `bottom`.",
+            "type": "string"
+          },
+          "visibility": {
+            "description": "`shown`, `hidden` or `auto_hide`; always `shown` for the centre.",
+            "type": "string"
+          },
+          "size": {
+            "description": "The dock's size in text units, or 0 for the centre.",
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "tree": {
+            "description": "The region's tree, or none for an empty dock.",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/NodeSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "region",
+          "visibility",
+          "size"
+        ]
+      },
+      "NodeSnapshot": {
+        "description": "One node of a layout tree.",
+        "oneOf": [
+          {
+            "description": "A split with its children and their weights.",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "split"
+              },
+              "id": {
+                "description": "The node's ID, as `index.generation`.",
+                "type": "string"
+              },
+              "axis": {
+                "description": "`horizontal` (side by side) or `vertical` (stacked).",
+                "type": "string"
+              },
+              "weights": {
+                "description": "Weights in basis points, summing to 10 000.",
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "uint32",
+                  "minimum": 0
+                }
+              },
+              "children": {
+                "description": "The children, in order.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/NodeSnapshot"
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "id",
+              "axis",
+              "weights",
+              "children"
+            ]
+          },
+          {
+            "description": "A tab group with its panels.",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "tab_group"
+              },
+              "id": {
+                "description": "The node's ID, as `index.generation`.",
+                "type": "string"
+              },
+              "panels": {
+                "description": "The panels, in tab order.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/PanelSnapshot"
+                }
+              },
+              "active": {
+                "description": "The index of the active panel.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "collapsed": {
+                "description": "Whether the group is collapsed to a strip.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "kind",
+              "id",
+              "panels",
+              "active",
+              "collapsed"
+            ]
+          }
+        ]
+      },
+      "PanelSnapshot": {
+        "description": "One panel.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "description": "The panel's `PanelId`.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "view": {
+            "description": "The view kind, such as `start`, `room_list` or `log`.",
+            "type": "string"
+          },
+          "label": {
+            "description": "The panel's accessible label, or a length marker for a timeline's\nroom name.",
+            "type": "string"
+          },
+          "model": {
+            "description": "The panel's view model, for the views that have one.",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/PanelModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "view",
+          "label"
+        ]
+      },
+      "PanelModel": {
+        "description": "A panel's view model.",
+        "oneOf": [
+          {
+            "description": "The navigator (D38).",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "navigator"
+              },
+              "account": {
+                "description": "The browsed account, `acct:<n>`; none before any account.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "rail": {
+                "description": "The account rail: one marker per account of the window's profile.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/RailSnapshot"
+                }
+              },
+              "tabs": {
+                "description": "The pinned tab, then the browsed account's space tabs.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/TabSnapshot"
+                }
+              },
+              "entries": {
+                "description": "The chosen tab's rooms, in display order, each seen through the\nbrowsed account.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/EntrySnapshot"
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "rail",
+              "tabs",
+              "entries"
+            ]
+          },
+          {
+            "description": "A timeline of (account, room).",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "timeline"
+              },
+              "account": {
+                "description": "`acct:<n>`: the account the panel is bound to.",
+                "type": "string"
+              },
+              "account_label": {
+                "description": "That account's label, or a length marker.",
+                "type": "string"
+              },
+              "room": {
+                "description": "`room:<k>`.",
+                "type": "string"
+              },
+              "room_name": {
+                "description": "The room's name, or a length marker.",
+                "type": "string"
+              },
+              "rows": {
+                "description": "The loaded message and event rows, oldest first.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/RowSnapshot"
+                }
+              },
+              "draft_chars": {
+                "description": "How many characters the composer's draft holds.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "selected": {
+                "description": "`msg:<k>`: the selected row.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reply_to": {
+                "description": "`msg:<k>`: the row the next message replies to.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "pinned": {
+                "description": "The pinned-events list above the rows, while it is shown.",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PinnedSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "report": {
+                "description": "The report dialog, while it is open.",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ReportSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "confirm": {
+                "description": "The confirmation before acting on a row decrypted with another\naccount's keys, while it waits (D46).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ConfirmSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "send_as": {
+                "description": "The confirmation `composer.confirm_send` asks for, while a send\nwaits for it.",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/SendAsSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              }
+            },
+            "required": [
+              "kind",
+              "account",
+              "account_label",
+              "room",
+              "room_name",
+              "rows",
+              "draft_chars"
+            ]
+          },
+          {
+            "description": "A settings editor, for one account or for the window.",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "settings"
+              },
+              "account": {
+                "description": "`acct:<n>` for an account's editor; none for the window's.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "targets": {
+                "description": "The scopes it can edit: `application`, `profile:<name>`,\n`account`.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/SettingsTargetSnapshot"
+                }
+              },
+              "format": {
+                "description": "The edited file's format: `jsonc`, `toml` or `yaml`.",
+                "type": "string"
+              },
+              "notice": {
+                "description": "The YAML style notice (D40), while the edited file is YAML.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "editing": {
+                "description": "Whether the value field is open.",
+                "type": "boolean"
+              },
+              "draft_chars": {
+                "description": "How many characters the value field holds.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "message": {
+                "description": "The editor's last message: a write's outcome or a refusal. It\nnames the step, never a value.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "error": {
+                "description": "Whether that message reports a failure.",
+                "type": "boolean"
+              },
+              "rows": {
+                "description": "Every registered setting, in the editor's order.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/SettingRowSnapshot"
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "targets",
+              "format",
+              "editing",
+              "draft_chars",
+              "error",
+              "rows"
+            ]
+          },
+          {
+            "description": "A space browser: one space's children, browsed as one account\n(features-and-mscs.md, Spaces).",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "space_browser"
+              },
+              "account": {
+                "description": "`acct:<n>`: the account the panel browses as, which alone pages\nthe space's hierarchy.",
+                "type": "string"
+              },
+              "account_label": {
+                "description": "That account's label, or a length marker.",
+                "type": "string"
+              },
+              "space": {
+                "description": "`space:<k>`: the space as the window interns it; kept when the\npanel browses as another account.",
+                "type": "string"
+              },
+              "space_name": {
+                "description": "The space's name, or a length marker.",
+                "type": "string"
+              },
+              "paging": {
+                "description": "`more`, `loading`, `end` or `failed`.",
+                "type": "string"
+              },
+              "entries": {
+                "description": "The children loaded so far, in the SDK's order.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/SpaceEntrySnapshot"
+                }
+              },
+              "confirm": {
+                "description": "`room:<k>`: the child the browser asks to join, while it waits.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "preview": {
+                "description": "A child's summary, while the browser shows it (`spaces::Preview`).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/SpacePreviewSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "leave": {
+                "description": "The leave question, while it waits (`spaces::Leave`).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/SpaceLeaveSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "edit": {
+                "description": "An edit of the space's children, while it waits\n(`spaces::AddChild`, `spaces::RemoveChild`).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/SpaceEditSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              }
+            },
+            "required": [
+              "kind",
+              "account",
+              "account_label",
+              "space",
+              "space_name",
+              "paging",
+              "entries"
+            ]
+          },
+          {
+            "description": "A thread panel: one thread's rows, seen through one account\n(features-and-mscs.md, Threads).",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "thread"
+              },
+              "account": {
+                "description": "`acct:<n>`: the account the panel is bound to.",
+                "type": "string"
+              },
+              "account_label": {
+                "description": "That account's label, or a length marker.",
+                "type": "string"
+              },
+              "room": {
+                "description": "`room:<k>`.",
+                "type": "string"
+              },
+              "room_name": {
+                "description": "The room's name, or a length marker.",
+                "type": "string"
+              },
+              "thread": {
+                "description": "`thread:<k>`.",
+                "type": "string"
+              },
+              "root_sender": {
+                "description": "The root's sender, or a length marker, once loaded.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "root_text": {
+                "description": "The root's text, or a length marker, once loaded.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "rows": {
+                "description": "The loaded rows, oldest first, the root among them.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/RowSnapshot"
+                }
+              },
+              "draft_chars": {
+                "description": "How many characters the composer's draft holds.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "selected": {
+                "description": "`msg:<k>`: the selected row.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "subscription": {
+                "description": "`unavailable`, `unknown`, `unsubscribed` or `subscribed`.",
+                "type": "string"
+              },
+              "subscription_offered": {
+                "description": "Whether subscribing is offered here (TH-11).",
+                "type": "boolean"
+              },
+              "mark": {
+                "description": "`none`, `quiet`, `unread` or `mention` (TH-5).",
+                "type": "string"
+              },
+              "count": {
+                "description": "What the thread adds to its room's count.",
+                "type": "integer",
+                "format": "uint64",
+                "minimum": 0
+              },
+              "mentions": {
+                "description": "Its unread mentions.",
+                "type": "integer",
+                "format": "uint64",
+                "minimum": 0
+              },
+              "send_as": {
+                "description": "The confirmation `composer.confirm_send` asks for, while a reply\nwaits for it.",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/SendAsSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              }
+            },
+            "required": [
+              "kind",
+              "account",
+              "account_label",
+              "room",
+              "room_name",
+              "thread",
+              "rows",
+              "draft_chars",
+              "subscription",
+              "subscription_offered",
+              "mark",
+              "count",
+              "mentions"
+            ]
+          },
+          {
+            "description": "A room's thread list, seen through one account.",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "thread_list"
+              },
+              "account": {
+                "description": "`acct:<n>`.",
+                "type": "string"
+              },
+              "account_label": {
+                "description": "That account's label, or a length marker.",
+                "type": "string"
+              },
+              "room": {
+                "description": "`room:<k>`.",
+                "type": "string"
+              },
+              "room_name": {
+                "description": "The room's name, or a length marker.",
+                "type": "string"
+              },
+              "filter": {
+                "description": "`all` or `mine` (TH-10).",
+                "type": "string"
+              },
+              "paging": {
+                "description": "`loading`, `more`, `end` or `failed`.",
+                "type": "string"
+              },
+              "entries": {
+                "description": "The threads the filter shows, in the SDK's order.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/ThreadEntrySnapshot"
+                }
+              },
+              "selected": {
+                "description": "`thread:<k>`: the selected thread.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "room_unread": {
+                "description": "Whether the room badge shows unread (TH-7).",
+                "type": "boolean"
+              },
+              "room_count": {
+                "description": "The room badge's count (TH-6).",
+                "type": "integer",
+                "format": "uint64",
+                "minimum": 0
+              },
+              "room_mentions": {
+                "description": "The room badge's mentions (TH-6).",
+                "type": "integer",
+                "format": "uint64",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "kind",
+              "account",
+              "account_label",
+              "room",
+              "room_name",
+              "filter",
+              "paging",
+              "entries",
+              "room_unread",
+              "room_count",
+              "room_mentions"
+            ]
+          }
+        ]
+      },
+      "RailSnapshot": {
+        "description": "One marker of the navigator's account rail.",
+        "type": "object",
+        "properties": {
+          "ref": {
+            "description": "`acct:<n>`.",
+            "type": "string"
+          },
+          "label": {
+            "description": "Its label, or a length marker.",
+            "type": "string"
+          },
+          "colour": {
+            "description": "Its marker colour's position in the eight-colour palette, from 0.",
+            "type": "integer",
+            "format": "uint8",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "tag": {
+            "description": "Its marker tag, or a length marker; none when no tag is set.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "selected": {
+            "description": "Whether it is the browsed account.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ref",
+          "label",
+          "colour",
+          "selected"
+        ]
+      },
+      "TabSnapshot": {
+        "description": "One space tab of the navigator.",
+        "type": "object",
+        "properties": {
+          "ref": {
+            "description": "`tab:outside` for the pinned tab of rooms outside any space, or\n`space:<k>`.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The space's name, or a length marker; the pinned tab's title.",
+            "type": "string"
+          },
+          "selected": {
+            "description": "Whether it is the chosen tab.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ref",
+          "name",
+          "selected"
+        ]
+      },
+      "EntrySnapshot": {
+        "description": "One room entry of the navigator's tree.",
+        "type": "object",
+        "properties": {
+          "ref": {
+            "description": "`room:<k>`.",
+            "type": "string"
+          },
+          "account": {
+            "description": "`acct:<n>`.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The room's name, or a length marker.",
+            "type": "string"
+          },
+          "selected": {
+            "description": "Whether it is selected.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ref",
+          "account",
+          "name",
+          "selected"
+        ]
+      },
+      "RowSnapshot": {
+        "description": "One timeline row.",
+        "type": "object",
+        "properties": {
+          "ref": {
+            "description": "`msg:<k>`.",
+            "type": "string"
+          },
+          "from": {
+            "description": "`user:<k>`, for event rows.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "own": {
+            "description": "Whether the panel's account sent it.",
+            "type": "boolean"
+          },
+          "state": {
+            "description": "`remote`, `sending`, `sent` or `failed`.",
+            "type": "string"
+          },
+          "text": {
+            "description": "The message text, or a length marker; none for a non-message row.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "undecryptable": {
+            "description": "Whether the account could not decrypt it and nothing shows it.",
+            "type": "boolean"
+          },
+          "pool": {
+            "description": "How the key pool stands for it (D46).",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/PoolRowSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "thread": {
+            "description": "Its place in a thread, in a room's main timeline; none in a\nthread panel.",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/RowThreadSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "ref",
+          "own",
+          "state",
+          "undecryptable"
+        ]
+      },
+      "PoolRowSnapshot": {
+        "description": "A row's place in the key pool (D46).",
+        "type": "object",
+        "properties": {
+          "state": {
+            "description": "`shown`, with the shared-key badge, or `hidden` by the account's\ntrust setting.",
+            "type": "string"
+          },
+          "by": {
+            "description": "`acct:<n>`: the account whose keys decrypted it, when it is in the\nwindow.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "by_label": {
+            "description": "That account's label, or a length marker.",
+            "type": "string"
+          },
+          "text": {
+            "description": "The badge's or the notice's text, or a length marker.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "by_label",
+          "text"
+        ]
+      },
+      "RowThreadSnapshot": {
+        "description": "A main-timeline row's place in a thread (features-and-mscs.md, Threads).",
+        "type": "object",
+        "properties": {
+          "thread": {
+            "description": "`thread:<k>`, the key the thread list and the thread panel use.",
+            "type": "string"
+          },
+          "role": {
+            "description": "`root` for the row that roots the thread; `reply` for a thread reply\nshown inline, whose link is `kyubi.panel.timeline.<p>.row.<k>.thread`.",
+            "type": "string"
+          },
+          "replies": {
+            "description": "A root's reply count.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0
+          },
+          "latest_sender": {
+            "description": "A root's latest reply's sender, or a length marker, once known.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "latest_text": {
+            "description": "A root's latest reply's text, or a length marker, once known.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mark": {
+            "description": "A root's mark, `none`, `quiet`, `unread` or `mention` (TH-5), once\nits facts are read: where the threads module is active.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "count": {
+            "description": "What the root's thread adds to its room's count, with the mark.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0
+          },
+          "mentions": {
+            "description": "The root's thread's unread mentions, with the mark.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "thread",
+          "role"
+        ]
+      },
+      "PinnedSnapshot": {
+        "description": "A timeline's shown pinned-events list.",
+        "type": "object",
+        "properties": {
+          "entries": {
+            "description": "The pinned events, in the SDK's order.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/PinnedEntrySnapshot"
+            }
+          },
+          "selected": {
+            "description": "`pin:<k>`: the selected entry.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "entries"
+        ]
+      },
+      "PinnedEntrySnapshot": {
+        "description": "One pinned event.",
+        "type": "object",
+        "properties": {
+          "reference": {
+            "description": "`pin:<k>`: the entry.",
+            "type": "string"
+          },
+          "from": {
+            "description": "`user:<k>`: its sender.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "description": "Its text, or a length marker.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reference",
+          "text"
+        ]
+      },
+      "ReportSnapshot": {
+        "description": "A timeline's open report dialog. The reason is the user's text and is\ngiven by length only, whatever the redaction.",
+        "type": "object",
+        "properties": {
+          "subject": {
+            "description": "`room`, `event` or `user`.",
+            "type": "string"
+          },
+          "row": {
+            "description": "`msg:<k>`: the reported row, for an event or its sender.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason_chars": {
+            "description": "How many characters the reason holds.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "subject",
+          "reason_chars"
+        ]
+      },
+      "ConfirmSnapshot": {
+        "description": "The confirmation before acting on a row the key pool decrypted.",
+        "type": "object",
+        "properties": {
+          "action": {
+            "description": "`reply`, `quote` or `react`.",
+            "type": "string"
+          },
+          "row": {
+            "description": "`msg:<k>`: the row.",
+            "type": "string"
+          },
+          "by": {
+            "description": "`acct:<n>`: the account whose keys decrypted it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "description": "The dialog's text, or a length marker.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "row",
+          "text"
+        ]
+      },
+      "SendAsSnapshot": {
+        "description": "The confirmation `composer.confirm_send` asks for before a send.",
+        "type": "object",
+        "properties": {
+          "send": {
+            "description": "`message`, `reply` or `react`.",
+            "type": "string"
+          },
+          "account": {
+            "description": "`acct:<n>`: the account the send goes out as.",
+            "type": "string"
+          },
+          "text": {
+            "description": "The dialog's text, which names that account, or a length marker.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "send",
+          "account",
+          "text"
+        ]
+      },
+      "SettingsTargetSnapshot": {
+        "description": "One scope a settings editor can edit.",
+        "type": "object",
+        "properties": {
+          "name": {
+            "description": "`application`, `profile:<name>` or `account`.",
+            "type": "string"
+          },
+          "selected": {
+            "description": "Whether it is the edited scope.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "selected"
+        ]
+      },
+      "SettingRowSnapshot": {
+        "description": "One setting of a settings editor.",
+        "type": "object",
+        "properties": {
+          "key": {
+            "description": "The setting's key, such as `composer.send_key`.",
+            "type": "string"
+          },
+          "value": {
+            "description": "Its value in the editor's context, as JSON, or a length marker.",
+            "type": "string"
+          },
+          "origin": {
+            "description": "Where the value came from: `default`, `application`,\n`profile:<name>`, `account`, `space`, `room`, `session`,\n`command-line`, `policy`, `machine-policy` or `derived-policy`.",
+            "type": "string"
+          },
+          "here": {
+            "description": "The edited scope's own value, as JSON, or a length marker; none when\nthe edited scope does not set it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "refusal": {
+            "description": "Why the edited scope may not hold it, as the core's reason code.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "overridden_by": {
+            "description": "Later layers that win over the edited scope's value.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "limited_by": {
+            "description": "Layers that made the value safer or clamped it.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "managed_by": {
+            "description": "The policy layer that pins the value, when one does.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "also_set_in": {
+            "description": "Other file sections that set it.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "selected": {
+            "description": "Whether it is selected.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "value",
+          "origin",
+          "overridden_by",
+          "limited_by",
+          "also_set_in",
+          "selected"
+        ]
+      },
+      "SpaceEntrySnapshot": {
+        "description": "One child of a space browser.",
+        "type": "object",
+        "properties": {
+          "ref": {
+            "description": "`room:<k>`, the child's key in the panel account's interner.",
+            "type": "string"
+          },
+          "entry": {
+            "description": "The interned (account, room) context its accessibility ID carries:\n`kyubi.panel.space_browser.<p>.entry.<entry>`.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "name": {
+            "description": "Its name, or a length marker.",
+            "type": "string"
+          },
+          "topic": {
+            "description": "Its topic, or a length marker.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "`space` or `room`.",
+            "type": "string"
+          },
+          "members": {
+            "description": "How many members have joined it.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "join_rule": {
+            "description": "`public`, `invite`, `knock`, `restricted`, `knock_restricted`,\n`private` or `other`.",
+            "type": "string"
+          },
+          "membership": {
+            "description": "The panel account's membership: `joined`, `invited`, `knocked`,\n`left`, `banned` or `none`.",
+            "type": "string"
+          },
+          "suggested": {
+            "description": "Whether the space suggests it.",
+            "type": "boolean"
+          },
+          "selected": {
+            "description": "Whether it is selected.",
+            "type": "boolean"
+          },
+          "joined_by": {
+            "description": "`acct:<n>`: the local accounts that have joined it, from their own\nroom lists.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          },
+          "depth": {
+            "description": "0 for a child of the browser's space, one more for each subspace\nabove it that is shown in place (`spaces::Expand`).",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0,
+            "default": 0
+          },
+          "expanded": {
+            "description": "Whether it is a subspace shown in place.",
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "ref",
+          "entry",
+          "name",
+          "kind",
+          "members",
+          "join_rule",
+          "membership",
+          "suggested",
+          "selected"
+        ]
+      },
+      "SpacePreviewSnapshot": {
+        "description": "A child's summary in a space browser, through the panel's account.",
+        "type": "object",
+        "properties": {
+          "ref": {
+            "description": "`room:<k>`, the child.",
+            "type": "string"
+          },
+          "state": {
+            "description": "`loading`, `shown` or `failed`.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Its name, or a length marker, once shown.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "topic": {
+            "description": "Its topic, or a length marker, once shown.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "`space` or `room`.",
+            "type": "string"
+          },
+          "members": {
+            "description": "How many members have joined it.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "join_rule": {
+            "description": "Its join rule, as a space entry names it.",
+            "type": "string"
+          },
+          "membership": {
+            "description": "The panel account's membership, as a space entry names it.",
+            "type": "string"
+          },
+          "world_readable": {
+            "description": "Whether anyone may read its history, when the server says.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "ref",
+          "state",
+          "kind",
+          "members",
+          "join_rule",
+          "membership"
+        ]
+      },
+      "SpaceLeaveSnapshot": {
+        "description": "A space browser's leave question.",
+        "type": "object",
+        "properties": {
+          "loading": {
+            "description": "Whether the account has not listed the rooms yet.",
+            "type": "boolean"
+          },
+          "rooms": {
+            "description": "The space and the rooms under it the account has joined, deepest\nfirst, the space last.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/LeaveRoomSnapshot"
+            }
+          }
+        },
+        "required": [
+          "loading",
+          "rooms"
+        ]
+      },
+      "LeaveRoomSnapshot": {
+        "description": "One room of a leave question.",
+        "type": "object",
+        "properties": {
+          "ref": {
+            "description": "`room:<k>`.",
+            "type": "string"
+          },
+          "entry": {
+            "description": "The interned (account, room) context its accessibility ID carries:\n`kyubi.panel.space_browser.<p>.leave.<entry>`.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "name": {
+            "description": "Its name, or a length marker.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "`space` or `room`.",
+            "type": "string"
+          },
+          "target": {
+            "description": "Whether it is the browser's own space, which is always left.",
+            "type": "boolean"
+          },
+          "last_owner": {
+            "description": "Whether the account is its last owner.",
+            "type": "boolean"
+          },
+          "chosen": {
+            "description": "Whether it is chosen to leave.",
+            "type": "boolean"
+          },
+          "selected": {
+            "description": "Whether it is selected.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ref",
+          "entry",
+          "name",
+          "kind",
+          "target",
+          "last_owner",
+          "chosen",
+          "selected"
+        ]
+      },
+      "SpaceEditSnapshot": {
+        "description": "An edit of a space's children.",
+        "type": "object",
+        "properties": {
+          "kind": {
+            "description": "`add` or `remove`.",
+            "type": "string"
+          },
+          "loading": {
+            "description": "Whether the accounts are still being asked.",
+            "type": "boolean"
+          },
+          "account": {
+            "description": "`acct:<n>`: the account offered.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "offered": {
+            "description": "`acct:<n>`: every account the core offers.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "picking": {
+            "description": "Whether the room picker is open for it.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "loading",
+          "offered",
+          "picking"
+        ]
+      },
+      "ThreadEntrySnapshot": {
+        "description": "One thread of a thread list.",
+        "type": "object",
+        "properties": {
+          "ref": {
+            "description": "`thread:<k>`; its accessibility ID is\n`kyubi.panel.thread_list.<p>.entry.<k>`.",
+            "type": "string"
+          },
+          "root_sender": {
+            "description": "The root's sender, or a length marker.",
+            "type": "string"
+          },
+          "root_text": {
+            "description": "The root's text, or a length marker.",
+            "type": "string"
+          },
+          "replies": {
+            "description": "How many replies it has.",
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "mark": {
+            "description": "`none`, `quiet`, `unread` or `mention` (TH-5).",
+            "type": "string"
+          },
+          "count": {
+            "description": "What it adds to its room's count.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "mentions": {
+            "description": "Its unread mentions.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "subscription": {
+            "description": "`unavailable`, `unknown`, `unsubscribed` or `subscribed`.",
+            "type": "string"
+          },
+          "participated": {
+            "description": "Whether the user started it or replied in it.",
+            "type": "boolean"
+          },
+          "mentioned": {
+            "description": "Whether someone mentioned the user in it.",
+            "type": "boolean"
+          },
+          "selected": {
+            "description": "Whether it is selected.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ref",
+          "root_sender",
+          "root_text",
+          "replies",
+          "mark",
+          "count",
+          "mentions",
+          "subscription",
+          "participated",
+          "mentioned",
+          "selected"
+        ]
+      },
+      "AccountSnapshot": {
+        "description": "One account.",
+        "type": "object",
+        "properties": {
+          "ref": {
+            "description": "`acct:<n>`.",
+            "type": "string"
+          },
+          "label": {
+            "description": "Its label, or a length marker.",
+            "type": "string"
+          },
+          "state": {
+            "description": "`starting`, `syncing`, `offline`, `error`, `soft_logged_out`,\n`signed_out` or `stopped`; and `locked`, `waiting_for_tor`, `paused`\nor `unsupported` once an account can be in those states.",
+            "type": "string"
+          },
+          "rooms": {
+            "description": "How many rooms it lists.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "ref",
+          "label",
+          "state",
+          "rooms"
+        ]
+      },
+      "HintSnapshot": {
+        "description": "One label of hint mode.",
+        "type": "object",
+        "properties": {
+          "label": {
+            "description": "The label's letters.",
+            "type": "string"
+          },
+          "target": {
+            "description": "The target: `group:<index.generation>` or\n`row:<panel>:msg:<row key>`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "target"
+        ]
+      },
+      "NotificationsSnapshot": {
+        "description": "How the process delivers desktop notifications. An automation session\nwithholds every one from the operating system.",
+        "type": "object",
+        "properties": {
+          "delivery": {
+            "description": "`system` (posted to the operating system) or `withheld` (decided\nand recorded, never posted).",
+            "type": "string"
+          },
+          "posted": {
+            "description": "How many were posted to the operating system.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "withheld": {
+            "description": "How many the core said to show and were withheld.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "do_not_disturb": {
+            "description": "Whether \"do not disturb\" is on.",
+            "type": "boolean",
+            "default": false
+          },
+          "badge": {
+            "description": "The highlight total the window title shows.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "default": 0
+          }
+        },
+        "required": [
+          "delivery",
+          "posted",
+          "withheld"
+        ]
+      },
+      "Snapshot": {
+        "description": "The semantic snapshot of a window: what the core's layout says, plus\neach panel's view kind and label.",
+        "type": "object",
+        "properties": {
+          "appearance": {
+            "description": "Light or dark, as the app resolved it.",
+            "type": "string"
+          },
+          "regions": {
+            "description": "The centre, then the left, right and bottom docks.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/RegionSnapshot"
+            }
+          },
+          "focus_group": {
+            "description": "The focused tab group's ID, as `index.generation`.",
+            "type": "string"
+          },
+          "focus_panel": {
+            "description": "The focused panel's ID.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "zoomed": {
+            "description": "The zoomed tab group, if any.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revision": {
+            "description": "The workspace's edit revision.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "data_revision": {
+            "description": "The account-data revision.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "busy": {
+            "description": "Operations the UI waits on that are in flight.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "unredacted": {
+            "description": "Whether display text is in clear: only when asked for and the\nsession is a fixture automation session.",
+            "type": "boolean"
+          },
+          "accounts": {
+            "description": "The accounts, as `acct:<n>` in the order they were added.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/AccountSnapshot"
+            }
+          },
+          "hints": {
+            "description": "The labels hint mode shows, while it runs.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/HintSnapshot"
+            },
+            "default": []
+          },
+          "announcement": {
+            "description": "What the live-region announcer says now, if anything: display\ntext, redacted like the rest.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "notifications": {
+            "description": "How the process delivers desktop notifications, and how many went\neach way.",
+            "$ref": "#/$defs/NotificationsSnapshot",
+            "default": {
+              "delivery": "",
+              "posted": 0,
+              "withheld": 0,
+              "do_not_disturb": false,
+              "badge": 0
+            }
+          }
+        },
+        "required": [
+          "appearance",
+          "regions",
+          "focus_group",
+          "focus_panel",
+          "revision",
+          "data_revision",
+          "busy",
+          "unredacted",
+          "accounts"
+        ]
+      },
+      "LogOutline": {
+        "description": "One log record's outline: names and types, and values only of the\nfields asked for.",
+        "type": "object",
+        "properties": {
+          "seq": {
+            "description": "The record's sequence number in this run.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "time_ms": {
+            "description": "When it was recorded, in Unix milliseconds.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "level": {
+            "description": "Its level.",
+            "type": "string"
+          },
+          "target": {
+            "description": "The module path that emitted it.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The event's name.",
+            "type": "string"
+          },
+          "spans": {
+            "description": "The fields of the spans it is in.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/FieldOutline"
+            }
+          },
+          "fields": {
+            "description": "Its own fields.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/FieldOutline"
+            }
+          }
+        },
+        "required": [
+          "seq",
+          "time_ms",
+          "level",
+          "target",
+          "name",
+          "spans",
+          "fields"
+        ]
+      },
+      "FieldOutline": {
+        "description": "One field of a record.",
+        "type": "object",
+        "properties": {
+          "name": {
+            "description": "The field's name.",
+            "type": "string"
+          },
+          "type": {
+            "description": "Its JSON type: `string`, `number` or `boolean`.",
+            "type": "string"
+          },
+          "value": {
+            "description": "Its stored, redacted value, only when asked for by name.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "type"
+        ]
+      },
+      "ErrorCode": {
+        "description": "Why a request failed.",
+        "oneOf": [
+          {
+            "description": "The first message was not a valid `hello`, or its token was wrong.",
+            "type": "string",
+            "const": "unauthorized"
+          },
+          {
+            "description": "The client is newer than the app.",
+            "type": "string",
+            "const": "protocol_mismatch"
+          },
+          {
+            "description": "The line was not a valid request.",
+            "type": "string",
+            "const": "bad_request"
+          },
+          {
+            "description": "No action has that name, or its arguments did not parse.",
+            "type": "string",
+            "const": "unknown_action"
+          },
+          {
+            "description": "The layout refused the edit the action asked for.",
+            "type": "string",
+            "const": "refused"
+          },
+          {
+            "description": "The app could not do what was asked (for example, render the frame).",
+            "type": "string",
+            "const": "failed"
+          },
+          {
+            "description": "The request needs a fixture automation session and this is not one.",
+            "type": "string",
+            "const": "not_fixture_session"
+          },
+          {
+            "description": "No assistive-technology client has activated the window's\naccessibility tree, so GPUI has built none.",
+            "type": "string",
+            "const": "a11y_inactive"
+          }
+        ]
+      }
+    }
+  }
+}

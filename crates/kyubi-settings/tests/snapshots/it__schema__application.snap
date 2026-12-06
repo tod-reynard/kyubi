@@ -1,0 +1,2535 @@
+---
+source: crates/kyubi-settings/tests/it/../schema.rs
+expression: schema(file)
+---
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "kyubi application settings",
+  "type": "object",
+  "properties": {
+    "accounts.marker_color": {
+      "description": "The colour of this account's marker. auto picks a palette colour\nfrom the account's position in the account order.",
+      "type": "string",
+      "enum": [
+        "auto",
+        "blue",
+        "orange",
+        "teal",
+        "magenta",
+        "green",
+        "purple",
+        "gold",
+        "slate"
+      ],
+      "enumDescriptions": [
+        "A palette colour chosen from the account's position in the account\norder, so accounts next to each other differ.",
+        "Blue.",
+        "Orange.",
+        "Teal.",
+        "Magenta.",
+        "Green.",
+        "Purple.",
+        "Gold.",
+        "Slate."
+      ],
+      "markdownEnumDescriptions": [
+        "A palette colour chosen from the account's position in the account\norder, so accounts next to each other differ.",
+        "Blue.",
+        "Orange.",
+        "Teal.",
+        "Magenta.",
+        "Green.",
+        "Purple.",
+        "Gold.",
+        "Slate."
+      ],
+      "title": "Marker color",
+      "markdownDescription": "The colour of this account's marker. `auto` picks a palette colour\nfrom the account's position in the account order.",
+      "default": "auto",
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "accounts.marker_tag": {
+      "type": "string",
+      "maxLength": 3,
+      "title": "Marker tag",
+      "description": "A short tag of up to three characters shown beside the marker's\ncolour. Empty shows the account's label instead.",
+      "markdownDescription": "A short tag of up to three characters shown beside the marker's\ncolour. Empty shows the account's label instead.",
+      "default": "",
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.mode": {
+      "description": "Whether kyubi is light, dark, or follows the system.",
+      "type": "string",
+      "enum": [
+        "system",
+        "light",
+        "dark"
+      ],
+      "enumDescriptions": [
+        "Follow the operating system's light or dark setting.",
+        "Always light.",
+        "Always dark."
+      ],
+      "markdownEnumDescriptions": [
+        "Follow the operating system's light or dark setting.",
+        "Always light.",
+        "Always dark."
+      ],
+      "title": "Mode",
+      "markdownDescription": "Whether kyubi is light, dark, or follows the system.",
+      "default": "system",
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "composer.confirm_send": {
+      "description": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
+      "type": "string",
+      "enum": [
+        "never",
+        "first-in-session",
+        "always"
+      ],
+      "enumDescriptions": [
+        "Never ask.",
+        "Ask before the first send of the session.",
+        "Ask before every send."
+      ],
+      "markdownEnumDescriptions": [
+        "Never ask.",
+        "Ask before the first send of the session.",
+        "Ask before every send."
+      ],
+      "title": "Confirm send",
+      "markdownDescription": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
+      "default": "never",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "composer.send_key": {
+      "description": "The key that sends the message you are writing.",
+      "type": "string",
+      "enum": [
+        "enter",
+        "ctrl-enter"
+      ],
+      "enumDescriptions": [
+        "Enter sends; Shift+Enter starts a new line.",
+        "Ctrl+Enter sends; Enter starts a new line."
+      ],
+      "markdownEnumDescriptions": [
+        "Enter sends; Shift+Enter starts a new line.",
+        "Ctrl+Enter sends; Enter starts a new line."
+      ],
+      "title": "Send key",
+      "markdownDescription": "The key that sends the message you are writing.",
+      "default": "enter",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "composer.spellcheck.languages": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string"
+      },
+      "title": "Languages",
+      "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
+      "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+      "default": [],
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "union",
+      "x-kyubi-sync": "never"
+    },
+    "encryption.backup_download": {
+      "description": "When this account downloads room keys from its key backup. Read when\nthe account starts, so a change applies to accounts added or started\nafter it.",
+      "type": "string",
+      "enum": [
+        "once",
+        "once-and-per-message"
+      ],
+      "enumDescriptions": [
+        "Download the whole backup once, after you recover this device with\nyour recovery key. A message whose key reaches the backup later\nstays unreadable on this device.",
+        "Download the whole backup once after you recover, and also fetch a\nmissing key from the backup for each message that cannot be read,\nfor keys another of your devices backs up later. Each fetch is a\nrequest to your homeserver about one message's key."
+      ],
+      "markdownEnumDescriptions": [
+        "Download the whole backup once, after you recover this device with\nyour recovery key. A message whose key reaches the backup later\nstays unreadable on this device.",
+        "Download the whole backup once after you recover, and also fetch a\nmissing key from the backup for each message that cannot be read,\nfor keys another of your devices backs up later. Each fetch is a\nrequest to your homeserver about one message's key."
+      ],
+      "title": "Backup download",
+      "markdownDescription": "When this account downloads room keys from its key backup. Read when\nthe account starts, so a change applies to accounts added or started\nafter it.",
+      "default": "once",
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "security"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "once",
+          "once-and-per-message"
+        ]
+      }
+    },
+    "features.calls": {
+      "type": "boolean",
+      "title": "Calls",
+      "description": "Calls.",
+      "markdownDescription": "Calls.",
+      "default": false,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "tighten-only",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy",
+        "third-party"
+      ],
+      "x-kyubi-restricted": true,
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
+    },
+    "fixture.derive.speed": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "title": "Speed limit",
+      "description": "How fast, in units.",
+      "markdownDescription": "How fast, in `units`.",
+      "default": 0,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "security"
+      ],
+      "x-kyubi-safe-order": "lower"
+    },
+    "fixture.derive.velocity": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "title": "Velocity",
+      "description": "The old name of the speed.",
+      "markdownDescription": "The old name of the speed.",
+      "default": 0,
+      "deprecationMessage": "use fixture.derive.speed",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "grants.share_with": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string"
+      },
+      "title": "Share with",
+      "description": "The accounts a grant names.",
+      "markdownDescription": "The accounts a grant names.",
+      "default": [],
+      "maxItems": 0,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "security",
+        "privacy"
+      ],
+      "x-kyubi-safe-order": "subset"
+    },
+    "key_pool.enabled": {
+      "type": "boolean",
+      "title": "Enabled",
+      "description": "Let another signed-in account of this profile decrypt, on this\nmachine, a message this account has no key for. The message is shown\nwith a badge naming that account, and replying to, quoting or\nreacting to it asks first. Nothing is sent and no key is copied.",
+      "markdownDescription": "Let another signed-in account of this profile decrypt, on this\nmachine, a message this account has no key for. The message is shown\nwith a badge naming that account, and replying to, quoting or\nreacting to it asks first. Nothing is sent and no key is copied.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "security"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
+    },
+    "keyboard.hint_alphabet": {
+      "type": "string",
+      "title": "Hint alphabet",
+      "description": "The letters hint mode (f) labels targets with, in the order it uses\nthem. It needs at least two different letters; with fewer, hint mode\ndoes not start.",
+      "markdownDescription": "The letters hint mode (`f`) labels targets with, in the order it uses\nthem. It needs at least two different letters; with fewer, hint mode\ndoes not start.",
+      "default": "asdfghjkl",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "keymap.preset": {
+      "description": "The preset the default keymap starts from. Your own keymap file is\napplied over it either way.",
+      "type": "string",
+      "enum": [
+        "vim-like",
+        "standard"
+      ],
+      "enumDescriptions": [
+        "Modal keys in the style of vim: j and k move, i writes.",
+        "Arrow keys and the usual shortcuts of desktop applications."
+      ],
+      "markdownEnumDescriptions": [
+        "Modal keys in the style of vim: `j` and `k` move, `i` writes.",
+        "Arrow keys and the usual shortcuts of desktop applications."
+      ],
+      "title": "Preset",
+      "markdownDescription": "The preset the default keymap starts from. Your own keymap file is\napplied over it either way.",
+      "default": "vim-like",
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "log.filter": {
+      "type": "string",
+      "title": "Filter",
+      "description": "Which log records are kept, in EnvFilter directive syntax: info\nfor kyubi itself and warn for everything else by default.\n\nkyubi --log-filter overrides this for one run. No filter turns off\nthe redaction of the records it keeps.",
+      "markdownDescription": "Which log records are kept, in `EnvFilter` directive syntax: `info`\nfor kyubi itself and `warn` for everything else by default.\n\n`kyubi --log-filter` overrides this for one run. No filter turns off\nthe redaction of the records it keeps.",
+      "default": "warn,kyubi=info",
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "network.direct.ipv4_only": {
+      "type": "boolean",
+      "title": "Ipv4 only",
+      "description": "Connect \"Direct\" accounts over IPv4 only. Turn this on if your VPN\ntunnels only IPv4: otherwise a direct account can leave over IPv6\nfrom your real address, outside the VPN. Tor and proxy accounts only\never connect to their own endpoint and are unaffected.",
+      "markdownDescription": "Connect \"Direct\" accounts over IPv4 only. Turn this on if your VPN\ntunnels only IPv4: otherwise a direct account can leave over IPv6\nfrom your real address, outside the VPN. Tor and proxy accounts only\never connect to their own endpoint and are unaffected.",
+      "default": false,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network",
+        "privacy"
+      ]
+    },
+    "network.require_tor": {
+      "type": "boolean",
+      "title": "Require tor",
+      "description": "Require Tor for every account. Accounts that do not use Tor do not\nstart while this is on.",
+      "markdownDescription": "Require Tor for every account. Accounts that do not use Tor do not\nstart while this is on.",
+      "default": false,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "tighten-only",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network",
+        "security",
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": true
+      }
+    },
+    "network.tor.detect_environment": {
+      "type": "boolean",
+      "title": "Detect environment",
+      "description": "Detect Tails and Whonix at startup, and require Tor when either is\nfound.",
+      "markdownDescription": "Detect Tails and Whonix at startup, and require Tor when either is\nfound.",
+      "default": true,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network"
+      ]
+    },
+    "notifications.content": {
+      "description": "What a notification shows: generic (\"New message\" and the account's\nlabel), sender (the sender's name as well) or full (the message\ntext as well, never for an encrypted room). The operating system\nkeeps what a notification shows.",
+      "type": "string",
+      "enum": [
+        "generic",
+        "sender",
+        "full"
+      ],
+      "enumDescriptions": [
+        "\"New message\" and the account's label.",
+        "The sender's name as well.",
+        "The message text as well, outside encrypted rooms."
+      ],
+      "markdownEnumDescriptions": [
+        "\"New message\" and the account's label.",
+        "The sender's name as well.",
+        "The message text as well, outside encrypted rooms."
+      ],
+      "title": "Content",
+      "markdownDescription": "What a notification shows: `generic` (\"New message\" and the account's\nlabel), `sender` (the sender's name as well) or `full` (the message\ntext as well, never for an encrypted room). The operating system\nkeeps what a notification shows.",
+      "default": "generic",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "generic",
+          "sender",
+          "full"
+        ]
+      }
+    },
+    "notifications.enabled": {
+      "type": "boolean",
+      "title": "Enabled",
+      "description": "Show desktop notifications. \"Do not disturb\" turns this off until\nkyubi exits or the time you chose.",
+      "markdownDescription": "Show desktop notifications. \"Do not disturb\" turns this off until\nkyubi exits or the time you chose.",
+      "default": true,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-session": true
+    },
+    "notifications.from_own_accounts": {
+      "type": "boolean",
+      "title": "From own accounts",
+      "description": "Notify for messages that another of your accounts here sent.",
+      "markdownDescription": "Notify for messages that another of your accounts here sent.",
+      "default": false,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "notifications.images": {
+      "type": "boolean",
+      "title": "Images",
+      "description": "Show the sender's picture in a notification. It would mean writing a\ndecrypted image file for the operating system to read.",
+      "markdownDescription": "Show the sender's picture in a notification. It would mean writing a\ndecrypted image file for the operating system to read.",
+      "default": false,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
+    },
+    "notifications.show_account": {
+      "type": "boolean",
+      "title": "Show account",
+      "description": "Name the account a notification is for.",
+      "markdownDescription": "Name the account a notification is for.",
+      "default": true,
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "privacy.attachments.unstrippable": {
+      "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
+      "type": "string",
+      "enum": [
+        "refuse",
+        "ask"
+      ],
+      "enumDescriptions": [
+        "Refuse to send it.",
+        "Ask before sending it as it is."
+      ],
+      "markdownEnumDescriptions": [
+        "Refuse to send it.",
+        "Ask before sending it as it is."
+      ],
+      "title": "Unstrippable",
+      "markdownDescription": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
+      "default": "ask",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "tighten-only",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "refuse",
+          "ask"
+        ]
+      }
+    },
+    "privacy.media.autoload": {
+      "description": "When media loads without a click.",
+      "type": "string",
+      "enum": [
+        "never",
+        "joined",
+        "all"
+      ],
+      "enumDescriptions": [
+        "Never.",
+        "In joined rooms.",
+        "Everywhere."
+      ],
+      "markdownEnumDescriptions": [
+        "Never.",
+        "In joined rooms.",
+        "Everywhere."
+      ],
+      "title": "Autoload",
+      "markdownDescription": "When media loads without a click.",
+      "default": "joined",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "never",
+          "joined",
+          "all"
+        ]
+      }
+    },
+    "privacy.receipts.public": {
+      "type": "boolean",
+      "title": "Public",
+      "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
+      "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
+      "default": false,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "default",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
+    },
+    "privacy.screen_capture.exclude": {
+      "type": "boolean",
+      "title": "Exclude",
+      "description": "Hide kyubi's windows from screenshots, screen recording, screen\nsharing and Windows Recall. While it is on, the window is blank in\nscreen shares and screenshots you take on purpose too. Best effort:\nWindows 10 version 2004 and later honour it; it has no effect on\ncurrent macOS or on Linux.",
+      "markdownDescription": "Hide kyubi's windows from screenshots, screen recording, screen\nsharing and Windows Recall. While it is on, the window is blank in\nscreen shares and screenshots you take on purpose too. Best effort:\nWindows 10 version 2004 and later honour it; it has no effect on\ncurrent macOS or on Linux.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
+    },
+    "privacy.typing.send": {
+      "type": "boolean",
+      "title": "Send",
+      "description": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
+      "markdownDescription": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
+      "default": false,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "default",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
+    },
+    "privacy.url_previews.client_fetch": {
+      "type": "boolean",
+      "title": "Client fetch",
+      "description": "Let kyubi fetch link previews itself.",
+      "markdownDescription": "Let kyubi fetch link previews itself.",
+      "default": false,
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "tighten-only",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy",
+        "network",
+        "third-party"
+      ],
+      "x-kyubi-restricted": true,
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
+    },
+    "timeline.event_visibility": {
+      "type": "object",
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "type": "string",
+            "const": "shown",
+            "description": "Shown in full."
+          },
+          {
+            "type": "string",
+            "const": "collapsed",
+            "description": "Folded into a summary line."
+          },
+          {
+            "type": "string",
+            "const": "hidden",
+            "description": "Not shown."
+          }
+        ],
+        "description": "How an event type is shown in the timeline."
+      },
+      "title": "Event visibility",
+      "description": "How each event type is shown, by type, such as\n\"m.room.member\": \"collapsed\". Entries set at different scopes are\nmerged; a type you do not list keeps its value from a broader scope.",
+      "markdownDescription": "How each event type is shown, by type, such as\n`\"m.room.member\": \"collapsed\"`. Entries set at different scopes are\nmerged; a type you do not list keeps its value from a broader scope.",
+      "default": {},
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "deep-merge",
+      "x-kyubi-sync": "never"
+    },
+    "timeline.show_membership_events": {
+      "type": "boolean",
+      "title": "Show membership events",
+      "description": "Show joins, leaves, invites and other membership changes.",
+      "markdownDescription": "Show joins, leaves, invites and other membership changes.",
+      "default": true,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "timeline.unsupported_events": {
+      "description": "How an event kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
+      "type": "string",
+      "enum": [
+        "show",
+        "stub",
+        "hide"
+      ],
+      "enumDescriptions": [
+        "Its text, when it has some, with an \"unsupported\" tag.",
+        "A one-line note naming the event's type.",
+        "Nothing."
+      ],
+      "markdownEnumDescriptions": [
+        "Its text, when it has some, with an \"unsupported\" tag.",
+        "A one-line note naming the event's type.",
+        "Nothing."
+      ],
+      "title": "Unsupported events",
+      "markdownDescription": "How an event kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
+      "default": "show",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "window.default_profile": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+      "title": "Default profile",
+      "description": "The profile a new window opens with, unless kyubi --profile names\none or the window is restored with its own.",
+      "markdownDescription": "The profile a new window opens with, unless `kyubi --profile` names\none or the window is restored with its own.",
+      "default": "default",
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "accounts": {
+      "type": "object",
+      "properties": {
+        "marker_color": {
+          "description": "The colour of this account's marker. auto picks a palette colour\nfrom the account's position in the account order.",
+          "type": "string",
+          "enum": [
+            "auto",
+            "blue",
+            "orange",
+            "teal",
+            "magenta",
+            "green",
+            "purple",
+            "gold",
+            "slate"
+          ],
+          "enumDescriptions": [
+            "A palette colour chosen from the account's position in the account\norder, so accounts next to each other differ.",
+            "Blue.",
+            "Orange.",
+            "Teal.",
+            "Magenta.",
+            "Green.",
+            "Purple.",
+            "Gold.",
+            "Slate."
+          ],
+          "markdownEnumDescriptions": [
+            "A palette colour chosen from the account's position in the account\norder, so accounts next to each other differ.",
+            "Blue.",
+            "Orange.",
+            "Teal.",
+            "Magenta.",
+            "Green.",
+            "Purple.",
+            "Gold.",
+            "Slate."
+          ],
+          "title": "Marker color",
+          "markdownDescription": "The colour of this account's marker. `auto` picks a palette colour\nfrom the account's position in the account order.",
+          "default": "auto",
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "marker_tag": {
+          "type": "string",
+          "maxLength": 3,
+          "title": "Marker tag",
+          "description": "A short tag of up to three characters shown beside the marker's\ncolour. Empty shows the account's label instead.",
+          "markdownDescription": "A short tag of up to three characters shown beside the marker's\ncolour. Empty shows the account's label instead.",
+          "default": "",
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        }
+      },
+      "additionalProperties": false
+    },
+    "appearance": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "description": "Whether kyubi is light, dark, or follows the system.",
+          "type": "string",
+          "enum": [
+            "system",
+            "light",
+            "dark"
+          ],
+          "enumDescriptions": [
+            "Follow the operating system's light or dark setting.",
+            "Always light.",
+            "Always dark."
+          ],
+          "markdownEnumDescriptions": [
+            "Follow the operating system's light or dark setting.",
+            "Always light.",
+            "Always dark."
+          ],
+          "title": "Mode",
+          "markdownDescription": "Whether kyubi is light, dark, or follows the system.",
+          "default": "system",
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        }
+      },
+      "additionalProperties": false
+    },
+    "composer": {
+      "type": "object",
+      "properties": {
+        "confirm_send": {
+          "description": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
+          "type": "string",
+          "enum": [
+            "never",
+            "first-in-session",
+            "always"
+          ],
+          "enumDescriptions": [
+            "Never ask.",
+            "Ask before the first send of the session.",
+            "Ask before every send."
+          ],
+          "markdownEnumDescriptions": [
+            "Never ask.",
+            "Ask before the first send of the session.",
+            "Ask before every send."
+          ],
+          "title": "Confirm send",
+          "markdownDescription": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
+          "default": "never",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "send_key": {
+          "description": "The key that sends the message you are writing.",
+          "type": "string",
+          "enum": [
+            "enter",
+            "ctrl-enter"
+          ],
+          "enumDescriptions": [
+            "Enter sends; Shift+Enter starts a new line.",
+            "Ctrl+Enter sends; Enter starts a new line."
+          ],
+          "markdownEnumDescriptions": [
+            "Enter sends; Shift+Enter starts a new line.",
+            "Ctrl+Enter sends; Enter starts a new line."
+          ],
+          "title": "Send key",
+          "markdownDescription": "The key that sends the message you are writing.",
+          "default": "enter",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "spellcheck.languages": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          },
+          "title": "Languages",
+          "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
+          "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+          "default": [],
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "union",
+          "x-kyubi-sync": "never"
+        },
+        "spellcheck": {
+          "type": "object",
+          "properties": {
+            "languages": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string"
+              },
+              "title": "Languages",
+              "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
+              "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+              "default": [],
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "union",
+              "x-kyubi-sync": "never"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "encryption": {
+      "type": "object",
+      "properties": {
+        "backup_download": {
+          "description": "When this account downloads room keys from its key backup. Read when\nthe account starts, so a change applies to accounts added or started\nafter it.",
+          "type": "string",
+          "enum": [
+            "once",
+            "once-and-per-message"
+          ],
+          "enumDescriptions": [
+            "Download the whole backup once, after you recover this device with\nyour recovery key. A message whose key reaches the backup later\nstays unreadable on this device.",
+            "Download the whole backup once after you recover, and also fetch a\nmissing key from the backup for each message that cannot be read,\nfor keys another of your devices backs up later. Each fetch is a\nrequest to your homeserver about one message's key."
+          ],
+          "markdownEnumDescriptions": [
+            "Download the whole backup once, after you recover this device with\nyour recovery key. A message whose key reaches the backup later\nstays unreadable on this device.",
+            "Download the whole backup once after you recover, and also fetch a\nmissing key from the backup for each message that cannot be read,\nfor keys another of your devices backs up later. Each fetch is a\nrequest to your homeserver about one message's key."
+          ],
+          "title": "Backup download",
+          "markdownDescription": "When this account downloads room keys from its key backup. Read when\nthe account starts, so a change applies to accounts added or started\nafter it.",
+          "default": "once",
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "security"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "once",
+              "once-and-per-message"
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "features": {
+      "type": "object",
+      "properties": {
+        "calls": {
+          "type": "boolean",
+          "title": "Calls",
+          "description": "Calls.",
+          "markdownDescription": "Calls.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "tighten-only",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy",
+            "third-party"
+          ],
+          "x-kyubi-restricted": true,
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "fixture": {
+      "type": "object",
+      "properties": {
+        "derive.speed": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "title": "Speed limit",
+          "description": "How fast, in units.",
+          "markdownDescription": "How fast, in `units`.",
+          "default": 0,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "security"
+          ],
+          "x-kyubi-safe-order": "lower"
+        },
+        "derive.velocity": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "title": "Velocity",
+          "description": "The old name of the speed.",
+          "markdownDescription": "The old name of the speed.",
+          "default": 0,
+          "deprecationMessage": "use fixture.derive.speed",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "derive": {
+          "type": "object",
+          "properties": {
+            "speed": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0,
+              "title": "Speed limit",
+              "description": "How fast, in units.",
+              "markdownDescription": "How fast, in `units`.",
+              "default": 0,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "security"
+              ],
+              "x-kyubi-safe-order": "lower"
+            },
+            "velocity": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0,
+              "title": "Velocity",
+              "description": "The old name of the speed.",
+              "markdownDescription": "The old name of the speed.",
+              "default": 0,
+              "deprecationMessage": "use fixture.derive.speed",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "grants": {
+      "type": "object",
+      "properties": {
+        "share_with": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          },
+          "title": "Share with",
+          "description": "The accounts a grant names.",
+          "markdownDescription": "The accounts a grant names.",
+          "default": [],
+          "maxItems": 0,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "security",
+            "privacy"
+          ],
+          "x-kyubi-safe-order": "subset"
+        }
+      },
+      "additionalProperties": false
+    },
+    "key_pool": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Enabled",
+          "description": "Let another signed-in account of this profile decrypt, on this\nmachine, a message this account has no key for. The message is shown\nwith a badge naming that account, and replying to, quoting or\nreacting to it asks first. Nothing is sent and no key is copied.",
+          "markdownDescription": "Let another signed-in account of this profile decrypt, on this\nmachine, a message this account has no key for. The message is shown\nwith a badge naming that account, and replying to, quoting or\nreacting to it asks first. Nothing is sent and no key is copied.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "security"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "keyboard": {
+      "type": "object",
+      "properties": {
+        "hint_alphabet": {
+          "type": "string",
+          "title": "Hint alphabet",
+          "description": "The letters hint mode (f) labels targets with, in the order it uses\nthem. It needs at least two different letters; with fewer, hint mode\ndoes not start.",
+          "markdownDescription": "The letters hint mode (`f`) labels targets with, in the order it uses\nthem. It needs at least two different letters; with fewer, hint mode\ndoes not start.",
+          "default": "asdfghjkl",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        }
+      },
+      "additionalProperties": false
+    },
+    "keymap": {
+      "type": "object",
+      "properties": {
+        "preset": {
+          "description": "The preset the default keymap starts from. Your own keymap file is\napplied over it either way.",
+          "type": "string",
+          "enum": [
+            "vim-like",
+            "standard"
+          ],
+          "enumDescriptions": [
+            "Modal keys in the style of vim: j and k move, i writes.",
+            "Arrow keys and the usual shortcuts of desktop applications."
+          ],
+          "markdownEnumDescriptions": [
+            "Modal keys in the style of vim: `j` and `k` move, `i` writes.",
+            "Arrow keys and the usual shortcuts of desktop applications."
+          ],
+          "title": "Preset",
+          "markdownDescription": "The preset the default keymap starts from. Your own keymap file is\napplied over it either way.",
+          "default": "vim-like",
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        }
+      },
+      "additionalProperties": false
+    },
+    "log": {
+      "type": "object",
+      "properties": {
+        "filter": {
+          "type": "string",
+          "title": "Filter",
+          "description": "Which log records are kept, in EnvFilter directive syntax: info\nfor kyubi itself and warn for everything else by default.\n\nkyubi --log-filter overrides this for one run. No filter turns off\nthe redaction of the records it keeps.",
+          "markdownDescription": "Which log records are kept, in `EnvFilter` directive syntax: `info`\nfor kyubi itself and `warn` for everything else by default.\n\n`kyubi --log-filter` overrides this for one run. No filter turns off\nthe redaction of the records it keeps.",
+          "default": "warn,kyubi=info",
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        }
+      },
+      "additionalProperties": false
+    },
+    "network": {
+      "type": "object",
+      "properties": {
+        "direct.ipv4_only": {
+          "type": "boolean",
+          "title": "Ipv4 only",
+          "description": "Connect \"Direct\" accounts over IPv4 only. Turn this on if your VPN\ntunnels only IPv4: otherwise a direct account can leave over IPv6\nfrom your real address, outside the VPN. Tor and proxy accounts only\never connect to their own endpoint and are unaffected.",
+          "markdownDescription": "Connect \"Direct\" accounts over IPv4 only. Turn this on if your VPN\ntunnels only IPv4: otherwise a direct account can leave over IPv6\nfrom your real address, outside the VPN. Tor and proxy accounts only\never connect to their own endpoint and are unaffected.",
+          "default": false,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network",
+            "privacy"
+          ]
+        },
+        "require_tor": {
+          "type": "boolean",
+          "title": "Require tor",
+          "description": "Require Tor for every account. Accounts that do not use Tor do not\nstart while this is on.",
+          "markdownDescription": "Require Tor for every account. Accounts that do not use Tor do not\nstart while this is on.",
+          "default": false,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "tighten-only",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network",
+            "security",
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": true
+          }
+        },
+        "tor.detect_environment": {
+          "type": "boolean",
+          "title": "Detect environment",
+          "description": "Detect Tails and Whonix at startup, and require Tor when either is\nfound.",
+          "markdownDescription": "Detect Tails and Whonix at startup, and require Tor when either is\nfound.",
+          "default": true,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network"
+          ]
+        },
+        "direct": {
+          "type": "object",
+          "properties": {
+            "ipv4_only": {
+              "type": "boolean",
+              "title": "Ipv4 only",
+              "description": "Connect \"Direct\" accounts over IPv4 only. Turn this on if your VPN\ntunnels only IPv4: otherwise a direct account can leave over IPv6\nfrom your real address, outside the VPN. Tor and proxy accounts only\never connect to their own endpoint and are unaffected.",
+              "markdownDescription": "Connect \"Direct\" accounts over IPv4 only. Turn this on if your VPN\ntunnels only IPv4: otherwise a direct account can leave over IPv6\nfrom your real address, outside the VPN. Tor and proxy accounts only\never connect to their own endpoint and are unaffected.",
+              "default": false,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network",
+                "privacy"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "tor": {
+          "type": "object",
+          "properties": {
+            "detect_environment": {
+              "type": "boolean",
+              "title": "Detect environment",
+              "description": "Detect Tails and Whonix at startup, and require Tor when either is\nfound.",
+              "markdownDescription": "Detect Tails and Whonix at startup, and require Tor when either is\nfound.",
+              "default": true,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network"
+              ]
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "notifications": {
+      "type": "object",
+      "properties": {
+        "content": {
+          "description": "What a notification shows: generic (\"New message\" and the account's\nlabel), sender (the sender's name as well) or full (the message\ntext as well, never for an encrypted room). The operating system\nkeeps what a notification shows.",
+          "type": "string",
+          "enum": [
+            "generic",
+            "sender",
+            "full"
+          ],
+          "enumDescriptions": [
+            "\"New message\" and the account's label.",
+            "The sender's name as well.",
+            "The message text as well, outside encrypted rooms."
+          ],
+          "markdownEnumDescriptions": [
+            "\"New message\" and the account's label.",
+            "The sender's name as well.",
+            "The message text as well, outside encrypted rooms."
+          ],
+          "title": "Content",
+          "markdownDescription": "What a notification shows: `generic` (\"New message\" and the account's\nlabel), `sender` (the sender's name as well) or `full` (the message\ntext as well, never for an encrypted room). The operating system\nkeeps what a notification shows.",
+          "default": "generic",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "generic",
+              "sender",
+              "full"
+            ]
+          }
+        },
+        "enabled": {
+          "type": "boolean",
+          "title": "Enabled",
+          "description": "Show desktop notifications. \"Do not disturb\" turns this off until\nkyubi exits or the time you chose.",
+          "markdownDescription": "Show desktop notifications. \"Do not disturb\" turns this off until\nkyubi exits or the time you chose.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-session": true
+        },
+        "from_own_accounts": {
+          "type": "boolean",
+          "title": "From own accounts",
+          "description": "Notify for messages that another of your accounts here sent.",
+          "markdownDescription": "Notify for messages that another of your accounts here sent.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "images": {
+          "type": "boolean",
+          "title": "Images",
+          "description": "Show the sender's picture in a notification. It would mean writing a\ndecrypted image file for the operating system to read.",
+          "markdownDescription": "Show the sender's picture in a notification. It would mean writing a\ndecrypted image file for the operating system to read.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
+        "show_account": {
+          "type": "boolean",
+          "title": "Show account",
+          "description": "Name the account a notification is for.",
+          "markdownDescription": "Name the account a notification is for.",
+          "default": true,
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        }
+      },
+      "additionalProperties": false
+    },
+    "privacy": {
+      "type": "object",
+      "properties": {
+        "attachments.unstrippable": {
+          "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
+          "type": "string",
+          "enum": [
+            "refuse",
+            "ask"
+          ],
+          "enumDescriptions": [
+            "Refuse to send it.",
+            "Ask before sending it as it is."
+          ],
+          "markdownEnumDescriptions": [
+            "Refuse to send it.",
+            "Ask before sending it as it is."
+          ],
+          "title": "Unstrippable",
+          "markdownDescription": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
+          "default": "ask",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "tighten-only",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "refuse",
+              "ask"
+            ]
+          }
+        },
+        "media.autoload": {
+          "description": "When media loads without a click.",
+          "type": "string",
+          "enum": [
+            "never",
+            "joined",
+            "all"
+          ],
+          "enumDescriptions": [
+            "Never.",
+            "In joined rooms.",
+            "Everywhere."
+          ],
+          "markdownEnumDescriptions": [
+            "Never.",
+            "In joined rooms.",
+            "Everywhere."
+          ],
+          "title": "Autoload",
+          "markdownDescription": "When media loads without a click.",
+          "default": "joined",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "never",
+              "joined",
+              "all"
+            ]
+          }
+        },
+        "receipts.public": {
+          "type": "boolean",
+          "title": "Public",
+          "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
+          "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "default",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
+        "screen_capture.exclude": {
+          "type": "boolean",
+          "title": "Exclude",
+          "description": "Hide kyubi's windows from screenshots, screen recording, screen\nsharing and Windows Recall. While it is on, the window is blank in\nscreen shares and screenshots you take on purpose too. Best effort:\nWindows 10 version 2004 and later honour it; it has no effect on\ncurrent macOS or on Linux.",
+          "markdownDescription": "Hide kyubi's windows from screenshots, screen recording, screen\nsharing and Windows Recall. While it is on, the window is blank in\nscreen shares and screenshots you take on purpose too. Best effort:\nWindows 10 version 2004 and later honour it; it has no effect on\ncurrent macOS or on Linux.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
+        "typing.send": {
+          "type": "boolean",
+          "title": "Send",
+          "description": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
+          "markdownDescription": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "default",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
+        "url_previews.client_fetch": {
+          "type": "boolean",
+          "title": "Client fetch",
+          "description": "Let kyubi fetch link previews itself.",
+          "markdownDescription": "Let kyubi fetch link previews itself.",
+          "default": false,
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "tighten-only",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy",
+            "network",
+            "third-party"
+          ],
+          "x-kyubi-restricted": true,
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
+        "attachments": {
+          "type": "object",
+          "properties": {
+            "unstrippable": {
+              "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
+              "type": "string",
+              "enum": [
+                "refuse",
+                "ask"
+              ],
+              "enumDescriptions": [
+                "Refuse to send it.",
+                "Ask before sending it as it is."
+              ],
+              "markdownEnumDescriptions": [
+                "Refuse to send it.",
+                "Ask before sending it as it is."
+              ],
+              "title": "Unstrippable",
+              "markdownDescription": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
+              "default": "ask",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "tighten-only",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "refuse",
+                  "ask"
+                ]
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "media": {
+          "type": "object",
+          "properties": {
+            "autoload": {
+              "description": "When media loads without a click.",
+              "type": "string",
+              "enum": [
+                "never",
+                "joined",
+                "all"
+              ],
+              "enumDescriptions": [
+                "Never.",
+                "In joined rooms.",
+                "Everywhere."
+              ],
+              "markdownEnumDescriptions": [
+                "Never.",
+                "In joined rooms.",
+                "Everywhere."
+              ],
+              "title": "Autoload",
+              "markdownDescription": "When media loads without a click.",
+              "default": "joined",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "never",
+                  "joined",
+                  "all"
+                ]
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "receipts": {
+          "type": "object",
+          "properties": {
+            "public": {
+              "type": "boolean",
+              "title": "Public",
+              "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
+              "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "default",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "screen_capture": {
+          "type": "object",
+          "properties": {
+            "exclude": {
+              "type": "boolean",
+              "title": "Exclude",
+              "description": "Hide kyubi's windows from screenshots, screen recording, screen\nsharing and Windows Recall. While it is on, the window is blank in\nscreen shares and screenshots you take on purpose too. Best effort:\nWindows 10 version 2004 and later honour it; it has no effect on\ncurrent macOS or on Linux.",
+              "markdownDescription": "Hide kyubi's windows from screenshots, screen recording, screen\nsharing and Windows Recall. While it is on, the window is blank in\nscreen shares and screenshots you take on purpose too. Best effort:\nWindows 10 version 2004 and later honour it; it has no effect on\ncurrent macOS or on Linux.",
+              "default": true,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "typing": {
+          "type": "object",
+          "properties": {
+            "send": {
+              "type": "boolean",
+              "title": "Send",
+              "description": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
+              "markdownDescription": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "default",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "url_previews": {
+          "type": "object",
+          "properties": {
+            "client_fetch": {
+              "type": "boolean",
+              "title": "Client fetch",
+              "description": "Let kyubi fetch link previews itself.",
+              "markdownDescription": "Let kyubi fetch link previews itself.",
+              "default": false,
+              "x-kyubi-max-scope": "account",
+              "x-kyubi-merge": "tighten-only",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy",
+                "network",
+                "third-party"
+              ],
+              "x-kyubi-restricted": true,
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "timeline": {
+      "type": "object",
+      "properties": {
+        "event_visibility": {
+          "type": "object",
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "type": "string",
+                "const": "shown",
+                "description": "Shown in full."
+              },
+              {
+                "type": "string",
+                "const": "collapsed",
+                "description": "Folded into a summary line."
+              },
+              {
+                "type": "string",
+                "const": "hidden",
+                "description": "Not shown."
+              }
+            ],
+            "description": "How an event type is shown in the timeline."
+          },
+          "title": "Event visibility",
+          "description": "How each event type is shown, by type, such as\n\"m.room.member\": \"collapsed\". Entries set at different scopes are\nmerged; a type you do not list keeps its value from a broader scope.",
+          "markdownDescription": "How each event type is shown, by type, such as\n`\"m.room.member\": \"collapsed\"`. Entries set at different scopes are\nmerged; a type you do not list keeps its value from a broader scope.",
+          "default": {},
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "deep-merge",
+          "x-kyubi-sync": "never"
+        },
+        "show_membership_events": {
+          "type": "boolean",
+          "title": "Show membership events",
+          "description": "Show joins, leaves, invites and other membership changes.",
+          "markdownDescription": "Show joins, leaves, invites and other membership changes.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "unsupported_events": {
+          "description": "How an event kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
+          "type": "string",
+          "enum": [
+            "show",
+            "stub",
+            "hide"
+          ],
+          "enumDescriptions": [
+            "Its text, when it has some, with an \"unsupported\" tag.",
+            "A one-line note naming the event's type.",
+            "Nothing."
+          ],
+          "markdownEnumDescriptions": [
+            "Its text, when it has some, with an \"unsupported\" tag.",
+            "A one-line note naming the event's type.",
+            "Nothing."
+          ],
+          "title": "Unsupported events",
+          "markdownDescription": "How an event kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
+          "default": "show",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        }
+      },
+      "additionalProperties": false
+    },
+    "window": {
+      "type": "object",
+      "properties": {
+        "default_profile": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+          "title": "Default profile",
+          "description": "The profile a new window opens with, unless kyubi --profile names\none or the window is restored with its own.",
+          "markdownDescription": "The profile a new window opens with, unless `kyubi --profile` names\none or the window is restored with its own.",
+          "default": "default",
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        }
+      },
+      "additionalProperties": false
+    },
+    "$schema": {
+      "type": "string",
+      "description": "The JSON Schema this file is checked against. kyubi ignores it."
+    }
+  },
+  "patternProperties": {
+    "^(\\[[a-z_]+\\])+$": {
+      "type": "object",
+      "properties": {
+        "composer.confirm_send": {
+          "description": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
+          "type": "string",
+          "enum": [
+            "never",
+            "first-in-session",
+            "always"
+          ],
+          "enumDescriptions": [
+            "Never ask.",
+            "Ask before the first send of the session.",
+            "Ask before every send."
+          ],
+          "markdownEnumDescriptions": [
+            "Never ask.",
+            "Ask before the first send of the session.",
+            "Ask before every send."
+          ],
+          "title": "Confirm send",
+          "markdownDescription": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
+          "default": "never",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "composer.send_key": {
+          "description": "The key that sends the message you are writing.",
+          "type": "string",
+          "enum": [
+            "enter",
+            "ctrl-enter"
+          ],
+          "enumDescriptions": [
+            "Enter sends; Shift+Enter starts a new line.",
+            "Ctrl+Enter sends; Enter starts a new line."
+          ],
+          "markdownEnumDescriptions": [
+            "Enter sends; Shift+Enter starts a new line.",
+            "Ctrl+Enter sends; Enter starts a new line."
+          ],
+          "title": "Send key",
+          "markdownDescription": "The key that sends the message you are writing.",
+          "default": "enter",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "composer.spellcheck.languages": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          },
+          "title": "Languages",
+          "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
+          "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+          "default": [],
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "union",
+          "x-kyubi-sync": "never"
+        },
+        "features.calls": {
+          "type": "boolean",
+          "title": "Calls",
+          "description": "Calls.",
+          "markdownDescription": "Calls.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "tighten-only",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy",
+            "third-party"
+          ],
+          "x-kyubi-restricted": true,
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
+        "fixture.derive.velocity": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "title": "Velocity",
+          "description": "The old name of the speed.",
+          "markdownDescription": "The old name of the speed.",
+          "default": 0,
+          "deprecationMessage": "use fixture.derive.speed",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "grants.share_with": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          },
+          "title": "Share with",
+          "description": "The accounts a grant names.",
+          "markdownDescription": "The accounts a grant names.",
+          "default": [],
+          "maxItems": 0,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "security",
+            "privacy"
+          ],
+          "x-kyubi-safe-order": "subset"
+        },
+        "notifications.content": {
+          "description": "What a notification shows: generic (\"New message\" and the account's\nlabel), sender (the sender's name as well) or full (the message\ntext as well, never for an encrypted room). The operating system\nkeeps what a notification shows.",
+          "type": "string",
+          "enum": [
+            "generic",
+            "sender",
+            "full"
+          ],
+          "enumDescriptions": [
+            "\"New message\" and the account's label.",
+            "The sender's name as well.",
+            "The message text as well, outside encrypted rooms."
+          ],
+          "markdownEnumDescriptions": [
+            "\"New message\" and the account's label.",
+            "The sender's name as well.",
+            "The message text as well, outside encrypted rooms."
+          ],
+          "title": "Content",
+          "markdownDescription": "What a notification shows: `generic` (\"New message\" and the account's\nlabel), `sender` (the sender's name as well) or `full` (the message\ntext as well, never for an encrypted room). The operating system\nkeeps what a notification shows.",
+          "default": "generic",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "generic",
+              "sender",
+              "full"
+            ]
+          }
+        },
+        "notifications.enabled": {
+          "type": "boolean",
+          "title": "Enabled",
+          "description": "Show desktop notifications. \"Do not disturb\" turns this off until\nkyubi exits or the time you chose.",
+          "markdownDescription": "Show desktop notifications. \"Do not disturb\" turns this off until\nkyubi exits or the time you chose.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-session": true
+        },
+        "notifications.from_own_accounts": {
+          "type": "boolean",
+          "title": "From own accounts",
+          "description": "Notify for messages that another of your accounts here sent.",
+          "markdownDescription": "Notify for messages that another of your accounts here sent.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "notifications.images": {
+          "type": "boolean",
+          "title": "Images",
+          "description": "Show the sender's picture in a notification. It would mean writing a\ndecrypted image file for the operating system to read.",
+          "markdownDescription": "Show the sender's picture in a notification. It would mean writing a\ndecrypted image file for the operating system to read.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
+        "privacy.attachments.unstrippable": {
+          "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
+          "type": "string",
+          "enum": [
+            "refuse",
+            "ask"
+          ],
+          "enumDescriptions": [
+            "Refuse to send it.",
+            "Ask before sending it as it is."
+          ],
+          "markdownEnumDescriptions": [
+            "Refuse to send it.",
+            "Ask before sending it as it is."
+          ],
+          "title": "Unstrippable",
+          "markdownDescription": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
+          "default": "ask",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "tighten-only",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "refuse",
+              "ask"
+            ]
+          }
+        },
+        "privacy.media.autoload": {
+          "description": "When media loads without a click.",
+          "type": "string",
+          "enum": [
+            "never",
+            "joined",
+            "all"
+          ],
+          "enumDescriptions": [
+            "Never.",
+            "In joined rooms.",
+            "Everywhere."
+          ],
+          "markdownEnumDescriptions": [
+            "Never.",
+            "In joined rooms.",
+            "Everywhere."
+          ],
+          "title": "Autoload",
+          "markdownDescription": "When media loads without a click.",
+          "default": "joined",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "never",
+              "joined",
+              "all"
+            ]
+          }
+        },
+        "privacy.receipts.public": {
+          "type": "boolean",
+          "title": "Public",
+          "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
+          "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "default",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
+        "privacy.typing.send": {
+          "type": "boolean",
+          "title": "Send",
+          "description": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
+          "markdownDescription": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "default",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
+        "timeline.event_visibility": {
+          "type": "object",
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "type": "string",
+                "const": "shown",
+                "description": "Shown in full."
+              },
+              {
+                "type": "string",
+                "const": "collapsed",
+                "description": "Folded into a summary line."
+              },
+              {
+                "type": "string",
+                "const": "hidden",
+                "description": "Not shown."
+              }
+            ],
+            "description": "How an event type is shown in the timeline."
+          },
+          "title": "Event visibility",
+          "description": "How each event type is shown, by type, such as\n\"m.room.member\": \"collapsed\". Entries set at different scopes are\nmerged; a type you do not list keeps its value from a broader scope.",
+          "markdownDescription": "How each event type is shown, by type, such as\n`\"m.room.member\": \"collapsed\"`. Entries set at different scopes are\nmerged; a type you do not list keeps its value from a broader scope.",
+          "default": {},
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "deep-merge",
+          "x-kyubi-sync": "never"
+        },
+        "timeline.show_membership_events": {
+          "type": "boolean",
+          "title": "Show membership events",
+          "description": "Show joins, leaves, invites and other membership changes.",
+          "markdownDescription": "Show joins, leaves, invites and other membership changes.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "timeline.unsupported_events": {
+          "description": "How an event kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
+          "type": "string",
+          "enum": [
+            "show",
+            "stub",
+            "hide"
+          ],
+          "enumDescriptions": [
+            "Its text, when it has some, with an \"unsupported\" tag.",
+            "A one-line note naming the event's type.",
+            "Nothing."
+          ],
+          "markdownEnumDescriptions": [
+            "Its text, when it has some, with an \"unsupported\" tag.",
+            "A one-line note naming the event's type.",
+            "Nothing."
+          ],
+          "title": "Unsupported events",
+          "markdownDescription": "How an event kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
+          "default": "show",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "composer": {
+          "type": "object",
+          "properties": {
+            "confirm_send": {
+              "description": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
+              "type": "string",
+              "enum": [
+                "never",
+                "first-in-session",
+                "always"
+              ],
+              "enumDescriptions": [
+                "Never ask.",
+                "Ask before the first send of the session.",
+                "Ask before every send."
+              ],
+              "markdownEnumDescriptions": [
+                "Never ask.",
+                "Ask before the first send of the session.",
+                "Ask before every send."
+              ],
+              "title": "Confirm send",
+              "markdownDescription": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
+              "default": "never",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "send_key": {
+              "description": "The key that sends the message you are writing.",
+              "type": "string",
+              "enum": [
+                "enter",
+                "ctrl-enter"
+              ],
+              "enumDescriptions": [
+                "Enter sends; Shift+Enter starts a new line.",
+                "Ctrl+Enter sends; Enter starts a new line."
+              ],
+              "markdownEnumDescriptions": [
+                "Enter sends; Shift+Enter starts a new line.",
+                "Ctrl+Enter sends; Enter starts a new line."
+              ],
+              "title": "Send key",
+              "markdownDescription": "The key that sends the message you are writing.",
+              "default": "enter",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "spellcheck.languages": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string"
+              },
+              "title": "Languages",
+              "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
+              "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+              "default": [],
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "union",
+              "x-kyubi-sync": "never"
+            },
+            "spellcheck": {
+              "type": "object",
+              "properties": {
+                "languages": {
+                  "type": "array",
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Languages",
+                  "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
+                  "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+                  "default": [],
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "union",
+                  "x-kyubi-sync": "never"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "features": {
+          "type": "object",
+          "properties": {
+            "calls": {
+              "type": "boolean",
+              "title": "Calls",
+              "description": "Calls.",
+              "markdownDescription": "Calls.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "tighten-only",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy",
+                "third-party"
+              ],
+              "x-kyubi-restricted": true,
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "fixture": {
+          "type": "object",
+          "properties": {
+            "derive.velocity": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0,
+              "title": "Velocity",
+              "description": "The old name of the speed.",
+              "markdownDescription": "The old name of the speed.",
+              "default": 0,
+              "deprecationMessage": "use fixture.derive.speed",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "derive": {
+              "type": "object",
+              "properties": {
+                "velocity": {
+                  "type": "integer",
+                  "format": "uint32",
+                  "minimum": 0,
+                  "title": "Velocity",
+                  "description": "The old name of the speed.",
+                  "markdownDescription": "The old name of the speed.",
+                  "default": 0,
+                  "deprecationMessage": "use fixture.derive.speed",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "grants": {
+          "type": "object",
+          "properties": {
+            "share_with": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string"
+              },
+              "title": "Share with",
+              "description": "The accounts a grant names.",
+              "markdownDescription": "The accounts a grant names.",
+              "default": [],
+              "maxItems": 0,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "security",
+                "privacy"
+              ],
+              "x-kyubi-safe-order": "subset"
+            }
+          },
+          "additionalProperties": false
+        },
+        "notifications": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "description": "What a notification shows: generic (\"New message\" and the account's\nlabel), sender (the sender's name as well) or full (the message\ntext as well, never for an encrypted room). The operating system\nkeeps what a notification shows.",
+              "type": "string",
+              "enum": [
+                "generic",
+                "sender",
+                "full"
+              ],
+              "enumDescriptions": [
+                "\"New message\" and the account's label.",
+                "The sender's name as well.",
+                "The message text as well, outside encrypted rooms."
+              ],
+              "markdownEnumDescriptions": [
+                "\"New message\" and the account's label.",
+                "The sender's name as well.",
+                "The message text as well, outside encrypted rooms."
+              ],
+              "title": "Content",
+              "markdownDescription": "What a notification shows: `generic` (\"New message\" and the account's\nlabel), `sender` (the sender's name as well) or `full` (the message\ntext as well, never for an encrypted room). The operating system\nkeeps what a notification shows.",
+              "default": "generic",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "generic",
+                  "sender",
+                  "full"
+                ]
+              }
+            },
+            "enabled": {
+              "type": "boolean",
+              "title": "Enabled",
+              "description": "Show desktop notifications. \"Do not disturb\" turns this off until\nkyubi exits or the time you chose.",
+              "markdownDescription": "Show desktop notifications. \"Do not disturb\" turns this off until\nkyubi exits or the time you chose.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-session": true
+            },
+            "from_own_accounts": {
+              "type": "boolean",
+              "title": "From own accounts",
+              "description": "Notify for messages that another of your accounts here sent.",
+              "markdownDescription": "Notify for messages that another of your accounts here sent.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "images": {
+              "type": "boolean",
+              "title": "Images",
+              "description": "Show the sender's picture in a notification. It would mean writing a\ndecrypted image file for the operating system to read.",
+              "markdownDescription": "Show the sender's picture in a notification. It would mean writing a\ndecrypted image file for the operating system to read.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "privacy": {
+          "type": "object",
+          "properties": {
+            "attachments.unstrippable": {
+              "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
+              "type": "string",
+              "enum": [
+                "refuse",
+                "ask"
+              ],
+              "enumDescriptions": [
+                "Refuse to send it.",
+                "Ask before sending it as it is."
+              ],
+              "markdownEnumDescriptions": [
+                "Refuse to send it.",
+                "Ask before sending it as it is."
+              ],
+              "title": "Unstrippable",
+              "markdownDescription": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
+              "default": "ask",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "tighten-only",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "refuse",
+                  "ask"
+                ]
+              }
+            },
+            "media.autoload": {
+              "description": "When media loads without a click.",
+              "type": "string",
+              "enum": [
+                "never",
+                "joined",
+                "all"
+              ],
+              "enumDescriptions": [
+                "Never.",
+                "In joined rooms.",
+                "Everywhere."
+              ],
+              "markdownEnumDescriptions": [
+                "Never.",
+                "In joined rooms.",
+                "Everywhere."
+              ],
+              "title": "Autoload",
+              "markdownDescription": "When media loads without a click.",
+              "default": "joined",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "never",
+                  "joined",
+                  "all"
+                ]
+              }
+            },
+            "receipts.public": {
+              "type": "boolean",
+              "title": "Public",
+              "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
+              "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "default",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            },
+            "typing.send": {
+              "type": "boolean",
+              "title": "Send",
+              "description": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
+              "markdownDescription": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "default",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            },
+            "attachments": {
+              "type": "object",
+              "properties": {
+                "unstrippable": {
+                  "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
+                  "type": "string",
+                  "enum": [
+                    "refuse",
+                    "ask"
+                  ],
+                  "enumDescriptions": [
+                    "Refuse to send it.",
+                    "Ask before sending it as it is."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "Refuse to send it.",
+                    "Ask before sending it as it is."
+                  ],
+                  "title": "Unstrippable",
+                  "markdownDescription": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
+                  "default": "ask",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "tighten-only",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safest-first": [
+                      "refuse",
+                      "ask"
+                    ]
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "media": {
+              "type": "object",
+              "properties": {
+                "autoload": {
+                  "description": "When media loads without a click.",
+                  "type": "string",
+                  "enum": [
+                    "never",
+                    "joined",
+                    "all"
+                  ],
+                  "enumDescriptions": [
+                    "Never.",
+                    "In joined rooms.",
+                    "Everywhere."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "Never.",
+                    "In joined rooms.",
+                    "Everywhere."
+                  ],
+                  "title": "Autoload",
+                  "markdownDescription": "When media loads without a click.",
+                  "default": "joined",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safest-first": [
+                      "never",
+                      "joined",
+                      "all"
+                    ]
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "receipts": {
+              "type": "object",
+              "properties": {
+                "public": {
+                  "type": "boolean",
+                  "title": "Public",
+                  "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
+                  "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, kyubi sends private receipts only.",
+                  "default": false,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "default",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": false
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "typing": {
+              "type": "object",
+              "properties": {
+                "send": {
+                  "type": "boolean",
+                  "title": "Send",
+                  "description": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
+                  "markdownDescription": "Tell the room while you type a message. Off, kyubi sends no typing\nnotices. On, they still go only from the account of the panel you\ntype in.",
+                  "default": false,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "default",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": false
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "timeline": {
+          "type": "object",
+          "properties": {
+            "event_visibility": {
+              "type": "object",
+              "additionalProperties": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "const": "shown",
+                    "description": "Shown in full."
+                  },
+                  {
+                    "type": "string",
+                    "const": "collapsed",
+                    "description": "Folded into a summary line."
+                  },
+                  {
+                    "type": "string",
+                    "const": "hidden",
+                    "description": "Not shown."
+                  }
+                ],
+                "description": "How an event type is shown in the timeline."
+              },
+              "title": "Event visibility",
+              "description": "How each event type is shown, by type, such as\n\"m.room.member\": \"collapsed\". Entries set at different scopes are\nmerged; a type you do not list keeps its value from a broader scope.",
+              "markdownDescription": "How each event type is shown, by type, such as\n`\"m.room.member\": \"collapsed\"`. Entries set at different scopes are\nmerged; a type you do not list keeps its value from a broader scope.",
+              "default": {},
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "deep-merge",
+              "x-kyubi-sync": "never"
+            },
+            "show_membership_events": {
+              "type": "boolean",
+              "title": "Show membership events",
+              "description": "Show joins, leaves, invites and other membership changes.",
+              "markdownDescription": "Show joins, leaves, invites and other membership changes.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "unsupported_events": {
+              "description": "How an event kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
+              "type": "string",
+              "enum": [
+                "show",
+                "stub",
+                "hide"
+              ],
+              "enumDescriptions": [
+                "Its text, when it has some, with an \"unsupported\" tag.",
+                "A one-line note naming the event's type.",
+                "Nothing."
+              ],
+              "markdownEnumDescriptions": [
+                "Its text, when it has some, with an \"unsupported\" tag.",
+                "A one-line note naming the event's type.",
+                "Nothing."
+              ],
+              "title": "Unsupported events",
+              "markdownDescription": "How an event kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
+              "default": "show",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

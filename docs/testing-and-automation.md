@@ -415,6 +415,16 @@ never.
 **Command:** `just test-ui` (`kyubi-ui` and the feature crates;
 `ITERATIONS` and `SEED` pass through).
 
+*Built, 2026-12-06:* `#[gpui::test]` view tests are in `kyubi-ui`
+(`features/tests.rs`, `workspace/view_tests.rs`,
+`workspace/notifier.rs`) and in the feature crates (pins, polls,
+reporting, spaces, threads). They run in `just test` like every other
+test, and `just test-ui` runs the tests of those crates alone, with a
+nextest filter on the package so the build stays the workspace's. The
+registry-drift and accessibility contract tests above, `iterations = 50`
+in CI and gpui-base's query helpers are not built yet
+([TODO.md](../TODO.md), the test layers).
+
 ### 5. Property and model-based tests
 
 **Proposed.** proptest 1.12.0 and proptest-state-machine 0.9.0 (both
@@ -510,6 +520,24 @@ them.
 
 **Command:** part of `just test`; `just snapshots` lists pending
 snapshots for review.
+
+*Built, 2026-12-06:* insta 1.49.0 is a dev-dependency of
+`kyubi-settings` (the four generated scope schemas, `tests/schema.rs`),
+`kyubi-ui` (representative `formatted_body` samples through the HTML
+parser and the sanitizer, under a light and a dark theme,
+`rich_text_tests.rs`) and `kyubi-automation-proto` (the protocol's JSON
+Schema with `PROTOCOL_VERSION`, `tests/it/main.rs`). Its `json` and
+`yaml` features are on; `redactions` is off until a snapshot needs one,
+because it brings pest and four crates with build scripts that
+`deny.toml` would have to admit. `just test` runs the root workspace
+through
+`cargo insta test --test-runner nextest --check --unreferenced=reject`,
+after `cargo metadata --locked`, since `cargo insta` takes no
+`--locked`; without cargo-insta it runs nextest with `INSTA_UPDATE=no`
+and reports the unreferenced-file check as skipped. CI installs
+cargo-insta in the `test` job. The keymap schema, the golden semantic
+snapshots of views and the pinned log-event lists are not snapshotted
+yet ([TODO.md](../TODO.md), the test layers).
 
 ### 7. Log event names
 
@@ -619,8 +647,10 @@ Corpora are seeded from recorded fixtures (handshakes from reqwest's
 SOCKS5 client, real-shaped settings files, Matrix spec examples) with
 synthetic content only.
 
-**Windows status: proposed, pending
-[Q94](open-questions.md#settled-by-a-test-or-prototype).** cargo-fuzz's
+**Windows status: answered 2026-12-06 by a run
+([Q94](open-questions.md#settled-by-a-test-or-prototype)): libFuzzer
+runs on Windows with the MSVC AddressSanitizer runtime on `PATH`.**
+cargo-fuzz's
 [README](https://github.com/rust-fuzz/cargo-fuzz/blob/main/README.md)
 says libFuzzer works "only on Unix-like operating systems (not
 Windows)". The Rust Fuzz Book's
@@ -628,15 +658,45 @@ Windows)". The Rust Fuzz Book's
 chapter and its
 [setup page](https://rust-fuzz.github.io/book/cargo-fuzz/windows/setup.html)
 document a setup through the MSVC "C++ AddressSanitizer" component and
-the ASan DLL directory on `PATH` (all read 2026-11-28). Until a Windows
-run is tried, fuzzing runs in Linux CI and in WSL on a Windows
-development machine. Nightly is not among the tools installed under
-[Q3](open-questions.md#for-the-user), so installing it still waits on
-the user.
+the ASan DLL directory on `PATH` (all read 2026-11-28). On 2026-12-06
+cargo-fuzz 0.13.2 on `rustc 1.102.0-nightly (2026-12-04)` built every
+target with its default address sanitizer, and the targets ran once
+`clang_rt.asan_dynamic-x86_64.dll` from the Visual Studio 2022 Build
+Tools' `bin/Hostx64/x64/` was on `PATH`; without it they stopped with
+`STATUS_DLL_NOT_FOUND`. The Build Tools had the DLL already, so nothing
+was installed. The owner approved the nightly toolchain and cargo-fuzz
+on 2026-12-06 ([AGENTS.md](../AGENTS.md#the-toolchain)).
 
 **Command:** `just fuzz <target> [seconds]`; CI runs each target for a
 short smoke time on every pull request that touches a parser, and longer
 nightly.
+
+*Built, 2026-12-06:* `fuzz/` is the third workspace, with three targets:
+`matrix_uri` (`kyubi_core::ids::MatrixUri`'s `parse`, `parse_matrix_to`
+and `parse_link`), `formatted_body` (`kyubi-ui`'s `html::tokens`, whose
+source file the target includes so that GPUI stays out of the build,
+then `rich_text::sanitize` under a normal and a high-contrast theme,
+asserting balanced tokens and HS-5's bounds) and `socks_feed`
+(`Handshake::feed` driven as the helper's bridge drives it, asserting
+SX-8's ten feeds and 1,032 bytes and that no handshake connects without
+the registered credentials). Seeds are in `fuzz/seeds/<target>/`: spec
+example URIs, synthetic HTML, and the four handshakes reqwest recorded
+(`tor/kyubi-tor/tests/reqwest-socks5.txt`). What runs find goes to
+`fuzz/corpus/` and crashes to `fuzz/artifacts/`, both ignored by git.
+`just fuzz [<target>|all] [seconds]` (`scripts/fuzz.sh`) runs them; on
+Windows it puts the MSVC AddressSanitizer runtime's directory on `PATH`
+first. The first run, 60 seconds each on Windows on 2026-12-06, found
+nothing: 2,096 runs of `formatted_body` (33 a second, 415 corpus
+entries), 15,771 of `matrix_uri` and 17,131 of `socks_feed`, on a
+machine other builds were loading. Fuzzing is not part of `just check`:
+it needs the nightly toolchain and a sanitizer build of its own, about
+five minutes cold, so it runs from `just fuzz` and from
+`.github/workflows/fuzz.yml` (Linux, a dated nightly, 60 seconds per
+target on a push or pull request that touches a fuzzed parser, 15
+minutes nightly). The settings readers, the keymap parser, the helper's
+stdout protocol, saved layouts and `session/windows.enc`, and EXIF and
+image re-parsing in `kyubi-media` (an empty crate today) have no target
+yet ([TODO.md](../TODO.md), the test layers).
 
 ### 9. Bounded model checking with Kani
 
@@ -2832,17 +2892,18 @@ and automation. Where the two differ, ui-and-keyboard.md wins:
 **Proposed.** This list is the plan. Per
 [AGENTS.md](../AGENTS.md#committing), a recipe is documented there only
 once it runs. These exist: `fmt`, `lint`, `test`, `verify`, `check` and
-`automation-build` since M0 and M1, and `e2e-setup`, `e2e`, `e2e-up` and
+`automation-build` since M0 and M1, `e2e-setup`, `e2e`, `e2e-up` and
 `e2e-down` since 2026-11-30, in part
-([One command](#a-throwaway-local-homeserver)). Rust 1.100.0, Verus,
+([One command](#a-throwaway-local-homeserver)), and `test-ui`,
+`snapshots` and `fuzz` since 2026-12-06. Rust 1.100.0, Verus,
 cargo-deny, cargo-nextest, cargo-vet and verusfmt are installed on the
 development machine
 ([Q3](open-questions.md#for-the-user),
 [dependencies.md](dependencies.md#installed-on-the-development-machine)).
-Nightly, cargo-insta and cargo-fuzz are not; installing them, and
-elevated leak runs, still wait on the user. On Windows the homeserver
-runs in a WSL2 distribution dedicated to the harness, not an existing
-one ([Q81](open-questions.md#for-the-user)).
+Nightly, cargo-insta and cargo-fuzz are too since 2026-12-06, with the
+owner's go-ahead; elevated leak runs still wait on the user. On Windows
+the homeserver runs in a WSL2 distribution dedicated to the harness, not
+an existing one ([Q81](open-questions.md#for-the-user)).
 
 | Recipe | Runs | Needs |
 |---|---|---|
@@ -2856,7 +2917,7 @@ one ([Q81](open-questions.md#for-the-user)).
 | `just e2e [--tier ..] [--server ..] [--scenario ..] [--keep]` | the [tiers](#tiers); writes `target/e2e/summary.json` with `SKIPPED` entries | for T1a, T1b and T2: the tuwunel binary on Linux, or the dedicated WSL2 distribution on Windows ([Q81](open-questions.md#for-the-user)); Docker on Linux for the Synapse and MAS tests |
 | `just e2e-up`, `just e2e-down` | the local homeserver stack alone | as above |
 | `just leak-test [--os]` | the [leak harness](#11-the-network-leak-harness) | sudo or admin for `--os` |
-| `just fuzz <target> [seconds]` | `cargo +<pinned nightly> fuzz run` in `fuzz/` | nightly; Linux or WSL |
+| `just fuzz <target> [seconds]` | `cargo +<pinned nightly> fuzz run` in `fuzz/` | nightly and cargo-fuzz; on Windows, MSVC's AddressSanitizer runtime ([Q94](open-questions.md#settled-by-a-test-or-prototype)) |
 | `just kani` | Kani harnesses, if Kani is adopted | Linux or WSL |
 | `just automation-build [profile]` | `kyubi --features automation` and `kyubi-ctl` under the given profile, `dev` by default or `automation-opt`, with the `kyubi` binary copied to `<target>/kyubi-ctl/bin/<profile>/`, then the build-ID sidecar beside each copy | toolchain |
 | `just ctl <args>` | runs the already built `kyubi-ctl` with the arguments given, without building, and fails with "run `just automation-build`" if it is absent; a convenience for people, since the skill and the other recipes run the binary directly | `just automation-build` |
@@ -3003,7 +3064,8 @@ raised here.
   [Q12](open-questions.md#settled-by-a-test-or-prototype) (clearing a
   device name after OAuth),
   [Q94](open-questions.md#settled-by-a-test-or-prototype) (cargo-fuzz on
-  Windows), [Q95](open-questions.md#settled-by-a-test-or-prototype) (the
+  Windows; answered 2026-12-06: it runs with MSVC's AddressSanitizer
+  runtime), [Q95](open-questions.md#settled-by-a-test-or-prototype) (the
   Matrix proxy for agents against the harness),
   [Q96](open-questions.md#settled-by-a-test-or-prototype)
   (`test-support` at run time),

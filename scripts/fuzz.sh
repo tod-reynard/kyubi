@@ -1,0 +1,63 @@
+#!/usr/bin/env sh
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Runs the fuzz targets in fuzz/ (docs/testing-and-automation.md, 8. Fuzzing):
+# `fuzz.sh [<target>|all] [<seconds>]`, each target for that many seconds
+# (default 60) through cargo-fuzz on a nightly toolchain, `nightly` unless
+# KYUBI_FUZZ_TOOLCHAIN names another (CI pins a dated one). Each target
+# starts from its committed seeds in fuzz/seeds/<target>/ and keeps what it
+# finds in fuzz/corpus/<target>/, which git ignores. Prints RAN or FAILED per
+# target; a crash leaves its input under fuzz/artifacts/<target>/.
+#
+# On Windows the address sanitizer's runtime DLL comes from the MSVC build
+# tools (clang_rt.asan_dynamic-x86_64.dll), which must be on PATH when the
+# target runs (the Rust Fuzz Book, Fuzzing on Windows). The script looks for
+# it under the Visual Studio installation and puts its directory first.
+set -eu
+
+target=${1:-all}
+seconds=${2:-60}
+toolchain=${KYUBI_FUZZ_TOOLCHAIN:-nightly}
+cd "$(dirname "$0")/.."
+
+if ! cargo "+$toolchain" --version >/dev/null 2>&1; then
+    echo "SKIPPED tier=fuzz reason=the $toolchain toolchain is not installed"
+    exit 0
+fi
+if ! cargo "+$toolchain" fuzz --version >/dev/null 2>&1; then
+    echo "SKIPPED tier=fuzz reason=cargo-fuzz is not installed"
+    exit 0
+fi
+
+case "$(uname -s)" in
+MINGW* | MSYS* | CYGWIN*)
+    dll=$(find "/c/Program Files (x86)/Microsoft Visual Studio" "/c/Program Files/Microsoft Visual Studio" \
+        -path '*/bin/Hostx64/x64/clang_rt.asan_dynamic-x86_64.dll' 2>/dev/null | sort | tail -n 1)
+    if [ -z "$dll" ]; then
+        echo "FAILED tier=fuzz reason=no clang_rt.asan_dynamic-x86_64.dll in the MSVC build tools (the C++ AddressSanitizer component)" >&2
+        exit 1
+    fi
+    PATH="$(dirname "$dll"):$PATH"
+    export PATH
+    ;;
+esac
+
+if [ "$target" = all ]; then
+    targets=$(cargo "+$toolchain" fuzz list)
+else
+    targets=$target
+fi
+
+failed=0
+for t in $targets; do
+    mkdir -p "fuzz/corpus/$t"
+    if CARGO_INCREMENTAL=0 cargo "+$toolchain" fuzz run "$t" "fuzz/corpus/$t" "fuzz/seeds/$t" \
+        -- "-max_total_time=$seconds" </dev/null; then
+        echo "RAN tier=fuzz target=$t seconds=$seconds"
+    else
+        echo "FAILED tier=fuzz target=$t"
+        failed=1
+    fi
+done
+exit "$failed"

@@ -630,3 +630,78 @@ fn colours_need_their_form_and_a_plain_theme() {
     );
     assert_eq!(sanitized(&spoiler), "spoiler[x]");
 }
+
+/// Representative `formatted_body` samples through the actual parser and
+/// the sanitizer, as the timeline runs them, pinned as one insta snapshot
+/// (testing-and-automation.md, 6. Snapshot tests). A change to the parser,
+/// the allowlist or the limits shows here as a diff the commit justifies.
+/// The samples are synthetic, the same shapes as the `formatted_body` fuzz
+/// target's seeds.
+#[test]
+fn formatted_body_samples_render_as_pinned() {
+    let samples: [(&str, &str); 12] = [
+        (
+            "inline",
+            "<b>bold</b> <i>it</i> <s>gone</s> <u>under</u> <code>x</code>",
+        ),
+        (
+            "link",
+            "<a href=\"https://matrix.to/#/@alice:example.org\">Alice</a> and \
+             <a href=\"matrix:r/somewhere:example.org\">a room</a>",
+        ),
+        (
+            "reply",
+            "<mx-reply><blockquote><a href=\"https://matrix.to/#/!r:example.org/$e:example.org\">\
+             In reply to</a> quoted</blockquote></mx-reply>the reply",
+        ),
+        (
+            "colour",
+            "<font color=\"#ff0000\">red</font> <span data-mx-color=\"#00ff00\" \
+             data-mx-bg-color=\"#000000\">green</span>",
+        ),
+        (
+            "code",
+            "<pre><code class=\"language-rust\">fn main() {}</code></pre>",
+        ),
+        (
+            "lists",
+            "<ol start=\"3\"><li>three</li><li>four<ul><li>nested</li></ul></li></ol>",
+        ),
+        (
+            "table",
+            "<table><thead><tr><th>a</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table>",
+        ),
+        (
+            "image",
+            "<img src=\"mxc://example.org/abc\" alt=\"a cat\" width=\"32\" height=\"32\">",
+        ),
+        (
+            "heading",
+            "<h1>one</h1><h6>six</h6><hr><p>para<br>line</p>\
+             <details><summary>s</summary>d</details>",
+        ),
+        (
+            "spoiler",
+            "<span data-mx-spoiler=\"why\">secret</span> <span data-mx-maths=\"x^2\">x</span>",
+        ),
+        (
+            "broken",
+            "<b><i>unclosed <p>para <table><td>cell</b> &amp; &lt;tag&gt;",
+        ),
+        (
+            "script",
+            "<script>alert(1)</script><style>p{}</style>\
+             <iframe src=\"https://example.org\"></iframe>text",
+        ),
+    ];
+    let mut out = String::new();
+    for (name, html) in samples {
+        let input = crate::html::tokens(html);
+        for (theme_name, theme) in [("light", light()), ("dark", dark())] {
+            let rich = sanitize(&input, Limits::standard(), theme);
+            writeln!(out, "{name} {theme_name}: {}", show(&input, &rich))
+                .expect("a String takes it");
+        }
+    }
+    insta::assert_snapshot!(out);
+}
