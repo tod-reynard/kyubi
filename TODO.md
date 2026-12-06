@@ -1427,10 +1427,11 @@ What is left:
     "Desktop notifications: what is left").
   - The "in thread" link selects its root only when the root is among
     the loaded rows; otherwise `timeline::SelectThreadRoot` refuses with
-    "the thread's root is not loaded". Jumping to an event that is not
-    loaded needs an event-focused timeline (`TimelineFocus::Event`), as
-    the pins item's jump does. Rows a module's renderer or the generic
-    fallback draws (a poll that roots a thread) show no thread part.
+    "the thread's root is not loaded". The root opens in a new panel by
+    [D68](docs/architecture.md#decision-records) (the item "An event
+    that is not loaded opens in a new panel"). Rows a module's renderer
+    or the generic fallback draws (a poll that roots a thread) show no
+    thread part.
   - Room timelines open before the module's account-level resolution
     changes keep their focus; a change re-focuses only timelines opened
     after it (the reopen is Q47's).
@@ -1475,10 +1476,22 @@ What is left:
   - The client's threading support follows `features.threads` and
     `threads.subscriptions` resolved for the window's profile when the
     account manager is built, while the gate reads the flag at account
-    scope and `threads.subscriptions` has max scope `account`: an
-    account whose own value differs gets the profile's in its client.
-    Reading both per account needs the account to exist before its
-    client is built, which it does not for a new login.
+    scope and `threads.subscriptions` has max scope `account`. The order
+    problem, read again on 2026-12-06 (M6 S5c): for a new login it does
+    not arise. `kyubi_matrix::account::manager::add` makes the account's
+    `acct-id` just before its `ClientSpec`, so the account can have no
+    layer of its own yet and the profile's value is the account's (the
+    window adds accounts to its own profile). It arises (1) when an
+    account that has its own layer is restored at startup, which no path
+    does yet (the item "Kyubi's state at rest wired into the app"): the
+    restore must resolve both settings in the account's context
+    (`Context::Account`) before `build_client`, while the account is not
+    yet registered with the settings store (`Settings::set_account` runs
+    in the window once the actor has started); and (2) when either
+    setting changes at account scope after the client is built, which
+    needs the client rebuilt (Q47's reopen). Done when the restore path
+    passes the account's own resolution to its client, with a test whose
+    account layer differs from its profile's.
   - MSC4308: tested since 2026-12-06 (M6 S5a). `kyubi-matrix`'s
     `threads::the_sync_asks_for_thread_subscriptions_exactly_where_they_are_on`
     (mock server) runs the room list's sliding sync, the SDK path the
@@ -1491,6 +1504,40 @@ What is left:
     own and from replies the user sent through kyubi or saw in an open
     thread timeline; the bundled `current_user_participated` is not
     read, because `ThreadListService` does not pass it on.
+- [ ] An event that is not loaded opens in a new panel
+  ([D68](docs/architecture.md#decision-records), the owner, 2026-12-06).
+  `timeline::GoToPinned` on a pinned entry, and the "in thread" link
+  (`timeline::SelectThreadRoot`), refuse an event the panel's timeline
+  has not loaded ("not loaded in this timeline", "the thread's root is
+  not loaded"). Not built in M6 S5c, which ran out of room for it after
+  the other items; the design read on 2026-12-06:
+  - Actor: a `kyubi_matrix::account::focused` module that opens a
+    `TimelineBuilder` with
+    `TimelineFocus::Event { target, num_context_events, thread_mode: Automatic { hide_threaded_events: false } }`
+    (matrix-sdk-ui 0.20.0) and receipt tracking disabled, so opening it
+    sends nothing, and forwards its rows whole, as the pinned-events
+    list does, in a row-key space of its own, with the target's row key.
+    `Command::Focus(FocusCommand::Open { room, target, focus })` names
+    the event by what the UI holds: a pinned-list entry (`RowKey`,
+    resolved through the pins module's list) or a thread (`ThreadKey`,
+    through the thread interner's root), never by an event ID;
+    `FocusCommand::Close { focus }` ends it. `AccountEvent::Focused(..)`
+    carries the rows. `focus` is an interned number the window makes, as
+    thread contexts are.
+  - Window: a panel kind for (account, room, focus) with its own context
+    key, opened from the timeline panel with the layout core's
+    `open(from, facts, OpenKind::Target)` (D8, D17), so the original
+    timeline keeps its live tail and context; it draws its rows with the
+    target selected, ids `kyubi.panel.event.<p>.row.<k>`, a `Snapshot`
+    model, the automation protocol's panel model and `kyubi-ctl`'s aria
+    arm; closing the panel closes the actor's timeline (as
+    `reconcile_threads` does). The receipt path issues no permit for it:
+    `receipts.rs` reports only timeline and thread panels.
+  - Tests: a mock-server test with
+    `MatrixMockServer::mock_room_event_context` (the target and its
+    context arrive as rows, nothing else is requested), a view test
+    (`GoToPinned` with the entry not loaded opens the panel beside the
+    timeline and leaves the timeline's context), and a T1a or T1b step.
 - [ ] Pinned events: the rest of the module
   ([Pinned events](docs/features-and-mscs.md#pinned-events)). Built
   2026-12-03: `kyubi-feature-pins` (gate `ClientOnly` from v1.1 with the
@@ -1524,12 +1571,12 @@ What is left:
     located with a live timeline, not without) and `kyubi-ui`'s
     `workspace::view_tests::a_pinned_row_is_marked_and_the_list_goes_to_it`.
     Left: an event the timeline has not loaded is refused ("not loaded
-    in this timeline"); where it should open is
-    [Q152](docs/open-questions.md#for-the-user). The row selected may
-    lie above the rows the panel draws (`ROWS_DRAWN`), which only the
-    `ListState` timeline will scroll to. Built 2026-12-06 (M6 S5c): the
-    automation protocol's row carries `pinned`, and the T1b step
-    `pinned_mark` sees the mark on a row a peer pinned
+    in this timeline"); it opens in a new panel by
+    [D68](docs/architecture.md#decision-records) (the item above). The
+    row selected may lie above the rows the panel draws (`ROWS_DRAWN`),
+    which only the `ListState` timeline will scroll to. Built 2026-12-06
+    (M6 S5c): the automation protocol's row carries `pinned`, and the
+    T1b step `pinned_mark` sees the mark on a row a peer pinned
     (`kyubi-ctl peer <role> pin <room> <text>`).
   - Not planned for the first release (the owner, 2026-12-06): the
     MSC4238 pinned read marker, once it is accepted.
