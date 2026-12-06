@@ -15,9 +15,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use interprocess::local_socket::prelude::*;
 use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOptions};
 use kyubi_automation_proto::{
-    AccountSnapshot, DISCOVERY_DIR, Discovery, EntrySnapshot, NodeSnapshot, NotificationsSnapshot,
-    PROTOCOL_VERSION, PanelModel, PanelSnapshot, RailSnapshot, RegionSnapshot, Request, Response,
-    RowSnapshot, RowThreadSnapshot, Snapshot, TabSnapshot,
+    AccountSnapshot, ActionInfo, DISCOVERY_DIR, Discovery, EntrySnapshot, NodeSnapshot,
+    NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, RailSnapshot,
+    RegionSnapshot, Reply, Request, Response, RowSnapshot, RowThreadSnapshot, Snapshot, Stamp,
+    TabSnapshot,
 };
 use serde_json::{Value, json};
 
@@ -190,9 +191,43 @@ fn answer(request: &Request) -> Response {
         // Not a fixture session, so the OS-channel `a11y` subcommands
         // must refuse before they touch the OS tree.
         Request::Session => Response::Session { fixture: false },
+        Request::Actions => Response::Actions {
+            actions: vec![
+                ActionInfo {
+                    name: "navigator::Open".to_owned(),
+                    doc: Some("Open the selected room.".to_owned()),
+                    schema: None,
+                    binding: Some("enter".to_owned()),
+                    available: true,
+                },
+                ActionInfo {
+                    name: "navigator::BrowseAccount".to_owned(),
+                    doc: Some("Browse an account.".to_owned()),
+                    schema: Some(json!({ "type": "object" })),
+                    binding: None,
+                    available: true,
+                },
+                ActionInfo {
+                    name: "spaces::Expand".to_owned(),
+                    doc: Some("Expand a subspace in place.".to_owned()),
+                    schema: None,
+                    binding: None,
+                    available: false,
+                },
+            ],
+        },
+        Request::Do { .. } => Response::Dispatched {
+            revision_changed: false,
+        },
         _ => Response::Done,
     }
 }
+
+/// The stamp the fake answers every request but `hello` with.
+const STAMP: Stamp = Stamp {
+    revision: 7,
+    frame: 42,
+};
 
 /// Serves one connection: one request per line, answered from [`answer`].
 fn serve(stream: interprocess::local_socket::Stream) {
@@ -202,7 +237,11 @@ fn serve(stream: interprocess::local_socket::Stream) {
         let Ok(request) = serde_json::from_str::<Request>(&line) else {
             return;
         };
-        let mut out = serde_json::to_string(&answer(&request)).expect("a response should encode");
+        let reply = Reply {
+            at: (!matches!(request, Request::Hello { .. })).then_some(STAMP),
+            response: answer(&request),
+        };
+        let mut out = serde_json::to_string(&reply).expect("a reply should encode");
         out.push('\n');
         if reader.get_mut().write_all(out.as_bytes()).is_err() {
             return;
@@ -559,5 +598,171 @@ fn a_rebuilt_binary_marks_every_output_stale() {
     assert_eq!(value["stale_build"], true, "{value}");
     let _gone = std::fs::remove_dir_all(&bin);
     let _gone = std::fs::remove_file(recording(&root, started_at));
+    let _gone = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn every_answer_carries_the_revision_and_frame_it_came_at() {
+    let root = temp_root("stamp");
+    fake_app(&root);
+    let r = root_arg(&root);
+    let (code, value, _) = ctl(&["--data-root", &r, "snapshot", "--panel", "3"]);
+    assert_eq!(code, 0, "{value}");
+    assert_eq!(value["revision"], 7);
+    assert_eq!(value["frame"], 42);
+    let (_, value, _) = ctl(&["--data-root", &r, "logs"]);
+    assert_eq!(value["frame"], 42, "{value}");
+    let _gone = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn actions_filter_by_name_text_and_availability() {
+    let root = temp_root("actions");
+    fake_app(&root);
+    let r = root_arg(&root);
+    let names = |value: &Value| -> Vec<String> {
+        value["actions"]
+            .as_array()
+            .expect("actions")
+            .iter()
+            .filter_map(|a| a["name"].as_str().map(str::to_owned))
+            .collect()
+    };
+    let (_, all, _) = ctl(&["--data-root", &r, "actions"]);
+    assert_eq!(names(&all).len(), 3, "{all}");
+    let (_, available, _) = ctl(&["--data-root", &r, "actions", "--available"]);
+    assert_eq!(
+        names(&available),
+        ["navigator::Open", "navigator::BrowseAccount"]
+    );
+    let (_, filtered, _) = ctl(&["--data-root", &r, "actions", "--filter", "SUBSPACE"]);
+    assert_eq!(
+        names(&filtered),
+        ["spaces::Expand"],
+        "the documentation counts"
+    );
+    let (code, one, _) = ctl(&["--data-root", &r, "actions", "navigator::BrowseAccount"]);
+    assert_eq!(code, 0, "{one}");
+    assert_eq!(one["action"]["schema"]["type"], "object");
+    let (code, none, _) = ctl(&["--data-root", &r, "actions", "no::Such"]);
+    assert_eq!(code, 1, "{none}");
+    assert_eq!(none["error"]["kind"], "NotFound");
+    let _gone = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn do_with_a_panel_names_it_by_ref_and_refuses_an_unknown_one() {
+    let root = temp_root("do-panel");
+    fake_app(&root);
+    let r = root_arg(&root);
+    let (code, value, _) = ctl(&[
+        "--data-root",
+        &r,
+        "do",
+        "--panel",
+        "panel:timeline#3",
+        "--no-settle",
+        "timeline::FocusComposer",
+    ]);
+    assert_eq!(code, 0, "{value}");
+    assert_eq!(value["dispatched"], true);
+    let (code, value, _) = ctl(&[
+        "--data-root",
+        &r,
+        "do",
+        "--panel",
+        "panel:timeline#9",
+        "timeline::FocusComposer",
+    ]);
+    assert_eq!(code, 1, "{value}");
+    assert_eq!(value["error"]["kind"], "NotFound");
+    let _gone = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn snapshot_narrows_to_a_subtree_a_depth_and_a_part() {
+    let root = temp_root("narrow");
+    fake_app(&root);
+    let r = root_arg(&root);
+    let (code, value, _) = ctl(&[
+        "--data-root",
+        &r,
+        "snapshot",
+        "--format",
+        "aria",
+        "--root",
+        "panel:timeline#3",
+        "--depth",
+        "0",
+    ]);
+    assert_eq!(code, 0, "{value}");
+    let aria = value["aria"].as_str().expect("aria text");
+    assert_eq!(aria.lines().count(), 1, "{aria}");
+    assert!(aria.starts_with("- panel "), "{aria}");
+    assert!(aria.contains("[ref=panel:timeline#3]"), "{aria}");
+    let (_, tree, _) = ctl(&["--data-root", &r, "snapshot", "--root", "dock:left"]);
+    assert_eq!(tree["tree"]["ref"], "dock:left", "{tree}");
+    let (_, layout, _) = ctl(&["--data-root", &r, "snapshot", "--only", "layout"]);
+    assert!(layout["regions"].is_array(), "{layout}");
+    assert!(!layout.to_string().contains("\"model\""), "{layout}");
+    let (_, focus, _) = ctl(&["--data-root", &r, "snapshot", "--only", "focus"]);
+    assert_eq!(focus["focused_panel"], "panel:timeline#3", "{focus}");
+    assert_eq!(focus["blocking"], false);
+    let (code, missing, _) = ctl(&["--data-root", &r, "snapshot", "--root", "panel:x#9"]);
+    assert_eq!(code, 1, "{missing}");
+    assert_eq!(missing["error"]["kind"], "NotFound");
+    let _gone = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn wait_conditions_match_the_snapshot_or_time_out() {
+    let root = temp_root("wait");
+    fake_app(&root);
+    let r = root_arg(&root);
+    for args in [
+        &["wait", "focus", "panel:timeline#3"][..],
+        &["wait", "account", "acct:1", "syncing"],
+        &["wait", "revision", "7"],
+        &["wait", "gone", "text no snapshot holds"],
+        &["wait", "layout", "PANEL:TIMELINE"],
+        &["wait", "action", "navigator::Open"],
+    ] {
+        let (code, value, _) = ctl(&[&["--data-root", r.as_str()][..], args].concat());
+        assert_eq!(code, 0, "{args:?}: {value}");
+        assert_eq!(value["matched"], true, "{args:?}");
+        assert_eq!(value["frame"], 42, "{args:?}");
+    }
+    for args in [
+        &["wait", "revision", "8", "--timeout", "300ms"][..],
+        &["wait", "action", "spaces::Expand", "--timeout", "300ms"],
+        &["wait", "focus", "panel:navigator#1", "--timeout", "300ms"],
+    ] {
+        let (code, value, _) = ctl(&[&["--data-root", r.as_str()][..], args].concat());
+        assert_eq!(code, 1, "{args:?}: {value}");
+        assert_eq!(value["error"]["kind"], "Timeout", "{args:?}");
+    }
+    let (code, value, _) = ctl(&["--data-root", &r, "wait", "account", "acct:1"]);
+    assert_eq!(code, 2, "{value}");
+    assert_eq!(value["error"]["kind"], "Usage");
+    let _gone = std::fs::remove_dir_all(&root);
+}
+
+/// `KYUBI_DATA_ROOT` names the root when no option does, and `--pid`
+/// narrows the root's discovery files to that process.
+#[test]
+fn the_data_root_variable_and_pid_choose_the_instance() {
+    let root = temp_root("env");
+    fake_app(&root);
+    let out = Command::new(env!("CARGO_BIN_EXE_kyubi-ctl"))
+        .args(["snapshot", "--panel", "3"])
+        .env("KYUBI_DATA_ROOT", &root)
+        .output()
+        .expect("kyubi-ctl should run");
+    let value: Value = serde_json::from_slice(&out.stdout).expect("JSON");
+    assert_eq!(out.status.code(), Some(0), "{value}");
+    assert_eq!(value["ref"], "panel:timeline#3");
+    let (code, value, _) = ctl(&["--data-root", &root_arg(&root), "--pid", "1", "snapshot"]);
+    assert_eq!(code, 3, "{value}");
+    assert_eq!(value["error"]["kind"], "NoInstance");
     let _gone = std::fs::remove_dir_all(&root);
 }

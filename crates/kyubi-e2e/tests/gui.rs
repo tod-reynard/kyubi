@@ -21,10 +21,12 @@ use std::time::{Duration, Instant};
 use kyubi_e2e_peer::Fixture;
 use serde_json::{Value, json};
 
-/// `kyubi-ctl` for one instance of the `default` scenario.
+/// `kyubi-ctl` for one instance of a scenario, `default` unless a test
+/// names another.
 struct Ctl {
     exe: PathBuf,
     fixture_file: PathBuf,
+    fixture: &'static str,
     instance: String,
     /// The instance's data root, once `launch` named it.
     root: Option<PathBuf>,
@@ -41,6 +43,7 @@ impl Ctl {
         Self {
             exe,
             fixture_file,
+            fixture: "default",
             instance: format!("gui-{}", fixture.run_id),
             root: None,
         }
@@ -50,7 +53,7 @@ impl Ctl {
     /// exit code it failed with.
     fn try_run(&self, args: &[&str]) -> Result<Value, (i32, Value)> {
         let out = Command::new(&self.exe)
-            .args(["--fixture", "default", "--instance", &self.instance])
+            .args(["--fixture", self.fixture, "--instance", &self.instance])
             .arg("--fixture-file")
             .arg(&self.fixture_file)
             .args(args)
@@ -1229,4 +1232,203 @@ fn space_browser(ctl: &Ctl) {
             .then_some(())
         },
     );
+}
+
+/// The automation item's "Done when" (TODO.md, testing-and-automation.md,
+/// Subcommands): a dev build launched against the harness, a room opened, a
+/// message sent and read back, with `kyubi-ctl` alone, through the
+/// subcommands M6 added. Every response that came from the app carries
+/// `revision` and `frame`. Its peer is `peer-b`, which no other test uses,
+/// and its name sorts it after the key-pool test: the gui tier runs one
+/// test at a time in name order, and a run in which this test went first
+/// left that test's encrypted reply in `vault` failed (2026-12-06, TODO.md).
+#[test]
+#[ignore = "needs the T1b homeserver and the automation build; run it through `just e2e`"]
+fn with_kyubi_ctl_alone_a_room_is_opened_and_a_message_read_back() {
+    let fixture = fixture();
+    let mut ctl = Ctl::new(&fixture);
+    ctl.instance = format!("gui-ctl-{}", fixture.run_id);
+    let launched = ctl.run(&["launch", "--timeout", "120"]);
+    ctl.root = launched["data_root"].as_str().map(PathBuf::from);
+
+    // `fixture load` checks the seeded scenario and names it by aliases.
+    let load = ctl.run(&["fixture", "load", "default"]);
+    let rooms: Vec<&str> = load["rooms"]
+        .as_array()
+        .expect("the scenario's rooms")
+        .iter()
+        .filter_map(|r| r["ref"].as_str())
+        .collect();
+    assert!(rooms.contains(&"room:general"), "{load}");
+    let idle = ctl.run(&["wait", "idle"]);
+    assert!(
+        idle["revision"].is_u64() && idle["frame"].is_u64(),
+        "{idle}"
+    );
+
+    // `actions`: names, documentation, argument schemas and availability.
+    let filtered = ctl.run(&["actions", "--filter", "navigator::"]);
+    let names: Vec<&str> = filtered["actions"]
+        .as_array()
+        .expect("actions")
+        .iter()
+        .filter_map(|a| a["name"].as_str())
+        .collect();
+    assert!(names.contains(&"navigator::Open"), "{filtered}");
+    assert!(
+        names.iter().all(|n| n.contains("navigator::")),
+        "{filtered}"
+    );
+    let login = ctl.run(&["actions", "account_manager::AddPassword"]);
+    assert!(login["action"]["schema"].is_object(), "{login}");
+    let available = ctl.run(&["actions", "--available"]);
+    let available = available["actions"].as_array().expect("actions");
+    assert!(available.len() > 1, "the workspace's actions at least");
+    assert!(available.iter().all(|a| a["available"] == true));
+    assert!(
+        available
+            .iter()
+            .any(|a| a["name"] == "workspace::OpenNavigator"),
+        "the workspace's actions are available from its focus"
+    );
+
+    // A login, waited for by state; the room opened through the navigator.
+    let b = ctl.run(&["fixture", "login", "kyubi-b", "--timeout", "90s"]);
+    assert_eq!(b["account"], "acct:1");
+    ctl.run(&["wait", "account", "acct:1", "syncing", "--timeout", "60s"]);
+    open_room(&ctl, 1, "general", "navigator::Open");
+    let snapshot = ctl.snapshot();
+    let panel = timeline_panel(&snapshot, "acct:1").expect("the timeline panel");
+    let panel_ref = format!("panel:timeline#{panel}");
+    ctl.run(&["wait", "focus", &panel_ref]);
+
+    // Sent through the composer and read back from the timeline's model.
+    let text = format!("ctl says hi {}", fixture.run_id);
+    send_in(&ctl, "acct:1", "general", &text);
+    let waited = ctl.run(&["wait", "text", &text, "--timeout", "60s"]);
+    assert_eq!(waited["matched"], true);
+    let model = ctl.run(&["snapshot", "--panel", &panel_ref, "--unredacted"]);
+    let rows = model["panel"]["model"]["rows"].as_array().expect("rows");
+    assert!(
+        rows.iter()
+            .any(|r| r["text"] == text.as_str() && r["own"] == true),
+        "{model}"
+    );
+    let found = ctl.run(&["find", &text, "--unredacted"]);
+    assert!(
+        !found["matches"].as_array().expect("matches").is_empty(),
+        "{found}"
+    );
+
+    // A peer answers; its device and keys stay in the peer store between
+    // calls, and it reacts to kyubi's message.
+    let reply = format!("peer answers {}", fixture.run_id);
+    ctl.run(&["peer", "peer-b", "send", "general", &reply]);
+    ctl.run(&["wait", "text", &reply, "--timeout", "60s"]);
+    let store = ctl
+        .root
+        .as_ref()
+        .expect("the root")
+        .join("peers")
+        .join("peer-b");
+    assert!(store.is_dir(), "the peer store is in the instance root");
+    ctl.run(&["peer", "peer-b", "react", "general", &text, "--key", "+1"]);
+    ctl.run(&["peer", "peer-b", "wait", "general", &text]);
+
+    // The snapshot's parts and its narrowing.
+    let aria = ctl.run(&[
+        "snapshot", "--format", "aria", "--root", &panel_ref, "--depth", "1",
+    ]);
+    let lines: Vec<&str> = aria["aria"].as_str().expect("aria text").lines().collect();
+    assert!(lines[0].contains(&format!("[ref={panel_ref}]")), "{aria}");
+    assert!(
+        lines
+            .iter()
+            .all(|l| l.starts_with("- ") || l.starts_with("  - "))
+    );
+    let layout = ctl.run(&["snapshot", "--only", "layout"]);
+    assert!(layout["regions"].is_array(), "{layout}");
+    assert!(!layout.to_string().contains("\"rows\""), "no view models");
+    let focus = ctl.run(&["snapshot", "--only", "focus"]);
+    assert_eq!(focus["focused_panel"], panel_ref.as_str(), "{focus}");
+
+    // `do --panel` dispatches along that panel's path, and refuses an
+    // action that path does not handle. Focus is inside the panel, so an
+    // action the focused element's path lacks is one the panel's lacks.
+    let done = ctl.run(&["do", "--panel", &panel_ref, "timeline::FocusComposer"]);
+    assert_eq!(done["dispatched"], true);
+    let all = ctl.run(&["actions"]);
+    let unavailable = all["actions"]
+        .as_array()
+        .expect("actions")
+        .iter()
+        .find(|a| a["available"] == false && a["schema"].is_null())
+        .and_then(|a| a["name"].as_str())
+        .expect("an action without arguments that the focused path lacks")
+        .to_owned();
+    let (code, refused) = ctl
+        .try_run(&["do", "--panel", &panel_ref, &unavailable])
+        .expect_err("an action the panel's path lacks is refused");
+    assert_eq!(code, 1, "{refused}");
+    assert_eq!(refused["error"]["kind"], "NotAvailable", "{refused}");
+
+    // `keys` through the real keymap, `wait revision` and `wait gone`.
+    ctl.run(&["keys", "escape"]);
+    let revision = ctl.run(&["wait", "idle"])["revision"]
+        .as_u64()
+        .expect("a revision");
+    ctl.run(&["wait", "revision", &revision.to_string()]);
+    ctl.run(&["wait", "gone", "text that no view shows", "--timeout", "5s"]);
+    ctl.run(&["wait", "layout", "panel:timeline"]);
+    ctl.run(&["wait", "action", "workspace::OpenNavigator"]);
+
+    let shot = ctl.run(&["screenshot"]);
+    assert!(shot["width"].as_u64().unwrap_or(0) > 0, "{shot}");
+    let _removed = std::fs::remove_file(shot["path"].as_str().unwrap_or_default());
+    let logs = ctl.run(&["logs"]);
+    assert!(logs["records"].is_array());
+}
+
+/// The rest of what ran by hand on 2026-12-03 on the `empty` fixture: `do`
+/// with and without settling, `snapshot --format aria`, `fixture reset`, and
+/// a replay of the session's recording against the reset instance.
+#[test]
+#[ignore = "needs the automation build and a desktop; run it through `just e2e`"]
+fn with_a_reset_instance_a_recorded_session_replays() {
+    let fixture = fixture();
+    let mut ctl = Ctl::new(&fixture);
+    ctl.instance = format!("gui-replay-{}", fixture.run_id);
+    ctl.fixture = "empty";
+    let launched = ctl.run(&["launch", "--timeout", "120"]);
+    ctl.root = launched["data_root"].as_str().map(PathBuf::from);
+    let started_at = launched["started_at"].as_u64().expect("started_at");
+
+    ctl.run(&["do", "tab_group::SplitRight"]);
+    ctl.run(&["do", "tab_group::FocusLeft", "--no-settle"]);
+    ctl.run(&["wait", "idle"]);
+    ctl.run(&["snapshot", "--format", "aria"]);
+    ctl.run(&["snapshot", "--only", "layout"]);
+
+    let root_name = ctl
+        .root
+        .as_ref()
+        .and_then(|r| r.file_name())
+        .map(|n| n.to_string_lossy().into_owned())
+        .expect("the root's name");
+    let target = ctl
+        .exe
+        .parent()
+        .and_then(Path::parent)
+        .expect("kyubi-ctl is in <target>/debug")
+        .to_path_buf();
+    let recording = target
+        .join("kyubi-ctl")
+        .join("sessions")
+        .join(format!("{root_name}-{started_at}.jsonl"));
+    assert!(recording.is_file(), "{}", recording.display());
+
+    ctl.run(&["fixture", "reset", "--timeout", "120s"]);
+    let replayed = ctl.run(&["replay", &recording.display().to_string(), "--stop-on-diff"]);
+    assert_eq!(replayed["matched"], true, "{replayed}");
+    let _removed = std::fs::remove_file(&recording);
 }

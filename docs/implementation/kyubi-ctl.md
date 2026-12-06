@@ -9,16 +9,19 @@ can do today, and where its files are. The design is
 (D25, D26). Where this document and the skill disagree on a kyubi
 matter, this document and that design win.
 
-Status (2026-12-03): every subcommand listed under
-[What is built](#what-is-built) is built. Those built before M6 ran
-against the live window in M1 to M5. Those M6 added are tested against a
-fake endpoint (`crates/kyubi-ctl/tests/ctl.rs`), and on 2026-12-03 `do`,
-`keys`, `wait idle` (the new settle), `snapshot --format aria` and
-`--panel`, `find`, `screenshot`, `fixture reset` and `replay` ran once
-by hand against the live window on the `empty` fixture. `fixture load`,
-`peer react` and the peer store have not run against the harness yet.
-The rest of the design's list is open in [TODO.md](../../TODO.md) under
-"The automation endpoint and `kyubi-ctl`".
+Status (2026-12-06): every subcommand listed under
+[What is built](#what-is-built) is built and tested against a fake
+endpoint (`crates/kyubi-ctl/tests/ctl.rs`). Two T1b tests in
+`crates/kyubi-e2e/tests/gui.rs` drive them against the live window and
+the harness: a dev build launched, `fixture load`, `actions`, a login, a
+room opened, a message sent and read back, a peer's message, reaction
+and store, `do --panel`, the snapshot's narrowing, every `wait`
+condition, `keys`, `screenshot` and `logs`; and on the `empty` fixture,
+`do` with and without `--no-settle`, `fixture reset` and a `replay` of
+the session. What is left (`fixture remove`, `fixture load` as a seeder,
+`peer verify`, the release check's first runs) is open in
+[TODO.md](../../TODO.md) under "The automation endpoint and
+`kyubi-ctl`".
 
 ## Getting it running
 
@@ -30,13 +33,19 @@ target/debug/kyubi-ctl --instance <yours> launch --fixture default
 
 - Run the binary at `target/debug/kyubi-ctl` (`.exe` on Windows), never
   through `cargo run` or `just`. When it is missing, run
-  `just automation-build`.
+  `just automation-build`. `just ctl <args>` runs the same binary for
+  people, and `just dev-run [scenario]` builds, seeds the harness if no
+  fixture file names the scenario, launches the instance `dev` and logs
+  every `kyubi-*` user in.
 - `--fixture <scenario>` names the seeded scenario (`default` today;
   `empty` needs no homeserver), `--instance <name>` keeps your instance
   apart from other agents' in the same worktree. Every other subcommand
   takes the same two options, or `--data-root <dir>` for a root given
   directly (not with `launch`, which creates its roots under the
-  per-user fixture parent in the local data directory).
+  per-user fixture parent in the local data directory). With none of the
+  three, a call takes `KYUBI_DATA_ROOT`, and then the one live instance
+  of this worktree (`AmbiguousInstance` lists the candidates when there
+  are several). `--pid` picks one process within the chosen root.
 - `launch` refuses a binary without the endpoint (`NotAutomationBuild`),
   a missing fixture file (`NoHarness`) and a root seeded by an earlier
   run (`StaleFixture`: run `fixture reset`).
@@ -47,13 +56,13 @@ target/debug/kyubi-ctl --instance <yours> launch --fixture default
 |---|---|
 | `launch [--profile dev\|automation-opt] [--window minimized\|background\|shown]` | Starts a shadow copy of the automation build, minimized by default. A relaunch replaces the instance on the same root. Notes the build it started, for `stale_build` |
 | `shutdown` | |
-| `actions` | Every registered action and its documentation |
-| `do <action> [<json>]`, `--args-file <path>` | Then waits for a frame and idle; `--no-settle`, `--timeout` |
+| `actions [<name>] [--available] [--filter <text>]` | Every registered action: documentation, argument `schema`, the `binding` that runs it from the focused element, and whether it is `available` there now |
+| `do <action> [<json>]`, `--args-file <path>`, `--panel <ref>` | Then waits for a frame and idle; `--no-settle`, `--timeout`. `--panel` dispatches along that panel's path and fails with `NotAvailable` when the path lacks the action |
 | `keys "<strokes>"` | Through the real keymap; settles as `do` |
 | `type <text>`, `--file <path>` | One keystroke per character; settles as `do` |
-| `snapshot [--unredacted] [--format json\|aria] [--panel <ref>]` | `aria` puts the tree as text in the `aria` field; `--panel` prints one panel's view model |
+| `snapshot [--unredacted] [--format json\|aria] [--panel <ref>] [--root <ref>] [--depth <n>] [--only tree\|layout\|focus]` | `aria` puts the tree as text in the `aria` field; `--panel` prints one panel's view model; `--root` and `--depth` cut the semantic tree (JSON in `tree`); `layout` drops the view models; `focus` gives the focused panel and group, hint mode, the open dialogs and `blocking` |
 | `find <text> [--role <role>] [--unredacted]` | Refs whose name or text contains the text, ignoring case |
-| `wait idle [--quiet 50ms]`, `wait text <text>` | `--timeout`, default 30 s |
+| `wait idle [--quiet 50ms]`, `wait text\|gone <text>`, `wait focus <ref>`, `wait layout <text>`, `wait action <name>`, `wait account <ref> <state>`, `wait revision <n>` | `--timeout`, default 30 s; `text` and `gone` read the unredacted snapshot |
 | `screenshot [<file.png>]` | Windows and macOS (`render_to_image`); fixture automation sessions only |
 | `logs [--since <seq>] [--show <field>...]` | The D22 outline |
 | `fixture login <role>`, `fixture load <scenario>`, `fixture reset` | `load` checks the seeded scenario and lists its users and rooms; `reset` stops the instance, deletes its root and launches it again |
@@ -61,10 +70,11 @@ target/debug/kyubi-ctl --instance <yours> launch --fixture default
 | `replay <file.jsonl> [--stop-on-diff]` | Recordings are in `target/kyubi-ctl/sessions/` |
 | `a11y ...` | The accessibility channel; see the subcommand's help |
 
-Roles and room names are the scenario's (`kyubi-a`, `peer-a`,
-`general`); the snapshot names objects `acct:<n>`, `room:<k>`,
-`msg:<k>`, `pin:<k>` (an entry of a timeline's pinned-events list),
-`panel:<view>#<id>`.
+Every output that came from the app carries `revision` and `frame`
+(protocol 7), so calls can be put in order. Roles and room names are the
+scenario's (`kyubi-a`, `peer-a`, `general`); the snapshot names objects
+`acct:<n>`, `room:<k>`, `msg:<k>`, `pin:<k>` (an entry of a timeline's
+pinned-events list), `panel:<view>#<id>`.
 
 ## Where it writes
 

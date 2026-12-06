@@ -7,7 +7,7 @@
 //! change: the snapshot's diff shows it beside `PROTOCOL_VERSION`, which the
 //! same change bumps.
 
-use kyubi_automation_proto::{Discovery, PROTOCOL_VERSION, Request, Response};
+use kyubi_automation_proto::{Discovery, PROTOCOL_VERSION, Reply, Request};
 
 #[test]
 fn the_protocol_schema_is_pinned_with_its_version() {
@@ -15,7 +15,7 @@ fn the_protocol_schema_is_pinned_with_its_version() {
         "protocol_version": PROTOCOL_VERSION,
         "discovery": schemars::schema_for!(Discovery),
         "request": schemars::schema_for!(Request),
-        "response": schemars::schema_for!(Response),
+        "reply": schemars::schema_for!(Reply),
     });
     insta::assert_json_snapshot!(schema);
 }

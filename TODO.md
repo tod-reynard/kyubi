@@ -1009,21 +1009,48 @@ What M6 built is under Done. What is left of the rules in
       and without `--no-settle`, `keys`, `wait idle`, `snapshot --format
       aria` and `--panel`, `find`, `screenshot`, `fixture reset`, and a
       `replay` of that session's recording against the reset instance,
-      whose 11 steps all matched. Not yet run: a T1b test of them, and
-      `fixture load`, `peer react` and the peer store against the
-      harness. Left: `do --panel` (the app's `is_action_available_in`
-      on the panel's `FocusHandle`); `snapshot --root`, `--depth` and
-      `--only`; `wait gone|focus|layout|action|account|revision`;
-      `actions --available`, `--filter`, a name and argument schemas;
-      `{revision, frame}` in every response; `--pid`, `KYUBI_DATA_ROOT`
-      and the bare scan with `AmbiguousInstance`; `fixture load` as a
-      seeder; `fixture remove`, which waits on an action that removes
-      an account ("Removing an account" above); `peer verify`; `just
-      ctl` and `just dev-run`; the release-artifact check's local binary
-      scan and first CI run (`just release-check` and
-      `.github/workflows/release-check.yml`, built 2026-12-03: the
-      graph checks and their controls pass; the release build did not
-      fit the disk beside other builds). The two `kyubi-core`
+      whose 11 steps all matched. Built in M6 (2026-12-06, protocol
+      7): `{revision, frame}` on every
+      answer from the app; `actions` with argument schemas, bindings,
+      `available`, `--available`, `--filter` and a name; `do --panel`;
+      `snapshot --root`, `--depth` and `--only tree|layout|focus`;
+      `wait gone|focus|layout|action|account|revision`; `--pid`,
+      `KYUBI_DATA_ROOT` and the bare scan with `AmbiguousInstance`;
+      `just ctl` and `just dev-run`. Tested: `tests/ctl.rs` against the
+      fake endpoint, and two T1b tests in `kyubi-e2e/tests/gui.rs` that
+      launch a dev build against the harness, open `general`, send a
+      message and read it back with `kyubi-ctl` alone, with `fixture
+      load`, `peer send`, `peer react`, the peer store, every new
+      subcommand, and on `empty` a `replay` against a reset instance.
+      Left: `fixture load` as a seeder (only the `default` scenario
+      exists, and the registration token it would need is in the
+      fixture file `just e2e-up` writes, so the check it is now covers
+      the one scenario); `fixture remove`, which waits on an action that
+      removes an account ("Removing an account" above); `peer verify`,
+      which nothing could drive yet: no action starts or answers a
+      verification from kyubi's side ("Encryption in the UI"); the
+      release-artifact check's local binary scan, which needs
+      `cargo build --release -p kyubi`, not run in M6 for want of disk
+      beside the other builds, and its first CI run
+      (`.github/workflows/release-check.yml`, built 2026-12-03, runs on
+      the first push that touches a manifest or the lockfile; the insta
+      commit of 2026-12-06 does). The bare scan's liveness asks the
+      endpoint for `hello`, until the single-instance lock is designed.
+      Four small decisions `kyubi-ctl` makes over plain data are the
+      core's by D15 and wait for the verus-prover: the order in which a
+      call chooses its root (`--data-root`, `--fixture`/`--instance`,
+      `KYUBI_DATA_ROOT`, the bare scan; one live candidate, none or
+      several), which live roots the scan keeps (`--pid`), and the
+      `wait` conditions over a snapshot (`text`, `gone`, `focus`,
+      `account`, `revision`) and over the layout text and the action
+      list (`layout`, `action`). A gui-tier run on 2026-12-06 in which
+      the new kyubi-ctl test ran before the key-pool test failed that
+      test: `kyubi-b`'s encrypted reply in `vault` ended `failed`. Alone
+      on a fresh seed it passed. The kyubi-ctl test had left a `kyubi-b`
+      device and a `peer-a` device behind (no logout); it now uses
+      `peer-b` and runs last. Which leftover device breaks the send is
+      not known yet, and a real session can leave the same devices.
+      The two `kyubi-core`
       decisions the shell held or borrowed, the reveal decision and the
       settle rule, are in the core since 2026-12-05 (under Done).
       Done when an agent can launch a dev build against the harness,

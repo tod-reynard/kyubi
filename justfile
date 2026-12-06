@@ -194,6 +194,44 @@ e2e-down:
 automation-build profile="dev":
     sh e2e/harness/automation-build.sh {{ profile }}
 
+# Run the built kyubi-ctl with the arguments given, unchanged: a convenience
+# for people. It builds nothing; agents and the other recipes run
+# target/debug/kyubi-ctl directly (docs/implementation/kyubi-ctl.md).
+[positional-arguments]
+ctl *args:
+    #!/usr/bin/env sh
+    exe=target/debug/kyubi-ctl
+    [ -f "$exe.exe" ] && exe=$exe.exe
+    if [ ! -f "$exe" ]; then
+        echo '{"error":{"kind":"NotAutomationBuild","message":"no kyubi-ctl; run `just automation-build`"}}'
+        exit 3
+    fi
+    MSYS2_ARG_CONV_EXCL='*' exec "$exe" "$@"
+
+# A live session in one command: build the automation binaries, start the
+# harness seeded with `scenario` unless its fixture file is already there,
+# launch the instance `dev` on it and log every kyubi fixture user in.
+# Prints launch's JSON. `just e2e-down` stops the harness.
+dev-run scenario="default":
+    #!/usr/bin/env sh
+    set -eu
+    just automation-build
+    exe=target/debug/kyubi-ctl
+    [ -f "$exe.exe" ] && exe=$exe.exe
+    if [ "{{ scenario }}" = empty ]; then
+        "$exe" --fixture empty --instance dev launch
+        exit 0
+    fi
+    # `fixture load` fails while no fixture file names the scenario.
+    if ! "$exe" fixture load {{ scenario }} >/dev/null; then
+        just e2e-up --scenario {{ scenario }}
+    fi
+    launched=$("$exe" --fixture {{ scenario }} --instance dev launch)
+    for role in $("$exe" fixture load {{ scenario }} | grep -o 'user:kyubi-[a-z0-9-]*' | sort -u); do
+        "$exe" --fixture {{ scenario }} --instance dev fixture login "${role#user:}" --timeout 90s >/dev/null
+    done
+    printf '%s\n' "$launched"
+
 # Prove that a release build lacks the automation endpoint: builds
 # `cargo build --release -p kyubi`, then checks its dependency graph and its
 # binary, with an automation build as the positive control

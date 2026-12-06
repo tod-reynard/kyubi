@@ -26,7 +26,7 @@ pub(crate) struct Node {
     attrs: Vec<(String, Option<String>)>,
     /// A message's or a setting's text, after the attributes.
     pub(crate) text: Option<String>,
-    children: Vec<Node>,
+    pub(crate) children: Vec<Node>,
 }
 
 impl Node {
@@ -606,13 +606,135 @@ pub(crate) fn fetch_snapshot(
     }
 }
 
+/// How `snapshot` narrows what it prints: a subtree, a depth, one part.
+pub(crate) struct Narrow<'a> {
+    /// The ref of the subtree's root.
+    pub(crate) root: Option<&'a str>,
+    /// How many levels below that root to keep.
+    pub(crate) depth: Option<usize>,
+    /// `tree`, `layout` or `focus`.
+    pub(crate) only: Option<&'a str>,
+}
+
+impl Narrow<'_> {
+    fn narrows_tree(&self) -> bool {
+        self.root.is_some() || self.depth.is_some() || self.only == Some("tree")
+    }
+}
+
+/// The layout part of the tree: the regions, splits, groups and panels,
+/// without the panels' view models and without the account list.
+pub(crate) fn layout_tree(snapshot: &Snapshot) -> Node {
+    fn strip_models(node: &mut Node) {
+        if node.role == "panel" {
+            node.children.clear();
+        } else {
+            node.children.iter_mut().for_each(strip_models);
+        }
+    }
+    let mut window = tree(snapshot);
+    window.children.retain(|c| c.role != "list");
+    strip_models(&mut window);
+    window
+}
+
+/// The node with the ref `wanted`, with its subtree.
+fn subtree(node: Node, wanted: &str) -> Option<Node> {
+    if node.reference.as_deref() == Some(wanted) {
+        return Some(node);
+    }
+    node.children.into_iter().find_map(|c| subtree(c, wanted))
+}
+
+/// Keeps `depth` levels of children below `node`.
+fn prune(node: &mut Node, depth: usize) {
+    if depth == 0 {
+        node.children.clear();
+    } else {
+        for child in &mut node.children {
+            prune(child, depth - 1);
+        }
+    }
+}
+
+/// A node as JSON: its role, name, ref, attributes (a flag as `true`),
+/// text and children.
+fn node_json(node: &Node) -> Value {
+    let attrs: serde_json::Map<String, Value> = node
+        .attrs
+        .iter()
+        .map(|(k, v)| {
+            (
+                k.clone(),
+                v.clone().map_or(Value::Bool(true), Value::String),
+            )
+        })
+        .collect();
+    let children: Vec<Value> = node.children.iter().map(node_json).collect();
+    json!({
+        "role": node.role,
+        "name": node.name,
+        "ref": node.reference,
+        "attrs": attrs,
+        "text": node.text,
+        "children": children,
+    })
+}
+
+/// The focus part: the focused panel and group, the zoomed group, whether
+/// hint mode runs, and the dialogs the panels hold open, each with its
+/// panel. `blocking` says that a dialog waits for an answer.
+fn focus_part(snapshot: &Snapshot) -> Value {
+    fn dialogs(node: &Node, panel: Option<&str>, out: &mut Vec<Value>) {
+        let panel = if node.role == "panel" {
+            node.reference.as_deref()
+        } else {
+            panel
+        };
+        if node.role == "dialog" || node.role == "alertdialog" {
+            out.push(json!({ "panel": panel, "role": node.role, "name": node.name }));
+        }
+        for child in &node.children {
+            dialogs(child, panel, out);
+        }
+    }
+    let mut open = Vec::new();
+    dialogs(&tree(snapshot), None, &mut open);
+    let focused = find_panel(snapshot, &snapshot.focus_panel.to_string()).map(panel_ref);
+    json!({
+        "focused_panel": focused,
+        "focus_group": format!("group:{}", snapshot.focus_group),
+        "zoomed": snapshot.zoomed.as_ref().map(|z| format!("group:{z}")),
+        "hint_mode": !snapshot.hints.is_empty(),
+        "dialogs": open,
+        "blocking": !open.is_empty(),
+        "unredacted": snapshot.unredacted,
+    })
+}
+
+/// Removes every `model` field, at any depth.
+fn without_models(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            map.remove("model");
+            map.values_mut().for_each(without_models);
+        }
+        Value::Array(items) => items.iter_mut().for_each(without_models),
+        _ => {}
+    }
+}
+
 /// `snapshot`: the JSON snapshot; with `--format aria`, the tree as ARIA
-/// text in the `aria` field; with `--panel`, that panel alone.
+/// text in the `aria` field; with `--panel`, that panel alone; with
+/// `--root`, `--depth` or `--only tree`, that part of the semantic tree (as
+/// JSON in `tree`, or as ARIA text); `--only layout` without the panels'
+/// view models; `--only focus`, the focus part.
 pub(crate) fn snapshot(
     root: &std::path::Path,
     unredacted: bool,
     format: &str,
     panel: Option<&str>,
+    narrow: &Narrow<'_>,
 ) -> Result<Value, crate::Failure> {
     let snap = fetch_snapshot(root, unredacted)?;
     let failed = |e: serde_json::Error| {
@@ -628,13 +750,47 @@ pub(crate) fn snapshot(
             "unredacted": snap.unredacted,
         }));
     }
-    if format == "aria" {
+    if narrow.only == Some("focus") {
+        return Ok(focus_part(&snap));
+    }
+    let layout = narrow.only == Some("layout");
+    if format == "json" && layout && !narrow.narrows_tree() {
+        let mut regions = serde_json::to_value(&snap.regions).map_err(failed)?;
+        without_models(&mut regions);
         return Ok(json!({
-            "aria": aria(&tree(&snap)),
+            "regions": regions,
+            "focus_group": snap.focus_group,
+            "focus_panel": snap.focus_panel,
+            "zoomed": snap.zoomed,
+            "revision": snap.revision,
+            "unredacted": snap.unredacted,
+        }));
+    }
+    if format == "aria" || layout || narrow.narrows_tree() {
+        let mut node = if layout {
+            layout_tree(&snap)
+        } else {
+            tree(&snap)
+        };
+        if let Some(wanted) = narrow.root {
+            node = subtree(node, wanted).ok_or_else(|| {
+                crate::Failure::new(1, "NotFound", "no node with that ref in the tree")
+            })?;
+        }
+        if let Some(depth) = narrow.depth {
+            prune(&mut node, depth);
+        }
+        let mut out = json!({
             "revision": snap.revision,
             "data_revision": snap.data_revision,
             "unredacted": snap.unredacted,
-        }));
+        });
+        if format == "aria" {
+            out["aria"] = aria(&node).into();
+        } else {
+            out["tree"] = node_json(&node);
+        }
+        return Ok(out);
     }
     serde_json::to_value(&snap).map_err(failed)
 }

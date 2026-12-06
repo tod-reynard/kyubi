@@ -323,11 +323,14 @@ tier_gui() {
     exe=""
     case "$RUNTIME_KIND" in wsl) exe=.exe ;; esac
     mkdir -p "$TARGET/e2e/artifacts"
+    # One test at a time: each opens its own window and logs fixture users
+    # in, and two at once would share the seeded accounts' rooms.
     KYUBI_E2E_CTL="$TARGET/debug/kyubi-ctl$exe" KYUBI_E2E_ARTIFACTS="$TARGET/e2e/artifacts" \
-        with_server gui --workspace --run-ignored only -E 'package(kyubi-e2e) & test(/^gui::/)'
-    # Each run's instance is new, so `kyubi-ctl launch` left a shadow copy
-    # of the binary (about 130 MB) named after it; the app has exited.
-    rm -f "$TARGET/kyubi-ctl/run/kyubi-default-gui-$run_id$exe" || true
+        with_server gui --workspace --run-ignored only --test-threads 1 --no-fail-fast \
+        -E 'package(kyubi-e2e) & test(/^gui::/)'
+    # Each test's instance is new, so `kyubi-ctl launch` left a shadow copy
+    # of the binary (about 130 MB) named after it; the apps have exited.
+    rm -f "$TARGET"/kyubi-ctl/run/kyubi-*-gui-*"$run_id$exe" || true
 }
 
 # T3: the network-leak harness, in-process (leak.sh). It records the tier

@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 6,
+  "protocol_version": 7,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -94,7 +94,7 @@ expression: schema
         ]
       },
       {
-        "description": "Dispatch one action by name, with optional JSON arguments, to the\nfocused element.",
+        "description": "Dispatch one action by name, with optional JSON arguments, to the\nfocused element, or along one panel's dispatch path.",
         "type": "object",
         "properties": {
           "op": {
@@ -107,6 +107,16 @@ expression: schema
           },
           "args": {
             "description": "The action's arguments, or null.",
+            "default": null
+          },
+          "panel": {
+            "description": "The `PanelId` of the panel to dispatch it in, as if that panel\nwere focused; none for the focused element. The app refuses an\naction that panel's path does not handle.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
             "default": null
           }
         },
@@ -274,10 +284,24 @@ expression: schema
       }
     ]
   },
-  "response": {
+  "reply": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "title": "Response",
-    "description": "One response from the app.",
+    "title": "Reply",
+    "description": "One line from the app: a [`Response`] and, for every request the app\nanswered on its main thread, the [`Stamp`] it answered at. `hello` and\nthe refusals before it carry none.",
+    "type": "object",
+    "properties": {
+      "at": {
+        "description": "Where the app stood when it answered.",
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Stamp"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
     "oneOf": [
       {
         "description": "The answer to `hello`.",
@@ -313,7 +337,7 @@ expression: schema
             "const": "actions"
           },
           "actions": {
-            "description": "Every action, sorted by name.",
+            "description": "Every action, sorted by name, as the focused element sees it\nafter a frame.",
             "type": "array",
             "items": {
               "$ref": "#/$defs/ActionInfo"
@@ -490,6 +514,28 @@ expression: schema
       }
     ],
     "$defs": {
+      "Stamp": {
+        "description": "Where the app stood when it answered: the workspace's edit revision and\nhow many frames the window has drawn, so a caller can put its calls in\norder.",
+        "type": "object",
+        "properties": {
+          "revision": {
+            "description": "The workspace's edit revision.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "frame": {
+            "description": "How many frames the window has drawn since the app started.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "revision",
+          "frame"
+        ]
+      },
       "ActionInfo": {
         "description": "One registered action.",
         "type": "object",
@@ -504,6 +550,23 @@ expression: schema
               "string",
               "null"
             ]
+          },
+          "schema": {
+            "description": "The JSON Schema of its arguments; none for an action that takes\nnone.",
+            "default": null
+          },
+          "binding": {
+            "description": "The key binding that runs it from the focused element now, as GPUI\nwrites keystrokes (`ctrl-w v`); none when no binding reaches it or\nit takes arguments.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "available": {
+            "description": "Whether the focused element's dispatch path handles it now.",
+            "type": "boolean",
+            "default": false
           }
         },
         "required": [
@@ -2275,6 +2338,11 @@ expression: schema
             "description": "No assistive-technology client has activated the window's\naccessibility tree, so GPUI has built none.",
             "type": "string",
             "const": "a11y_inactive"
+          },
+          {
+            "description": "The action is not handled along the dispatch path asked for, or\nthe panel asked for is not drawn.",
+            "type": "string",
+            "const": "not_available"
           }
         ]
       }

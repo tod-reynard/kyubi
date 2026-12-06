@@ -21,11 +21,12 @@ use crate::Failure;
 
 /// The global options that choose the instance (or turn recording off), and
 /// whether each takes a value.
-const INSTANCE_OPTIONS: [(&str, bool); 5] = [
+const INSTANCE_OPTIONS: [(&str, bool); 6] = [
     ("--fixture", true),
     ("--instance", true),
     ("--data-root", true),
     ("--fixture-file", true),
+    ("--pid", true),
     ("--no-record", false),
 ];
 
@@ -256,13 +257,28 @@ fn read_build(profile: &str) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-/// Notes in the root which profile's binary `launch` started, and that
-/// binary's build ID from its sidecar.
-pub(crate) fn note_launch(root: &Path, profile: &str) {
-    let note = json!({ "profile": profile, "build": read_build(profile) });
+/// Notes in the root which profile's binary `launch` started, that
+/// binary's build ID from its sidecar, and the fixture and instance the
+/// root is for, which a call that found the root by scanning reads back.
+pub(crate) fn note_launch(root: &Path, profile: &str, fixture: &str, instance: &str) {
+    let note = json!({
+        "profile": profile,
+        "build": read_build(profile),
+        "fixture": fixture,
+        "instance": instance,
+    });
     // Without the note, no later call reports a stale build; the launch
     // itself still stands.
     let _ignored = std::fs::write(root.join(LAUNCHED), note.to_string());
+}
+
+/// The fixture `launch` noted for this root, if it noted one.
+pub(crate) fn launched_fixture(root: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(root.join(LAUNCHED)).ok()?;
+    let note = serde_json::from_str::<Value>(&text).ok()?;
+    note.get("fixture")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
 }
 
 /// Whether the build `launch` started in this root is no longer the one on
