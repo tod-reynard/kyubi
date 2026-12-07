@@ -44,7 +44,9 @@ pub mod render;
 use gpui::{Action, App, Window};
 use kyubi_core::egress::Transport;
 use kyubi_core::gate::{NameSet, Resolution, identifier_use};
+use kyubi_core::poll::check_poll_draft;
 use kyubi_feature_api::actions::{ActionCx, ActionRegistry, PaletteEntry};
+use kyubi_feature_api::composer::{ArgError, SlashCommand};
 use kyubi_feature_api::events::{EventKind, EventRole, EventTypeSpec};
 use kyubi_feature_api::gate::{
     DestinationClass, EgressNeed, Gate, Maturity, ServerRequirement, TransportNeeds,
@@ -373,6 +375,48 @@ pub fn create_send(
     Some((command, reply))
 }
 
+/// `/poll <question> | <answer> | ...`: the text after the name, split at
+/// each `|` with the spaces around each part trimmed, is the question and
+/// then the answers, in order, for a poll of one selection with its
+/// results shown. With nothing after the name it is `polls::Create` with
+/// no question, which opens the dialog that drafts one.
+///
+/// # Errors
+///
+/// A draft the core's `check_poll_draft` refuses (PL-17), with the
+/// actor's sentence for the fault, so the composer keeps it: the check is
+/// asked here, before the action is dispatched, as the dialog asks it.
+fn parse_poll(rest: &str) -> Result<Box<dyn Action>, ArgError> {
+    let rest = rest.trim();
+    if rest.is_empty() {
+        return Ok(Box::new(Create {
+            question: String::new(),
+            answers: Vec::new(),
+            undisclosed: false,
+            max_selections: 1,
+        }));
+    }
+    let mut parts = rest.split('|').map(str::trim);
+    let question = parts.next().unwrap_or_default().to_owned();
+    let answers: Vec<String> = parts.map(str::to_owned).collect();
+    check_poll_draft(&question, &answers, 1)
+        .map_err(|fault| ArgError(polls::draft_text(&fault)))?;
+    Ok(Box::new(Create {
+        question,
+        answers,
+        undisclosed: false,
+        max_selections: 1,
+    }))
+}
+
+/// The module's composer commands.
+static COMMANDS: [SlashCommand; 1] = [SlashCommand {
+    name: "poll",
+    usage: "/poll <question> | <answer> | ...",
+    summary: "Start a poll; with nothing after it, open the poll dialog",
+    parse: parse_poll,
+}];
+
 /// What builds an action's command, sent as a given `SendAs`.
 type Make<A> = fn(&A, SendAs, Option<RoomKey>, PanelPlace, Resolution) -> Option<Sent>;
 
@@ -596,6 +640,10 @@ impl FeatureModule for Polls {
 
     fn keybindings(&self) -> &'static [KeyBindingSpec] {
         &BINDINGS
+    }
+
+    fn composer_commands(&self) -> &'static [SlashCommand] {
+        &COMMANDS
     }
 
     fn settings(&self) -> &'static [&'static SettingGroup] {

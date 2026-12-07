@@ -341,3 +341,54 @@ fn the_hook_tells_the_actor_per_room(cx: &mut gpui::TestAppContext) {
         })
     ));
 }
+
+/// `/poll`: the text after the name, split at each `|` and trimmed, is the
+/// question and then the answers of a poll of one selection with its
+/// results shown; with nothing after the name it is `polls::Create` with no
+/// question, which opens the dialog. A draft the core's `check_poll_draft`
+/// refuses is refused here with the actor's sentence, so the composer
+/// keeps it.
+#[test]
+fn the_poll_command_makes_a_create_the_core_allows() {
+    use kyubi_feature_api::composer::ArgError;
+
+    let commands = Polls.composer_commands();
+    assert_eq!(
+        commands.iter().map(|c| c.name).collect::<Vec<_>>(),
+        ["poll"]
+    );
+    let parse = commands.first().expect("the command").parse;
+    let create = |question: &str, answers: &[&str]| Create {
+        question: question.to_owned(),
+        answers: answers.iter().map(|a| (*a).to_owned()).collect(),
+        undisclosed: false,
+        max_selections: 1,
+    };
+    let made =
+        |rest: &str, expected: &Create| parse(rest).is_ok_and(|action| action.partial_eq(expected));
+    assert!(made(
+        " Lunch? | Pizza |Soup ",
+        &create("Lunch?", &["Pizza", "Soup"])
+    ));
+    assert!(made("Tea?|Yes", &create("Tea?", &["Yes"])));
+    assert!(made("", &create("", &[])), "no text: the dialog");
+    assert!(made("   ", &create("", &[])), "only spaces: the dialog");
+    let refused = |rest: &str| parse(rest).err();
+    assert_eq!(
+        refused("Lunch?"),
+        Some(ArgError("a poll needs 1 to 20 answers"))
+    );
+    assert_eq!(
+        refused("| Pizza | Soup"),
+        Some(ArgError("a poll needs a question"))
+    );
+    assert_eq!(
+        refused("Lunch? | Pizza | "),
+        Some(ArgError("a poll's answers must not be blank"))
+    );
+    let many = format!("Pick? {}", "| a ".repeat(21));
+    assert_eq!(
+        refused(&many),
+        Some(ArgError("a poll needs 1 to 20 answers"))
+    );
+}

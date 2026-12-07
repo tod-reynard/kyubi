@@ -428,6 +428,24 @@ impl FeatureState {
         }
     }
 
+    /// Sets account `index`'s resolutions for `room`, as the gate would
+    /// have resolved them: for view tests of what a module's handlers do,
+    /// without the server facts and settings the gate reads.
+    #[cfg(test)]
+    pub(crate) fn set_room_resolutions(
+        &mut self,
+        index: usize,
+        room: RoomKey,
+        resolutions: Vec<(ModuleId, Resolution)>,
+    ) {
+        while self.accounts.len() <= index {
+            self.accounts.push(AccountGate::default());
+        }
+        if let Some(gate) = self.accounts.get_mut(index) {
+            gate.room.insert(room, resolutions);
+        }
+    }
+
     /// Installs the action handlers of the modules active for a panel's
     /// context on its element.
     pub fn install_actions(

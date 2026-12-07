@@ -11,8 +11,9 @@
 //! the pinned mark on a row and `timeline::GoToPinned` (`pins.rs`); the
 //! report dialog (`reporting.rs`), sent and cancelled through its
 //! actions; a send refused while another waits behind a panel's
-//! confirmation (SA-15, D70); and what `spaces::Open` and `spaces::Join`
-//! do on a browser's row (SH-15).
+//! confirmation (SA-15, D70); what `spaces::Open` and `spaces::Join`
+//! do on a browser's row (SH-15); and a slash command typed in a timeline
+//! panel's or a thread panel's composer (`slash.rs`).
 
 use std::sync::{Arc, Mutex};
 
@@ -1530,4 +1531,381 @@ fn open_and_join_do_what_the_core_answers(cx: &mut TestAppContext) {
         (Ok(()), None, None, PanelKind::Timeline(0, joined)),
         "a joined room opens its timeline through the browser's account"
     );
+}
+
+/// A feature module the slash-command test registers, which no build
+/// links: `/probe <n>` dispatches `kyubi_probe::Probe`, whose handler
+/// records where it ran and what the view host says of the panel's place.
+mod probe {
+    use std::cell::RefCell;
+
+    use gpui::{App, Window};
+    use kyubi_core::egress::Transport;
+    use kyubi_feature_api::actions::{ActionCx, ActionRegistry, PaletteEntry};
+    use kyubi_feature_api::composer::{ArgError, SlashCommand};
+    use kyubi_feature_api::gate::{
+        DestinationClass, EgressNeed, Gate, Maturity, ServerRequirement, TransportNeeds,
+    };
+    use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo};
+    use kyubi_matrix::account::rows::{RoomKey, RowKey};
+    use kyubi_matrix::account::threads::ThreadKey;
+
+    pub(super) const ID: ModuleId = ModuleId::new("kyubi_probe");
+
+    /// Record where the probe ran.
+    #[derive(
+        Clone, PartialEq, Eq, Debug, serde::Deserialize, schemars::JsonSchema, gpui::Action,
+    )]
+    #[expect(
+        clippy::unsafe_derive_deserialize,
+        reason = "the unsafe is in the impls gpui's Action derive generates; the arguments are plain values"
+    )]
+    #[action(namespace = kyubi_probe)]
+    pub(super) struct Probe {
+        pub(super) n: u64,
+    }
+
+    /// Where a probe ran: the panel, its room, the view host's selection and
+    /// thread for it, and the probe's number.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(super) struct Probed {
+        pub(super) panel: u64,
+        pub(super) room: Option<RoomKey>,
+        pub(super) selected: Option<RowKey>,
+        pub(super) thread: Option<ThreadKey>,
+        pub(super) n: u64,
+    }
+
+    thread_local! {
+        /// Every probe that ran on this test's thread.
+        pub(super) static PROBED: RefCell<Vec<Probed>> = const { RefCell::new(Vec::new()) };
+    }
+
+    fn parse(rest: &str) -> Result<Box<dyn gpui::Action>, ArgError> {
+        rest.trim()
+            .parse()
+            .map(|n| Box::new(Probe { n }) as Box<dyn gpui::Action>)
+            .map_err(|_unparsed| ArgError("a number is needed"))
+    }
+
+    static COMMANDS: [SlashCommand; 1] = [SlashCommand {
+        name: "probe",
+        usage: "/probe <n>",
+        summary: "Record where the probe ran",
+        parse,
+    }];
+
+    static INFO: ModuleInfo = ModuleInfo {
+        title: "Probe",
+        description: "A module the slash-command test registers.",
+        mscs: &[],
+        docs: "adding-a-module",
+    };
+
+    static GATE: Gate = Gate {
+        maturity: Maturity::Accepted,
+        server: ServerRequirement::ClientOnly { stable_since: None },
+        capability: None,
+        transport: TransportNeeds::HttpOnly,
+        egress: &[EgressNeed {
+            destination: DestinationClass::Homeserver,
+            transport: Transport::Tcp,
+            switch: None,
+        }],
+        room: None,
+    };
+
+    /// The module.
+    pub(super) struct ProbeModule;
+
+    impl FeatureModule for ProbeModule {
+        fn id(&self) -> ModuleId {
+            ID
+        }
+
+        fn info(&self) -> &ModuleInfo {
+            &INFO
+        }
+
+        fn gate(&self) -> &Gate {
+            &GATE
+        }
+
+        fn actions(&self, reg: &mut ActionRegistry) {
+            reg.register::<Probe>(
+                PaletteEntry {
+                    title: "Probe",
+                    description: "Record where the probe ran",
+                    category: "Test",
+                    when: "Timeline || ThreadPanel",
+                },
+                |action: &Probe, cx: &ActionCx, window: &mut Window, app: &mut App| {
+                    let place = kyubi_feature_api::host::place(cx, window, app).unwrap_or_default();
+                    PROBED.with(|p| {
+                        p.borrow_mut().push(Probed {
+                            panel: cx.panel,
+                            room: cx.room,
+                            selected: place.selected,
+                            thread: place.thread,
+                            n: action.n,
+                        });
+                    });
+                },
+            );
+        }
+
+        fn composer_commands(&self) -> &'static [SlashCommand] {
+            &COMMANDS
+        }
+    }
+
+    pub(super) static PROBE_MODULE: ProbeModule = ProbeModule;
+}
+
+/// What a fake actor saw of each message and thread reply: its body, and
+/// the thread for a reply.
+type Bodies = Arc<Mutex<Vec<(String, Option<kyubi_matrix::account::threads::ThreadKey>)>>>;
+
+/// An actor that queues every message and thread reply, recording each.
+struct Queuing {
+    acct: AcctId,
+    bodies: Bodies,
+}
+
+impl AccountHandle for Queuing {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        match command {
+            Command::SendText { body, done, .. } => {
+                if let Ok(mut bodies) = self.bodies.lock() {
+                    bodies.push((body, None));
+                }
+                let _answered = done.send(Ok(()));
+            }
+            Command::Threads(ThreadCommand::Send {
+                body, thread, done, ..
+            }) => {
+                if let Ok(mut bodies) = self.bodies.lock() {
+                    bodies.push((body, Some(thread)));
+                }
+                let _answered = done.send(Ok(()));
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// A slash command typed in either composer runs and is never sent
+/// (`slash.rs`): `/probe <n>` in a timeline panel's composer and in a
+/// thread panel's dispatches the module's action from the composer, which
+/// reaches the handler on the panel around it with the panel's room, and
+/// the view host's place gives the timeline's selected row and the thread
+/// panel's thread; the draft is cleared. Bad arguments, an unknown name
+/// and a module inactive in the room are refused in the status line and
+/// keep the draft. An escaped draft (`//`) is sent from its second byte,
+/// and the queued message clears it.
+#[gpui::test]
+fn a_slash_command_runs_from_either_composer(cx: &mut TestAppContext) {
+    use kyubi_core::gate::{GateReason, Resolution, ServerTier};
+    use kyubi_feature_api::FeatureModule;
+    use kyubi_feature_api::registry::Modules;
+    use kyubi_matrix::account::rows::RowKey;
+    use kyubi_matrix::account::threads::ThreadKey;
+
+    use self::probe::{PROBE_MODULE, PROBED, Probed};
+
+    cx.update(|cx| {
+        crate::features::install(
+            Modules::freeze([&PROBE_MODULE as &'static dyn FeatureModule]),
+            cx,
+        );
+    });
+    let bodies = Bodies::default();
+    let handle: Arc<dyn AccountHandle> = Arc::new(Queuing {
+        acct: AcctId::new_random(),
+        bodies: Arc::clone(&bodies),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    let resolve = |cx: &mut VisualTestContext, active: bool| {
+        let resolution = Resolution {
+            active,
+            tier: ServerTier::Unstable,
+            reason: if active {
+                GateReason::Active(ServerTier::Unstable)
+            } else {
+                GateReason::Flag
+            },
+        };
+        workspace.update(cx, |ws, cx| {
+            ws.features
+                .set_room_resolutions(0, RoomKey(1), vec![(probe::ID, resolution)]);
+            cx.notify();
+        });
+        cx.run_until_parked();
+    };
+    resolve(cx, true);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    let timeline = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
+    workspace.update(cx, |ws, _| {
+        ws.timeline_ui.entry(timeline.raw()).or_default().selected = Some(RowKey(5));
+    });
+    // Sends `text` from the composer of `panel` (a thread panel's when
+    // `thread`); gives back the draft left, the status line, and the
+    // probes that ran.
+    let send = |cx: &mut VisualTestContext, panel: super::PanelId, thread: bool, text: &str| {
+        workspace.update(cx, |ws, _| ws.status = None);
+        type_and_send(&workspace, cx, panel, thread, text);
+        let status = cx.update(|_, cx| workspace.read(cx).status.as_deref().map(str::to_owned));
+        (
+            draft(&workspace, cx, panel, thread),
+            status,
+            PROBED.with(|p| p.borrow_mut().drain(..).collect::<Vec<_>>()),
+        )
+    };
+
+    assert_eq!(
+        send(cx, timeline, false, "/probe 4"),
+        (
+            String::new(),
+            None,
+            vec![Probed {
+                panel: timeline.raw(),
+                room: Some(RoomKey(1)),
+                selected: Some(RowKey(5)),
+                thread: None,
+                n: 4,
+            }]
+        ),
+        "the timeline's command runs on its panel and clears the draft"
+    );
+    assert_eq!(
+        send(cx, timeline, false, "/probe four"),
+        (
+            "/probe four".to_owned(),
+            Some("Refused: /probe: a number is needed".to_owned()),
+            Vec::new()
+        ),
+        "bad arguments keep the draft"
+    );
+    assert_eq!(
+        send(cx, timeline, false, "//probe 4"),
+        (String::new(), None, Vec::new()),
+        "an escaped draft is sent, and the queued message clears it"
+    );
+
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_thread(timeline, 0, RoomKey(1), ThreadKey(7), window, cx);
+    });
+    cx.run_until_parked();
+    let thread = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
+    assert!(
+        cx.update(|_, cx| matches!(workspace.read(cx).panel_kind(thread), PanelKind::Thread(..))),
+        "the thread panel is focused"
+    );
+    assert_eq!(
+        send(cx, thread, true, "/probe 6"),
+        (
+            String::new(),
+            None,
+            vec![Probed {
+                panel: thread.raw(),
+                room: Some(RoomKey(1)),
+                selected: None,
+                thread: Some(ThreadKey(7)),
+                n: 6,
+            }]
+        ),
+        "the thread composer asks the split, and the command runs on the thread panel"
+    );
+    assert_eq!(
+        send(cx, thread, true, "/nope"),
+        (
+            "/nope".to_owned(),
+            Some("Refused: there is no command /nope".to_owned()),
+            Vec::new()
+        ),
+        "an unknown name keeps the draft"
+    );
+    assert_eq!(
+        send(cx, thread, true, "//hi"),
+        (String::new(), None, Vec::new()),
+        "an escaped thread reply is sent, and the queued reply clears it"
+    );
+
+    resolve(cx, false);
+    assert_eq!(
+        send(cx, thread, true, "/probe 1"),
+        (
+            "/probe 1".to_owned(),
+            Some("/probe is not available in this room".to_owned()),
+            Vec::new()
+        ),
+        "an inactive module's command is not run"
+    );
+
+    let sent = bodies.lock().map_or_else(|_| Vec::new(), |b| b.clone());
+    assert_eq!(
+        sent,
+        [
+            ("/probe 4".to_owned(), None),
+            ("/hi".to_owned(), Some(ThreadKey(7))),
+        ],
+        "only the escaped drafts were sent, each from its second byte"
+    );
+}
+
+/// Types `text` into the composer of `panel`, a thread panel's when
+/// `thread`, focuses it and sends it with `composer::Send`.
+fn type_and_send(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    panel: super::PanelId,
+    thread: bool,
+    text: &str,
+) {
+    use gpui::Focusable as _;
+    let text = text.to_owned();
+    workspace.update_in(cx, |ws, window, cx| {
+        let composer = if thread {
+            ws.thread_composer(panel)
+        } else {
+            ws.composers.get(&panel.raw()).cloned()
+        };
+        let composer = composer.expect("a composer");
+        composer.update(cx, |state, cx| state.set_value(text, window, cx));
+        let focus = composer.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+    });
+    cx.run_until_parked();
+    cx.dispatch_action(crate::accounts::composer::Send);
+    cx.run_until_parked();
+}
+
+/// The text in the composer of `panel`, a thread panel's when `thread`.
+fn draft(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    panel: super::PanelId,
+    thread: bool,
+) -> String {
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        let composer = if thread {
+            ws.thread_composer(panel)
+        } else {
+            ws.composers.get(&panel.raw()).cloned()
+        };
+        composer.map_or_else(String::new, |c| c.read(cx).value().to_string())
+    })
 }
