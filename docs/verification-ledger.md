@@ -15281,19 +15281,20 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     `origin_server_ts` and its event ID's bytes. `spec_earlier` orders
     two: arrived before pending, then the timestamp, then the ID in the
     order of its bytes (`spec_id_before`).
-  - Fifteen lemmas state CE-1 to CE-12 over the specification functions:
-    what a valid edit is and that only one applies (two, CE-1); that
-    none applies exactly when none is valid (CE-2); that no valid edit
-    is later than the one that applies (CE-3); that IDs are ordered by
-    their bytes and that "earlier" is a total order up to events it does
-    not tell apart (two, CE-4); one answer (CE-5); that the order given
-    decides only between edits still on their way (CE-6); that a row
-    holds only counted reactions, and none for an item that carries none
-    (two, CE-7); one count for a user and key, and a place for every
-    counted reaction (two, CE-8); the earliest first, and that a
-    reaction no earlier than those counted moves nothing (two, CE-9);
-    the account's own place (CE-10); one row (CE-11); and that the order
-    given decides nothing once all have arrived (CE-12).
+  - Seventeen lemmas state CE-1 to CE-12 over the specification
+    functions: what a valid edit is and that only one applies (two,
+    CE-1); that none applies exactly when none is valid (CE-2); that no
+    valid edit is later than the one that applies (CE-3); that IDs are
+    ordered by their bytes and that "earlier" is a total order up to
+    events it does not tell apart (two, CE-4); one answer (CE-5); that
+    the order given decides only between edits still on their way
+    (CE-6); that a row holds only counted reactions, and none for an
+    item that carries none (two, CE-7); one count for a user and key,
+    and a place for every counted reaction (two, CE-8); the earliest
+    first, and that a reaction no earlier than those counted moves
+    nothing (two, CE-9); the account's own place (CE-10); one row
+    (CE-11); and that the order given decides nothing once all have
+    arrived (CE-12).
 
   Proved at the frozen-spec commit, without a hint: the private
   `earlier`, `valid_edit`, `counted` and `reaction_before`; both lemmas
@@ -15337,13 +15338,22 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     toggle; and to run `just quick` on the untouched tree first. All of
     it was taken up. The agent had by then chosen the specification's
     order and bytes for the ID, and had been weighing a function for the
-    toggle, which it dropped. A second call follows the frozen-spec
-    commit; what it changes, if anything, is in a later commit and is
-    recorded here by that commit.
+    toggle, which it dropped. The second call came after the frozen-spec
+    commit. It found nothing to change in a signature, a specification
+    function or a lemma, and asked for corrections to the records, which
+    a second commit made: the number of lemmas (seventeen, where this
+    entry and the frozen-spec commit's message said fifteen), the
+    probe's runs (fourteen, one log having been written twice), the
+    number of tests the mutations ran against, a claim about
+    matrix-sdk-ui that what was read of its source does not establish
+    (what an item shows when the edit the SDK picked is invalid), and a
+    claim from recall in Q224, now marked as one. It also asked for
+    rustdoc on the core, which the rounds had not run, and for a look
+    for a spent rlimit among the lemmas the probe left out (Effort).
   - Proof: none yet.
 
 - **Size**: 202 exec lines and 590 proof lines (150 spec, 440 proof, of
-  which 344 are the fifteen lemmas' statements), ratio 2.9, in the new
+  which 344 are the seventeen lemmas' statements), ratio 2.9, in the new
   `custom_event.rs`. No proof body is written. Counted by a script over
   the formatted source, written again to the definition the first entry
   of 2026-11-29 gives; on the frozen `members.rs` it gives 99, 61 and
@@ -15368,8 +15378,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   sixth, after the probe and the second lemma of CE-9, 13 and 28. The
   shell tests were written next and ran against the module's bodies in a
   scratch crate at 17:23; six mutations of the bodies took until 17:27.
-  The probe of the lemmas (Spec review) took thirteen runs from 17:29 to
-  17:38, six of the whole module and seven focused. The documents
+  The probe of the lemmas (Spec review) took fourteen runs from 17:29 to
+  17:38, seven of the whole module and seven focused. The documents
   followed. In the crate, `just quick` in this worktree's own build
   directory passed md-check, skills-check, reuse, fmt-check and clippy
   on both workspaces with warnings denied, and stopped at the gate on
@@ -15384,6 +15394,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   (124 verified, 0 errors) and the plain builds of both verified crates
   passed. It ran three times with the same result; after the last, one
   sentence of this entry changed, and the Markdown checks ran again.
+  After the commit, rustdoc on `kyubi-core` with warnings denied, which
+  CI's lint job runs and `just quick` does not, passed in the same
+  directory. No gate run reports a spent rlimit: each of the thirteen
+  open lemmas fails on postconditions. Under `--expand-errors` the empty
+  lemma of CE-11 spent it, after about 50 s. The frozen-spec commit's
+  message says fifteen lemmas, and counts the mutations against fifteen
+  tests; this entry is right.
 
 - **Human help**: none.
 
@@ -15426,8 +15443,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     mutations of the bodies (a tie the other way, the encryption
     condition dropped, the key left out of a user's count, the ID order
     reversed, a pending reaction of another user counted, `mine` set for
-    the wrong user) each failed two to four of them. CI is the first to
-    run them in `kyubi-feature-api`
+    the wrong user) each failed two to four of the fourteen tests there
+    were then; the fifteenth, of CE-9's second lemma, was written after
+    them. CI is the first to run them in `kyubi-feature-api`
     ([D72](architecture.md#decision-records));
   - a probe of the lemmas, in a copy of the module outside the
     repository that was not kept and is not passed to the prover: with

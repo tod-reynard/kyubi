@@ -11167,15 +11167,16 @@ matrix-sdk-ui 0.20.0 does otherwise for the events it aggregates itself
 matrix-sdk-common 0.20.0, `edit_validation.rs`;
 `timeline/event_item/mod.rs`, `ReactionsByKeyBySender`). It takes the
 edit whose event stands last in the timeline, an edit of the account's
-own that is on its way first, and checks the validity of that one edit,
-so an invalid last edit leaves the original and not the valid edit
-before it. It keeps a row's keys, and the users under a key, in the
-order they were first applied, and moves the last one into the place of
-one that is removed. The poll tally follows ruma so that a poll shows
-one result whichever of the two tallied it; here there is nothing to
-agree with, since the SDK applies no edit to a custom type, and the
-service has no timeline position for an event it back-filled. So this
-section follows the specification's text
+own that is on its way first, and checks the validity of that one edit
+alone: when it is invalid no edit is applied by that pass, and the valid
+edit before it is not tried. What the item then shows, its own content
+or an edit applied earlier, was not read. It keeps a row's keys, and the
+users under a key, in the order they were first applied, and moves the
+last one into the place of one that is removed. The poll tally follows
+ruma so that a poll shows one result whichever of the two tallied it;
+here there is nothing to agree with, since the SDK applies no edit to a
+custom type, and the service has no timeline position for an event it
+back-filled. So this section follows the specification's text
 ([Q223](open-questions.md#for-the-user),
 [Q224](open-questions.md#for-the-user)).
 
@@ -11332,10 +11333,10 @@ not decide, for the owner. For the edit
 
 - The most recent edit is the specification's, by timestamp and then
   event ID, and not matrix-sdk-ui's, by place in the timeline. An
-  invalid edit is passed over for the valid one before it, where the SDK
-  shows the original. A custom item's edits may so resolve differently
-  from an `m.room.message`'s in the same timeline when edits arrive out
-  of the order of their timestamps.
+  invalid edit is passed over for the valid one before it, which the SDK
+  does not try. A custom item's edits may so resolve differently from an
+  `m.room.message`'s in the same timeline when edits arrive out of the
+  order of their timestamps.
 - An edit of an item that arrived encrypted counts only if it arrived
   encrypted too. The specification says "should"; matrix-sdk-common
   0.20.0 refuses it (`ReplacementNotEncrypted`), and without the rule a
@@ -11368,8 +11369,8 @@ For the row ([Q224](open-questions.md#for-the-user)):
   the selected row
   ([ui-and-keyboard.md](ui-and-keyboard.md#timelineevent)), and an order
   by count would move a group between the look and the key press when
-  someone else reacts. Element Web orders by count (inferred from
-  recall, not read for this section).
+  someone else reacts. Element Web orders by count (from recall, not
+  read for this section).
 - The row counts `m.reaction` events alone, and groups them by key
   alone. The specification leaves counting each event type apart to the
   implementation; no other annotation type is specified.

@@ -1015,11 +1015,14 @@ spec of component 39, `custom_event`); each is in its ledger entry.
   that fails it lists each conjunct with the binding structure spelled
   out (`!(old(one) is Some && true) ==> false` gave the finding above
   away), so a run of it over each lemma of a frozen spec checks the
-  parse of every clause before a prover meets it.
+  parse of every clause before a prover meets it. It is a heavier run
+  than the gate's: on one lemma with an empty body and many quantifiers
+  it spent the rlimit after about 50 s, where the gate reports two
+  failed postconditions (`custom_event`'s lemma of CE-11).
 - **Probe the lemmas before freezing.** A copy of the module outside the
   repository, with proof bodies written for the lemmas that need no long
-  induction, took thirteen runs of the release's `verus` binary in nine
-  minutes, six of the module and seven of one lemma, and proved the
+  induction, took fourteen runs of the release's `verus` binary in nine
+  minutes, seven of the module and seven of one lemma, and proved the
   lemmas of ten of the twelve properties that have one, with one clause
   assumed and one of a property's two lemmas left out; it found the
   clause above, which a type-check, the well-formedness checks and the
