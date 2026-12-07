@@ -418,6 +418,17 @@ implementer:
   defaults, feature modules in ID order, the user file, then a profile's
   keymap. Restoring the component bindings this way is untried
   ([Q60](../open-questions.md#settled-by-a-test-or-prototype)).
+- **The defaults, as built (2026-12-07).** `kyubi-ui`'s `keymap.rs` is
+  one table of rows (keystrokes, predicate, boxed action), each marked
+  with the presets that have it
+  ([D28](../architecture.md#decision-records),
+  [D50](../architecture.md#decision-records)). `bind_preset` loads a
+  preset's rows with `KeyBinding::load`, so `secondary-` resolves for
+  the OS, and records a row that fails in `DefaultFailures`; `texts`
+  gives the same rows as text for the startup duplicate check. A new
+  default binding is a row with its preset mark, never a separate
+  `bind_keys` call: a test counts that binding a preset adds exactly its
+  rows.
 - **Conflicts.** `kyubi-ui` collects `Keymap::bindings_for_input`
   results for every registered context stack and passes them, with each
   binding's source layer, to a `kyubi-core` function that returns the

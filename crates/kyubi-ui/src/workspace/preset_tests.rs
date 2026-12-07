@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use gpui::{Entity, Focusable as _, TestAppContext, VisualTestContext};
-use kyubi_core::layout::{Dest, NodeId, OpenKind, PanelId, Region};
+use kyubi_core::layout::{Dest, OpenKind, PanelId, Region};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, Tab};
 use kyubi_matrix::account::rows::{RoomEntry, RoomKey};
 use kyubi_matrix::storage::AcctId;
@@ -21,7 +21,7 @@ use kyubi_settings::groups::KeymapPreset;
 
 use super::{PanelKind, Workspace};
 use crate::accounts::{AccountModel, Marker};
-use crate::actions;
+use crate::actions::{self, Side};
 use crate::views::ViewKind;
 
 /// An actor that takes every command and answers none.
@@ -100,18 +100,19 @@ fn shown(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> PanelKind
     })
 }
 
-/// Focuses `group` and then the composer of `panel`, its timeline, and
-/// checks that the composer has focus.
-fn into_composer(
-    workspace: &Entity<Workspace>,
-    group: NodeId,
-    panel: PanelId,
-    cx: &mut VisualTestContext,
-) {
+/// Focuses `panel`, a timeline, and then its composer, and checks that
+/// the composer has focus.
+fn into_composer(workspace: &Entity<Workspace>, panel: PanelId, cx: &mut VisualTestContext) {
     workspace.update_in(cx, |ws, window, cx| {
-        ws.edit(window, cx, |l| l.focus_group(group));
-        ws.focus_composer(window, cx);
+        ws.activate_panel(panel.raw(), window, cx);
     });
+    cx.run_until_parked();
+    assert_eq!(
+        cx.update(|_, cx| workspace.read(cx).layout.focused_panel()),
+        panel,
+        "the timeline has focus"
+    );
+    workspace.update_in(cx, Workspace::focus_composer);
     cx.run_until_parked();
     let typing = cx.update(|window, cx| {
         let ws = workspace.read(cx);
@@ -132,24 +133,33 @@ fn each_standard_chord_runs_its_action_from_the_composer(cx: &mut TestAppContext
         ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
     });
     cx.run_until_parked();
-    let (centre, timeline) = cx.update(|_, cx| {
-        let ws = workspace.read(cx);
-        (ws.layout.focus(), ws.layout.focused_panel())
-    });
+    let timeline = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
     // A copy of the timeline in the right dock and another in the bottom
     // dock; the navigator is in the left dock from the start.
     for dock in [Region::Right, Region::Bottom] {
         workspace.update_in(cx, |ws, window, cx| {
-            ws.edit(window, cx, |l| l.focus_group(centre));
+            ws.activate_panel(timeline.raw(), window, cx);
         });
+        cx.run_until_parked();
         cx.dispatch_action(actions::SplitRight);
         cx.run_until_parked();
+        let copy = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
+        assert_ne!(copy, timeline, "the split focuses its copy");
         workspace.update_in(cx, |ws, window, cx| {
-            let copy = ws.layout.focused_panel();
-            assert_ne!(copy, timeline, "the split focuses its copy");
             ws.edit(window, cx, |l| l.move_panel(copy, Dest::Region(dock)));
         });
         cx.run_until_parked();
+    }
+    // The setup, checked through the actions themselves, so that a failure
+    // below is the chord's.
+    for (side, dock) in [
+        (Side::Left, Region::Left),
+        (Side::Right, Region::Right),
+        (Side::Bottom, Region::Bottom),
+    ] {
+        cx.dispatch_action(actions::FocusDock { side });
+        cx.run_until_parked();
+        assert_eq!(region(&workspace, cx), Some(dock), "{dock:?} holds a panel");
     }
 
     for (chord, dock) in [
@@ -157,13 +167,13 @@ fn each_standard_chord_runs_its_action_from_the_composer(cx: &mut TestAppContext
         ("secondary-shift-l", Region::Right),
         ("secondary-shift-j", Region::Bottom),
     ] {
-        into_composer(&workspace, centre, timeline, cx);
+        into_composer(&workspace, timeline, cx);
         cx.simulate_keystrokes(chord);
         cx.run_until_parked();
         assert_eq!(region(&workspace, cx), Some(dock), "{chord}");
     }
 
-    into_composer(&workspace, centre, timeline, cx);
+    into_composer(&workspace, timeline, cx);
     cx.simulate_keystrokes("secondary-shift-e");
     cx.run_until_parked();
     assert_eq!(
@@ -172,7 +182,7 @@ fn each_standard_chord_runs_its_action_from_the_composer(cx: &mut TestAppContext
         "secondary-shift-e"
     );
 
-    into_composer(&workspace, centre, timeline, cx);
+    into_composer(&workspace, timeline, cx);
     cx.simulate_keystrokes("secondary-,");
     cx.run_until_parked();
     assert!(
