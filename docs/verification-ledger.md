@@ -11047,6 +11047,14 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   than five minutes behind this machine's for a fresh message to be held
   back.
 
+  Added later on 2026-12-07: the frozen-spec commit failed a lint that
+  its checks had not shown. `START_ALLOWANCE_MS` was `pub` in the
+  private module `notify::report` and not exported, which clippy refuses
+  (`unreachable_pub`). `just quick` had passed: its clippy stage, in the
+  build directory this worktree shares with another agent's, reported
+  `kyubi-core` fresh and checked nothing (TODO.md, Workspace). The next
+  commit exports the constant from `notify`; no specification changed.
+
 ### 2026-12-07, Sending-account checks (a send that arrives while one waits is refused), partly verified
 
 - **Component and properties**:
@@ -11354,11 +11362,20 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - that each failing obligation is the body's: Verus reported only
     postconditions, index bounds, an overflow and one private
     precondition, in the thirteen functions listed above;
-  - that the statements left open are true, by reading and not by proof:
-    none of the thirteen was proved, in a working copy or anywhere else.
-    The run lemmas over a list (`spec_live`, `spec_open_dialogs`,
-    `spec_discovery_choice`) are passes in the list's order, of the
-    shape `spec_dropped` has in `space`;
+  - that the statements left open are true. Two of the thirteen were
+    checked by proof. Before the commit the specifier proved
+    `discovery_choice` and `lemma_ct2_the_newest_file_of_the_process`
+    once, in a copy of the module outside the repository: a loop
+    invariant, and a private helper lemma that states the lemma's
+    clauses for the first `n` files, by induction over `n`. That run
+    gave 38 verified and 14 errors, the errors being the other eleven.
+    The proof was discarded and the prover does not get it. The other
+    eleven were read and not proved; the run lemmas over a list
+    (`spec_live`, `spec_open_dialogs`) are passes in the list's order,
+    of the shape `spec_dropped` has in `space`. Corrected later on
+    2026-12-07: as first committed, this item said that none of the
+    thirteen had been proved anywhere. It was drafted before the check
+    and not brought up to date;
   - rules written apart from it, in `kyubi-ctl`'s `tests/decisions.rs`,
     over every input of a small universe each: every combination of the
     flags and the variable; every list of up to four discovery files
