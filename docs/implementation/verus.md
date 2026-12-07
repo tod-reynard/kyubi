@@ -748,6 +748,47 @@ same day; each is in its ledger entry.
   candidates (assertions, lemma calls, and what their removal left
   behind) took 16 runs, and 45 went.
 
+Found by the third run of the verus-specifier, the same day: the frozen
+specs of SL-6 to SL-11, components 37 and 38, PL-20 to PL-25 and KT-12
+to KT-18; each is in its ledger entry.
+
+- **A script that runs the stages of `just quick` apiece must export
+  `CARGO_BUILD_WARNINGS=deny`.** The justfile sets it for every recipe;
+  without it clippy prints its warnings and exits 0. Three frozen-spec
+  commits went in with lints unseen that way and needed a fix-up commit.
+  Count the `warning` lines of a clippy log, not its exit code alone.
+- **Clippy's `missing_errors_doc` is on for `kyubi-core`**: a public
+  function that returns a `Result` takes an `# Errors` section that
+  names its property.
+- **Clippy's `collapsible_if` asks for a `let` chain**, which Verus
+  refuses, also where an `if` holds only an `if let`, and where an
+  `if let` holds only an `if`. Give the test a private function that
+  answers `bool` or `Option` and use one `if`
+  (`keys::conflicts::owned_by`, `unhandled_at`).
+- **A `let ... else` verifies and passes the API-safety check**, but
+  clippy's `question_mark` asks for `?` in its place (gotcha 14). An
+  early `return Some(..)` inside an `if let`, with `None` after it,
+  satisfies clippy's `manual_map` where a `match` with a `Some` arm and
+  a `None` arm does not (`keys::conflicts::in_text_at`).
+- **A closed specification function of another module cannot be
+  unfolded.** A lemma here that needs a fact about it takes a lemma of
+  that module: `theme` reads `rich_text`'s luminance through two lemmas
+  added there, and the lemma of PL-21 needs `timing`'s lemmas of TM-1
+  and TM-9, though the exec function gets the same facts from
+  `delay_in`'s `ensures`.
+- **A ghost enum with `nat` fields** serves as the event of a run for a
+  lemma over every run of a state machine's steps
+  (`poll::BackfillEvent`, `spec_backfill_run`); it exists in the plain
+  build, so its module re-exports it and `fmt.rs` gives it a `Debug`.
+- **The answer of a pass as the findings of its sites.** Where a
+  function lists what holds at each of many places, a specification
+  function from a place to an optional finding, and the list as those
+  findings in the places' order, lets each property be a lemma about one
+  place, with a single lemma that ties the list to the places
+  (`keys::conflicts::spec_finding_at`, KT-18).
+- **`matches` with `&&` needs parentheses inside `||`** as it does after
+  `==>`.
+
 ## Limits and attributes
 
 From [Proof maintenance](../verification.md#proof-maintenance)

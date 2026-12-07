@@ -113,7 +113,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-2 | The theme mode follows the setting, and the OS when the setting is `system` |
 | 13 | Network decisions | `kyubi-core::egress` (the route, redirect hops, link actions, isolated slots, ICE servers, previews and media), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-24, LA-1 to LA-11, NP-1 to NP-9, RS-1 to RS-9 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; no redirect hop from `https` to `http` outside `.onion`, none to another host on an isolated slot, and at most ten in a chain; an isolated slot serves one account and one host; a calls module keeps only relays over TLS or TCP; no URL preview is requested in an encrypted room, and media outside a joined room loads only on a click under the default; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper is started, restarted and sent its leases by a fixed rule ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
 | 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-20 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the pinned tab and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it; a tab whose space is gone gives way to the pinned tab, and not while the list of spaces is only being replaced, through which the tab strip keeps the tabs it draws; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)) |
-| 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-11 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order |
+| 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-18 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order; the keymap's conflict checker reports exactly the clashes, overrides, ambiguities, bindings reachable in text and bindings no view handles that the matcher's answers show, each with the severity of the design's table |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-8 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded |
 | 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-19 | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory; an item kyubi cannot clean is asked about or refused, never sent silently with what its parse found; a stripped image keeps only the parts on its format's keep list and nothing after its end; the one EXIF block kyubi writes holds the orientation alone; the name a save dialog offers for an inbound file takes its extension from the sniffed type and is never one the shell interprets |
 | 18 | Account state | `kyubi-core::account_state` | AS-1 to AS-8 | An `UnknownToken` error always ends in a state that neither syncs nor sends, soft only when the server said so; a signed-out account stays signed out, and no sync report starts an account that does not sync or send |
@@ -383,6 +383,7 @@ existing one:
 | Whether a request may leave and by which route, and the `EgressPermit` (`kyubi-core::egress`); whether a redirect hop is followed; which action a clicked link gets, also in a panel whose policy the shell does not know, and what a Matrix link opens; which isolated slot a third party's request takes over Tor, which ICE server URIs a calls module keeps, whether a homeserver URL preview is requested and whether one media item loads; which network policies an account may have, and whether the system the markers name counts; accepted homeserver and proxy URLs; the Tor helper's restart rule, what a failed spawn counts as, when a lease is sent to the helper, and whether the helper is needed | [13. Network decisions](#13-network-decisions) | [D16](architecture.md#decision-records), [privacy-and-security.md](privacy-and-security.md#the-egress-decision), [Redirects](privacy-and-security.md#the-one-http-client-constructor), [Links and permalinks](privacy-and-security.md#matrix-leak-controls), [privacy-and-security.md](privacy-and-security.md#tor) |
 | The navigator's tabs for an account, which rooms a tab lists, which memberships count as having left a room, the tab kept when the account's spaces change, which accounts are offered for a space edit and which of them is shown, what a space without a level for `m.space.child` asks of them, and the `SpaceEditPermit` | [14. Room list](#14-room-list) | [D38](architecture.md#decision-records), [D59](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#spaces-across-accounts) |
 | Which-key entries and hint labels | [15. Keyboard tools](#15-keyboard-tools) | [ui-and-keyboard.md](ui-and-keyboard.md#keyboard-tools-which-key-palette-switcher-hints) |
+| The keymap's conflict findings and their severities | [15. Keyboard tools](#15-keyboard-tools), KT-12 to KT-18 | [ui-and-keyboard.md](ui-and-keyboard.md#conflict-detection) |
 | The rich-text sanitizer's allowlist and limits | [16. Rich-text sanitizer](#16-rich-text-sanitizer) | [ui-and-keyboard.md](ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model) |
 | Neutral attachment names, `body` and `filename`, fixed-language generated text, the attachment send permit; what is done with an attachment (re-encode, strip, leave as it is, ask, refuse), which segments, chunks and blocks of a stripped image are kept, the flags of a stripped WebP file, the orientation transform and the orientation block kyubi writes; the name the save dialog offers for an inbound file | [17. Attachment decisions](#17-attachment-decisions) | [privacy-and-security.md](privacy-and-security.md#core-and-shell) |
 | The account actor's state: where it starts, and what a report of the sync service, an `UnknownToken` error and the actor's shutdown make of it | [18. Account state](#18-account-state) | [accounts-and-crypto.md](accounts-and-crypto.md#states), [Token refresh and server-side sign-out](accounts-and-crypto.md#token-refresh-and-server-side-sign-out) |
@@ -413,16 +414,6 @@ The sibling documents also place these decisions in the core. Each needs
 a component section with properties here before its code lands, and none
 may be written in a shell crate meanwhile:
 
-- from [ui-and-keyboard.md](ui-and-keyboard.md#what-kyubi-core-decides):
-  keymap conflict findings (announcements landed as component 34 on
-  2026-12-05; timeline selection, the `VectorDiff` splices and the
-  back-pagination trigger as component 36 on 2026-12-07, with which rows
-  the selection may rest on as KS-35 of the key-pool policy since
-  2026-12-02; mention ranges in the draft and the order in which
-  `escape` unwinds composer state as SL-6 to SL-11 of component 32 on
-  2026-12-07; theme contrast checks as component 37 the same day, where
-  "account badge shapes", which the design no longer has, is closed
-  too);
 - from [accounts-and-crypto.md](accounts-and-crypto.md): the
   cross-verify key comparison and its permission to sign; the
   account-state transitions the actor does not take yet (unlocking, the
@@ -470,7 +461,14 @@ table and the saved-file name rule into
 account-state transitions into [18. Account state](#18-account-state);
 the keymap conflict findings into
 [15. Keyboard tools](#15-keyboard-tools), where palette ranking landed
-on 2026-11-29 (KT-9 to KT-11). The rest need sections of their own.
+on 2026-11-29 (KT-9 to KT-11) and they did on 2026-12-07 (KT-12 to
+KT-18). The rest need sections of their own. Nothing of
+[ui-and-keyboard.md](ui-and-keyboard.md#what-kyubi-core-decides)'s table
+is on the list since 2026-12-07: its last entries landed as components
+34 and 36, as SL-6 to SL-11 of component 32, as component 37 and as
+KT-12 to KT-18. The composer's `enter`, which that table also gives the
+core, was never on the list and has no section yet
+([TODO.md](../TODO.md)).
 
 ### What counts as verified
 
@@ -6370,11 +6368,161 @@ mode)"), each for the owner to confirm:
 - KT-8. The length of a label is counted in `usize` and the reach of the
   alphabet in `u128`, so neither overflows for any number of targets.
 
+**Conflict findings** (specified 2026-12-07 by the verus-specifier,
+frozen for the verus-prover; ledger entry "Keyboard tools (keymap
+conflict findings)"), the home this document proposed for them. "GPUI's
+predicates are boolean expressions, so overlap between two predicates is
+not decidable by inspecting them. kyubi checks bindings against the
+context stacks it actually produces instead": for every registered stack
+and every keystroke sequence of the keymap the checker asks the matcher,
+"`kyubi-ui` converts those results, with each binding's source layer,
+into plain data", and "a `kyubi-core` function classifies them into the
+findings and severities"
+([Conflict detection](ui-and-keyboard.md#conflict-detection)). The
+registry's duplicate check compares default bindings as text (RG-11), so
+it misses two spellings of one keystroke and two predicates that match
+one panel ([TODO.md](../TODO.md)); here both meet in one probe, because
+a probe is taken for a sequence as GPUI parsed it and for a stack. No
+shell code calls the functions yet: `kyubi-ui` has no keymap loader and
+no checker.
+
+*Sketch (as frozen):*
+
+```rust
+pub enum Layer { Components, Defaults, Module, User }
+pub enum Owner { Shipped, User }
+pub enum Severity { Info, Warning, Error }
+pub enum FindingKind { Clash, Override, Ambiguous, PrintableInText, SequenceInText,
+                       UnknownAction, Deprecated, Reserved, Unhandled }
+pub struct BindingSeen { pub layer: Layer, pub action: u64 }
+pub struct Match { pub binding: usize, pub depth: usize, pub handled: bool }
+pub struct Probe { pub in_text: bool, pub printable_first: bool, pub strokes: usize,
+                   pub matched: Vec<Match>, pub pending: bool, pub longer: Vec<usize> }
+pub struct Finding { pub kind: FindingKind, pub owner: Owner, pub probe: Option<usize>,
+                     pub binding: usize, pub other: Option<usize> }
+
+pub fn finding_severity(kind: FindingKind, owner: Owner) -> (severity: Option<Severity>);
+pub fn conflict_findings(bindings: &[BindingSeen], probes: &[Probe]) -> (found: Vec<Finding>)
+    ensures found@ == spec_conflict_findings(bindings@, probes@);
+```
+
+`bindings` is the keymap in the order it is bound in: the component
+library's own bindings, kyubi's defaults, the feature modules', the
+user's file. `action` is the shell's number for a binding's action with
+its arguments, the same for two bindings exactly when their actions are
+equal. A `Probe` is the matcher's answer for one keystroke sequence in
+one key-context stack: `matched` is what `Keymap::bindings_for_input`
+gives, in its order, the binding that wins first, each with the depth
+its predicate matches at (`KeyBindingContextPredicate::depth_of`, and
+the stack's length for a binding without a predicate) and whether a view
+that produces the stack handles its action there; `pending` is the
+matcher's own flag, that the sequence is also the start of a longer
+binding; `longer` holds the places of those longer bindings
+(`Keymap::possible_next_bindings_for_input`); `in_text` says that the
+stack holds `Input`, `printable_first` that the sequence's first
+keystroke is a printable key without `ctrl`, `alt` or `cmd`, and
+`strokes` how many keystrokes it has. All three calls are public in
+`gpui-pre` 0.3.14 (`src/keymap.rs`, `src/keymap/context.rs`, read
+2026-12-07). A binding is *somebody's* when it is a default's or a
+module's (what kyubi ships) or the user's; a binding of the component
+library, and a place the keymap does not hold, is nobody's.
+
+- KT-12. Severities. `finding_severity` is the design's table: a finding
+  of what kyubi ships is an error and one of the user's file a warning,
+  except that an unknown action is an error for both, a binding no view
+  handles a warning for both, and an override an information for the
+  user's file and nothing for what kyubi ships. The three kinds the
+  loader finds of one entry by itself (an unknown action or arguments
+  its schema refuses, a deprecated name, a chord the operating system
+  reserves) get their severity here and are not read from probes.
+- KT-13. A clash. A match of a probe has a clash exactly when it is
+  somebody's and a match before it in the matcher's order is of the same
+  owner, at the same depth, with another action. The finding is of that
+  owner, is shown on the later binding and names the first match it
+  clashes with.
+- KT-14. An override. A probe has one exactly when its first match is a
+  binding of the user's and a later match is a binding of the keymap
+  that is not the user's, with another action. The finding is the
+  user's, is shown on the user's binding and names the first match it
+  overrides.
+- KT-15. An ambiguity. A probe has one exactly when the matcher says the
+  sequence is also the start of a longer binding, its first match is a
+  binding of the keymap, and one of its matches or longer bindings is
+  somebody's. The finding is the user's when a binding of the user's is
+  among them and otherwise that of what kyubi ships.
+- KT-16. In a text input. A match of a probe whose stack holds `Input`
+  has a finding when the sequence's first keystroke is printable, and
+  one when the sequence has two keystrokes or more, in each case exactly
+  when the match is somebody's and of its owner.
+- KT-17. No view handles it. A binding of the keymap has a finding
+  exactly when it is somebody's and no probe has it among its matches
+  with a view that handles its action. A binding that matches in no
+  probe at all is one.
+- KT-18. Exactly these. The answer holds the findings of the sites and
+  no other: each clash, override, ambiguity and binding reachable in
+  text where its rule holds, probe by probe (a probe's clashes, its
+  override, its ambiguity, then its matches reachable in text), and then
+  the bindings no view handles in the keymap's order. A finding that
+  only the component library's bindings take part in is not made. The
+  answer depends on its arguments alone, and neither function has a
+  precondition or panics (KT-8).
+
+Readings chosen on 2026-12-07 where the design does not decide, for the
+owner ([Q175](open-questions.md#for-the-user) asks about the first
+three):
+
+- "From the same layer" is read as the same column of the table: what
+  kyubi ships, defaults and modules together, or the user's file. So a
+  module's binding against a default's, or against another module's, is
+  a clash and an error, as RG-11 already takes the modules' default
+  bindings for one key space and as TODO.md asks. The component
+  library's own bindings are a layer the table does not name: they clash
+  with nothing, a binding of kyubi's that wins over one is no finding,
+  which is how the design overrides `enter` and `escape` under
+  `Composer > Input`, and a binding of the user's that wins over one is
+  an override.
+- A clash holds at one depth only. "Deeper contexts win" is the
+  matcher's precedence and the design uses it: a thread panel holds a
+  timeline, and both bind `g r`. Where two bindings match at one depth
+  only the order of the keymap decides, and that is the conflict.
+- A finding is the user's file's when a binding of the user's takes part
+  in it. An ambiguity between a default and a binding of the user's is
+  therefore a warning, whichever of the two is the longer.
+- An override is counted at any depth, once a probe, and only when the
+  actions differ; a binding of the user's that a deeper default still
+  wins over is no finding.
+- A binding reachable in text is reported for every match, not for the
+  winner alone, since an action no view handles falls through to the
+  next match; one binding may be both printable and a sequence.
+- "Bound only in stacks where no view handles it" includes a binding
+  bound in no registered stack at all, which is what a misspelt context
+  gives.
+- Findings are per probe: one stack and one sequence. The same two
+  bindings may clash in several stacks, and the shell groups what it
+  shows.
+- `false` and `unbind` entries are never among the matches, since the
+  matcher takes them and what they disable out, so they make no finding.
+
 **Not proved.** GPUI's pending-input behaviour, including its 1 s
 timeout and what `escape` does during a sequence
 ([Q43](open-questions.md#settled-by-a-test-or-prototype)); that the
 bindings `kyubi-ui` passes are what GPUI's matcher returned; rounding
-element bounds to integers (EX-1); dispatching the chosen action.
+element bounds to integers (EX-1); dispatching the chosen action. For
+the conflict findings: that the checker takes a probe for every
+registered stack and every keystroke sequence of the keymap as GPUI
+parsed it, so that two spellings are one sequence; that the registered
+stacks are the ones the views produce; that `matched`, the depths,
+`pending` and `longer` are what the matcher and the predicates gave, in
+the matcher's order, and that the matcher's own rules are as read
+(deeper first, later first at one depth, `false` and `unbind` taken
+out); that two bindings have one action number exactly when their
+actions are equal, arguments included; that `handled`, `in_text` and
+`printable_first` are true of the stack and the sequence; that the
+loader finds an unknown action, a deprecated name and a reserved chord
+and asks `finding_severity` for each. Which chords an operating system
+reserves is not specified: the design gives examples, not a list
+([TODO.md](../TODO.md)). That the shipped keymap has no error is a test
+over the defaults and every module, not a proof.
 
 **Effort.** 150 to 250 exec lines; 400 to 900 proof lines; 1 to 2 weeks.
 
@@ -10480,7 +10628,7 @@ island lands.
 | Appearance resolution | `kyubi-ui` | All six combinations of setting and OS appearance |
 | Network decisions | `kyubi-net`, `kyubi-ui` (links) | Every row of the egress inventory under every network policy, transport and stage, with and without a user action; a client built only from the permit's route; homeserver and proxy URL tables, onion and loopback cases included; a link table (`matrix:`, `matrix.to`, `https`, `mailto`, `magnet`, `file:`, UNC, unknown schemes, mixed case) under every policy; recorded helper event sequences (crash, crash loop, port change, a helper that cannot be started) with the expected commands; leases taken in every phase, each sent before its gate opens; policy lists for `helper_needed`. For EG-21 and EG-22 (2026-12-07, `kyubi-net`'s `tests/slots.rs`): held slots over two accounts and nine spellings of hosts under both Tor policies against a search over canonical hosts, no isolated slot under a permit of another route, a run that opens when told and ends with one slot for each pair, and every scheme under every transport against the design's sentence; for EG-23 and EG-24 (`kyubi-matrix`'s `tests/media.rs`): every reading of the preview setting under every encryption state, and every combination of a media item's facts against the design's sentences written as code. For NP-9 (2026-12-07, `kyubi-matrix`'s `tests/policy.rs`): every policy, default policy, value of `network.require_tor`, system and value of the detection setting, for an `https` and an onion homeserver, against NP-5 read off the system in force; with detection off, the same answer as on a plain system |
 | Room list | `kyubi-matrix`, `kyubi-ui` (the kept tab over batches) | One account's lists (two top-level spaces, a subspace, a room in two spaces, rooms the account left) against a naive reading of the actor's tab filter; the tab order and the kept tab; the candidates for a space edit under every combination of membership, power level and creator flags, and a permit only for an offered account; for RL-16, every kind of last change after nothing, a clear or an append, for three tabs and three lists of spaces, and in `kyubi-ui` (`nav_tab::tests`) the SDK's clear and append applied to the mirror of an account's spaces in one batch and in two, with the space kept, gone, and the last one gone; for RL-20 (`room_list::rl20_`), that the strip holds exactly when the navigator waits, and over every run of up to three batches from nine, applied to a plain list, that the strip is the list as it stood after the last batch that settled it and that the tab browsed is always one of the strip's tabs |
-| Keyboard tools | `kyubi-ui` | Recorded GPUI binding sets for which-key; random target counts and alphabets for hint labels, with every narrowing path. Built for hint mode (2026-12-05, `hint_tests`): fourteen target counts under five alphabets with the label length worked out apart, reading order against a sort, and every label typed letter by letter |
+| Keyboard tools | `kyubi-ui` | For the conflict findings (2026-12-07, `conflict_tests`): one probe of every keymap of up to two bindings from four layers and two actions, with every list of up to two matches at two depths, handled and not, pending or not, with and without a longer binding, under five facts of stack and sequence, against the table's rows written with the standard library's searches; samples of keymaps of three bindings with three matches and of two probes together; the severities against the table's two columns; and the design's situations (a module over a default at one depth, a deeper binding, kyubi's binding over the component library's, a user binding over each layer, a prefix, a key and a sequence in text, a binding in no stack). Recorded GPUI binding sets for which-key; random target counts and alphabets for hint labels, with every narrowing path. Built for hint mode (2026-12-05, `hint_tests`): fourteen target counts under five alphabets with the label length worked out apart, reading order against a sort, and every label typed letter by letter |
 | Rich-text sanitizer | `kyubi-ui` | A corpus of real and hostile `formatted_body` HTML through the actual parser; the spec's examples; fuzzed node trees |
 | Attachment decisions | `kyubi-media` | Every sniffed type gives a name in the reviewed set; original names seeded with dates, languages and counters never appear in `body` or `filename` unless kept; generated text is identical under every UI language; a corpus of photos, videos and documents with known metadata, through the real parsers, where no permit is issued for an unclean or unparsable item without a confirmation. Built for AT-9 to AT-17 (2026-12-07, `tests/processing.rs`): every combination of the action's inputs against the design's sentences written as code, with an unprocessed item's action compared with what `attachment_permit` answers; every JPEG marker code against the markers by name; PNG and WebP types and GIF blocks kept, dropped and misspelt; the `VP8X` flags for every byte; every list of up to five verdicts against a walk that stops at the first end; every orientation value against the `image` crate's `Orientation::from_exif`; and the eight blocks read back by `image`'s `Orientation::from_exif_chunk` and recognised, and not once a byte changes. Built for the processing step (2026-12-07, `tests/pipeline.rs`): synthetic JPEG, PNG, GIF, WebP, WAV, PDF, ZIP, text, WebM and TIFF files through the real parsers and the step, among them a JPEG with EXIF, a comment and trailing bytes stripped under original quality whose re-parse is clean, whose orientation block `image` reads, and which gets the permit under `refuse`, and a TIFF that no decoder takes and the step refuses. The corpus of real photos, videos and documents is not built. Built for AT-18 and AT-19 (2026-12-07, `tests/saved.rs`): 347 offered names (plain, blank, each shell-interpreted extension in three spellings behind dots and spaces and after another extension) under every sniffed type and none, against the rule written with the standard library's string functions, with each answer checked not to be a name the shell interprets |
 | Account state | `kyubi-matrix` | Every state under every step against tables written from the prose; every run of four events from every state for AS-4 and AS-8; the states entered from `Starting`; the actor's `StateCell` driven through soft and hard rejections from every state the actor enters, publishing the core's answer each time (`tests/account_state.rs`, 2026-12-05). Open: a running actor against a mock server whose `UnknownToken`, soft and hard, stops sync and sending |

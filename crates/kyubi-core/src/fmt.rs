@@ -505,6 +505,82 @@ impl fmt::Debug for crate::members::MemberSeen {
     }
 }
 
+// The keymap's conflict findings (KT-12 to KT-18): layers, kinds and places
+// in the keymap, and the shell's numbers for actions.
+debug_variants!(crate::keys::Layer {
+    Components,
+    Defaults,
+    Module,
+    User,
+});
+debug_variants!(crate::keys::Owner { Shipped, User });
+debug_variants!(crate::keys::Severity {
+    Info,
+    Warning,
+    Error,
+});
+debug_variants!(crate::keys::FindingKind {
+    Clash,
+    Override,
+    Ambiguous,
+    PrintableInText,
+    SequenceInText,
+    UnknownAction,
+    Deprecated,
+    Reserved,
+    Unhandled,
+});
+
+impl fmt::Debug for crate::keys::BindingSeen {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BindingSeen")
+            .field("layer", &self.layer)
+            .field("action", &self.action)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::keys::Match {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Match")
+            .field("binding", &self.binding)
+            .field("depth", &self.depth)
+            .field("handled", &self.handled)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::keys::Probe {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Probe")
+            .field("in_text", &self.in_text)
+            .field("printable_first", &self.printable_first)
+            .field("strokes", &self.strokes)
+            .field("matched", &self.matched)
+            .field("pending", &self.pending)
+            .field("longer", &self.longer)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::keys::Finding {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Finding")
+            .field("kind", &self.kind)
+            .field("owner", &self.owner)
+            .field("probe", &self.probe)
+            .field("binding", &self.binding)
+            .field("other", &self.other)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::keys::Site {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Site").finish_non_exhaustive()
+    }
+}
+
 impl fmt::Debug for crate::keys::EntryLabel {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

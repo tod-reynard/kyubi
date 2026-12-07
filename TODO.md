@@ -1060,7 +1060,14 @@ What M6 built is under Done. What is left of the rules in
       section. Written 2026-12-07 and off the list: timeline selection,
       the `VectorDiff` splices and the back-pagination trigger
       ([§36](docs/verification.md#36-timeline-list), TL-1 to TL-14;
-      specified, with the selection's proofs open). Done when the list
+      specified, with the selection's proofs open). Written 2026-12-07
+      by the round-3 specifier run and off the list, each specified with
+      proofs open (the three items after this one): mention ranges and
+      the order of `escape` (SL-6 to SL-11), theme contrast (component
+      37, where "account badge shapes" was closed without a
+      specification, since the design has none), and the keymap conflict
+      findings (KT-12 to KT-18); with them nothing of
+      ui-and-keyboard.md's table is left on the list. Done when the list
       is empty.
 
 - [ ] The privacy-and-security batch of that list (M6 R2-B), specified on
@@ -1406,6 +1413,56 @@ What M6 built is under Done. What is left of the rules in
       [Q177](docs/open-questions.md#for-the-user) may change the pairs.
       Done when the gate passes with these functions in it and the
       loader and the built-ins' test call the check.
+
+- [ ] The keymap's conflict findings, for the verus-prover and then a
+      shell task. Specified 2026-12-07 by the verus-specifier in
+      `kyubi_core::keys`, in a new private submodule `conflicts`
+      ([verification.md §15](docs/verification.md#15-keyboard-tools),
+      KT-12 to KT-18), in the frozen-spec commit "Freeze the spec of the
+      keymap conflict findings (KT-12 to KT-18)". `conflict_findings`
+      takes the keymap's bindings (layer and the shell's number for the
+      action) and one `Probe` for each key-context stack and keystroke
+      sequence: the matcher's matches in its order with the depth each
+      matches at and whether a view handles it, the matcher's pending
+      flag with the longer bindings, and whether the stack holds
+      `Input`, the first keystroke is printable and how many keystrokes
+      there are. It answers the clashes, overrides, ambiguities,
+      bindings reachable in text and bindings no view handles.
+      `finding_severity` is the design's table, and also serves the
+      three kinds the loader finds of one entry.
+
+      Left for the verus-prover, each failing on body obligations alone
+      (postconditions and index bounds; every loop has a `decreases`
+      and no invariant): the private `first_clash`, `clash_at`,
+      `override_at`, `match_owned`, `longer_owned`, `handled` and
+      `probe_findings`; `conflict_findings`; and the lemmas of KT-13,
+      KT-14, KT-15, KT-17 and KT-18. `finding_severity`, the private
+      `layer_of`, `owner_of`, `owned_by`, `clashes`, `owners_equal`,
+      `ambiguous_at`, `in_text_at` and `unhandled_at`, and the lemmas
+      of KT-12 and KT-16 verify as committed. None of the open
+      statements was proved outside the repository; they rest on the
+      specifier's reading and on `kyubi-ui`'s `conflict_tests`, which
+      ran against the obvious bodies. The gate fails on them until
+      they are proved.
+
+      Left for the shell, once the proofs have landed: the keymap
+      loader and the checker of
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#conflict-detection).
+      Every view and overlay registers the stacks it can produce and
+      the actions it handles there; for each stack and each sequence
+      of the keymap, as GPUI parsed it, the checker calls
+      `Keymap::bindings_for_input` and
+      `possible_next_bindings_for_input`, reads each match's depth
+      with `KeyBindingContextPredicate::depth_of`, and passes the
+      probes with each binding's layer (`KeyBindingMetaIndex`); a
+      test runs it over the defaults and every module and fails on an
+      error; the keymap editor shows the findings. Not specified:
+      which chords an operating system reserves, which the design
+      gives by example; the loader needs that table from the core
+      before it reports one. The owner's answer to
+      [Q175](docs/open-questions.md#for-the-user) may change what a
+      clash is. Done when the gate passes with these functions in it
+      and the test over the shipped keymap runs the checker.
 
 - [ ] Verified islands in the shell crates (D18): timeline merging and
       local-echo reconciliation, the SOCKS handshake in `kyubi-tor` (the
@@ -1753,11 +1810,14 @@ What is left:
       ([verification.md §29](docs/verification.md#29-registry-duplicates),
       **Not proved**). Bindings are compared as text: two spellings of
       one keystroke, or two predicates that match one panel, are keymap
-      conflict findings, which fold into component 15. Whether a release
-      build should refuse a command clash, as the design's "startup
-      error" can be read, is the owner's. Done when the core's defaults
-      are passed first and a module that binds one of them again is
-      reported.
+      conflict findings, which fold into component 15 (specified
+      2026-12-07 as KT-12 to KT-18, where a module's binding against a
+      default's at one depth of one stack is a clash and an error;
+      Verified core, "The keymap's conflict findings"). Whether a
+      release build should refuse a command clash, as the design's
+      "startup error" can be read, is the owner's. Done when the core's
+      defaults are passed first and a module that binds one of them
+      again is reported.
 
 - [ ] A timeline rebuilt for a new claim set keeps its place: restore
       the scroll anchor by event ID once the timeline panel has its
