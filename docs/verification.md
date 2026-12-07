@@ -6368,18 +6368,17 @@ mode)"), each for the owner to confirm:
 - KT-8. The length of a label is counted in `usize` and the reach of the
   alphabet in `u128`, so neither overflows for any number of targets.
 
-**Conflict findings** (specified 2026-12-07 by the verus-specifier, and
-proved by the verus-prover the same day but for the first clause of
-KT-17's lemma, which needs a length bound on the keymap
-([TODO.md](../TODO.md)); ledger entry "Keyboard tools (keymap conflict
-findings)"), the home this document proposed for them. "GPUI's
-predicates are boolean expressions, so overlap between two predicates is
-not decidable by inspecting them. kyubi checks bindings against the
-context stacks it actually produces instead": for every registered stack
-and every keystroke sequence of the keymap the checker asks the matcher,
-"`kyubi-ui` converts those results, with each binding's source layer,
-into plain data", and "a `kyubi-core` function classifies them into the
-findings and severities"
+**Conflict findings** (specified 2026-12-07 by the verus-specifier and
+proved by the verus-prover the same day, the lemma of KT-17 once the
+specifier had amended it with a length bound on the keymap; ledger entry
+"Keyboard tools (keymap conflict findings)"), the home this document
+proposed for them. "GPUI's predicates are boolean expressions, so
+overlap between two predicates is not decidable by inspecting them.
+kyubi checks bindings against the context stacks it actually produces
+instead": for every registered stack and every keystroke sequence of the
+keymap the checker asks the matcher, "`kyubi-ui` converts those results,
+with each binding's source layer, into plain data", and "a `kyubi-core`
+function classifies them into the findings and severities"
 ([Conflict detection](ui-and-keyboard.md#conflict-detection)). The
 registry's duplicate check compares default bindings as text (RG-11), so
 it misses two spellings of one keystroke and two predicates that match
@@ -6461,7 +6460,11 @@ library, and a place the keymap does not hold, is nobody's.
 - KT-17. No view handles it. A binding of the keymap has a finding
   exactly when it is somebody's and no probe has it among its matches
   with a view that handles its action. A binding that matches in no
-  probe at all is one.
+  probe at all is one. The lemma states this for a keymap of no more
+  bindings than a `usize` counts (amended 2026-12-07), which every
+  keymap `conflict_findings` is given is, since it takes a slice. A
+  match and a finding name a binding by its place as a `usize`, and a
+  longer keymap would have places that no `usize` names.
 - KT-18. Exactly these. The answer holds the findings of the sites and
   no other: each clash, override, ambiguity and binding reachable in
   text where its rule holds, probe by probe (a probe's clashes, its
@@ -10403,10 +10406,10 @@ members view"): "inputs each member's key, display name, power level and
 creator flag, and the filter text; wanted property: the order is a
 permutation of the members, total and stable, and a filter keeps exactly
 the members it matches", with creators first as MSC4289 asks. Specified
-2026-12-07 by the verus-specifier, and proved by the verus-prover the
-same day but for one clause each of the lemmas of MB-1 and MB-2, which
-need a length bound on the members ([TODO.md](../TODO.md)) (ledger entry
-"Member order and filter"). No shell code calls it yet.
+2026-12-07 by the verus-specifier and proved by the verus-prover the
+same day, the lemmas of MB-1 and MB-2 once the specifier had amended
+them with a length bound on the members (ledger entry "Member order and
+filter"). No shell code calls it yet.
 
 *Sketch (as frozen):*
 
@@ -10439,10 +10442,17 @@ before any longer name that starts with it.
 - MB-1. The filter keeps exactly the members it matches. A member's
   place is in the answer exactly when the filter's text stands somewhere
   in the member's name. The empty filter matches every member, and a
-  member without a name matches the empty filter alone.
+  member without a name matches the empty filter alone. The lemma states
+  this for no more members than a `usize` counts (amended 2026-12-07),
+  which every list `member_order` is given is, since it takes a slice.
+  The answer names a member by its place as a `usize`, and a longer list
+  would have places that no `usize` names.
 - MB-2. A permutation. The answer holds no place twice and none that is
   no member's. Without a filter it holds every member's place, so it is
-  the members in another order.
+  the members in another order. The lemma states this under MB-1's bound
+  (amended 2026-12-07): places of which none comes twice are at most
+  `usize::MAX + 1`, so an answer cannot hold every place of a list with
+  more members.
 - MB-3. Creators, then power, then name. Of two listed members the later
   one is never put before the earlier one by the rule: no member who is
   no creator stands before a creator, of two who are no creators the

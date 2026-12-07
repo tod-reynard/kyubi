@@ -796,9 +796,10 @@ same day; each is in its ledger entry.
   on the `Seq`'s length.** Verus reads `i as usize` for an `int` as
   `clip(usize, i)` (an expanded error shows it), which past `usize::MAX`
   is some other place, so `shown.contains(i as usize)` says nothing of
-  member `i`. Three frozen lemmas (MB-1, MB-2, KT-17) cannot be proved
-  as written for that reason; with the length bounded by `usize::MAX` in
-  their `requires` they verified. The exec functions are not affected: a
+  member `i`. Three frozen lemmas (MB-1, MB-2, KT-17) could not be
+  proved as written for that reason. The verus-specifier amended them
+  the same day (below), with the length bounded by `usize::MAX` in their
+  `requires`, and they verified. The exec functions are not affected: a
   slice's length is a `usize`.
 - **An `assert forall` discharges a postcondition only over the same
   terms.** In `composer::lemma_behind_from` an `assert forall` written
@@ -853,6 +854,42 @@ same day; each is in its ledger entry.
   its invariant: `override_at` returns from inside its loop, and its
   postcondition, about `probe`, failed until the invariant said
   `matched@ == probe.matched@`.
+
+Found by the verus-specifier's review of that escalation, the same day;
+each is in the ledger entries of the member order and of the keymap
+conflict findings.
+
+- **Kyubi's wording for a lemma that casts a place or a length of a
+  `Seq` to `usize`:** the list's length in the `requires`,
+  `members.len() <= usize::MAX`, as the lemmas of LT-37, TL-2, MB-1,
+  MB-2 and KT-17 have it. A slice's view meets it
+  (`s@.len() == s.len()`), so the lemma says no less of anything an exec
+  function can be given. A bound on the place alone (`i <= usize::MAX`)
+  holds of more lists, but only of ones no slice gives, and a count of
+  places (MB-2) needs the length anyway. Putting the bound inside the
+  specification function the exec function ensures would change a
+  postcondition that is right as it stands.
+- **The frozen spec's own run names such a cast.** Under a failing lemma
+  Verus prints "recommendation not met: value may be out of range of the
+  target type" for `i as usize`. A run of the release's `verus` binary
+  on the frozen-spec commit's sources printed it for the lemmas of MB-1,
+  MB-2, KT-13 to KT-15 and KT-17, before any proof was tried. The note
+  goes when the lemma verifies, as those of KT-13 to KT-15 did, so read
+  the notes of the frozen-spec run as well as its errors. A cast that
+  stands on both sides of a clause (KT-13 to KT-16's
+  `Some(probe as usize)`, against a specification function that makes
+  the same cast) is harmless; one that stands on one side (MB-1, KT-17)
+  or beside a count (MB-2) is not.
+- **A counterexample can be proved before a spec is amended.** In a copy
+  of the frozen sources outside the repository, a lemma that states the
+  witness verified for each of the three clauses: for MB-2,
+  `Seq::new((usize::MAX + 2) as nat, |i: int| m)` and the places
+  `Seq::new((usize::MAX + 1) as nat, |k: int| k as usize)` meet
+  `spec_shown` under the empty filter and differ in length. That tells a
+  false clause from one that is only hard to prove, which is what the
+  review of an escalation has to decide. Verus leaves the cast's value
+  past the range open: `((usize::MAX + 1) as usize) == 0` does not
+  verify, so a witness must hold whatever the cast gives.
 
 ## Limits and attributes
 

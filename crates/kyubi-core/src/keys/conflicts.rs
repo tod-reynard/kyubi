@@ -1440,6 +1440,12 @@ pub proof fn lemma_kt16_a_binding_reachable_in_text_is_found(
 /// among its matches with a view that handles its action, which holds of a
 /// binding that matches in no probe at all. The finding is of the
 /// binding's owner and is about no one probe.
+///
+/// The keymap holds no more bindings than a `usize` counts, which holds of
+/// every slice, where `bindings@.len() == bindings.len()`. A match and a
+/// finding name a binding by its place as a `usize`, and in a longer keymap
+/// a place past `usize::MAX` has none: `place as usize` is then some other
+/// binding's place.
 pub proof fn lemma_kt17_a_binding_no_view_handles_is_found(
     bindings: Seq<BindingSeen>,
     probes: Seq<Probe>,
@@ -1447,6 +1453,7 @@ pub proof fn lemma_kt17_a_binding_no_view_handles_is_found(
 )
     requires
         0 <= place < bindings.len(),
+        bindings.len() <= usize::MAX,
     ensures
         ({
             let site = Site { kind: FindingKind::Unhandled, probe: 0, at: place };

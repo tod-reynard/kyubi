@@ -13238,7 +13238,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   ghost bindings, proof blocks, private lemmas and private specification
   functions.
 
-### 2026-12-07, Member order and filter, partly verified
+### 2026-12-07, Member order and filter, verified
 
 - **Component and properties**:
   [38. Member order and filter](verification.md#38-member-order-and-filter),
@@ -13286,6 +13286,14 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   and MB-2's `filter.len() == 0 ==> shown.len() == members.len()`. Both
   lemmas stay failing with their full `ensures`; every other clause of
   them is proved.
+
+  Amended by the verus-specifier on 2026-12-07, on the prover's report
+  (Spec review, at its end): the lemmas of MB-1 and MB-2 take
+  `members.len() <= usize::MAX` in their `requires`. With that line the
+  prover's bodies prove both lemmas as they stood, so MB-1 to MB-7 are
+  proved. Nothing else of the frozen spec changed: no specification
+  function, no `ensures`, and nothing of `member_order`, whose `ensures`
+  states MB-1 and MB-2 of every slice without the bound.
 
 - **Kind**: core (`kyubi-core`).
 
@@ -13346,6 +13354,21 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - Escalation: the clauses of MB-1 and MB-2 above go back to the
     verus-specifier through the parent, with the counterexample and a
     tested amendment (Notes).
+  - Review of the escalation: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)), in a T3 Code child task
+    (Claude Code harness) in a git worktree of its own, made from master
+    and brought to the prover's commits by a fast-forward: milestone M6,
+    the review of task R4-B, for this component and the keymap conflict
+    findings together. The session was delegated, so the definition's
+    effort (xhigh) did not apply: the harness ran it with a
+    reasoning-effort setting of 80. No switch of model. The harness's
+    advisor tool was called once before anything was changed, with the
+    specifier's reading that the bound should be taken as proposed. It
+    agreed, and asked that the other wordings be weighed in this entry,
+    that the gate run in the crate before the records were written, that
+    the headings' anchors be checked before the outcome changed, and
+    that the same cast in KT-13 to KT-16 get a sentence. It changed no
+    line of the amendment.
 
 - **Size**: 98 exec lines and 210 proof lines (61 spec, 149 proof, of
   which 108 are the six lemmas' statements), ratio 2.1, in the new
@@ -13356,7 +13379,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   no exec line, counted after the trim pass of the entry of the keymap
   conflict findings (non-blank lines that are not comments, counted from
   the diff by a script, as the entries of the batch before this one
-  count), so the addition's ratio is now 6.0.
+  count), so the addition's ratio is now 6.0. The amendment adds two
+  proof lines, the two `requires` lines, read from the diff.
 
 - **Effort**: about a quarter of an hour of one session for this
   component, its documents and its tests, part of it while the gate of
@@ -13382,6 +13406,18 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   applied: 0.6 s; the largest, `placed`, took about 0.5 million rlimit
   units. The gate's figures for the batch are in the entry of the keymap
   conflict findings.
+
+  The review of the escalation: one session for this component and the
+  keymap conflict findings, from about 15:02 UTC to the commit of the
+  amendment. Two runs of the release's `verus` binary outside the crate,
+  on the two modules alone. One, on the sources of the frozen-spec
+  commit (67 s; 37 verified and 31 errors, the 16 and 15 the entries
+  give), to read what that run said of the casts. One, on the sources of
+  the prover's tip with a lemma for each counterexample added (59 s; 91
+  verified and 3 errors): the three lemmas of the counterexamples and a
+  fourth about any list verified on the first run, and the 3 errors are
+  the three frozen lemmas. The gate with the amendment is in the entry
+  of the keymap conflict findings.
 
 - **Human help**: none.
 
@@ -13427,6 +13463,63 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   collation, a substring match on the name alone, and ties in the SDK's
   order.
 
+  The review of the prover's escalation, by the verus-specifier on
+  2026-12-07 (no person reviewed it), changed the specification: the
+  amendment is taken as the prover proposed it,
+  `members.len() <= usize::MAX` in the `requires` of the lemmas of MB-1
+  and MB-2. The reason: each clause is false of a list with more members
+  than a `usize` counts, the answer names a member by its place as a
+  `usize`, and no slice is such a list. What the review checked:
+  - that the clauses are false and not only hard to prove. In a copy of
+    the prover's tip outside the repository, Verus proved a lemma that
+    states each counterexample. For MB-1: `usize::MAX + 1` copies of a
+    member that matches and after them one that does not, with the
+    places `0` to `usize::MAX` in order, meet `spec_shown`; that list
+    holds the last member's place `as usize`; and the last member does
+    not match. For MB-2: `usize::MAX + 2` copies of one member under the
+    empty filter, with the same places, meet `spec_shown`, and the
+    members are one more than the places. Also: whatever list meets
+    `spec_shown` for more than `usize::MAX + 1` members is shorter than
+    they are. The witnesses hold whatever the cast gives past the range,
+    which Verus leaves open: `((usize::MAX + 1) as usize) == 0` does not
+    verify;
+  - that the bound takes nothing from what an exec caller is promised.
+    `member_order` takes a slice, whose view is no longer than
+    `usize::MAX` (vstd's `axiom_spec_len`, where `members.len()` is
+    named); its `ensures` is unchanged and states MB-1 and MB-2 without
+    the bound; and a proof that calls the lemmas for a slice has the
+    bound from `members.len()`. So it is no `requires` that plain data
+    cannot meet;
+  - the wording against the crate's own. LT-37's lemma in
+    `layout::props` has the same shape: a place `i: int`,
+    `contains(i as usize)`, and `d.links.len() <= usize::MAX` in its
+    `requires`. TL-2's lemma bounds its list the same way;
+  - three other wordings, not taken. The least bound that holds
+    (`i <= usize::MAX` for MB-1, `members.len() <= usize::MAX + 1` for
+    MB-2) covers more lists, but only ones no slice gives, and says less
+    plainly which lists the lemma is about. The bound inside
+    `spec_shown`, as `settings::stack::ordered_indices` carries its own,
+    would state it once for the six lemmas; but it changes the
+    postcondition of `member_order`, which is right for every slice as
+    it stands, puts the bound out of a reader's sight in a closed
+    function, and adds it to what the lemmas of MB-3, MB-5 and MB-6
+    require, which hold without it. A place of type `usize` in MB-1
+    would need no bound, but MB-2 counts the places and needs the length
+    whatever the place's type, and no run has tried that signature;
+  - the diff of the Rust sources against the prover's tip: two
+    `requires` lines here and one in `keys::conflicts`, and a paragraph
+    in the documentation of each of the three lemmas. No proof body
+    changed for the amendment.
+
+  What the specifier's first review missed: the run of the frozen-spec
+  commit had already printed "recommendation not met: value may be out
+  of range of the target type" under both lemmas, at `i as usize`, while
+  the list above says that Verus reported nothing about a specification.
+  The note was read for this review in a run on that commit's sources
+  outside the crate. It stood under each lemma with such a cast that
+  failed and under none that verified, so it is there at the frozen-spec
+  gate and gone once a lemma is proved.
+
 - **Upgrade breakage**: none yet.
 
 - **Left unverified**: nothing calls `member_order` yet (TODO.md).
@@ -13459,6 +13552,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   function, `requires` or `ensures` of the frozen spec and no exec
   statement: it adds loop invariants, ghost bindings, proof blocks,
   private lemmas and private specification functions.
+
+  The verus-specifier took the amendment the same day (Spec review, at
+  its end), and the entry's outcome went from partly verified to
+  verified. The prover's report made the review short: it gave the
+  clause, the cast as Verus reads it, a counterexample and a tested
+  line.
 
 ### 2026-12-07, Theme contrast, verified
 
@@ -13873,7 +13972,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   ghost bindings, proof blocks, private lemmas and private specification
   functions.
 
-### 2026-12-07, Keyboard tools (keymap conflict findings), partly verified
+### 2026-12-07, Keyboard tools (keymap conflict findings), verified
 
 - **Component and properties**:
   [15. Keyboard tools](verification.md#15-keyboard-tools), in
@@ -13926,6 +14025,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   at `place`. The lemma stays failing with its full `ensures`; its
   second clause, what the finding is, is proved. KT-17 holds as
   `conflict_findings` answers it, which is `spec_conflict_findings`.
+
+  Amended by the verus-specifier on 2026-12-07, on the prover's report
+  (Spec review, at its end): the lemma of KT-17 takes
+  `bindings.len() <= usize::MAX` in its `requires`. With that line the
+  prover's body proves the lemma as it stood, so KT-12 to KT-18 are
+  proved. Nothing else of the frozen spec changed: no specification
+  function, no `ensures`, and nothing of `conflict_findings`.
 
 - **Kind**: core (`kyubi-core`).
 
@@ -13993,6 +14099,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - Escalation: the clause of KT-17 above goes back to the
     verus-specifier through the parent, with the counterexample and a
     tested amendment (Notes).
+  - Review of the escalation: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)), in the session that
+    reviewed the escalation of the member order (that entry's line gives
+    the harness, the worktree and the advisor's call): delegated, so the
+    definition's effort (xhigh) did not apply, and run by the harness
+    with a reasoning-effort setting of 80. No switch of model.
 
 - **Size**: 368 exec lines and 692 proof lines (393 spec, 299 proof, of
   which 246 are the seven lemmas' statements), ratio 1.9, in the new
@@ -14003,7 +14115,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   lines and no exec line, counted after the trim pass of the entry of
   the keymap conflict findings (non-blank lines that are not comments,
   counted from the diff by a script, as the entries of the batch before
-  this one count), so the addition's ratio is now 2.8.
+  this one count), so the addition's ratio is now 2.8. The amendment
+  adds one proof line, the `requires` line, read from the diff.
 
 - **Effort**: about twenty-five minutes of one session for this
   component, its documents and its tests (from the draft at about 12:35
@@ -14078,6 +14191,17 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the bound added. The gate in the crate, in `just quick` after
   clippy passed again, gave 3,421 verified and the same 3 errors.
 
+  The review of the escalation: the session and the two runs outside the
+  crate are in the entry of the member order. The run on the prover's
+  tip verified the lemma of the counterexample on the first run. With
+  the amendment of both entries, the gate above, in `just quick` in the
+  reviewing worktree's own build directory (seeded from the main
+  checkout's registry crates, with `kyubi-core` checked at this
+  worktree's path), gave 3,424 verified and 0 errors: the 3,421 and the
+  three lemmas. The gate on `kyubi-socks` gave 124 verified and 0
+  errors, clippy on both workspaces printed no warning, and the erasure
+  builds of both crates passed.
+
 - **Human help**: none.
 
 - **Unsupported features met**: clippy's `collapsible_if` asks for a
@@ -14142,6 +14266,46 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   at one depth only, and that the component library's bindings are a
   layer of their own.
 
+  The review of the prover's escalation, by the verus-specifier on
+  2026-12-07 (no person reviewed it), changed the specification: the
+  amendment is taken as the prover proposed it,
+  `bindings.len() <= usize::MAX` in the `requires` of the lemma of
+  KT-17. The reason: the first clause is false of a keymap with more
+  bindings than a `usize` counts, a match and a finding name a binding
+  by its place as a `usize`, and no slice is such a keymap. The entry of
+  the member order gives the review in full; what it checked here:
+  - that the clause is false and not only hard to prove. In a copy of
+    the prover's tip outside the repository, Verus proved a lemma that
+    states the counterexample: a keymap of `usize::MAX + 2` bindings of
+    the user's, and one probe whose one match is the binding at
+    `(usize::MAX + 1) as usize`, handled. The site of the place
+    `usize::MAX + 1` then has no finding, while the binding at that
+    place `as usize` is somebody's and the clause's `handled` is false,
+    since no match's binding, a `usize`, is that place;
+  - that the bound takes nothing from what an exec caller is promised:
+    `conflict_findings` takes a slice, its `ensures` is unchanged, and
+    every site it reads has a place below `bindings.len()`, which a
+    `usize` holds;
+  - the lemmas of KT-13 to KT-16, which turn a probe's place into a
+    `usize` the same way (`finding.probe == Some(probe as usize)`) and
+    take no bound. They need none: the specification function makes the
+    same cast of the same place, so both sides of the clause are one
+    term, and the lemmas verified as frozen. For more probes than a
+    `usize` counts they say that a finding names its probe's place
+    `as usize`, which is true and of no use, and no slice has that many;
+  - the other wordings, as in the entry of the member order. The bound
+    on the place alone, `place <= usize::MAX`, would also do here and
+    was not taken for the reason given there. There is no specification
+    function here that could carry the bound once: `spec_finding_at`
+    reads a site, and sites of the other kinds have no such bound.
+
+  What the specifier's first review missed, as in the entry of the
+  member order: the run of the frozen-spec commit printed
+  "recommendation not met: value may be out of range of the target type"
+  at `place as usize` under this lemma, and at `probe as usize` under
+  the lemmas of KT-13 to KT-15, which failed then on their bodies. The
+  notes of KT-13 to KT-15 went when the prover proved them.
+
 - **Upgrade breakage**: none yet.
 
 - **Left unverified**: nothing calls the functions yet: `kyubi-ui` has
@@ -14177,3 +14341,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `ensures` of the frozen spec and no exec statement: it adds loop
   invariants, ghost bindings, proof blocks, private lemmas and private
   specification functions.
+
+  The verus-specifier took the amendment the same day (Spec review, at
+  its end), and the entry's outcome went from partly verified to
+  verified. With it the batch of five components is proved, and the gate
+  passes with no error.
