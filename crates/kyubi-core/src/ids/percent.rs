@@ -10,17 +10,20 @@
 //! to decide whether what it decoded is UTF-8 (ID-9), which `utf8_ok` does
 //! against `vstd`'s model of the encoding.
 //!
-//! `pct_decode` says what a text stands for and `pct_encode` how `format`
-//! writes bytes: the unreserved characters of RFC 3986 and `:` as
-//! themselves, every other byte as `%` and two upper-case hexadecimal
-//! digits. Decoding what was encoded gives the bytes back
-//! (`lemma_pct_round_trip`), which the URI round trip (ID-11) rests on.
+//! `pct_decode` says what a text stands for and `to_encode` how both
+//! writers write the bytes of an identifier: `format_matrix_to` (ID-13)
+//! and, since 2026-12-07, `format` (ID-15). It leaves as themselves the
+//! bytes ruma's writers leave, so that a link kyubi writes is the link a
+//! plain matrix-rust-sdk client would write (D23), and writes every other
+//! byte as `%` and two upper-case hexadecimal digits. Decoding what was
+//! encoded gives the bytes back (`lemma_to_round_trip`), which both round
+//! trips (ID-11, ID-13) rest on.
 //!
-//! `to_encode` is how the writer of `matrix.to` links writes bytes (ID-13).
-//! It leaves more bytes as themselves than `pct_encode` does: the ones
-//! ruma's writer leaves, so that a link kyubi writes into a message is the
-//! link a plain matrix-rust-sdk client would write (D23). Decoding it gives
-//! the bytes back too (`lemma_to_round_trip`).
+//! Until 2026-12-07 `format` had an encoder of its own, `pct_encode`, which
+//! left only the unreserved characters of RFC 3986 and `:` as themselves.
+//! ID-15 superseded it: a `matrix:` URI written with it differed from the
+//! one ruma writes for an identifier that holds a byte such as `=`, `+` or
+//! `!`.
 use vstd::prelude::*;
 
 verus! {
@@ -67,13 +70,6 @@ pub open spec fn pct_decode(s: Seq<u8>) -> Option<Seq<u8>>
     }
 }
 
-/// ID-11. Whether `format` writes a byte as itself: the unreserved characters
-/// of RFC 3986 (letters, digits, `-`, `.`, `_`, `~`) and `:`.
-pub open spec fn is_plain(b: u8) -> bool {
-    (b'0' <= b <= b'9') || (b'A' <= b <= b'Z') || (b'a' <= b <= b'z') || b == b'-' || b == b'.' || b
-        == b'_' || b == b'~' || b == b':'
-}
-
 /// The upper-case hexadecimal digit that writes a value below 16.
 pub open spec fn hex_digit(v: int) -> u8 {
     if v < 10 {
@@ -83,38 +79,20 @@ pub open spec fn hex_digit(v: int) -> u8 {
     }
 }
 
-/// ID-11. How `format` writes one byte.
-pub open spec fn pct_encode_byte(b: u8) -> Seq<u8> {
-    if is_plain(b) {
-        seq![b]
-    } else {
-        seq![b'%', hex_digit(b as int / 16), hex_digit(b as int % 16)]
-    }
-}
-
-/// ID-11. How `format` writes bytes: each as `pct_encode_byte` writes it.
-pub open spec fn pct_encode(s: Seq<u8>) -> Seq<u8>
-    decreases s.len(),
-{
-    if s.len() == 0 {
-        Seq::empty()
-    } else {
-        pct_encode_byte(s[0]) + pct_encode(s.skip(1))
-    }
-}
-
-/// ID-13. Whether the writer of `matrix.to` links writes a byte as itself:
-/// a printable ASCII byte other than `"`, `#`, `%`, `/`, `<`, `>`, `?`,
-/// `\`, `` ` ``, `{` and `}`. Those, the space, the control characters and
-/// every byte outside ASCII are what ruma 0.18's `MatrixToUri` encodes in an
-/// identifier (ruma-common 0.21.0, `PATH_PERCENT_ENCODE_SET`), and `%`,
-/// which ruma leaves, is encoded here so that the text reads back.
+/// ID-13, ID-15. Whether a writer of Matrix links writes a byte of an
+/// identifier as itself: a printable ASCII byte other than `"`, `#`, `%`,
+/// `/`, `<`, `>`, `?`, `\`, `` ` ``, `{` and `}`. Those, the space, the
+/// control characters and every byte outside ASCII are what ruma 0.18's
+/// `MatrixToUri` and `MatrixUri` encode in an identifier (ruma-common
+/// 0.21.0, `PATH_PERCENT_ENCODE_SET`), and `%`, which ruma leaves, is
+/// encoded here so that the text reads back.
 pub open spec fn is_to_plain(b: u8) -> bool {
     0x21 <= b <= 0x7e && b != b'"' && b != b'#' && b != b'%' && b != b'/' && b != b'<' && b != b'>'
         && b != b'?' && b != b'\\' && b != b'`' && b != b'{' && b != b'}'
 }
 
-/// ID-13. How the writer of `matrix.to` links writes one byte.
+/// ID-13, ID-15. How a writer of Matrix links writes one byte of an
+/// identifier.
 pub open spec fn to_encode_byte(b: u8) -> Seq<u8> {
     if is_to_plain(b) {
         seq![b]
@@ -123,8 +101,8 @@ pub open spec fn to_encode_byte(b: u8) -> Seq<u8> {
     }
 }
 
-/// ID-13. How the writer of `matrix.to` links writes bytes: each as
-/// `to_encode_byte` writes it.
+/// ID-13, ID-15. How a writer of Matrix links writes the bytes of an
+/// identifier: each as `to_encode_byte` writes it.
 pub open spec fn to_encode(s: Seq<u8>) -> Seq<u8>
     decreases s.len(),
 {
@@ -200,15 +178,6 @@ fn hex(b: u8) -> (r: Option<u8>)
     } else {
         None
     }
-}
-
-/// Whether `b` is written as itself.
-fn plain(b: u8) -> (r: bool)
-    ensures
-        r == is_plain(b),
-{
-    (b'0' <= b && b <= b'9') || (b'A' <= b && b <= b'Z') || (b'a' <= b && b <= b'z') || b == b'-'
-        || b == b'.' || b == b'_' || b == b'~' || b == b':'
 }
 
 /// The upper-case hexadecimal digit of a value below 16.
@@ -295,68 +264,6 @@ pub(crate) fn pct_decode_onto(b: &[u8], start: usize, end: usize, out: &mut Vec<
         assert(done + Seq::<u8>::empty() =~= done);
     }
     true
-}
-
-/// Writes `b[start..end]` percent-encoded onto the end of `out`.
-pub(crate) fn pct_encode_onto(b: &[u8], start: usize, end: usize, out: &mut Vec<u8>)
-    requires
-        start <= end <= b@.len(),
-    ensures
-        final(out)@ == old(out)@ + pct_encode(b@.subrange(start as int, end as int)),
-{
-    let ghost seg = b@.subrange(start as int, end as int);
-    let ghost base = out@;
-    let ghost mut done: Seq<u8> = Seq::empty();
-    let mut k = start;
-    proof {
-        assert(seg.skip(0) =~= seg);
-        assert(base + done =~= base);
-        assert(done + pct_encode(seg) =~= pct_encode(seg));
-    }
-    while k < end
-        invariant
-            start <= k <= end <= b@.len(),
-            seg == b@.subrange(start as int, end as int),
-            out@ == base + done,
-            pct_encode(seg) == done + pct_encode(seg.skip(k - start)),
-        decreases end - k,
-    {
-        let ghost rest = seg.skip(k - start);
-        let value = b[k];
-        assert(rest[0] == value);
-        proof {
-            assert(rest.skip(1) =~= seg.skip(k + 1 - start));
-        }
-        if plain(value) {
-            out.push(value);
-            proof {
-                let next = done.push(value);
-                assert(next + pct_encode(rest.skip(1)) =~= done + (seq![value] + pct_encode(
-                    rest.skip(1),
-                )));
-                assert(base + next =~= (base + done).push(value));
-                done = next;
-            }
-        } else {
-            let high = hex_digit_of(value / 16);
-            let low = hex_digit_of(value % 16);
-            out.push(b'%');
-            out.push(high);
-            out.push(low);
-            proof {
-                let next = done.push(b'%').push(high).push(low);
-                assert(next + pct_encode(rest.skip(1)) =~= done + (seq![b'%', high, low]
-                    + pct_encode(rest.skip(1))));
-                assert(base + next =~= (base + done).push(b'%').push(high).push(low));
-                done = next;
-            }
-        }
-        k += 1;
-    }
-    proof {
-        assert(seg.skip(k - start).len() == 0);
-        assert(done + Seq::<u8>::empty() =~= done);
-    }
 }
 
 /// Whether the writer of `matrix.to` links writes `b` as itself.
@@ -618,31 +525,6 @@ proof fn lemma_first_scalar(rest: Seq<u8>)
     }
 }
 
-/// ID-11. Decoding what `format` wrote gives the bytes back.
-pub proof fn lemma_pct_round_trip(s: Seq<u8>)
-    ensures
-        pct_decode(pct_encode(s)) == Some(s),
-    decreases s.len(),
-{
-    if s.len() > 0 {
-        let first = s[0];
-        let tail = s.skip(1);
-        let written = pct_encode(s);
-        lemma_pct_round_trip(tail);
-        if is_plain(first) {
-            assert(written.skip(1) =~= pct_encode(tail));
-            assert(seq![first] + tail =~= s);
-        } else {
-            let high = hex_digit(first as int / 16);
-            let low = hex_digit(first as int % 16);
-            assert(written.skip(3) =~= pct_encode(tail));
-            assert(written[0] == b'%' && written[1] == high && written[2] == low);
-            assert(hex_value(high) * 16 + hex_value(low) == first);
-            assert(seq![first] + tail =~= s);
-        }
-    }
-}
-
 /// ID-13. Decoding what the writer of `matrix.to` links wrote gives the
 /// bytes back.
 pub proof fn lemma_to_round_trip(s: Seq<u8>)
@@ -709,30 +591,6 @@ pub proof fn lemma_pct_decode_plain(s: Seq<u8>)
         }
         lemma_pct_decode_plain(tail);
         assert(seq![s[0]] + tail =~= s);
-    }
-}
-
-/// ID-11. What `format` writes holds plain bytes and `%` only: no byte that
-/// ends a piece of a URI (`/`, `?`, `#`, `&`), and nothing outside ASCII.
-pub proof fn lemma_pct_encode_bytes(s: Seq<u8>)
-    ensures
-        forall|k: int|
-            0 <= k < pct_encode(s).len() ==> is_plain(#[trigger] pct_encode(s)[k]) || pct_encode(
-                s,
-            )[k] == b'%',
-    decreases s.len(),
-{
-    if s.len() > 0 {
-        lemma_pct_encode_bytes(s.skip(1));
-        let head = pct_encode_byte(s[0]);
-        let tail = pct_encode(s.skip(1));
-        assert forall|k: int| 0 <= k < pct_encode(s).len() implies is_plain(
-            #[trigger] pct_encode(s)[k],
-        ) || pct_encode(s)[k] == b'%' by {
-            if k >= head.len() {
-                assert(pct_encode(s)[k] == tail[k - head.len()]);
-            }
-        }
     }
 }
 
