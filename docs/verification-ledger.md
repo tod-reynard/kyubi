@@ -14370,3 +14370,137 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   member order and its dead test (that entry's Notes). The proof's one
   line did not change, and the gate still gave 3,424 verified and 0
   errors.
+
+### 2026-12-07, Account state (the user's and the actor's own edges), partly verified
+
+- **Component and properties**:
+  [18. Account state](verification.md#18-account-state), in a new
+  submodule of `kyubi-core::account_state`, `edges`. This entry
+  continues
+  [the one on the actor's steps](#2026-12-05-account-state-the-actors-steps-verified).
+  verification.md listed these edges since 2026-11-29 among the
+  decisions without a section. Attempted, all new: AS-9 to AS-15.
+  - AS-9 is `at_restore` over the registry entry's `enabled` and whether
+    the keys were read; `lemma_as9_where_an_account_starts`.
+  - AS-10 is `after_unlock`;
+    `lemma_as10_only_a_locked_account_is_unlocked`.
+  - AS-11 is `after_bridge` over the account's `NetworkPolicy` and a
+    `BridgeReport`; `lemma_as11_bridge_reports`.
+  - AS-12 is `after_pause` and `after_resume`;
+    `lemma_as12_pause_and_resume`.
+  - AS-13 is `after_server_check`; `lemma_as13_an_unsupported_server`.
+  - AS-14 is `sign_in_again` and `after_sign_in`;
+    `lemma_as14_the_store_is_kept_only_after_a_soft_sign_out`.
+  - AS-15 is the wider machine, `spec_edge` and `spec_edges` over a
+    ghost `EdgeModel` that holds the three steps of AS-8 as one of its
+    edges: `lemma_as15_only_the_user_starts_an_account`,
+    `lemma_as15_a_run_without_the_user_never_starts`,
+    `lemma_as15_signed_out_until_a_sign_in`,
+    `lemma_as15_paused_until_resumed`,
+    `lemma_as15_only_a_tor_account_waits_for_tor` and
+    `lemma_as15_the_three_steps_are_as_they_were`.
+
+  No existing specification function, `requires` or `ensures` changed:
+  `StepModel`, `spec_step` and the lemmas of AS-1 to AS-8 are as they
+  were. The wording of three properties in verification.md changed with
+  this entry: AS-4, AS-6 and AS-8 said "no step", and say "none of the
+  three steps" now, since a login leaves the signed-out states and a
+  pause leaves `Stopped`. Their lemmas always quantified over the three
+  steps alone.
+
+  Proved at the frozen-spec commit, without a hint: the eight functions,
+  the lemmas of AS-9 to AS-14 and the four lemmas of AS-15 about one
+  edge. Not proved, left to the verus-prover, each failing on its
+  postcondition alone, for want of an induction over the run:
+  `lemma_as15_a_run_without_the_user_never_starts` and
+  `lemma_as15_only_a_tor_account_waits_for_tor`. So AS-15 is not proved
+  yet, and AS-9 to AS-14 are.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)), in a T3 Code child task
+    (Claude Code harness) in a git worktree of its own: milestone M6,
+    task R4-C, the fourth batch of specifications (account state,
+    account removal, cross-verification, profiles in the layout, the
+    marker position). The session was a delegated task told to read the
+    agent definition and follow it, not one started from that
+    definition, so the definition's effort (xhigh) did not apply: the
+    harness ran it with a reasoning-effort setting of 80. No switch of
+    model. The harness's advisor tool was called once after the reading
+    and before any code. Of this component it said: to leave `StepModel`
+    and `spec_step` alone and give the new events a model of their own,
+    since a resume, an unlock and a login contradict AS-4 and AS-8 as
+    they were worded; to add a start decision beside `at_start`; that
+    the bridge edge runs both ways (privacy-and-security.md's Restart)
+    and takes the policy as an input; to choose and list a reading where
+    the diagram skips `Starting`; and to walk a late report through
+    every function. The agent had planned new variants of `StepModel`.
+  - Proof: not started.
+
+- **Size**: 149 exec lines and 280 proof lines (121 spec, 159 proof,
+  which are the functions' clauses and the lemmas' statements), ratio
+  1.9, in the new file. Counted by a script over the file: lines that
+  are neither blank nor comments, a function's body as exec and its
+  clauses as proof, by the definition the first entry of 2026-11-29
+  gives. `fmt.rs` gained two `Debug` impls.
+
+- **Effort**: one session for the batch's specifications. After the
+  reading for all of them (about two hours, the layout's contracts
+  included), this one took about 40 minutes with its tests and
+  documents. One run of the release's `verus` binary on the crate's
+  `lib.rs` with `--verify-module` for the module and its parent: 39
+  verified, 2 errors, the two lemmas above, in 39 s.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. A `ghost enum` stays a type in the
+  plain build, so its import is not under `cfg(verus_only)`, while the
+  specification functions' is.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the specifier checked
+  the specification against:
+  - the States diagram and the prose under it
+    ([States](accounts-and-crypto.md#states)), edge by edge, and
+    "Restoring at startup" for the start and the locked account's two
+    actions; the registry's `enabled` field
+    ([The account registry](accounts-and-crypto.md#the-account-registry-and-acct-ids));
+  - privacy-and-security.md's
+    [Restart](privacy-and-security.md#restart), whose first step marks
+    every `tor` account "waiting for Tor" when the helper exits: the
+    diagram draws that edge from `Starting` alone;
+  - AS-5 as proved: a sync report moves `WaitingForTor`, so the stepping
+    rule has the actor ask `after_sync` again after a bridge step, and
+    the section says which run the rule leaves open;
+  - the two open lemmas by cases, read and not proved: every edge but an
+    unlock, a resume and a login keeps a state that does not sync or
+    send (the one-edge lemma, which verifies), and no edge but a `tor`
+    bridge report answers `WaitingForTor` from another state;
+  - tables written apart from it, in `kyubi-matrix`'s
+    `tests/account_edges.rs`: every state under every edge, and every
+    run of four edges from every state (3.8 million steps) for AS-15.
+    They passed against the core in a scratch crate that depends on
+    `kyubi-core` alone, where they were also linted under the
+    workspace's lint tables; CI is the first to run them in their own
+    crate ([D72](architecture.md#decision-records)).
+
+  The readings are in section 18 for the owner, and four of them are
+  [Q192](open-questions.md#for-the-user).
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: every caller: no actor takes these edges. The
+  order and the moments at which an actor asks (section 18, "When the
+  actor steps"), which is async control flow (EX-4).
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose, with
+  the two lemmas above: the gate on `kyubi-core` gives 3,280 verified
+  and 2 errors, where it gave 3,259 and 0 before, and `kyubi-socks`
+  verifies. No `AccountState` variant was added, so the chain needs no
+  shell change to build, which the milestone's plan had expected.

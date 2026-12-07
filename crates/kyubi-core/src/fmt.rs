@@ -2814,6 +2814,13 @@ debug_variants!(crate::account_state::SyncReport {
     Error,
     Terminated,
 });
+// The wider machine's inputs and answers (AS-9 to AS-15).
+debug_variants!(crate::account_state::BridgeReport { Down, Ready });
+debug_variants!(crate::account_state::SignInAgain {
+    Resumes,
+    Replaces,
+    Refused,
+});
 
 // Device names (DN-1 to DN-8): a verdict names a position of the avoid
 // list, never a string of it.

@@ -9,6 +9,8 @@
 
 #[path = "../account.rs"]
 mod account;
+#[path = "../account_edges.rs"]
+mod account_edges;
 #[path = "../account_state.rs"]
 mod account_state;
 #[path = "../device_name.rs"]
