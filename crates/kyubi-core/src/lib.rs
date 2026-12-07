@@ -27,7 +27,8 @@
 //!
 //! For a timeline panel's list: the call that follows each diff of its
 //! rows, where its selection goes, and when it asks for older rows
-//! ([`timeline_list`]).
+//! ([`timeline_list`]). For the members view: which members it lists under
+//! a filter, and in which order ([`members`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -91,6 +92,8 @@ pub mod keys;
 pub mod logs;
 
 pub mod markers;
+
+pub mod members;
 
 pub mod navigator;
 

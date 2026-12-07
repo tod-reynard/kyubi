@@ -2248,16 +2248,58 @@ What is left:
     key, display name, power level and creator flag, and the filter
     text; wanted property: the order is a permutation of the members,
     total and stable, and a filter keeps exactly the members it matches.
+    Specified 2026-12-07 by the verus-specifier as
+    `kyubi_core::members::member_order`
+    ([verification.md §38](docs/verification.md#38-member-order-and-filter),
+    MB-1 to MB-7), in the frozen-spec commit "Freeze the spec of the
+    member order and filter (MB-1 to MB-7)": it takes each member as
+    `MemberSeen` (creator flag, power level, folded display name as code
+    points, empty for none) and the folded filter text, and answers the
+    places of the members to list, creators first, then by power level
+    and by name, members it does not tell apart in the order given. It
+    does not read the key: the answer names members by place.
+
+    Left for the verus-prover, each failing on body obligations alone
+    (postconditions, index bounds, one overflow and the two calls of
+    private functions with a `requires`; every loop has a `decreases`
+    and no invariant): the private `named_before`, `occurs_at`,
+    `matches` and `placed`; `member_order`; and the six lemmas
+    `lemma_mb1_the_filter_keeps_exactly_its_matches`,
+    `lemma_mb2_the_list_is_a_permutation_of_what_the_filter_keeps`,
+    `lemma_mb3_creators_then_power_then_name`,
+    `lemma_mb4_the_rule_orders_every_two_members`,
+    `lemma_mb5_the_list_is_the_only_one` and
+    `lemma_mb6_a_filter_keeps_the_order`. The private `ranks_before`
+    verifies as committed. None of the open statements was proved
+    outside the repository; they rest on the specifier's reading and on
+    `kyubi-ui`'s `member_order_tests`, which ran against the obvious
+    bodies. The frozen body is quadratic; MB-5 fixes the answer, so the
+    prover may sort otherwise. The gate fails on these until they are
+    proved.
+
+    Left for the shell, once the proofs have landed: the actor sends
+    each member's power level and creator flag (today it sends the key,
+    the display name and `own`); the view folds the names and the
+    filter's text with one folding (EX-3), asks `member_order` and draws
+    the places answered; a filter field with its action, binding and
+    accessibility ID (D25); and what the selection does when the list
+    changes under it, which is not specified. The owner's answer to
+    [Q178](docs/open-questions.md#for-the-user) may change the order.
     Until then the view shows the SDK's order;
+
   - members who are invited, left or banned are not listed, and no power
     level or role is shown;
+
   - "opens the DM with a member" (the views table) is not built;
+
   - the list is read once and on `r`; it does not follow membership
     changes, and is not drawn as a `uniform_list`;
+
   - a member without a display name shows as "A member without a display
     name", since the user ID stays in the actor; whether the view may
     show user IDs to the user (pixels only, never in the snapshot) is
     the owner's to say;
+
   - a T1b step through `kyubi-ctl` (open, select, report).
 
 - [ ] Reporting: the rest of the module

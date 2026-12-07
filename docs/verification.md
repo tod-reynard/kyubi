@@ -76,6 +76,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [34. Announcements](#34-announcements)
   - [35. kyubi-ctl's decisions](#35-kyubi-ctls-decisions)
   - [36. Timeline list](#36-timeline-list)
+  - [38. Member order and filter](#38-member-order-and-filter)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -133,8 +134,9 @@ are listed there. Every attempt, successful or not, is recorded in
 | 34 | Announcements | `kyubi-core::announce` | AN-1 to AN-9 | The live region announces new messages for the focused panel's room alone, as one announcement and at most once every two seconds; a failed send and a lost Tor connection of the focused panel's account are said at once, assertively; typing is never announced ([ui-and-keyboard.md](ui-and-keyboard.md#accessibility)) |
 | 35 | kyubi-ctl's decisions | `kyubi-core::ctl` | CT-1 to CT-12 | A `kyubi-ctl` call takes its data root from a flag before the environment and from the environment before the scan, uses the newest instance of a root (of `--pid`'s process when one is given), and uses a scanned root only when it is the one whose instance answered, never one of several; a `wait` condition holds exactly when the app's answer says so; a snapshot blocks exactly when a panel holds a dialog open; a panel's ref finds the panel of its number, and only when the view it names is that panel's ([D25](architecture.md#decision-records), [D26](architecture.md#decision-records)) |
 | 36 | Timeline list | `kyubi-core::timeline_list` | TL-1 to TL-14 | After every diff of a timeline's rows the panel's list holds the rows eyeball-im leaves in the mirror, and only the rows the diff names are measured again; the selection rests only on a row KS-35 allows, moves to the nearest such row without wrapping, stays on its row wherever a batch moves it, and gives way to the nearest row that is left when its own is gone, never to a row that is new; older rows are asked for only near the start of the list, one request at a time, and never once the start of the timeline is reached ([ui-and-keyboard.md](ui-and-keyboard.md#the-timeline)) |
+| 38 | Member order and filter | `kyubi-core::members` | MB-1 to MB-7 | The members view lists exactly the members its filter matches, each once; creators first, then by power level and by name, members the rule does not tell apart in the order given; the rule orders every two members, the list is the only one it allows, and a filter never reorders ([ui-and-keyboard.md](ui-and-keyboard.md#views), MSC4289) |
 
-Components 8 to 36 are decisions that
+Components 8 to 36 and 38 are decisions that
 [D15](architecture.md#decision-records) moves into the core
 ([Placement under D15](#placement-under-d15)). Their module names are
 proposed.
@@ -400,6 +402,7 @@ existing one:
 | Where a `kyubi-ctl` call's data root comes from, which instance of a root it uses and what a scan of the roots chooses; whether a `wait` condition holds of the app's answer; which dialogs the panels hold open and whether one blocks | [35. kyubi-ctl's decisions](#35-kyubi-ctls-decisions) | [testing-and-automation.md](testing-and-automation.md#shape), [D25](architecture.md#decision-records) |
 | Which rows of a batch of timeline changes are new messages, which events the live region announces, how new messages are put together, how often, and at which politeness | [34. Announcements](#34-announcements) | [ui-and-keyboard.md](ui-and-keyboard.md#accessibility), [D25](architecture.md#decision-records) |
 | Which call on a timeline panel's list follows each diff of its rows; where the selection stands, where it goes on a move and where it stands once the rows have changed; and when the panel asks its account's actor for older rows | [36. Timeline list](#36-timeline-list) | [ui-and-keyboard.md](ui-and-keyboard.md#the-timeline) |
+| Which of a room's members the members view lists under a filter, and in which order | [38. Member order and filter](#38-member-order-and-filter) | [ui-and-keyboard.md](ui-and-keyboard.md#views), MSC4289 |
 
 #### Decisions without a section yet
 
@@ -9980,6 +9983,113 @@ say it.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 38. Member order and filter
+
+**Purpose.** The members view lists a room's joined members through the
+panel's account ([ui-and-keyboard.md](ui-and-keyboard.md#views), built
+2026-12-07) in the order the SDK gave them. Which members it lists under
+a filter, and in which order, is a decision over plain data, so under
+D15 it is the core's, in `kyubi-core::members`. The shell agent that
+built the view left it for the specifier ([TODO.md](../TODO.md), "The
+members view"): "inputs each member's key, display name, power level and
+creator flag, and the filter text; wanted property: the order is a
+permutation of the members, total and stable, and a filter keeps exactly
+the members it matches", with creators first as MSC4289 asks. Specified
+2026-12-07 by the verus-specifier and frozen for the verus-prover
+(ledger entry "Member order and filter"). No shell code calls it yet.
+
+*Sketch (as frozen):*
+
+```rust
+pub struct MemberSeen { pub creator: bool, pub power: i64, pub name: Vec<u32> }
+pub fn member_order(members: &[MemberSeen], filter: &[u32]) -> (shown: Vec<usize>)
+    ensures spec_shown(members@, filter@, shown@), shown@.no_duplicates();
+```
+
+`members` are the room's members as the view read them, in the order
+read. `creator` says whether the member is a creator in a room version
+that gives creators power above every number
+([features-and-mscs.md](features-and-mscs.md#room-version-12-consequences),
+MSC4289); `power` is the member's power level; `name` is the display
+name with its case folded, as code points, and empty for a member who
+has none. `filter` is the filter's text, folded the same way; the shell
+folds both with a library (EX-3), as it does for the palette (KT-9). The
+answer holds places into `members`: the members to list, the first
+first.
+
+The *rule* puts one member before another when the first is a creator
+and the second is not; or neither is a creator and the first has the
+higher power level; or the two are level (both creators, or neither with
+one power level) and the first's name comes first. A name comes before
+no name, and two names stand in the order of their code points, a name
+before any longer name that starts with it.
+
+**Properties.**
+
+- MB-1. The filter keeps exactly the members it matches. A member's
+  place is in the answer exactly when the filter's text stands somewhere
+  in the member's name. The empty filter matches every member, and a
+  member without a name matches the empty filter alone.
+- MB-2. A permutation. The answer holds no place twice and none that is
+  no member's. Without a filter it holds every member's place, so it is
+  the members in another order.
+- MB-3. Creators, then power, then name. Of two listed members the later
+  one is never put before the earlier one by the rule: no member who is
+  no creator stands before a creator, of two who are no creators the
+  earlier has the power level that is at least as high, and of two level
+  members the earlier has the name that comes first or the same name.
+  Stable: two members the rule does not tell apart stand in the order
+  given.
+- MB-4. Total. The rule orders every two members or tells them not
+  apart: no member comes before itself, of two at most one comes before
+  the other, the rule carries over a member in between, and it tells two
+  members apart unless they are level and have the same name or both
+  none.
+- MB-5. One order. Two lists that meet MB-1 and MB-3 for the same
+  members and filter are the same list. So the answer does not depend on
+  how it is sorted.
+- MB-6. A filter does not reorder. Two members a filter keeps stand
+  under it in the order they stand in without it.
+- MB-7. Determinism and totality. `member_order` has no precondition,
+  never panics, and its answer depends only on its arguments.
+
+Readings chosen on 2026-12-07 where the design does not decide, for the
+owner ([Q178](open-questions.md#for-the-user)):
+
+- TODO.md offered "by power, by name, creators first" without saying how
+  they combine. They combine in that standing: creators, then the power
+  level from the highest, then the name.
+- A creator's power level is not read. MSC4289 puts creators above every
+  number, so among themselves they stand by name.
+- A member without a display name stands after the named members that
+  are level with it, and an empty display name is no name.
+- Names are compared by code point after the shell's case folding. No
+  collation by language is applied, so "é" stands after "z".
+- The filter is the folded text standing anywhere in the folded name,
+  not a subsequence as the palette's query is (KT-9), and it reads the
+  name alone: no user ID reaches the view, so a member cannot be found
+  by its ID or its server.
+- The answer names members by their place, so the member's key, which
+  TODO.md listed as an input, is not one: the core does not read it.
+- Members the rule does not tell apart keep the order the SDK gave them,
+  which may differ between two reads.
+
+**Not proved.** That the shell passes the members the view is to list,
+with the power level the room's power levels give each (the default for
+a user they do not name) and the creator flag by the room version's
+rules, which is ruma's reading in the actor and not this component's;
+that a power level fits an `i64`, as the canonical JSON range does; that
+the names and the filter are folded by one and the same folding (EX-3),
+on which "matches" rests; that the view draws the places in the order
+answered and asks again when the members or the filter change. Where the
+view's selection goes when the list changes under it is not decided
+here: the view keeps an index, which the navigator's `move_selection`
+(NV-1 to NV-5) moves. The frozen body places each member with a pass
+over the list so far, which is quadratic; MB-5 fixes the answer, so the
+prover may sort otherwise.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -10132,6 +10242,7 @@ island lands.
 | Announcements | `kyubi-ui` | Random runs of steps on a clock that never goes back against a model that keeps the waiting senders as a list: what each step says, a wake time exactly while messages wait, polite announcements two seconds apart; the same run without its typing notices says the same; what waits is said at the wake time; the design's example, three messages from one sender |
 | kyubi-ctl's decisions | `kyubi-ctl` | In `tests/decisions.rs`, each against a rule written apart from its specification: every combination of the root flags and the three states of `KYUBI_DATA_ROOT`; every list of up to four discovery files of two processes and three start times, under no `--pid`, each process's and a third's; every list of up to five scanned roots; whole strings against parts and other case for `wait text` and `gone`; the focus cases over two panels and three views; account arguments with and without `acct:`; revisions at both ends of the range; every text of up to five bytes against every pattern of up to three by a search over the text's windows; the action list; and every list of up to three nodes of six roles, under a panel and not; for CT-12 (`ct12_`), every list of up to three panels of two numbers and three views against every ref, by the standard library's search, and its tie to `wait focus` |
 | Timeline list | `kyubi-matrix` | In `tests/timeline_list.rs`: every run of up to three `VectorDiff`s, places past the end included, on lists of up to three rows, where the core's call carried out on a plain list must leave what eyeball-im's own `apply` leaves in the mirror, and the core refuses exactly the diffs `apply` panics on; the design's table row by row; the selected row's place and every move on every list of up to five rows against a rule over the places the selection may rest on; the selection after a change, for every list of up to three rows over five keys against a rule written with the standard library's searches, and through eyeball-im's diffs for the cases the panel meets; and every run of up to five events of the back-pagination watch against a history of the run kept apart from the watch |
+| Member order and filter | `kyubi-ui` | In `member_order_tests`, against a rule written apart with the standard library, a stable sort by a key and a search over the name's windows: every list of up to two members of forty-eight kinds (both creator flags, four power levels, six names, one empty) and a sample of the lists of three, under six filters; that a filter keeps each member it matches once and no other, and that the list without a filter is a permutation; the rule's cases, the smallest and largest power level included; and that the list under a filter is the list without one with the dropped places taken out |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real
