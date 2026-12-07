@@ -1665,6 +1665,15 @@ fn fixture_login(
     let user = seeded
         .user(role)
         .ok_or_else(|| Failure::new(2, "Usage", "the fixture has no user with that role"))?;
+    // A relaunched app lists the accounts it restores only after its window
+    // opened, and counts itself busy until then: look once it is idle.
+    if settle::until_idle(root, Duration::from_millis(100), timeout)?.is_none() {
+        return Err(Failure::new(
+            1,
+            "Timeout",
+            "the app did not settle in time; see the status line",
+        ));
+    }
     let snapshot = view::fetch_snapshot(root, false)?;
     // The account a login of this user made in this root before, if the app
     // lists it (TODO.md: the match is the shell's until `kyubi_core::ctl`
