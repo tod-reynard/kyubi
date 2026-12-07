@@ -579,6 +579,47 @@ pub proof fn lemma_st14_the_order(kind: RemovalKind, keep_settings: bool)
             ) && plan.contains(RemovalStep::DeleteCache)
         }),
 {
+    let plan = spec_plan(kind, keep_settings);
+    lemma_st14_the_plan();
+    assert forall|i: int, j: int|
+        0 <= i < plan.len() && 0 <= j < plan.len() && spec_rank(#[trigger] plan[i]) < spec_rank(
+            #[trigger] plan[j],
+        ) implies i < j by {
+        lemma_rank_at(kind, keep_settings, i);
+        lemma_rank_at(kind, keep_settings, j);
+    }
+    assert forall|i: int, j: int| 0 <= i < j < plan.len() implies #[trigger] plan[i]
+        != #[trigger] plan[j] by {
+        lemma_rank_at(kind, keep_settings, i);
+        lemma_rank_at(kind, keep_settings, j);
+    }
+}
+
+/// The rank of the step at place `i` of a plan: the place, one more for a
+/// plan without the sign-out, and the registry entry's rank once the steps
+/// before the settings are passed in a plan that keeps them.
+spec fn spec_rank_at(kind: RemovalKind, keep_settings: bool, i: int) -> int {
+    let shifted = if kind is Remove {
+        i
+    } else {
+        i + 1
+    };
+    if keep_settings && shifted >= 6 {
+        7
+    } else {
+        shifted
+    }
+}
+
+/// The rank of each step of a plan is `spec_rank_at` of its place, which
+/// grows with the place.
+proof fn lemma_rank_at(kind: RemovalKind, keep_settings: bool, i: int)
+    requires
+        0 <= i < spec_plan(kind, keep_settings).len(),
+    ensures
+        spec_rank(spec_plan(kind, keep_settings)[i]) == spec_rank_at(kind, keep_settings, i),
+{
+    lemma_st14_the_plan();
 }
 
 /// ST-14. The place of a step in the one order every plan follows.

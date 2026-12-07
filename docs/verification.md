@@ -7322,9 +7322,9 @@ to AS-15 below, specified by the verus-specifier and frozen (ledger
 entry "Account state (the user's and the actor's own edges)"): where a
 restored account starts, unlocking, the Tor bridge, pausing and
 resuming, a server kyubi does not support, and signing in again. Every
-function and every lemma about one edge verifies as committed; the two
-lemmas over runs are the verus-prover's. Nothing calls them
-([TODO.md](../TODO.md)).
+function and every lemma about one edge verified as committed, and the
+verus-prover proved the two lemmas over runs the same day, so AS-9 to
+AS-15 are verified. Nothing calls them ([TODO.md](../TODO.md)).
 
 *Sketch, as the code has it:*
 
@@ -7706,8 +7706,9 @@ was specified on 2026-12-07 by the verus-specifier as ST-13 to ST-17, in
 the submodule `storage::removal` (ledger entry "Storage decisions
 (removing an account)"): whether a removal begins, which step it takes
 next, and what a failed step does to it. Everything but one lemma about
-the order verifies as committed; nothing removes an account yet
-([TODO.md](../TODO.md)).
+the order verified as committed, and the verus-prover proved that lemma
+the same day, so ST-13 to ST-17 are verified; nothing removes an account
+yet ([TODO.md](../TODO.md)).
 
 *Sketch of the mode check (as specified):*
 
@@ -8365,8 +8366,9 @@ homeserver that A and B belong together. "The comparison is a
 `kyubi-core` decision over the two keys' bytes and the pair's
 `accounts.cross_verify` entry, and it returns the permission to sign."
 Specified by the verus-specifier in the submodule
-`key_verification::cross`, and frozen; two private loops are the
-verus-prover's. Nothing cross-verifies yet ([TODO.md](../TODO.md)).
+`key_verification::cross`, and frozen; the verus-prover proved its two
+private loops the same day, so KV-9 to KV-12 are verified. Nothing
+cross-verifies yet ([TODO.md](../TODO.md)).
 
 *Sketch (as specified):*
 

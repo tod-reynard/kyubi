@@ -242,6 +242,11 @@ fn listed(pairs: &[CrossPair], x: AcctId, y: AcctId) -> (r: bool)
 {
     let mut at: usize = 0;
     while at < pairs.len()
+        invariant
+            at <= pairs.len(),
+            forall|k: int|
+                0 <= k < at ==> !(((#[trigger] pairs@[k]).a == x && pairs@[k].b == y) || (
+                pairs@[k].a == y && pairs@[k].b == x)),
         decreases pairs.len() - at,
     {
         let pair = pairs[at];
@@ -269,6 +274,9 @@ fn key_copy(key: &[u8]) -> (r: Vec<u8>)
     let mut copy: Vec<u8> = Vec::new();
     let mut at: usize = 0;
     while at < key.len()
+        invariant
+            at <= key.len(),
+            copy@ == key@.subrange(0, at as int),
         decreases key.len() - at,
     {
         copy.push(key[at]);

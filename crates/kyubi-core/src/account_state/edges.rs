@@ -630,7 +630,19 @@ pub proof fn lemma_as15_a_run_without_the_user_never_starts(
         !spec_syncs_or_sends(spec_edges(start, edges)) ==> !spec_syncs_or_sends(
             spec_edges(start, edges + more),
         ),
+    decreases more.len(),
 {
+    if more.len() == 0 {
+        assert(edges + more =~= edges);
+    } else {
+        let prev = more.drop_last();
+        lemma_as15_a_run_without_the_user_never_starts(start, edges, prev);
+        assert((edges + more).drop_last() =~= edges + prev);
+        let before = spec_edges(start, edges + prev);
+        if !spec_syncs_or_sends(before) && spec_syncs_or_sends(spec_edge(before, more.last())) {
+            lemma_as15_only_the_user_starts_an_account(before, more.last());
+        }
+    }
 }
 
 /// AS-15. Signed out until a login: from a signed-out state every edge but
@@ -666,7 +678,12 @@ pub proof fn lemma_as15_only_a_tor_account_waits_for_tor(start: AccountState, ed
                 ==> !(policy is Tor)),
     ensures
         !(spec_edges(start, edges) is WaitingForTor),
+    decreases edges.len(),
 {
+    if edges.len() > 0 {
+        let prev = edges.drop_last();
+        lemma_as15_only_a_tor_account_waits_for_tor(start, prev);
+    }
 }
 
 /// AS-15. The three steps the SDK drives are edges of the wider machine,

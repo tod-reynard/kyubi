@@ -14371,7 +14371,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   line did not change, and the gate still gave 3,424 verified and 0
   errors.
 
-### 2026-12-07, Account state (the user's and the actor's own edges), partly verified
+### 2026-12-07, Account state (the user's and the actor's own edges), verified
 
 - **Component and properties**:
   [18. Account state](verification.md#18-account-state), in a new
@@ -14416,6 +14416,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `lemma_as15_only_a_tor_account_waits_for_tor`. So AS-15 is not proved
   yet, and AS-9 to AS-14 are.
 
+  Proved by the verus-prover on 2026-12-07, on top of the frozen spec
+  and without changing it: both lemmas, each by induction over the run,
+  so AS-15 is proved. Not proved: none.
+
 - **Kind**: core (`kyubi-core`).
 
 - **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
@@ -14447,14 +14451,41 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     and takes the policy as an input; to choose and list a reading where
     the diagram skips `Starting`; and to walk a late report through
     every function. The agent had planned new variants of `StepModel`.
-  - Proof: not started.
+  - Proof: claude-opus-5-5, as the verus-prover
+    ([D71](architecture.md#decision-records)), in a T3 Code child task
+    (Claude Code harness) in a git worktree of its own, made from master
+    and brought to the frozen specs by a fast-forward: milestone M6,
+    task R5-C, the proofs of the whole batch. The session was a
+    delegated task told to read the agent definition and follow it, not
+    one started from that definition, so the definition's effort (xhigh)
+    did not apply: the harness ran it with a reasoning-effort setting of
+    40. No switch of model and no escalation to the specifier. The
+    harness's advisor tool was called once before this entry's
+    commit, after the proofs of this entry, the removal's, the
+    cross-verification's and the markers' had verified outside the
+    crate and before the trim pass: it agreed with the order of the
+    work, asked for the trim, a lint of the core alone and the gate
+    in the crate before the commit, and said what to read of the
+    layout's contracts first; it changed no proof. Both lemmas
+    recurse on the run without its last edge.
+    `lemma_as15_a_run_without_the_user_never_starts` states that
+    `edges + more` without its last edge is `edges` and `more`
+    without its last, and applies
+    `lemma_as15_only_the_user_starts_an_account` to the last edge
+    when it would start the account;
+    `lemma_as15_only_a_tor_account_waits_for_tor` needs nothing but
+    the recursive call, since each edge's case is in the closed
+    functions the module sees.
 
 - **Size**: 149 exec lines and 280 proof lines (121 spec, 159 proof,
   which are the functions' clauses and the lemmas' statements), ratio
   1.9, in the new file. Counted by a script over the file: lines that
   are neither blank nor comments, a function's body as exec and its
   clauses as proof, by the definition the first entry of 2026-11-29
-  gives. `fmt.rs` gained two `Debug` impls.
+  gives. `fmt.rs` gained two `Debug` impls. The proof added 17 proof
+  lines and no exec line (non-blank lines that are not comments, counted
+  from the diff by a script; the batch's other entries use the same
+  count), so the ratio is now 2.0.
 
 - **Effort**: one session for the batch's specifications, about an hour
   and forty minutes from its start to its last commit, by the times of
@@ -14466,6 +14497,25 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   run of the release's `verus` binary on the crate's `lib.rs` with
   `--verify-module` for the module and its parent: 39 verified, 2
   errors, the two lemmas above, in 39 s. One run of `just quick`.
+
+  The prover's run for the batch was one session, from 15:06 (UTC) by
+  the worktree's log. The first run of `just quick`, which seeded the
+  worktree's own `target/quick` from the main checkout's, gave at the
+  frozen specs what the specifier's last entry gives: 3,328 verified and
+  20 errors (15:07 to 15:12). A run of the release's `verus` binary on
+  the crate's `lib.rs`, with `--verify-module` for this module, the
+  removal's, the cross-verification's and the markers', gave 61 verified
+  and 11 errors at the frozen specs (43 s). This entry's two lemmas,
+  with the removal's lemma and the cross-verification's two loops, then
+  verified on their first run (62 verified, 0 errors in the three
+  modules, at 15:13). The trim pass over those modules and the markers
+  took eight runs of about 45 s each from 15:22 to 15:29 and removed 25
+  of 31 candidate hints, six of the eight in this entry's lemmas; the
+  two left are the concatenation's last edge and the empty run. The gate
+  in the crate then gave 3,342 verified and 9 errors (15:33 to 15:40),
+  with the markers' proofs of the same run in the tree; the nine errors
+  are the items of the layout's profiles. `kyubi-socks` gave 124
+  verified and 0 errors, and the erasure builds passed.
 
 - **Human help**: none.
 
@@ -14514,9 +14564,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the two lemmas above: the gate on `kyubi-core` gives 3,280 verified
   and 2 errors, where it gave 3,259 and 0 before, and `kyubi-socks`
   verifies. No `AccountState` variant was added, so the chain needs no
-  shell change to build, which the milestone's plan had expected.
+  shell change to build, which the milestone's plan had expected. The
+  prover's commit proves both lemmas; the gate still fails on the items
+  of the layout's profiles that the batch leaves open (3,342 verified
+  and 9 errors, with the markers' proofs of the same run in the tree).
 
-### 2026-12-07, Storage decisions (removing an account), partly verified
+### 2026-12-07, Storage decisions (removing an account), verified
 
 - **Component and properties**:
   [20. Storage decisions](verification.md#20-storage-decisions), in a
@@ -14551,6 +14604,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   ST-16 are proved, and ST-14 and ST-17 are proved except for what that
   lemma states.
 
+  Proved by the verus-prover on 2026-12-07, on top of the frozen spec
+  and without changing it: `lemma_st14_the_order`, so ST-13 to ST-17 are
+  proved. Not proved: none.
+
 - **Kind**: core (`kyubi-core`).
 
 - **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
@@ -14570,12 +14627,27 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     this commit silent on the `order` of the accounts that stay, so that
     the marker's commit can be replaced alone. The agent had planned a
     function from one account to a list of steps.
-  - Proof: not started.
+  - Proof: claude-opus-5-5, as the verus-prover, in the session of the
+    first entry of this task, "Account state (the user's and the actor's
+    own edges)", with its harness and effort. The proof is a private
+    specification function, `spec_rank_at`, which gives the rank of the
+    step at each place of a plan as a function of the place (the place,
+    one more without the sign-out, and the registry entry's rank for the
+    last place of a plan that keeps the settings), and a private lemma,
+    `lemma_rank_at`, which states that rank for any place from
+    `lemma_st14_the_plan` alone. The lemma then calls it for both places
+    of its two quantifiers over pairs; Verus found the witnesses for
+    `contains`, and the steps a plan does not hold, from the written-out
+    plans without a hint. The first version also asserted the step at
+    each place and chose a witness for the two steps a plan may lack;
+    the trim pass removed all of it.
 
 - **Size**: 169 exec lines and 271 proof lines (108 spec, 163 proof,
   which are the functions' clauses and the lemmas' statements), ratio
   1.6, in the new file. Counted by the script of the first entry of this
-  task. `fmt.rs` gained seven `Debug` impls.
+  task. `fmt.rs` gained seven `Debug` impls. The proof added 34 proof
+  lines and no exec line, counted as in the first entry of this task, so
+  the ratio is now 1.8.
 
 - **Effort**: about 18 minutes of the session of the first entry of this
   task, with its tests and documents, by the times of the commits. Two
@@ -14589,6 +14661,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   after this entry's removed seven passages that this entry's commit
   held twice, the work of an edit script that was run again after it had
   stopped (seven more minutes).
+
+  The proof went through on its first run, within the prover's session
+  of the first entry of this task, which gives the runs; its first
+  version asserted all fourteen places of the plans and chose two
+  witnesses, and the trim pass removed those seven candidates.
 
 - **Human help**: none.
 
@@ -14636,9 +14713,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: the frozen-spec commit fails `just verify` on purpose, with
   the lemma above beside the two the first commit of this task leaves
   open: the gate on `kyubi-core` gives 3,298 verified and 3 errors,
-  where that commit left 3,280 and 2, and `kyubi-socks` verifies.
+  where that commit left 3,280 and 2, and `kyubi-socks` verifies. The
+  prover's commit proves the lemma.
 
-### 2026-12-07, Verification actions (cross-verifying own accounts), partly verified
+### 2026-12-07, Verification actions (cross-verifying own accounts), verified
 
 - **Component and properties**:
   [25. Verification actions](verification.md#25-verification-actions),
@@ -14670,6 +14748,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   functions verify against those two contracts, so KV-9 to KV-12 are
   proved up to them.
 
+  Proved by the verus-prover on 2026-12-07, on top of the frozen spec
+  and without changing it: both loops, so KV-9 to KV-12 are proved. Not
+  proved: none.
+
 - **Kind**: core (`kyubi-core`).
 
 - **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
@@ -14688,13 +14770,21 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     function over the keys and the entry; it became two, because the key
     query that fetches the first key is itself the request the entry is
     to guard.
-  - Proof: not started.
+  - Proof: claude-opus-5-5, as the verus-prover, in the session of the
+    first entry of this task, "Account state (the user's and the actor's
+    own edges)", with its harness and effort. Each loop got an invariant
+    and nothing else: `listed` that no pair before the loop's place is
+    the pair asked about, in either order, with the place bounded by the
+    slice's `len()`; `key_copy` that the copy is the key's prefix up to
+    the loop's place. Both went through on their first run, and the trim
+    pass found the bound in `key_copy`'s invariant needed.
 
 - **Size**: 119 exec lines and 159 proof lines (57 spec, 102 proof,
   which are the functions' clauses and the lemmas' statements), ratio
   1.3, in the new file. Counted by the script of the first entry of this
   task. `fmt.rs` gained five `Debug` impls, which print a user ID and a
-  key as their lengths.
+  key as their lengths. The proof added 8 proof lines and no exec line,
+  counted as in the first entry of this task, so the ratio is now 1.4.
 
 - **Effort**: about 13 minutes of the session of the first entry of this
   task, with its tests and documents, by the times of the commits and of
@@ -14757,9 +14847,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the two loops above beside the three items the earlier commits of this
   task leave open: the gate on `kyubi-core` gives 3,315 verified and 5
   errors, where the commit before left 3,298 and 3, and `kyubi-socks`
-  verifies. The refusal of interactive verification between two own
-  accounts, which the same section of the design asks for, is a decision
-  of its own and stays an open TODO.md item.
+  verifies. The prover's commit proves both loops. The refusal of
+  interactive verification between two own accounts, which the same
+  section of the design asks for, is a decision of its own and stays an
+  open TODO.md item.
 
 ### 2026-12-07, Workspace and layout tree (profiles hold accounts), partly verified
 
