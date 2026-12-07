@@ -1541,10 +1541,15 @@ What is left:
     focus scenarios through the reported facts) and the T1a test
     `receipts::a_read_receipt_goes_only_from_the_focused_panel_at_its_tail`.
     Left:
-    - `at_tail` is reported as `true` for every timeline and thread
-      panel, because a panel draws its newest rows and cannot scroll
-      until the `ListState` timeline exists (the item "The account
-      actor's next steps"). Report the real tail state with it.
+    - `at_tail` is reported as `true` for every thread panel, which
+      draws its newest rows in a plain column and cannot scroll. Since
+      2026-12-07 (M6 R3-A) a timeline panel reports its list's state: it
+      follows its tail or is scrolled to its end
+      (`TimelineLists::at_tail`;
+      `receipts::tests::only_the_focused_panel_gets_a_permit` shows a
+      scrolled-up panel gets no read permit). Left: the thread panel's,
+      once it has a list, and a live check that the receipt goes out
+      when the user scrolls back to the end.
     - A GPUI view test that drives the workspace itself (focus moves, a
       preview, the navigator, window deactivation) and counts the
       commands a fake `AccountHandle` receives; the test above covers
@@ -1762,11 +1767,14 @@ What is left:
     `workspace::view_tests::a_pinned_row_is_marked_and_the_list_goes_to_it`.
     An event the timeline has not loaded opens in an event panel since
     2026-12-07 ([D68](docs/architecture.md#decision-records), the item
-    above). Left: the row selected may lie above the rows the panel
-    draws (`ROWS_DRAWN`), which only the `ListState` timeline will
-    scroll to. Built 2026-12-06 (M6 S5c): the automation protocol's row
-    carries `pinned`, and the T1b step `pinned_mark` sees the mark on a
-    row a peer pinned (`kyubi-ctl peer <role> pin <room> <text>`).
+    above). Since 2026-12-07 (M6 R3-A) the selected row is scrolled into
+    view wherever it stands: `GoToPinned` selects through the core's
+    `selection_place`, and the panel's list reveals it
+    (`workspace/timeline_list.rs`; the scroll itself is checked only in
+    a live session). Built 2026-12-06 (M6 S5c): the automation
+    protocol's row carries `pinned`, and the T1b step `pinned_mark` sees
+    the mark on a row a peer pinned
+    (`kyubi-ctl peer <role> pin <room> <text>`).
   - Not planned for the first release (the owner, 2026-12-06): the
     MSC4238 pinned read marker, once it is accepted.
   - A T1b test that pins through `kyubi-ctl`. The view test of the pin
@@ -1982,9 +1990,10 @@ What is left:
     check into every send path" (SA-4 to SA-7);
 
   - the timeline's `VectorDiff`-to-`ListState` mapping, selection and
-    back-pagination trigger; the timeline panel draws its last 50 rows
-    in a plain column and paginates once, 30 events, on open. Specified
-    2026-12-07 by the verus-specifier as `kyubi_core::timeline_list`
+    back-pagination trigger; until 2026-12-07 the timeline panel drew
+    its last 50 rows in a plain column and paginated once, 30 events, on
+    open. Specified 2026-12-07 by the verus-specifier as
+    `kyubi_core::timeline_list`
     ([verification.md §36](docs/verification.md#36-timeline-list), TL-1
     to TL-14), in the frozen-spec commit "Freeze the spec of the
     timeline list (TL-1 to TL-14)":
@@ -2014,41 +2023,43 @@ What is left:
     as committed (ledger entry "Timeline list", verified; the gate gave
     3,168 verified, 0 errors).
 
-    Left for the shell, once the proof has landed (the `ListState`
-    timeline):
-    - convert each `VectorDiff` to a `ListDiff`, ask `list_call` before
-      applying it to the mirror, and make the call answered; on `Unfit`
-      apply the diff to neither, report it and open the timeline again
-      (the mirror is then out of step with the actor's list), with a
-      real error and no panic. No index is compared in the panel;
-    - keep the selection as a row key; take its place from
-      `selection_place`; on `j`, `k`, `g g` and `shift-g` ask
-      `move_selection`; keep the rows' keys before each batch and ask
-      `selection_after` after it, and also when a gate or a setting
-      changes what the rows show; reveal the row at the place answered
-      and pause or resume following the tail by `newest`;
-    - one `PageWatch` for each timeline shown, a new one for a timeline
-      built again: `step` after a scroll event, a move of the selection
-      and a batch that changed the rows, and at no other time (not after
-      an answer, or a failed page would be asked for again at once; not
-      on a frame); `first_visible` is the latest scroll event's
-      `visible_range.start` and `None` once the rows have changed since
-      that event (GPUI's `logical_scroll_top` is no substitute: at the
-      tail of a bottom-aligned list it gives the row count); one
-      paginate command for each step that asks, with its outcome
-      reported by `answered`, a failure included; `replaced` for each
-      batch `refills_first_screen` answers for. The actor has to report
-      the outcome of a paginate command, which it does not today;
-    - the tail state for read receipts (`FocusFacts::at_tail`) is a fact
-      read from the list (`ListState::is_following_tail`), not a rule of
-      §36;
-    - `kyubi-matrix`'s `tests/timeline_list.rs` holds the rules, first
-      run by CI; the view tests (a selection across a splice, a
-      back-pagination request) are the shell's. Two readings wait on the
-      owner: [Q157](docs/open-questions.md#for-the-user) (whether a
-      focused timeline always has a selected row) and
+    Built in the shell 2026-12-07 (M6 R3-A), the `ListState` timeline:
+    each timeline panel draws its account's mirror through a
+    `gpui::ListState` of one item per mirror row (`kyubi-ui`'s
+    `workspace/timeline_list.rs`, and `AccountModel::apply_timeline`,
+    which asks `list_call` before each diff and applies an `Unfit` one
+    to nothing; the panel then reports it and opens the timeline again).
+    The selection is a row key moved by `move_selection` (`j`, `k`, and
+    the new `timeline::SelectOldestRow` on `g g` and `home`,
+    `timeline::SelectNewestRow` on `shift-g` and `end`), placed by
+    `selection_place` for a selection by key (`SelectRow`, `GoToPinned`,
+    `SelectThreadRoot`, a hint) and by `selection_after` after each
+    batch and after a gate or a setting changed what the rows show. One
+    `PageWatch` per timeline shown, shared by its panels and dropped
+    when the timeline is built again (`FeatureState::take_rebuilt`),
+    stepped after a scroll event, a move and a batch that changed the
+    rows; the actor's new `Command::Paginate` loads `PAGE` (20) events
+    back on a task of its own and answers `PageAnswer`, which is
+    reported to the watch that asked, a failure, a dropped answer and a
+    refused command included. Tests:
+    `workspace::view_tests::the_selection_follows_its_row_across_a_splice`
+    and `the_timeline_asks_for_older_rows_one_request_at_a_time`, and
+    the T1a test `the_actor_answers_a_request_for_older_rows`; compiled
+    under `just quick`, first run by CI. Left:
+    - rows hold no focus handle, so the selected row does not take GPUI
+      focus and `Replace` splices with none (ui-and-keyboard.md,
+      Keyboard selection and focusable rows);
+    - `ctrl-d`, `ctrl-u`, `pagedown`, `pageup` and `g u` have no action
+      and no rule (§36 reading 13);
+    - a page whose rows arrive before its answer stops `g g`'s loading
+      until the next move ([Q170](docs/open-questions.md#for-the-user));
+    - scrolling, revealing and the tail state run only in a live
+      session; no view test lays the list out and scrolls it;
+    - two readings wait on the owner:
+      [Q157](docs/open-questions.md#for-the-user) (whether a focused
+      timeline always has a selected row) and
       [Q158](docs/open-questions.md#for-the-user) (`j` from no
-      selection);
+      selection, built as the newest row);
 
   - the navigator's lists (the §14 item above) and its selection moves:
     since M3 (2026-12-01) the room tree's selection, the account rail

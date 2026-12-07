@@ -22,9 +22,10 @@
 //! What is reported:
 //!
 //! - `at_tail`: whether the panel draws its newest row. A timeline panel
-//!   draws its newest rows and cannot scroll until the `ListState`
-//!   timeline exists (TODO.md, the account actor's next steps), so it is
-//!   always true today;
+//!   reads it from its list (`timeline_list.rs`): the list follows its
+//!   tail or is scrolled to its end. A thread panel draws its newest rows
+//!   in a plain column and cannot scroll yet, so it reports true (TODO.md,
+//!   the item on automatic receipts);
 //! - `window_active`: GPUI's window activation;
 //! - `composer_focused` and `draft_nonempty`: the focused panel's composer.
 //!
@@ -77,6 +78,8 @@ pub(super) struct Focused {
     pub(super) context: PanelContext,
     pub(super) composer: Option<Entity<TextareaState>>,
     pub(super) newest: Option<RowKey>,
+    /// Whether the panel draws its newest row.
+    pub(super) at_tail: bool,
 }
 
 /// The focus facts the core reads, put together from what the workspace
@@ -91,8 +94,7 @@ pub(super) fn facts(
         panel: focused.map(|f| f.context),
         composer_focused,
         draft_nonempty,
-        // A panel draws its newest rows and cannot scroll yet.
-        at_tail: true,
+        at_tail: focused.is_some_and(|f| f.at_tail),
         window_active,
     }
 }
@@ -123,7 +125,7 @@ impl Workspace {
             room: room.0,
             thread: thread.map(|t| t.0),
         };
-        let (composer, newest) = match thread {
+        let (composer, newest, at_tail) = match thread {
             None => (
                 self.composers.get(&panel.raw()).cloned(),
                 self.accounts
@@ -131,6 +133,7 @@ impl Workspace {
                     .and_then(|m| m.timelines.get(&room))
                     .and_then(|rows| rows.last())
                     .map(|row| row.key),
+                self.lists.at_tail(panel.raw()),
             ),
             Some(thread) => (
                 self.thread_composer(panel),
@@ -138,12 +141,15 @@ impl Workspace {
                     .rows(account, room, thread)
                     .and_then(|rows| rows.last())
                     .map(|row| row.key),
+                // A thread panel draws its newest rows and cannot scroll.
+                true,
             ),
         };
         Some(Focused {
             context,
             composer,
             newest,
+            at_tail,
         })
     }
 
@@ -271,6 +277,7 @@ mod tests {
             context,
             composer: None,
             newest: None,
+            at_tail: true,
         }
     }
 
@@ -383,6 +390,16 @@ mod tests {
         assert!(receipt_permit(active, timeline, ReceiptKind::Read).is_some());
         assert!(receipt_permit(active, other_account, ReceiptKind::Read).is_none());
         assert!(receipt_permit(active, timeline, ReceiptKind::Typing).is_none());
+
+        // Scrolled away from its newest row, the panel gets no read
+        // permit; typing is not tied to the tail.
+        let scrolled = Focused {
+            at_tail: false,
+            ..focused(timeline)
+        };
+        let up = facts(Some(&scrolled), true, true, true);
+        assert!(receipt_permit(up, timeline, ReceiptKind::Read).is_none());
+        assert!(receipt_permit(up, timeline, ReceiptKind::Typing).is_some());
 
         let navigator = facts(None, false, false, true);
         assert!(receipt_permit(navigator, timeline, ReceiptKind::Read).is_none());

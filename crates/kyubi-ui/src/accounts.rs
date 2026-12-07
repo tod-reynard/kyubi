@@ -20,9 +20,10 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use eyeball_im::Vector;
+use eyeball_im::{Vector, VectorDiff};
 use gpui::{Action, actions};
-use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, Tab};
+use kyubi_core::timeline_list::{ListCall, ListDiff, list_call};
+use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, Tab, diff_kind};
 use kyubi_matrix::account::manager::Manager;
 use kyubi_matrix::account::rows::{RoomEntry, RoomKey, SpaceTab, TimelineRow};
 use kyubi_matrix::storage::AcctId;
@@ -87,6 +88,11 @@ actions!(
         SelectNextRow,
         /// Select the previous row of the timeline.
         SelectPrevRow,
+        /// Select the oldest loaded row of the timeline; older rows are
+        /// asked for while it stands near the start.
+        SelectOldestRow,
+        /// Select the newest row of the timeline and follow its tail again.
+        SelectNewestRow,
         /// Reply to the selected row: the composer's next message replies
         /// to it. A row decrypted with another account's keys asks first.
         Reply,
@@ -302,10 +308,7 @@ impl AccountModel {
                 self.tab_rooms_for = Some(tab);
             }
             AccountEvent::Timeline { room, diffs } => {
-                let rows = self.timelines.entry(room).or_default();
-                for diff in diffs {
-                    diff.apply(rows);
-                }
+                let _batch = self.apply_timeline(room, diffs);
             }
             // The verification prompt, the recovery and backup marks and the
             // failed-invite notice are not drawn yet (TODO.md, Encryption in
@@ -337,12 +340,90 @@ impl AccountModel {
         }
     }
 
+    /// Applies one batch of a timeline's diffs to its mirror, asking the
+    /// core's `list_call` before each diff, with the mirror's length or the
+    /// length the last answer gave (TL-1 to TL-3). A diff the core answers
+    /// `Unfit` for, and every diff after it in the batch, is applied to
+    /// nothing: the mirror is then out of step with the actor's list, which
+    /// the caller reports and mends by opening the timeline again. The
+    /// answer carries the calls for the lists of the panels that show the
+    /// timeline (`workspace/timeline_list.rs`).
+    pub fn apply_timeline(
+        &mut self,
+        room: RoomKey,
+        diffs: Vec<VectorDiff<TimelineRow>>,
+    ) -> TimelineBatch {
+        let rows = self.timelines.entry(room).or_default();
+        let before = rows.iter().map(|r| r.key.0).collect();
+        let mut len = rows.len();
+        let mut calls = Vec::with_capacity(diffs.len());
+        let mut kinds = Vec::with_capacity(diffs.len());
+        let mut unfit = false;
+        for diff in diffs {
+            let step = list_call(len, list_diff(&diff));
+            if step.call == ListCall::Unfit {
+                unfit = true;
+                break;
+            }
+            kinds.push(diff_kind(&diff));
+            diff.apply(rows);
+            len = step.len;
+            calls.push(step.call);
+        }
+        TimelineBatch {
+            before,
+            calls,
+            unfit,
+            // Whether the applied diffs replaced the list is the core's
+            // (EF-10).
+            replaced: kyubi_core::timeline::refills_first_screen(&kinds),
+        }
+    }
+
     /// The display name of a room the account lists.
     pub fn room_name(&self, room: RoomKey) -> String {
         self.rooms
             .iter()
             .find(|e| e.room == room)
             .map_or_else(String::new, |e| e.name.clone())
+    }
+}
+
+/// What one batch of a timeline's diffs did to the account's mirror
+/// ([`AccountModel::apply_timeline`]).
+pub struct TimelineBatch {
+    /// The keys of the mirror's rows before the batch, oldest first.
+    pub before: Vec<u64>,
+    /// The core's call on a list of the timeline for each diff applied, in
+    /// order.
+    pub calls: Vec<ListCall>,
+    /// Whether a diff did not fit the mirror (TL-3): it and the rest of the
+    /// batch were applied to nothing.
+    pub unfit: bool,
+    /// Whether the applied diffs replaced the whole list
+    /// (`refills_first_screen`, EF-10).
+    pub replaced: bool,
+}
+
+/// A diff of a timeline's rows as the core reads it: its variant, with the
+/// place or the count it carries.
+pub fn list_diff<T: Clone>(diff: &VectorDiff<T>) -> ListDiff {
+    match diff {
+        VectorDiff::Append { values } => ListDiff::Append {
+            count: values.len(),
+        },
+        VectorDiff::Clear => ListDiff::Clear,
+        VectorDiff::PushFront { .. } => ListDiff::PushFront,
+        VectorDiff::PushBack { .. } => ListDiff::PushBack,
+        VectorDiff::PopFront => ListDiff::PopFront,
+        VectorDiff::PopBack => ListDiff::PopBack,
+        VectorDiff::Insert { index, .. } => ListDiff::Insert { index: *index },
+        VectorDiff::Set { index, .. } => ListDiff::Set { index: *index },
+        VectorDiff::Remove { index } => ListDiff::Remove { index: *index },
+        VectorDiff::Truncate { length } => ListDiff::Truncate { length: *length },
+        VectorDiff::Reset { values } => ListDiff::Reset {
+            count: values.len(),
+        },
     }
 }
 

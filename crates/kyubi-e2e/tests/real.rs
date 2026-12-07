@@ -405,6 +405,48 @@ async fn kyubi_actor_logs_in_sends_and_a_peer_reads_it() {
     assert_eq!(sender, kyubi_user.user_id, "sent by kyubi's account");
 }
 
+/// T1a, kyubi's own account: the actor answers a request for older rows of
+/// an open timeline with how it went (`Command::Paginate`, which the
+/// timeline panel's paging watch hears, verification.md §36), and a room
+/// whose timeline is not open with a failure.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn the_actor_answers_a_request_for_older_rows() {
+    use kyubi_matrix::account::actor::PageAnswer;
+    let fixture = fixture();
+    let mut kyubi = Kyubi::login(&fixture, "page").await;
+    let room = kyubi.open("general").await;
+    kyubi
+        .until("the timeline to open", |k| !k.rows.is_empty())
+        .await;
+    let (done, answer) = actor::page_reply();
+    kyubi
+        .handle
+        .command(Command::Paginate { room, done })
+        .expect("the actor takes commands");
+    let answer = tokio::time::timeout(Duration::from_secs(30), answer)
+        .await
+        .expect("answered in time")
+        .expect("answered");
+    assert!(
+        matches!(answer, PageAnswer::Loaded { .. }),
+        "the page loads: {answer:?}"
+    );
+    let (done, answer) = actor::page_reply();
+    kyubi
+        .handle
+        .command(Command::Paginate {
+            room: RoomKey(u64::MAX),
+            done,
+        })
+        .expect("the actor takes commands");
+    let answer = tokio::time::timeout(Duration::from_secs(30), answer)
+        .await
+        .expect("answered in time")
+        .expect("answered");
+    assert_eq!(answer, PageAnswer::Failed, "no open timeline");
+}
+
 /// T1a, kyubi's own account: a message the scripted peer `peer-b` sends to
 /// `general` arrives in kyubi's timeline rows through sync.
 #[tokio::test(flavor = "multi_thread")]

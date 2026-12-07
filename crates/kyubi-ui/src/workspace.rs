@@ -8,11 +8,12 @@
 //! goes, which group takes focus and what is drawn are the core's answers.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
     AnyElement, Context, Entity, FocusHandle, Focusable as _, Hsla, IntoElement, ParentElement,
-    Pixels, Render, Role, SharedString, Styled, Subscription, Window, WindowAppearance, div,
+    Pixels, Render, Role, SharedString, Styled, Subscription, Window, WindowAppearance, div, list,
     prelude::*, px, relative, rems,
 };
 use gpui_base::input::{InputAccessibility, InputState, Textarea, TextareaState};
@@ -24,6 +25,9 @@ use kyubi_core::layout::{
     OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, Region, Side, Visibility,
 };
 use kyubi_core::navigator::Step;
+use kyubi_core::renderer::UnsupportedEvents;
+use kyubi_core::timeline_list::Move;
+use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::{AccountState, Command, Tab};
 use kyubi_matrix::account::manager::PasswordLogin;
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowPool, SendState};
@@ -72,6 +76,7 @@ mod space_browser;
 mod space_edit;
 mod thread_rows;
 mod threads;
+mod timeline_list;
 #[cfg(test)]
 mod view_tests;
 
@@ -94,10 +99,6 @@ const FIRST_INTERNED_CONTEXT: u64 = 1000;
 /// keeps it between runs yet: the window state file of D32 does not exist.
 static CAPTURE_NOTICE_SHOWN: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
-
-/// How many of a timeline's newest rows a panel draws. Scrolling and
-/// back-pagination come with the `ListState` timeline (TODO.md).
-const ROWS_DRAWN: usize = 50;
 
 /// Where a list's selection goes on one step: the core's decision (NV-1 to
 /// NV-5). The shell converts between `usize` and the core's `u32`; a list
@@ -185,6 +186,9 @@ pub struct Workspace {
     /// Each timeline panel's selection, reply target and pending
     /// confirmation, by `PanelId`.
     timeline_ui: HashMap<u64, TimelineUi>,
+    /// Each timeline panel's list and each shown timeline's paging watch
+    /// (`timeline_list.rs`).
+    lists: timeline_list::TimelineLists,
     /// The thread panels and thread lists (`threads`).
     threads: threads::ThreadsUi,
     /// Logins in flight, for the idle signal.
@@ -273,6 +277,7 @@ impl Workspace {
             },
             composers: HashMap::new(),
             timeline_ui: HashMap::new(),
+            lists: timeline_list::TimelineLists::default(),
             threads: threads::ThreadsUi::default(),
             pending_logins: 0,
             pending_recoveries: 0,
@@ -592,9 +597,37 @@ impl Workspace {
                         let heard = announcer::added_rows(&event, |room| {
                             account.timelines.get(&room).map(eyeball_im::Vector::len)
                         });
-                        account.apply(event);
+                        // What a gate reads changed, so what the rows show
+                        // may have too.
+                        let gates = matches!(
+                            event,
+                            kyubi_matrix::account::actor::AccountEvent::ServerFacts(_)
+                                | kyubi_matrix::account::actor::AccountEvent::RoomFacts { .. }
+                                | kyubi_matrix::account::actor::AccountEvent::RoomSettings { .. }
+                        );
+                        // A timeline's batch goes to the mirror through the
+                        // core's calls, and then to the panels' lists.
+                        let timeline = match event {
+                            kyubi_matrix::account::actor::AccountEvent::Timeline {
+                                room,
+                                diffs,
+                            } => Some((room, account.apply_timeline(room, diffs))),
+                            event => {
+                                account.apply(event);
+                                None
+                            }
+                        };
+                        for (account, room) in this.features.take_rebuilt() {
+                            this.lists.rebuilt(account, room);
+                        }
                         if let Some(batch) = spaces_batch {
                             this.spaces_changed(index, &batch);
+                        }
+                        if let Some((room, batch)) = timeline {
+                            this.timeline_batch(index, room, &batch, cx);
+                        }
+                        if gates {
+                            this.rows_shown_changed(index, cx);
                         }
                         if let Some((room, rows)) = heard {
                             this.heard_rows(index, room, &rows, cx);
@@ -687,6 +720,11 @@ impl Workspace {
             .map(|a| (a.acct.to_string(), Arc::clone(&a.handle), a.state))
             .collect();
         self.features.settings_changed(&accounts, cx);
+        // A setting may change what the rows show
+        // (`timeline.unsupported_events`).
+        for index in 0..self.accounts.len() {
+            self.rows_shown_changed(index, cx);
+        }
     }
 
     pub(crate) fn refresh_markers(&mut self, cx: &mut Context<'_, Self>) {
@@ -2144,13 +2182,13 @@ impl Workspace {
     }
 
     /// A timeline panel: its header naming the room and the sending
-    /// account, its newest rows, and its composer.
+    /// account, its rows through the panel's list, and its composer.
     fn render_timeline(
         &self,
         panel: PanelId,
         account: usize,
         room: RoomKey,
-        cx: &gpui::App,
+        cx: &Context<'_, Self>,
     ) -> AnyElement {
         let t = self.tokens.clone();
         let p = panel.raw();
@@ -2159,187 +2197,31 @@ impl Workspace {
         };
         let room_name = model.room_name(room);
         let ui = self.timeline_ui.get(&p);
-        let selected = ui.and_then(|u| u.selected);
         // What draws the rows the core timeline does not: a module's
         // renderer or the generic fallback, as the core chooses for the
         // room's resolutions (features-and-mscs.md, Renderer registry).
-        let no_modules;
-        let modules = if let Some(global) = cx.try_global::<crate::features::ModulesGlobal>() {
-            &*global.0
-        } else {
-            no_modules = kyubi_feature_api::registry::Modules::freeze(std::iter::empty());
-            &no_modules
-        };
-        let resolutions = self.features.resolutions(account, Some(room));
+        let modules = row_actions::modules_or_none(cx);
         let setting = self
             .features
             .unsupported_events(account, room, &model.acct.to_string(), cx);
-        let dispatched = row_actions::Dispatched::Chosen {
-            modules,
-            resolutions,
-            setting,
-        };
-        let rows: Vec<AnyElement> = model.timelines.get(&room).map_or_else(Vec::new, |rows| {
-            // The rows the panel draws are the rows the core's selection
-            // rests on (KS-35): messages, undecryptable rows, and the
-            // dispatched rows a renderer or the fallback draws (D55).
-            let drawn: Vec<_> = rows
-                .iter()
-                .filter(|r| row_actions::is_listed(r, dispatched))
-                .filter_map(|r| {
-                    if r.content.is_dispatched() {
-                        let choice = modules.choose(r, resolutions, setting)?;
-                        Some((r, Some(module_rows::prepare(r, choice, setting, &t, p)?)))
-                    } else {
-                        Some((r, None))
-                    }
-                })
-                .collect();
-            let loaded = drawn.len();
-            let skip = loaded.saturating_sub(ROWS_DRAWN);
-            drawn
-                .into_iter()
-                .enumerate()
-                .skip(skip)
-                .filter_map(|(at, (r, dispatched))| {
-                    if let Some(drawn) = dispatched {
-                        let is_selected = selected == Some(r.key);
-                        let label = if r.pinned {
-                            format!("{}, pinned", drawn.label)
-                        } else {
-                            drawn.label
-                        };
-                        return Some(
-                            div()
-                                .id(SharedString::from(format!("row-{p}-{}", r.key.0)))
-                                .role(Role::Article)
-                                .aria_label(label)
-                                .aria_selected(is_selected)
-                                .aria_position_in_set(at + 1)
-                                .aria_size_of_set(loaded)
-                                .when(
-                                    is_selected,
-                                    StatefulInteractiveElement::aria_active_descendant,
-                                )
-                                .accessibility_id(format!(
-                                    "kyubi.panel.timeline.{p}.row.{}",
-                                    r.key.0
-                                ))
-                                .on_a11y_action(
-                                    gpui::AccessibleAction::Click,
-                                    a11y::select_handler(
-                                        Some(p),
-                                        Box::new(accounts::SelectRow { row: r.key.0 }),
-                                    ),
-                                )
-                                .flex()
-                                .flex_col()
-                                .when(is_selected, |d| d.bg(t.accent_bg))
-                                .child(drawn.body)
-                                .children(send_status(p, r, &t))
-                                .into_any_element(),
-                        );
-                    }
-                    // What the row shows, and the shared-key badge or the
-                    // trust notice the key pool adds (D46).
-                    let (text, muted) = match (&r.content, r.pool) {
-                        (RowContent::Message { body }, _) => (body.clone(), false),
-                        (RowContent::Undecryptable, Some(RowPool::Hidden { by })) => {
-                            (row_actions::hidden_text(&self.decrypter(by).1), true)
-                        }
-                        (RowContent::Undecryptable, _) => {
-                            (row_actions::UNDECRYPTABLE_TEXT.to_owned(), true)
-                        }
-                        _ => return None,
+        // The list holds one item for each row of the mirror, drawn or not
+        // (verification.md §36, reading 1), and draws each by its place.
+        // The rows' places among those drawn, for the feed's set positions,
+        // are counted once a frame.
+        let positions = Rc::new(self.drawn_positions(account, room, &modules, setting));
+        let rows = self.lists.list(p).cloned().map(|state| {
+            list(
+                state,
+                cx.processor(move |this: &mut Self, ix: usize, _window, _cx| {
+                    let drawn = DrawnRows {
+                        modules: &modules,
+                        setting,
+                        positions: &positions,
                     };
-                    let badge = match r.pool {
-                        Some(RowPool::Shown { by, .. }) => {
-                            let (_, label) = self.decrypter(by);
-                            Some(row_actions::badge_text(&label))
-                        }
-                        _ => None,
-                    };
-                    let pending = matches!(r.send_state, SendState::Sending | SendState::Failed(_));
-                    let is_selected = selected == Some(r.key);
-                    // "sender, text", then the badge and the send state.
-                    // The time is not in the row model yet (TODO.md,
-                    // accessibility).
-                    let mut label = format!("{}, {text}", r.sender_name);
-                    if let Some(b) = &badge {
-                        label.push_str(", ");
-                        label.push_str(b);
-                    }
-                    if let Some(thread) = &r.thread {
-                        label.push_str(", ");
-                        label.push_str(&thread_rows::label_part(thread));
-                    }
-                    if r.pinned {
-                        label.push_str(", pinned");
-                    }
-                    match r.send_state {
-                        SendState::Sending => label.push_str(", sending"),
-                        SendState::Failed(failure) => {
-                            label.push_str(", not sent: ");
-                            label.push_str(failure.text());
-                        }
-                        _ => {}
-                    }
-                    Some(
-                        div()
-                            .id(SharedString::from(format!("row-{p}-{}", r.key.0)))
-                            .role(Role::Article)
-                            .aria_label(label)
-                            .aria_selected(is_selected)
-                            .aria_position_in_set(at + 1)
-                            .aria_size_of_set(loaded)
-                            .when(
-                                is_selected,
-                                StatefulInteractiveElement::aria_active_descendant,
-                            )
-                            .accessibility_id(format!("kyubi.panel.timeline.{p}.row.{}", r.key.0))
-                            .on_a11y_action(
-                                gpui::AccessibleAction::Click,
-                                a11y::select_handler(
-                                    Some(p),
-                                    Box::new(accounts::SelectRow { row: r.key.0 }),
-                                ),
-                            )
-                            .relative()
-                            .child(self.hint_target(hints::HintAction::Row(panel, r.key)))
-                            .flex()
-                            .flex_col()
-                            .when(is_selected, |d| d.bg(t.accent_bg))
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .gap_2()
-                                    .when(pending || muted, |d| d.text_color(t.muted))
-                                    .child(div().text_color(t.accent).child(r.sender_name.clone()))
-                                    .child(self.render_body(p, r, text)),
-                            )
-                            .children(self.render_row_thread(p, r))
-                            .children(send_status(p, r, &t))
-                            .when(r.pinned, |d| {
-                                d.child(div().text_sm().text_color(t.muted).child("pinned"))
-                            })
-                            .children(badge.map(|b| {
-                                div()
-                                    .id(SharedString::from(format!("badge-{p}-{}", r.key.0)))
-                                    .role(Role::Status)
-                                    .aria_label(b.clone())
-                                    .accessibility_id(format!(
-                                        "kyubi.panel.timeline.{p}.row.{}.badge",
-                                        r.key.0
-                                    ))
-                                    .text_sm()
-                                    .text_color(t.muted)
-                                    .child(b)
-                            }))
-                            .into_any_element(),
-                    )
-                })
-                .collect()
+                    this.render_timeline_row(panel, account, room, ix, &drawn)
+                }),
+            )
+            .size_full()
         });
         // The confirmation before acting on a pooled row, and the reply
         // target above the composer.
@@ -2477,8 +2359,7 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .flex_grow(1.)
-                    .justify_end()
-                    .overflow_hidden()
+                    .min_h_0()
                     .children(rows),
             )
             .children(self.render_source(p, account, room))
@@ -2487,6 +2368,193 @@ impl Workspace {
             .children(self.render_report(p, &room_name))
             .children(self.render_poll_dialog(p))
             .children(composer)
+            .into_any_element()
+    }
+
+    /// The place among the rows the panel draws of each row of
+    /// (`account`, `room`), from 0, and how many it draws: the rows the
+    /// core's selection rests on (KS-35), a module's and the fallback's
+    /// included (D55).
+    fn drawn_positions(
+        &self,
+        account: usize,
+        room: RoomKey,
+        modules: &Modules,
+        setting: UnsupportedEvents,
+    ) -> (Vec<Option<usize>>, usize) {
+        let dispatched = row_actions::Dispatched::Chosen {
+            modules,
+            resolutions: self.features.resolutions(account, Some(room)),
+            setting,
+        };
+        let mut drawn = 0;
+        let places = self
+            .accounts
+            .get(account)
+            .and_then(|m| m.timelines.get(&room))
+            .map_or_else(Vec::new, |rows| {
+                rows.iter()
+                    .map(|r| {
+                        row_actions::is_listed(r, dispatched).then(|| {
+                            drawn += 1;
+                            drawn - 1
+                        })
+                    })
+                    .collect()
+            });
+        (places, drawn)
+    }
+
+    /// The row at place `ix` of a timeline panel's list: the mirror's row
+    /// there as the panel draws it, or nothing for a row it does not draw.
+    fn render_timeline_row(
+        &self,
+        panel: PanelId,
+        account: usize,
+        room: RoomKey,
+        ix: usize,
+        drawn_rows: &DrawnRows<'_>,
+    ) -> AnyElement {
+        let empty = || div().into_any_element();
+        let Some(r) = self
+            .accounts
+            .get(account)
+            .and_then(|m| m.timelines.get(&room))
+            .and_then(|rows| rows.get(ix))
+        else {
+            return empty();
+        };
+        let (places, loaded) = drawn_rows.positions;
+        let Some(at) = places.get(ix).copied().flatten() else {
+            return empty();
+        };
+        let loaded = *loaded;
+        let setting = drawn_rows.setting;
+        let t = self.tokens.clone();
+        let p = panel.raw();
+        let selected = self.timeline_ui.get(&p).and_then(|u| u.selected);
+        let is_selected = selected == Some(r.key);
+        if r.content.is_dispatched() {
+            let resolutions = self.features.resolutions(account, Some(room));
+            let Some(choice) = drawn_rows.modules.choose(r, resolutions, setting) else {
+                return empty();
+            };
+            let Some(drawn) = module_rows::prepare(r, choice, setting, &t, p) else {
+                return empty();
+            };
+            let label = if r.pinned {
+                format!("{}, pinned", drawn.label)
+            } else {
+                drawn.label
+            };
+            return div()
+                .id(SharedString::from(format!("row-{p}-{}", r.key.0)))
+                .role(Role::Article)
+                .aria_label(label)
+                .aria_selected(is_selected)
+                .aria_position_in_set(at + 1)
+                .aria_size_of_set(loaded)
+                .when(
+                    is_selected,
+                    StatefulInteractiveElement::aria_active_descendant,
+                )
+                .accessibility_id(format!("kyubi.panel.timeline.{p}.row.{}", r.key.0))
+                .on_a11y_action(
+                    gpui::AccessibleAction::Click,
+                    a11y::select_handler(Some(p), Box::new(accounts::SelectRow { row: r.key.0 })),
+                )
+                .flex()
+                .flex_col()
+                .when(is_selected, |d| d.bg(t.accent_bg))
+                .child(drawn.body)
+                .children(send_status(p, r, &t))
+                .into_any_element();
+        }
+        // What the row shows, and the shared-key badge or the trust notice
+        // the key pool adds (D46).
+        let (text, muted) = match (&r.content, r.pool) {
+            (RowContent::Message { body }, _) => (body.clone(), false),
+            (RowContent::Undecryptable, Some(RowPool::Hidden { by })) => {
+                (row_actions::hidden_text(&self.decrypter(by).1), true)
+            }
+            (RowContent::Undecryptable, _) => (row_actions::UNDECRYPTABLE_TEXT.to_owned(), true),
+            _ => return empty(),
+        };
+        let badge = match r.pool {
+            Some(RowPool::Shown { by, .. }) => {
+                let (_, label) = self.decrypter(by);
+                Some(row_actions::badge_text(&label))
+            }
+            _ => None,
+        };
+        let pending = matches!(r.send_state, SendState::Sending | SendState::Failed(_));
+        // "sender, text", then the badge and the send state. The time is not
+        // in the row model yet (TODO.md, accessibility).
+        let mut label = format!("{}, {text}", r.sender_name);
+        if let Some(b) = &badge {
+            label.push_str(", ");
+            label.push_str(b);
+        }
+        if let Some(thread) = &r.thread {
+            label.push_str(", ");
+            label.push_str(&thread_rows::label_part(thread));
+        }
+        if r.pinned {
+            label.push_str(", pinned");
+        }
+        match r.send_state {
+            SendState::Sending => label.push_str(", sending"),
+            SendState::Failed(failure) => {
+                label.push_str(", not sent: ");
+                label.push_str(failure.text());
+            }
+            _ => {}
+        }
+        div()
+            .id(SharedString::from(format!("row-{p}-{}", r.key.0)))
+            .role(Role::Article)
+            .aria_label(label)
+            .aria_selected(is_selected)
+            .aria_position_in_set(at + 1)
+            .aria_size_of_set(loaded)
+            .when(
+                is_selected,
+                StatefulInteractiveElement::aria_active_descendant,
+            )
+            .accessibility_id(format!("kyubi.panel.timeline.{p}.row.{}", r.key.0))
+            .on_a11y_action(
+                gpui::AccessibleAction::Click,
+                a11y::select_handler(Some(p), Box::new(accounts::SelectRow { row: r.key.0 })),
+            )
+            .relative()
+            .child(self.hint_target(hints::HintAction::Row(panel, r.key)))
+            .flex()
+            .flex_col()
+            .when(is_selected, |d| d.bg(t.accent_bg))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap_2()
+                    .when(pending || muted, |d| d.text_color(t.muted))
+                    .child(div().text_color(t.accent).child(r.sender_name.clone()))
+                    .child(self.render_body(p, r, text)),
+            )
+            .children(self.render_row_thread(p, r))
+            .children(send_status(p, r, &t))
+            .when(r.pinned, |d| {
+                d.child(div().text_sm().text_color(t.muted).child("pinned"))
+            })
+            .children(badge.map(|b| {
+                div()
+                    .id(SharedString::from(format!("badge-{p}-{}", r.key.0)))
+                    .role(Role::Status)
+                    .aria_label(b.clone())
+                    .accessibility_id(format!("kyubi.panel.timeline.{p}.row.{}.badge", r.key.0))
+                    .text_sm()
+                    .text_color(t.muted)
+                    .child(b)
+            }))
             .into_any_element()
     }
 
@@ -2528,6 +2596,17 @@ impl Workspace {
 }
 
 /// `index.generation`, the form snapshots use for a node.
+/// What a timeline panel's list draws its rows by, counted once a frame.
+struct DrawnRows<'a> {
+    /// The frozen modules, whose renderers draw the rows the core timeline
+    /// does not.
+    modules: &'a Modules,
+    /// The resolved `timeline.unsupported_events`.
+    setting: UnsupportedEvents,
+    /// Each row's place among the rows drawn, and how many are drawn.
+    positions: &'a (Vec<Option<usize>>, usize),
+}
+
 pub fn node_name(id: NodeId) -> String {
     format!("{}.{}", id.index(), id.generation())
 }
@@ -2589,6 +2668,7 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.frames = self.frames.wrapping_add(1);
         self.reconcile_composers(window, cx);
+        self.reconcile_lists(cx);
         self.reconcile_threads(window, cx);
         self.reconcile_focused();
         self.reconcile_members();
@@ -2863,10 +2943,16 @@ impl Render for Workspace {
                 this.focus_composer(w, cx);
             }))
             .on_action(cx.listener(|this, _: &accounts::SelectNextRow, _, cx| {
-                this.step_row(Step::Next, cx);
+                this.move_row(Move::Next, cx);
             }))
             .on_action(cx.listener(|this, _: &accounts::SelectPrevRow, _, cx| {
-                this.step_row(Step::Prev, cx);
+                this.move_row(Move::Prev, cx);
+            }))
+            .on_action(cx.listener(|this, _: &accounts::SelectOldestRow, _, cx| {
+                this.move_row(Move::Oldest, cx);
+            }))
+            .on_action(cx.listener(|this, _: &accounts::SelectNewestRow, _, cx| {
+                this.move_row(Move::Newest, cx);
             }))
             .on_action(cx.listener(|this, a: &accounts::SelectRow, _, cx| {
                 this.select_row(a.row, cx);

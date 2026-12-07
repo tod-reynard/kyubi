@@ -906,14 +906,15 @@ document in brackets at the end of an entry is the one that raised it.
   the rule for when the panel asks is what is open. [verification.md,
   ui-and-keyboard.md]
 
-- **Q158. Where does `j` go in a timeline with no selection?** As built,
-  the timeline's `j` and `k` use the navigator's rule (NV-5): from no
-  selection `j` selects the first row, which in a timeline is the oldest
-  loaded one, and `k` the newest. The timeline list's specification
-  (TL-6, 2026-12-07) sends both to the newest row: once the timeline
-  scrolls, the oldest loaded row is far above the screen, and selecting
-  it would jump there and ask for older rows. Confirm, or name another
-  rule. [verification.md]
+- **Q158. Where does `j` go in a timeline with no selection?** Until
+  2026-12-07 the timeline's `j` and `k` used the navigator's rule
+  (NV-5): from no selection `j` selected the first row, which in a
+  timeline is the oldest loaded one, and `k` the newest. Since then both
+  go to the newest row, as the specification has it. The timeline list's
+  specification (TL-6, 2026-12-07) sends both to the newest row: once
+  the timeline scrolls, the oldest loaded row is far above the screen,
+  and selecting it would jump there and ask for older rows. Confirm, or
+  name another rule. [verification.md]
 
 - **Q165. Should a timeline row be selectable through UI Automation?** A
   row is an `Article` in a `Feed`, as the Roles table designs it, and
@@ -930,6 +931,26 @@ document in brackets at the end of an entry is the one that raised it.
   through the endpoint as the way to select one? Read from the source on
   2026-12-07; not checked against a screen reader. [ui-and-keyboard.md,
   testing-and-automation.md]
+
+- **Q170. Should the timeline's paging watch step again when a page's
+  answer comes after its rows?** The panel steps the watch after a
+  scroll event, a move and a batch that changed the rows, never after an
+  answer, so a failed page is not asked for again at once
+  ([verification.md §36](verification.md#36-timeline-list), reading 10).
+  A page's rows reach the panel as a batch on the account's event
+  stream, and its answer on a reply channel of its own; nothing orders
+  the two. When the rows come first, the batch's step finds the request
+  still outstanding and asks nothing, and the answer that ends it steps
+  nothing, so loading stops until the next move or scroll, even while
+  the selected row stands among the first ten. The design's "`g g` goes
+  on loading while the oldest row stays near the start" then holds only
+  when the answer comes first. It matters when a page adds fewer than
+  ten rows in front of the selection. Should a step follow an answer
+  that loaded rows (a failure would still not ask again), should the
+  actor send the answer on the event stream after the page's rows, or is
+  stopping until the next move right? Seen by reading matrix-sdk-ui
+  0.20.0 and the shell, 2026-12-07; not observed in a live session.
+  [verification.md, ui-and-keyboard.md]
 
 ## Settled by a test or prototype
 

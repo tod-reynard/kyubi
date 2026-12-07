@@ -214,8 +214,11 @@ impl Workspace {
             });
         match found {
             Ok(root) => {
-                self.timeline_ui.entry(p).or_default().selected = Some(root);
-                self.data_revision += 1;
+                // Selected where the core finds its row, and scrolled into
+                // view.
+                if !self.select_key(panel, root, cx) {
+                    self.status = Some("Refused: the timeline lists no such row".into());
+                }
             }
             Err(RootRefusal::NotLoaded(thread)) => {
                 let target = FocusTarget::Thread(thread);

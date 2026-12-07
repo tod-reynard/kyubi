@@ -8889,9 +8889,11 @@ Which rows the selection may rest on is KS-35 of the
 Specified on 2026-12-07 for milestone M6 by the verus-specifier, in the
 frozen-spec commit "Freeze the spec of the timeline list (TL-1 to
 TL-14)" (ledger entry "Timeline list"); the verus-prover proved the
-selection's functions and lemmas the same day (verified), and nothing
-calls the module: the timeline panel still draws its last 50 rows in a
-plain column ([TODO.md](../TODO.md)).
+selection's functions and lemmas the same day (verified). Since
+2026-12-07 `kyubi-ui`'s timeline panel calls the module: it draws its
+rows through a `ListState` (`workspace/timeline_list.rs`), and until
+then it drew its last 50 rows in a plain column
+([TODO.md](../TODO.md)).
 
 *Sketch (as verified):*
 
@@ -9080,9 +9082,9 @@ older rows, with what matrix-sdk-ui's `paginate_backwards` returned
   own state alone.
 
 Where the design did not speak, these readings were made on 2026-12-07,
-for the owner to confirm. Nothing of this component is built in the
-shell yet, so "as built" below is the plain column of rows the panel
-draws today.
+for the owner to confirm. "As built" below is the plain column of rows
+the panel drew until the shell called this component on 2026-12-07; the
+panel now follows each reading.
 
 1. The list holds every row of the mirror, drawn or not, as the design's
    table has it, so a row nothing draws is an item without height.
@@ -9152,8 +9154,10 @@ draws today.
     (`timeline::GoToPinned`, `timeline::SelectThreadRoot`) stores the
     key, and the row's place is `selection_place`'s.
 
-**Not proved.** That `kyubi-ui` asks: nothing calls the module yet. That
-the panel converts each `VectorDiff` to its `ListDiff` faithfully, asks
+**Not proved.** That `kyubi-ui` asks: it does since 2026-12-07, and its
+view tests of a selection across a splice and of one request for older
+rows at a time (first run by CI) are tests, not proofs. That the panel
+converts each `VectorDiff` to its `ListDiff` faithfully, asks
 `list_call` before it applies the diff to its mirror, with the mirror's
 length or the length the last answer gave, makes the call answered and
 no other, and passes the replaced row's own focus handle on `Replace`.
