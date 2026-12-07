@@ -122,7 +122,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 25 | Verification actions | `kyubi-core::key_verification` | KV-1 to KV-8 | The emoji are confirmed only while they are shown; a flow that has ended on either side takes no action, and every step before that can be cancelled ([D25](architecture.md#decision-records)) |
 | 26 | Poll tally | `kyubi-core::poll` | PL-1 to PL-19 | Each user counts at most once for an answer, by the latest response sent before the poll closed; a response that names an unknown answer counts for nothing; no user counts for more than `max_selections` answers; only the creator or a user who may redact ends a poll; no count exceeds the number of voters; the ballot a toggle sends names answers of the poll alone, each once and at most `max_selections`, so it is counted as sent; no vote is sent before the poll's related events are back-filled or after the back-fill failed, and a vote starts from the account's own response that is still on its way ([D67](architecture.md#decision-records)); a poll is sent only with a question, 1 to 20 answers and a number of selections it can honour |
 | 27 | Thread rules | `kyubi-core::thread_rules` | TH-1 to TH-13 | A thread that is not subscribed adds nothing but its mentions to a badge and never makes its room unread without one; a thread reply never notifies against the push rules, and without a mention only in a thread `threads.notify` follows; without server subscriptions only threads the user took part in or was mentioned in count as subscribed, for the badges and the thread list alone |
-| 28 | Space hierarchy paging | `kyubi-core::space` | SH-1 to SH-13 | A space's hierarchy is paged only through the space browser's own account, with a `HierarchyPermit`, so one panel never pages it through two accounts; a list is asked for a page only while it has more and none is loading; a join goes through the list that holds the room; collapsing a subspace drops exactly what is shown under it; only a row of the browser's own list is removed from its space ([D11](architecture.md#decision-records)) |
+| 28 | Space hierarchy paging | `kyubi-core::space` | SH-1 to SH-15 | A space's hierarchy is paged only through the space browser's own account, with a `HierarchyPermit`, so one panel never pages it through two accounts; a list is asked for a page only while it has more and none is loading; a join goes through the list that holds the room; collapsing a subspace drops exactly what is shown under it; only a row of the browser's own list is removed from its space ([D11](architecture.md#decision-records)) |
 | 29 | Registry duplicates | `kyubi-core::registry` | RG-1 to RG-12 | Of the feature modules' registrations the first of each key is kept and no two kept ones share a key; every other registration is reported with the one it lost to; a debug build refuses to start on any duplicate, and every build on two renderers for one key; a slash command is a key by its name and a default binding by its keystrokes and context ([D10](architecture.md#decision-records)) |
 | 30 | Timeline filter | `kyubi-core::timeline` | EF-1 to EF-11 | Beside what the SDK shows, a timeline admits an event exactly when an active module claims its type as an item, or it is message-like and its type is neither on the protocol deny table nor declared an aggregation by a compiled module; an inactive module claims nothing; an open timeline is built again exactly when those two terms would answer differently for some event under the new gates ([D10](architecture.md#decision-records)) |
 | 31 | Renderer choice and fallback row | `kyubi-core::renderer` | RN-1 to RN-11 | A row is looked up by the key its content's shape gives; an inactive module's renderer never draws, and a row no renderer draws goes to the generic fallback, where one row of its table applies and `timeline.unsupported_events` governs only the rows the design gives it ([D10](architecture.md#decision-records)) |
@@ -385,7 +385,7 @@ existing one:
 | Which of the verification panel's actions a flow takes at its step, and which of the request's and the SAS's states says where the flow stands | [25. Verification actions](#25-verification-actions) | [D25](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#verification) |
 | Which responses to a poll count and for which answers, when a poll closed, who may end it, and whether its results are shown; whether an account can vote yet and which ballot its vote starts from | [26. Poll tally](#26-poll-tally) | [features-and-mscs.md](features-and-mscs.md#limits-of-the-module-path), MSC3381 |
 | Which threads are treated as subscribed, what a thread adds to its own and its room's badge, whether a thread reply notifies, which threads the thread list's filter shows, and whether the subscription toggle is offered | [27. Thread rules](#27-thread-rules) | [features-and-mscs.md](features-and-mscs.md#threads), MSC4306 |
-| Which account pages a space's hierarchy, and the `HierarchyPermit`; whether a child's preview is read from the account's own store or asked of its homeserver; whether a list of a space browser is asked for a page, which list a join goes through, what collapsing a subspace drops, and whether a row is removed or expands | [28. Space hierarchy paging](#28-space-hierarchy-paging) | [features-and-mscs.md](features-and-mscs.md#spaces), [D11](architecture.md#decision-records) |
+| Which account pages a space's hierarchy, and the `HierarchyPermit`; whether a child's preview is read from the account's own store or asked of its homeserver; whether a list of a space browser is asked for a page, which list a join goes through, what collapsing a subspace drops, whether a row is removed or expands, whether a move of the selection asks for a page, and what `Open` and `Join` do with the selected row | [28. Space hierarchy paging](#28-space-hierarchy-paging) | [features-and-mscs.md](features-and-mscs.md#spaces), [D11](architecture.md#decision-records) |
 | Which of the feature modules' registrations are kept when two name the same thing (module IDs, event types, actions, renderer keys, slash commands and default bindings), which are reported, and whether kyubi then starts; how a module's flag is read for the check of its declaration | [29. Registry duplicates](#29-registry-duplicates) | [features-and-mscs.md](features-and-mscs.md#the-featuremodule-trait), [D10](architecture.md#decision-records) |
 | Terms 2 and 3 of the timeline filter: the claim set of a timeline, the deny list, whether an event is admitted, and whether an open timeline is built again after a gate change | [30. Timeline filter](#30-timeline-filter) | [features-and-mscs.md](features-and-mscs.md#timeline-filter-composition), [D10](architecture.md#decision-records) |
 | Which renderer key a row is looked up by, whether the key's holder or the generic fallback draws it, and which row of the fallback's table applies | [31. Renderer choice and fallback row](#31-renderer-choice-and-fallback-row) | [features-and-mscs.md](features-and-mscs.md#renderer-registry), [D10](architecture.md#decision-records) |
@@ -7472,7 +7472,12 @@ and `browse_as`), and the permit is consumed by
 that waits") for what the browser decided about the rows it shows once
 subspaces expanded in place: `workspace/space_browser.rs` and
 `workspace/space_edit.rs` convert their lists and rows to plain data and
-ask.
+ask. SH-14 and SH-15 were specified on 2026-12-07 (ledger entry "Space
+hierarchy paging (the page a selection asks for, and what Open and Join
+do)") for the two decisions that run left in the shell: when a move of
+the selection asks for the next page, and what `spaces::Open` and
+`spaces::Join` do with a child's membership. No shell code asks them yet
+([TODO.md](../TODO.md)).
 
 *Sketch (as verified):*
 
@@ -7512,6 +7517,17 @@ pub fn dropped_with(expanded: &[Expanded], target: u64) -> (dropped: Vec<u64>)
 pub fn may_remove(list: Option<u64>) -> (may: bool) ensures may <==> list is None;
 pub enum ExpandAnswer { Expand, AlreadyShown, NotASpace }
 pub fn expand_answer(is_space: bool, expanded: bool) -> (answer: ExpandAnswer);
+
+// Specified 2026-12-07 (SH-14, SH-15).
+pub fn select_asks_page(selection: usize, shown: usize) -> (asks: bool)
+    ensures asks <==> selection + 1 >= shown;
+pub struct SelectedChild { pub is_space: bool, pub membership: Option<Membership> }
+pub enum OpenAnswer { NothingSelected, Browser, Timeline, AskJoin }
+pub fn open_answer(selected: Option<SelectedChild>) -> (answer: OpenAnswer)
+    ensures answer == spec_open_answer(selected);
+pub enum JoinAnswer { NothingSelected, AlreadyJoined, AskJoin }
+pub fn join_answer(selected: Option<SelectedChild>) -> (answer: JoinAnswer)
+    ensures answer == spec_join_answer(selected);
 ```
 
 A `ChildLink` is one step of the chain a browser holds from its own
@@ -7617,6 +7633,34 @@ they were made, so each stands after the one whose list holds its row.
 - SH-13. Only a subspace expands, and only once. `expand_answer` expands
   a subspace that is not shown in place, leaves one that is as it is,
   and expands nothing for a row that is no space.
+- SH-14. The last row asks for a page (specified 2026-12-07, as is
+  SH-15). `select_asks_page` takes where the selection rests after a
+  move, counted from zero over the rows shown, and how many rows the
+  browser shows, the rows of its expansions included. It asks for a page
+  exactly when no row shown stands after the selection: on the last row,
+  at any place beyond it, and wherever the selection is in a browser
+  that shows no row. While a row stands after the selection nothing is
+  asked, and a selection that asks still asks from any later place. The
+  page asked for is the next one of the browser's own list, also when
+  the last row stands in a subspace's list. Whether that list is asked
+  at all stays SH-9's answer and which account may load the page the
+  permit's (SH-1), so reaching the last row asks nothing of a list that
+  is loading or at its end. The numbers are compared without overflow.
+  Each function of SH-14 and SH-15 has no precondition, never panics,
+  and answers from its arguments alone.
+- SH-15. What `Open` and `Join` do with the selected row. Both take the
+  row the selection rests on, or none: whether its room is a space, and
+  the browsing account's membership of it by the names of SH-8, or none
+  for a room the account's client does not hold. Without a row both do
+  nothing. `open_answer` gives a subspace a space browser of its own,
+  whatever the membership; a room its timeline exactly when the account
+  has joined it; and every other room the question whether to join it,
+  with nothing opened. So no timeline opens for a room the account has
+  not joined. `join_answer` refuses a room or subspace the account has
+  joined, so nothing is joined twice, and asks for every other one.
+  Neither answer joins anything: the join waits for the user's
+  confirmation (`spaces::ConfirmJoin`, SH-10). Where `Open` asks to
+  join, `Join` asks too.
 
 Where the design did not speak, this reading was made on 2026-12-05, for
 the owner to confirm. A room the account is banned from is previewed
@@ -7634,11 +7678,24 @@ selected when asked, because the browser keeps the room it asks about
 and not its row. Reaching the last row shown asks the browser's own list
 for a page, also when that row stands in a subspace's list; a subspace's
 own next page is asked by `spaces::LoadMore` on one of its rows. That
-trigger and the choice of the selected row's list for `LoadMore` and
-`Preview` are read off the selection in the shell
-([TODO.md](../TODO.md)). The change: a join of a room that no row names
-any more is refused, where the shell sent it to the browser's own list,
-whose actor then failed to find the room.
+trigger is SH-14 since 2026-12-07; the choice of the selected row's list
+for `LoadMore` and `Preview` is still read off the selection in the
+shell ([TODO.md](../TODO.md)). The change: a join of a room that no row
+names any more is refused, where the shell sent it to the browser's own
+list, whose actor then failed to find the room.
+
+Readings made on 2026-12-07 with SH-14 and SH-15, for the owner to
+confirm; each is what the shell did. A browser that shows no row asks
+for a page on any move of the selection, which is how a browser whose
+first page failed asks again. A selection beyond the last row, which a
+shrinking list can leave for a moment, asks as the last row does. `Open`
+gives a subspace a browser of its own even when the account has not
+joined the subspace: its hierarchy can be read without joining. `Open`
+and `Join` ask to join a room the account is banned from, or has knocked
+on, like any other room it has not joined; the homeserver then refuses
+or the confirmation says what it joins. An invited room is asked about
+the same way, and joining it accepts the invite. `Join` on a joined
+subspace is refused like `Join` on a joined room.
 
 **Not proved.** That the space browser, which `kyubi-ui` hosts for the
 spaces module and which asks on its behalf, asks for a permit before
@@ -7668,7 +7725,15 @@ expansions in the order they were made with the list of each one's row.
 `dropped_with` reads that order: for expansions given out of it, it
 drops those reached through parents listed earlier and no more. That the
 actor of the panel's account, asked to page, does not page a list on its
-own while one page is on its way is the actor's.
+own while one page is on its way is the actor's. For SH-14 and SH-15 (no
+shell code calls them yet): that the browser asks `select_asks_page`
+after every move of the selection, with the place the selection has
+after the move and the number of rows it shows then, and asks SH-9 and
+the permit before the page; that it passes the selected row's kind and
+the membership the account's actor reported, variant by variant; and
+that it carries the answer out as it is: a browser, a timeline or the
+join question through the panel's own account, and a refusal in the
+status line.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -8603,7 +8668,7 @@ island lands.
 | Verification actions | `kyubi-matrix`, `kyubi-ui` (the panel) | Every pair of a request state and a SAS state against the table; an actor test that a command its step does not take reaches no SDK call, `Cancel` after a finished SAS included; the SDK's own flow driven to each state, checking that every action the table allows there is one the SDK call acts on |
 | Poll tally | `kyubi-feature-polls` | Random end events and responses against ruma's `compile_poll_results`, the function matrix-sdk tallies unstable polls with, leaving out timestamps of 0; the cases MSC3381 names: a changed vote, a vote withdrawn with an empty selection, a spoiled vote, a vote after the end, an end by a user who may not end the poll, a second end; for the ballot a toggle sends, random polls, counted selections and answers against a model written with sets, and against the core's own tally: every answer of the ballot, and no other, counts the voter; toggling twice gives the ballot back; the draft check on each of its bounds, and in `kyubi-matrix` an actor test that a draft the core refuses is not sent; for a vote (2026-12-06), random polls, ends, responses, queued responses and back-fill states against a model of the tally's count for one user written apart, a second toggle before the echo that keeps the first answer, and in `kyubi-matrix` actor tests that a vote after a failed back-fill sends nothing, that a second toggle starts from the response still on its way, and that it starts from the tally again once the echo is held |
 | Thread rules | `kyubi-feature-threads` | Tables of subscription state, participation, mention, counts and `threads.notify` written from features-and-mscs.md's prose; random thread sets against a naive sum; a module test that no thread reply notifies when the push rules say none |
-| Space hierarchy paging | `kyubi-feature-spaces` | A module test that no page of a hierarchy is requested without a permit, and that a space two accounts have joined is paged through the panel's account alone, before and after "browse as". For SH-9 to SH-13 (2026-12-06, in `kyubi-matrix`'s `tests/room_list.rs`): every state of a list's paging; every sequence of up to four rows of three rooms in three lists against a search written apart; every way to nest five expansions made one after another, for every target, against a fixed point and against the chain of each expansion's parents; the three cases of a collapse, of a removal and of an expansion |
+| Space hierarchy paging | `kyubi-feature-spaces` | A module test that no page of a hierarchy is requested without a permit, and that a space two accounts have joined is paged through the panel's account alone, before and after "browse as". For SH-9 to SH-13 (2026-12-06, in `kyubi-matrix`'s `tests/room_list.rs`): every state of a list's paging; every sequence of up to four rows of three rooms in three lists against a search written apart; every way to nest five expansions made one after another, for every target, against a fixed point and against the chain of each expansion's parents; the three cases of a collapse, of a removal and of an expansion. For SH-14 and SH-15 (2026-12-07, the same file): every selection over every number of rows up to eight against a count of the rows after it, and the largest numbers; `Open` and `Join` for every membership and both kinds of row against a table written from the rule's sentence |
 | Registry duplicates | `kyubi-feature-api` | Random lists of keys against a naive first-seen map; the registry test of features-and-mscs.md's "Adding a module" over the linked modules; a renderer key held twice refused under both values of `debug_build`; a slash command and a default binding registered twice, refused in a debug build and dropped in a release build, and one keystroke in two contexts kept |
 | Timeline filter | `kyubi-matrix` (the deny table), `kyubi-feature-api` | The pin test: every message-like type of ruma's enum is classified, and every name of `protocol_deny_list` is one ruma knows; tables of events (claimed, declared by an inactive module, an aggregation, denied, unknown) against the classification in features-and-mscs.md; a timeline test that an unknown message-like event reaches the fallback and a denied one makes no item; for the rebuild rule, a module whose item the fallback admits anyway against one whose state type only its claim admits, under each change of the gates |
 | Renderer choice and fallback row | `kyubi-feature-api`, `kyubi-ui` | Every shape and holder against the matching order in features-and-mscs.md; every row of the fallback's table under each value of `timeline.unsupported_events`, with mixed lists of representations |

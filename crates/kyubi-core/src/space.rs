@@ -3,7 +3,7 @@
 //! Space hierarchy paging: which account may page a space's hierarchy.
 //!
 //! Component 28 of [verification.md](../../../docs/verification.md),
-//! properties SH-1 to SH-13. A space joined by several local accounts could
+//! properties SH-1 to SH-15. A space joined by several local accounts could
 //! be paged through each of them, and their homeservers could correlate the
 //! requests (D11). So a space browser pages `/hierarchy` only through the
 //! account of its own context, and learns of the other accounts' membership
@@ -24,8 +24,11 @@
 //! ([`may_ask_page`], SH-9), which list holds a room that is to be joined
 //! ([`list_holding`], SH-10), what `Collapse` on a row drops
 //! ([`collapse_target`], [`dropped_with`], SH-11), whether a row can be
-//! removed from the browser's space ([`may_remove`], SH-12) and whether a
-//! row expands ([`expand_answer`], SH-13).
+//! removed from the browser's space ([`may_remove`], SH-12), whether a
+//! row expands ([`expand_answer`], SH-13), whether a move of the selection
+//! asks the browser's own list for a page ([`select_asks_page`], SH-14),
+//! and what `Open` and `Join` do with the selected row ([`open_answer`],
+//! [`join_answer`], SH-15).
 //! Accounts are the layout's interned accounts, a space is the shell's
 //! interned key and a room is the shell's cross-account identity, never a
 //! room ID.
@@ -204,6 +207,45 @@ pub closed spec fn spec_expand_answer(is_space: bool, expanded: bool) -> ExpandA
     }
 }
 
+/// SH-14. Whether a move of the selection asks the browser's own list for
+/// its next page: no row shown stands after the row the selection rests on.
+/// That is the last row shown, any place beyond it, and every place in a
+/// browser that shows no row.
+pub closed spec fn spec_select_asks_page(selection: usize, shown: usize) -> bool {
+    selection + 1 >= shown
+}
+
+/// SH-15. What `Open` on the selected row does: nothing without a row; a
+/// subspace opens in a browser of its own, whatever the account's
+/// membership of it; a room the account has joined opens its timeline; and
+/// every other room asks whether to join it first.
+pub closed spec fn spec_open_answer(selected: Option<SelectedChild>) -> OpenAnswer {
+    match selected {
+        None => OpenAnswer::NothingSelected,
+        Some(child) => if child.is_space {
+            OpenAnswer::Browser
+        } else if child.membership == Some(Membership::Joined) {
+            OpenAnswer::Timeline
+        } else {
+            OpenAnswer::AskJoin
+        },
+    }
+}
+
+/// SH-15. What `Join` on the selected row does: nothing without a row; a
+/// room or space the account has joined is not joined again; every other
+/// one asks whether to join it.
+pub closed spec fn spec_join_answer(selected: Option<SelectedChild>) -> JoinAnswer {
+    match selected {
+        None => JoinAnswer::NothingSelected,
+        Some(child) => if child.membership == Some(Membership::Joined) {
+            JoinAnswer::AlreadyJoined
+        } else {
+            JoinAnswer::AskJoin
+        },
+    }
+}
+
 /// One link of the chain a space browser holds from its own space down to a
 /// subspace it shows in place: a space, a child that a page of that space's
 /// hierarchy listed, and the account the page was loaded through.
@@ -347,6 +389,43 @@ pub enum PreviewSource {
     Store,
     /// The room summary endpoint of the account's homeserver.
     Summary,
+}
+
+/// The row a space browser's selection rests on, as `Open` and `Join` read
+/// it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct SelectedChild {
+    /// Whether the row's room is a space.
+    pub is_space: bool,
+    /// The browsing account's membership of the room, or `None` for a room
+    /// its client does not hold.
+    pub membership: Option<Membership>,
+}
+
+/// What `Open` on a space browser's selected row does.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum OpenAnswer {
+    /// No row is selected: nothing opens.
+    NothingSelected,
+    /// The row is a subspace: it opens in a space browser of its own.
+    Browser,
+    /// The row is a room the account has joined: its timeline opens.
+    Timeline,
+    /// The row is a room the account has not joined: the browser asks
+    /// whether to join it, and opens nothing.
+    AskJoin,
+}
+
+/// What `Join` on a space browser's selected row does.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum JoinAnswer {
+    /// No row is selected: nothing is joined.
+    NothingSelected,
+    /// The account has joined the row's room already: it is not joined
+    /// again.
+    AlreadyJoined,
+    /// The browser asks whether to join the row's room.
+    AskJoin,
 }
 
 /// Decides whether `account` may load a page of the hierarchy of `space`
@@ -745,6 +824,101 @@ pub fn expand_answer(is_space: bool, expanded: bool) -> (answer: ExpandAnswer)
     }
 }
 
+/// Decides whether a move of a space browser's selection asks the browser's
+/// own list for its next page. `selection` is where the selection rests
+/// after the move, counted from zero over the rows shown, and `shown` is
+/// how many rows the browser shows, the rows of its expansions included.
+///
+/// SH-14: a page is asked exactly when no row shown stands after the
+/// selection: it rests on the last row, or beyond it, or the browser shows
+/// no row. While a row stands after it nothing is asked. The list asked is
+/// the browser's own, also when the last row stands in a subspace's list,
+/// and whether that list is asked at all is SH-9's answer. The function has
+/// no precondition and never panics.
+pub fn select_asks_page(selection: usize, shown: usize) -> (asks: bool)
+    ensures
+        asks == spec_select_asks_page(selection, shown),
+        asks <==> selection + 1 >= shown,
+        shown == 0 ==> asks,
+        selection + 1 < shown ==> !asks,
+{
+    shown == 0 || selection >= shown - 1
+}
+
+/// Whether a membership is that of an account that has joined (SH-15).
+fn has_joined(membership: Option<Membership>) -> (joined: bool)
+    ensures
+        joined == (membership == Some(Membership::Joined)),
+{
+    matches!(membership, Some(Membership::Joined))
+}
+
+/// Decides what `Open` on a space browser's selected row does. `selected`
+/// is the row the selection rests on, or `None` when the browser shows no
+/// row.
+///
+/// SH-15: without a row nothing opens. A subspace opens in a space browser
+/// of its own, whatever the account's membership of it. A room opens its
+/// timeline exactly when the account has joined it. Every other room, one
+/// the account's client does not hold included, asks whether to join it and
+/// opens nothing: no timeline opens for a room the account has not joined,
+/// and no answer joins a room. The function has no precondition and never
+/// panics.
+pub fn open_answer(selected: Option<SelectedChild>) -> (answer: OpenAnswer)
+    ensures
+        answer == spec_open_answer(selected),
+        answer is NothingSelected <==> selected is None,
+        selected matches Some(child) ==> (answer is Browser <==> child.is_space),
+        answer is Timeline <==> (selected matches Some(child) && !child.is_space && child.membership
+            == Some(Membership::Joined)),
+        answer is AskJoin <==> (selected matches Some(child) && !child.is_space && child.membership
+            != Some(Membership::Joined)),
+{
+    match selected {
+        None => OpenAnswer::NothingSelected,
+        Some(child) => {
+            if child.is_space {
+                OpenAnswer::Browser
+            } else if has_joined(child.membership) {
+                OpenAnswer::Timeline
+            } else {
+                OpenAnswer::AskJoin
+            }
+        },
+    }
+}
+
+/// Decides what `Join` on a space browser's selected row does. `selected`
+/// is the row the selection rests on, or `None` when the browser shows no
+/// row.
+///
+/// SH-15: without a row nothing is joined. A room or subspace the account
+/// has joined is not joined again. Every other one asks whether to join it:
+/// the join itself waits for the user's confirmation. The function has no
+/// precondition and never panics.
+pub fn join_answer(selected: Option<SelectedChild>) -> (answer: JoinAnswer)
+    ensures
+        answer == spec_join_answer(selected),
+        answer is NothingSelected <==> selected is None,
+        answer is AlreadyJoined <==> (selected matches Some(child) && child.membership == Some(
+            Membership::Joined,
+        )),
+        answer is AskJoin <==> (selected matches Some(child) && child.membership != Some(
+            Membership::Joined,
+        )),
+{
+    match selected {
+        None => JoinAnswer::NothingSelected,
+        Some(child) => {
+            if has_joined(child.membership) {
+                JoinAnswer::AlreadyJoined
+            } else {
+                JoinAnswer::AskJoin
+            }
+        },
+    }
+}
+
 /// SH-1. Only the panel's account: an account may page a space's hierarchy
 /// for a panel exactly when the panel's context is that account and that
 /// space. Another account that has joined the space may not.
@@ -1140,6 +1314,48 @@ pub proof fn lemma_sh12_sh13_what_a_row_takes(list: Option<u64>, is_space: bool,
         spec_expand_answer(is_space, expanded) is Expand <==> is_space && !expanded,
         !is_space ==> spec_expand_answer(is_space, expanded) is NotASpace,
         is_space && expanded ==> spec_expand_answer(is_space, expanded) is AlreadyShown,
+{
+}
+
+/// SH-14. The last row asks for a page: the selection asks exactly when no
+/// row shown stands after it. So the last row asks, a browser that shows
+/// no row asks wherever its selection is, no row before the last asks, and
+/// a selection that asks still asks from any later place.
+pub proof fn lemma_sh14_the_last_row_asks_for_a_page(selection: usize, shown: usize, later: usize)
+    ensures
+        spec_select_asks_page(selection, shown) <==> selection + 1 >= shown,
+        spec_select_asks_page(selection, 0),
+        shown > 0 ==> spec_select_asks_page((shown - 1) as usize, shown),
+        selection + 1 < shown ==> !spec_select_asks_page(selection, shown),
+        spec_select_asks_page(selection, shown) && later >= selection ==> spec_select_asks_page(
+            later,
+            shown,
+        ),
+{
+}
+
+/// SH-15. What `Open` and `Join` do with the selected row. Without a row
+/// both do nothing. `Open` gives a subspace a browser whatever the
+/// membership, a room its timeline exactly when the account has joined it,
+/// and asks to join every other room. `Join` refuses exactly what the
+/// account has joined and asks for everything else, a subspace included. So
+/// where `Open` asks to join, `Join` asks too.
+pub proof fn lemma_sh15_what_open_and_join_do(is_space: bool, membership: Option<Membership>)
+    ensures
+        spec_open_answer(None) is NothingSelected,
+        spec_join_answer(None) is NothingSelected,
+        spec_open_answer(Some(SelectedChild { is_space: true, membership })) is Browser,
+        spec_open_answer(Some(SelectedChild { is_space: false, membership })) is Timeline
+            <==> membership == Some(Membership::Joined),
+        spec_open_answer(Some(SelectedChild { is_space: false, membership })) is AskJoin
+            <==> membership != Some(Membership::Joined),
+        spec_open_answer(Some(SelectedChild { is_space: false, membership: None })) is AskJoin,
+        spec_join_answer(Some(SelectedChild { is_space, membership })) is AlreadyJoined
+            <==> membership == Some(Membership::Joined),
+        spec_join_answer(Some(SelectedChild { is_space, membership })) is AskJoin <==> membership
+            != Some(Membership::Joined),
+        spec_open_answer(Some(SelectedChild { is_space, membership })) is AskJoin
+            ==> spec_join_answer(Some(SelectedChild { is_space, membership })) is AskJoin,
 {
 }
 

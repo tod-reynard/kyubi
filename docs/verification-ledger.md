@@ -11158,3 +11158,91 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   it: every arrival passes what the call before left waiting. A panel
   that passed none while a send waited would not be refused, which is
   why "passes the send it holds" is listed under "Not proved".
+
+### 2026-12-07, Space hierarchy paging (the page a selection asks for, and what Open and Join do), verified
+
+- **Component and properties**:
+  [28. Space hierarchy paging](verification.md#28-space-hierarchy-paging),
+  in `kyubi-core::space`. This entry continues
+  [the one on a browser's rows](#2026-12-06-space-hierarchy-paging-a-browsers-rows-and-the-send-that-waits-verified),
+  which listed these two decisions as left in the shell. Attempted and
+  proved at the frozen-spec commit, both new: SH-14 and SH-15.
+  - SH-14 is `select_asks_page` over the selection's place and the
+    number of rows shown; `lemma_sh14_the_last_row_asks_for_a_page`.
+  - SH-15 is `open_answer` and `join_answer` over a `SelectedChild`
+    (whether the row is a space, and the account's membership as
+    `Option<Membership>`, the type SH-8 reads), or none without a
+    selection; `lemma_sh15_what_open_and_join_do`.
+
+  No existing specification changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)); harness, effort and
+    advisor as in the first entry of this date. The advisor said of this
+    one: to pass the child's whole membership and not a flag the shell
+    worked out, and to put the case of no selection in the core.
+  - Proof: none was written. The three functions are straight-line, and
+    Verus accepted them and both lemmas as committed, without a hint.
+    The verus-prover adds its line here when it has run the gate on the
+    frozen-spec commit.
+
+- **Size**: 67 exec lines and 66 proof lines added (25 spec, 41 proof),
+  ratio 1.0, in `space.rs`; `fmt.rs` gained the three `Debug` impls.
+  Counted by a script written for this task to the definition the first
+  entry of 2026-11-29 gives, over the lines the file gained; the exec
+  lines include the three type definitions.
+
+- **Effort**: about 40 minutes in the session of the first entry of this
+  date, with its documents. The focused run on the module gave 54
+  verified, 0 errors on its first run. The gate in the crate gave 3,042
+  verified and 1 error, the lemma that SA-15's entry leaves open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the specifier checked
+  the specification against:
+  - the shell's code it replaces, line by line: `browser_select`'s
+    `ui.selection + 1 >= len` after `move_in`, with `len == 0` giving
+    true; `browser_open`'s three branches and `browser_join`'s refusal,
+    each of which compares `child.membership` with `Joined` alone;
+  - the largest numbers: `select_asks_page` compares `selection` with
+    `shown - 1` only where `shown` is not zero, and the specification
+    adds over the integers;
+  - rules written apart from it, in `kyubi-matrix`'s
+    `tests/room_list.rs`: `sh14_` counts the rows after the selection
+    for every selection over every number of rows up to eight and at the
+    largest numbers, and `sh15_` runs both functions over every
+    membership and both kinds of row against a table written from the
+    rule's sentence. Both passed against the core in a scratch crate
+    that depends on `kyubi-core` alone; CI is the first to run them in
+    their own crate ([D72](architecture.md#decision-records)).
+
+  The readings are in section 28 for the owner. None changes what the
+  shell did: an empty browser asks for a page on any move, a subspace
+  opens a browser whether or not the account has joined it, and a room
+  the account is banned from is asked about like any other it has not
+  joined.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: neither function has a caller yet:
+  `browser_select`, `browser_open` and `browser_join` still decide for
+  themselves, and TODO.md says what each is to call. The conversion of
+  the shell's membership, variant by variant, and of the selected row.
+  The choice of the selected row's list for `spaces::LoadMore` and
+  `spaces::Preview` is still read off the selection in the shell.
+
+- **Notes**: SH-14 answers only whether the selection asks. Which list
+  is asked (the browser's own) is in its documentation and in section
+  28, and whether that list is asked at all stays `may_ask_page`'s
+  answer, which the browser's `page` already asks.

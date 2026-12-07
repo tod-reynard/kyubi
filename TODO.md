@@ -730,13 +730,39 @@ What M6 built is under Done. What is left of the rules in
       the reply;
   - a browser asks its own list for the next page when the selection
     reaches the last row shown (`browser_select`, since 2026-12-03),
-    also when that row stands in a subspace's list. The rule is a
-    decision over two numbers and belongs in the core beside SH-9;
+    also when that row stands in a subspace's list. Specified 2026-12-07
+    as the core's `select_asks_page`
+    ([§28](docs/verification.md#28-space-hierarchy-paging), SH-14), in
+    the frozen-spec commit "Freeze the spec of SH-14 and SH-15"; no
+    shell code asks it yet.
+    - For the verus-prover: Verus accepted `select_asks_page` and
+      `lemma_sh14_the_last_row_asks_for_a_page` as committed. Run the
+      gate and confirm them.
+    - For the shell: `browser_select` passes the selection after the
+      move and `ui.shown().len()` to `select_asks_page` in place of its
+      own `ui.selection + 1 >= len`, and calls `page` when it answers
+      yes. Done when the shell holds no comparison of the two numbers
+      and the browser's paging tests pass unchanged;
   - `spaces::Open` and `spaces::Join` read a child's membership
     themselves (a subspace opens a browser, a joined room its timeline,
-    any other room asks to join; a joined room is not joined again): the
-    same kind of decision, in `browser_open` and `browser_join` since
-    2026-12-03.
+    any other room asks to join; a joined room is not joined again), in
+    `browser_open` and `browser_join` since 2026-12-03. Specified
+    2026-12-07 as the core's `open_answer` and `join_answer` (SH-15), in
+    the same commit; no shell code asks them yet.
+    - For the verus-prover: Verus accepted both functions and
+      `lemma_sh15_what_open_and_join_do` as committed. Run the gate and
+      confirm them, add its line to the ledger entry "Space hierarchy
+      paging (the page a selection asks for, and what Open and Join
+      do)".
+    - For the shell: `browser_open` and `browser_join` pass the selected
+      row as a `SelectedChild` (`child.is_space`, and the child's
+      membership converted variant by variant to the core's, with the
+      shell's `None` as none), or none without a selection, and do what
+      the answer says: `Browser` is `open_browser`, `Timeline` is
+      `open_room`, `AskJoin` is `ask_join`, `AlreadyJoined` and
+      `NothingSelected` are the two refusals they show today. Done when
+      neither function compares a membership itself and a view test
+      covers each answer.
 
   Both things this item also asked of the core are written since
   2026-12-05: the actor's state is the core's (the item "The account
