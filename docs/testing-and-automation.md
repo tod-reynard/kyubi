@@ -2580,11 +2580,13 @@ session:
   checks that `just e2e-up` did) and writes the fixture file (below);
 - `kyubi-ctl fixture login <user>` adds a fixture user as a kyubi
   account through the account-manager actions, so login itself is
-  exercised; `kyubi-ctl fixture remove <account>` removes one. Since
-  2026-12-07, for a user the fixture holds a recovery key for, it then
-  dispatches `account_manager::Recover` with the key and waits for the
-  snapshot's account `recovery` to say `recovered` (or fails on
-  `failed`), and its answer carries `recovery`;
+  exercised; `kyubi-ctl fixture remove <account>` removes one, through
+  the account manager's removal dialog (built 2026-12-07, M6 R6-A,
+  tested against a fake endpoint). Since 2026-12-07, for a user the
+  fixture holds a recovery key for, it then dispatches
+  `account_manager::Recover` with the key and waits for the snapshot's
+  account `recovery` to say `recovered` (or fails on `failed`), and its
+  answer carries `recovery`;
 - `kyubi-ctl peer <peer> send`, `react`, `invite`, `join` and `verify`
   act as a scripted peer, by automation alias; built so far, with the
   fixture role and room name as arguments: `send` and `wait`, and since

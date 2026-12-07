@@ -69,6 +69,10 @@ mod poll_dialog;
 mod preset_tests;
 pub use poll_dialog::PollDraftSnap;
 mod receipts;
+mod removal;
+pub use removal::RemovalSnap;
+#[cfg(test)]
+mod removal_tests;
 mod reporting;
 mod rich_rows;
 mod room_picker;
@@ -93,6 +97,7 @@ pub use hints::actions as hint_actions;
 pub use members::actions as members_actions;
 pub use pins::actions as pins_actions;
 pub use poll_dialog::actions as poll_dialog_actions;
+pub use removal::removal_actions as account_removal_actions;
 pub use reporting::actions as report_dialog_actions;
 pub use rich_rows::actions as rich_text_actions;
 use row_actions::{Act, TimelineUi};
@@ -242,6 +247,9 @@ pub struct Workspace {
     /// The account manager panels' selections and rename dialogs
     /// (`account_manager.rs`).
     manager: account_manager::ManagerUi,
+    /// The account manager panels' removal dialogs and the removal run
+    /// (`removal.rs`).
+    removal: removal::RemovalUi,
     /// Automatic read receipts and typing notices (`receipts.rs`).
     receipts: receipts::ReceiptsUi,
     /// The desktop notifications this window posted (`notifier.rs`).
@@ -312,6 +320,7 @@ impl Workspace {
             poll_dialogs: poll_dialog::PollDialogs::default(),
             review_dialogs: attachment_review::ReviewDialogs::default(),
             manager: account_manager::ManagerUi::default(),
+            removal: removal::RemovalUi::default(),
             receipts: receipts::ReceiptsUi::default(),
             notifier: notifier::Notifier::default(),
             title: None,
@@ -420,7 +429,11 @@ impl Workspace {
     /// The homeservers of the accounts in this window, as they were
     /// entered, for the automation endpoint's fixture-session check.
     pub fn account_homeservers(&self) -> Vec<String> {
-        self.accounts.iter().map(|a| a.homeserver.clone()).collect()
+        self.accounts
+            .iter()
+            .filter(|a| !a.removed)
+            .map(|a| a.homeserver.clone())
+            .collect()
     }
 
     /// The idle signal's inputs: how many operations the UI waits on are in
@@ -430,6 +443,7 @@ impl Workspace {
         let busy = self.pending_logins
             + self.pending_recoveries
             + self.manager.pending
+            + self.removal.pending
             + self.accounts.iter().map(|a| a.handle.busy()).sum::<usize>();
         (busy, self.data_revision)
     }
@@ -522,6 +536,7 @@ impl Workspace {
                             });
                         }
                         this.accounts.push(AccountModel {
+                            removed: false,
                             acct: started.acct,
                             handle: Arc::new(started.handle),
                             label: started.added.label,
@@ -704,7 +719,7 @@ impl Workspace {
     /// Browses account `index` (from 0) on the rail: its pinned tab first,
     /// with the first room selected. Only that account's actor is asked.
     fn browse_account(&mut self, index: usize, cx: &mut Context<'_, Self>) {
-        let Some(model) = self.accounts.get(index) else {
+        let Some(model) = self.accounts.get(index).filter(|m| !m.removed) else {
             self.status = Some("Refused: no account at that place on the rail".into());
             cx.notify();
             return;
@@ -723,8 +738,11 @@ impl Workspace {
     }
 
     /// Moves along the rail by one account, where the core says (NV-2).
+    /// The rail lists the accounts that are not removed.
     fn step_account(&mut self, step: Step, cx: &mut Context<'_, Self>) {
-        if let Some(next) = move_in(Some(self.nav.account), self.accounts.len(), step) {
+        let live = self.live_accounts();
+        let at = live.iter().position(|&i| i == self.nav.account);
+        if let Some(&next) = move_in(at, live.len(), step).and_then(|place| live.get(place)) {
             self.browse_account(next, cx);
         }
     }
@@ -1074,6 +1092,7 @@ impl Workspace {
         self.keep_poll_dialogs(&live);
         self.keep_review_dialogs(&live);
         self.keep_manager(&live);
+        self.keep_removal(&live);
         for panel in panels {
             match self.panel_kind(panel) {
                 PanelKind::Timeline(..) if !self.composers.contains_key(&panel.raw()) => {
@@ -1375,7 +1394,11 @@ impl Workspace {
                 .map(|(i, a)| AccountSnap {
                     index: i + 1,
                     label: a.label.clone(),
-                    state: accounts::state_name(a.state),
+                    state: if a.removed {
+                        "removed"
+                    } else {
+                        accounts::state_name(a.state)
+                    },
                     rooms: a.rooms.len(),
                     recovery: self.recoveries.get(&i).copied(),
                 })
@@ -1435,6 +1458,7 @@ impl Workspace {
                         .accounts
                         .iter()
                         .enumerate()
+                        .filter(|(_, a)| !a.removed)
                         .map(|(i, a)| RailSnap {
                             account: i + 1,
                             label: a.label.clone(),
@@ -1803,6 +1827,9 @@ impl Workspace {
             let kind = self.panel_kind(panel);
             let view = self.panel_view_name(panel);
             let key_context = match kind {
+                PanelKind::View(ViewKind::AccountManager) if self.removing(panel.raw()) => {
+                    "AccountManager removing"
+                }
                 PanelKind::View(ViewKind::AccountManager) if self.renaming(panel.raw()) => {
                     "AccountManager renaming"
                 }
@@ -1988,6 +2015,7 @@ impl Workspace {
             .accounts
             .iter()
             .enumerate()
+            .filter(|(_, a)| !a.removed)
             .map(|(i, a)| {
                 let selected = i == account;
                 div()
@@ -2195,36 +2223,45 @@ impl Workspace {
         let t = self.tokens.clone();
         let p = panel.raw();
         let selected = self.manager_selection(p);
+        let live = self.live_accounts();
         let list = div()
             .id(SharedString::from(format!("accounts-{p}")))
             .role(Role::List)
             .aria_label("Accounts")
             .flex()
             .flex_col()
-            .children(self.accounts.iter().enumerate().map(|(i, a)| {
+            .children(live.iter().enumerate().filter_map(|(place, &i)| {
+                let a = self.accounts.get(i)?;
                 let state = accounts::state_name(a.state);
                 let chosen = selected == Some(i);
-                div()
-                    .id(SharedString::from(format!("account-{p}-{i}")))
-                    .role(Role::ListItem)
-                    .aria_label(format!("{}, {state}", a.label))
-                    .aria_selected(chosen)
-                    .aria_position_in_set(i + 1)
-                    .aria_size_of_set(self.accounts.len())
-                    .accessibility_id(format!("kyubi.panel.account_manager.{p}.entry.{}", i + 1))
-                    .flex()
-                    .flex_row()
-                    .gap_2()
-                    .when(chosen, |d| d.bg(t.accent_bg))
-                    .on_a11y_action(
-                        gpui::AccessibleAction::Click,
-                        a11y::select_handler(
-                            Some(p),
-                            Box::new(account_manager::manager_actions::Select { account: i + 1 }),
-                        ),
-                    )
-                    .child(a.label.clone())
-                    .child(div().text_color(t.muted).child(state))
+                Some(
+                    div()
+                        .id(SharedString::from(format!("account-{p}-{i}")))
+                        .role(Role::ListItem)
+                        .aria_label(format!("{}, {state}", a.label))
+                        .aria_selected(chosen)
+                        .aria_position_in_set(place + 1)
+                        .aria_size_of_set(live.len())
+                        .accessibility_id(format!(
+                            "kyubi.panel.account_manager.{p}.entry.{}",
+                            i + 1
+                        ))
+                        .flex()
+                        .flex_row()
+                        .gap_2()
+                        .when(chosen, |d| d.bg(t.accent_bg))
+                        .on_a11y_action(
+                            gpui::AccessibleAction::Click,
+                            a11y::select_handler(
+                                Some(p),
+                                Box::new(account_manager::manager_actions::Select {
+                                    account: i + 1,
+                                }),
+                            ),
+                        )
+                        .child(a.label.clone())
+                        .child(div().text_color(t.muted).child(state)),
+                )
             }));
         div()
             .flex()
@@ -2232,6 +2269,7 @@ impl Workspace {
             .gap_1()
             .child(list)
             .children(self.render_rename_dialog(p))
+            .children(self.render_removal_dialog(p))
             .into_any_element()
     }
 
@@ -3161,6 +3199,36 @@ impl Render for Workspace {
                     this.open_rename(cx);
                 },
             ))
+            .on_action(cx.listener(
+                |this, _: &account_manager::manager_actions::RemoveAccount, _, cx| {
+                    this.open_removal(kyubi_core::storage::RemovalKind::Remove, cx);
+                },
+            ))
+            .on_action(cx.listener(
+                |this, _: &account_manager::manager_actions::ForgetAccount, _, cx| {
+                    this.open_removal(kyubi_core::storage::RemovalKind::ForgetLocally, cx);
+                },
+            ))
+            .on_action(
+                cx.listener(|this, _: &removal::removal_actions::Confirm, w, cx| {
+                    this.removal_step(removal::RemovalAct::Confirm, w, cx);
+                }),
+            )
+            .on_action(cx.listener(
+                |this, _: &removal::removal_actions::ConfirmKeyLoss, w, cx| {
+                    this.removal_step(removal::RemovalAct::ConfirmKeyLoss, w, cx);
+                },
+            ))
+            .on_action(
+                cx.listener(|this, _: &removal::removal_actions::KeepSettings, w, cx| {
+                    this.removal_step(removal::RemovalAct::KeepSettings, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &removal::removal_actions::Cancel, w, cx| {
+                    this.removal_step(removal::RemovalAct::Cancel, w, cx);
+                }),
+            )
             .on_action(cx.listener(
                 |this, _: &account_manager::rename_actions::Continue, w, cx| {
                     this.rename_step(account_manager::RenameAct::Continue, w, cx);

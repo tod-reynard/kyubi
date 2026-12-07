@@ -1,10 +1,9 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! `fixture load` and `fixture reset`
+//! `fixture load`, `fixture remove` and `fixture reset`
 //! ([testing-and-automation.md](../../../docs/testing-and-automation.md#test-account-control)).
-//! `fixture login` is in `main.rs`; `fixture remove` waits on an action that
-//! removes an account (TODO.md, "Removing an account").
+//! `fixture login` is in `main.rs`.
 
 use std::path::Path;
 use std::time::Duration;
@@ -86,6 +85,136 @@ pub(crate) fn reset(cli: &Cli, root: &Path, timeout: Duration) -> Result<Value, 
     out["reset"] = true.into();
     out["stopped"] = stopped.into();
     Ok(out)
+}
+
+/// How `fixture remove` removes an account.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RemoveHow {
+    /// "Forget locally" rather than "Remove account": no sign-out.
+    pub(crate) forget: bool,
+    /// Keep the account's settings.
+    pub(crate) keep_settings: bool,
+}
+
+/// `fixture remove <account>`: removes one account, `acct:<n>` or `<n>`,
+/// through the account manager's own actions, as a user does: it opens or
+/// focuses the account manager (`workspace::OpenAccountManager`), selects
+/// the account (`account_manager::Select`), opens the removal dialog
+/// (`account_manager::RemoveAccount`, or `ForgetAccount` with `--forget`),
+/// keeps the settings with `--keep-settings` (`account_removal::KeepSettings`)
+/// and confirms (`account_removal::Confirm`). A fixture account is
+/// throwaway, so when the dialog warns that encrypted history becomes
+/// unreadable, it goes on (`account_removal::ConfirmKeyLoss`). It waits
+/// until the snapshot's account says `removed`, and fails when the run
+/// stops at a step. One account per call (D11).
+pub(crate) fn remove(
+    root: &Path,
+    account: &str,
+    how: RemoveHow,
+    timeout: Duration,
+) -> Result<Value, Failure> {
+    use kyubi_automation_proto::{PanelModel, Response};
+
+    let n: usize = account
+        .strip_prefix("acct:")
+        .unwrap_or(account)
+        .parse()
+        .ok()
+        .filter(|&n| n > 0)
+        .ok_or_else(|| Failure::new(2, "Usage", "remove takes an account: acct:<n> or <n>"))?;
+    let reference = format!("acct:{n}");
+    let snapshot = || match crate::call(root, &Request::Snapshot { unredacted: false })? {
+        Response::Snapshot(snapshot) => Ok(snapshot),
+        other => Err(crate::unexpected(&other)),
+    };
+    let state = snapshot()?
+        .accounts
+        .iter()
+        .find(|a| a.reference == reference)
+        .map(|a| a.state.clone())
+        .ok_or_else(|| Failure::new(2, "Usage", "no account with that reference"))?;
+    if state == "removed" {
+        return Err(Failure::new(2, "Usage", "that account is already removed"));
+    }
+    let act = |action: &str, args: Value| -> Result<(), Failure> {
+        crate::dispatched(crate::call(
+            root,
+            &Request::Do {
+                action: action.to_owned(),
+                args,
+                panel: None,
+            },
+        )?)
+        .map(|_changed| ())
+    };
+    act("workspace::OpenAccountManager", Value::Null)?;
+    act("account_manager::Select", json!({ "account": n }))?;
+    act(
+        if how.forget {
+            "account_manager::ForgetAccount"
+        } else {
+            "account_manager::RemoveAccount"
+        },
+        Value::Null,
+    )?;
+    if how.keep_settings {
+        act("account_removal::KeepSettings", Value::Null)?;
+    }
+    act("account_removal::Confirm", Value::Null)?;
+    let started = std::time::Instant::now();
+    let mut key_loss_confirmed = false;
+    loop {
+        let now = snapshot()?;
+        if now
+            .accounts
+            .iter()
+            .any(|a| a.reference == reference && a.state == "removed")
+        {
+            return Ok(json!({
+                "account": reference,
+                "removed": true,
+                "kind": if how.forget { "forget_locally" } else { "remove" },
+                "keep_settings": how.keep_settings,
+                "key_loss_confirmed": key_loss_confirmed,
+            }));
+        }
+        let dialog = crate::view::panel_by_id(&now, now.focus_panel).and_then(|p| match &p.model {
+            Some(PanelModel::AccountManager { removal, .. }) => removal.as_ref(),
+            _ => None,
+        });
+        match dialog.map(|d| (d.stage.as_str(), d.step.clone())) {
+            Some(("key_loss", _)) if !key_loss_confirmed => {
+                key_loss_confirmed = true;
+                act("account_removal::ConfirmKeyLoss", Value::Null)?;
+            }
+            Some(("failed", step)) => {
+                return Err(Failure::new(
+                    1,
+                    "Failed",
+                    format!(
+                        "the removal stopped at {}; see the status line",
+                        step.as_deref().unwrap_or("a step")
+                    ),
+                ));
+            }
+            Some(("confirm", _)) => {
+                return Err(Failure::new(
+                    1,
+                    "Refused",
+                    "the removal did not begin; see the status line",
+                ));
+            }
+            _ => {}
+        }
+        if started.elapsed() > timeout {
+            return Err(Failure::new(
+                1,
+                "Timeout",
+                "the account was not removed in time; see the status line",
+            ));
+        }
+        crate::pause(250);
+    }
 }
 
 fn remove_root(root: &Path) -> std::io::Result<()> {

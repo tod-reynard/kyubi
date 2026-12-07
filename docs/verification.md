@@ -7710,8 +7710,11 @@ the submodule `storage::removal` (ledger entry "Storage decisions
 (removing an account)"): whether a removal begins, which step it takes
 next, and what a failed step does to it. Everything but one lemma about
 the order verified as committed, and the verus-prover proved that lemma
-the same day, so ST-13 to ST-17 are verified; nothing removes an account
-yet ([TODO.md](../TODO.md)).
+the same day, so ST-13 to ST-17 are verified. Since 2026-12-07 (M6 R6-A)
+the shell removes accounts through them: the account manager in
+`kyubi-matrix` holds the one `Removals`, `account::removal` has an
+effect for each step that takes the ticket, and `kyubi-ui`'s account
+manager starts the run ([TODO.md](../TODO.md), "Removing an account").
 
 *Sketch of the mode check (as specified):*
 
@@ -7913,18 +7916,18 @@ open the store when the answer is no; that kyubi creates its directories
 with `0700` and its files with `0600` whatever the umask; access the
 mode bits do not show, such as the owner being another user (Q159) or a
 parent directory that lets others replace this one. For ST-13 to ST-17:
-that anything removes an account, which nothing does yet; that the shell
-holds one `Removals` for the process, carries out each step for the
-ticket's account alone and nothing of an account without a ticket (a
-shell integration test of each effect path), reports truthfully whether
-a step succeeded, and hands every ticket back (a ticket that is dropped
-leaves the run busy until the process ends); that every step can be
-carried out again after a failure; what `DeleteSecrets` deletes under
-each secret store (ST-3, ST-4); that `ClosePanels` runs `close_account`
-in every window (LT-32) and `StopActor` tells the key pool; that the
-facts are read when the user confirms; the modules' `on_removed` hooks;
-orphan directories found at the next start; and the time between two
-removals the user asks for, which is the user's.
+that the shell holds one `Removals` for the process (the account
+manager's, since 2026-12-07), carries out each step for the ticket's
+account alone and nothing of an account without a ticket (a shell
+integration test of each effect path), reports truthfully whether a step
+succeeded, and hands every ticket back (a ticket that is dropped leaves
+the run busy until the process ends); that every step can be carried out
+again after a failure; what `DeleteSecrets` deletes under each secret
+store (ST-3, ST-4); that `ClosePanels` runs `close_account` in every
+window (LT-32) and `StopActor` tells the key pool; that the facts are
+read when the user confirms; the modules' `on_removed` hooks; orphan
+directories found at the next start; and the time between two removals
+the user asks for, which is the user's.
 
 ### 21. Log filter source
 
@@ -11237,7 +11240,7 @@ island lands.
 | Attachment decisions | `kyubi-media` | Every sniffed type gives a name in the reviewed set; original names seeded with dates, languages and counters never appear in `body` or `filename` unless kept; generated text is identical under every UI language; a corpus of photos, videos and documents with known metadata, through the real parsers, where no permit is issued for an unclean or unparsable item without a confirmation. Built for AT-9 to AT-17 (2026-12-07, `tests/processing.rs`): every combination of the action's inputs against the design's sentences written as code, with an unprocessed item's action compared with what `attachment_permit` answers; every JPEG marker code against the markers by name; PNG and WebP types and GIF blocks kept, dropped and misspelt; the `VP8X` flags for every byte; every list of up to five verdicts against a walk that stops at the first end; every orientation value against the `image` crate's `Orientation::from_exif`; and the eight blocks read back by `image`'s `Orientation::from_exif_chunk` and recognised, and not once a byte changes. Built for the processing step (2026-12-07, `tests/pipeline.rs`): synthetic JPEG, PNG, GIF, WebP, WAV, PDF, ZIP, text, WebM and TIFF files through the real parsers and the step, among them a JPEG with EXIF, a comment and trailing bytes stripped under original quality whose re-parse is clean, whose orientation block `image` reads, and which gets the permit under `refuse`, and a TIFF that no decoder takes and the step refuses. Built for the corpus (2026-12-07, `tests/corpus.rs`): 20 files written by real tools, not by kyubi (ffmpeg encoded them; ExifTool, Python's zipfile and the shell added made-up metadata, as `scripts/media-corpus.sh` records): a camera photo with a place, the device, its serial number, the owner, times, the software, a thumbnail, XMP and a comment; a motion photo with its video appended; ffmpeg's own JPEG and PNG; a screenshot PNG with text chunks and EXIF; still and animated WebP; an animated GIF with a comment; MP4 and QuickTime video with a place and the device; WebM; MP3, FLAC, Ogg, M4A and WAV with tags; a PDF with an incremental update adding its Info and XMP; a ZIP with times and comments; plain text; and a TIFF. The expectations come from what the script wrote: each file's parse as given finds each kind of thing the script put in it; under every combination of the settings, no file with metadata sent as it is gets a permit without a confirmation, a file whose parse failed (WebM, TIFF) gets none at all, a confirmation of every finding gets one exactly under `ask`, and a still image's re-encode stops with `Undecided`; a strip leaves none of the strings the script wrote; and the stripped camera photo carries kyubi's orientation block and gets the permit under `refuse`. The fixtures are made-up data, not photos of anyone's. Built for AT-18 and AT-19 (2026-12-07, `tests/saved.rs`): 347 offered names (plain, blank, each shell-interpreted extension in three spellings behind dots and spaces and after another extension) under every sniffed type and none, against the rule written with the standard library's string functions, with each answer checked not to be a name the shell interprets |
 | Cross-verifying own accounts (KV-9 to KV-12) | `kyubi-matrix` | The default and an unread setting permitting nothing; a pair listed in either order and at any place; all sixteen pairs of policies with and without the second confirmation; one account, one user, and the order of the reasons; equal keys, an absent key beside every other, keys of five other lengths, and a difference at each of the 32 bytes (`tests/cross_verify.rs`, 2026-12-07; nothing cross-verifies yet). Open: the key query and the signing call taking their permits |
 | The marker position (MK-2, MK-3) | `kyubi-ui` | Every registry of accounts with orders below 12 (4,096 of them, each list out of order): the position against the rank in a sorted copy, the same for the list reversed, colours of accounts fewer than eight positions apart differing; registries without a gap up to 40 accounts against `marker_colour`; every removal from every registry of orders below 10; the orders 0 and 8 as neighbours (`tests/core/markers.rs`, 2026-12-07; awaiting Q191, and `kyubi-ui` does not call the functions yet) |
-| Account removal (ST-13 to ST-17) | `kyubi-matrix` | Each of the four removals run to its end against the order of the design's numbered list; a second removal refused while one runs; a ticket of another run, account or step changing nothing; a failure at every step of every plan ending the run there; every combination of the key-loss facts (`tests/removal.rs`, 2026-12-07; nothing removes an account yet). Open: each effect path taking its ticket |
+| Account removal (ST-13 to ST-17) | `kyubi-matrix` | Each of the four removals run to its end against the order of the design's numbered list; a second removal refused while one runs; a ticket of another run, account or step changing nothing; a failure at every step of every plan ending the run there; every combination of the key-loss facts (`tests/removal.rs`, 2026-12-07). Each effect path taking its ticket and refusing another step's or another account's handle; a removal deleting the account's secrets, directories, settings and entry and nothing of another account, whose `order` stays; a removal run again over what is gone; a built client's directories deleted once it is dropped (`tests/removal_effects.rs`, 2026-12-07, M6 R6-A) |
 | Account state | `kyubi-matrix` | Every state under every step against tables written from the prose; every run of four events from every state for AS-4 and AS-8; the states entered from `Starting`; the actor's `StateCell` driven through soft and hard rejections from every state the actor enters, publishing the core's answer each time (`tests/account_state.rs`, 2026-12-05); for AS-9 to AS-15, every state under every edge against tables written from the States diagram, and every run of four edges from every state: only an unlock, a resume or a login starts an account, a signed-out account leaves by a login alone, a paused one by a resume, a rejected token or a stop, and no account under another policy than `tor` waits for Tor (`tests/account_edges.rs`, 2026-12-07; no actor takes these edges yet). Open: a running actor against a mock server whose `UnknownToken`, soft and hard, stops sync and sending |
 | Pending invites | `kyubi-matrix` | Random runs of the four inputs against a naive model written from accounts-and-crypto.md's prose: no send without a user input, without history only after a reported failure, no key for two invites; an actor test with a share made to fail that nothing is sent until a choice, that each choice sends once, and that an unknown key and a second outcome do nothing |
 | Verification actions | `kyubi-matrix`, `kyubi-ui` (the panel) | Every pair of a request state and a SAS state against the table; an actor test that a command its step does not take reaches no SDK call, `Cancel` after a finished SAS included; the SDK's own flow driven to each state, checking that every action the table allows there is one the SDK call acts on |

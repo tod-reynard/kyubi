@@ -1314,6 +1314,19 @@ document in brackets at the end of an entry is the one that raised it.
   spec change. Say no, yes in pixels only, or the local part only.
   [ui-and-keyboard.md, verification.md]
 
+- **Q210. What does "Remove account" do when it runs again after its
+  sign-out succeeded?** A removal run that signed the device out and
+  then failed at a later step keeps the registry entry
+  ([verification.md §20](verification.md#20-storage-decisions), ST-15),
+  and the user runs the removal again. Run again as "Remove account", it
+  fails at once at the sign-out: the token is revoked, or the actor has
+  stopped. Only "Forget locally" finishes it, and the account manager's
+  dialog (built 2026-12-07) does not say so. Should a sign-out the
+  server answers with an unknown token count as done, which is a change
+  to the core's run, or should the dialog offer "Forget locally" after a
+  failed run that had passed the sign-out? [accounts-and-crypto.md,
+  verification.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

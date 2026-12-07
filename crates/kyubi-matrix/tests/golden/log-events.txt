@@ -12,6 +12,10 @@ account.recovery_changed info state:string
 account.backup_changed info state:string
 account.device_changed info state:string
 account.recovery_enabled info ok:boolean
+account.signed_out info ok:boolean
+account.removal_began info kind:string,keep_settings:boolean
+account.removal_step info step:string,ok:boolean,next:string
+account.start_failed warn entry_removed:boolean
 account.invite_sent info history:boolean,ok:boolean
 account.command_failed warn command:string
 account.server_facts info versions:number,flags:number,capabilities:number

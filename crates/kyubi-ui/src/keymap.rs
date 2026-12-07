@@ -521,12 +521,25 @@ fn rows() -> Vec<Row> {
         const AM: &str = "AccountManager && !Input";
         const DIALOG: &str = "AccountManager && renaming && !Input";
         const FIELD: &str = "DeviceRenameName > Input";
+        // The removal dialog's keys are no bare printable keys, so both
+        // presets have them. `shift-d` and `shift-f` type a letter, so they
+        // are the vim-like preset's alone, as `r` is; `standard` reaches
+        // `account_manager::RemoveAccount` and `ForgetAccount` from the
+        // palette (D50: what has no chord stays in the palette).
+        const REMOVING: &str = "AccountManager && removing && !Input";
+        use crate::workspace::account_removal_actions as removal;
         rows.extend([
             vim("j", manager::SelectNext, AM),
             both("down", manager::SelectNext, AM),
             vim("k", manager::SelectPrev, AM),
             both("up", manager::SelectPrev, AM),
             vim("r", manager::RenameDevice, AM),
+            vim("shift-d", manager::RemoveAccount, AM),
+            vim("shift-f", manager::ForgetAccount, AM),
+            both("enter", removal::Confirm, REMOVING),
+            both("ctrl-enter", removal::ConfirmKeyLoss, REMOVING),
+            both("alt-k", removal::KeepSettings, REMOVING),
+            both("escape", removal::Cancel, REMOVING),
             both("enter", rename::Continue, DIALOG),
             both("escape", rename::Cancel, DIALOG),
             both("enter", rename::Submit, FIELD),

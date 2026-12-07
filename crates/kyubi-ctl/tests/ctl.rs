@@ -17,8 +17,8 @@ use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOpt
 use kyubi_automation_proto::{
     AccountSnapshot, ActionInfo, DISCOVERY_DIR, Discovery, EntrySnapshot, NodeSnapshot,
     NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, RailSnapshot,
-    RegionSnapshot, Reply, Request, Response, RowSnapshot, RowThreadSnapshot, SendAsSnapshot,
-    Snapshot, Stamp, TabSnapshot,
+    RegionSnapshot, RemovalSnapshot, Reply, Request, Response, RowSnapshot, RowThreadSnapshot,
+    SendAsSnapshot, Snapshot, Stamp, TabSnapshot,
 };
 use serde_json::{Value, json};
 
@@ -244,8 +244,11 @@ const STAMP: Stamp = Stamp {
     frame: 42,
 };
 
-/// Serves one connection: one request per line, answered from [`answer`].
-fn serve(stream: interprocess::local_socket::Stream, dialog: bool) {
+/// How a fake endpoint answers a request.
+type Respond = std::sync::Arc<dyn Fn(&Request) -> Response + Send + Sync>;
+
+/// Serves one connection: one request per line, answered by `respond`.
+fn serve(stream: interprocess::local_socket::Stream, respond: &Respond) {
     let mut reader = BufReader::new(stream);
     let mut line = String::new();
     while reader.read_line(&mut line).is_ok_and(|n| n > 0) {
@@ -254,7 +257,7 @@ fn serve(stream: interprocess::local_socket::Stream, dialog: bool) {
         };
         let reply = Reply {
             at: (!matches!(request, Request::Hello { .. })).then_some(STAMP),
-            response: answer(&request, dialog),
+            response: respond(&request),
         };
         let mut out = serde_json::to_string(&reply).expect("a reply should encode");
         out.push('\n');
@@ -273,6 +276,11 @@ fn fake_app(root: &Path) -> u64 {
 
 /// As [`fake_app`], with the timeline's send-as dialog open when `dialog`.
 fn fake_app_with(root: &Path, dialog: bool) -> u64 {
+    fake_app_answering(root, std::sync::Arc::new(move |r| answer(r, dialog)))
+}
+
+/// A fake endpoint for `root` that answers with `respond`.
+fn fake_app_answering(root: &Path, respond: Respond) -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
     let (endpoint, listener) = if cfg!(windows) {
@@ -300,7 +308,7 @@ fn fake_app_with(root: &Path, dialog: bool) -> u64 {
     let listener = listener.expect("the fake endpoint should listen");
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            serve(stream, dialog);
+            serve(stream, &respond);
         }
     });
     let started_at = 1_700_000_000_000 + n;
@@ -812,4 +820,132 @@ fn the_data_root_variable_and_pid_choose_the_instance() {
     assert_eq!(value["error"]["kind"], "NoInstance");
     let _gone = std::fs::remove_file(recording(&root, started_at));
     let _gone = std::fs::remove_dir_all(&root);
+}
+
+/// What the removal fake was told and where its dialog is.
+#[derive(Default)]
+struct RemovalFake {
+    /// Whether the dialog warns of the loss of keys after `Confirm`.
+    key_loss: bool,
+    /// Each action dispatched, with its arguments.
+    done: Vec<(String, Value)>,
+    /// The dialog's stage, while it is open.
+    stage: Option<&'static str>,
+    removed: bool,
+}
+
+/// The canned snapshot with an account manager focused, holding the
+/// removal fake's dialog, and `acct:1` removed once the fake removed it.
+fn removal_snapshot(fake: &RemovalFake) -> Snapshot {
+    let mut snap = snapshot(false, false);
+    let manager = PanelSnapshot {
+        id: 5,
+        view: "account_manager".to_owned(),
+        label: "Accounts".to_owned(),
+        model: Some(PanelModel::AccountManager {
+            selected: Some("acct:1".to_owned()),
+            rename: None,
+            removal: fake.stage.map(|stage| RemovalSnapshot {
+                account: "acct:1".to_owned(),
+                kind: "remove".to_owned(),
+                keep_settings: false,
+                stage: stage.to_owned(),
+                step: None,
+            }),
+        }),
+    };
+    snap.regions[0].tree = Some(NodeSnapshot::TabGroup {
+        id: "2.0".to_owned(),
+        panels: vec![manager],
+        active: 0,
+        collapsed: false,
+    });
+    snap.focus_panel = 5;
+    if fake.removed {
+        "removed".clone_into(&mut snap.accounts[0].state);
+    }
+    snap
+}
+
+/// A fake app whose account manager removes `acct:1` as the app's
+/// dialog does: `Confirm` removes it, or, with `key_loss`, shows the
+/// warning first, and `ConfirmKeyLoss` then removes it.
+fn removal_app(
+    root: &Path,
+    key_loss: bool,
+) -> (u64, std::sync::Arc<std::sync::Mutex<RemovalFake>>) {
+    let fake = std::sync::Arc::new(std::sync::Mutex::new(RemovalFake {
+        key_loss,
+        ..RemovalFake::default()
+    }));
+    let state = std::sync::Arc::clone(&fake);
+    let started_at = fake_app_answering(
+        root,
+        std::sync::Arc::new(move |request| {
+            let mut fake = state.lock().unwrap();
+            match request {
+                Request::Snapshot { .. } => Response::Snapshot(Box::new(removal_snapshot(&fake))),
+                Request::Do { action, args, .. } => {
+                    fake.done.push((action.clone(), args.clone()));
+                    match action.as_str() {
+                        "account_manager::RemoveAccount" => fake.stage = Some("confirm"),
+                        "account_removal::Confirm" if fake.key_loss => {
+                            fake.stage = Some("key_loss");
+                        }
+                        "account_removal::Confirm" | "account_removal::ConfirmKeyLoss" => {
+                            fake.stage = None;
+                            fake.removed = true;
+                        }
+                        _ => {}
+                    }
+                    Response::Dispatched {
+                        revision_changed: true,
+                    }
+                }
+                other => answer(other, false),
+            }
+        }),
+    );
+    (started_at, fake)
+}
+
+/// `fixture remove` removes one account through the account manager's own
+/// actions, in a user's order, goes on past the key-loss warning when the
+/// dialog shows it, and answers once the snapshot says `removed`; an
+/// account that is already removed, or a reference that is not one, is a
+/// usage error.
+#[test]
+fn fixture_remove_drives_the_dialog_until_the_account_is_removed() {
+    for key_loss in [false, true] {
+        let root = temp_root("remove");
+        let (started_at, fake) = removal_app(&root, key_loss);
+        let r = root_arg(&root);
+        let (code, value, _) = ctl(&["--data-root", &r, "fixture", "remove", "acct:1"]);
+        assert_eq!(code, 0, "{value}");
+        assert_eq!(value["account"], "acct:1");
+        assert_eq!(value["removed"], true);
+        assert_eq!(value["key_loss_confirmed"], key_loss);
+        let done: Vec<(String, Value)> = fake.lock().unwrap().done.clone();
+        let mut expected = vec![
+            ("workspace::OpenAccountManager".to_owned(), Value::Null),
+            (
+                "account_manager::Select".to_owned(),
+                json!({ "account": 1 }),
+            ),
+            ("account_manager::RemoveAccount".to_owned(), Value::Null),
+            ("account_removal::Confirm".to_owned(), Value::Null),
+        ];
+        if key_loss {
+            expected.push(("account_removal::ConfirmKeyLoss".to_owned(), Value::Null));
+        }
+        assert_eq!(done, expected);
+
+        let (code, value, _) = ctl(&["--data-root", &r, "fixture", "remove", "1"]);
+        assert_eq!(code, 2, "{value}");
+        assert_eq!(value["error"]["kind"], "Usage");
+        let (code, value, _) = ctl(&["--data-root", &r, "fixture", "remove", "acct:x"]);
+        assert_eq!(code, 2, "{value}");
+        let _gone = std::fs::remove_file(recording(&root, started_at));
+        let _gone = std::fs::remove_dir_all(&root);
+    }
 }

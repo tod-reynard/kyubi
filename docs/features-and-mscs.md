@@ -674,8 +674,12 @@ pub trait AccountHooks: Send + Sync {
 ```
 
 A room is named by its `RoomKey`, the actor's interned key, never by its
-room ID, as everywhere the UI holds rooms. `on_removed` is not called
-yet, because no account can be removed (TODO.md).
+room ID, as everywhere the UI holds rooms.
+*Built, 2026-12-07 (M6 R6-A):* `on_removed` runs once for every
+registered module, active for the account or not, when the account's
+removal run finishes (`kyubi-ui`'s `FeatureState::account_removed`); a
+run that stops at a failed step calls no hook, and the next run that
+finishes does.
 
 The hooks run on the main thread. `on_ready` fires after session
 restore, the first gate resolution and the first sync response.

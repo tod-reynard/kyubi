@@ -55,6 +55,7 @@ use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::room_settings::RoomSettingValues;
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::services::ServiceStart;
+use kyubi_matrix::storage::AcctId;
 use kyubi_settings::groups::KeymapPreset;
 use kyubi_settings::store::{Context as SettingsContext, Place};
 
@@ -237,6 +238,24 @@ impl FeatureState {
         }
         // The resize above makes `index` valid.
         &mut self.accounts[index]
+    }
+
+    /// The account at `index` was removed, its run finished: its gate state
+    /// is dropped, and every module's `on_removed` hook runs once, whether
+    /// or not the module was active for it (features-and-mscs.md, Account
+    /// lifecycle hooks).
+    pub fn account_removed(&mut self, index: usize, acct: AcctId, cx: &mut App) {
+        if let Some(gate) = self.accounts.get_mut(index) {
+            *gate = AccountGate::default();
+        }
+        let Some(modules) = modules(cx) else {
+            return;
+        };
+        for entry in modules.modules() {
+            if let Some(hooks) = entry.module.account_hooks() {
+                hooks.on_removed(acct, cx);
+            }
+        }
     }
 
     /// An account started: asks its actor for its server facts, with the

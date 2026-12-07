@@ -30,9 +30,9 @@ use kyubi_automation_proto::{
     Discovery, EntrySnapshot, ErrorCode, FieldOutline, HintSnapshot, LogOutline, MemberSnapshot,
     NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot,
     PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot, RailSnapshot,
-    RegionSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, Response, RowSnapshot,
-    RowThreadSnapshot, SENTINEL, SendAsSnapshot, SettingRowSnapshot, SettingsTargetSnapshot,
-    Snapshot, SpaceEntrySnapshot, Stamp, TabSnapshot, ThreadEntrySnapshot,
+    RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, Response,
+    RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, SettingRowSnapshot,
+    SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, TabSnapshot, ThreadEntrySnapshot,
 };
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
 use kyubi_ui::Workspace;
@@ -1465,6 +1465,13 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 stage: r.stage.to_owned(),
                 name_chars: r.name_chars,
                 flagged: r.flagged.map(str::to_owned),
+            }),
+            removal: manager.removal.as_ref().map(|r| RemovalSnapshot {
+                account: format!("acct:{}", r.account),
+                kind: r.kind.to_owned(),
+                keep_settings: r.keep_settings,
+                stage: r.stage.to_owned(),
+                step: r.step.map(str::to_owned),
             }),
         },
     }

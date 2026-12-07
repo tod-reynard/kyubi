@@ -18,10 +18,11 @@ room opened, a message sent and read back, a peer's message, reaction
 and store, `do --panel`, the snapshot's narrowing, every `wait`
 condition, `keys`, `screenshot` and `logs`; and on the `empty` fixture,
 `do` with and without `--no-settle`, `fixture reset` and a `replay` of
-the session. What is left (`fixture remove`, `fixture load` as a seeder,
-`peer verify`, the release check's first runs) is open in
-[TODO.md](../../TODO.md) under "The automation endpoint and
-`kyubi-ctl`".
+the session. `fixture remove` is tested against a stateful fake endpoint
+only (2026-12-07). What is left (`fixture remove` against the live
+window, `fixture load` as a seeder, `peer verify`, the release check's
+first runs) is open in [TODO.md](../../TODO.md) under "The automation
+endpoint and `kyubi-ctl`".
 
 ## Getting it running
 
@@ -73,7 +74,7 @@ target/debug/kyubi-ctl --instance <yours> launch --fixture default
 | `wait idle [--quiet 50ms]`, `wait text\|gone <text>`, `wait focus <ref>`, `wait layout <text>`, `wait action <name>`, `wait account <ref> <state>`, `wait revision <n>` | `--timeout`, default 30 s; `text` and `gone` read the unredacted snapshot |
 | `screenshot [<file.png>]` | Windows and macOS (`render_to_image`); fixture automation sessions only |
 | `logs [--since <seq>] [--show <field>...]` | The D22 outline |
-| `fixture login <role>`, `fixture load <scenario>`, `fixture reset` | `login` logs the role in and, where the fixture holds its recovery key (`kyubi-a`, `kyubi-b`), recovers the device with it (`account_manager::Recover`) before it answers; `load` checks the seeded scenario and lists its users and rooms; `reset` stops the instance, deletes its root and launches it again |
+| `fixture login <role>`, `fixture remove <account>`, `fixture load <scenario>`, `fixture reset` | `login` logs the role in and, where the fixture holds its recovery key (`kyubi-a`, `kyubi-b`), recovers the device with it (`account_manager::Recover`) before it answers; `remove` (2026-12-07, protocol 14) removes `acct:<n>` through the account manager's removal dialog, as a user does, with `--forget` for "Forget locally" and `--keep-settings`, goes on past the key-loss warning, and answers once the account's state is `removed`; `load` checks the seeded scenario and lists its users and rooms; `reset` stops the instance, deletes its root and launches it again |
 | `peer <role> send\|wait\|react\|pin\|invite\|join\|link <room> [<text>]` | Each peer keeps its session and crypto store in `<root>/peers/<role>/` under a lock; `react` takes `--key`; `pin` pins the message with `<text>` (2026-12-06); `join` logs the peer's device out; `link` sends `see <text>` with an HTML `matrix.to` link to the fixture room named `<text>` |
 | `replay <file.jsonl> [--stop-on-diff]` | Recordings are in `target/kyubi-ctl/sessions/` |
 | `a11y ...` | The accessibility channel; see the subcommand's help |

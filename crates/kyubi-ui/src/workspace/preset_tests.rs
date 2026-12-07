@@ -56,6 +56,7 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
             acct: AcctId::new_random(),
         });
         let mut model = AccountModel {
+            removed: false,
             acct: handle.acct(),
             handle,
             label: "Account 1".to_owned(),

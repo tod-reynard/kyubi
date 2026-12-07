@@ -1,0 +1,633 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The account manager's removal dialog, and the removal run it starts
+//! ([accounts-and-crypto.md, Removing an account](../../../../docs/accounts-and-crypto.md#removing-an-account);
+//! [verification.md §20](../../../../docs/verification.md#20-storage-decisions),
+//! ST-13 to ST-17).
+//!
+//! `shift-d` (`account_manager::RemoveAccount`) opens the dialog for the
+//! selected account, to sign its device out and delete everything kyubi
+//! holds for it; `shift-f` (`account_manager::ForgetAccount`) opens it to
+//! do the same without the sign-out. The dialog asks whether to keep the
+//! account's settings (`alt-k`, `account_removal::KeepSettings`; deleting
+//! them is the default) and `enter` confirms (`account_removal::Confirm`).
+//! For "Remove account" the account's own actor then reads whether this is
+//! its last device and whether recovery is set up, and the core decides
+//! whether the removal begins: with the keys at stake the dialog shows the
+//! warning that encrypted history becomes unreadable everywhere, and only
+//! `ctrl-enter` (`account_removal::ConfirmKeyLoss`) goes on, reading the
+//! facts again. `escape` closes the dialog (`account_removal::Cancel`)
+//! before the run starts.
+//!
+//! The run belongs to the process's one `Removals`, the account manager's
+//! (`kyubi_matrix::account::manager::Manager`). Each step is carried out
+//! for its ticket's account alone, by `kyubi_matrix::account::removal`'s
+//! effects or, for `ClosePanels`, by the workspace edit `close_account`
+//! (LT-32), and handed back with whether it succeeded; what follows is the
+//! core's answer. One account per action: nothing here fans out (D11).
+//! When the run finishes, every module's `on_removed` hook runs and the
+//! account's slot in the window stays, marked removed, so no other
+//! account's index, `acct:<n>` or panel moves.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use gpui::{
+    AnyElement, AsyncWindowContext, Context, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
+    WeakEntity, Window, div,
+};
+use kyubi_core::layout::AcctRef;
+use kyubi_core::storage::{
+    RemovalFacts, RemovalKind, RemovalNext, RemovalRefusal, RemovalStep, RemovalTicket,
+};
+use kyubi_matrix::account::actor::{AccountHandle, Command};
+use kyubi_matrix::account::manager::Manager;
+use kyubi_matrix::account::removal::{self, KeyLossFacts, step_name, ticket_acct};
+
+use super::Workspace;
+use crate::accounts::AccountsGlobal;
+
+/// The dialog's actions.
+pub mod removal_actions {
+    gpui::actions!(
+        account_removal,
+        [
+            /// Remove the account as the dialog says. For "Remove account"
+            /// with the keys at stake, the dialog asks again.
+            Confirm,
+            /// Go on although encrypted history becomes unreadable
+            /// everywhere: the answer to the key-loss warning.
+            ConfirmKeyLoss,
+            /// Keep the account's settings, or delete them again (the
+            /// default).
+            KeepSettings,
+            /// Close the dialog without removing anything.
+            Cancel,
+        ]
+    );
+}
+
+/// The warning the dialog shows when the keys are at stake (ST-16).
+pub(super) const KEY_LOSS_WARNING: &str = "This is the account's last device and recovery is \
+     not set up: once it is removed, its encrypted history becomes unreadable everywhere. Set up \
+     recovery first, or go on with ctrl-enter.";
+
+/// Where a removal dialog is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Stage {
+    /// Asking the user, before anything is done.
+    Confirm,
+    /// The account's actor is reading the key-loss facts.
+    Reading,
+    /// The keys are at stake and the user has not confirmed that.
+    KeyLoss,
+    /// The run is at this step.
+    Running(RemovalStep),
+    /// The run ended at this step, which failed. The registry entry stays;
+    /// the user can run the removal again.
+    Failed(RemovalStep),
+}
+
+impl Stage {
+    fn name(self) -> &'static str {
+        match self {
+            Stage::Confirm => "confirm",
+            Stage::Reading => "reading",
+            Stage::KeyLoss => "key_loss",
+            Stage::Running(_) => "running",
+            Stage::Failed(_) => "failed",
+        }
+    }
+
+    fn step(self) -> Option<RemovalStep> {
+        match self {
+            Stage::Running(step) | Stage::Failed(step) => Some(step),
+            Stage::Confirm | Stage::Reading | Stage::KeyLoss => None,
+        }
+    }
+}
+
+/// One panel's removal dialog.
+struct RemovalDialog {
+    /// The account, by its index in the window's accounts.
+    account: usize,
+    kind: RemovalKind,
+    keep_settings: bool,
+    stage: Stage,
+}
+
+/// The account manager panels' removal dialogs.
+#[derive(Default)]
+pub(super) struct RemovalUi {
+    /// Each panel's open dialog, by `PanelId`.
+    dialogs: HashMap<u64, RemovalDialog>,
+    /// Reads and runs in flight, for the idle signal.
+    pub(super) pending: usize,
+}
+
+/// One of the dialog's actions, as [`Workspace::removal_step`] takes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RemovalAct {
+    Confirm,
+    ConfirmKeyLoss,
+    KeepSettings,
+    Cancel,
+}
+
+/// An open removal dialog, for the snapshot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemovalSnap {
+    /// The account it removes, by its position from 1.
+    pub account: usize,
+    /// `remove` or `forget_locally`.
+    pub kind: &'static str,
+    /// Whether the account's settings are kept.
+    pub keep_settings: bool,
+    /// `confirm`, `reading`, `key_loss`, `running` or `failed`.
+    pub stage: &'static str,
+    /// The step the run is at, or ended at: `sign_out`, `close_panels`,
+    /// `stop_actor`, `delete_secrets`, `delete_data`, `delete_cache`,
+    /// `delete_settings` or `delete_entry`.
+    pub step: Option<&'static str>,
+}
+
+fn kind_name(kind: RemovalKind) -> &'static str {
+    match kind {
+        RemovalKind::Remove => "remove",
+        RemovalKind::ForgetLocally => "forget_locally",
+    }
+}
+
+/// The account manager `kyubi` installed, if this build has one.
+fn manager(cx: &gpui::App) -> Option<Arc<Manager>> {
+    cx.try_global::<AccountsGlobal>().map(|g| Arc::clone(&g.0))
+}
+
+impl Workspace {
+    /// The indices of the accounts that are not removed, in order.
+    pub(super) fn live_accounts(&self) -> Vec<usize> {
+        self.accounts
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| !a.removed)
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    /// `account_manager::RemoveAccount` and `ForgetAccount`: opens the
+    /// removal dialog for the focused account manager's selected account.
+    /// A dialog already open there stays as it is.
+    pub(super) fn open_removal(&mut self, kind: RemovalKind, cx: &mut Context<'_, Self>) {
+        let Some(panel) = self.focused_manager() else {
+            return;
+        };
+        if self.renaming(panel) {
+            return;
+        }
+        let Some(account) = self.manager_selection(panel) else {
+            self.status = Some("Refused: select an account first (j, k)".into());
+            cx.notify();
+            return;
+        };
+        self.removal
+            .dialogs
+            .entry(panel)
+            .or_insert_with(|| RemovalDialog {
+                account,
+                kind,
+                keep_settings: false,
+                stage: Stage::Confirm,
+            });
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Carries out one of the dialog's actions on the focused panel's
+    /// dialog.
+    pub(super) fn removal_step(
+        &mut self,
+        act: RemovalAct,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(panel) = self.focused_manager() else {
+            return;
+        };
+        let Some(dialog) = self.removal.dialogs.get_mut(&panel) else {
+            return;
+        };
+        match (act, dialog.stage) {
+            (RemovalAct::KeepSettings, Stage::Confirm | Stage::KeyLoss | Stage::Failed(_)) => {
+                dialog.keep_settings = !dialog.keep_settings;
+            }
+            (RemovalAct::Cancel, Stage::Confirm | Stage::KeyLoss | Stage::Failed(_)) => {
+                self.removal.dialogs.remove(&panel);
+                self.sync_focus(window, cx);
+            }
+            (RemovalAct::Confirm, Stage::Confirm | Stage::Failed(_)) => {
+                self.read_and_begin(panel, false, window, cx);
+                return;
+            }
+            (RemovalAct::ConfirmKeyLoss, Stage::KeyLoss) => {
+                self.read_and_begin(panel, true, window, cx);
+                return;
+            }
+            // Nothing else is taken while the facts are read or the run
+            // goes on, and the key-loss answer only where it was asked.
+            _ => return,
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Reads the key-loss facts through the account's own actor, for
+    /// "Remove account", then asks the core whether the removal begins.
+    /// "Forget locally" needs no server and reads nothing.
+    fn read_and_begin(
+        &mut self,
+        panel: u64,
+        key_loss_confirmed: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(dialog) = self.removal.dialogs.get_mut(&panel) else {
+            return;
+        };
+        let Some(model) = self.accounts.get(dialog.account).filter(|m| !m.removed) else {
+            self.status = Some("Refused: no such account".into());
+            cx.notify();
+            return;
+        };
+        if dialog.kind == RemovalKind::ForgetLocally {
+            self.begin_removal(
+                panel,
+                KeyLossFacts::default(),
+                key_loss_confirmed,
+                window,
+                cx,
+            );
+            return;
+        }
+        let (done, answer) = removal::key_loss_reply();
+        // An actor that has stopped reads nothing: the core counts that as
+        // the worse case.
+        let _sent = model.handle.command(Command::ReadKeyLoss { done });
+        dialog.stage = Stage::Reading;
+        self.removal.pending += 1;
+        self.data_revision += 1;
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let facts = answer.await.unwrap_or_default();
+            let _updated = this.update_in(cx, |this, window, cx| {
+                this.removal.pending = this.removal.pending.saturating_sub(1);
+                this.begin_removal(panel, facts, key_loss_confirmed, window, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Asks the core whether the dialog's removal begins with `facts`, and
+    /// starts the run when it does.
+    fn begin_removal(
+        &mut self,
+        panel: u64,
+        facts: KeyLossFacts,
+        key_loss_confirmed: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(manager) = manager(cx) else {
+            if let Some(dialog) = self.removal.dialogs.get_mut(&panel) {
+                dialog.stage = Stage::Confirm;
+            }
+            self.status = Some("Refused: no account manager in this build".into());
+            self.data_revision += 1;
+            cx.notify();
+            return;
+        };
+        let Some(dialog) = self.removal.dialogs.get_mut(&panel) else {
+            return;
+        };
+        let Some(model) = self.accounts.get(dialog.account).filter(|m| !m.removed) else {
+            return;
+        };
+        let request = RemovalFacts {
+            kind: dialog.kind,
+            last_device: facts.last_device,
+            recovery_set_up: facts.recovery_set_up,
+            key_loss_confirmed,
+            keep_settings: dialog.keep_settings,
+        };
+        match manager.begin_removal(model.acct, request) {
+            Ok(ticket) => {
+                dialog.stage = Stage::Running(ticket.step());
+                let handle = Arc::clone(&model.handle);
+                self.status = None;
+                self.removal.pending += 1;
+                cx.spawn_in(window, async move |this, cx| {
+                    run(this, cx, manager, handle, panel, ticket).await;
+                })
+                .detach();
+            }
+            Err(RemovalRefusal::KeyLossUnconfirmed) => dialog.stage = Stage::KeyLoss,
+            Err(RemovalRefusal::Busy) => {
+                dialog.stage = Stage::Confirm;
+                self.status = Some("Refused: another removal runs; one runs at a time".into());
+            }
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// `ClosePanels`: runs the workspace edit `close_account` for the
+    /// ticket's account (LT-32). Answers whether the edit was made.
+    pub(super) fn close_panels_of(
+        &mut self,
+        ticket: &RemovalTicket,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        if ticket.step() != RemovalStep::ClosePanels {
+            return false;
+        }
+        let acct = ticket_acct(ticket);
+        let Some(index) = self.accounts.iter().position(|a| a.acct == acct) else {
+            return false;
+        };
+        let Some(raw) = index.checked_add(1).and_then(|r| u32::try_from(r).ok()) else {
+            return false;
+        };
+        let closed = self.layout.close_account(AcctRef::new(raw)).is_ok();
+        if closed {
+            self.revision += 1;
+        }
+        self.sync_focus(window, cx);
+        cx.notify();
+        closed
+    }
+
+    /// Marks where the run is, for the dialog of `panel`.
+    fn removal_at(&mut self, panel: u64, stage: Stage, cx: &mut Context<'_, Self>) {
+        if let Some(dialog) = self.removal.dialogs.get_mut(&panel) {
+            dialog.stage = stage;
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// The run ended: finished, failed, or not the core's run any more.
+    fn removal_ended(
+        &mut self,
+        panel: u64,
+        acct: kyubi_matrix::storage::AcctId,
+        next: &RemovalNext,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.removal.pending = self.removal.pending.saturating_sub(1);
+        match next {
+            RemovalNext::Finished => {
+                self.removal.dialogs.remove(&panel);
+                if let Some(index) = self.accounts.iter().position(|a| a.acct == acct) {
+                    self.account_removed(index, cx);
+                }
+                self.notice = Some("Account removed".into());
+            }
+            RemovalNext::Failed(step) => {
+                if let Some(dialog) = self.removal.dialogs.get_mut(&panel) {
+                    dialog.stage = Stage::Failed(*step);
+                }
+                self.status = Some(
+                    format!(
+                        "Removal stopped at {}; the account is still listed, run it again",
+                        step_name(*step)
+                    )
+                    .into(),
+                );
+            }
+            RemovalNext::NotRunning | RemovalNext::Do(_) => {
+                self.removal.dialogs.remove(&panel);
+                self.status = Some("Removal stopped: the run was not the core's".into());
+            }
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// The run lost a ticket (a storage step's thread ended without an
+    /// answer): the core's run stays busy until the process ends.
+    fn removal_lost(&mut self, panel: u64, cx: &mut Context<'_, Self>) {
+        self.removal.pending = self.removal.pending.saturating_sub(1);
+        self.removal.dialogs.remove(&panel);
+        self.status = Some("Removal stopped: a step did not answer; restart kyubi".into());
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// The account at `index` is removed: its slot stays, marked removed
+    /// and emptied, so no other account's index moves; every module hears
+    /// of it once; the navigator browses a live account; nothing of the
+    /// account is selected any more.
+    pub(super) fn account_removed(&mut self, index: usize, cx: &mut Context<'_, Self>) {
+        let Some(model) = self.accounts.get_mut(index) else {
+            return;
+        };
+        model.removed = true;
+        model.rooms.clear();
+        model.timelines.clear();
+        model.spaces.clear();
+        model.strip.clear();
+        model.tab_rooms.clear();
+        model.tab_rooms_for = None;
+        let acct = model.acct;
+        self.recoveries.remove(&index);
+        self.forget_manager_account(index);
+        if self.nav.account == index
+            && let Some(&next) = self.live_accounts().first()
+        {
+            self.browse_account(next, cx);
+        }
+        self.features.account_removed(index, acct, cx);
+        self.refresh_markers(cx);
+    }
+
+    /// Whether account manager `panel` holds its removal dialog open: its
+    /// key context then says `removing`.
+    pub(super) fn removing(&self, panel: u64) -> bool {
+        self.removal.dialogs.contains_key(&panel)
+    }
+
+    /// Forgets the removal dialogs of panels that are gone. `live` lists
+    /// the open panels' raw IDs. A run whose dialog is gone goes on.
+    pub(super) fn keep_removal(&mut self, live: &[u64]) {
+        self.removal.dialogs.retain(|raw, _| live.contains(raw));
+    }
+
+    /// The panel's removal dialog, while it is open.
+    pub(super) fn render_removal_dialog(&self, p: u64) -> Option<AnyElement> {
+        let dialog = self.removal.dialogs.get(&p)?;
+        let t = &self.tokens;
+        let label = self
+            .accounts
+            .get(dialog.account)
+            .map_or_else(String::new, |a| a.label.clone());
+        let title = match dialog.kind {
+            RemovalKind::Remove => format!("Remove {label}: sign this device out and delete it"),
+            RemovalKind::ForgetLocally => format!(
+                "Forget {label} locally: delete it here; the device stays on the server until \
+                 another client removes it"
+            ),
+        };
+        let base = format!("kyubi.panel.account_manager.{p}.removal");
+        let settings = if dialog.keep_settings {
+            "The account's settings are kept (alt-k deletes them)"
+        } else {
+            "The account's settings are deleted (alt-k keeps them)"
+        };
+        let progress = match dialog.stage {
+            Stage::Confirm | Stage::KeyLoss => None,
+            Stage::Reading => Some("Checking the account's keys".to_owned()),
+            Stage::Running(step) => Some(format!("Removing: {}", step_name(step))),
+            Stage::Failed(step) => Some(format!(
+                "Stopped at {}; the account is still listed. enter runs the removal again",
+                step_name(step)
+            )),
+        };
+        let keys = match dialog.stage {
+            Stage::Confirm | Stage::Failed(_) => {
+                "enter: remove      alt-k: keep or delete the settings      escape: cancel"
+            }
+            Stage::KeyLoss => "ctrl-enter: go on anyway      escape: cancel",
+            Stage::Reading | Stage::Running(_) => "",
+        };
+        Some(
+            div()
+                .id(SharedString::from(format!("removal-dialog-{p}")))
+                .role(Role::Dialog)
+                .aria_label(title.clone())
+                .accessibility_id(base.clone())
+                .key_context("AccountRemoval")
+                .border_1()
+                .border_color(t.border)
+                .p_1()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(title)
+                .child(
+                    div()
+                        .id(SharedString::from(format!("removal-settings-{p}")))
+                        .role(Role::CheckBox)
+                        .aria_label("Keep the account's settings")
+                        .aria_toggled(if dialog.keep_settings {
+                            gpui::Toggled::True
+                        } else {
+                            gpui::Toggled::False
+                        })
+                        .accessibility_id(format!("{base}.keep_settings"))
+                        .child(settings),
+                )
+                .children((dialog.stage == Stage::KeyLoss).then(|| {
+                    div()
+                        .id(SharedString::from(format!("removal-key-loss-{p}")))
+                        .role(Role::Alert)
+                        .aria_label(KEY_LOSS_WARNING)
+                        .accessibility_id(format!("{base}.key_loss"))
+                        .child(KEY_LOSS_WARNING)
+                }))
+                .children(progress.map(|text| {
+                    div()
+                        .id(SharedString::from(format!("removal-progress-{p}")))
+                        .role(Role::Status)
+                        .aria_label(text.clone())
+                        .accessibility_id(format!("{base}.progress"))
+                        .child(text)
+                }))
+                .child(div().text_color(t.muted).child(keys))
+                .into_any_element(),
+        )
+    }
+
+    /// Account manager `p`'s removal dialog, for the snapshot.
+    pub(super) fn removal_snap(&self, p: u64) -> Option<RemovalSnap> {
+        self.removal.dialogs.get(&p).map(|dialog| RemovalSnap {
+            account: dialog.account + 1,
+            kind: kind_name(dialog.kind),
+            keep_settings: dialog.keep_settings,
+            stage: dialog.stage.name(),
+            step: dialog.stage.step().map(step_name),
+        })
+    }
+}
+
+/// Carries out the run, one step at a time, each for its ticket's account
+/// alone, handing every ticket back with whether its step succeeded; what
+/// follows is the core's answer.
+async fn run(
+    this: WeakEntity<Workspace>,
+    cx: &mut AsyncWindowContext,
+    manager: Arc<Manager>,
+    handle: Arc<dyn AccountHandle>,
+    panel: u64,
+    mut ticket: RemovalTicket,
+) {
+    let acct = ticket_acct(&ticket);
+    loop {
+        let (back, ok) = match ticket.step() {
+            RemovalStep::SignOut => {
+                let ok = match removal::sign_out(&ticket, handle.as_ref()) {
+                    Ok(answer) => answer.await.unwrap_or(false),
+                    Err(_refused) => false,
+                };
+                (ticket, ok)
+            }
+            RemovalStep::ClosePanels => {
+                let ok = this
+                    .update_in(cx, |this, window, cx| {
+                        this.close_panels_of(&ticket, window, cx)
+                    })
+                    .unwrap_or(false);
+                (ticket, ok)
+            }
+            RemovalStep::StopActor => {
+                let ok = match removal::stop_actor(&ticket, handle.as_ref()) {
+                    // An answer, or a sender dropped by an actor that was
+                    // already gone: either way it has stopped.
+                    Ok(answer) => {
+                        let _stopped = answer.await;
+                        true
+                    }
+                    Err(_refused) => false,
+                };
+                (ticket, ok)
+            }
+            RemovalStep::DeleteSecrets
+            | RemovalStep::DeleteData
+            | RemovalStep::DeleteCache
+            | RemovalStep::DeleteSettings
+            | RemovalStep::DeleteEntry => {
+                if let Ok(answer) = manager.delete(ticket).await {
+                    answer
+                } else {
+                    let _updated = this.update(cx, |this, cx| this.removal_lost(panel, cx));
+                    return;
+                }
+            }
+        };
+        match manager.removal_done(back, ok) {
+            RemovalNext::Do(next) => {
+                let step = next.step();
+                ticket = next;
+                let _updated = this.update(cx, |this, cx| {
+                    this.removal_at(panel, Stage::Running(step), cx);
+                });
+            }
+            end => {
+                let _updated =
+                    this.update(cx, |this, cx| this.removal_ended(panel, acct, &end, cx));
+                return;
+            }
+        }
+    }
+}

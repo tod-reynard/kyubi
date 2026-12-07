@@ -51,6 +51,8 @@ mod polls;
 mod receipts;
 #[path = "../removal.rs"]
 mod removal;
+#[path = "../removal_effects.rs"]
+mod removal_effects;
 #[path = "../reporting.rs"]
 mod reporting;
 #[path = "../room_list.rs"]

@@ -265,6 +265,10 @@ pub mod navigator {
 
 /// One account as the UI mirrors it.
 pub struct AccountModel {
+    /// Whether the account was removed in this session. Its slot stays,
+    /// emptied, so no other account's index, `acct:<n>` or panel moves;
+    /// lists, the rail and selections skip it.
+    pub removed: bool,
     /// The account's `acct-id`.
     pub acct: AcctId,
     /// The route to the actor.

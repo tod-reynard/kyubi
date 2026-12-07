@@ -1237,16 +1237,61 @@ What M6 built is under Done. What is left of the rules in
     verifies as committed. Proved 2026-12-07 (M6 R5-C), through a
     private lemma that gives the rank of the step at each place of a
     plan;
-  - for the shell (none of it built): one `Removals` for the process;
-    the dialog, with the key-loss warning and the question about the
-    settings, reading `is_last_device` and the recovery state when the
-    user confirms; one effect function for each `RemovalStep`, taking
-    the ticket and acting on its account alone, each safe to run again;
-    a test that no effect path runs without its ticket; "Sign out
-    everywhere", which removes the account by the same run;
+  - for the shell: built 2026-12-07 (M6 R6-A).
+    `kyubi_matrix::account::manager::Manager` holds the process's one
+    `Removals` (`begin_removal`, `removal_done`, `delete`).
+    `kyubi_matrix::account::removal` has an effect for each
+    `RemovalStep` that takes the ticket, refuses another step's, and
+    reads the account from it: `sign_out` and `stop_actor` through the
+    account's own actor (the new `SignOut` and `Stop` commands; a handle
+    of another account is refused), the five deletions in
+    `RemovalPlaces`, each of which counts what is gone as deleted, and
+    `ClosePanels` in `kyubi-ui` (`close_account`, LT-32).
+    `AccountBook::remove` deletes the entry and leaves the other
+    entries' `order`; the key pool forgets the account when the run
+    finishes. The account manager's dialog
+    (`kyubi-ui/src/workspace/removal.rs`) asks about the settings, has
+    the account's actor read `is_last_device` and the recovery state
+    when the user confirms (`ReadKeyLoss`), and shows the key-loss
+    warning when the core answers `KeyLossUnconfirmed`. A removed
+    account keeps its slot in the window, so no other account's index or
+    `acct:<n>` moves. Tested, in tests CI runs and this machine did not:
+    `kyubi-matrix`'s `tests/removal_effects.rs` (every storage effect
+    refusing another step's ticket; the actor effects refusing another
+    account's handle; a removal that deletes the account's secrets,
+    directories, settings and entry and nothing of another account; a
+    removal run again over what is gone; a built client's directories
+    deleted once it is dropped) and `kyubi-ui`'s
+    `workspace/removal_tests.rs` (the dialog asking through the selected
+    account alone; `ClosePanels` closing that account's panels alone;
+    the end of the run). Left:
+    - a live check with `kyubi-ctl fixture remove` against the harness,
+      and a test of `SignOut` and `Stop` on a running actor against a
+      server: the sign-out has met no server yet;
+    - "Sign out everywhere", which removes the account by the same run;
+    - the dialog's offer to set up recovery first
+      (accounts-and-crypto.md, step 1);
+    - the settings store keeps the removed account's `AccountInfo` and
+      the files it read until the process ends: `kyubi_settings::store`
+      has no inverse of `set_account`;
+    - a storage step whose blocking thread ends without an answer loses
+      its ticket, and the core's run stays busy until the process ends
+      (verification.md §20, Not proved); the status line says to
+      restart;
+    - after a run that passed the sign-out and then failed, "Remove
+      account" fails again at the sign-out (the token is revoked, or the
+      actor stopped), and only "Forget locally" finishes it; the dialog
+      does not say so ([Q210](docs/open-questions.md#for-the-user));
+    - an account whose actor fails to start loses its registry entry
+      again (`Manager::add`, since 2026-12-07), but its store key,
+      session and directories stay, as do those of a process that died
+      in a removal;
   - for the owner: the readings of
     [Q193](docs/open-questions.md#for-the-user), among them what the
-    next start makes of a removal the process died in.
+    next start makes of a removal the process died in. An answer that
+    changes the order of the steps changes the core's plan only; one
+    that records a removal in the registry needs a registry field and a
+    start step that finishes it.
 
   The marker position was specified on 2026-12-07 by the verus-specifier
   as `kyubi_core::markers`' `marker_position` and `auto_marker_colour`
@@ -1902,8 +1947,8 @@ What M6 built is under Done. What is left of the rules in
       Left: `fixture load` as a seeder (only the `default` scenario
       exists, and the registration token it would need is in the
       fixture file `just e2e-up` writes, so the check it is now covers
-      the one scenario); `fixture remove`, which waits on an action that
-      removes an account ("Removing an account" above); `peer verify`,
+      the one scenario); `fixture remove` against the live window (built
+      2026-12-07 and tested against a fake endpoint, `tests/ctl.rs`); `peer verify`,
       which nothing could drive yet: no action starts or answers a
       verification from kyubi's side ("Encryption in the UI"); the
       release-artifact check's local binary scan, which needs
@@ -2885,7 +2930,8 @@ What is left:
       requests fail on the rejected token, and no send is refused
       because the account is signed out;
     - the UI shows a signed-out state's name and offers nothing for it
-      (signing in again, removal);
+      but the account manager's removal (since 2026-12-07): signing in
+      again is not built;
     - the edges the actor cannot take yet: unlocking, the Tor bridge,
       pausing and resuming, an unsupported server and signing in again.
       Specified 2026-12-07 by the verus-specifier as
@@ -3030,8 +3076,7 @@ What is left:
       `crates/kyubi-matrix/tests/storage.rs`. Left: restoring accounts
       at startup (Q71), which waits on D11's timing schedule, so a
       relaunched root lists its accounts but starts none, and a second
-      `fixture login` of the same user adds a second entry; removing the
-      registry entry of an account whose actor fails to start;
+      `fixture login` of the same user adds a second entry;
       `session/windows.enc`; the passphrase fallback with `keys.enc`;
       and the size of an `OAuthSession` (Q37). Done when an account
       added through the app restores after a restart with its stores
@@ -4832,3 +4877,29 @@ What is left:
       `view_tests::the_review_dialog_shows_the_cores_names_and_sends_the_choice`
       and `a_failed_parse_is_not_sent`. What is left is the item
       "Attachments: what is left".
+
+- [x] `AccountHooks::on_removed` is never called, because no account can
+      be removed yet. Done when account removal calls it for every
+      module.
+
+      Shipped 2026-12-07 (M6 R6-A): when an account's removal run
+      finishes, `kyubi-ui`'s `FeatureState::account_removed` calls
+      `on_removed` once for every registered module, active for the
+      account or not, and drops the account's gate state; a run that
+      stops at a failed step calls none. Evidence: the view test
+      `a_removed_account_leaves_its_slot_and_every_module_hears_once`
+      in `crates/kyubi-ui/src/workspace/removal_tests.rs`, with two
+      modules, each heard once (run by CI).
+
+- [x] Removing the registry entry of an account whose actor fails to
+      start (from "Kyubi's state at rest", above).
+
+      Shipped 2026-12-07 (M6 R6-A): `Manager::add` deletes the entry it
+      wrote, through `AccountBook::remove`, when `actor::start_with`
+      fails, takes the account out of the key pool, and logs
+      `account.start_failed` with whether the entry went. The store key,
+      session and directories stay ("Removing an account", above).
+      Evidence: `AccountBook::remove` in
+      `crates/kyubi-matrix/tests/removal_effects.rs`
+      (`removing_an_entry_keeps_the_others`); the failed start itself has
+      no test, as no mock makes `start_with` fail.
