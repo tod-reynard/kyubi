@@ -118,7 +118,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-19 | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory; an item kyubi cannot clean is asked about or refused, never sent silently with what its parse found; a stripped image keeps only the parts on its format's keep list and nothing after its end; the one EXIF block kyubi writes holds the orientation alone; the name a save dialog offers for an inbound file takes its extension from the sniffed type and is never one the shell interprets |
 | 18 | Account state | `kyubi-core::account_state` | AS-1 to AS-15 | An `UnknownToken` error always ends in a state that neither syncs nor sends, soft only when the server said so; a signed-out account stays signed out, and no sync report starts an account that does not sync or send; only the user's unlock, resume or login starts an account that does not sync or send; a `tor` account whose bridge is down is in no state that reaches the network, and no other account waits for Tor; a paused account sends nothing; an account keeps its store through a login only after a soft sign-out answered with the same device |
 | 19 | Data root and automation gate | `kyubi-core::dirs` | DR-1 to DR-4, AG-1 to AG-8 | An override always shows the portable indicator, the environment never redirects a release build, the automation endpoint never starts outside an isolated harness root, and it shows text, log values, pixels or the OS accessibility tree in clear only under a `RevealPermit`, issued only while every account the session holds is on the harness allowlist |
-| 20 | Storage decisions | `kyubi-core::storage` | ST-1 to ST-12 | ACLs are accepted only when owner-only, and a Unix mode only when neither the group nor everyone else has a permission bit; secrets go to the fixture store exactly under the harness and never beside the OS keyring; a fresh state key never silently drops a registry |
+| 20 | Storage decisions | `kyubi-core::storage` | ST-1 to ST-17 | ACLs are accepted only when owner-only, and a Unix mode only when neither the group nor everyone else has a permission bit; secrets go to the fixture store exactly under the harness and never beside the OS keyring; a fresh state key never silently drops a registry; one removal runs at a time, for one account, in a fixed order with the secrets first among the deletions and the registry entry last, a failed step ends it, and "Remove account" does not begin with the keys at stake unless the user confirmed ([D11](architecture.md#decision-records)) |
 | 21 | Log filter source | `kyubi-core::logs` | LF-1 to LF-4 | The launch flag wins in every build; `RUST_LOG` counts only in a development build; otherwise the setting |
 | 22 | Account markers and selection moves | `kyubi-core::markers`, `kyubi-core::navigator` | MK-1, NV-1 to NV-5 | An `auto` marker colour is the registry position mod 8; a navigator list's selection stays in the list, moves by one and clamps without wrapping |
 | 23 | Screen-capture exclusion | `kyubi-core::capture` | SC-1 to SC-4 | A failed read of the setting hides the window from capture, and a value that was read decides ([D42](architecture.md#decision-records)) |
@@ -388,6 +388,8 @@ existing one:
 | Neutral attachment names, `body` and `filename`, fixed-language generated text, the attachment send permit; what is done with an attachment (re-encode, strip, leave as it is, ask, refuse), which segments, chunks and blocks of a stripped image are kept, the flags of a stripped WebP file, the orientation transform and the orientation block kyubi writes; the name the save dialog offers for an inbound file | [17. Attachment decisions](#17-attachment-decisions) | [privacy-and-security.md](privacy-and-security.md#core-and-shell) |
 | The account actor's state: where it starts, and what a report of the sync service, an `UnknownToken` error and the actor's shutdown make of it; where a restored account starts, and what an unlock, a report of the Tor bridge, a pause, a resume, the server's answer to the check of D13 and a login make of it; whether a login resumes the account or replaces its store | [18. Account state](#18-account-state) | [accounts-and-crypto.md](accounts-and-crypto.md#states), [Token refresh and server-side sign-out](accounts-and-crypto.md#token-refresh-and-server-side-sign-out) |
 | Where a run's log filter comes from | [21. Log filter source](#21-log-filter-source) | [architecture.md, D34](architecture.md#decision-records) |
+| Whether the removal of an account begins, which step it takes next and in which order, what a failed step does to it, and the `RemovalTicket` | [20. Storage decisions](#20-storage-decisions), ST-13 to ST-17 | [accounts-and-crypto.md](accounts-and-crypto.md#removing-an-account), [D11](architecture.md#decision-records) |
+| Whether the removal of an account begins, which step it takes next and in which order, what a failed step does to it, and the `RemovalTicket` | [20. Storage decisions](#20-storage-decisions), ST-13 to ST-17 | [accounts-and-crypto.md](accounts-and-crypto.md#removing-an-account), [D11](architecture.md#decision-records) |
 | The `auto` account marker colour; moving a navigator list's selection | [22. Account markers and selection moves](#22-account-markers-and-selection-moves) | [accounts-and-crypto.md](accounts-and-crypto.md#account-markers), [D38](architecture.md#decision-records) |
 | Whether a window is hidden from screen capture, when the setting was read, when its read failed and when there are no settings | [23. Screen-capture exclusion](#23-screen-capture-exclusion) | [D42](architecture.md#decision-records), [privacy-and-security.md](privacy-and-security.md#screen-capture) |
 | Which invites are pending, what the user's invite, retry and invite-without-history and the outcome of a send do to them, and when an invite goes out without its history share | [24. Pending invites](#24-pending-invites) | [D46](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#when-the-history-share-fails-q70) |
@@ -7572,6 +7574,15 @@ specified on 2026-12-07 by the verus-specifier as ST-11 and ST-12
 verus-prover the same day; nothing calls it yet
 ([TODO.md](../TODO.md)).
 
+Removing an account
+([accounts-and-crypto.md](accounts-and-crypto.md#removing-an-account))
+was specified on 2026-12-07 by the verus-specifier as ST-13 to ST-17, in
+the submodule `storage::removal` (ledger entry "Storage decisions
+(removing an account)"): whether a removal begins, which step it takes
+next, and what a failed step does to it. Everything but one lemma about
+the order verifies as committed; nothing removes an account yet
+([TODO.md](../TODO.md)).
+
 *Sketch of the mode check (as specified):*
 
 ```rust
@@ -7582,6 +7593,70 @@ pub fn mode_refusals(mode: u32) -> (r: ModeRefusals)
 pub fn mode_acceptable(mode: u32) -> (r: bool)
     ensures r == spec_mode_acceptable(mode), r <==> mode & 0o077 == 0;
 ```
+
+*Sketch of the removal (as specified):*
+
+```rust
+pub enum RemovalKind { Remove, ForgetLocally }
+pub enum RemovalStep { SignOut, ClosePanels, StopActor, DeleteSecrets, DeleteData,
+                       DeleteCache, DeleteSettings, DeleteEntry }
+pub struct RemovalFacts { pub kind: RemovalKind, pub last_device: Option<bool>,
+                          pub recovery_set_up: Option<bool>, pub key_loss_confirmed: bool,
+                          pub keep_settings: bool }
+pub enum RemovalRefusal { Busy, KeyLossUnconfirmed }
+pub struct RemovalTicket { /* private */ }      // acct(), step()
+pub enum RemovalNext { Do(RemovalTicket), Finished, Failed(RemovalStep), NotRunning }
+pub struct Removals { /* private */ }
+impl Removals {
+    pub fn idle() -> (r: Removals);
+    pub fn running(&self) -> (r: Option<AcctId>);
+    pub fn begin(&mut self, acct: AcctId, facts: RemovalFacts)
+        -> (r: Result<RemovalTicket, RemovalRefusal>);
+    pub fn done(&mut self, ticket: RemovalTicket, ok: bool) -> (r: RemovalNext);
+}
+```
+
+The shell holds one `Removals` for the process. `begin` answers the
+ticket of the first step, the shell carries that step out for the
+ticket's account, and hands the ticket back to `done` with whether the
+step succeeded; the answer is the next ticket or the end of the run.
+`RemovalTicket` is a capability token with private fields and no
+`Clone`: each of the shell's eight effect functions is to take it by
+value or by reference and act on its account alone. `last_device` and
+`recovery_set_up` are what `Recovery::is_last_device()` and the recovery
+state gave, `None` when the read failed.
+
+*Sketch of the removal (as specified):*
+
+```rust
+pub enum RemovalKind { Remove, ForgetLocally }
+pub enum RemovalStep { SignOut, ClosePanels, StopActor, DeleteSecrets, DeleteData,
+                       DeleteCache, DeleteSettings, DeleteEntry }
+pub struct RemovalFacts { pub kind: RemovalKind, pub last_device: Option<bool>,
+                          pub recovery_set_up: Option<bool>, pub key_loss_confirmed: bool,
+                          pub keep_settings: bool }
+pub enum RemovalRefusal { Busy, KeyLossUnconfirmed }
+pub struct RemovalTicket { /* private */ }      // acct(), step()
+pub enum RemovalNext { Do(RemovalTicket), Finished, Failed(RemovalStep), NotRunning }
+pub struct Removals { /* private */ }
+impl Removals {
+    pub fn idle() -> (r: Removals);
+    pub fn running(&self) -> (r: Option<AcctId>);
+    pub fn begin(&mut self, acct: AcctId, facts: RemovalFacts)
+        -> (r: Result<RemovalTicket, RemovalRefusal>);
+    pub fn done(&mut self, ticket: RemovalTicket, ok: bool) -> (r: RemovalNext);
+}
+```
+
+The shell holds one `Removals` for the process. `begin` answers the
+ticket of the first step, the shell carries that step out for the
+ticket's account, and hands the ticket back to `done` with whether the
+step succeeded; the answer is the next ticket or the end of the run.
+`RemovalTicket` is a capability token with private fields and no
+`Clone`: each of the shell's eight effect functions is to take it by
+value or by reference and act on its account alone. `last_device` and
+`recovery_set_up` are what `Recovery::is_last_device()` and the recovery
+state gave, `None` when the read failed.
 
 - ST-1. ACL acceptance. `acl_acceptable` returns true exactly when a
   DACL is present, it is protected, and every entry is an allow entry
@@ -7635,6 +7710,70 @@ pub fn mode_acceptable(mode: u32) -> (r: bool)
   the bits that say what kind of file it is change nothing, so the shell
   passes `st_mode` as it read it, and two modes that agree on the six
   bits get the same answer.
+- ST-13. One removal at a time, for one account (added 2026-12-07, as
+  are ST-14 to ST-17). `Removals` holds at most one run. While one is in
+  progress `begin` answers `Busy`, for the same account and for any
+  other, and changes nothing. Every ticket of a run is for the run's
+  account, and a ticket handed back for another account, or for another
+  step than the run's current one, is answered `NotRunning` and changes
+  nothing. So from a removal's beginning to its end no step is handed
+  out for any other account: one action removes one account and is never
+  fanned out ([D11](architecture.md#decision-records)).
+- ST-14. The order. The steps of "Remove account" are `SignOut`,
+  `ClosePanels`, `StopActor`, `DeleteSecrets`, `DeleteData`,
+  `DeleteCache`, `DeleteSettings` and `DeleteEntry`, in that order;
+  "Forget locally" takes the same without `SignOut`. Each is handed out
+  once, and only after the one before it was reported done: a step that
+  succeeded is followed by the next of the plan, and the last by
+  `Finished`. So the device is signed out before anything is closed or
+  deleted, nothing is deleted before the actor stopped, the secrets go
+  before the stores they open, and the registry entry goes last.
+- ST-15. A failed step ends the run. `done` with `ok` false answers
+  `Failed` with the step, the run is over, and no further step is handed
+  out. In particular a sign-out that failed deletes nothing, and the
+  registry entry stays whenever an earlier step failed.
+- ST-16. Keys are not lost unasked. With no run in progress, `begin`
+  succeeds exactly when the removal is "Forget locally", or it was read
+  that this is not the account's last device, or that recovery is set
+  up, or the user confirmed the loss of keys; otherwise it answers
+  `KeyLossUnconfirmed`. A read that failed counts as the worse case.
+- ST-17. What is deleted. `DeleteSettings` is a step exactly when the
+  user does not keep the settings; `SignOut` exactly for "Remove
+  account"; every other step is in every plan, and no plan holds a step
+  twice. `begin`, `done` and `running` have no precondition and never
+  panic.
+- ST-13. One removal at a time, for one account (added 2026-12-07, as
+  are ST-14 to ST-17). `Removals` holds at most one run. While one is in
+  progress `begin` answers `Busy`, for the same account and for any
+  other, and changes nothing. Every ticket of a run is for the run's
+  account, and a ticket handed back for another account, or for another
+  step than the run's current one, is answered `NotRunning` and changes
+  nothing. So from a removal's beginning to its end no step is handed
+  out for any other account: one action removes one account and is never
+  fanned out ([D11](architecture.md#decision-records)).
+- ST-14. The order. The steps of "Remove account" are `SignOut`,
+  `ClosePanels`, `StopActor`, `DeleteSecrets`, `DeleteData`,
+  `DeleteCache`, `DeleteSettings` and `DeleteEntry`, in that order;
+  "Forget locally" takes the same without `SignOut`. Each is handed out
+  once, and only after the one before it was reported done: a step that
+  succeeded is followed by the next of the plan, and the last by
+  `Finished`. So the device is signed out before anything is closed or
+  deleted, nothing is deleted before the actor stopped, the secrets go
+  before the stores they open, and the registry entry goes last.
+- ST-15. A failed step ends the run. `done` with `ok` false answers
+  `Failed` with the step, the run is over, and no further step is handed
+  out. In particular a sign-out that failed deletes nothing, and the
+  registry entry stays whenever an earlier step failed.
+- ST-16. Keys are not lost unasked. With no run in progress, `begin`
+  succeeds exactly when the removal is "Forget locally", or it was read
+  that this is not the account's last device, or that recovery is set
+  up, or the user confirmed the loss of keys; otherwise it answers
+  `KeyLossUnconfirmed`. A read that failed counts as the worse case.
+- ST-17. What is deleted. `DeleteSettings` is a step exactly when the
+  user does not keep the settings; `SignOut` exactly for "Remove
+  account"; every other step is in every plan, and no plan holds a step
+  twice. `begin`, `done` and `running` have no precondition and never
+  panic.
 
 Where the design did not speak, these readings were made on 2026-12-07
 for ST-11 and ST-12, for the owner to confirm:
@@ -7652,6 +7791,92 @@ for ST-11 and ST-12, for the owner to confirm:
   also refuse a directory that another user owns is
   [Q159](open-questions.md#for-the-user).
 
+**When the shell asks** (ST-13 to ST-17). `begin` is asked when the user
+confirms the dialog, with `last_device` and `recovery_set_up` read then,
+not when the dialog opened: if the account became its user's last device
+meanwhile, the answer is `KeyLossUnconfirmed` and the dialog shows the
+warning. `done` is asked once for each ticket, when its step returned.
+Walked by hand, and in `kyubi-matrix`'s `tests/removal.rs`: a step that
+fails ends the run with the registry entry in place, and since every
+step can be carried out again the user runs the removal again, or
+forgets the account locally when it was the sign-out that failed; a
+ticket handed back late, after its run ended, is `NotRunning`. A process
+that dies in the middle leaves an entry the next start reads as it finds
+it: with its secrets gone the account is `Locked` (AS-9) and can only be
+forgotten or signed in to again, and before that it starts and, after a
+sign-out, has its token rejected. Neither reads as "a removal was under
+way"
+([Q193](open-questions.md#for-the-user)).
+
+Where the design did not speak, these readings were made on 2026-12-07
+for ST-13 to ST-17, for the owner to confirm (Q193):
+
+- The secrets are the first thing deleted. The design's step 5 names the
+  stores, the cache and the keyring entries together, in that sequence
+  of words. Deleted first, the store key and the session leave nothing
+  that can run or be read if a later step fails or the process dies;
+  deleted last, a "Forget locally" that died half-way would leave a
+  valid session beside an empty store.
+- The question about the settings is asked in the dialog, and its answer
+  is an input of `begin`. The design lists it as step 6, between the
+  deletions.
+- The design's step 7, that the rows the account decrypted for others
+  revert, is no step here: it is what the key pool's own rules do when
+  the actor stops (component 3).
+- "One account per action" is read as one run at a time. A second
+  removal is refused while one runs, not queued, and the core puts no
+  delay between two removals the user asks for one after the other.
+- A failed step ends the run, and the core retries nothing. A failed
+  deletion therefore leaves the registry entry, so that the account can
+  still be found and removed.
+- "Forget locally" is not held back by the key-loss check, which needs
+  the server. The design gives it steps 3 to 8.
+- "Sign out everywhere" is not specified: it ends the account's other
+  sessions and then removes the account by this run.
+
+**When the shell asks** (ST-13 to ST-17). `begin` is asked when the user
+confirms the dialog, with `last_device` and `recovery_set_up` read then,
+not when the dialog opened: if the account became its user's last device
+meanwhile, the answer is `KeyLossUnconfirmed` and the dialog shows the
+warning. `done` is asked once for each ticket, when its step returned.
+Walked by hand, and in `kyubi-matrix`'s `tests/removal.rs`: a step that
+fails ends the run with the registry entry in place, and since every
+step can be carried out again the user runs the removal again, or
+forgets the account locally when it was the sign-out that failed; a
+ticket handed back late, after its run ended, is `NotRunning`. A process
+that dies in the middle leaves an entry the next start reads as it finds
+it: with its secrets gone the account is `Locked` (AS-9) and can only be
+forgotten or signed in to again, and before that it starts and, after a
+sign-out, has its token rejected. Neither reads as "a removal was under
+way"
+([Q193](open-questions.md#for-the-user)).
+
+Where the design did not speak, these readings were made on 2026-12-07
+for ST-13 to ST-17, for the owner to confirm (Q193):
+
+- The secrets are the first thing deleted. The design's step 5 names the
+  stores, the cache and the keyring entries together, in that sequence
+  of words. Deleted first, the store key and the session leave nothing
+  that can run or be read if a later step fails or the process dies;
+  deleted last, a "Forget locally" that died half-way would leave a
+  valid session beside an empty store.
+- The question about the settings is asked in the dialog, and its answer
+  is an input of `begin`. The design lists it as step 6, between the
+  deletions.
+- The design's step 7, that the rows the account decrypted for others
+  revert, is no step here: it is what the key pool's own rules do when
+  the actor stops (component 3).
+- "One account per action" is read as one run at a time. A second
+  removal is refused while one runs, not queued, and the core puts no
+  delay between two removals the user asks for one after the other.
+- A failed step ends the run, and the core retries nothing. A failed
+  deletion therefore leaves the registry entry, so that the account can
+  still be found and removed.
+- "Forget locally" is not held back by the key-loss check, which needs
+  the server. The design gives it steps 3 to 8.
+- "Sign out everywhere" is not specified: it ends the account's other
+  sessions and then removes the account by this run.
+
 **Not proved.** That the shell reads the ACL, the build, the root, the
 harness file and the keyring's answer truthfully; that a registry
 failing to open under a present key is reported (`Registry::load`); what
@@ -7664,7 +7889,19 @@ directory itself and of each directory it means to check, and refuses to
 open the store when the answer is no; that kyubi creates its directories
 with `0700` and its files with `0600` whatever the umask; access the
 mode bits do not show, such as the owner being another user (Q159) or a
-parent directory that lets others replace this one.
+parent directory that lets others replace this one. For ST-13 to ST-17:
+that anything removes an account, which nothing does yet; that the shell
+holds one `Removals` for the process, carries out each step for the
+ticket's account alone and nothing of an account without a ticket (a
+shell integration test of each effect path), reports truthfully whether
+a step succeeded, and hands every ticket back (a ticket that is dropped
+leaves the run busy until the process ends); that every step can be
+carried out again after a failure; what `DeleteSecrets` deletes under
+each secret store (ST-3, ST-4); that `ClosePanels` runs `close_account`
+in every window (LT-32) and `StopActor` tells the key pool; that the
+facts are read when the user confirms; the modules' `on_removed` hooks;
+orphan directories found at the next start; and the time between two
+removals the user asks for, which is the user's.
 
 ### 21. Log filter source
 
@@ -10795,6 +11032,8 @@ island lands.
 | Keyboard tools | `kyubi-ui` | For the conflict findings (2026-12-07, `conflict_tests`): one probe of every keymap of up to two bindings from four layers and two actions, with every list of up to two matches at two depths, handled and not, pending or not, with and without a longer binding, under five facts of stack and sequence, against the table's rows written with the standard library's searches; samples of keymaps of three bindings with three matches and of two probes together; the severities against the table's two columns; and the design's situations (a module over a default at one depth, a deeper binding, kyubi's binding over the component library's, a user binding over each layer, a prefix, a key and a sequence in text, a binding in no stack). Recorded GPUI binding sets for which-key; random target counts and alphabets for hint labels, with every narrowing path. Built for hint mode (2026-12-05, `hint_tests`): fourteen target counts under five alphabets with the label length worked out apart, reading order against a sort, and every label typed letter by letter |
 | Rich-text sanitizer | `kyubi-ui` | A corpus of real and hostile `formatted_body` HTML through the actual parser; the spec's examples; fuzzed node trees |
 | Attachment decisions | `kyubi-media` | Every sniffed type gives a name in the reviewed set; original names seeded with dates, languages and counters never appear in `body` or `filename` unless kept; generated text is identical under every UI language; a corpus of photos, videos and documents with known metadata, through the real parsers, where no permit is issued for an unclean or unparsable item without a confirmation. Built for AT-9 to AT-17 (2026-12-07, `tests/processing.rs`): every combination of the action's inputs against the design's sentences written as code, with an unprocessed item's action compared with what `attachment_permit` answers; every JPEG marker code against the markers by name; PNG and WebP types and GIF blocks kept, dropped and misspelt; the `VP8X` flags for every byte; every list of up to five verdicts against a walk that stops at the first end; every orientation value against the `image` crate's `Orientation::from_exif`; and the eight blocks read back by `image`'s `Orientation::from_exif_chunk` and recognised, and not once a byte changes. Built for the processing step (2026-12-07, `tests/pipeline.rs`): synthetic JPEG, PNG, GIF, WebP, WAV, PDF, ZIP, text, WebM and TIFF files through the real parsers and the step, among them a JPEG with EXIF, a comment and trailing bytes stripped under original quality whose re-parse is clean, whose orientation block `image` reads, and which gets the permit under `refuse`, and a TIFF that no decoder takes and the step refuses. The corpus of real photos, videos and documents is not built. Built for AT-18 and AT-19 (2026-12-07, `tests/saved.rs`): 347 offered names (plain, blank, each shell-interpreted extension in three spellings behind dots and spaces and after another extension) under every sniffed type and none, against the rule written with the standard library's string functions, with each answer checked not to be a name the shell interprets |
+| Account removal (ST-13 to ST-17) | `kyubi-matrix` | Each of the four removals run to its end against the order of the design's numbered list; a second removal refused while one runs; a ticket of another run, account or step changing nothing; a failure at every step of every plan ending the run there; every combination of the key-loss facts (`tests/removal.rs`, 2026-12-07; nothing removes an account yet). Open: each effect path taking its ticket |
+| Account removal (ST-13 to ST-17) | `kyubi-matrix` | Each of the four removals run to its end against the order of the design's numbered list; a second removal refused while one runs; a ticket of another run, account or step changing nothing; a failure at every step of every plan ending the run there; every combination of the key-loss facts (`tests/removal.rs`, 2026-12-07; nothing removes an account yet). Open: each effect path taking its ticket |
 | Account state | `kyubi-matrix` | Every state under every step against tables written from the prose; every run of four events from every state for AS-4 and AS-8; the states entered from `Starting`; the actor's `StateCell` driven through soft and hard rejections from every state the actor enters, publishing the core's answer each time (`tests/account_state.rs`, 2026-12-05); for AS-9 to AS-15, every state under every edge against tables written from the States diagram, and every run of four edges from every state: only an unlock, a resume or a login starts an account, a signed-out account leaves by a login alone, a paused one by a resume, a rejected token or a stop, and no account under another policy than `tor` waits for Tor (`tests/account_edges.rs`, 2026-12-07; no actor takes these edges yet). Open: a running actor against a mock server whose `UnknownToken`, soft and hard, stops sync and sending |
 | Pending invites | `kyubi-matrix` | Random runs of the four inputs against a naive model written from accounts-and-crypto.md's prose: no send without a user input, without history only after a reported failure, no key for two invites; an actor test with a share made to fail that nothing is sent until a choice, that each choice sends once, and that an unknown key and a second outcome do nothing |
 | Verification actions | `kyubi-matrix`, `kyubi-ui` (the panel) | Every pair of a request state and a SAS state against the table; an actor test that a command its step does not take reaches no SDK call, `Cancel` after a finished SAS included; the SDK's own flow driven to each state, checking that every action the table allows there is one the SDK call acts on |

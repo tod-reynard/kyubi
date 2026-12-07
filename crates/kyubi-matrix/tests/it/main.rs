@@ -45,6 +45,8 @@ mod poll_backfill;
 mod polls;
 #[path = "../receipts.rs"]
 mod receipts;
+#[path = "../removal.rs"]
+mod removal;
 #[path = "../reporting.rs"]
 mod reporting;
 #[path = "../room_list.rs"]

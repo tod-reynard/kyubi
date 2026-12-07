@@ -576,6 +576,32 @@ everything kyubi holds for the account.
 homeserver that is gone or unreachable. The dialog says that the device
 stays on the server until another client removes it.
 
+Whether a removal begins, which step comes next and what a failed step
+does are `kyubi-core` decisions ([D15][dr];
+[verification.md §20](verification.md#20-storage-decisions), ST-13 to
+ST-17, specified 2026-12-07; nothing is built). One removal runs at a
+time ([D11][dr]), a step that fails ends it with the registry entry in
+place, and "Remove account" does not begin with the keys at stake unless
+the user confirmed. That section departs from the list above in three
+readings, which [Q193](open-questions.md#for-the-user) puts to the
+owner: within step 5 the keyring entries are deleted before the
+directories, the question of step 6 is asked in the dialog before
+anything is done, and step 7 is what the key pool does by itself when
+the actor stops.
+
+Whether a removal begins, which step comes next and what a failed step
+does are `kyubi-core` decisions ([D15][dr];
+[verification.md §20](verification.md#20-storage-decisions), ST-13 to
+ST-17, specified 2026-12-07; nothing is built). One removal runs at a
+time ([D11][dr]), a step that fails ends it with the registry entry in
+place, and "Remove account" does not begin with the keys at stake unless
+the user confirmed. That section departs from the list above in three
+readings, which [Q193](open-questions.md#for-the-user) puts to the
+owner: within step 5 the keyring entries are deleted before the
+directories, the question of step 6 is asked in the dialog before
+anything is done, and step 7 is what the key pool does by itself when
+the actor stops.
+
 ### Signing out everywhere
 
 **Status: proposed.** "Sign out everywhere" applies to one account and
