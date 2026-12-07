@@ -1200,6 +1200,30 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
   name shows an `Alert` (`.rename.flagged`) that says what it holds. The
   account's own actor checks the name; the chosen name is not kept as
   `privacy.device_name` yet ([TODO.md](../TODO.md)).
+- **Removing an account** happens in the account manager
+  ([accounts-and-crypto.md](accounts-and-crypto.md#removing-an-account)).
+  *Built, 2026-12-07 (M6 R6-A):* `shift-d` opens the removal dialog for
+  the selected account (`account_manager::RemoveAccount`), `shift-f` the
+  same dialog without the sign-out (`account_manager::ForgetAccount`), a
+  `Dialog` (`kyubi.panel.account_manager.<p>.removal`); the panel's
+  context then says `removing`. Its `CheckBox`
+  (`.removal.keep_settings`) says whether the account's settings are
+  kept, deleted by default; `alt-k` toggles it
+  (`account_removal::KeepSettings`). `enter`
+  (`account_removal::Confirm`) has the account's own actor read whether
+  this is its last device and whether recovery is set up, and asks the
+  core whether the removal begins. With the keys at stake an `Alert`
+  (`.removal.key_loss`) says that encrypted history becomes unreadable
+  everywhere, and only `ctrl-enter` (`account_removal::ConfirmKeyLoss`)
+  goes on. A `Status` (`.removal.progress`) names the step the run is
+  at, or the step it stopped at; `escape` (`account_removal::Cancel`)
+  closes the dialog before the run starts. A removed account leaves the
+  rail and the account manager's list; its `acct:<n>` stays its own,
+  with the state `removed`. `shift-d` and `shift-f` type a letter, so
+  they are the vim-like preset's alone; in `standard` the palette runs
+  both, as it runs `account_manager::RenameDevice`, and the dialog's own
+  keys are in both presets. The offer to set up recovery first is not
+  built ([TODO.md](../TODO.md)).
 - **Settings that name kyubi to the homeserver.** Turning on a setting
   whose data sits in kyubi's own namespace, such as
   `accounts.settings_sync` ([Q18](open-questions.md#for-the-user)),
@@ -1649,8 +1673,9 @@ security-ordered settings are not built (TODO.md).
 #### AccountManager
 
 Context `AccountManager`, with `renaming` while its device-rename dialog
-is open ([Device names in the account manager](#views)).
-*Built, 2026-12-07:* the list and the rename dialog only.
+is open and `removing` while its removal dialog is
+([Device names in the account manager](#views)). *Built, 2026-12-07:*
+the list, the rename dialog and the removal dialog.
 
 | Keys | Action | Not in text |
 |---|---|---|
@@ -1659,6 +1684,8 @@ is open ([Device names in the account manager](#views)).
 | `enter` / `escape` while `renaming` | go on past the warning to the name field (`device_rename::Continue`) / close the dialog (`device_rename::Cancel`) | yes |
 | `alt-g` in the name field | offer a generated name (`device_rename::Generate`) | |
 | `enter` / `ctrl-enter` / `escape` in the name field | rename (`device_rename::Submit`) / send a flagged name as it is (`device_rename::SendAnyway`) / close the dialog (`device_rename::Cancel`) | |
+| `shift-d` / `shift-f` | remove the selected account, signing its device out (`account_manager::RemoveAccount`) / forget it locally, without the sign-out (`account_manager::ForgetAccount`): both open the removal dialog | yes |
+| `enter` / `ctrl-enter` / `alt-k` / `escape` while `removing` | remove as the dialog says (`account_removal::Confirm`) / go on past the key-loss warning (`account_removal::ConfirmKeyLoss`) / keep or delete the settings (`account_removal::KeepSettings`) / close the dialog (`account_removal::Cancel`) | yes |
 
 #### RoomList
 

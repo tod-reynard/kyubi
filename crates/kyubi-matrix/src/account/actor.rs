@@ -70,6 +70,7 @@ use super::notify::{self, NotifyFacts, ProfileIds, ThreadsActive};
 use super::pins::{PinCommand, PinEvent, Pins};
 use super::polls::{PollCommand, PollWatch, Polls};
 use super::receipts::{ReceiptCommand, Receipts};
+use super::removal::KeyLossFacts;
 use super::reporting::{self, ReportCommand};
 use super::room_settings::{RoomSettingValues, RoomSettingsLookups};
 use super::rows::{self, Keys, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey};
@@ -500,6 +501,27 @@ pub enum Command {
     Links(LinkCommand),
     /// Stop syncing and end every task.
     Shutdown,
+    /// Read what the key-loss check of "Remove account" needs
+    /// (`super::removal::KeyLossFacts`): whether this is the account's last
+    /// device and whether recovery is set up, each `None` when it could not
+    /// be read.
+    ReadKeyLoss {
+        /// Answered with what was read.
+        done: oneshot::Sender<KeyLossFacts>,
+    },
+    /// Sign this device out (`Client::logout`): the first step of "Remove
+    /// account", under its ticket (`super::removal::sign_out`).
+    SignOut {
+        /// Answered `true` once the server accepted it.
+        done: oneshot::Sender<bool>,
+    },
+    /// Stop as [`Command::Shutdown`] does, and answer once every task has
+    /// ended and the key pool was told: a removal's `StopActor` step
+    /// (`super::removal::stop_actor`).
+    Stop {
+        /// Answered when the actor has stopped.
+        done: oneshot::Sender<()>,
+    },
 }
 
 /// What an actor is started with beside its client.
@@ -1299,6 +1321,8 @@ pub(super) fn membership(state: RoomState) -> kyubi_core::room_list::Membership 
 /// first, so a flow's SAS is held before the UI, which hears of it only
 /// afterwards, can send a command for it.
 async fn serve(mut actor: Actor) {
+    // A `Stop` is answered once everything below has ended.
+    let mut stopped: Option<oneshot::Sender<()>> = None;
     loop {
         let command = tokio::select! {
             biased;
@@ -1777,6 +1801,20 @@ async fn serve(mut actor: Actor) {
                 let _busy = actor.busy.raise();
                 links::command(&actor.client, &actor.keys, command);
             }
+            Command::ReadKeyLoss { done } => {
+                let _busy = actor.busy.raise();
+                let _answered = done.send(actor.read_key_loss().await);
+            }
+            Command::SignOut { done } => {
+                let _busy = actor.busy.raise();
+                let ok = actor.client.logout().await.is_ok();
+                tracing::info!(name: log_events::ACCOUNT_SIGNED_OUT, ok);
+                let _answered = done.send(ok);
+            }
+            Command::Stop { done } => {
+                stopped = Some(done);
+                break;
+            }
             Command::Shutdown => break,
         }
     }
@@ -1811,6 +1849,9 @@ async fn serve(mut actor: Actor) {
     // What a stopped actor's state is called is the core's (AS-6): a
     // signed-out account stays signed out.
     let _stepped = actor.state.stopped();
+    if let Some(done) = stopped {
+        let _answered = done.send(());
+    }
 }
 
 /// Logs a failed send by its reason, never its cause, and passes the
@@ -2145,6 +2186,25 @@ impl Actor {
         };
         tracing::info!(name: log_events::ACCOUNT_INVITE_SENT, history = share, ok = sent);
         sent
+    }
+
+    /// Reads what the key-loss check of "Remove account" needs, each fact
+    /// `None` when it could not be read. Recovery counts as set up only in
+    /// the SDK's `Enabled` state: `Incomplete` cannot restore every secret,
+    /// and `Unknown` is not known yet.
+    async fn read_key_loss(&self) -> KeyLossFacts {
+        let recovery = self.client.encryption().recovery();
+        let last_device = recovery.is_last_device().await.ok();
+        let recovery_set_up = match recovery.state() {
+            matrix_sdk::encryption::recovery::RecoveryState::Enabled => Some(true),
+            matrix_sdk::encryption::recovery::RecoveryState::Disabled
+            | matrix_sdk::encryption::recovery::RecoveryState::Incomplete => Some(false),
+            matrix_sdk::encryption::recovery::RecoveryState::Unknown => None,
+        };
+        KeyLossFacts {
+            last_device,
+            recovery_set_up,
+        }
     }
 
     /// Recovers with the user's key. Under `OneShot` the SDK downloads the

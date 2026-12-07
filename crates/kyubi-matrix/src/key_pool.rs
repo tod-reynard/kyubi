@@ -553,6 +553,21 @@ impl KeyPool {
         }
     }
 
+    /// Forgets an account whose registry entry was deleted: it is no longer
+    /// one of the facts the core reads, and the rows it asked about are
+    /// dropped. An account whose actor still holds its seat is kept, since
+    /// its stop tells the pool first (KS-40); removal stops the actor
+    /// before it deletes the entry.
+    pub fn forget(&self, acct: AcctId) {
+        let mut inner = self.lock();
+        inner
+            .members
+            .retain(|m| m.acct != acct || m.running.is_some());
+        if inner.member(acct).is_none() {
+            inner.rows.retain(|r| r.requester != acct);
+        }
+    }
+
     /// Records what reading `key_pool.enabled` for `profile` gave, and does
     /// what the core's `pool_switch` of the last read and this one says
     /// (KS-38): when the pool turns off, every result the core no longer

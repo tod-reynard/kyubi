@@ -468,6 +468,7 @@ fn account_manager(
         accounts.store,
         dirs.data.clone(),
         dirs.cache.clone(),
+        dirs.config.clone(),
         accounts.allowlist,
         kyubi_net::detect_environment(),
         accounts.book,

@@ -41,6 +41,7 @@ use kyubi_matrix::account::device::{
     Avoided, RenameCommand, RenameError, offered_name, rename_reply,
 };
 
+use super::removal::RemovalSnap;
 use super::{PanelKind, Workspace, move_in};
 use crate::views::ViewKind;
 
@@ -75,6 +76,13 @@ pub mod manager_actions {
             /// Rename the selected account's device: opens a dialog that
             /// first says device names are public.
             RenameDevice,
+            /// Remove the selected account: sign its device out and delete
+            /// everything kyubi holds for it, after a dialog.
+            RemoveAccount,
+            /// Forget the selected account locally: delete everything kyubi
+            /// holds for it and leave the device on the server, after a
+            /// dialog. For a homeserver that is gone or unreachable.
+            ForgetAccount,
         ]
     );
 }
@@ -168,6 +176,8 @@ pub struct ManagerSnap {
     pub selected: Option<usize>,
     /// The rename dialog, while it is open.
     pub rename: Option<RenameSnap>,
+    /// The removal dialog, while it is open.
+    pub removal: Option<RemovalSnap>,
 }
 
 /// An open rename dialog, without its text.
@@ -186,7 +196,7 @@ pub struct RenameSnap {
 
 impl Workspace {
     /// The focused panel, when it is an account manager.
-    fn focused_manager(&self) -> Option<u64> {
+    pub(super) fn focused_manager(&self) -> Option<u64> {
         let panel = self.layout.focused_panel();
         matches!(
             self.panel_kind(panel),
@@ -197,13 +207,34 @@ impl Workspace {
 
     /// `account_manager::SelectNext`, `SelectPrev` and `Select`: moves the
     /// focused account manager's selection, as the core's `move_selection`
-    /// says.
+    /// says, among the accounts that are not removed. `Step::To` names an
+    /// account by its index; a removed one is not selected.
     pub(super) fn step_manager(&mut self, step: Step, cx: &mut Context<'_, Self>) {
         let Some(panel) = self.focused_manager() else {
             return;
         };
-        let at = self.manager.selected.get(&panel).copied();
-        match move_in(at, self.accounts.len(), step) {
+        let live = self.live_accounts();
+        let at = self
+            .manager
+            .selected
+            .get(&panel)
+            .and_then(|i| live.iter().position(|l| l == i));
+        let step = match step {
+            Step::To(index) => {
+                let Some(place) = usize::try_from(index)
+                    .ok()
+                    .and_then(|i| live.iter().position(|&l| l == i))
+                    .and_then(|place| u32::try_from(place).ok())
+                else {
+                    self.status = Some("Refused: no such account".into());
+                    cx.notify();
+                    return;
+                };
+                Step::To(place)
+            }
+            other => other,
+        };
+        match move_in(at, live.len(), step).and_then(|place| live.get(place).copied()) {
             Some(i) => {
                 self.manager.selected.insert(panel, i);
             }
@@ -215,13 +246,21 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The account selected in account manager `panel`, while it exists.
+    /// The account selected in account manager `panel`, while it exists
+    /// and is not removed.
     pub(super) fn manager_selection(&self, panel: u64) -> Option<usize> {
         self.manager
             .selected
             .get(&panel)
             .copied()
-            .filter(|&i| i < self.accounts.len())
+            .filter(|&i| self.accounts.get(i).is_some_and(|a| !a.removed))
+    }
+
+    /// Account `index` was removed: no account manager selects it, and its
+    /// rename dialogs close.
+    pub(super) fn forget_manager_account(&mut self, index: usize) {
+        self.manager.selected.retain(|_, i| *i != index);
+        self.manager.dialogs.retain(|_, d| d.account != index);
     }
 
     /// `account_manager::RenameDevice`: opens the rename dialog for the
@@ -231,6 +270,9 @@ impl Workspace {
         let Some(panel) = self.focused_manager() else {
             return;
         };
+        if self.removing(panel) {
+            return;
+        }
         let Some(account) = self.manager_selection(panel) else {
             self.status = Some("Refused: select an account first (j, k)".into());
             cx.notify();
@@ -507,6 +549,7 @@ impl Workspace {
         ManagerSnap {
             selected: self.manager_selection(p).map(|i| i + 1),
             rename,
+            removal: self.removal_snap(p),
         }
     }
 }

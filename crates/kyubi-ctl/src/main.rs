@@ -213,19 +213,28 @@ enum Command {
         quiet: String,
     },
     /// Fixture accounts: `login <role>` adds the seeded user through the
-    /// account manager's login action.
+    /// account manager's login action; `remove <account>` removes one
+    /// through the account manager's removal dialog.
     Fixture {
-        /// `login <role>`; `load <scenario>`, which checks that `just e2e-up`
-        /// seeded that scenario and lists its users and rooms; or `reset`,
-        /// which stops this instance, deletes its root and launches it again.
+        /// `login <role>`; `remove <account>`, by `acct:<n>` or `<n>`;
+        /// `load <scenario>`, which checks that `just e2e-up` seeded that
+        /// scenario and lists its users and rooms; or `reset`, which stops
+        /// this instance, deletes its root and launches it again.
         verb: String,
         /// The user's role in the fixture, such as `kyubi-a`, for `login`;
-        /// the scenario, for `load`.
+        /// the account, for `remove`; the scenario, for `load`.
         name: Option<String>,
-        /// How long to wait for the account to sync, or for the relaunch,
-        /// with a unit.
+        /// How long to wait for the account to sync, to be removed, or for
+        /// the relaunch, with a unit.
         #[arg(long, default_value = "60s")]
         timeout: String,
+        /// For `remove`: forget the account locally, without signing its
+        /// device out.
+        #[arg(long)]
+        forget: bool,
+        /// For `remove`: keep the account's settings.
+        #[arg(long)]
+        keep_settings: bool,
     },
     /// The log outline of the running app (D22): event names, field names
     /// and types, no values; `--show FIELD` adds that field's redacted
@@ -610,7 +619,18 @@ fn run(cli: &Cli) -> Result<Value, Failure> {
             verb,
             name,
             timeout,
+            forget,
+            keep_settings,
         } => match (verb.as_str(), name.as_deref()) {
+            ("remove", Some(account)) => fixture::remove(
+                &root()?,
+                account,
+                fixture::RemoveHow {
+                    forget: *forget,
+                    keep_settings: *keep_settings,
+                },
+                parse_duration(timeout)?,
+            ),
             ("login", Some(role)) => {
                 let root = root()?;
                 fixture_login(
@@ -634,7 +654,7 @@ fn run(cli: &Cli) -> Result<Value, Failure> {
             _ => Err(Failure::new(
                 2,
                 "Usage",
-                "fixture takes `login <role>`, `load <scenario>` or `reset`",
+                "fixture takes `login <role>`, `remove <account>`, `load <scenario>` or `reset`",
             )),
         },
         Command::Logs { since, show } => match call(

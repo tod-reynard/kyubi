@@ -56,6 +56,19 @@ pub const ACCOUNT_BACKUP_CHANGED: &str = "account.backup_changed";
 pub const ACCOUNT_DEVICE_CHANGED: &str = "account.device_changed";
 /// Recovery was set up, or setting it up failed.
 pub const ACCOUNT_RECOVERY_ENABLED: &str = "account.recovery_enabled";
+/// The device was signed out for "Remove account" (`Client::logout`); `ok`
+/// says whether the server accepted it.
+pub const ACCOUNT_SIGNED_OUT: &str = "account.signed_out";
+/// A removal began (ST-13 to ST-17); `kind` is `remove` or
+/// `forget_locally`, `keep_settings` the user's choice.
+pub const ACCOUNT_REMOVAL_BEGAN: &str = "account.removal_began";
+/// A step of a removal was reported done; `step` names it, `ok` says
+/// whether it succeeded and `next` is what the core answered: `step`,
+/// `finished`, `failed` or `not_running`.
+pub const ACCOUNT_REMOVAL_STEP: &str = "account.removal_step";
+/// An account's actor did not start after its registry entry was written;
+/// `entry_removed` says whether the entry was taken out again.
+pub const ACCOUNT_START_FAILED: &str = "account.start_failed";
 /// An invite was sent or failed; `history` says whether it shared history.
 pub const ACCOUNT_INVITE_SENT: &str = "account.invite_sent";
 /// A command the user gave failed; `command` names it.
@@ -250,6 +263,26 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_RECOVERY_ENABLED,
         level: "info",
         fields: &[("ok", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_SIGNED_OUT,
+        level: "info",
+        fields: &[("ok", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_REMOVAL_BEGAN,
+        level: "info",
+        fields: &[("kind", "string"), ("keep_settings", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_REMOVAL_STEP,
+        level: "info",
+        fields: &[("step", "string"), ("ok", "boolean"), ("next", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_START_FAILED,
+        level: "warn",
+        fields: &[("entry_removed", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_INVITE_SENT,

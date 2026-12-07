@@ -377,8 +377,10 @@ pub struct AccountSnapshot {
     /// Its label, or a length marker.
     pub label: String,
     /// `starting`, `syncing`, `offline`, `error`, `soft_logged_out`,
-    /// `signed_out` or `stopped`; and `locked`, `waiting_for_tor`, `paused`
-    /// or `unsupported` once an account can be in those states.
+    /// `signed_out` or `stopped`; `removed` for an account removed in this
+    /// session, whose `acct:<n>` stays its own (protocol 14); and `locked`,
+    /// `waiting_for_tor`, `paused` or `unsupported` once an account can be
+    /// in those states.
     pub state: String,
     /// How many rooms it lists.
     pub rooms: usize,
@@ -612,7 +614,29 @@ pub enum PanelModel {
         selected: Option<String>,
         /// The rename dialog, while it is open.
         rename: Option<RenameSnapshot>,
+        /// The removal dialog, while it is open (protocol 14).
+        #[serde(default)]
+        removal: Option<RemovalSnapshot>,
     },
+}
+
+/// The account manager's removal dialog (accounts-and-crypto.md, Removing
+/// an account).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct RemovalSnapshot {
+    /// `acct:<n>`: the account it removes.
+    pub account: String,
+    /// `remove` (sign the device out, then delete) or `forget_locally`.
+    pub kind: String,
+    /// Whether the account's settings are kept.
+    pub keep_settings: bool,
+    /// `confirm`, `reading` (the key-loss facts), `key_loss` (the warning
+    /// waits for `account_removal::ConfirmKeyLoss`), `running` or `failed`.
+    pub stage: String,
+    /// The step the run is at, or failed at: `sign_out`, `close_panels`,
+    /// `stop_actor`, `delete_secrets`, `delete_data`, `delete_cache`,
+    /// `delete_settings` or `delete_entry`.
+    pub step: Option<String>,
 }
 
 /// The account manager's device-rename dialog, without the name.

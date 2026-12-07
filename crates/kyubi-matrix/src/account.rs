@@ -30,6 +30,7 @@ pub mod pins;
 pub mod poll_start;
 pub mod polls;
 pub mod receipts;
+pub mod removal;
 pub mod reporting;
 pub mod room_settings;
 pub mod rows;

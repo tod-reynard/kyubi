@@ -575,9 +575,13 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr("mentions", room_mentions.to_string())
                 .child(threads)
         }
-        PanelModel::AccountManager { selected, rename } => {
+        PanelModel::AccountManager {
+            selected,
+            rename,
+            removal,
+        } => {
             let panel = panel.attr_opt("selected", selected.clone());
-            match rename {
+            let panel = match rename {
                 None => panel,
                 Some(rename) => panel.child(
                     Node::new("dialog", "rename device")
@@ -585,6 +589,17 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         .attr("stage", rename.stage.clone())
                         .attr("name", format!("{} chars", rename.name_chars))
                         .attr_opt("flagged", rename.flagged.clone()),
+                ),
+            };
+            match removal {
+                None => panel,
+                Some(removal) => panel.child(
+                    Node::new("dialog", "remove account")
+                        .attr("account", removal.account.clone())
+                        .attr("kind", removal.kind.clone())
+                        .flag("keep_settings", removal.keep_settings)
+                        .attr("stage", removal.stage.clone())
+                        .attr_opt("step", removal.step.clone()),
                 ),
             }
         }

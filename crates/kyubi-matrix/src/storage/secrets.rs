@@ -51,6 +51,14 @@ impl AcctId {
     pub fn as_u128(self) -> u128 {
         self.0.as_u128()
     }
+
+    /// The `acct-id` whose UUID is the 128-bit number `raw`: the inverse of
+    /// [`Self::as_u128`], for an account the core names, such as a removal
+    /// ticket's.
+    #[must_use]
+    pub fn from_u128(raw: u128) -> Self {
+        Self(uuid::Uuid::from_u128(raw))
+    }
 }
 
 impl fmt::Display for AcctId {

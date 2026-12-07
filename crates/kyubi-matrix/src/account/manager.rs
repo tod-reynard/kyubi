@@ -9,21 +9,31 @@
 //! What the manager is given, it does not choose: the secret store, the
 //! harness list and the system kyubi runs on are inputs `kyubi` takes from
 //! the core's decisions at startup.
+//!
+//! The manager also holds the process's one `kyubi_core::storage::Removals`
+//! (ST-13): [`Manager::begin_removal`] and [`Manager::removal_done`] ask it,
+//! and [`Manager::delete`] carries out a removal's storage steps
+//! ([`super::removal`]).
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use kyubi_core::egress::Stage;
 use kyubi_core::network::{Environment, UrlParts};
+use kyubi_core::storage::{
+    RemovalFacts, RemovalKind, RemovalNext, RemovalRefusal, RemovalTicket, Removals,
+};
 use tokio::sync::{mpsc, oneshot};
 
 use super::actor::{self, AccountEvent, ActorHandle, SessionWriter, StartError};
 use super::notify::ProfileInterners;
+use super::removal::{RemovalPlaces, step_name, ticket_acct};
 use super::room_settings::RoomSettingsLookups;
 use super::{
     AccountDirs, BackupDownload, ClientSpec, LoginError, ReceiveFrom, Threading, login_password,
 };
 use crate::key_pool::KeyPool;
+use crate::log_events;
 use crate::storage::{
     AccountBook, AcctId, Added, BookError, NetworkPolicy, SecretStore, SessionError, StoreError,
     StoreKey,
@@ -94,10 +104,15 @@ pub enum AddError {
 /// names (D33): the homeserver's host and the server part of the user ID.
 pub type KnownServerHook = Arc<dyn Fn(&str) + Send + Sync>;
 
-/// Adds and starts accounts on the tokio runtime it was given.
+/// Adds and starts accounts on the tokio runtime it was given, and holds
+/// the process's removals.
 pub struct Manager {
     runtime: tokio::runtime::Handle,
     shared: Shared,
+    /// `<config>`, where an account's settings are.
+    config: PathBuf,
+    /// The one removal run of the process (ST-13).
+    removals: Mutex<Removals>,
 }
 
 /// What every login the manager runs is given.
@@ -129,19 +144,27 @@ impl std::fmt::Debug for Manager {
 }
 
 impl Manager {
-    /// A manager whose accounts keep their secrets in `store` and their
-    /// files under `data` and `cache`, admitted against `harness`.
+    /// A manager whose accounts keep their secrets in `store`, their files
+    /// under `data` and `cache` and their settings under `config`, admitted
+    /// against `harness`.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each is one place or input every login and removal is given"
+    )]
     pub fn new(
         runtime: tokio::runtime::Handle,
         store: Arc<dyn SecretStore>,
         data: PathBuf,
         cache: PathBuf,
+        config: PathBuf,
         harness: Vec<UrlParts>,
         env: Environment,
         book: Arc<AccountBook>,
     ) -> Self {
         Self {
             runtime,
+            config,
+            removals: Mutex::new(Removals::idle()),
             shared: Shared {
                 store,
                 data,
@@ -235,6 +258,101 @@ impl Manager {
     pub fn with_known_servers(mut self, hook: KnownServerHook) -> Self {
         self.shared.known_servers = Some(hook);
         self
+    }
+
+    /// Names `<config>`, whose `accounts/<acct-id>/` a removal's
+    /// `DeleteSettings` deletes.
+    #[must_use]
+    pub fn with_config(mut self, config: PathBuf) -> Self {
+        self.config = config;
+        self
+    }
+
+    fn removals(&self) -> MutexGuard<'_, Removals> {
+        // A panic elsewhere cannot leave the run half changed: `Removals`
+        // changes only inside its own verified functions.
+        self.removals
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The account whose removal runs, if one does.
+    #[must_use]
+    pub fn removing(&self) -> Option<AcctId> {
+        self.removals()
+            .running()
+            .map(|acct| AcctId::from_u128(acct.raw()))
+    }
+
+    /// Asks the core whether the removal of `acct` begins (ST-13, ST-16),
+    /// and answers the ticket of its first step. `facts` are what the
+    /// dialog and the account's client gave when the user confirmed.
+    ///
+    /// # Errors
+    ///
+    /// The core's refusal: another removal runs, or the keys are at stake
+    /// and the user has not confirmed. Nothing changed.
+    pub fn begin_removal(
+        &self,
+        acct: AcctId,
+        facts: RemovalFacts,
+    ) -> Result<RemovalTicket, RemovalRefusal> {
+        let ticket = self
+            .removals()
+            .begin(kyubi_core::key_pool::AcctId::new(acct.as_u128()), facts)?;
+        tracing::info!(
+            name: log_events::ACCOUNT_REMOVAL_BEGAN,
+            kind = match facts.kind {
+                RemovalKind::Remove => "remove",
+                RemovalKind::ForgetLocally => "forget_locally",
+            },
+            keep_settings = facts.keep_settings
+        );
+        Ok(ticket)
+    }
+
+    /// Hands back the ticket of a step that was carried out, with whether it
+    /// succeeded, and answers what the core says follows (ST-14, ST-15). A
+    /// finished run also takes the account out of the key pool's facts.
+    pub fn removal_done(&self, ticket: RemovalTicket, ok: bool) -> RemovalNext {
+        let step = ticket.step();
+        let acct = ticket_acct(&ticket);
+        let next = self.removals().done(ticket, ok);
+        tracing::info!(
+            name: log_events::ACCOUNT_REMOVAL_STEP,
+            step = step_name(step),
+            ok,
+            next = match &next {
+                RemovalNext::Do(_) => "step",
+                RemovalNext::Finished => "finished",
+                RemovalNext::Failed(_) => "failed",
+                RemovalNext::NotRunning => "not_running",
+            }
+        );
+        if matches!(next, RemovalNext::Finished) {
+            self.shared.key_pool.forget(acct);
+        }
+        next
+    }
+
+    /// Carries out one of a removal's storage steps (`DeleteSecrets`,
+    /// `DeleteData`, `DeleteCache`, `DeleteSettings`, `DeleteEntry`) on a
+    /// blocking thread, and hands the ticket back with whether the step
+    /// succeeded. A ticket for another step is handed back as failed.
+    pub fn delete(&self, ticket: RemovalTicket) -> oneshot::Receiver<(RemovalTicket, bool)> {
+        let (tx, rx) = oneshot::channel();
+        let places = RemovalPlaces {
+            store: Arc::clone(&self.shared.store),
+            data: self.shared.data.clone(),
+            cache: self.shared.cache.clone(),
+            config: self.config.clone(),
+            book: Arc::clone(&self.shared.book),
+        };
+        drop(self.runtime.spawn_blocking(move || {
+            let ok = places.carry_out(&ticket).is_ok();
+            let _answered = tx.send((ticket, ok));
+        }));
+        rx
     }
 
     /// Adds a `direct` account by password login (accounts-and-crypto.md,
@@ -331,6 +449,7 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
     let profile = login.profile.clone();
     let homeserver = login.homeserver.clone();
     let recorded = network.clone();
+    let book_after = Arc::clone(&book);
     let added =
         tokio::task::spawn_blocking(move || book.add(acct, &homeserver, recorded, &profile))
             .await
@@ -343,15 +462,27 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         key,
     };
     key_pool.register(acct, &login.profile, added.order);
+    let pool_after = key_pool.clone();
     let options = actor::Options {
         pool: Some(key_pool),
         receive_from,
         room_settings,
         notify: Some(notify.profile(&login.profile)),
     };
-    let (handle, events) = actor::start_with(acct, client, writer, options)
-        .await
-        .map_err(AddError::Start)?;
+    let (handle, events) = match actor::start_with(acct, client, writer, options).await {
+        Ok(started) => started,
+        Err(e) => {
+            // The entry was written before the start; an account that never
+            // ran must not stay listed. Its secrets and directories stay
+            // (TODO.md, Removing an account).
+            let entry_removed = tokio::task::spawn_blocking(move || book_after.remove(acct))
+                .await
+                .is_ok_and(|removed| removed.is_ok());
+            pool_after.forget(acct);
+            tracing::warn!(name: log_events::ACCOUNT_START_FAILED, entry_removed);
+            return Err(AddError::Start(e));
+        }
+    };
     Ok(Started {
         acct,
         handle,

@@ -139,6 +139,7 @@ impl AccountHandle for Joined {
 /// room 1, `general`.
 fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel {
     let mut model = AccountModel {
+        removed: false,
         acct: handle.acct(),
         handle,
         label: format!("Account {}", order + 1),
@@ -175,7 +176,7 @@ fn workspace(
 
 /// A workspace in a test window, with an account of each handle, in
 /// order.
-fn workspace_of(
+pub(super) fn workspace_of(
     cx: &mut TestAppContext,
     handles: Vec<Arc<dyn AccountHandle>>,
 ) -> (Entity<Workspace>, &mut VisualTestContext) {

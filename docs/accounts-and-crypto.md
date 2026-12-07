@@ -579,10 +579,20 @@ stays on the server until another client removes it.
 Whether a removal begins, which step comes next and what a failed step
 does are `kyubi-core` decisions ([D15][dr];
 [verification.md §20](verification.md#20-storage-decisions), ST-13 to
-ST-17, specified 2026-12-07; nothing is built). One removal runs at a
-time ([D11][dr]), a step that fails ends it with the registry entry in
-place, and "Remove account" does not begin with the keys at stake unless
-the user confirmed. That section departs from the list above in three
+ST-17, specified and verified 2026-12-07).
+*Built, 2026-12-07 (M6 R6-A):* the account manager holds the process's
+one `Removals`, and `kyubi_matrix::account::removal` carries out each
+step for its ticket's account alone: the sign-out and the stop through
+the account's own actor, the deletions on a blocking thread, the
+registry entry through `AccountBook::remove`, which leaves the other
+entries' `order` alone; the account manager's dialog in `kyubi-ui`
+starts the run and closes the account's panels (TODO.md, "Removing an
+account"). "Remove account" run again after its sign-out succeeded fails
+at the sign-out, so only "Forget locally" finishes it
+([Q210](open-questions.md#for-the-user)). One removal runs at a time
+([D11][dr]), a step that fails ends it with the registry entry in place,
+and "Remove account" does not begin with the keys at stake unless the
+user confirmed. That section departs from the list above in three
 readings, which [Q193](open-questions.md#for-the-user) puts to the
 owner: within step 5 the keyring entries are deleted before the
 directories, the question of step 6 is asked in the dialog before
