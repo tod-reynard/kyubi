@@ -5943,10 +5943,14 @@ encryption state, the membership and the join rule passed are those the
 client holds for the room the item is shown in; that `clicked` is set
 only by the user's action on that item; and what the homeserver does
 with a request once it is made. For NP-9: that the shell passes the
-resolved `network.tor.detect_environment` of the application scope;
-`kyubi_matrix::account` passes its default, on, until the setting
-reaches the account's client ([TODO.md](../TODO.md)), and onboarding's
-prefill of the endpoint field does not ask `env_in_force` yet.
+resolved `network.tor.detect_environment` of the application scope,
+which `kyubi_matrix::account` does since 2026-12-07 (the binary resolves
+it at startup and the account manager hands it to every client it
+builds; a test in `tests/account.rs` shows a `tor` account on Tails
+refused with the setting on and admitted with it off); and that
+onboarding asks `env_in_force` before it prefills the endpoint field,
+which it does not yet, since no onboarding form exists
+([TODO.md](../TODO.md)).
 
 **Effort.** 380 to 700 exec lines; 1,050 to 2,400 proof lines; 2 to 4
 weeks (raised on 2026-11-29 from 330 to 600 and 900 to 2,100 for EG-11

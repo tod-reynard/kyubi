@@ -141,6 +141,7 @@ async fn login_through_the_helper(name: &str, homeserver: &str, harness: &[UrlPa
         socks: None,
         tor: Some(&lease),
         ipv4_only: false,
+        detect_environment: true,
         backup_download: kyubi_matrix::account::BackupDownload::Once,
         receive_from: kyubi_matrix::account::ReceiveFrom::CrossSignedOrLegacy,
         threading: kyubi_matrix::account::Threading::Off,

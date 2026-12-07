@@ -63,11 +63,6 @@ pub const REQUIRE_TOR_DEFAULT: bool = false;
 pub const DEFAULT_POLICY_DEFAULT: kyubi_core::egress::NetworkPolicy =
     kyubi_core::egress::NetworkPolicy::Direct;
 
-/// `network.tor.detect_environment`, at its default, on, until the resolved
-/// setting reaches the account's client (TODO.md). The core's
-/// `policy_check` takes it and reads a plain system while it is off (NP-9).
-pub const DETECT_ENVIRONMENT_DEFAULT: bool = true;
-
 /// An account's directories: the state and crypto stores under
 /// `<data>/accounts/<acct-id>/sdk/`, the event-cache and media stores under
 /// `<cache>/accounts/<acct-id>/`. Named by `acct-id` only.
@@ -127,6 +122,10 @@ pub struct ClientSpec<'a> {
     /// The resolved `network.direct.ipv4_only` (D43): an input of the core's
     /// egress decision, which then binds a `direct` client to IPv4 (EG-15).
     pub ipv4_only: bool,
+    /// The resolved `network.tor.detect_environment` of the application
+    /// scope: `policy_check` reads the system in force from it and `env`,
+    /// and a plain system while it is off (NP-9).
+    pub detect_environment: bool,
     /// The resolved `encryption.backup_download`, read when the client is
     /// built: the SDK fixes its backup download strategy then.
     pub backup_download: BackupDownload,
@@ -323,7 +322,7 @@ async fn admit(spec: &ClientSpec<'_>) -> Result<Admitted, BuildError> {
         proxy.as_ref(),
         REQUIRE_TOR_DEFAULT,
         spec.env,
-        DETECT_ENVIRONMENT_DEFAULT,
+        spec.detect_environment,
         DEFAULT_POLICY_DEFAULT,
         spec.harness,
     );
