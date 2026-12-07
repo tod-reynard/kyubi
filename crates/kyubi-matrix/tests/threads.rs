@@ -390,8 +390,10 @@ async fn an_unknown_thread_is_refused() {
         room,
         thread: ThreadKey(999),
         body: "hello".to_owned(),
+        confirmed: false,
         done,
     };
+
     // Without the send-as check's permit nothing is sent (SA-7).
     let (done, answer) = oneshot::channel();
     a.command(send(done)).await;

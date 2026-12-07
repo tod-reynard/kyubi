@@ -17,7 +17,7 @@
 //! the actor's [`ThreadInfo`] into the core's facts and draws the answer.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use eyeball_im::Vector;
@@ -28,7 +28,6 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, WindowId, div,
 };
 use gpui_base::input::{InputAccessibility, Textarea, TextareaState};
-use kyubi_core::key_pool::{PoolResult, RowAction, needs_confirmation, row_provenance};
 use kyubi_core::layout::{
     AcctRef, ContextKey, FilterPair, Link, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole,
 };
@@ -49,6 +48,7 @@ use kyubi_matrix::account::threads::{
     ThreadKey, subscription_name,
 };
 
+use super::row_actions::Act;
 use super::send_as::PendingSend;
 use super::{PanelKind, Workspace, move_in};
 use crate::settings::SettingsGlobal;
@@ -139,6 +139,10 @@ pub(super) struct ThreadsUi {
     panels: HashMap<u64, PanelUi>,
     /// Each thread panel's composer, by `PanelId`.
     composers: HashMap<u64, Entity<TextareaState>>,
+    /// The threads, as (account, room, thread), whose root the user
+    /// confirmed replying to when the timeline's pooled-row confirmation
+    /// asked (KS-24): their panels' replies carry the confirmation.
+    confirmed_roots: HashSet<(usize, RoomKey, ThreadKey)>,
 }
 
 impl ThreadsUi {
@@ -847,25 +851,44 @@ impl Workspace {
             .and_then(|u| u.selected)
             .ok_or(HostError::NothingSelected)?;
         let model = self.accounts.get(account).ok_or(HostError::NotHere)?;
-        // A thread panel replies to its root through this account, and
-        // offers no confirmation: a row the key pool shows from another
-        // account's keys opens no thread when replying to it asks first
-        // (the core's `needs_confirmation`, KS-24, D46).
+        // A thread panel replies to its root through this account: on a row
+        // the key pool shows from another account's keys, replying asks
+        // first (the core's `needs_confirmation`, KS-24, D46), so the
+        // timeline panel's pooled-row confirmation asks before the thread
+        // opens, and `pooled_row::Continue` opens it confirmed.
         let selected = model
             .timelines
             .get(&room)
-            .and_then(|rows| rows.iter().find(|r| r.key == row));
-        let (own_undecryptable, result) = match selected.and_then(|r| r.pool) {
-            Some(RowPool::Shown { .. }) => (true, PoolResult::Shown),
-            Some(RowPool::Hidden { .. }) => (true, PoolResult::Hidden),
-            None => (
-                selected.is_some_and(|r| r.content == RowContent::Undecryptable),
-                PoolResult::Nothing,
-            ),
-        };
-        if needs_confirmation(RowAction::Reply, row_provenance(own_undecryptable, result)) {
-            return Err(HostError::NeedsConfirmation);
+            .and_then(|rows| rows.iter().find(|r| r.key == row))
+            .cloned();
+        if let Some(selected) = selected
+            && self.asks_first(panel.raw(), &Act::OpenThread, &selected)
+        {
+            self.data_revision += 1;
+            cx.notify();
+            return Ok(());
         }
+        self.resolve_and_open_thread(panel, account, room, row, false, window, cx)
+    }
+
+    /// Asks the account's actor which thread `row` belongs to, then opens
+    /// it; with `confirmed`, the user confirmed replying to its root, and
+    /// the thread panel's replies carry that confirmation (KS-24).
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the panel, its context, the row and the confirmation, each needed once"
+    )]
+    pub(super) fn resolve_and_open_thread(
+        &mut self,
+        panel: PanelId,
+        account: usize,
+        room: RoomKey,
+        row: RowKey,
+        confirmed: bool,
+        window: &Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), HostError> {
+        let model = self.accounts.get(account).ok_or(HostError::NotHere)?;
         let (done, answer) = kyubi_matrix::account::threads::reply();
         if model
             .handle
@@ -883,6 +906,9 @@ impl Workspace {
                 return;
             };
             let _updated = this.update_in(cx, |this, window, cx| {
+                if confirmed {
+                    this.threads.confirmed_roots.insert((account, room, thread));
+                }
                 this.open_thread(panel, account, room, thread, window, cx);
             });
         })
@@ -1207,7 +1233,7 @@ impl Workspace {
     /// panel's account and with the panel's context as the reply's
     /// (`send_as.rs`); with `confirmed`, carrying the user's confirmation
     /// for that account.
-    fn dispatch_thread_send(
+    pub(super) fn dispatch_thread_send(
         &mut self,
         panel: PanelId,
         body: String,
@@ -1222,6 +1248,10 @@ impl Workspace {
             return;
         };
         let acct = model.acct;
+        let root_confirmed = self
+            .threads
+            .confirmed_roots
+            .contains(&(account, room, thread));
         let (done, answer) = kyubi_matrix::account::threads::reply();
         if model
             .handle
@@ -1234,6 +1264,7 @@ impl Workspace {
                 room,
                 thread,
                 body: body.clone(),
+                confirmed: root_confirmed,
                 done,
             }))
             .is_err()
@@ -1281,6 +1312,16 @@ impl Workspace {
                 // The dialog takes the keys: focus leaves the composer for
                 // the panel.
                 self.sync_focus(window, cx);
+            }
+            // A thread panel opened other than from its root's row (the
+            // thread list, a move to the next unread thread) carries no
+            // confirmation for a pooled root: the actor refuses, and the
+            // way to confirm is `threads::Open` on the row.
+            Err(ThreadError::NeedsConfirmation) => {
+                self.status = Some(
+                    "Refused: the thread's root was decrypted with another account's keys; open the thread from its row to confirm"
+                        .into(),
+                );
             }
             Err(e) => self.status = Some(format!("Send failed: {e}").into()),
         }

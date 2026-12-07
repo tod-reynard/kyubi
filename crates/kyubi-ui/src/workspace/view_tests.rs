@@ -756,3 +756,118 @@ fn a_thread_panel_holds_a_modules_send_until_it_is_answered(cx: &mut TestAppCont
     assert_eq!(thread_waiting(&workspace, cx), None, "dropped");
     assert_eq!(resent.get(), 1, "the cancelled one is not sent");
 }
+
+/// What a fake actor saw of each thread reply: whether it carried the
+/// user's confirmation for a pooled root.
+type ThreadSends = Arc<Mutex<Vec<bool>>>;
+
+/// An actor whose every row resolves to thread 7, and which records each
+/// thread reply's confirmation and queues it.
+struct Threaded {
+    acct: AcctId,
+    resolved: Arc<Mutex<u32>>,
+    sends: ThreadSends,
+}
+
+impl AccountHandle for Threaded {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        use kyubi_matrix::account::threads::{ThreadCommand, ThreadKey};
+        match command {
+            Command::Threads(ThreadCommand::Resolve { done, .. }) => {
+                if let Ok(mut resolved) = self.resolved.lock() {
+                    *resolved += 1;
+                }
+                let _answered = done.send(Some(ThreadKey(7)));
+            }
+            Command::Threads(ThreadCommand::Send {
+                confirmed, done, ..
+            }) => {
+                if let Ok(mut sends) = self.sends.lock() {
+                    sends.push(confirmed);
+                }
+                let _answered = done.send(Ok(()));
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// `threads::Open` on a row the key pool shows from another account's keys
+/// asks first through the timeline panel's pooled-row confirmation (KS-24,
+/// D46) instead of refusing: nothing is resolved until
+/// `pooled_row::Continue`, which opens the thread, and the thread panel's
+/// reply then carries the confirmation.
+#[gpui::test]
+fn opening_a_thread_on_a_pooled_row_asks_first(cx: &mut TestAppContext) {
+    use kyubi_feature_api::host::HostRequest;
+    use kyubi_matrix::account::rows::{RowKey, RowPool};
+
+    use crate::accounts::pooled_row;
+    let resolved = Arc::new(Mutex::new(0));
+    let sends = ThreadSends::default();
+    let handle: Arc<dyn AccountHandle> = Arc::new(Threaded {
+        acct: AcctId::new_random(),
+        resolved: Arc::clone(&resolved),
+        sends: Arc::clone(&sends),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    let timeline = workspace.update_in(cx, |ws, window, cx| {
+        let mut pooled = message_row(1, false);
+        pooled.pool = Some(RowPool::Shown {
+            by: AcctId::new_random(),
+            room: RoomKey(1),
+        });
+        if let Some(model) = ws.accounts.get_mut(0) {
+            model
+                .timelines
+                .insert(RoomKey(1), [pooled].into_iter().collect());
+        }
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+        let panel = ws.layout.focused_panel().raw();
+        ws.timeline_ui.entry(panel).or_default().selected = Some(RowKey(1));
+        panel
+    });
+    cx.run_until_parked();
+    let request = workspace.update_in(cx, |ws, window, cx| {
+        ws.host_request(HostRequest::OpenThread, timeline, window, cx)
+    });
+    request.expect("the request is taken, not refused");
+    cx.run_until_parked();
+    let confirm = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        match ws.panel_model(ws.layout.focused_panel(), cx) {
+            Some(ModelSnap::Timeline { confirm, .. }) => confirm.map(|c| (c.action, c.row)),
+            _ => None,
+        }
+    });
+    assert_eq!(confirm, Some(("open_thread", 1)), "the panel asks first");
+    assert_eq!(resolved.lock().map_or(0, |r| *r), 0, "nothing resolved yet");
+
+    cx.dispatch_action(pooled_row::Continue);
+    cx.run_until_parked();
+    assert_eq!(resolved.lock().map_or(0, |r| *r), 1, "resolved once");
+    let thread_panel = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        let panel = ws.layout.focused_panel();
+        matches!(ws.panel_kind(panel), super::PanelKind::Thread(..)).then_some(panel)
+    });
+    let thread_panel = thread_panel.expect("the thread panel opened and is focused");
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.dispatch_thread_send(thread_panel, "a reply".to_owned(), false, window, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        sends.lock().map_or_else(|_| Vec::new(), |s| s.clone()),
+        [true],
+        "the reply carries the confirmation"
+    );
+}
