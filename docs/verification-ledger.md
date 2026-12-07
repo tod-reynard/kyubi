@@ -11613,3 +11613,124 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the three functions above. The addition is a new function and a new
   type beside the proved ones: no signature, specification function or
   lemma of CT-1 to CT-11 changed.
+
+### 2026-12-07, Room list (the tab strip over batches), partly verified
+
+- **Component and properties**:
+  [14. Room list](verification.md#14-room-list), in
+  `kyubi-core::room_list`. This entry continues
+  [the one on the kept tab over batches](#2026-12-05-room-list-the-kept-tab-over-batches-verified).
+  Attempted, new: RL-20, `strip_after`. RL-16 keeps the navigator on its
+  tab while matrix-sdk-ui replaces the list of spaces with a clear and
+  an append, but the tab strip, which `kyubi-ui` draws from the mirrored
+  list, showed the pinned tab alone between the two batches (TODO.md,
+  "The navigator's lists from the core").
+  - `strip_after` takes the kinds of one batch and answers `Hold` or
+    `Show` (`StripStep`). Its `ensures` gives the answer as
+    `spec_strip_after`, says when it holds (the batch holds nothing or
+    ends in a clear), and ties it to RL-16 for every tab and every list
+    of spaces: it holds exactly when `spec_kept_tab_after` is `Wait`.
+  - `spec_strip_spaces` is the list of spaces the strip shows once a
+    step is carried out, which the lemmas read.
+  - `lemma_rl20_the_tab_browsed_is_on_the_strip` states the property
+    over the strip and the tab browsed together: both unchanged while
+    the navigator waits; otherwise the strip is the account's spaces and
+    the tab browsed is one of its tabs; so a tab on the strip stays on
+    it.
+  - `lemma_rl20_the_strip_holds_through_a_split_replacement` states that
+    a replacement in two batches is one change for the strip.
+  - `lemma_rl20_a_cleared_list_would_show_the_pinned_tab_alone` states
+    why: the tabs of an empty list are the pinned tab alone, and the
+    held strip still has the space's tab.
+
+  Proved at the frozen-spec commit, without a hint: `strip_after` and
+  the first two lemmas. Not proved, left to the verus-prover: the third
+  lemma, which fails on one postcondition. So RL-20's rule and its two
+  statements over the strip and the tab are proved, and its illustration
+  is not yet.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)); harness, worktree, effort
+    setting and advisor as in the entry before this one. The agent had
+    planned a function of the batch alone with the one clause "`Hold`
+    exactly when the batch waits". The advisor said to state RL-20 over
+    the pair, the tabs shown and the tab browsed, and not as
+    `spec_waits` under another name; to add no variant to `TabStep` or
+    `DiffKind`, which the shell matches on; and to tell the shell task
+    that the spaces a strip shows are kept for each account and stepped
+    on every account's batch, and that everything that reads the
+    navigator's tabs reads the strip. The function still takes the batch
+    alone, since nothing else bears on the answer; its `ensures` ties it
+    to `kept_tab_after` for every tab and list, and the lemmas state the
+    pair.
+  - Proof: not written yet. One lemma is open.
+
+- **Size**: 16 exec lines and 79 proof lines (15 spec, 64 proof, of
+  which 58 are the three lemmas' statements), ratio 4.9, all added to
+  `room_list.rs`. Counted by hand from the diff, by the definition the
+  first entry of 2026-11-29 gives. `fmt.rs` gained `StripStep`'s `Debug`
+  impl.
+
+- **Effort**: about half an hour of the session of the entry before this
+  one. The addition was drafted outside the crate, on a root file with
+  copies of the room list's types and specification functions it reads
+  (about 6 s a run): one run, 7 verified and 1 error, the open lemma's
+  postcondition. In the crate, the gate in this worktree's own build
+  directory gave 3,105 verified and 5 errors: this lemma, and the four
+  the entry before this one leaves open in `ctl`.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. A `forall` over a tab and a list
+  of spaces in the `ensures` of an exec function, triggered on the
+  specification function it speaks of, verified without a hint.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the specifier checked
+  the specification against:
+  - TODO.md's wording of what is wanted ("the tab strip holds through a
+    replacement") and `kyubi-ui`'s `nav_tab.rs`, `Workspace::nav_tabs`
+    and the navigator's snapshot, which read the mirrored list;
+  - RL-16: the strip's step and the tab's step are tied by the
+    function's own `ensures`, which Verus accepts as committed;
+  - that the one failing obligation is the body's: a postcondition of
+    the open lemma, about `seq![space]`;
+  - that the open statement is true: it was proved once in a copy
+    outside the repository with two assertions about the literals (8
+    verified, 0 errors), which were discarded;
+  - a rule written apart from it, in `kyubi-matrix`'s
+    `tests/room_list.rs` (`rl20_`): the answer for every batch of up to
+    two kinds against `kept_tab_after`'s; and over every run of up to
+    three batches from nine (a clear, appends, a clear with an append, a
+    reset, a removal, a push followed by a clear, an empty batch),
+    applied to a plain list from three starts and every tab of each,
+    that the strip is the list as it stood after the last batch that
+    settled it, and that the tab the navigator browses is always among
+    `nav_tabs` of the strip. They passed against the module's bodies in
+    a scratch crate that depends on `kyubi-core` alone. CI is the first
+    to run them in their own crate
+    ([D72](architecture.md#decision-records)).
+
+  The readings are in section 14 for the owner: the strip holds all of
+  its tabs and not only the tab browsed, an empty batch holds, and the
+  answer is the same for an account that is not browsed.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: `kyubi-ui` does not call `strip_after` yet; the
+  strip is still drawn from the mirrored list (TODO.md). Keeping the
+  spaces a strip shows, with their names, for each account, and reading
+  the navigator's tabs from them, is the shell's. The wait itself rests
+  on the SDK following every clear with an append, as RL-16's does.
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose, with
+  the open lemma and the three functions of the entry before this one.
+  Nothing of RL-16 changed: a new function, a new type and two new
+  specification functions beside `kept_tab_after`.

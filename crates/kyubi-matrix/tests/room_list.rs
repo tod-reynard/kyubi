@@ -7,16 +7,16 @@
 //! and of the tab filter the account actor builds from the SDK's space
 //! filters, and the space-edit offer against the power-level rule of
 //! accounts-and-crypto.md's "Spaces across accounts", written here
-//! independently of the specs. RL-7 and RL-10 to RL-19, and SH-8 of
+//! independently of the specs. RL-7 and RL-10 to RL-20, and SH-8 of
 //! `kyubi-core::space`, which reads the same memberships. SH-9 to SH-15,
 //! what a space browser does with the rows it shows, are checked here too,
 //! each against a rule written apart from its specification.
 
 use kyubi_core::layout::AcctRef;
 use kyubi_core::room_list::{
-    EditorFacts, Membership, RoomFacts, SpaceList, Tab, TabStep, first_editor, kept_tab,
+    EditorFacts, Membership, RoomFacts, SpaceList, StripStep, Tab, TabStep, first_editor, kept_tab,
     kept_tab_after, nav_tabs, next_editor, required_level, room_facts, space_edit_permit,
-    space_editors, tab_entries, tab_lists,
+    space_editors, strip_after, tab_entries, tab_lists,
 };
 use kyubi_core::space::{
     CollapseTarget, ExpandAnswer, Expanded, HeldBy, JoinAnswer, ListPaging, OpenAnswer,
@@ -253,6 +253,146 @@ fn rl16_a_replacement_in_two_batches_decides_as_one_change() {
         kept_tab_after(tab, &[DiffKind::Clear, DiffKind::Append], &[]),
         TabStep::Browse(Tab::Outside)
     );
+}
+
+/// One change to an account's list of spaces, as the tests of RL-20 apply
+/// it to a plain list.
+#[derive(Clone, Debug)]
+enum SpacesDiff {
+    Clear,
+    Append(Vec<u64>),
+    Reset(Vec<u64>),
+    Remove(usize),
+    PushBack(u64),
+}
+
+impl SpacesDiff {
+    fn kind(&self) -> DiffKind {
+        match self {
+            Self::Clear => DiffKind::Clear,
+            Self::Append(_) => DiffKind::Append,
+            Self::Reset(_) => DiffKind::Reset,
+            Self::Remove(_) => DiffKind::Remove,
+            Self::PushBack(_) => DiffKind::PushBack,
+        }
+    }
+
+    fn apply(&self, spaces: &mut Vec<u64>) {
+        match self {
+            Self::Clear => spaces.clear(),
+            Self::Append(more) => spaces.extend(more),
+            Self::Reset(all) => spaces.clone_from(all),
+            Self::Remove(at) => {
+                if *at < spaces.len() {
+                    spaces.remove(*at);
+                }
+            }
+            Self::PushBack(space) => spaces.push(*space),
+        }
+    }
+}
+
+/// RL-20: the strip holds exactly when the navigator waits, for every
+/// batch of up to two kinds: a batch that holds nothing or ends in a clear.
+#[test]
+fn rl20_the_strip_holds_exactly_while_the_navigator_waits() {
+    assert_eq!(strip_after(&[]), StripStep::Hold);
+    for last in DIFFS {
+        for first in [None, Some(DiffKind::Clear), Some(DiffKind::Append)] {
+            let batch: Vec<DiffKind> = first.into_iter().chain([last]).collect();
+            let want = if last == DiffKind::Clear {
+                StripStep::Hold
+            } else {
+                StripStep::Show
+            };
+            assert_eq!(strip_after(&batch), want, "{batch:?}");
+            for current in [Tab::Outside, Tab::Space(100)] {
+                for spaces in [vec![], vec![100], vec![200]] {
+                    let waits = kept_tab_after(current, &batch, &spaces) == TabStep::Wait;
+                    assert_eq!(strip_after(&batch) == StripStep::Hold, waits);
+                }
+            }
+        }
+    }
+}
+
+/// RL-20: over every run of up to three batches from a small alphabet, the
+/// strip is the account's spaces as they were after the last batch that
+/// neither was empty nor ended in a clear, and the tab the navigator
+/// browses is always one of the tabs the strip draws.
+#[test]
+fn rl20_the_tab_browsed_is_always_on_the_strip() {
+    let alphabet: [Vec<SpacesDiff>; 9] = [
+        vec![],
+        vec![SpacesDiff::Clear],
+        vec![SpacesDiff::Append(vec![200, 100])],
+        vec![SpacesDiff::Append(vec![300])],
+        vec![SpacesDiff::Append(vec![])],
+        vec![SpacesDiff::Clear, SpacesDiff::Append(vec![100, 300])],
+        vec![SpacesDiff::Reset(vec![200])],
+        vec![SpacesDiff::Remove(0)],
+        vec![SpacesDiff::PushBack(400), SpacesDiff::Clear],
+    ];
+    let starts = [vec![], vec![100], vec![100, 200]];
+    for start in &starts {
+        let mut tabs = vec![Tab::Outside];
+        tabs.extend(start.iter().map(|space| Tab::Space(*space)));
+        for first_tab in tabs {
+            for a in &alphabet {
+                for b in &alphabet {
+                    for c in &alphabet {
+                        let mut mirror = start.clone();
+                        let mut strip = start.clone();
+                        // The rule, kept apart: the list as it stood after
+                        // the last batch that settled it.
+                        let mut settled = start.clone();
+                        let mut tab = first_tab;
+                        for batch in [a, b, c] {
+                            let kinds: Vec<DiffKind> = batch.iter().map(SpacesDiff::kind).collect();
+                            for diff in batch {
+                                diff.apply(&mut mirror);
+                            }
+                            let ends_in_clear = matches!(batch.last(), Some(SpacesDiff::Clear));
+                            if !batch.is_empty() && !ends_in_clear {
+                                settled.clone_from(&mirror);
+                            }
+                            if let TabStep::Browse(to) = kept_tab_after(tab, &kinds, &mirror) {
+                                tab = to;
+                            }
+                            match strip_after(&kinds) {
+                                StripStep::Hold => {}
+                                StripStep::Show => strip.clone_from(&mirror),
+                            }
+                            assert_eq!(strip, settled, "{start:?} {a:?} {b:?} {c:?}");
+                            assert!(
+                                nav_tabs(&strip).contains(&tab),
+                                "{tab:?} is not on {strip:?}: {start:?} {a:?} {b:?} {c:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// RL-20: the SDK's clear and append in two batches leave the strip as it
+/// was between them, where the account's list is empty and `nav_tabs` of it
+/// is the pinned tab alone, and show the new spaces after the append.
+#[test]
+fn rl20_the_strip_holds_through_a_replacement_in_two_batches() {
+    let shown = vec![200_u64, 100];
+    assert_eq!(nav_tabs(&[]), [Tab::Outside]);
+    assert_eq!(strip_after(&[DiffKind::Clear]), StripStep::Hold);
+    assert!(nav_tabs(&shown).contains(&Tab::Space(100)));
+    assert_eq!(strip_after(&[DiffKind::Append]), StripStep::Show);
+    assert_eq!(
+        strip_after(&[DiffKind::Clear, DiffKind::Append]),
+        StripStep::Show
+    );
+    // The account's last space: the SDK's append is empty, and it shows.
+    assert_eq!(strip_after(&[DiffKind::Append]), StripStep::Show);
+    assert_eq!(nav_tabs(&[]).len(), 1);
 }
 
 /// RL-17: a room counts as left when the account left it or is banned

@@ -829,7 +829,42 @@ What M6 built is under Done. What is left of the rules in
   and `kyubi-ui`'s `nav_tab::tests`. Left:
   - between the two batches the tab strip, which draws `nav_tabs` of the
     mirrored list, shows the pinned tab alone for a frame while the
-    navigator stays on its space's tab;
+    navigator stays on its space's tab. Specified 2026-12-07 by the
+    verus-specifier as `kyubi_core::room_list::strip_after`
+    ([verification.md §14](docs/verification.md#14-room-list), RL-20),
+    in the frozen-spec commit "Freeze the spec of the tab strip over
+    batches (RL-20)": from the kinds of a batch it answers `Hold` (the
+    strip goes on showing the spaces it showed) exactly when
+    `kept_tab_after` answers `Wait`, and `Show` (the strip shows the
+    account's spaces as they are) otherwise. Nothing of RL-16 changed,
+    and `nav_tab.rs` builds as it was.
+
+    Left for the verus-prover:
+    `lemma_rl20_a_cleared_list_would_show_the_pinned_tab_alone`, which
+    fails on one postcondition, about a `seq!` literal. `strip_after`
+    and the other two lemmas
+    (`lemma_rl20_the_tab_browsed_is_on_the_strip`,
+    `lemma_rl20_the_strip_holds_through_a_split_replacement`) verify as
+    committed. The gate (`just verify`) fails on that lemma until it is
+    proved.
+
+    Left for the shell, once the proof has landed:
+    - each `AccountModel` keeps the spaces its strip shows (key and
+      name) beside its mirror `spaces`, starting from the mirror, and
+      steps them on every batch of that account's spaces: on `Show` it
+      takes the mirror as it is once the batch is applied, on `Hold` it
+      keeps what it has. `spaces_changed` returns early for an account
+      that is not browsed, so the strip's step goes before that return
+      or into `AccountModel::apply`;
+    - `Workspace::nav_tabs`, and so `step_tab`, the navigator's snapshot
+      (`tabs` and their names) and `space_browser.rs`, read the spaces
+      the strip shows, not `model.spaces`; `tab_to_browse` still passes
+      the mirror to `kept_tab_after`;
+    - a test beside `nav_tab::tests` that a replacement in two batches
+      leaves the snapshot's `tabs` as they were between the batches.
+      `kyubi-matrix`'s `room_list::rl20_` tests hold the rule, first run
+      by CI;
+
   - a check of the live navigator through `kyubi-ctl` (the item "A space
     left other than from a space browser" under "Spaces: the rest of the
     module").
