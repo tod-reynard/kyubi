@@ -113,7 +113,9 @@ jobs:
       - run: just test
 
   # Verus with --no-cheating, and the plain-cargo erasure build, on Linux and
-  # Windows (the two first-tier Verus platforms).
+  # Windows (the two first-tier Verus platforms). Then the test that
+  # `just quick`, which builds Verus and clippy locally, gives each git
+  # worktree its own target directory and result (scripts/quick-target-test.sh).
   verify:
     strategy:
       fail-fast: false
@@ -135,6 +137,8 @@ jobs:
         shell: bash
         run: .github/scripts/install-verus.sh ${{ matrix.platform }} ${{ matrix.sha256 }}
       - run: just verify erasure
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - run: just quick-target-test
 
   # The end-to-end tiers on Linux: T0, then T1a against the pinned tuwunel,
   # run natively (docs/testing-and-automation.md, Tiers). The job fails if a

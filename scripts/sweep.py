@@ -20,7 +20,9 @@ the most recently built directory and every directory built within the last
 `--hours` hours (default 72), and deletes the rest. It deletes incremental
 caches not written within that time. A directory without a fingerprint is a
 leftover and goes once it is that old, and a profile none of whose units
-was built within the window goes whole. `just check` runs the sweep first.
+was built within the window goes whole. `just check` runs the sweep first,
+and `just quick` sweeps its own worktree's `target/quick` before it builds,
+at most once a day.
 
 What it deletes may be rebuilt: a copy last built before the window is
 built again if a command needs it after all.
@@ -38,6 +40,7 @@ import argparse
 import contextlib
 import os
 import shutil
+import subprocess
 import sys
 import time
 from dataclasses import dataclass
@@ -239,6 +242,35 @@ def human(size: float) -> str:
     return f"{size:.1f} GB"
 
 
+def quick_targets(repo: Path) -> list[Path]:
+    """`just quick`'s check-only target directories (scripts/quick-target.sh).
+
+    Each git worktree of the checkout builds into its own `target/quick`, so
+    the sweep visits every worktree's, also one whose agent has finished and
+    will run nothing more, and the directory KYUBI_QUICK_TARGET names.
+    """
+    found = [repo / "target" / "quick"]
+    try:
+        listing = subprocess.run(
+            ["git", "worktree", "list", "--porcelain"],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        listing = ""
+    for line in listing.splitlines():
+        if line.startswith("worktree "):
+            found.append(Path(line.removeprefix("worktree ")) / "target" / "quick")
+    if os.environ.get("KYUBI_QUICK_TARGET"):
+        found.append(Path(os.environ["KYUBI_QUICK_TARGET"]))
+    unique: dict[Path, Path] = {}
+    for path in found:
+        unique.setdefault(path.resolve(), path)
+    return list(unique.values())
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument(
@@ -255,7 +287,8 @@ def main() -> int:
         nargs="*",
         help=(
             "target directories (default: $CARGO_TARGET_DIR, else target,"
-            " tor/target and target/quick)"
+            " tor/target, target/quick of every worktree of this checkout and"
+            " $KYUBI_QUICK_TARGET)"
         ),
     )
     args = parser.parse_args()
@@ -264,9 +297,7 @@ def main() -> int:
     if os.environ.get("CARGO_TARGET_DIR"):
         default = [Path(os.environ["CARGO_TARGET_DIR"])]
     else:
-        # target/quick is `just quick`'s check-only target directory, which
-        # both workspaces build into.
-        default = [repo / "target", repo / "tor" / "target", repo / "target" / "quick"]
+        default = [repo / "target", repo / "tor" / "target"] + quick_targets(repo)
     targets = [Path(t) for t in args.targets] or default
     cutoff = time.time() - args.hours * 3600
     verb = "would free" if args.dry_run else "freed"

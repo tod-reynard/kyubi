@@ -870,6 +870,26 @@ document in brackets at the end of an entry is the one that raised it.
   refs `do --panel` and `snapshot --panel` take. [verification.md,
   testing-and-automation.md]
 
+- **Q156. Where does each worktree's `just quick` build?** Every git
+  worktree's `just quick` built into the main checkout's `target/quick`,
+  and in that shared directory one worktree's check was answered from
+  another's build (TODO.md, Done, "`just quick` in the shared
+  `target/quick`"). Should each worktree have its own directory, at the
+  cost of a cold first build in each (about 25 minutes and 3.2 GB,
+  measured 2026-12-06), and should a new one start from a copy of the
+  main checkout's? [testing-and-automation.md, AGENTS.md]
+
+  *Answered by the user, 2026-12-07:* one `target/quick` per worktree,
+  seeded. When a worktree's directory does not exist yet, `just quick`
+  first copies the main checkout's into it, so the registry dependencies
+  are fresh and only kyubi's own crates are built; if seeding cannot
+  make the dependencies fresh, the directory starts empty and the reason
+  is recorded. Built that day: the seed copies the units of every crate
+  that is not a workspace member and none of the members', whose copies
+  would replay another worktree's build
+  ([One target directory per worktree](testing-and-automation.md#one-target-directory-per-worktree),
+  with the measurements).
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

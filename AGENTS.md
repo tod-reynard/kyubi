@@ -33,6 +33,7 @@ yet. What exists:
 | `lint-canary/` | A crate outside both workspaces that clippy must reject (Q54) |
 | `fuzz/` | The fuzz targets, a third workspace on the nightly toolchain (`just fuzz`) |
 | `scripts/sweep.py` | Deletes build output cargo no longer uses (`just sweep`) |
+| `scripts/quick-target.sh`, `scripts/quick-seed.py` | Name the worktree's own target directory for `just quick`, and seed a new one from the main checkout's registry-crate units; `scripts/quick-target-test.sh` tests both (`just quick-target-test`) |
 | `scripts/ctl-fetch.sh` | Installs CI's Windows automation build of a pushed commit for a live session (`just ctl-fetch`; its download untested as of 2026-12-06) |
 | `REUSE.toml`, [LICENSES/](LICENSES/) | REUSE licence metadata and texts |
 | `.github/workflows/ci.yml` | CI for Windows and Linux (macOS nightly, in `ci-macos.yml`), run by GitHub Actions on every push to `master` and to a `ci/*` branch; its `gate` job decides whether a commit may reach master (see *Committing*) |
@@ -306,9 +307,12 @@ time.
   `docs/privacy-and-security.md`, through kyubi-e2e's inventory test).
 - **Everything else** runs `just quick`: those three, the Rust format
   check, clippy on both workspaces with warnings denied, `just verify`
-  and `just erasure`. Clippy and Verus build into `target/quick` of the
-  main checkout, which every worktree shares; nothing links GPUI or
-  matrix-sdk and no test runs.
+  and `just erasure`. Clippy and Verus build into the worktree's own
+  `target/quick`, never one another worktree builds into: a shared one
+  answers one worktree's check from another's build. The first run in a
+  new worktree seeds it with the main checkout's units of the registry
+  crates and builds kyubi's own (Q156). Nothing links GPUI or matrix-sdk
+  and no test runs.
 - When unsure which applies, run `just quick`. The commit message names
   the checks that ran locally.
 
@@ -375,19 +379,27 @@ What the recipes do:
   compliance), `fmt-check`, then clippy on both workspaces with warnings
   denied, `verify` (`cargo verus verify` with `--no-cheating` and the
   API-safety check on `kyubi-core` and `kyubi-socks`) and `erasure`
-  (plain `cargo build` of both verified crates), all in `target/quick`.
-  A cold run took about the time and space recorded in
+  (plain `cargo build` of both verified crates), all in the worktree's
+  own `target/quick` (`scripts/quick-target.sh`; `KYUBI_QUICK_TARGET`
+  names another), which a new worktree's first run seeds from the main
+  checkout's units of the registry crates, never its units of kyubi's
+  crates (`scripts/quick-seed.py`), and which it sweeps first once a
+  day. A cold run took about the time and space recorded in
   [testing-and-automation.md](docs/testing-and-automation.md#what-an-agent-runs-before-committing).
+  `just quick-target-test` shows, in a throwaway repository, that a
+  shared directory gives one worktree another's result, and that the
+  worktree's own directory, seeded or not, does not; CI's verify jobs
+  run it.
 - `just check` runs, in order: `sweep` (deletes build output in
-  `target/`, `tor/target/` and `target/quick/` that no command has used
-  for 72 hours, under cargo's own lock), `md-check`, `skills-check`,
-  `reuse`, `fmt-check`, `lint` (the lint canary, then clippy and rustdoc
-  on both workspaces with warnings denied), `deny` (cargo-deny on both),
-  `test` (nextest, with insta snapshots checked through
-  `cargo insta test`, and doctests, on both), `verify` and `erasure`.
-  Each recipe also runs alone, as `just lint` and so on. A cold run
-  builds GPUI, matrix-sdk and arti, which takes several tens of minutes
-  and about 10 GB of disk.
+  `target/`, `tor/target/` and every worktree's `target/quick/` that no
+  command has used for 72 hours, under cargo's own lock), `md-check`,
+  `skills-check`, `reuse`, `fmt-check`, `lint` (the lint canary, then
+  clippy and rustdoc on both workspaces with warnings denied), `deny`
+  (cargo-deny on both), `test` (nextest, with insta snapshots checked
+  through `cargo insta test`, and doctests, on both), `verify` and
+  `erasure`. Each recipe also runs alone, as `just lint` and so on. A
+  cold run builds GPUI, matrix-sdk and arti, which takes several tens of
+  minutes and about 10 GB of disk.
 - `just e2e` runs the end-to-end tiers outside `just check`: T0 against
   a mock server, T1a against a throwaway tuwunel that it starts on
   loopback, and T1b, which builds the automation binaries (as

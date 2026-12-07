@@ -560,8 +560,9 @@ SA-15, SH-14, SH-15 and `kyubi-core::ctl`; each is in its ledger entry.
   with `pub mod ctl;` and a copy of the one function it imports ran in
   about 10 s with the API-safety check, against three and a half minutes
   for the gate while another agent was building.
-- **A run can be answered from another worktree's build** in the shared
-  `target/quick` (gotcha 10 below, and TODO.md).
+- **A run can be answered from another worktree's build** in a
+  `target/quick` that several worktrees share (gotcha 10 below). Since
+  2026-12-07 each worktree's `just quick` builds into its own.
 
 Found by the verus-prover's run on those frozen specs, the same day:
 
@@ -736,16 +737,17 @@ skill's own gotchas cover Verus in general.
     unchanged sources can be a cargo cache hit that prints no
     `verification results` line. Touch a source file before reading a
     result. A focused run is a cache hit too when only the Verus
-    arguments change. In the shared `target/quick` the hit can come from
-    another worktree's build (seen 2026-12-07, with a second agent
-    building there): a gate run exited 0 without a result line while a
-    lemma of the tree failed, and `just quick`'s clippy stage reported
-    `kyubi-core` fresh and missed a lint. Touch a source of the crate
-    right before clippy and again right before the gate, and read the
-    log for this worktree's path in `Checking kyubi-core` and for the
-    result line. A touch does nothing for the crates a change leaves
-    alone, which can still come from the other worktree
-    ([TODO.md](../../TODO.md), Workspace).
+    arguments change. In a `target/quick` that several worktrees share
+    the hit can come from another worktree's build (seen 2026-12-07,
+    with a second agent building there): a gate run exited 0 without a
+    result line while a lemma of the tree failed, and `just quick`'s
+    clippy stage reported `kyubi-core` fresh and missed a lint. Since
+    2026-12-07 `just quick` builds into the worktree's own
+    `target/quick`
+    ([testing-and-automation.md](../testing-and-automation.md#one-target-directory-per-worktree)),
+    so this needs a worktree on an older base, or a `KYUBI_QUICK_TARGET`
+    that another worktree also names. The cache hit within one worktree
+    remains: still touch a source before reading a result.
 11. **A match arm with both an or-pattern and a guard is refused by
     Verus** at the pinned release; split it into one arm per pattern.
 12. **Windows Defender can quarantine `verus.exe`.** On 2026-11-30 it
