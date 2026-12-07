@@ -1076,30 +1076,6 @@ What M6 built is under Done. What is left of the rules in
     [Q193](docs/open-questions.md#for-the-user), among them what the
     next start makes of a removal the process died in.
 
-  The removal itself was specified on 2026-12-07 by the verus-specifier
-  as `kyubi_core::storage`'s `Removals` (`idle`, `running`, `begin`,
-  `done`) with its `RemovalTicket`
-  ([verification.md §20](docs/verification.md#20-storage-decisions),
-  ST-13 to ST-17), in the frozen-spec commit "Freeze the spec of ST-13
-  to ST-17": one removal at a time, the steps in a fixed order with the
-  secrets first among the deletions and the registry entry last, a
-  failed step ending the run, and no "Remove account" with the keys at
-  stake unless the user confirmed. It says nothing about the `order` of
-  the accounts that stay. Left:
-  - for the verus-prover, without changing a specification function, a
-    `requires` or an `ensures`: `lemma_st14_the_order`. Everything else
-    verifies as committed;
-  - for the shell (none of it built): one `Removals` for the process;
-    the dialog, with the key-loss warning and the question about the
-    settings, reading `is_last_device` and the recovery state when the
-    user confirms; one effect function for each `RemovalStep`, taking
-    the ticket and acting on its account alone, each safe to run again;
-    a test that no effect path runs without its ticket; "Sign out
-    everywhere", which removes the account by the same run;
-  - for the owner: the readings of
-    [Q193](docs/open-questions.md#for-the-user), among them what the
-    next start makes of a removal the process died in.
-
 - [ ] Write property sections for the decisions listed in
       [verification.md](docs/verification.md#decisions-without-a-section-yet),
       roughly 30 of them. Each needs its owning design document read
