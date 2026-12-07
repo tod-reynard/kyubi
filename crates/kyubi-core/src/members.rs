@@ -183,10 +183,6 @@ fn occurs_at(name: &[u32], filter: &[u32], at: usize) -> (occurs: bool)
         decreases filter.len() - k,
     {
         if name[at + k] != filter[k] {
-            proof {
-                assert(name@.subrange(at as int, at + filter@.len())[k as int]
-                    != filter@[k as int]);
-            }
             return false;
         }
         k += 1;
@@ -285,16 +281,6 @@ fn placed(members: &[MemberSeen], shown: &[usize], place: usize) -> (next: Vec<u
             put = true;
         }
         next.push(shown[k]);
-        proof {
-            if put {
-                assert(next@ =~= shown@.subrange(0, at).push(place) + shown@.subrange(
-                    at,
-                    k as int + 1,
-                ));
-            } else {
-                assert(next@ =~= shown@.subrange(0, k as int + 1));
-            }
-        }
         k += 1;
     }
     if !put {
@@ -304,10 +290,6 @@ fn placed(members: &[MemberSeen], shown: &[usize], place: usize) -> (next: Vec<u
         next.push(place);
     }
     proof {
-        assert(next@ =~= shown@.subrange(0, at).push(place) + shown@.subrange(
-            at,
-            shown@.len() as int,
-        ));
         lemma_placed(members@, shown@, place, at, next@);
     }
     next
@@ -403,7 +385,6 @@ pub proof fn lemma_mb1_the_filter_keeps_exactly_its_matches(
     // bound for MB-1, MB-2 and KT-17".
     if i <= usize::MAX && shown.contains(i as usize) {
         let k = choose|k: int| 0 <= k < shown.len() && shown[k] == i as usize;
-        assert(spec_matches(members[shown[k] as int].name@, filter));
     }
     if exists|at: int|
         0 <= at && at + filter.len() <= name.len() && #[trigger] name.subrange(
@@ -529,11 +510,9 @@ pub proof fn lemma_mb5_the_list_is_the_only_one(
 {
     assert forall|place: usize| #[trigger] one.contains(place) implies other.contains(place) by {
         let k = choose|k: int| 0 <= k < one.len() && one[k] == place;
-        assert(spec_matches(members[place as int].name@, filter));
     }
     assert forall|place: usize| #[trigger] other.contains(place) implies one.contains(place) by {
         let k = choose|k: int| 0 <= k < other.len() && other[k] == place;
-        assert(spec_matches(members[place as int].name@, filter));
     }
     lemma_one_list(members, one, other);
 }
@@ -561,15 +540,8 @@ pub proof fn lemma_mb6_a_filter_keeps_the_order(
     lemma_stands_before_is_strict(members, one as int, two as int);
     lemma_the_empty_filter_matches(members[one as int].name@, Seq::<u32>::empty());
     lemma_the_empty_filter_matches(members[two as int].name@, Seq::<u32>::empty());
-    assert(all.contains(one));
-    assert(all.contains(two));
     let a = choose|a: int| 0 <= a < all.len() && all[a] == one;
     let b = choose|b: int| 0 <= b < all.len() && all[b] == two;
-    if b < a {
-        assert(spec_stands_before(members, all[b] as int, all[a] as int));
-        lemma_stands_before_is_strict(members, two as int, one as int);
-    }
-    assert(a < b);
 }
 
 /// The empty filter matches every name.
@@ -635,8 +607,6 @@ proof fn lemma_name_total(a: Seq<u32>, b: Seq<u32>, at: int)
 {
     if at < a.len() && at < b.len() && a[at] == b[at] {
         lemma_name_total(a, b, at + 1);
-    } else if at == a.len() && at == b.len() {
-        assert(a =~= b);
     }
 }
 
@@ -654,9 +624,6 @@ proof fn lemma_named_order(a: Seq<u32>, b: Seq<u32>, c: Seq<u32>)
     lemma_name_asymmetric(a, b, 0);
     lemma_name_transitive(a, b, c, 0);
     lemma_name_total(a, b, 0);
-    if a.len() == 0 && b.len() == 0 {
-        assert(a =~= b);
-    }
 }
 
 /// The rule's order: no member comes before itself, of two members at most
@@ -674,7 +641,6 @@ proof fn lemma_rank_order(a: MemberSeen, b: MemberSeen, c: MemberSeen)
             == spec_ranks_before(c, b),
 {
     lemma_named_order(a.name@, b.name@, c.name@);
-    lemma_named_order(a.name@, a.name@, a.name@);
 }
 
 /// Of two places, at most one is listed before the other, and none before
@@ -725,16 +691,11 @@ proof fn lemma_places_fit(shown: Seq<usize>, n: int)
 {
     let ints = shown.map_values(|x: usize| x as int);
     assert forall|i: int, j: int|
-        0 <= i < ints.len() && 0 <= j < ints.len() && i != j implies ints[i] != ints[j] by {
-        assert(shown[i] != shown[j]);
-    }
+        0 <= i < ints.len() && 0 <= j < ints.len() && i != j implies ints[i] != ints[j] by {}
     ints.unique_seq_to_set();
-    vstd::set_lib::lemma_int_range(0, n);
     let range = vstd::set_lib::set_int_range(0, n);
     assert forall|x: int| ints.to_set().contains(x) implies range.contains(x) by {
-        assert(ints.contains(x));
         let k = choose|k: int| 0 <= k < ints.len() && ints[k] == x;
-        assert(shown[k] < n);
     }
     vstd::set_lib::lemma_len_subset(ints.to_set(), range);
     if n <= usize::MAX + 1 && forall|i: int| 0 <= i < n ==> #[trigger] shown.contains(i as usize) {
@@ -798,37 +759,18 @@ proof fn lemma_placed(
         }
     }
     assert forall|k: int| 0 <= k < next.len() implies (#[trigger] next[k]) == place
-        || shown.contains(next[k]) by {
-        if k < at {
-            assert(next[k] == shown[k]);
-        } else if k > at {
-            assert(next[k] == shown[k - 1]);
-        }
-    }
+        || shown.contains(next[k]) by {}
     let new = members[place as int];
     assert forall|j: int, k: int| 0 <= j < k < next.len() implies spec_stands_before(
         members,
         #[trigger] next[j] as int,
         #[trigger] next[k] as int,
     ) by {
-        if k < at {
-            assert(next[j] == shown[j] && next[k] == shown[k]);
-        } else if k == at {
-            assert(next[j] == shown[j]);
-        } else if j < at {
-            assert(next[j] == shown[j] && next[k] == shown[k - 1]);
-        } else if j == at {
-            assert(next[k] == shown[k - 1]);
-            if k - 1 > at {
-                let first = members[shown[at] as int];
-                let later = members[shown[k - 1] as int];
-                assert(spec_stands_before(members, shown[at] as int, shown[k - 1] as int));
-                lemma_stands_before_is_strict(members, shown[at] as int, shown[k - 1] as int);
-                lemma_rank_order(new, first, later);
-                lemma_rank_order(first, later, new);
-            }
-        } else {
-            assert(next[j] == shown[j - 1] && next[k] == shown[k - 1]);
+        if j == at && k - 1 > at {
+            let first = members[shown[at] as int];
+            let later = members[shown[k - 1] as int];
+            lemma_rank_order(new, first, later);
+            lemma_rank_order(first, later, new);
         }
     }
 }
@@ -861,20 +803,14 @@ proof fn lemma_one_list(members: Seq<MemberSeen>, one: Seq<usize>, other: Seq<us
         if other.len() > 0 {
             assert(other.contains(other[0]));
         }
-        assert(one =~= other);
     } else {
         assert(one.contains(one[0]));
-        assert(other.len() > 0);
         assert(other.contains(other[0]));
         let m = choose|m: int| 0 <= m < other.len() && other[m] == one[0];
         let n = choose|n: int| 0 <= n < one.len() && one[n] == other[0];
-        if m > 0 {
-            lemma_stands_before_is_strict(members, other[0] as int, other[m] as int);
-        }
         if n > 0 {
             lemma_stands_before_is_strict(members, one[0] as int, one[n] as int);
         }
-        assert(one[0] == other[0]);
         let first = one[0];
         let rest = one.drop_first();
         let others = other.drop_first();
@@ -884,7 +820,6 @@ proof fn lemma_one_list(members: Seq<MemberSeen>, one: Seq<usize>, other: Seq<us
                 lemma_stands_before_is_strict(members, one[0] as int, one[i + 1] as int);
                 assert(one.contains(place));
                 let k = choose|k: int| 0 <= k < other.len() && other[k] == place;
-                assert(k != 0);
                 assert(others[k - 1] == place);
             }
             if others.contains(place) {
@@ -892,12 +827,10 @@ proof fn lemma_one_list(members: Seq<MemberSeen>, one: Seq<usize>, other: Seq<us
                 lemma_stands_before_is_strict(members, other[0] as int, other[i + 1] as int);
                 assert(other.contains(place));
                 let k = choose|k: int| 0 <= k < one.len() && one[k] == place;
-                assert(k != 0);
                 assert(rest[k - 1] == place);
             }
         }
         lemma_one_list(members, rest, others);
-        assert(one =~= seq![first] + rest);
         assert(other =~= seq![first] + others);
     }
 }

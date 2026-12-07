@@ -467,7 +467,6 @@ pub proof fn lemma_pl21_a_failure_waits_longer_each_time(
         BACKFILL_RETRIES == 5,
 {
     let base = spec_backfill_base(spec_backfill_ended(watch, run, ok).failures as int);
-    crate::timing::lemma_tm1_delay_is_within_its_bounds(seed, base as u32, (2 * base) as u32);
     crate::timing::lemma_tm9_delay_is_the_seed_modulo_the_span(
         seed,
         base as u32,

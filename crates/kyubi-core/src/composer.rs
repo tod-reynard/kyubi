@@ -1040,7 +1040,6 @@ proof fn lemma_carried(len: int, mentions: Seq<Mention>, edit: DraftEdit)
         }),
 {
     lemma_snap_start(mentions, edit.start as int, 0);
-    lemma_snap_end(mentions, edit.start as int, 0);
     lemma_snap_end(mentions, edit.end as int, 0);
 }
 
@@ -1113,7 +1112,6 @@ proof fn lemma_before_order(len: int, mentions: Seq<Mention>, start: int, upto: 
         let kept = spec_before(mentions, start, upto - 1);
         if mentions[upto - 1].end <= start {
             let more = kept.push(mentions[upto - 1]);
-            assert(more[kept.len() as int] == mentions[upto - 1]);
             assert forall|k: int| 0 <= k < kept.len() implies #[trigger] more[k] == kept[k] by {}
         }
     }
@@ -1204,9 +1202,6 @@ proof fn lemma_behind_order(len: int, mentions: Seq<Mention>, end: int, delta: i
         let mention = mentions[upto - 1];
         if mention.start >= end {
             let more = moved.push(spec_shifted(mention, delta));
-            assert(more[moved.len() as int] == spec_shifted(mention, delta));
-            assert(spec_shifted(mention, delta).start == mention.start + delta);
-            assert(spec_shifted(mention, delta).end == mention.end + delta);
             assert forall|k: int| 0 <= k < moved.len() implies #[trigger] more[k] == moved[k] by {}
         }
     }
@@ -1240,21 +1235,10 @@ proof fn lemma_after_shape(len: int, mentions: Seq<Mention>, edit: DraftEdit)
         }),
 {
     lemma_carried(len, mentions, edit);
-    let start = spec_carried_start(mentions, edit);
     let kept = spec_kept(mentions, edit);
-    let moved = spec_moved(mentions, edit);
-    let new = spec_new_mention(mentions, edit);
     let after = spec_mentions_after(mentions, edit);
     if edit.mention {
-        let prefix = kept.push(new);
-        assert(after == prefix + moved);
-        assert(prefix[kept.len() as int] == new);
-        assert forall|k: int| 0 <= k < kept.len() implies #[trigger] after[k] == kept[k] by {
-            assert(prefix[k] == kept[k]);
-        }
-        assert(after[kept.len() as int] == new);
-    } else {
-        assert(after == kept + moved);
+        assert forall|k: int| 0 <= k < kept.len() implies #[trigger] after[k] == kept[k] by {}
     }
 }
 
@@ -1269,36 +1253,15 @@ proof fn lemma_after_ok(len: int, mentions: Seq<Mention>, edit: DraftEdit)
     let start = spec_carried_start(mentions, edit);
     let end = spec_carried_end(mentions, edit);
     let delta = spec_edit_delta(mentions, edit);
-    let kept = spec_kept(mentions, edit);
-    let moved = spec_moved(mentions, edit);
-    let lead = spec_lead(mentions, edit);
     let after = spec_mentions_after(mentions, edit);
     let len_after = spec_len_after(len, mentions, edit);
     lemma_after_shape(len, mentions, edit);
     lemma_before_order(len, mentions, start, mentions.len() as int);
     lemma_behind_order(len, mentions, end, delta, mentions.len() as int);
     assert forall|k: int| 0 <= k < after.len() implies (#[trigger] after[k]).start < after[k].end
-        && after[k].end <= len_after by {
-        if lead <= k {
-            assert(after[k] == moved[k - lead]);
-        }
-    }
+        && after[k].end <= len_after by {}
     assert forall|j: int, k: int| 0 <= j < k < after.len() implies (#[trigger] after[j]).end <= (
-    #[trigger] after[k]).start by {
-        if k < kept.len() {
-            assert(after[j] == kept[j] && after[k] == kept[k]);
-        } else if k < lead {
-            assert(after[j] == kept[j]);
-        } else if j < lead {
-            assert(after[k] == moved[k - lead]);
-            if j < kept.len() {
-                assert(after[j] == kept[j]);
-            }
-        } else {
-            assert(after[j] == moved[j - lead]);
-            assert(after[k] == moved[k - lead]);
-        }
-    }
+    #[trigger] after[k]).start by {}
 }
 
 /// SL-8. Every mention before the carried edit is in the list after it,
@@ -1329,13 +1292,11 @@ proof fn lemma_after_keeps(len: int, mentions: Seq<Mention>, edit: DraftEdit, i:
     lemma_after_shape(len, mentions, edit);
     if mentions[i].end <= start {
         lemma_before_from(mentions, start, mentions.len() as int);
-        assert(kept.contains(mentions[i]));
         let k = choose|k: int| 0 <= k < kept.len() && kept[k] == mentions[i];
         assert(after[k] == mentions[i]);
     }
     if end <= mentions[i].start {
         lemma_behind_from(mentions, end, delta, mentions.len() as int);
-        assert(moved.contains(spec_shifted(mentions[i], delta)));
         let m = choose|m: int| 0 <= m < moved.len() && moved[m] == spec_shifted(mentions[i], delta);
         assert(after[lead + m] == moved[m]);
     }
@@ -1375,11 +1336,9 @@ proof fn lemma_after_from(len: int, mentions: Seq<Mention>, edit: DraftEdit, k: 
         assert(after[k] == kept[k]);
     } else if lead <= k {
         lemma_behind_from(mentions, end, delta, mentions.len() as int);
-        assert(after[k] == moved[k - lead]);
         let i = choose|i: int|
             0 <= i < mentions.len() && end <= (#[trigger] mentions[i]).start && moved[k - lead]
                 == spec_shifted(mentions[i], delta);
-        assert(mentions[i].end <= len);
     }
 }
 

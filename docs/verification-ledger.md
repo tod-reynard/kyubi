@@ -13100,22 +13100,28 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     delegated task told to read the agent definition and follow it, not
     one started from that definition, so the definition's effort (xhigh)
     did not apply: the harness ran it with a reasoning-effort setting of
-    40. No switch of model. The harness's advisor tool was called twice:
-    the first call, before any proof was written, timed out without
-    an answer; the second, once every proof of the batch but three
-    clauses verified outside the crate and before the gate ran in
-    it, agreed that the three clauses go back to the specifier, and
-    asked for the gate in the crate, the rlimit figures, the stages
-    `just quick` skips, the clippy log and a check that no frozen
-    line changed; it changed no proof. The loops of `mentions_ok`,
-    `snap_start`, `snap_end` and `mentions_after` keep invariants
-    that state the specification at the loop's place. The rest rests
-    on private lemmas: where `spec_snap_start` and `spec_snap_end`
-    land (`lemma_snap_start`, `lemma_snap_end`); `lemma_carried`,
-    where the carried edit lies and that every mention lies wholly
-    before, behind or within it, which gives SL-7 and SL-9; the kept
-    and the moved mentions by induction over the list
-    (`lemma_before_from`, `lemma_before_order`, `lemma_behind_from`,
+    40. No switch of model. The harness's advisor tool was called three
+    times: the first call, before any proof was written, timed out
+    without an answer; the second, once every proof of the batch but
+    three clauses verified outside the crate and before the gate ran
+    in it, agreed that the three clauses go back to the specifier,
+    and asked for the gate in the crate, the rlimit figures, the
+    stages `just quick` skips, the clippy log and a check that no
+    frozen line changed; the third, after the commit of the proofs,
+    found nothing that blocks it and asked for a trim pass in a copy
+    with the amendment applied, Size lines that say whether they
+    count before or after a trim, and corrections to the records
+    (the count of `broadcast use`, the number of advisor calls, and
+    timings taken before clippy's restructuring). None of them
+    changed a proof. The loops of `mentions_ok`, `snap_start`,
+    `snap_end` and `mentions_after` keep invariants that state the
+    specification at the loop's place. The rest rests on private
+    lemmas: where `spec_snap_start` and `spec_snap_end` land
+    (`lemma_snap_start`, `lemma_snap_end`); `lemma_carried`, where
+    the carried edit lies and that every mention lies wholly before,
+    behind or within it, which gives SL-7 and SL-9; the kept and the
+    moved mentions by induction over the list (`lemma_before_from`,
+    `lemma_before_order`, `lemma_behind_from`,
     `lemma_behind_order`); and `lemma_after_shape`, the layout of
     the list after the edit through three private specification
     functions that name its parts (`spec_kept`, `spec_moved`,
@@ -13128,10 +13134,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `composer.rs`. No proof body is written. The exec lines include the
   six type definitions. Counted by a script over the formatted source,
   by the definition the first entry of 2026-11-29 gives. `fmt.rs` gained
-  the types' `Debug` impls. The proof added 442 proof lines and no exec
-  line (non-blank lines that are not comments, counted from the diff by
-  a script, as the entries of the batch before this one count), so the
-  addition's ratio is now 5.1.
+  the types' `Debug` impls. The proof added 401 proof lines and no exec
+  line, counted after the trim pass of the entry of the keymap conflict
+  findings (non-blank lines that are not comments, counted from the diff
+  by a script, as the entries of the batch before this one count), so
+  the addition's ratio is now 4.9.
 
 - **Effort**: about 22 minutes of one session for this component, its
   documents and its tests (from 11:40 to the commit at 12:02 UTC), after
@@ -13157,8 +13164,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   a first `lemma_before` failed with each of its six clauses proved and
   was split into two; and `lemma_behind_from` needed its `assert forall`
   written over the same expression as its postcondition. Verification
-  time of the module's functions, from `--time-expanded` in one run
-  outside the crate: 1.4 s; the largest, `mentions_after`, took about
+  time of the module's functions after the trim, from `--time-expanded`
+  in one run outside the crate with the amendment of the entry of the
+  member order applied: 1.0 s; the largest, `mentions_after`, took about
   1.5 million rlimit units. The gate's figures for the batch are in the
   entry of the keymap conflict findings.
 
@@ -13300,21 +13308,27 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     delegated task told to read the agent definition and follow it, not
     one started from that definition, so the definition's effort (xhigh)
     did not apply: the harness ran it with a reasoning-effort setting of
-    40. No switch of model. The harness's advisor tool was called twice:
-    the first call, before any proof was written, timed out without
-    an answer; the second, once every proof of the batch but three
-    clauses verified outside the crate and before the gate ran in
-    it, agreed that the three clauses go back to the specifier, and
-    asked for the gate in the crate, the rlimit figures, the stages
-    `just quick` skips, the clippy log and a check that no frozen
-    line changed; it changed no proof. The loops keep invariants
-    that state the specification at the loop's place: `placed` a
-    ghost insertion point, with the places before it not put after
-    the new one by the rule and the place at it put after;
-    `member_order` `spec_shown` over the places so far. The order
-    rests on private lemmas: that the order of names is irreflexive,
-    asymmetric, transitive and tells two different names apart, each
-    by induction over the place (`lemma_name_irreflexive`,
+    40. No switch of model. The harness's advisor tool was called three
+    times: the first call, before any proof was written, timed out
+    without an answer; the second, once every proof of the batch but
+    three clauses verified outside the crate and before the gate ran
+    in it, agreed that the three clauses go back to the specifier,
+    and asked for the gate in the crate, the rlimit figures, the
+    stages `just quick` skips, the clippy log and a check that no
+    frozen line changed; the third, after the commit of the proofs,
+    found nothing that blocks it and asked for a trim pass in a copy
+    with the amendment applied, Size lines that say whether they
+    count before or after a trim, and corrections to the records
+    (the count of `broadcast use`, the number of advisor calls, and
+    timings taken before clippy's restructuring). None of them
+    changed a proof. The loops keep invariants that state the
+    specification at the loop's place: `placed` a ghost insertion
+    point, with the places before it not put after the new one by
+    the rule and the place at it put after; `member_order`
+    `spec_shown` over the places so far. The order rests on private
+    lemmas: that the order of names is irreflexive, asymmetric,
+    transitive and tells two different names apart, each by
+    induction over the place (`lemma_name_irreflexive`,
     `lemma_name_asymmetric`, `lemma_name_transitive`,
     `lemma_name_total`); the same of the rule, and that a member
     stands the same way to two the rule does not tell apart
@@ -13334,10 +13348,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `members.rs`. No proof body is written. Counted by a script over the
   formatted source, by the definition the first entry of 2026-11-29
   gives. `fmt.rs` gained `MemberSeen`'s `Debug` impl, which prints the
-  name's length and never the name. The proof added 441 proof lines and
-  no exec line (non-blank lines that are not comments, counted from the
-  diff by a script, as the entries of the batch before this one count),
-  so the addition's ratio is now 6.6.
+  name's length and never the name. The proof added 374 proof lines and
+  no exec line, counted after the trim pass of the entry of the keymap
+  conflict findings (non-blank lines that are not comments, counted from
+  the diff by a script, as the entries of the batch before this one
+  count), so the addition's ratio is now 6.0.
 
 - **Effort**: about a quarter of an hour of one session for this
   component, its documents and its tests, part of it while the gate of
@@ -13358,10 +13373,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   directory. This component's took from 13:46 to 13:52 and two runs, the
   second leaving the two clauses of the Notes; one more run, with the
   bound of the Notes added and then undone, verified the module.
-  Verification time of the module's functions, from `--time-expanded` in
-  one run outside the crate: 1.1 s; the largest, `lemma_placed`, took
-  about 1.1 million rlimit units. The gate's figures for the batch are
-  in the entry of the keymap conflict findings.
+  Verification time of the module's functions after the trim, from
+  `--time-expanded` in one run outside the crate with the amendment
+  applied: 0.6 s; the largest, `placed`, took about 0.5 million rlimit
+  units. The gate's figures for the batch are in the entry of the keymap
+  conflict findings.
 
 - **Human help**: none.
 
@@ -13425,20 +13441,20 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `Seq`, whose length is not bounded, and turn a place `i: int` into a
   `usize` with `i as usize`, which Verus reads as `clip(usize, i)` (the
   expanded error shows it): past `usize::MAX` it names some other place.
-  A counterexample: 2^64 + 1 members whose names all match the filter
-  but the last's. `shown` then holds every `usize` place, so
-  `shown.contains(2^64 as usize)` holds while the last member does not
-  match (MB-1), and under the empty filter `shown` holds 2^64 places,
-  one fewer than the members (MB-2). With `members.len() <= usize::MAX`
-  added to the `requires` concerned, the module verified with no error,
-  in a run outside the crate whose change was then undone; the frozen
-  spec is unchanged in the commit. The exec function is not affected: it
-  takes a slice, whose length a `usize` counts. The prover reported it
-  for the specifier (TODO.md, "A length bound for MB-1, MB-2 and
-  KT-17"). The proof changed no specification function, `requires` or
-  `ensures` of the frozen spec and no exec statement: it adds loop
-  invariants, ghost bindings, proof blocks, private lemmas and private
-  specification functions.
+  A counterexample: `usize::MAX + 2` members whose names all match the
+  filter but the last's, at place `usize::MAX + 1`. `shown` then holds
+  every `usize` place, so it holds that place `as usize` while the last
+  member does not match (MB-1), and under the empty filter `shown` holds
+  `usize::MAX + 1` places, one fewer than the members (MB-2). With
+  `members.len() <= usize::MAX` added to the `requires` concerned, the
+  module verified with no error, in a run outside the crate whose change
+  was then undone; the frozen spec is unchanged in the commit. The exec
+  function is not affected: it takes a slice, whose length a `usize`
+  counts. The prover reported it for the specifier (TODO.md, "A length
+  bound for MB-1, MB-2 and KT-17"). The proof changed no specification
+  function, `requires` or `ensures` of the frozen spec and no exec
+  statement: it adds loop invariants, ghost bindings, proof blocks,
+  private lemmas and private specification functions.
 
 ### 2026-12-07, Theme contrast, verified
 
@@ -13520,23 +13536,29 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     delegated task told to read the agent definition and follow it, not
     one started from that definition, so the definition's effort (xhigh)
     did not apply: the harness ran it with a reasoning-effort setting of
-    40. No switch of model. The harness's advisor tool was called twice:
-    the first call, before any proof was written, timed out without
-    an answer; the second, once every proof of the batch but three
-    clauses verified outside the crate and before the gate ran in
-    it, agreed that the three clauses go back to the specifier, and
-    asked for the gate in the crate, the rlimit figures, the stages
-    `just quick` skips, the clippy log and a check that no frozen
-    line changed; it changed no proof. `check_surface` carries a
-    private `spec_surface_done` (the findings before the surface,
-    then its failing pairs with the foregrounds checked so far, in
-    order) through its eight checks and its loop, with a step lemma
-    after each check (`lemma_surface_step`) and a lemma that ranks
-    every failing pair of a surface below the account colours' end
-    (`lemma_surface_ranks`); `lemma_hint_labels_last` adds the last
-    pair. BC-1 calls the two `rich_text` lemmas; BC-4's one list is
-    a lemma by induction that two lists of the same findings, each
-    strictly ordered by `spec_listed_before`, are one list
+    40. No switch of model. The harness's advisor tool was called three
+    times: the first call, before any proof was written, timed out
+    without an answer; the second, once every proof of the batch but
+    three clauses verified outside the crate and before the gate ran
+    in it, agreed that the three clauses go back to the specifier,
+    and asked for the gate in the crate, the rlimit figures, the
+    stages `just quick` skips, the clippy log and a check that no
+    frozen line changed; the third, after the commit of the proofs,
+    found nothing that blocks it and asked for a trim pass in a copy
+    with the amendment applied, Size lines that say whether they
+    count before or after a trim, and corrections to the records
+    (the count of `broadcast use`, the number of advisor calls, and
+    timings taken before clippy's restructuring). None of them
+    changed a proof. `check_surface` carries a private
+    `spec_surface_done` (the findings before the surface, then its
+    failing pairs with the foregrounds checked so far, in order)
+    through its eight checks and its loop, with a step lemma after
+    each check (`lemma_surface_step`) and, in the loop's invariant,
+    that every failing pair of a surface ranks below the account
+    colours' end; `lemma_hint_labels_last` adds the last pair. BC-1
+    calls the two `rich_text` lemmas; BC-4's one list is a lemma by
+    induction that two lists of the same findings, each strictly
+    ordered by `spec_listed_before`, are one list
     (`lemma_one_list`), which needs the order to be asymmetric and
     not total.
 
@@ -13546,10 +13568,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   four type definitions. `rich_text.rs` gained 23 proof lines, three of
   them the first lemma's body. Counted by a script over the formatted
   source, by the definition the first entry of 2026-11-29 gives.
-  `fmt.rs` gained the types' `Debug` impls. The proof added 291 proof
-  lines and no exec line (non-blank lines that are not comments, counted
-  from the diff by a script, as the entries of the batch before this one
-  count), so the addition's ratio is now 4.3.
+  `fmt.rs` gained the types' `Debug` impls. The proof added 218 proof
+  lines and no exec line, counted after the trim pass of the entry of
+  the keymap conflict findings (non-blank lines that are not comments,
+  counted from the diff by a script, as the entries of the batch before
+  this one count), so the addition's ratio is now 3.7.
 
 - **Effort**: about twenty minutes of one session for this component,
   its documents and its tests, part of it while the gate of the entry
@@ -13570,10 +13593,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   on an `int` given where a `nat` was, and the second left the
   uniqueness lemma, whose membership equivalence needed a trigger on
   each side. Clippy then refused a proof block at the end of
-  `check_surface`, whose lemma moved before the loop (one more run).
-  Verification time of the module's functions, from `--time-expanded` in
-  one run outside the crate: 1.0 s. The gate's figures for the batch are
-  in the entry of the keymap conflict findings.
+  `check_surface`, whose lemma moved before the loop (one more run) and
+  which the trim then found unneeded. Verification time of the module's
+  functions after the trim, from `--time-expanded` in one run outside
+  the crate with the amendment of the entry of the member order applied:
+  0.9 s; the largest, `check_surface`, took about 1.0 million rlimit
+  units. The gate's figures for the batch are in the entry of the keymap
+  conflict findings.
 
 - **Human help**: none.
 
@@ -13713,14 +13739,20 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     delegated task told to read the agent definition and follow it, not
     one started from that definition, so the definition's effort (xhigh)
     did not apply: the harness ran it with a reasoning-effort setting of
-    40. No switch of model. The harness's advisor tool was called twice:
-    the first call, before any proof was written, timed out without
-    an answer; the second, once every proof of the batch but three
-    clauses verified outside the crate and before the gate ran in
-    it, agreed that the three clauses go back to the specifier, and
-    asked for the gate in the crate, the rlimit figures, the stages
-    `just quick` skips, the clippy log and a check that no frozen
-    line changed; it changed no proof. PL-21 calls `timing`'s
+    40. No switch of model. The harness's advisor tool was called three
+    times: the first call, before any proof was written, timed out
+    without an answer; the second, once every proof of the batch but
+    three clauses verified outside the crate and before the gate ran
+    in it, agreed that the three clauses go back to the specifier,
+    and asked for the gate in the crate, the rlimit figures, the
+    stages `just quick` skips, the clippy log and a check that no
+    frozen line changed; the third, after the commit of the proofs,
+    found nothing that blocks it and asked for a trim pass in a copy
+    with the amendment applied, Size lines that say whether they
+    count before or after a trim, and corrections to the records
+    (the count of `broadcast use`, the number of advisor calls, and
+    timings taken before clippy's restructuring). None of them
+    changed a proof. PL-21 calls `timing`'s
     `lemma_tm1_delay_is_within_its_bounds` and
     `lemma_tm9_delay_is_the_seed_modulo_the_span` on the failure's
     least wait. PL-24 calls a private lemma by induction over the
@@ -13735,10 +13767,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the formatted source, by the definition the first entry of 2026-11-29
   gives; the script first missed the clauses of functions inside an
   `impl`, which this entry's count includes. `fmt.rs` gained the types'
-  `Debug` impls. The proof added 26 proof lines and no exec line
-  (non-blank lines that are not comments, counted from the diff by a
-  script, as the entries of the batch before this one count), so the
-  addition's ratio is now 3.3.
+  `Debug` impls. The proof added 25 proof lines and no exec line,
+  counted after the trim pass of the entry of the keymap conflict
+  findings (non-blank lines that are not comments, counted from the diff
+  by a script, as the entries of the batch before this one count), so
+  the addition's ratio is now 3.3.
 
 - **Effort**: about twenty-five minutes of one session for this
   component, its documents and its tests, part of it while the gate of
@@ -13757,9 +13790,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `--verify-module` for the module (45 to 65 s a run), and then checked
   by the gate in this worktree's own build directory. This component's
   took from 13:19 to 13:27 and one run, which verified both lemmas.
-  Verification time of the module's functions, from `--time-expanded` in
-  one run outside the crate: 0.2 s. The gate's figures for the batch are
-  in the entry of the keymap conflict findings.
+  Verification time of the module's functions after the trim, from
+  `--time-expanded` in one run outside the crate with the amendment of
+  the entry of the member order applied: 0.1 s. The gate's figures for
+  the batch are in the entry of the keymap conflict findings.
 
 - **Human help**: none.
 
@@ -13916,16 +13950,22 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     delegated task told to read the agent definition and follow it, not
     one started from that definition, so the definition's effort (xhigh)
     did not apply: the harness ran it with a reasoning-effort setting of
-    40. No switch of model. The harness's advisor tool was called twice:
-    the first call, before any proof was written, timed out without
-    an answer; the second, once every proof of the batch but three
-    clauses verified outside the crate and before the gate ran in
-    it, agreed that the three clauses go back to the specifier, and
-    asked for the gate in the crate, the rlimit figures, the stages
-    `just quick` skips, the clippy log and a check that no frozen
-    line changed; it changed no proof. The loops keep invariants
-    that state the specification at the loop's place: `first_clash`
-    and `override_at` the first match from the loop's place on,
+    40. No switch of model. The harness's advisor tool was called three
+    times: the first call, before any proof was written, timed out
+    without an answer; the second, once every proof of the batch but
+    three clauses verified outside the crate and before the gate ran
+    in it, agreed that the three clauses go back to the specifier,
+    and asked for the gate in the crate, the rlimit figures, the
+    stages `just quick` skips, the clippy log and a check that no
+    frozen line changed; the third, after the commit of the proofs,
+    found nothing that blocks it and asked for a trim pass in a copy
+    with the amendment applied, Size lines that say whether they
+    count before or after a trim, and corrections to the records
+    (the count of `broadcast use`, the number of advisor calls, and
+    timings taken before clippy's restructuring). None of them
+    changed a proof. The loops keep invariants that state the
+    specification at the loop's place: `first_clash` and
+    `override_at` the first match from the loop's place on,
     `match_owned`, `longer_owned` and `handled` the specification
     over the matches so far, `probe_findings` the findings added so
     far as the findings of the sites so far, and `conflict_findings`
@@ -13949,10 +13989,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `keys/conflicts.rs`. No proof body is written. The exec lines include
   the eight type definitions. Counted by a script over the formatted
   source, by the definition the first entry of 2026-11-29 gives.
-  `fmt.rs` gained the types' `Debug` impls. The proof added 432 proof
-  lines and no exec line (non-blank lines that are not comments, counted
-  from the diff by a script, as the entries of the batch before this one
-  count), so the addition's ratio is now 3.1.
+  `fmt.rs` gained the types' `Debug` impls. The proof added 346 proof
+  lines and no exec line, counted after the trim pass of the entry of
+  the keymap conflict findings (non-blank lines that are not comments,
+  counted from the diff by a script, as the entries of the batch before
+  this one count), so the addition's ratio is now 2.8.
 
 - **Effort**: about twenty-five minutes of one session for this
   component, its documents and its tests (from the draft at about 12:35
@@ -13986,9 +14027,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   clause of the Notes. One more run, with the bound added and then
   undone, verified the module. Clippy then refused a proof block at the
   end of `probe_findings`, which a private specification function and
-  the last loop's invariant replaced (one more run). Verification time
-  of the module's functions, from `--time-expanded` in one run outside
-  the crate: 2.1 s.
+  the last loop's invariant replaced (one more run); the trim then found
+  the lemma that joined the parts unneeded. Verification time of the
+  module's functions after the trim, from `--time-expanded` in one run
+  outside the crate with the amendment applied: 1.7 s; the largest,
+  `probe_findings`, took about 1.8 million rlimit units.
 
   The gate for the batch,
   `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating -V check-api-safety`
@@ -13999,6 +14042,31 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   in the crate was not run at the tip. The gate on `kyubi-socks` gave
   124 verified and 0 errors, and the erasure builds of both crates
   passed with warnings denied.
+
+  A trim pass followed the commit of the proofs, as its own commit. On a
+  copy of the crate's sources with the length bound of the Notes added,
+  so that the five modules verified with no error (174 verified), each
+  statement the prover had added that is an assertion other than an
+  `assert forall`, a lemma call or a `broadcast use` was a candidate:
+  237. With all of them removed, a run named the functions that failed;
+  rounds that removed one more candidate of each such function
+  settled the rest, and a last run with every removal together
+  verified. That took 22 runs of the release's `verus` binary, from
+  14:22 to 14:35 UTC, and 90 went: 26 in `composer`, 35 in
+  `members`, 19 in `theme`, 1 in `poll::retry` and 9 in
+  `keys::conflicts`. In the tree, the branches that the removals
+  left empty were taken out too, and five private lemmas that no
+  call reached any more were dropped (`theme`'s
+  `lemma_listed_before_is_strict`, `lemma_listed_once`,
+  `lemma_surface_begun` and `lemma_surface_ranks`, and the lemma
+  that joined `probe_findings`' parts). Three of those empty
+  branches were case splits the proofs need: the run in the tree
+  failed `lemma_before_from`, `lemma_behind_from` and BC-3's lemma,
+  which got their branches back with the assertions they had
+  before. With that, the five modules gave 166 verified and the 3
+  errors of the Notes in the tree, and 169 verified and none with
+  the bound added. The gate in the crate, in `just quick` after
+  clippy passed again, gave 3,421 verified and the same 3 errors.
 
 - **Human help**: none.
 
@@ -14086,16 +14154,16 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   KT-17 cannot hold as frozen. `spec_unhandled_at` reads the binding at
   `place as usize`, which Verus reads as `clip(usize, place)`, while the
   clause's `handled` compares each match's binding with `place` itself.
-  For a keymap of more than 2^64 bindings and a place past `usize::MAX`,
-  `handled` is false, while a probe whose match handles the binding at
-  `clip(usize, place)` makes the site's finding none: the two sides of
-  the clause differ. With `bindings.len() <= usize::MAX` added to the
-  `requires` concerned, the module verified with no error, in a run
-  outside the crate whose change was then undone; the frozen spec is
-  unchanged in the commit. The exec function is not affected: it takes a
-  slice, whose length a `usize` counts. The prover reported it for the
-  specifier (TODO.md, "A length bound for MB-1, MB-2 and KT-17"). The
-  proof changed no specification function, `requires` or `ensures` of
-  the frozen spec and no exec statement: it adds loop invariants, ghost
-  bindings, proof blocks, private lemmas and private specification
-  functions.
+  For a keymap of more than `usize::MAX + 1` bindings and a place past
+  `usize::MAX`, `handled` is false, while a probe whose match handles
+  the binding at `clip(usize, place)` makes the site's finding none: the
+  two sides of the clause differ. With `bindings.len() <= usize::MAX`
+  added to the `requires` concerned, the module verified with no error,
+  in a run outside the crate whose change was then undone; the frozen
+  spec is unchanged in the commit. The exec function is not affected: it
+  takes a slice, whose length a `usize` counts. The prover reported it
+  for the specifier (TODO.md, "A length bound for MB-1, MB-2 and
+  KT-17"). The proof changed no specification function, `requires` or
+  `ensures` of the frozen spec and no exec statement: it adds loop
+  invariants, ghost bindings, proof blocks, private lemmas and private
+  specification functions.

@@ -351,9 +351,6 @@ fn check_surface(theme: &ThemeColours, found: &mut Vec<ContrastFinding>, back: T
 {
     let ghost start = found@;
     let colour = surface_colour(theme, back);
-    proof {
-        lemma_surface_begun(*theme, start, back);
-    }
     let ghost before = found@;
     check(found, Token::Text, theme.text, back, colour, Need::Text);
     proof {
@@ -388,7 +385,6 @@ fn check_surface(theme: &ThemeColours, found: &mut Vec<ContrastFinding>, back: T
     check(found, Token::Accent, theme.accent, back, colour, Need::NonText);
     proof {
         lemma_surface_step(*theme, start, before, found@, back, Token::Accent, Need::NonText);
-        lemma_surface_ranks(*theme, back);
     }
     let mut position: usize = 0;
     while position < theme.accounts.len()
@@ -622,39 +618,7 @@ pub proof fn lemma_bc4_the_findings_come_once_in_one_order(
         ),
         found == other,
 {
-    lemma_listed_once(found);
     lemma_one_list(found, other);
-}
-
-/// No pair of findings is listed before itself, and of two findings at most
-/// one is listed before the other.
-proof fn lemma_listed_before_is_strict(one: ContrastFinding, other: ContrastFinding)
-    ensures
-        !spec_listed_before(one, one),
-        spec_listed_before(one, other) ==> !spec_listed_before(other, one),
-{
-}
-
-/// A list where each finding is listed before every later one holds no
-/// finding twice.
-proof fn lemma_listed_once(found: Seq<ContrastFinding>)
-    requires
-        forall|j: int, k: int|
-            0 <= j < k < found.len() ==> spec_listed_before(
-                #[trigger] found[j],
-                #[trigger] found[k],
-            ),
-    ensures
-        found.no_duplicates(),
-{
-    assert forall|j: int, k: int|
-        0 <= j < found.len() && 0 <= k < found.len() && j != k implies found[j] != found[k] by {
-        if j < k {
-            lemma_listed_before_is_strict(found[j], found[k]);
-        } else {
-            lemma_listed_before_is_strict(found[k], found[j]);
-        }
-    }
 }
 
 /// Two lists of the same findings, each in the order of
@@ -680,20 +644,11 @@ proof fn lemma_one_list(one: Seq<ContrastFinding>, other: Seq<ContrastFinding>)
         if other.len() > 0 {
             assert(other.contains(other[0]));
         }
-        assert(one =~= other);
     } else {
         assert(one.contains(one[0]));
-        assert(other.len() > 0);
         assert(other.contains(other[0]));
         let m = choose|m: int| 0 <= m < other.len() && other[m] == one[0];
         let n = choose|n: int| 0 <= n < one.len() && one[n] == other[0];
-        if m > 0 {
-            lemma_listed_before_is_strict(other[0], other[m]);
-        }
-        if n > 0 {
-            lemma_listed_before_is_strict(one[0], one[n]);
-        }
-        assert(one[0] == other[0]);
         let first = one[0];
         let rest = one.drop_first();
         let others = other.drop_first();
@@ -701,44 +656,20 @@ proof fn lemma_one_list(one: Seq<ContrastFinding>, other: Seq<ContrastFinding>)
             rest.contains(finding) <==> others.contains(finding) by {
             if rest.contains(finding) {
                 let i = choose|i: int| 0 <= i < rest.len() && rest[i] == finding;
-                lemma_listed_before_is_strict(one[0], one[i + 1]);
                 assert(one.contains(finding));
                 let k = choose|k: int| 0 <= k < other.len() && other[k] == finding;
-                assert(k != 0);
                 assert(others[k - 1] == finding);
             }
             if others.contains(finding) {
                 let i = choose|i: int| 0 <= i < others.len() && others[i] == finding;
-                lemma_listed_before_is_strict(other[0], other[i + 1]);
                 assert(other.contains(finding));
                 let k = choose|k: int| 0 <= k < one.len() && one[k] == finding;
-                assert(k != 0);
                 assert(rest[k - 1] == finding);
             }
         }
         lemma_one_list(rest, others);
-        assert(one =~= seq![first] + rest);
         assert(other =~= seq![first] + others);
     }
-}
-
-/// Before any foreground of a surface is checked, the findings are those
-/// there before.
-proof fn lemma_surface_begun(theme: ThemeColours, start: Seq<ContrastFinding>, back: Token)
-    requires
-        spec_surface(back),
-        forall|k: int|
-            0 <= k < start.len() ==> spec_back_rank((#[trigger] start[k]).back) < spec_back_rank(
-                back,
-            ),
-        forall|j: int, k: int|
-            0 <= j < k < start.len() ==> spec_listed_before(
-                #[trigger] start[j],
-                #[trigger] start[k],
-            ),
-    ensures
-        spec_surface_done(theme, start, start, back, 0),
-{
 }
 
 /// One check of a surface: the foreground ranked `upto` on `back` at its
@@ -775,7 +706,6 @@ proof fn lemma_surface_step(
             after.contains(finding) <==> before.contains(finding) || finding == new by {
             if after.contains(finding) && finding != new {
                 let i = choose|i: int| 0 <= i < after.len() && after[i] == finding;
-                assert(before[i] == finding);
             }
             if before.contains(finding) {
                 let i = choose|i: int| 0 <= i < before.len() && before[i] == finding;
@@ -783,19 +713,6 @@ proof fn lemma_surface_step(
             }
         }
     }
-}
-
-/// Every failing pair on a surface has a foreground ranked below the
-/// account colours' end, so once those are checked, every one is.
-proof fn lemma_surface_ranks(theme: ThemeColours, back: Token)
-    requires
-        spec_surface(back),
-    ensures
-        forall|finding: ContrastFinding|
-            finding.back == back && #[trigger] spec_fails(theme, finding) ==> spec_fore_rank(
-                finding.fore,
-            ) < 7 + theme.accounts@.len(),
-{
 }
 
 /// The hint labels' pair comes after the four surfaces, and with it the
@@ -840,7 +757,6 @@ proof fn lemma_hint_labels_last(
             found.contains(finding) <==> before.contains(finding) || finding == new by {
             if found.contains(finding) && finding != new {
                 let i = choose|i: int| 0 <= i < found.len() && found[i] == finding;
-                assert(before[i] == finding);
             }
             if before.contains(finding) {
                 let i = choose|i: int| 0 <= i < before.len() && before[i] == finding;
@@ -848,7 +764,6 @@ proof fn lemma_hint_labels_last(
             }
         }
     }
-    lemma_listed_once(found);
 }
 
 } // verus!

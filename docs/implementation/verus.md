@@ -836,6 +836,18 @@ same day; each is in its ledger entry.
   ends a branch (the finding of 2026-12-05). Call the lemma before the
   last loop and carry its conclusion in the loop's invariant
   (`theme::check_surface`, `keys::conflicts::probe_findings`).
+- **An `if` a trim empties may be the hint.** The trim pass took the
+  assertions out of three `if`s and found each removal unneeded; taking
+  out the then-empty `if`s as well failed the three proofs (a case split
+  on the condition of a push in `lemma_before_from` and
+  `lemma_behind_from`, and on an empty list in BC-3's lemma). Keep such
+  a branch with its assertion, which says why it is there. Run a trim
+  against a baseline with no error: here, with three frozen lemmas
+  failing in the tree, it ran on a copy with their amendment applied, so
+  that a failure in a round was that round's own. Both lemmas that
+  clippy had moved out of a trailing `proof` block were among those the
+  trim removed, as the finding above about trailing blocks would
+  suggest.
 - **A loop that returns what it read before the loop** needs the tie in
   its invariant: `override_at` returns from inside its loop, and its
   postcondition, about `probe`, failed until the invariant said
