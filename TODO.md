@@ -1328,7 +1328,7 @@ What M6 built is under Done. What is left of the rules in
       `text_gone`, `focus_matches`, `account_in_state`,
       `revision_reached`, `text_contains`, `action_available`) and the
       open dialogs with `blocking` (`open_dialogs`). `kyubi-ctl` calls
-      none of them yet.
+      each of them since 2026-12-07.
 
       Proved 2026-12-07 by the verus-prover, without changing a
       specification: the thirteen functions the frozen spec left
@@ -1340,24 +1340,31 @@ What M6 built is under Done. What is left of the rules in
       verified, 0 errors; ledger entry "kyubi-ctl's decisions",
       verified).
 
-      For the shell (`kyubi-ctl`): `resolve_root` reports the flags,
-      whether the subcommand is `launch` and the variable (unset, empty
-      or a value) to `root_source` and takes the path of the source it
-      answers, with the two refusals as usage errors; `discover` lists a
-      root's discovery files as (pid, started_at) and takes the one
-      `discovery_choice` names; `scan_roots` reports each root as
+      Wired in the shell on 2026-12-07 (`kyubi-ctl`'s `main.rs` and
+      `view.rs`): `resolve_root` reports the flags, whether the
+      subcommand is `launch` and the variable (unset, empty or a value)
+      to `root_source` and takes the path of the source it answers, with
+      the two refusals as usage errors (the `launch` arm of `run` no
+      longer refuses `--data-root` itself; clap still refuses
+      `--data-root` beside `--fixture` or `--instance` before the core
+      is asked); `discover` passes every discovery file it read, as
+      (pid, started_at), to `discovery_choice` and takes the one it
+      names; `scan_roots` sorts the roots, reports each as
       `NoDiscovery`, `Silent` or `Answered` to `scan_choice` and uses,
       or names as candidates, the roots it answers; each arm of `wait`
-      passes what it read to its function (the strings of the unredacted
-      snapshot; the focus with the focused panel's view and the ref as
-      parsed; the accounts' refs and states with the argument as given;
+      passes what it read to its function (every string of the
+      unredacted snapshot; the focus with the view of the panel of the
+      focused number and the ref as parsed, by the parse `find_panel`
+      uses; the accounts' refs and states with the argument as given;
       the revision; the layout part's ARIA text and the pattern, both in
       lower case; the action list); and `focus_part` passes the tree's
-      nodes, each with whether a panel stands above it, to
-      `open_dialogs` and prints the dialogs it names and its `blocking`.
-      Done when `main.rs` and `view.rs` hold none of these comparisons,
-      the tests of `tests/decisions.rs` pass in CI, and `tests/ctl.rs`
-      passes unchanged except where `blocking` now needs a panel.
+      nodes in document order, each with whether a panel's node stands
+      above it, to `open_dialogs` and prints the dialogs it names and
+      its `blocking`. `main.rs` and `view.rs` hold none of these
+      comparisons. Left: CI's run of `tests/decisions.rs` and
+      `tests/ctl.rs`, neither of which has run here
+      ([D72](docs/architecture.md#decision-records)); no test of
+      `tests/ctl.rs` shows a dialog, so none changes with `blocking`.
 
       Left in `kyubi-ctl` and not specified: the parse of a ref (EX-5),
       the lower-casing before `wait layout` (EX-3), the names `empty`

@@ -25,6 +25,10 @@ use interprocess::local_socket::{GenericFilePath, GenericNamespaced, Stream};
 use kyubi_automation_proto::{
     DISCOVERY_DIR, Discovery, PROTOCOL_VERSION, Reply, Request, Response, Stamp,
 };
+use kyubi_core::ctl::{
+    AccountSeen, ActionSeen, DiscoveryFile, EnvRoot, FocusSeen, RootGiven, RootRefusal, RootSeen,
+    RootSource, ScanChoice,
+};
 use serde_json::{Value, json};
 
 mod a11y;
@@ -418,20 +422,43 @@ fn last_stamp() -> Option<Stamp> {
 /// with `empty` and `default` for what is not given); `KYUBI_DATA_ROOT`
 /// (D26); and with none of them, the one live instance under this
 /// worktree's fixture roots, or `AmbiguousInstance` naming the candidates.
+/// Which of them applies is the core's `root_source` (CT-1): this reports
+/// what the call gives and reads the root it names.
 fn resolve_root(cli: &Cli) -> Result<PathBuf, Failure> {
-    if let Some(root) = &cli.data_root {
-        return std::path::absolute(root)
-            .map_err(|e| Failure::new(2, "Usage", format!("bad data root: {e}")));
+    let variable = std::env::var_os("KYUBI_DATA_ROOT");
+    let environment = match &variable {
+        None => EnvRoot::Unset,
+        Some(value) if value.is_empty() => EnvRoot::Empty,
+        Some(_) => EnvRoot::Value,
+    };
+    let given = RootGiven {
+        data_root: cli.data_root.is_some(),
+        fixture: cli.fixture.is_some(),
+        instance: cli.instance.is_some(),
+        launch: matches!(cli.command, Command::Launch { .. }),
+        environment,
+    };
+    let lost = || Failure::new(1, "Failed", "the root's source gave no path");
+    match kyubi_core::ctl::root_source(given) {
+        Err(RootRefusal::DataRootWithName) => Err(Failure::new(
+            2,
+            "Usage",
+            "give --data-root, or --fixture and --instance, not both",
+        )),
+        Err(RootRefusal::LaunchWithDataRoot) => Err(Failure::new(
+            2,
+            "Usage",
+            "launch creates its roots under the fixture parent; give --fixture and --instance",
+        )),
+        Ok(RootSource::DataRoot) => std::path::absolute(cli.data_root.as_ref().ok_or_else(lost)?)
+            .map_err(|e| Failure::new(2, "Usage", format!("bad data root: {e}"))),
+        Ok(RootSource::Named) => instance_root(fixture_name(cli), instance_name(cli)),
+        Ok(RootSource::Environment) => {
+            std::path::absolute(PathBuf::from(variable.ok_or_else(lost)?))
+                .map_err(|e| Failure::new(2, "Usage", format!("bad KYUBI_DATA_ROOT: {e}")))
+        }
+        Ok(RootSource::Scan) => scan_roots(),
     }
-    let named = cli.fixture.is_some() || cli.instance.is_some();
-    if named || matches!(cli.command, Command::Launch { .. }) {
-        return instance_root(fixture_name(cli), instance_name(cli));
-    }
-    if let Some(root) = std::env::var_os("KYUBI_DATA_ROOT").filter(|r| !r.is_empty()) {
-        return std::path::absolute(PathBuf::from(root))
-            .map_err(|e| Failure::new(2, "Usage", format!("bad KYUBI_DATA_ROOT: {e}")));
-    }
-    scan_roots()
 }
 
 /// The fixture `--fixture` names, or `empty`.
@@ -455,33 +482,45 @@ fn scenario(cli: &Cli, root: &Path) -> String {
 
 /// The bare scan: the roots under this worktree's fixture parent whose
 /// instance answers `hello` (and is `--pid`'s process, when given). One is
-/// the root; none is `NoInstance`; several are `AmbiguousInstance`.
+/// the root; none is `NoInstance`; several are `AmbiguousInstance`. What
+/// the scan chooses is the core's `scan_choice` (CT-3): this reports what
+/// it found at each root, in the roots' sorted order.
 fn scan_roots() -> Result<PathBuf, Failure> {
     let parent = instance_root("empty", "default")?
         .parent()
         .map(Path::to_path_buf)
         .ok_or_else(|| Failure::new(1, "Failed", "no fixture parent"))?;
-    let mut live: Vec<PathBuf> = std::fs::read_dir(&parent).map_or_default(|entries| {
-        entries
-            .flatten()
-            .map(|e| e.path())
-            .filter(|root| {
-                discover(root)
-                    .is_ok_and(|d| request_within(&d, &hello(&d), Duration::from_secs(3)).is_ok())
+    let mut roots: Vec<PathBuf> = std::fs::read_dir(&parent)
+        .map_or_default(|entries| entries.flatten().map(|e| e.path()).collect());
+    roots.sort();
+    let seen: Vec<RootSeen> = roots
+        .iter()
+        .map(|root| {
+            discover(root).map_or(RootSeen::NoDiscovery, |d| {
+                if request_within(&d, &hello(&d), Duration::from_secs(3)).is_ok() {
+                    RootSeen::Answered
+                } else {
+                    RootSeen::Silent
+                }
             })
-            .collect()
-    });
-    live.sort();
-    match live.len() {
-        0 => Err(Failure::new(
+        })
+        .collect();
+    let scan = kyubi_core::ctl::scan_choice(&seen);
+    match scan.choice {
+        ScanChoice::NoInstance => Err(Failure::new(
             3,
             "NoInstance",
             "no live instance under this worktree's fixture roots; run `kyubi-ctl launch`",
         )),
-        1 => Ok(live.remove(0)),
-        _ => {
-            let candidates: Vec<String> = live
+        ScanChoice::Use(at) => roots
+            .into_iter()
+            .nth(at)
+            .ok_or_else(|| Failure::new(1, "Failed", "the scan chose a root it was not given")),
+        ScanChoice::AmbiguousInstance => {
+            let candidates: Vec<String> = scan
+                .live
                 .iter()
+                .filter_map(|&at| roots.get(at))
                 .filter_map(|r| r.file_name())
                 .map(|n| n.to_string_lossy().into_owned())
                 .collect();
@@ -501,11 +540,7 @@ fn run(cli: &Cli) -> Result<Value, Failure> {
     // load` and `replay` choose none themselves.
     let root = || resolve_root(cli);
     match &cli.command {
-        Command::Launch { .. } if cli.data_root.is_some() => Err(Failure::new(
-            2,
-            "Usage",
-            "launch creates its roots under the fixture parent; give --fixture and --instance",
-        )),
+        // `root_source` refuses `--data-root` with `launch` (CT-1).
         Command::Launch {
             profile,
             timeout,
@@ -960,26 +995,35 @@ fn wait_gone(root: &Path, pid: u32, within: Duration) {
     }
 }
 
-/// The newest discovery file in the root, of `--pid`'s process when given.
+/// The newest discovery file in the root, of `--pid`'s process when given:
+/// the core's `discovery_choice` (CT-2) over the files read.
 fn discover(root: &Path) -> Result<Discovery, Failure> {
     let pid = PID.get().copied().flatten();
     let dir = root.join(DISCOVERY_DIR);
     let entries = std::fs::read_dir(&dir).map_err(|e| no_root(root, &e))?;
-    let mut found: Vec<Discovery> = entries
+    let found: Vec<Discovery> = entries
         .flatten()
         .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
         .filter_map(|e| std::fs::read_to_string(e.path()).ok())
         .filter_map(|text| serde_json::from_str::<Discovery>(&text).ok())
-        .filter(|d| pid.is_none_or(|pid| d.pid == pid))
         .collect();
-    found.sort_by_key(|d| std::cmp::Reverse(d.started_at));
-    found.into_iter().next().ok_or_else(|| {
-        Failure::new(
-            3,
-            "NoInstance",
-            "no running instance; run `kyubi-ctl launch`",
-        )
-    })
+    let files: Vec<DiscoveryFile> = found
+        .iter()
+        .map(|d| DiscoveryFile {
+            pid: d.pid,
+            started_at: d.started_at,
+        })
+        .collect();
+    let chosen = kyubi_core::ctl::discovery_choice(&files, pid);
+    chosen
+        .and_then(|at| found.into_iter().nth(at))
+        .ok_or_else(|| {
+            Failure::new(
+                3,
+                "NoInstance",
+                "no running instance; run `kyubi-ctl launch`",
+            )
+        })
 }
 
 /// The failure for a root whose automation directory cannot be read. No
@@ -1361,64 +1405,92 @@ fn wait(
                 None => Err(Failure::new(1, "Timeout", "the app did not settle in time")),
             };
         }
+        // Each condition is the core's (CT-4 to CT-9); an arm reads the
+        // app's answer and passes what it read.
         ("text" | "gone", [wanted]) => {
             let present = condition == "text";
             let wanted = (*wanted).to_owned();
             Box::new(move || {
                 let snapshot = view::fetch_snapshot(root, true)?;
-                let found =
-                    serde_json::to_value(&snapshot).is_ok_and(|v| contains_text(&v, &wanted));
-                Ok(found == present)
+                let value = serde_json::to_value(&snapshot).unwrap_or(Value::Null);
+                let mut strings = Vec::new();
+                strings_in(&value, &mut strings);
+                Ok(if present {
+                    kyubi_core::ctl::text_present(&strings, wanted.as_bytes())
+                } else {
+                    kyubi_core::ctl::text_gone(&strings, wanted.as_bytes())
+                })
             })
         }
         ("focus", [wanted]) => {
             let wanted = (*wanted).to_owned();
             Box::new(move || {
                 let snapshot = view::fetch_snapshot(root, false)?;
-                Ok(match wanted.strip_prefix("group:") {
-                    Some(group) => snapshot.focus_group == group,
-                    None => view::find_panel(&snapshot, &wanted)
-                        .is_some_and(|p| p.id == snapshot.focus_panel),
-                })
+                let seen = FocusSeen {
+                    group: snapshot.focus_group.as_bytes(),
+                    panel: snapshot.focus_panel,
+                    view: view::panel_by_id(&snapshot, snapshot.focus_panel)
+                        .map(|p| p.view.as_bytes()),
+                };
+                Ok(kyubi_core::ctl::focus_matches(
+                    seen,
+                    view::focus_ref(&wanted),
+                ))
             })
         }
         ("layout", [wanted]) => {
             let wanted = wanted.to_lowercase();
             Box::new(move || {
                 let snapshot = view::fetch_snapshot(root, false)?;
-                Ok(view::aria(&view::layout_tree(&snapshot))
-                    .to_lowercase()
-                    .contains(&wanted))
+                let text = view::aria(&view::layout_tree(&snapshot)).to_lowercase();
+                Ok(kyubi_core::ctl::text_contains(
+                    text.as_bytes(),
+                    wanted.as_bytes(),
+                ))
             })
         }
         ("action", [name]) => {
             let name = (*name).to_owned();
             Box::new(move || match call(root, &Request::Actions)? {
                 Response::Actions { actions } => {
-                    Ok(actions.iter().any(|a| a.name == name && a.available))
+                    let seen: Vec<ActionSeen<'_>> = actions
+                        .iter()
+                        .map(|a| ActionSeen {
+                            name: a.name.as_bytes(),
+                            available: a.available,
+                        })
+                        .collect();
+                    Ok(kyubi_core::ctl::action_available(&seen, name.as_bytes()))
                 }
                 other => Err(unexpected(&other)),
             })
         }
         ("account", [account, state]) => {
-            let account = if account.starts_with("acct:") {
-                (*account).to_owned()
-            } else {
-                format!("acct:{account}")
-            };
+            let account = (*account).to_owned();
             let state = (*state).to_owned();
             Box::new(move || {
                 let snapshot = view::fetch_snapshot(root, false)?;
-                Ok(snapshot
+                let seen: Vec<AccountSeen<'_>> = snapshot
                     .accounts
                     .iter()
-                    .any(|a| a.reference == account && a.state == state))
+                    .map(|a| AccountSeen {
+                        reference: a.reference.as_bytes(),
+                        state: a.state.as_bytes(),
+                    })
+                    .collect();
+                Ok(kyubi_core::ctl::account_in_state(
+                    &seen,
+                    account.as_bytes(),
+                    state.as_bytes(),
+                ))
             })
         }
         ("revision", [n]) => {
             let n: u64 = n.parse().map_err(|_parse| usage())?;
             Box::new(move || match call(root, &Request::Idle)? {
-                Response::Idle { revision, .. } => Ok(revision >= n),
+                Response::Idle { revision, .. } => {
+                    Ok(kyubi_core::ctl::revision_reached(revision, n))
+                }
                 other => Err(unexpected(&other)),
             })
         }
@@ -1439,13 +1511,14 @@ fn wait(
     }
 }
 
-/// Whether any string in `value` equals `wanted`.
-fn contains_text(value: &Value, wanted: &str) -> bool {
+/// Every string in `value`, at any depth, as its bytes: what `wait text`
+/// and `wait gone` compare with.
+fn strings_in<'a>(value: &'a Value, out: &mut Vec<&'a [u8]>) {
     match value {
-        Value::String(s) => s == wanted,
-        Value::Array(items) => items.iter().any(|v| contains_text(v, wanted)),
-        Value::Object(map) => map.values().any(|v| contains_text(v, wanted)),
-        _ => false,
+        Value::String(s) => out.push(s.as_bytes()),
+        Value::Array(items) => items.iter().for_each(|v| strings_in(v, out)),
+        Value::Object(map) => map.values().for_each(|v| strings_in(v, out)),
+        Value::Null | Value::Bool(_) | Value::Number(_) => {}
     }
 }
 

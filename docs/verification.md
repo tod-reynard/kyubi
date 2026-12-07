@@ -8543,9 +8543,9 @@ holds of what the app answered, and whether a dialog blocks
 ([crate map](architecture.md#crate-map)), for the settle rule
 ([component 33](#33-the-idle-settle-rule)). Specified 2026-12-07 for
 milestone M6 (ledger entry "kyubi-ctl's decisions"), by the
-verus-specifier; the proofs are the verus-prover's. Until `kyubi-ctl`
-calls these functions the decisions are still made in its `main.rs` and
-`view.rs` ([TODO.md](../TODO.md)).
+verus-specifier; the proofs are the verus-prover's (verified
+2026-12-07). `kyubi-ctl` calls these functions since 2026-12-07 and
+makes none of the decisions in its `main.rs` and `view.rs` itself.
 
 *Sketch (as specified):*
 

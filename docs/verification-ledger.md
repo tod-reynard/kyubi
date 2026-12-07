@@ -11462,13 +11462,14 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Upgrade breakage**: none yet.
 
-- **Left unverified**: nothing calls the module: `kyubi-ctl` decides
-  each of these itself until its shell change lands (TODO.md). Staying
-  in `kyubi-ctl`: the parse of a ref (EX-5), the lower-casing of the
-  layout text and the pattern (EX-3), reading flags, the environment,
-  discovery files and the app's answers, the names taken for a fixture
-  or an instance that was not given, and the polling around a `wait`
-  with its timeout, which is a decision this entry does not cover.
+- **Left unverified**: `kyubi-ctl` calls each function since the
+  prover's shell commit of 2026-12-07, which converts what it read and
+  carries out the answers; its tests run first in CI. Staying in
+  `kyubi-ctl`: the parse of a ref (EX-5), the lower-casing of the layout
+  text and the pattern (EX-3), reading flags, the environment, discovery
+  files and the app's answers, the names taken for a fixture or an
+  instance that was not given, and the polling around a `wait` with its
+  timeout, which is a decision this entry does not cover.
 
 - **Notes**: the frozen-spec commit fails `just verify` on purpose, with
   the thirteen functions above and the lemma SA-15's entry left open;

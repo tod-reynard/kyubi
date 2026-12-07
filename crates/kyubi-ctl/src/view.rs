@@ -13,6 +13,7 @@
 use std::fmt::Write as _;
 
 use kyubi_automation_proto::{NodeSnapshot, PanelModel, PanelSnapshot, Snapshot};
+use kyubi_core::ctl::{FocusRef, NodeSeen};
 use serde_json::{Value, json};
 
 /// One node of the semantic tree: a role, a name, attributes, an optional
@@ -640,24 +641,52 @@ fn walk_find(node: &Node, wanted: &str, role: Option<&str>, found: &mut Vec<Valu
 /// The panel `wanted` names: its full ref (`panel:timeline#2`), `panel:#2`,
 /// or its bare `PanelId` (`2`).
 pub(crate) fn find_panel<'a>(snapshot: &'a Snapshot, wanted: &str) -> Option<&'a PanelSnapshot> {
+    let (id, view) = panel_ref_parts(wanted)?;
+    let panel = panel_by_id(snapshot, id)?;
+    // A full ref must name the panel's own view as well.
+    view.is_none_or(|v| v == panel.view).then_some(panel)
+}
+
+/// The parts of a panel's ref (EX-5): the number after its last `#` (or
+/// the whole text, for a bare `PanelId`), and the view a full ref
+/// (`panel:<view>#<id>`) names; `panel:#<id>` names none. `None` for text
+/// that ends in no number.
+fn panel_ref_parts(wanted: &str) -> Option<(u64, Option<&str>)> {
     let id = wanted
         .rsplit_once('#')
         .map_or(wanted, |(_, id)| id)
         .parse::<u64>()
         .ok()?;
-    let panel = snapshot
+    let view = wanted
+        .strip_prefix("panel:")
+        .and_then(|rest| rest.split_once('#'))
+        .map(|(view, _)| view)
+        .filter(|view| !view.is_empty());
+    Some((id, view))
+}
+
+/// The ref `wait focus` was given, parsed (EX-5): `group:<id>`, a panel's
+/// ref as [`find_panel`] reads it, or other text.
+pub(crate) fn focus_ref(wanted: &str) -> FocusRef<'_> {
+    if let Some(group) = wanted.strip_prefix("group:") {
+        FocusRef::Group(group.as_bytes())
+    } else if let Some((id, view)) = panel_ref_parts(wanted) {
+        FocusRef::Panel {
+            id,
+            view: view.map(str::as_bytes),
+        }
+    } else {
+        FocusRef::Other
+    }
+}
+
+/// The panel with the number `id` in the snapshot's layout.
+pub(crate) fn panel_by_id(snapshot: &Snapshot, id: u64) -> Option<&PanelSnapshot> {
+    snapshot
         .regions
         .iter()
         .filter_map(|r| r.tree.as_ref())
-        .find_map(|root| panel_in(root, id))?;
-    // A full ref must name the panel's own view as well.
-    let view_matches = match wanted.strip_prefix("panel:") {
-        Some(rest) => {
-            rest.starts_with('#') || rest.split_once('#').is_some_and(|(v, _)| v == panel.view)
-        }
-        None => true,
-    };
-    view_matches.then_some(panel)
+        .find_map(|root| panel_in(root, id))
 }
 
 fn panel_in(node: &NodeSnapshot, id: u64) -> Option<&PanelSnapshot> {
@@ -759,23 +788,43 @@ fn node_json(node: &Node) -> Value {
 
 /// The focus part: the focused panel and group, the zoomed group, whether
 /// hint mode runs, and the dialogs the panels hold open, each with its
-/// panel. `blocking` says that a dialog waits for an answer.
+/// panel. `blocking` says that a dialog waits for an answer. Which dialogs
+/// those are, and whether one blocks, is the core's `open_dialogs`
+/// (CT-10): this lists the tree's nodes in document order, each with
+/// whether it stands under a panel's node.
 fn focus_part(snapshot: &Snapshot) -> Value {
-    fn dialogs(node: &Node, panel: Option<&str>, out: &mut Vec<Value>) {
-        let panel = if node.role == "panel" {
+    /// A node, whether a panel's node stands above it, and the ref of the
+    /// nearest such panel.
+    type Placed<'a> = (&'a Node, bool, Option<&'a str>);
+    fn walk<'a>(node: &'a Node, in_panel: bool, panel: Option<&'a str>, out: &mut Vec<Placed<'a>>) {
+        out.push((node, in_panel, panel));
+        let is_panel = node.role == "panel";
+        let panel = if is_panel {
             node.reference.as_deref()
         } else {
             panel
         };
-        if node.role == "dialog" || node.role == "alertdialog" {
-            out.push(json!({ "panel": panel, "role": node.role, "name": node.name }));
-        }
         for child in &node.children {
-            dialogs(child, panel, out);
+            walk(child, in_panel || is_panel, panel, out);
         }
     }
-    let mut open = Vec::new();
-    dialogs(&tree(snapshot), None, &mut open);
+    let tree = tree(snapshot);
+    let mut nodes = Vec::new();
+    walk(&tree, false, None, &mut nodes);
+    let seen: Vec<NodeSeen<'_>> = nodes
+        .iter()
+        .map(|&(node, in_panel, _)| NodeSeen {
+            role: node.role.as_bytes(),
+            in_panel,
+        })
+        .collect();
+    let dialogs = kyubi_core::ctl::open_dialogs(&seen);
+    let open: Vec<Value> = dialogs
+        .open
+        .iter()
+        .filter_map(|&at| nodes.get(at))
+        .map(|&(node, _, panel)| json!({ "panel": panel, "role": node.role, "name": node.name }))
+        .collect();
     let focused = find_panel(snapshot, &snapshot.focus_panel.to_string()).map(panel_ref);
     json!({
         "focused_panel": focused,
@@ -783,7 +832,7 @@ fn focus_part(snapshot: &Snapshot) -> Value {
         "zoomed": snapshot.zoomed.as_ref().map(|z| format!("group:{z}")),
         "hint_mode": !snapshot.hints.is_empty(),
         "dialogs": open,
-        "blocking": !open.is_empty(),
+        "blocking": dialogs.blocking,
         "unredacted": snapshot.unredacted,
     })
 }
