@@ -116,7 +116,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-8 | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory |
 | 18 | Account state | `kyubi-core::account_state` | AS-1 to AS-8 | An `UnknownToken` error always ends in a state that neither syncs nor sends, soft only when the server said so; a signed-out account stays signed out, and no sync report starts an account that does not sync or send |
 | 19 | Data root and automation gate | `kyubi-core::dirs` | DR-1 to DR-4, AG-1 to AG-8 | An override always shows the portable indicator, the environment never redirects a release build, the automation endpoint never starts outside an isolated harness root, and it shows text, log values, pixels or the OS accessibility tree in clear only under a `RevealPermit`, issued only while every account the session holds is on the harness allowlist |
-| 20 | Storage decisions | `kyubi-core::storage` | ST-1 to ST-10 | ACLs are accepted only when owner-only; secrets go to the fixture store exactly under the harness and never beside the OS keyring; a fresh state key never silently drops a registry |
+| 20 | Storage decisions | `kyubi-core::storage` | ST-1 to ST-12 | ACLs are accepted only when owner-only, and a Unix mode only when neither the group nor everyone else has a permission bit; secrets go to the fixture store exactly under the harness and never beside the OS keyring; a fresh state key never silently drops a registry |
 | 21 | Log filter source | `kyubi-core::logs` | LF-1 to LF-4 | The launch flag wins in every build; `RUST_LOG` counts only in a development build; otherwise the setting |
 | 22 | Account markers and selection moves | `kyubi-core::markers`, `kyubi-core::navigator` | MK-1, NV-1 to NV-5 | An `auto` marker colour is the registry position mod 8; a navigator list's selection stays in the list, moves by one and clamps without wrapping |
 | 23 | Screen-capture exclusion | `kyubi-core::capture` | SC-1 to SC-4 | A failed read of the setting hides the window from capture, and a value that was read decides ([D42](architecture.md#decision-records)) |
@@ -421,12 +421,13 @@ may be written in a shell crate meanwhile:
   again), if that document places them in the core; the three it takes
   are component 18 since 2026-12-05;
 - from [privacy-and-security.md](privacy-and-security.md): whether a
-  homeserver URL preview is requested; whether one media item autoloads;
-  the Unix mode-bit predicate; which isolated slot a destination maps
-  to; which ICE server URIs a calls module keeps; what to do with an
-  attachment (strip, re-encode, ask, refuse), the keep allow-lists for
-  segments and chunks, the orientation transform and the eight synthetic
-  EXIF byte strings; the saved-file name and extension rule;
+  homeserver URL preview is requested; whether one media item autoloads
+  (the Unix mode-bit predicate landed as ST-11 and ST-12 of component 20
+  on 2026-12-07); which isolated slot a destination maps to; which ICE
+  server URIs a calls module keeps; what to do with an attachment
+  (strip, re-encode, ask, refuse), the keep allow-lists for segments and
+  chunks, the orientation transform and the eight synthetic EXIF byte
+  strings; the saved-file name and extension rule;
 - from [features-and-mscs.md](features-and-mscs.md): module-side
   aggregation (whether a gate change means an open timeline is built
   again landed as EF-11 of component 30 on 2026-12-05; the check of each
@@ -6651,7 +6652,23 @@ that the shell found while writing `kyubi-matrix`'s storage and
 store an installation uses, the next account label and order, what to do
 with the state key, and where a session goes. Module
 `kyubi-core::storage`; verified 2026-11-30 (ledger entry "Storage
-decisions").
+decisions"). The Unix counterpart of the ACL check, whether a mode keeps
+everyone but the owner out
+([File permissions](privacy-and-security.md#file-permissions)), was
+specified on 2026-12-07 by the verus-specifier as ST-11 and ST-12
+(ledger entry "Storage decisions (the Unix mode)"); its proofs are the
+verus-prover's, and nothing calls it yet ([TODO.md](../TODO.md)).
+
+*Sketch of the mode check (as specified):*
+
+```rust
+pub struct ModeRefusals { pub group: bool, pub world: bool }
+pub fn mode_refusals(mode: u32) -> (r: ModeRefusals)
+    ensures r == spec_mode_refusals(mode),
+            r.group <==> mode & 0o070 != 0, r.world <==> mode & 0o007 != 0;
+pub fn mode_acceptable(mode: u32) -> (r: bool)
+    ensures r == spec_mode_acceptable(mode), r <==> mode & 0o077 == 0;
+```
 
 - ST-1. ACL acceptance. `acl_acceptable` returns true exactly when a
   DACL is present, it is protected, and every entry is an allow entry
@@ -6688,6 +6705,39 @@ decisions").
   `Keyring` otherwise.
 - ST-10. Determinism and totality. No function has a precondition or
   panics, and each answer depends only on its arguments.
+- ST-11. Mode acceptance (added 2026-12-07). `mode_acceptable` takes a
+  Unix mode as the operating system reports it and returns true exactly
+  when none of the six permission bits of the file's group and of
+  everyone else is set (`0o077`): the directory or file is neither
+  group- nor world-accessible. So `0o700` and `0o600`, the modes kyubi
+  creates its directories and files with, are acceptable, and `0o750`,
+  `0o755`, `0o701` and every other mode that gives either class a
+  permission are not. `mode_refusals` says why, for the message the
+  startup check shows: `group` is set exactly when one of the group's
+  three bits is (`0o070`), `world` exactly when one of everyone else's
+  is (`0o007`), and a mode is acceptable exactly when neither is set.
+- ST-12. Only six bits are read (added 2026-12-07). The answer for a
+  mode is the answer for its six group and world permission bits alone.
+  The owner's bits, the set-user-ID, set-group-ID and sticky bits and
+  the bits that say what kind of file it is change nothing, so the shell
+  passes `st_mode` as it read it, and two modes that agree on the six
+  bits get the same answer.
+
+Where the design did not speak, these readings were made on 2026-12-07
+for ST-11 and ST-12, for the owner to confirm:
+
+- "Group- or world-accessible" is read as any permission bit of either
+  class, write-only and search-only included.
+- The owner's own bits are not judged. A directory its owner cannot
+  search fails when kyubi opens it, which is no question of who else
+  gets in.
+- The predicate is the same for a directory and for a file. The design
+  asks it of a store's directory; a file kyubi wrote with `0600` passes
+  it too.
+- Who owns the directory is not an input: the design calls the check "a
+  `kyubi-core` predicate over the integer". Whether the check should
+  also refuse a directory that another user owns is
+  [Q159](open-questions.md#for-the-user).
 
 **Not proved.** That the shell reads the ACL, the build, the root, the
 harness file and the keyring's answer truthfully; that a registry
@@ -6695,7 +6745,13 @@ failing to open under a present key is reported (`Registry::load`); what
 the shell does with `next_order`'s `None`. A development build with a
 harness file but an empty allowlist keeps secrets in the fixture file
 while NP-1 accepts real homeservers; ST-3 follows D26's conditions as
-written (TODO.md).
+written (TODO.md). For ST-11 and ST-12: that the startup check exists
+and asks, which no code does yet; that it reads the mode of the
+directory itself and of each directory it means to check, and refuses to
+open the store when the answer is no; that kyubi creates its directories
+with `0700` and its files with `0600` whatever the umask; access the
+mode bits do not show, such as the owner being another user (Q159) or a
+parent directory that lets others replace this one.
 
 ### 21. Log filter source
 

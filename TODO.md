@@ -945,6 +945,33 @@ What M6 built is under Done. What is left of the rules in
       specified, with the selection's proofs open). Done when the list
       is empty.
 
+- [ ] The privacy-and-security batch of that list (M6 R2-B), specified on
+  2026-12-07 by the verus-specifier, one frozen-spec commit for each
+  part. Each part says what the verus-prover is to prove, without
+  changing a specification function, a `requires` or an `ensures` (loop
+  invariants, `decreases` clauses, proof bodies and private helpers
+  change none), and what the shell is to call. Done when the gate passes
+  on every part, each ledger entry has its prover's line and outcome,
+  and each function has its caller or an open item of its own.
+  - The Unix mode
+    ([verification.md §20](docs/verification.md#20-storage-decisions),
+    ST-11 and ST-12; ledger entry "Storage decisions (the Unix mode)";
+    commit "Freeze the spec of ST-11 and ST-12").
+    - For the verus-prover: `mode_acceptable`,
+      `lemma_st11_only_the_owner_gets_in` and
+      `lemma_st12_only_six_bits_are_read` in `kyubi-core::storage` fail,
+      each on a postcondition that relates two masks of one number.
+      `mode_refusals` verifies as committed.
+    - For the shell: the startup check of
+      [File permissions](docs/privacy-and-security.md#file-permissions)
+      is not built. On Unix it reads `st_mode` of `<config>`, `<data>`,
+      `<cache>` and each store's directory, asks `mode_acceptable`,
+      refuses to open the store when the answer is no and says why from
+      `mode_refusals`; the shell compares no bit itself. The test
+      `st11_` in `kyubi-matrix`'s `tests/storage.rs` runs first in CI.
+      Whether the check also reads the owner is
+      [Q159](docs/open-questions.md#for-the-user).
+
 - [ ] Verified islands in the shell crates (D18): timeline merging and
       local-echo reconciliation, the SOCKS handshake in `kyubi-tor` (the
       step between `kyubi-socks` and arti; tested, not yet attempted),

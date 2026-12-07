@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Storage decisions: whether a directory's access-control list is acceptable,
-//! which store holds kyubi's secrets, the label and order of a new account,
-//! what to do about the state key at startup, and where a session is written
-//! (D14, D26, D32).
+//! Storage decisions: whether a directory's access-control list or its Unix
+//! mode is acceptable, which store holds kyubi's secrets, the label and order
+//! of a new account, what to do about the state key at startup, and where a
+//! session is written (D14, D26, D32).
 //!
-//! Properties ST-1 to ST-10. The shell reads the facts, which is I/O: the
-//! DACL through `kyubi-platform`, whether a harness file exists, the
+//! Properties ST-1 to ST-12. The shell reads the facts, which is I/O: the
+//! DACL through `kyubi-platform`, a directory's mode bits on Unix
+//! ([`mode_acceptable`], ST-11 and ST-12), whether a harness file exists, the
 //! `privacy.at_rest.key_storage` setting, whether a keyring store opens, the
 //! numbers and orders in the account registry, whether the state key and the
 //! registry file are there, and whether the keyring refused a session as too
@@ -149,6 +150,20 @@ pub closed spec fn spec_session_place(too_large: bool) -> SessionPlace {
     }
 }
 
+/// ST-11. Which classes beside the owner a Unix mode lets in: the file's
+/// group when any of its three permission bits is set (`0o070`: read, write,
+/// and search or execute), and everyone else when any of theirs is (`0o007`).
+/// No other bit of the mode is read.
+pub closed spec fn spec_mode_refusals(mode: u32) -> ModeRefusals {
+    ModeRefusals { group: mode & 0o070 != 0, world: mode & 0o007 != 0 }
+}
+
+/// ST-11. Whether a Unix mode keeps everyone but the owner out: it gives
+/// neither the group nor everyone else a permission.
+pub closed spec fn spec_mode_acceptable(mode: u32) -> bool {
+    !spec_mode_refusals(mode).group && !spec_mode_refusals(mode).world
+}
+
 /// The type of an access-control entry.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum AceKind {
@@ -233,6 +248,19 @@ pub enum SessionPlace {
     Keyring,
     /// In `session.enc`, sealed under the account's store key.
     SealedFile,
+}
+
+/// Why a Unix mode is not acceptable: one flag for each class beside the
+/// owner that it lets in, set exactly when that class has a permission bit
+/// (ST-11).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ModeRefusals {
+    /// The mode gives the file's group a permission: read, write, or search
+    /// or execute.
+    pub group: bool,
+    /// The mode gives everyone who is neither the owner nor in the group
+    /// one.
+    pub world: bool,
 }
 
 /// Whether an entry is an allow entry for the current user, SYSTEM or
@@ -470,6 +498,42 @@ pub fn session_place(too_large: bool) -> (r: SessionPlace)
     } else {
         SessionPlace::Keyring
     }
+}
+
+/// Says which classes beside the owner a Unix mode lets in, so that a
+/// refusal can say why. `mode` is the mode as the operating system reports
+/// it (`st_mode`), of a directory or of a file.
+///
+/// ST-11: `group` is set exactly when one of the group's three permission
+/// bits is set, and `world` exactly when one of everyone else's is. ST-12:
+/// only those six bits are read. ST-10: the function has no precondition and
+/// never panics.
+pub fn mode_refusals(mode: u32) -> (r: ModeRefusals)
+    ensures
+        r == spec_mode_refusals(mode),
+        r.group <==> mode & 0o070 != 0,
+        r.world <==> mode & 0o007 != 0,
+{
+    ModeRefusals { group: mode & 0o070 != 0, world: mode & 0o007 != 0 }
+}
+
+/// Decides whether a Unix mode keeps everyone but the owner out, the Unix
+/// counterpart of [`acl_acceptable`]. `mode` is the mode as the operating
+/// system reports it (`st_mode`), of a directory or of a file.
+///
+/// ST-11: the answer is `true` exactly when none of the six permission bits
+/// of the group and of everyone else is set (`0o077`), so `0o700` and `0o600`
+/// are acceptable and a mode that gives either class any permission is not.
+/// ST-12: the owner's bits, the set-user-ID, set-group-ID and sticky bits and
+/// the bits that say what kind of file it is change no answer. ST-10: the
+/// function has no precondition and never panics.
+pub fn mode_acceptable(mode: u32) -> (r: bool)
+    ensures
+        r == spec_mode_acceptable(mode),
+        r <==> mode & 0o077 == 0,
+{
+    let refusals = mode_refusals(mode);
+    !refusals.group && !refusals.world
 }
 
 /// ST-1. ACL acceptance: an ACL is acceptable exactly when a DACL is present,
@@ -738,6 +802,38 @@ pub proof fn lemma_st9_sealed_file_only_when_too_large(too_large: bool)
     ensures
         spec_session_place(too_large) is SealedFile <==> too_large,
         spec_session_place(too_large) is Keyring <==> !too_large,
+{
+}
+
+/// ST-11. Mode acceptance: a mode is acceptable exactly when none of the six
+/// permission bits of the group and of everyone else is set, so `0o700` and
+/// `0o600` are acceptable; each flag of a refusal is set exactly when one of
+/// its class's three bits is; and a mode is acceptable exactly when no flag
+/// is set.
+pub proof fn lemma_st11_only_the_owner_gets_in(mode: u32)
+    ensures
+        spec_mode_acceptable(mode) <==> mode & 0o077 == 0,
+        spec_mode_acceptable(0o700),
+        spec_mode_acceptable(0o600),
+        spec_mode_refusals(mode).group <==> mode & 0o040 != 0 || mode & 0o020 != 0 || mode & 0o010
+            != 0,
+        spec_mode_refusals(mode).world <==> mode & 0o004 != 0 || mode & 0o002 != 0 || mode & 0o001
+            != 0,
+        spec_mode_acceptable(mode) <==> !spec_mode_refusals(mode).group && !spec_mode_refusals(
+            mode,
+        ).world,
+{
+}
+
+/// ST-12. Only six bits are read: a mode's answer is that of its six group
+/// and world permission bits alone, so two modes that agree on them get the
+/// same answer, whatever the owner's bits, the set-user-ID, set-group-ID and
+/// sticky bits and the file-type bits say.
+pub proof fn lemma_st12_only_six_bits_are_read(mode: u32, other: u32)
+    ensures
+        spec_mode_refusals(mode) == spec_mode_refusals(mode & 0o077),
+        mode & 0o077 == other & 0o077 ==> spec_mode_refusals(mode) == spec_mode_refusals(other),
+        mode & 0o077 == other & 0o077 ==> spec_mode_acceptable(mode) == spec_mode_acceptable(other),
 {
 }
 

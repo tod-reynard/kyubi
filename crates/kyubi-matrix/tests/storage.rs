@@ -298,3 +298,44 @@ fn a_registry_without_its_key_is_set_aside_and_a_broken_one_is_refused() {
     ));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// The digit of a mode for one class, as `ls -l` groups the nine permission
+/// bits: `class` 2 is the owner's, 1 the group's and 0 everyone else's.
+fn class_digit(mode: u32, class: u32) -> u32 {
+    (mode / 8_u32.pow(class)) % 8
+}
+
+/// ST-11 and ST-12, against a rule written apart from the core's
+/// (`kyubi_core::storage::mode_acceptable`, which the startup check of a
+/// store's directory is to ask): a mode is acceptable exactly when the
+/// group's digit and everyone else's are both 0, whatever the owner's digit,
+/// the set-user-ID, set-group-ID and sticky bits and the file-type bits say.
+/// Every mode of twelve bits is tried under each kind of file.
+#[test]
+fn st11_a_mode_is_acceptable_exactly_when_only_the_owner_has_a_bit() {
+    use kyubi_core::storage::{mode_acceptable, mode_refusals};
+
+    // `S_IFDIR`, `S_IFREG`, `S_IFLNK` and no type at all.
+    let kinds: [u32; 4] = [0o040_000, 0o100_000, 0o120_000, 0];
+    for kind in kinds {
+        for bits in 0..=0o7777_u32 {
+            let mode = kind | bits;
+            let group = class_digit(bits, 1) != 0;
+            let world = class_digit(bits, 0) != 0;
+            let refusals = mode_refusals(mode);
+            assert_eq!(refusals.group, group, "{mode:o}");
+            assert_eq!(refusals.world, world, "{mode:o}");
+            assert_eq!(mode_acceptable(mode), !group && !world, "{mode:o}");
+        }
+    }
+    // The modes kyubi creates its directories and files with.
+    assert!(mode_acceptable(0o700));
+    assert!(mode_acceptable(0o600));
+    // What a default umask leaves, and one bit of each class.
+    for refused in [0o755, 0o750, 0o644, 0o640, 0o710, 0o701, 0o720, 0o702] {
+        assert!(!mode_acceptable(refused), "{refused:o}");
+    }
+    // The largest number is read like any other.
+    assert!(!mode_acceptable(u32::MAX));
+    assert!(mode_acceptable(!0o077_u32));
+}
