@@ -13559,6 +13559,14 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   clause, the cast as Verus reads it, a counterexample and a tested
   line.
 
+  In the commit after the amendment's the specifier took out what the
+  bound makes dead, as the TODO item said to: the test `i <= usize::MAX`
+  in the proof of MB-1, which the `requires` now gives, and the comments
+  in the proofs of MB-1 and MB-2 that named the item. No other line of a
+  proof changed, and the gate still gave 3,424 verified and 0 errors.
+  `lemma_places_fit` keeps its test `n <= usize::MAX + 1`: the private
+  lemma is stated for any `n`.
+
 ### 2026-12-07, Theme contrast, verified
 
 - **Component and properties**:
@@ -14346,3 +14354,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   its end), and the entry's outcome went from partly verified to
   verified. With it the batch of five components is proved, and the gate
   passes with no error.
+
+  In the commit after the amendment's the specifier took out the comment
+  in the proof of KT-17 that named the TODO item, with the two of the
+  member order and its dead test (that entry's Notes). The proof's one
+  line did not change, and the gate still gave 3,424 verified and 0
+  errors.

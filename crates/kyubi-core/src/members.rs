@@ -385,11 +385,7 @@ pub proof fn lemma_mb1_the_filter_keeps_exactly_its_matches(
         filter.len() > members[i].name@.len() ==> !spec_matches(members[i].name@, filter),
 {
     let name = members[i].name@;
-    // A place is a `usize`: the first clause is proved for the places a
-    // `usize` holds. For a place past `usize::MAX`, `i as usize` names
-    // another member, and the clause does not follow: TODO.md, "A length
-    // bound for MB-1, MB-2 and KT-17".
-    if i <= usize::MAX && shown.contains(i as usize) {
+    if shown.contains(i as usize) {
         let k = choose|k: int| 0 <= k < shown.len() && shown[k] == i as usize;
     }
     if exists|at: int|
@@ -432,9 +428,6 @@ pub proof fn lemma_mb2_the_list_is_a_permutation_of_what_the_filter_keeps(
         filter.len() == 0 ==> shown.len() == members.len() && forall|i: int|
             0 <= i < members.len() ==> #[trigger] shown.contains(i as usize),
 {
-    // Distinct places number at most `usize::MAX + 1`, so the length under
-    // the empty filter is proved for at most that many members: TODO.md, "A
-    // length bound for MB-1, MB-2 and KT-17".
     lemma_in_order_once(members, shown);
     if filter.len() == 0 {
         assert forall|i: int| 0 <= i < members.len() implies #[trigger] shown.contains(
