@@ -102,9 +102,9 @@ fn the_filter_keeps_exactly_its_matches() {
     let members = kinds();
     for filter in FILTERS {
         let shown = member_order(&members, filter);
-        for place in 0..members.len() {
+        for (place, member) in members.iter().enumerate() {
             let listed = shown.iter().filter(|&&p| p == place).count();
-            let matched = stands_in(&members[place].name, filter);
+            let matched = stands_in(&member.name, filter);
             assert_eq!(
                 listed,
                 usize::from(matched),

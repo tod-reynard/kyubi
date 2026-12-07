@@ -611,6 +611,11 @@ fn carry(len: usize, mentions: &[Mention], edit: DraftEdit) -> (r: Result<Edited
 /// - SL-9: an edit neither of whose ends lies inside a mention is carried
 ///   out as it was given.
 /// - SL-5: the function has no precondition and never panics.
+///
+/// # Errors
+///
+/// SL-6: why the edit is not carried out, the first fault that holds in the
+/// order of [`EditFault`]'s variants.
 pub fn edit_mentions(len: usize, mentions: &[Mention], edit: DraftEdit) -> (r: Result<
     Edited,
     EditFault,
