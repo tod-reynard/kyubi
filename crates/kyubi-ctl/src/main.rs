@@ -1475,8 +1475,12 @@ fn load_fixture(file: Option<&Path>, fixture: &str) -> Result<kyubi_e2e_peer::Fi
 
 /// `fixture login <role>`: dispatches the account manager's login action
 /// with the seeded user's credentials, then waits until the account syncs.
-/// Credentials go from the fixture file to the app over the owner-only
-/// socket and are never printed.
+/// Where the fixture holds the user's recovery key (the users kyubi logs in
+/// to), it then dispatches `account_manager::Recover` with it and waits
+/// until the account's device has recovered, so the instance is a device
+/// the user's identity signed and sends encrypted. Credentials go from the
+/// fixture file to the app over the owner-only socket and are never
+/// printed.
 fn fixture_login(
     root: &Path,
     fixture_file: Option<&Path>,
@@ -1510,23 +1514,66 @@ fn fixture_login(
         },
     )?)?;
     let started = Instant::now();
-    loop {
+    let synced = loop {
         if let Response::Snapshot(snapshot) = call(root, &Request::Snapshot { unredacted: false })?
             && let Some(account) = snapshot.accounts.get(before)
             && account.state == "syncing"
         {
-            return Ok(json!({
+            break json!({
                 "account": account.reference,
                 "role": role,
                 "state": account.state,
                 "rooms": account.rooms,
-            }));
+            });
         }
         if started.elapsed() > timeout {
             return Err(Failure::new(
                 1,
                 "Timeout",
                 "the account did not reach syncing in time; see the status line",
+            ));
+        }
+        pause(250);
+    };
+    let Some(key) = &user.recovery_key else {
+        return Ok(synced);
+    };
+    dispatched(call(
+        root,
+        &Request::Do {
+            action: "account_manager::Recover".to_owned(),
+            args: json!({ "account": before + 1, "key": key }),
+            panel: None,
+        },
+    )?)?;
+    loop {
+        let recovery = match call(root, &Request::Snapshot { unredacted: false })? {
+            Response::Snapshot(snapshot) => snapshot
+                .accounts
+                .get(before)
+                .and_then(|a| a.recovery.clone()),
+            other => return Err(unexpected(&other)),
+        };
+        match recovery.as_deref() {
+            Some("recovered") => {
+                let mut done = synced;
+                done["recovery"] = json!("recovered");
+                return Ok(done);
+            }
+            Some("failed") => {
+                return Err(Failure::new(
+                    1,
+                    "Failed",
+                    "the account's device did not recover with the seeded key; see the status line",
+                ));
+            }
+            _ => {}
+        }
+        if started.elapsed() > timeout {
+            return Err(Failure::new(
+                1,
+                "Timeout",
+                "the account's device did not recover in time; see the status line",
             ));
         }
         pause(250);

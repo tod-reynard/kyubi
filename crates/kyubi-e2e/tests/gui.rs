@@ -704,6 +704,9 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
     let b = ctl.run(&["fixture", "login", "kyubi-b", "--timeout", "90s"]);
     assert_eq!(a["account"], "acct:1");
     assert_eq!(b["account"], "acct:2");
+    // Each recovered with its seeded key, so either sends encrypted.
+    assert_eq!(a["recovery"], "recovered", "{a}");
+    assert_eq!(b["recovery"], "recovered", "{b}");
 
     // A `wait text` that times out leaves the endpoint answering the calls
     // after it (a live session reported otherwise on 2026-12-04; the calls
@@ -1402,11 +1405,13 @@ fn space_browser(ctl: &Ctl) {
 /// subcommands M6 added. Every response that came from the app carries
 /// `revision` and `frame`. Its peer is `peer-b`, which no other test uses,
 /// and its name sorts it after the key-pool test: the gui tier runs one
-/// test at a time in name order. It logs `kyubi-b` in, and the first
-/// instance to do so bootstraps `kyubi-b`'s cross-signing identity; a later
-/// instance is a device that identity never signed and cannot send
-/// encrypted, so with this test first the key-pool test's encrypted reply
-/// in `vault` failed (2026-12-06, TODO.md).
+/// test at a time in name order. It logs `kyubi-b` in, as the key-pool test
+/// does, and both send encrypted: the seeder gives `kyubi-b` its
+/// cross-signing identity and a recovery key, and each instance's
+/// `fixture login` recovers with it, so neither depends on being the first
+/// instance (before 2026-12-07 the first one bootstrapped the identity and
+/// a later one could not send encrypted; TODO.md).
+
 #[test]
 #[ignore = "needs the T1b homeserver and the automation build; run it through `just e2e`"]
 fn with_kyubi_ctl_alone_a_room_is_opened_and_a_message_read_back() {
@@ -1461,6 +1466,7 @@ fn with_kyubi_ctl_alone_a_room_is_opened_and_a_message_read_back() {
     // A login, waited for by state; the room opened through the navigator.
     let b = ctl.run(&["fixture", "login", "kyubi-b", "--timeout", "90s"]);
     assert_eq!(b["account"], "acct:1");
+    assert_eq!(b["recovery"], "recovered", "{b}");
     ctl.run(&["wait", "account", "acct:1", "syncing", "--timeout", "60s"]);
     open_room(&ctl, 1, "general", "navigator::Open");
     let snapshot = ctl.snapshot();
@@ -1557,6 +1563,26 @@ fn with_kyubi_ctl_alone_a_room_is_opened_and_a_message_read_back() {
     }
     let logs = ctl.run(&["logs"]);
     assert!(logs["records"].is_array());
+
+    // An encrypted send from this instance of `kyubi-b`, which is not the
+    // first to log `kyubi-b` in when the key-pool test ran before it:
+    // `fixture login` recovered its device with the seeded key, so the
+    // identity signed it and `IdentityBasedStrategy` lets it encrypt
+    // (TODO.md, a T1b instance of a seeded user after the first).
+    open_room(&ctl, 1, "cellar", "navigator::Open");
+    ctl.until("the cellar's timeline", Duration::from_secs(60), |s| {
+        timeline_in(s, "acct:1", "cellar").map(|_| ())
+    });
+    let sealed = format!("ctl seals {}", fixture.run_id);
+    send_in(&ctl, "acct:1", "cellar", &sealed);
+    ctl.until("the encrypted message sent", Duration::from_secs(60), |s| {
+        let cellar = timeline_in(s, "acct:1", "cellar")?;
+        matches!(
+            row(cellar, &sealed)?["state"].as_str(),
+            Some("sent" | "remote")
+        )
+        .then_some(())
+    });
 }
 
 /// The rest of what ran by hand on 2026-12-03 on the `empty` fixture: `do`

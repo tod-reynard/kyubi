@@ -54,6 +54,30 @@ impl std::fmt::Debug for AddPassword {
     }
 }
 
+/// Recover an account's device with the recovery key: the actor imports
+/// the cross-signing and backup keys from the account's secret storage on
+/// its own homeserver, signs the device and downloads the backup
+/// (accounts-and-crypto.md, Recovery). `kyubi-ctl fixture login`
+/// dispatches it with a seeded user's key; the masked field the account
+/// manager will take it from is not built (TODO.md, masked inputs). The
+/// snapshot's account `recovery` gives the outcome.
+#[derive(Clone, PartialEq, Deserialize, JsonSchema, Action)]
+#[action(namespace = account_manager)]
+pub struct Recover {
+    /// The account's position on the rail, from 1: the `acct:<n>` alias.
+    pub account: usize,
+    /// The recovery key.
+    pub key: String,
+}
+
+impl std::fmt::Debug for Recover {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Recover")
+            .field("account", &self.account)
+            .finish_non_exhaustive()
+    }
+}
+
 actions!(
     timeline,
     [

@@ -991,6 +991,7 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
                 label: shown(&a.label, clear),
                 state: a.state.to_owned(),
                 rooms: a.rooms,
+                recovery: a.recovery.map(str::to_owned),
             })
             .collect(),
         hints: snap

@@ -1128,7 +1128,23 @@ What M6 built is under Done. What is left of the rules in
       fixture, and recovering in each instance's `fixture login`, would
       let tests log a seeded user in more than once; the owner chose
       this on 2026-12-06. Done when two gui tests that each log
-      `kyubi-b` in and send encrypted pass in either order.
+      `kyubi-b` in and send encrypted pass in either order. Built
+      2026-12-07 (M6 S6a): the seeder bootstraps `kyubi-a`'s and
+      `kyubi-b`'s identities and sets up recovery from their seeding
+      sessions (`Peer::enable_recovery`), and the fixture keeps the
+      recovery keys; `kyubi-ctl fixture login` recovers each instance's
+      device with the key through the new action
+      `account_manager::Recover` (the actor's `Command::Recover`; the
+      snapshot's account `recovery`, automation protocol 9) and answers
+      only once it has recovered. The kyubi-ctl gui test now sends
+      encrypted too, in the new seeded room `cellar` (`peer-b` and
+      `kyubi-b`), and both gui tests that log `kyubi-b` in assert that
+      `fixture login` recovered. Left: the gui tier runs its tests in
+      name order, so CI runs the kyubi-ctl test second, the order that
+      failed before; the other order needs a run with the key-pool test
+      alone after the kyubi-ctl test (`just e2e --tier gui` with a
+      filter, or a live session). Untested until a gui run passes: the
+      gui tier does not gate yet.
 
 - [ ] The automation endpoint and `kyubi-ctl` (D25, D26). Built (M1 to
       M3): `kyubi-automation` serves `hello`, `actions`, `do`, `keys`,

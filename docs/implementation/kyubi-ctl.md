@@ -73,7 +73,7 @@ target/debug/kyubi-ctl --instance <yours> launch --fixture default
 | `wait idle [--quiet 50ms]`, `wait text\|gone <text>`, `wait focus <ref>`, `wait layout <text>`, `wait action <name>`, `wait account <ref> <state>`, `wait revision <n>` | `--timeout`, default 30 s; `text` and `gone` read the unredacted snapshot |
 | `screenshot [<file.png>]` | Windows and macOS (`render_to_image`); fixture automation sessions only |
 | `logs [--since <seq>] [--show <field>...]` | The D22 outline |
-| `fixture login <role>`, `fixture load <scenario>`, `fixture reset` | `load` checks the seeded scenario and lists its users and rooms; `reset` stops the instance, deletes its root and launches it again |
+| `fixture login <role>`, `fixture load <scenario>`, `fixture reset` | `login` logs the role in and, where the fixture holds its recovery key (`kyubi-a`, `kyubi-b`), recovers the device with it (`account_manager::Recover`) before it answers; `load` checks the seeded scenario and lists its users and rooms; `reset` stops the instance, deletes its root and launches it again |
 | `peer <role> send\|wait\|react\|pin\|invite\|join\|link <room> [<text>]` | Each peer keeps its session and crypto store in `<root>/peers/<role>/` under a lock; `react` takes `--key`; `pin` pins the message with `<text>` (2026-12-06); `join` logs the peer's device out; `link` sends `see <text>` with an HTML `matrix.to` link to the fixture room named `<text>` |
 | `replay <file.jsonl> [--stop-on-diff]` | Recordings are in `target/kyubi-ctl/sessions/` |
 | `a11y ...` | The accessibility channel; see the subcommand's help |

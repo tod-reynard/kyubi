@@ -272,6 +272,13 @@ pub fn reply() -> (
     oneshot::channel()
 }
 
+/// A recovery key the user gave, as [`super::actor::Command::Recover`]
+/// takes it: kept as a secret from here on, so a caller needs no `secrecy`
+/// of its own.
+pub fn secret_key(key: String) -> SecretString {
+    SecretString::from(key)
+}
+
 /// What [`super::actor::Command::RequestVerification`] is answered with:
 /// the new flow.
 pub type FlowOutcome = Result<FlowKey, CryptoError>;

@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 8,
+  "protocol_version": 9,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -2122,6 +2122,13 @@ expression: schema
             "type": "integer",
             "format": "uint",
             "minimum": 0
+          },
+          "recovery": {
+            "description": "How its last `account_manager::Recover` went: `recovering`,\n`recovered` or `failed`; none before one.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [

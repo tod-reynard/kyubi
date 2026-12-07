@@ -127,7 +127,12 @@ const ROLES: [&str; 4] = ["peer-a", "peer-b", "kyubi-a", "kyubi-b"];
 /// and to the space `team` and its child room `planning`; the public room
 /// `lobby`, a second child of `team` that only `peer-a` has joined, for the
 /// space browser to preview and join; and the encrypted room `vault`, which
-/// only `peer-a` is in, for the key pool's scenario.
+/// only `peer-a` is in, for the key pool's scenario; and the encrypted
+/// room `cellar` of `peer-b` and `kyubi-b` alone, where a second instance
+/// of `kyubi-b` sends encrypted. `kyubi-a` and `kyubi-b` get a
+/// cross-signing identity and recovery here, and the fixture keeps their
+/// recovery keys, so no kyubi instance bootstraps an identity and each
+/// recovers with the key at `kyubi-ctl fixture login`.
 /// Every seeding session logs out afterwards, so no user is left with a
 /// device.
 async fn seed_default(homeserver: &str, token: &str, run_id: &str) -> anyhow::Result<Fixture> {
@@ -146,6 +151,7 @@ async fn seed_default(homeserver: &str, token: &str, run_id: &str) -> anyhow::Re
                 localpart,
                 user_id,
                 password,
+                recovery_key: None,
             },
         );
         peers.insert(role, peer);
@@ -190,6 +196,13 @@ async fn seed_default(homeserver: &str, token: &str, run_id: &str) -> anyhow::Re
         .create_encrypted_room("vault", &[])
         .await
         .context("could not create the vault room")?;
+    // A second encrypted room, of `peer-b` and `kyubi-b`, which the key
+    // pool's scenario does not touch: the kyubi-ctl test sends encrypted in
+    // it from its own instance of `kyubi-b`.
+    let cellar = get("peer-b")?
+        .create_encrypted_room("cellar", &[user_id("kyubi-b")?])
+        .await
+        .context("could not create the cellar room")?;
     for role in ["peer-b", "kyubi-a", "kyubi-b"] {
         for room in [&general, &planning, &team] {
             get(role)?
@@ -197,6 +210,33 @@ async fn seed_default(homeserver: &str, token: &str, run_id: &str) -> anyhow::Re
                 .await
                 .with_context(|| format!("the {role} user could not join"))?;
         }
+    }
+    get("kyubi-b")?
+        .join(&cellar)
+        .await
+        .context("the kyubi-b user could not join the cellar room")?;
+    // The users kyubi logs in to get their cross-signing identity and
+    // recovery from this seeding session, the plain client's way
+    // (`bootstrap_cross_signing`, then `Recovery::enable`). A kyubi
+    // instance then finds an identity and does not make its own, and its
+    // `fixture login` recovers with the key, which signs the instance's
+    // device: every instance can send encrypted under
+    // `IdentityBasedStrategy`, in any order (TODO.md).
+    for role in ["kyubi-a", "kyubi-b"] {
+        let user = users
+            .get_mut(role)
+            .with_context(|| format!("no {role} user was registered"))?;
+        let peer = peers
+            .get(role)
+            .with_context(|| format!("no {role} peer was registered"))?;
+        peer.bootstrap_cross_signing(&user.password)
+            .await
+            .with_context(|| format!("the {role} user's cross-signing could not be set up"))?;
+        let key = peer
+            .enable_recovery()
+            .await
+            .with_context(|| format!("the {role} user's recovery could not be set up"))?;
+        user.recovery_key = Some(key);
     }
     for (role, peer) in &peers {
         peer.logout()
@@ -230,7 +270,16 @@ async fn seed_default(homeserver: &str, token: &str, run_id: &str) -> anyhow::Re
                 joined: vec!["peer-a".to_owned()],
             },
         ),
+        (
+            "cellar".to_owned(),
+            FixtureRoom {
+                room_id: cellar,
+                encrypted: true,
+                joined: vec!["peer-b".to_owned(), "kyubi-b".to_owned()],
+            },
+        ),
     ]);
+
     Ok(Fixture {
         run_id: run_id.to_owned(),
         scenario: "default".to_owned(),
