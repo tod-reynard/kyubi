@@ -1205,24 +1205,6 @@ registries, flag macro, widget-kit trait), the freeze in
 ([features-and-mscs.md](docs/features-and-mscs.md#the-featuremodule-trait)).
 What is left:
 
-- [ ] The composer's slash commands
-      ([Composer slash commands](docs/features-and-mscs.md#composer-slash-commands)).
-      The `/name rest` split and the `//` escape are built and verified
-      (2026-12-05): `kyubi_core::composer::split_draft` over the draft's
-      bytes (SL-1 to SL-5). Built in the shell on 2026-12-05
-      (`kyubi-ui`'s `workspace/slash.rs`): a timeline panel's composer
-      asks it before it sends, sends an `Escaped` draft from its second
-      byte, looks a `Command`'s name up among `Modules::commands`, and
-      dispatches the action its `parse` returns from the composer, with
-      the "not available in this room" hint for a module inactive for
-      the panel's (account, room) and a refusal for an unknown or empty
-      name or bad arguments; a dispatched command clears the draft, a
-      refused one keeps it. Left: the thread panel's composer
-      (`send_in_thread`) sends without asking; and the GPUI test in
-      which a test module's command dispatches its action from the
-      composer (only the split is tested, `slash::tests`). Done when
-      both are.
-
 - [ ] The periodic server-facts refresh
       ([When the gate is re-evaluated](docs/features-and-mscs.md#when-the-gate-is-re-evaluated)).
       Missing: the period, which the design does not name, and a random
@@ -1832,8 +1814,21 @@ What is left:
 - [ ] The polls module, what is left after 2026-12-06
   ([features-and-mscs.md](docs/features-and-mscs.md#limits-of-the-module-path),
   MSC3381). Left:
-  - The `/poll` slash command, once the composer's slash split is in the
-    core (the item above).
+  - The `/poll` slash command. Built 2026-12-07 (M6 R1-C):
+    `/poll <question> | <answer> | ...` in a timeline or thread panel's
+    composer splits its text at each `|` into the question and the
+    answers, asks the core's `check_poll_draft` (PL-17) and dispatches
+    `polls::Create` for a poll of one selection with its results shown;
+    a refused draft stays in the composer with the actor's sentence for
+    the fault (`kyubi_matrix::account::polls::draft_text`), and `/poll`
+    alone opens the dialog. Test: `kyubi-feature-polls`'s
+    `module::the_poll_command_makes_a_create_the_core_allows` (compiled
+    under `just quick`; CI's test job is its first run). From a thread
+    panel the poll starts in the room's timeline, as `polls::Create`
+    does from anywhere, and `/poll` alone is refused there, since the
+    host opens the dialog in timeline panels only; whether a thread
+    panel should start a poll in its thread or open the dialog is the
+    owner's to say.
   - The owner kept the toggle's readings
     ([Q149](docs/open-questions.md#for-the-user), 2026-12-06) and
     decided which ballot a vote starts from
@@ -2474,6 +2469,32 @@ What is left:
       that also copied the members' units it failed. Recorded, with the
       measurements, in AGENTS.md and
       [testing-and-automation.md](docs/testing-and-automation.md#one-target-directory-per-worktree).
+- [x] The composer's slash commands
+      ([Composer slash commands](docs/features-and-mscs.md#composer-slash-commands)).
+      The `/name rest` split and the `//` escape are built and verified
+      (2026-12-05): `kyubi_core::composer::split_draft` over the draft's
+      bytes (SL-1 to SL-5). Built in the shell on 2026-12-05
+      (`kyubi-ui`'s `workspace/slash.rs`): a timeline panel's composer
+      asks it before it sends, sends an `Escaped` draft from its second
+      byte, looks a `Command`'s name up among `Modules::commands`, and
+      dispatches the action its `parse` returns from the composer, with
+      the "not available in this room" hint for a module inactive for
+      the panel's (account, room) and a refusal for an unknown or empty
+      name or bad arguments; a dispatched command clears the draft, a
+      refused one keeps it. Built 2026-12-07 (M6 R1-C): the thread
+      panel's composer (`send_in_thread`) asks the same way, so a
+      command runs on the thread panel's module handlers; and a queued
+      message or thread reply clears an escaped draft too
+      (`slash::sent_from`; the composer was compared with the text sent,
+      `/x` for a `//x` draft, and so was never cleared). Evidence:
+      `kyubi-ui`'s
+      `workspace::view_tests::a_slash_command_runs_from_either_composer`
+      (a test module's `/probe` dispatched from the timeline's and the
+      thread panel's composer, reaching each panel's handler with its
+      room and the view host's place; bad arguments, an unknown name and
+      an inactive module refused with the draft kept; `//` drafts sent
+      from their second byte and cleared) and `workspace::slash::tests`.
+      Compiled under `just quick`; CI's test job is its first run.
 - [x] The poll dialog's state in the automation snapshot, and a T1b step
       that drafts and sends a poll through `kyubi-ctl` (M6 S5c,
       2026-12-06). A timeline panel's snapshot gives its open poll

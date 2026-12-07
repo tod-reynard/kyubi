@@ -371,12 +371,13 @@ impl PollError {
 }
 
 /// What the user is told about a draft the core refused: a fixed sentence
-/// for each fault, never the draft's text.
+/// for each fault, never the draft's text. The polls module's `/poll`
+/// command refuses with it too.
 #[expect(
     clippy::trivially_copy_pass_by_ref,
     reason = "thiserror hands the variant's field by reference"
 )]
-fn draft_text(fault: &DraftFault) -> &'static str {
+pub fn draft_text(fault: &DraftFault) -> &'static str {
     match fault {
         DraftFault::NoQuestion => "a poll needs a question",
         DraftFault::NoAnswers | DraftFault::TooManyAnswers => "a poll needs 1 to 20 answers",

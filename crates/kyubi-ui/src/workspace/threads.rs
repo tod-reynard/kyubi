@@ -1209,14 +1209,17 @@ impl Workspace {
 
     /// Sends the draft of a thread panel's composer in its thread; true when
     /// `panel` is a thread panel. The draft stays until the reply is queued,
-    /// and a second send of it waits for that answer.
+    /// and a second send of it waits for that answer. A slash command is run
+    /// here and never sent, as from a timeline panel's composer
+    /// (`slash.rs`): a dispatched one clears the draft, a refused one keeps
+    /// it.
     pub(super) fn send_in_thread(
         &mut self,
         panel: PanelId,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> bool {
-        let PanelKind::Thread(..) = self.panel_kind(panel) else {
+        let PanelKind::Thread(account, room, _) = self.panel_kind(panel) else {
             return false;
         };
         let Some(composer) = self.thread_composer(panel) else {
@@ -1234,6 +1237,15 @@ impl Workspace {
         if body.trim().is_empty() {
             return true;
         }
+        let body = match self.compose(account, room, &body, window, cx) {
+            super::slash::Composed::Send(text) => text,
+            super::slash::Composed::Command(ran) => {
+                if ran {
+                    composer.update(cx, |state, cx| state.set_value("", window, cx));
+                }
+                return true;
+            }
+        };
         self.dispatch_thread_send(panel, body, false, window, cx);
         true
     }
@@ -1309,7 +1321,7 @@ impl Workspace {
         match outcome {
             Ok(()) => {
                 if let Some(composer) = self.thread_composer(panel)
-                    && composer.read(cx).value() == body.as_str()
+                    && super::slash::sent_from(composer.read(cx).value().as_ref(), &body)
                 {
                     composer.update(cx, |state, cx| state.set_value("", window, cx));
                 }

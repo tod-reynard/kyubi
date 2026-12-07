@@ -638,17 +638,20 @@ Text starting with `//` is sent literally, with one slash removed. The
 split and the `//` rule are a `kyubi-core` function over the composer's
 text: `kyubi_core::composer::split_draft`
 ([verification.md §32](verification.md#32-the-composers-draft),
-verified 2026-12-05), which the composer does not call yet
-([TODO.md](../TODO.md)). A command's `parse` returns a GPUI action, so
-it is conversion at the boundary; any rule it applies to the arguments
-beyond splitting them is a core function it calls. A command name
-already taken by the core or another module is a startup error. Since
-2026-12-05 the startup check finds a name two modules register (RG-11,
-reported like an action name: a debug build refuses, a release build
-keeps the first); a clash with a command of the core's is not found yet.
-Commands of inactive modules complete with a "not available in this
-room" hint instead of disappearing, so the user learns why. Status:
-**proposed**.
+verified 2026-12-05), which the composers of timeline and thread panels
+ask before they send (since 2026-12-05 and 2026-12-07; `kyubi-ui`'s
+`workspace/slash.rs`). The action is dispatched from the composer, so it
+reaches the module's handlers on the panel around it, which are
+installed where the module is active for the panel's (account, room). A
+command's `parse` returns a GPUI action, so it is conversion at the
+boundary; any rule it applies to the arguments beyond splitting them is
+a core function it calls. A command name already taken by the core or
+another module is a startup error. Since 2026-12-05 the startup check
+finds a name two modules register (RG-11, reported like an action name:
+a debug build refuses, a release build keeps the first); a clash with a
+command of the core's is not found yet. Commands of inactive modules
+complete with a "not available in this room" hint instead of
+disappearing, so the user learns why. Status: **proposed**.
 
 ### Account lifecycle hooks
 
@@ -1378,6 +1381,15 @@ A module cannot add a kind. Consequences:
   "Create poll" opens a dialog in the timeline panel that asks the
   core's `check_poll_draft` before it dispatches `polls::Create` with
   the draft ([ui-and-keyboard.md](ui-and-keyboard.md#timelineevent)).
+  The composer's `/poll <question> | <answer> | ...` (since 2026-12-07)
+  splits its text at each `|` into the question and the answers of a
+  poll of one selection with its results shown, asks the same check, and
+  dispatches `polls::Create`; a draft the check refuses stays in the
+  composer with the reason in the status line, and `/poll` with nothing
+  after it opens the dialog. From a thread panel's composer the poll is
+  started in the room's timeline, as `polls::Create` is from anywhere,
+  and the dialog does not open there: the host routes `OpenPollDialog`
+  to timeline panels only.
 - **Reactions on custom items.** The SDK aggregates `m.reaction` by
   target event ID. Whether that fills the reaction list of a
   `MsgLikeKind::Other` item is

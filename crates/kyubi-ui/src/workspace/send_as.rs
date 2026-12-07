@@ -214,7 +214,7 @@ impl Workspace {
             Ok(()) => {
                 if let PendingSend::Text { body, .. } = &pending
                     && let Some(composer) = self.composers.get(&panel).cloned()
-                    && composer.read(cx).value() == body.as_str()
+                    && super::slash::sent_from(composer.read(cx).value().as_ref(), body)
                 {
                     composer.update(cx, |state, cx| state.set_value("", window, cx));
                 }

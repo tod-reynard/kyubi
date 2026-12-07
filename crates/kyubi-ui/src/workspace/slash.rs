@@ -11,7 +11,9 @@
 //! inactive for the panel's (account, room) gets the "not available in this
 //! room" hint, an unknown or empty name a refusal, and a known one its
 //! `parse` over the arguments and the action it returns, dispatched from the
-//! composer, so it reaches the `Timeline` context's handlers.
+//! composer, so it reaches the handlers of the panel around it: a timeline
+//! panel's or a thread panel's, where the module is active for the panel's
+//! (account, room). Both composers ask here before they send.
 
 use gpui::{Context, Window};
 use kyubi_core::composer::{Draft, split_draft};
@@ -58,10 +60,18 @@ pub(super) fn split(body: &str) -> Result<String, (&str, &str)> {
     }
 }
 
+/// Whether `draft`, a composer's text, is the draft the message `sent` was
+/// made from: the same text, or its escaped form (`//x` sent as `/x`). A
+/// composer is cleared once its message is queued only if it still holds
+/// that draft.
+pub(super) fn sent_from(draft: &str, sent: &str) -> bool {
+    split(draft).is_ok_and(|text| text == sent)
+}
+
 impl Workspace {
-    /// What the draft `body` of a timeline panel bound to (`account`,
-    /// `room`) becomes: the message to send, or a command run or refused
-    /// here.
+    /// What the draft `body` of a timeline or thread panel bound to
+    /// (`account`, `room`) becomes: the message to send, or a command run
+    /// or refused here.
     pub(super) fn compose(
         &mut self,
         account: usize,
@@ -136,7 +146,18 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::split;
+    use super::{sent_from, split};
+
+    /// A queued message clears the draft it came from, escaped or not, and
+    /// no other.
+    #[test]
+    fn a_draft_is_matched_to_the_message_sent_from_it() {
+        assert!(sent_from("hello", "hello"));
+        assert!(sent_from("//hi", "/hi"));
+        assert!(!sent_from("//hi", "//hi"));
+        assert!(!sent_from("hello again", "hello"));
+        assert!(!sent_from("/ping", "/ping"));
+    }
 
     #[test]
     fn a_draft_is_split_as_the_core_says() {
