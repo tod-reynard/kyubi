@@ -966,13 +966,37 @@ fn login_account(n: usize, state: &str) -> AccountSnapshot {
 /// A fake app whose account manager adds one syncing account for each
 /// `account_manager::AddPassword`; it holds each account's state.
 fn login_app(root: &Path) -> (u64, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    login_app_restoring(root, 0, 0)
+}
+
+/// As [`login_app`], starting as an app does whose window lists `restored`
+/// syncing accounts of its registry: for its first `busy_for` answers to
+/// `idle` it reports itself busy and lists none, then it lists them.
+fn login_app_restoring(
+    root: &Path,
+    restored: usize,
+    busy_for: usize,
+) -> (u64, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
     let accounts = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
     let state = std::sync::Arc::clone(&accounts);
+    let idles = std::sync::Arc::new(AtomicU64::new(0));
     let started_at = fake_app_answering(
         root,
         std::sync::Arc::new(move |request| {
             let mut accounts = state.lock().unwrap();
             match request {
+                Request::Idle => {
+                    let seen = idles.fetch_add(1, Ordering::Relaxed);
+                    let listing = seen < u64::try_from(busy_for).unwrap_or(u64::MAX);
+                    if !listing && accounts.len() < restored {
+                        accounts.resize(restored, "syncing".to_owned());
+                    }
+                    Response::Idle {
+                        busy: usize::from(listing),
+                        revision: 7,
+                        data_revision: 9,
+                    }
+                }
                 Request::Snapshot { .. } => {
                     let mut snap = snapshot(false, false);
                     snap.accounts = accounts
@@ -1060,6 +1084,60 @@ fn a_second_fixture_login_of_the_same_user_finds_its_account() {
     let (code, value, _) = login("kyubi-a");
     assert_eq!(code, 0, "{value}");
     assert_eq!(value["account"], "acct:3");
+    let _gone = std::fs::remove_file(recording(&root, started_at));
+    let _gone = std::fs::remove_dir_all(&root);
+}
+
+/// A relaunched app lists its restored accounts only after its window
+/// opened: `fixture login` waits until the app is idle before it looks, so
+/// it finds the recorded account rather than adding a second.
+#[test]
+fn fixture_login_waits_for_the_restored_accounts_before_it_looks() {
+    let root = temp_root("relaunch");
+    let (started_at, accounts) = login_app_restoring(&root, 1, 3);
+    let fixture = root.join("fixture.json");
+    std::fs::write(
+        &fixture,
+        json!({
+            "run_id": "r1",
+            "scenario": "empty",
+            "homeserver": "http://127.0.0.1:9",
+            "registration_token": "synthetic",
+            "users": {
+                "kyubi-a": {
+                    "localpart": "kyubi-a-r1",
+                    "user_id": "@kyubi-a-r1:localhost",
+                    "password": "synthetic",
+                },
+            },
+            "rooms": {},
+        })
+        .to_string(),
+    )
+    .expect("the fixture file should be writable");
+    // The record an earlier session's login left.
+    std::fs::write(
+        root.join("fixture-logins.json"),
+        json!({ "kyubi-a-r1": "acct-00000000-0000-4000-8000-000000000001" }).to_string(),
+    )
+    .expect("the record should be writable");
+    let r = root_arg(&root);
+    let f = fixture.display().to_string();
+    let (code, value, _) = ctl(&[
+        "--data-root",
+        &r,
+        "--fixture-file",
+        &f,
+        "fixture",
+        "login",
+        "kyubi-a",
+        "--timeout",
+        "5s",
+    ]);
+    assert_eq!(code, 0, "{value}");
+    assert_eq!(value["account"], "acct:1");
+    assert_eq!(value["existing"], true);
+    assert_eq!(accounts.lock().unwrap().len(), 1, "no second account");
     let _gone = std::fs::remove_file(recording(&root, started_at));
     let _gone = std::fs::remove_dir_all(&root);
 }
