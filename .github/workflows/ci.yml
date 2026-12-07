@@ -136,14 +136,21 @@ jobs:
         run: .github/scripts/install-verus.sh ${{ matrix.platform }} ${{ matrix.sha256 }}
       - run: just verify erasure
 
-  # The end-to-end tiers on Linux: T0, then T1a against the pinned tuwunel,
-  # run natively (docs/testing-and-automation.md, Tiers). The job fails if a
-  # tier it selects fails; `just e2e` prints which tiers ran.
+  # The end-to-end tiers on Linux: T0, T1a against the pinned tuwunel, run
+  # natively, T1b (the gui tier: the automation build in a live window,
+  # driven by kyubi-ctl) under Xvfb with Mesa lavapipe, the leak tier and
+  # the private Tor network (docs/testing-and-automation.md, Tiers). The a11y
+  # tier, which needs an AT-SPI bus, stays in a11y-linux.yml. The job fails
+  # if a tier fails, and if the gui tier did not run: a skipped tier exits 0.
   e2e:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: .github/scripts/linux-deps.sh
+      - name: Install Xvfb, Mesa lavapipe and a D-Bus session
+        run: |
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-vulkan-drivers dbus-x11 fonts-dejavu-core
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
@@ -151,7 +158,81 @@ jobs:
         with:
           tool: just@1.59.0,cargo-nextest@0.9.152
       - run: just e2e-setup
-      - run: just e2e
+      - name: The tiers, the gui tier in a window under Xvfb
+        # `shell: bash` runs with pipefail, so the tee keeps just's status.
+        shell: bash
+        run: |
+          Xvfb :99 -screen 0 1280x800x24 -nolisten tcp &
+          export DISPLAY=:99
+          export XDG_RUNTIME_DIR=$(mktemp -d) && chmod 700 "$XDG_RUNTIME_DIR"
+          eval "$(dbus-launch --sh-syntax)"
+          # Xvfb has no window manager to draw a minimized window (Q89).
+          export KYUBI_E2E_WINDOW=shown
+          sleep 2
+          just e2e --tier mock --tier real --tier gui --tier leak --tier tor | tee e2e.log
+          grep -q '^RAN tier=gui' e2e.log
+      - name: The app's stderr, when a launch failed
+        if: failure()
+        run: |
+          find "${XDG_DATA_HOME:-$HOME/.local/share}/kyubi-ctl" -name launch-stderr.log -exec sh -c 'echo "== $1"; tail -n 60 "$1"' _ {} \; 2>/dev/null || true
+
+  # The Windows automation build, uploaded per commit for `just ctl-fetch`
+  # (docs/testing-and-automation.md, CI-built binaries for live sessions),
+  # then the gui tier on the hosted runner's desktop against tuwunel in a
+  # WSL2 distribution that setup-wsl installs. A trial: `gate` does not need
+  # this job until it has passed, so a failure here shows but blocks no
+  # commit. The artifact is uploaded before the gui tier runs, so a failing
+  # tier still leaves it.
+  gui-windows:
+    runs-on: windows-2025
+    env:
+      KYUBI_HARNESS_DISTRO: Ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: choco install nasm --no-progress
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # The Windows debug target directory is too large to cache (lint).
+          cache-targets: false
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: just@1.59.0,cargo-nextest@0.9.152
+      - name: Build the automation binaries and the seeder
+        shell: bash
+        run: |
+          sh e2e/harness/automation-build.sh dev
+          cargo build --workspace --bin kyubi-e2e-seed --locked
+      - name: Stage the files `just ctl-fetch` installs
+        shell: bash
+        run: |
+          mkdir -p automation-windows
+          cp target/kyubi-ctl/bin/dev/kyubi.exe target/kyubi-ctl/bin/dev/kyubi.build-id \
+            target/debug/kyubi-ctl.exe target/debug/kyubi-e2e-seed.exe automation-windows/
+          printf '%s\n' "$GITHUB_SHA" > automation-windows/commit
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: automation-windows-${{ github.sha }}
+          path: automation-windows/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: Vampire/setup-wsl@4c48163d9f981914dd8caa0fc335fe19cca5bff4 # v7.2.0
+        with:
+          distribution: Ubuntu-24.04
+          additional-packages: curl zstd ca-certificates
+      - name: Install tuwunel in the distribution
+        shell: bash
+        run: sh e2e/harness/e2e.sh setup --no-tor
+      - name: The gui tier on the runner's desktop
+        shell: bash
+        run: |
+          just e2e --tier gui | tee e2e.log
+          grep -q '^RAN tier=gui' e2e.log
+      - name: The app's stderr, when a launch failed
+        if: failure()
+        shell: bash
+        run: |
+          find "$LOCALAPPDATA/kyubi-ctl" -name launch-stderr.log -exec sh -c 'echo "== $1"; tail -n 60 "$1"' _ {} \; 2>/dev/null || true
 
   # The one check master's ruleset requires (docs/testing-and-automation.md,
   # CI as the gate): it passes only when every job it needs passed. A job

@@ -37,6 +37,8 @@ if [ -f "$TARGET/$dir/kyubi.exe" ]; then
     exe=.exe
 fi
 mkdir -p "$TARGET/kyubi-ctl/bin/$profile"
+# A local build replaces one `just ctl-fetch` installed; its marker goes.
+rm -f "$TARGET/kyubi-ctl/bin/$profile/fetched"
 cp "$TARGET/$dir/kyubi$exe" "$TARGET/kyubi-ctl/bin/$profile/kyubi$exe"
 # The build-ID sidecar: the copy's SHA-256. `launch` notes it in the instance
 # root, and every later kyubi-ctl call adds "stale_build": true while the

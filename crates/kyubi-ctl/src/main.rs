@@ -36,8 +36,6 @@ const SENTINEL: &[u8] = kyubi_automation_proto::SENTINEL.as_bytes();
 /// The workspace this binary was built from; `<target>` derives from it, never
 /// from the current directory. The worktree hash and the live harness port
 /// come from `kyubi_e2e_peer`, so every harness tool agrees on them.
-const WORKSPACE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-
 mod fixture;
 mod peer;
 mod session;
@@ -741,8 +739,11 @@ fn instance_root(fixture: &str, instance: &str) -> Result<PathBuf, Failure> {
         .join(format!("{fixture}-{instance}")))
 }
 
+/// The worktree's `target/`, found from where this binary runs
+/// ([`kyubi_e2e_peer::workspace_root`]), so a build fetched from CI uses
+/// the worktree it was installed in.
 fn target_dir() -> PathBuf {
-    Path::new(WORKSPACE).join("target")
+    kyubi_e2e_peer::workspace_root().join("target")
 }
 
 fn launch(
