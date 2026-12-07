@@ -25,11 +25,15 @@ use kyubi_matrix::account::send_as::{SendAs, SendChecks};
 use kyubi_matrix::storage::AcctId;
 use kyubi_media::{Done, Prepared};
 use matrix_sdk::Client;
-use matrix_sdk::ruma::{event_id, mxc_uri, room_id};
+use matrix_sdk::ruma::{UInt, event_id, mxc_uri, room_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_ui::timeline::{Timeline, TimelineBuilder};
 use serde_json::Value;
+
+/// The media repository's upload path. The client's own `POST /keys/upload`
+/// is not an attachment.
+const MEDIA_UPLOAD: &str = "/_matrix/media/v3/upload";
 
 /// A plain text file: the step leaves it as it is, and finds nothing.
 const NOTE: &[u8] = b"A note with no metadata.\n";
@@ -50,6 +54,15 @@ async fn room() -> Room {
     let id = room_id!("!attach:hs.test");
     let sdk_room = server.sync_room(&client, JoinedRoomBuilder::new(id)).await;
     server.mock_room_state_encryption().plain().mount().await;
+    // matrix-sdk 0.20.0 asks for the server's `m.upload.size` before every
+    // upload (`Client::load_or_fetch_max_upload_size`), on the authenticated
+    // endpoint or the legacy one as the server's versions say.
+    server
+        .mock_authenticated_media_config()
+        .ok_default()
+        .mount()
+        .await;
+    server.mock_media_config().ok(UInt::MAX).mount().await;
     let timeline = TimelineBuilder::new(&sdk_room)
         .build()
         .await
@@ -149,7 +162,7 @@ impl Room {
             .await
             .unwrap_or_default()
             .iter()
-            .filter(|r| r.method.as_str() == "POST" && r.url.path().contains("/upload"))
+            .filter(|r| r.method.as_str() == "POST" && r.url.path().contains(MEDIA_UPLOAD))
             .map(|r| r.body.clone())
             .collect()
     }
@@ -186,7 +199,7 @@ async fn the_event_carries_the_permits_name_and_no_original_name() {
     assert_eq!(event["info"]["mimetype"], "text/plain");
     assert!(!event.to_string().contains("notes"), "{event}");
     assert_eq!(r.uploads().await, vec![NOTE.to_vec()]);
-    for (query, _) in r.requests("POST", "/upload").await {
+    for (query, _) in r.requests("POST", MEDIA_UPLOAD).await {
         assert!(
             !query.unwrap_or_default().contains("filename"),
             "the upload names no file"
