@@ -123,7 +123,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 22 | Account markers and selection moves | `kyubi-core::markers`, `kyubi-core::navigator` | MK-1, NV-1 to NV-5 | An `auto` marker colour is the registry position mod 8; a navigator list's selection stays in the list, moves by one and clamps without wrapping |
 | 23 | Screen-capture exclusion | `kyubi-core::capture` | SC-1 to SC-4 | A failed read of the setting hides the window from capture, and a value that was read decides ([D42](architecture.md#decision-records)) |
 | 24 | Pending invites | `kyubi-core::invite` | IV-1 to IV-10 | An invite goes out without its history share only by the user's choice for an invite that failed and was reported; nothing is sent again on its own; a failed invite keeps its room and user, and a key never names two invites ([D46](architecture.md#decision-records)) |
-| 25 | Verification actions | `kyubi-core::key_verification` | KV-1 to KV-8 | The emoji are confirmed only while they are shown; a flow that has ended on either side takes no action, and every step before that can be cancelled ([D25](architecture.md#decision-records)) |
+| 25 | Verification actions | `kyubi-core::key_verification` | KV-1 to KV-12 | The emoji are confirmed only while they are shown; a flow that has ended on either side takes no action, and every step before that can be cancelled ([D25](architecture.md#decision-records)); one of the user's accounts asks for another's identity only for a pair listed in `accounts.cross_verify`, with a second confirmation when either is routed through Tor, and signs the other's master key only when the key its homeserver returned equals, byte for byte, the key the other account holds for itself |
 | 26 | Poll tally | `kyubi-core::poll` | PL-1 to PL-25 | Each user counts at most once for an answer, by the latest response sent before the poll closed; a response that names an unknown answer counts for nothing; no user counts for more than `max_selections` answers; only the creator or a user who may redact ends a poll; no count exceeds the number of voters; the ballot a toggle sends names answers of the poll alone, each once and at most `max_selections`, so it is counted as sent; no vote is sent before the poll's related events are back-filled or after the back-fill failed, and a vote starts from the account's own response that is still on its way ([D67](architecture.md#decision-records)); a failed back-fill is asked for again by itself at most five times, each after a seeded wait that doubles from 30 seconds, one at a time, and otherwise only by a vote; a poll is sent only with a question, 1 to 20 answers and a number of selections it can honour |
 | 27 | Thread rules | `kyubi-core::thread_rules` | TH-1 to TH-13 | A thread that is not subscribed adds nothing but its mentions to a badge and never makes its room unread without one; a thread reply never notifies against the push rules, and without a mention only in a thread `threads.notify` follows; without server subscriptions only threads the user took part in or was mentioned in count as subscribed, for the badges and the thread list alone |
 | 28 | Space hierarchy paging | `kyubi-core::space` | SH-1 to SH-15 | A space's hierarchy is paged only through the space browser's own account, with a `HierarchyPermit`, so one panel never pages it through two accounts; a list is asked for a page only while it has more and none is loading; a join goes through the list that holds the room; collapsing a subspace drops exactly what is shown under it; only a row of the browser's own list is removed from its space ([D11](architecture.md#decision-records)) |
@@ -393,6 +393,7 @@ existing one:
 | Whether a window is hidden from screen capture, when the setting was read, when its read failed and when there are no settings | [23. Screen-capture exclusion](#23-screen-capture-exclusion) | [D42](architecture.md#decision-records), [privacy-and-security.md](privacy-and-security.md#screen-capture) |
 | Which invites are pending, what the user's invite, retry and invite-without-history and the outcome of a send do to them, and when an invite goes out without its history share | [24. Pending invites](#24-pending-invites) | [D46](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#when-the-history-share-fails-q70) |
 | Which of the verification panel's actions a flow takes at its step, and which of the request's and the SAS's states says where the flow stands | [25. Verification actions](#25-verification-actions) | [D25](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#verification) |
+| Whether one of the user's accounts may ask its homeserver for another's identity, whether it may then sign that account's master key, and the two permits | [25. Verification actions](#25-verification-actions), KV-9 to KV-12 | [accounts-and-crypto.md](accounts-and-crypto.md#cross-verifying-own-accounts-optional-off) |
 | Which responses to a poll count and for which answers, when a poll closed, who may end it, and whether its results are shown; whether an account can vote yet and which ballot its vote starts from; when a failed back-fill of a poll's related events is asked for again, and how often | [26. Poll tally](#26-poll-tally) | [features-and-mscs.md](features-and-mscs.md#limits-of-the-module-path), MSC3381 |
 | Which threads are treated as subscribed, what a thread adds to its own and its room's badge, whether a thread reply notifies, which threads the thread list's filter shows, and whether the subscription toggle is offered | [27. Thread rules](#27-thread-rules) | [features-and-mscs.md](features-and-mscs.md#threads), MSC4306 |
 | Which account pages a space's hierarchy, and the `HierarchyPermit`; whether a child's preview is read from the account's own store or asked of its homeserver; whether a list of a space browser is asked for a page, which list a join goes through, what collapsing a subspace drops, whether a row is removed or expands, whether a move of the selection asks for a page, and what `Open` and `Join` do with the selected row | [28. Space hierarchy paging](#28-space-hierarchy-paging) | [features-and-mscs.md](features-and-mscs.md#spaces), [D11](architecture.md#decision-records) |
@@ -415,12 +416,15 @@ The sibling documents also place these decisions in the core. Each needs
 a component section with properties here before its code lands, and none
 may be written in a shell crate meanwhile:
 
-- from [accounts-and-crypto.md](accounts-and-crypto.md): the
-  cross-verify key comparison and its permission to sign (the
-  account-state transitions the actor does not take yet, unlocking, the
-  Tor bridge, pausing and resuming, an unsupported server and signing in
-  again, landed as AS-9 to AS-15 of component 18 on 2026-12-07, beside
-  the three it takes, which are component 18 since 2026-12-05);
+- from [accounts-and-crypto.md](accounts-and-crypto.md): none since
+  2026-12-07. The cross-verify key comparison and its permission to sign
+  landed as KV-9 to KV-12 of component 25; the account-state transitions
+  the actor does not take yet (unlocking, the Tor bridge, pausing and
+  resuming, an unsupported server and signing in again) as AS-9 to AS-15
+  of component 18, beside the three it takes, which are component 18
+  since 2026-12-05. One decision of that document has no section:
+  whether a verification request names another of the user's own
+  accounts, which is to be refused ([TODO.md](../TODO.md));
 - from [privacy-and-security.md](privacy-and-security.md): none since
   2026-12-07. The Unix mode-bit predicate landed as ST-11 and ST-12 of
   component 20; the isolated-slot mapping, the ICE server filter,
@@ -8168,6 +8172,107 @@ does not rest on it.
   and `StartSas` are allowed only while the flow has no SAS, and
   `AcceptSas` only at a SAS that is `Started`.
 
+**Cross-verifying own accounts** (added 2026-12-07, ledger entry
+"Verification actions (cross-verifying own accounts)"). One of the
+user's accounts may verify another without a flow at all
+([accounts-and-crypto.md](accounts-and-crypto.md#cross-verifying-own-accounts-optional-off)):
+A asks its homeserver for B's identity, kyubi compares the master key
+that came back with the one B's own client holds, and A signs B's master
+key when they are equal. It is off unless the pair is listed in
+`accounts.cross_verify`, and each of its two requests tells A's
+homeserver that A and B belong together. "The comparison is a
+`kyubi-core` decision over the two keys' bytes and the pair's
+`accounts.cross_verify` entry, and it returns the permission to sign."
+Specified by the verus-specifier in the submodule
+`key_verification::cross`, and frozen; two private loops are the
+verus-prover's. Nothing cross-verifies yet ([TODO.md](../TODO.md)).
+
+*Sketch (as specified):*
+
+```rust
+pub const MASTER_KEY_LEN: usize = 32;
+pub struct CrossPair { pub a: AcctId, pub b: AcctId }
+pub struct CrossFacts<'a> { pub signer: AcctId, pub signed: AcctId,
+                            pub signer_user: &'a [u8], pub signed_user: &'a [u8],
+                            pub pairs: Option<&'a [CrossPair]>,
+                            pub signer_policy: NetworkPolicy, pub signed_policy: NetworkPolicy,
+                            pub linkage_confirmed: bool }
+pub enum CrossRefusal { Unread, SameAccount, SameUser, NotListed, Unconfirmed, NoKey, KeysDiffer }
+pub struct CrossQueryPermit { /* private */ }   // signer(), signed()
+pub struct CrossSignPermit { /* private */ }    // signer(), signed(), key()
+
+pub fn cross_query_permit(facts: &CrossFacts<'_>) -> (r: Result<CrossQueryPermit, CrossRefusal>);
+pub fn cross_sign_permit(query: CrossQueryPermit, fetched: Option<&[u8]>, held: Option<&[u8]>)
+    -> (r: Result<CrossSignPermit, CrossRefusal>);
+```
+
+`pairs` is `accounts.cross_verify` as it was read, `None` when the read
+failed. The user IDs are the two sessions', as UTF-8 bytes. `fetched` is
+B's master key as A's homeserver returned it
+(`Encryption::request_user_identity`, then
+`UserIdentity::master_key().get_first_key()`), and `held` the master key
+B's own client holds for itself, each the 32 bytes of
+`Ed25519PublicKey::as_bytes` or `None` when the identity has no Ed25519
+master key (matrix-sdk 0.20.0 `encryption/identities/users.rs`,
+matrix-sdk-crypto 0.20.0 `types/cross_signing/master.rs` and
+`common.rs`, vodozemac 0.11.2 `types/ed25519.rs`, read 2026-12-07 in the
+cargo registry). Both permits are capability tokens with private fields
+and no `Clone`: the key query is to take the first, and the signing call
+(`UserIdentity::verify`) the second.
+
+- KV-9. The pair's entry. `cross_query_permit` issues the permit for A's
+  key query exactly when the setting was read and lists the pair of A
+  and B, in either order; A and B are different accounts and different
+  users; and, when either is routed through Tor (`tor` or
+  `tor-external`), the user gave the second confirmation. So at the
+  setting's default, an empty list, nothing is asked of a homeserver,
+  and a setting that could not be read permits nothing.
+- KV-10. The comparison. `cross_sign_permit` issues the permit to sign
+  exactly when both keys are there, each is 32 bytes long, and they are
+  equal byte for byte. An absent key gives `NoKey`, also beside another
+  absent key, as does a key of any other length; two whole keys that
+  differ give `KeysDiffer`.
+- KV-11. What the permit says. A signing permit is made only from a
+  query permit, which it spends, and names that permit's two accounts in
+  the same direction and the key that was compared. So nothing is signed
+  for a pair KV-9 refuses, a permit for A to sign B is none for B to
+  sign A, and one query allows one comparison.
+- KV-12. Reasons and totality. A refused query names the first reason in
+  the order `Unread`, `SameAccount`, `SameUser`, `NotListed`,
+  `Unconfirmed`, so the confirmation is asked for only of a listed pair.
+  Neither function has a precondition or panics.
+
+**When the shell asks** (KV-9 to KV-12). The query permit is asked
+immediately before A's key query, with the setting read then, not when
+the user opened the dialog: a pair taken off the list meanwhile is
+refused. The signing permit is asked once both keys are read. The
+signing call then reads the master key of the identity it is about to
+sign once more and signs only while it equals `permit.key()`, since the
+identity object may have been updated by a sync between the comparison
+and the call. A key query that fails asks for no signing permit, and the
+query permit is dropped. The mutual direction is a second pair of
+permits, asked after the delay the timing schedule gives (component 11).
+
+Where the design did not speak, these readings were made on 2026-12-07
+for KV-9 to KV-12, for the owner to confirm
+([Q194](open-questions.md#for-the-user)):
+
+- An entry of `accounts.cross_verify` is an unordered pair, and allows
+  both directions.
+- "A pair that includes a Tor account" is one with a `tor` or a
+  `tor-external` account.
+- An account does not cross-verify itself, and two accounts of one user
+  ID do not cross-verify each other: for one's own identity
+  `UserIdentity::verify` does something else, which this permit is not
+  for.
+- A master key is compared as the first Ed25519 key of the identity's
+  master key, 32 bytes. The spec allows one key there, and the SDK reads
+  the first.
+- The two accounts' profiles are not an input: the setting is of the
+  application scope and may name accounts of two profiles.
+- A refused comparison spends the query permit; asking again takes a new
+  one, which sends nothing by itself.
+
 **Not proved.** That the actor asks `permits` before every call into the
 SDK's verification objects, and the panel offers only what `allowed`
 gives; that it converts the SDK's states one to one, and sets `emoji`
@@ -8181,6 +8286,21 @@ A request state other than `Transitioned` beside a SAS is no pair the
 SDK produces; the SAS's state counts there. The table has no action for
 "the emoji do not match" apart from `Cancel`, and no QR method: with the
 `qrcode` feature on, a flow can move to QR, which is `OtherMethod` here.
+For KV-9 to KV-12: that anything cross-verifies, which nothing does yet;
+that the key query takes the query permit and the signing call the
+signing permit, which a shell integration test is to check; that
+`fetched` is what A's homeserver returned for B's user ID and `held`
+what B's own client holds, each read as the sketch says; that the
+signing call compares the identity's key with the permit's once more;
+that the user IDs and policies are the two accounts' own; that the
+second confirmation names the linkage on both homeservers; the two
+requests' rows in the egress inventory and their review, which the
+design asks for before this is built
+([D16](architecture.md#decision-records)), and their routes (EG); the
+delay before the mutual direction; that a homeserver returns the same
+key to A as B uploaded, which is what the comparison tests; and that
+kyubi refuses interactive verification between two of its own accounts,
+which has no decision yet.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -10924,6 +11044,7 @@ island lands.
 | Keyboard tools | `kyubi-ui` | For the conflict findings (2026-12-07, `conflict_tests`): one probe of every keymap of up to two bindings from four layers and two actions, with every list of up to two matches at two depths, handled and not, pending or not, with and without a longer binding, under five facts of stack and sequence, against the table's rows written with the standard library's searches; samples of keymaps of three bindings with three matches and of two probes together; the severities against the table's two columns; and the design's situations (a module over a default at one depth, a deeper binding, kyubi's binding over the component library's, a user binding over each layer, a prefix, a key and a sequence in text, a binding in no stack). Recorded GPUI binding sets for which-key; random target counts and alphabets for hint labels, with every narrowing path. Built for hint mode (2026-12-05, `hint_tests`): fourteen target counts under five alphabets with the label length worked out apart, reading order against a sort, and every label typed letter by letter |
 | Rich-text sanitizer | `kyubi-ui` | A corpus of real and hostile `formatted_body` HTML through the actual parser; the spec's examples; fuzzed node trees |
 | Attachment decisions | `kyubi-media` | Every sniffed type gives a name in the reviewed set; original names seeded with dates, languages and counters never appear in `body` or `filename` unless kept; generated text is identical under every UI language; a corpus of photos, videos and documents with known metadata, through the real parsers, where no permit is issued for an unclean or unparsable item without a confirmation. Built for AT-9 to AT-17 (2026-12-07, `tests/processing.rs`): every combination of the action's inputs against the design's sentences written as code, with an unprocessed item's action compared with what `attachment_permit` answers; every JPEG marker code against the markers by name; PNG and WebP types and GIF blocks kept, dropped and misspelt; the `VP8X` flags for every byte; every list of up to five verdicts against a walk that stops at the first end; every orientation value against the `image` crate's `Orientation::from_exif`; and the eight blocks read back by `image`'s `Orientation::from_exif_chunk` and recognised, and not once a byte changes. Built for the processing step (2026-12-07, `tests/pipeline.rs`): synthetic JPEG, PNG, GIF, WebP, WAV, PDF, ZIP, text, WebM and TIFF files through the real parsers and the step, among them a JPEG with EXIF, a comment and trailing bytes stripped under original quality whose re-parse is clean, whose orientation block `image` reads, and which gets the permit under `refuse`, and a TIFF that no decoder takes and the step refuses. The corpus of real photos, videos and documents is not built. Built for AT-18 and AT-19 (2026-12-07, `tests/saved.rs`): 347 offered names (plain, blank, each shell-interpreted extension in three spellings behind dots and spaces and after another extension) under every sniffed type and none, against the rule written with the standard library's string functions, with each answer checked not to be a name the shell interprets |
+| Cross-verifying own accounts (KV-9 to KV-12) | `kyubi-matrix` | The default and an unread setting permitting nothing; a pair listed in either order and at any place; all sixteen pairs of policies with and without the second confirmation; one account, one user, and the order of the reasons; equal keys, an absent key beside every other, keys of five other lengths, and a difference at each of the 32 bytes (`tests/cross_verify.rs`, 2026-12-07; nothing cross-verifies yet). Open: the key query and the signing call taking their permits |
 | Account removal (ST-13 to ST-17) | `kyubi-matrix` | Each of the four removals run to its end against the order of the design's numbered list; a second removal refused while one runs; a ticket of another run, account or step changing nothing; a failure at every step of every plan ending the run there; every combination of the key-loss facts (`tests/removal.rs`, 2026-12-07; nothing removes an account yet). Open: each effect path taking its ticket |
 | Account state | `kyubi-matrix` | Every state under every step against tables written from the prose; every run of four events from every state for AS-4 and AS-8; the states entered from `Starting`; the actor's `StateCell` driven through soft and hard rejections from every state the actor enters, publishing the core's answer each time (`tests/account_state.rs`, 2026-12-05); for AS-9 to AS-15, every state under every edge against tables written from the States diagram, and every run of four edges from every state: only an unlock, a resume or a login starts an account, a signed-out account leaves by a login alone, a paused one by a resume, a rejected token or a stop, and no account under another policy than `tor` waits for Tor (`tests/account_edges.rs`, 2026-12-07; no actor takes these edges yet). Open: a running actor against a mock server whose `UnknownToken`, soft and hard, stops sync and sending |
 | Pending invites | `kyubi-matrix` | Random runs of the four inputs against a naive model written from accounts-and-crypto.md's prose: no send without a user input, without history only after a reported failure, no key for two invites; an actor test with a share made to fail that nothing is sent until a choice, that each choice sends once, and that an unknown key and a second outcome do nothing |

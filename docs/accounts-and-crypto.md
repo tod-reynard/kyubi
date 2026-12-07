@@ -1873,6 +1873,15 @@ Settings: `accounts.cross_verify` is a list of `acct-id` pairs, at
 application scope, default empty. Pairs that include a Tor account need
 a second confirmation, which names the linkage on both homeservers.
 
+The two decisions of step 2 are specified since 2026-12-07
+([verification.md §25](verification.md#25-verification-actions), KV-9 to
+KV-12; nothing is built): a permit for the key query of step 1, issued
+only for a listed pair, and a permit to sign, made from it only when
+both master keys are whole and equal. The section's readings are
+[Q194](open-questions.md#for-the-user): a pair is unordered, a
+`tor-external` account counts as a Tor account, two accounts of one user
+ID do not cross-verify, and the pair's profiles are not asked.
+
 ## Timing linkage (D11)
 
 **Status: proposed ([D11][dr]).** Accounts that act together can be

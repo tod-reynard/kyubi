@@ -44,6 +44,13 @@
 //! two would still act, as when it cancels a request whose SAS has finished.
 use vstd::prelude::*;
 
+mod cross;
+
+pub use cross::{
+    CrossFacts, CrossPair, CrossQueryPermit, CrossRefusal, CrossSignPermit, MASTER_KEY_LEN,
+    cross_query_permit, cross_sign_permit,
+};
+
 verus! {
 
 /// KV-3. Whether a step ends the flow: the SAS finished, the request

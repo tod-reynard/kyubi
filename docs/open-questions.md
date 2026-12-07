@@ -1198,6 +1198,22 @@ document in brackets at the end of an entry is the one that raised it.
   it? That would be a new registry field. [accounts-and-crypto.md,
   verification.md]
 
+- **Q194. Are the readings of cross-verification right?**
+  [Cross-verifying own accounts](accounts-and-crypto.md#cross-verifying-own-accounts-optional-off)
+  gives the comparison of the two master keys and the pair's
+  `accounts.cross_verify` entry to the core, which now decides them
+  ([verification.md §25](verification.md#25-verification-actions), KV-9
+  to KV-12, specified 2026-12-07; the section lists every reading). (1)
+  An entry is read as an unordered pair that allows both directions.
+  Should a direction be listed by itself? (2) "Pairs that include a Tor
+  account" is read as `tor` or `tor-external`. (3) Two accounts of one
+  user ID, logged in twice, are refused, as an account is for itself.
+  (4) The setting is of the application scope, so a pair may be of two
+  profiles, and the core does not ask for the profiles. Accounts kept in
+  different profiles are kept apart on purpose (D37): should a pair
+  across profiles be refused, or need the second confirmation?
+  [accounts-and-crypto.md, verification.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
