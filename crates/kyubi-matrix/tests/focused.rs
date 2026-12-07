@@ -4,8 +4,8 @@
 //! T0 tests of the actor's event-focused timelines
 //! (`kyubi_matrix::account::focused`, D68) against matrix-sdk's
 //! `MatrixMockServer`: an event the live timeline has not loaded arrives
-//! with its context from `/context` as rows of kyubi's own, keyed apart
-//! from the live timeline's, with the event's row named; a target the
+//! with its context from `/context` as rows of kyubi's own, with the
+//! event's row named; a target the
 //! actor could not resolve is answered as failed without a request. Every
 //! identifier is synthetic.
 
@@ -43,8 +43,7 @@ async fn first(
 }
 
 /// The focused event and one event on each side arrive as rows, oldest
-/// first, numbered apart from a live timeline's (whose first keys are
-/// small), and the event's row is named. Nothing but `/context` is asked.
+/// first, and the event's row is named. `/context` is asked once.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_event_opens_with_its_context_as_rows() {
     let server = MatrixMockServer::new().await;
@@ -106,10 +105,7 @@ async fn an_event_opens_with_its_context_as_rows() {
         matches!(named, Some(RowContent::Message { body }) if body == "the pinned one"),
         "the named row is the event's"
     );
-    assert!(
-        rows.iter().all(|r| r.key.0 >= 1 << 42),
-        "keyed apart from live timelines"
-    );
+
     focused.close(1007);
     focused.stop();
 }

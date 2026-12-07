@@ -7,13 +7,17 @@
 //! sends a message. kyubi-a pins the message from its live timeline
 //! through its own actor (`Room::pin_event`), the peer reads the pinned
 //! list back from `m.room.pinned_events`, kyubi-a's pinned-events list
-//! (`TimelineFocus::PinnedEvents`) shows the message, and kyubi-a unpins
-//! it from the list.
+//! (`TimelineFocus::PinnedEvents`) shows the message, the list's entry
+//! opens as an event-focused timeline whose rows hold the message as
+//! its event (D68, `Command::Focus`), and kyubi-a unpins it from the
+//! list.
 //!
 //! Like `real.rs`, every test is `#[ignore]`d and runs through `just e2e`.
 
 use kyubi_e2e_peer::Peer;
 use kyubi_matrix::account::actor::{AccountHandle as _, Command};
+use kyubi_matrix::account::focused::{FocusCommand, FocusEvent, FocusTarget};
+
 use kyubi_matrix::account::pins::{PinChange, PinCommand, PinEvent, pin_reply};
 use kyubi_matrix::account::rows::{RowContent, TimelineRow};
 use matrix_sdk::ruma::Int;
@@ -166,6 +170,43 @@ async fn kyubi_pins_lists_and_unpins_against_tuwunel() {
         .map(|r| r.key)
         .expect("one pinned row");
     assert_ne!(entry, row, "the list's rows are keyed apart");
+
+    // The entry opens as an event-focused timeline (D68): the actor
+    // resolves the entry to its event, and the event's row is named.
+    kyubi
+        .handle
+        .command(Command::Focus(FocusCommand::Open {
+            room,
+            target: FocusTarget::Pinned(entry),
+            focus: 77,
+        }))
+        .expect("the actor takes commands");
+    kyubi
+        .until("the focused timeline names its event", |k| {
+            k.focused.iter().any(|e| match e {
+                FocusEvent::Rows {
+                    focus: 77,
+                    rows,
+                    target: Some(at),
+                } => rows.iter().any(|r| {
+                    r.key == *at
+                        && matches!(&r.content, RowContent::Message { body: b } if *b == body)
+                }),
+                _ => false,
+            })
+        })
+        .await;
+    assert!(
+        !kyubi
+            .focused
+            .iter()
+            .any(|e| matches!(e, FocusEvent::Failed { .. })),
+        "the focused timeline opened"
+    );
+    kyubi
+        .handle
+        .command(Command::Focus(FocusCommand::Close { focus: 77 }))
+        .expect("the actor takes commands");
 
     // Unpin it from the list.
     let (done, answer) = pin_reply();
