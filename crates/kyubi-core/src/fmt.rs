@@ -2483,6 +2483,38 @@ debug_variants!(crate::poll::Backfill {
     Failed,
 });
 
+// A poll's back-fill watch (PL-20 to PL-25): where the back-fill stands and
+// counters.
+impl fmt::Debug for crate::poll::RetryWait {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RetryWait")
+            .field("secs", &self.secs)
+            .field("failure", &self.failure)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::poll::BackfillWatch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BackfillWatch")
+            .field("standing", &self.standing())
+            .field("run", &self.run())
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::poll::BackfillModel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BackfillModel").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::poll::BackfillEvent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BackfillEvent").finish_non_exhaustive()
+    }
+}
+
 impl fmt::Debug for crate::poll::VoteRefusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

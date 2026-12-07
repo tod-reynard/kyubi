@@ -2452,11 +2452,48 @@ What is left:
       failed takes no vote until the room's polls are dropped and kept
       again (the module turned off and on for the room, or a restart).
       Done when the actor asks `/relations` again, by a rule the core
-      gives (when, how often), and a vote goes through afterwards;
+      gives (when, how often), and a vote goes through afterwards. The
+      rule is specified since 2026-12-07 by the verus-specifier as
+      `kyubi_core::poll::BackfillWatch`
+      ([verification.md §26](docs/verification.md#26-poll-tally), PL-20
+      to PL-25), in the frozen-spec commit "Freeze the spec of the poll
+      back-fill retry (PL-20 to PL-25)": a watch the actor keeps for
+      each poll and steps when a back-fill ends (`ended`, which may give
+      a wait), when that wait is over (`due`) and when the user votes
+      (`voted`). A failed back-fill is asked for again by itself at most
+      five times, after seeded waits that double from 30 seconds, one at
+      a time, and otherwise by a vote.
+
+      Left for the verus-prover, each failing on a postcondition alone:
+      `lemma_pl21_a_failure_waits_longer_each_time`, which needs the
+      timing module's lemmas of TM-1 and TM-9, and
+      `lemma_pl24_at_most_five_retries_by_itself`, which needs an
+      induction over the run. The watch's six functions, the private
+      `backfill_base` and the lemmas of PL-20, PL-22 and PL-23 verify as
+      committed. Both open lemmas were proved once in a copy outside the
+      repository, the first against a stand-in for the timing lemmas
+      with their statement; the proofs were discarded. The gate fails on
+      the two until they are proved.
+
+      Left for the shell, once the proofs have landed: the actor's
+      aggregator (`kyubi_matrix::account::polls`) keeps a
+      `BackfillWatch` in each poll's entry in place of `finished` and
+      `complete`, starts each back-fill under the watch's `run`, steps
+      `ended` with that number and a fresh seed from the operating
+      system, arms one timer for each wait, steps `due` when it fires
+      and `voted` on every toggle, after it read `standing` for
+      `vote_ballot`; and it stops a dropped poll's back-fills and
+      timers, so that none reports to a later watch of the same poll. An
+      actor test: a back-fill that fails and then succeeds on the retry
+      lets a vote through. The owner's answer to
+      [Q179](docs/open-questions.md#for-the-user) may change the rule or
+      its numbers;
+
     - a response still in the send queue from an earlier run of kyubi is
       not noted, so the first vote after a restart starts from the
       tally. The queue's `subscribe` hands over what it holds; noting
       those needs a note that outlives the poll's entry;
+
     - a report of the send queue that the actor misses (its broadcast
       lagging) leaves a note in place until the room's polls are
       dropped, and a later vote then starts from that response. So does
@@ -2465,6 +2502,7 @@ What is left:
       on different tasks, and the note then never learns its event.
       Keeping the reports no note matched, for the note to find, would
       close it;
+
     - a T1a check of two toggles in quick succession against tuwunel.
   - A poll that roots a thread shows no thread part in the room timeline
     (the threads item).

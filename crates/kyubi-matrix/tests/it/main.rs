@@ -37,6 +37,9 @@ mod notify;
 mod pins;
 #[path = "../policy.rs"]
 mod policy;
+
+#[path = "../poll_backfill.rs"]
+mod poll_backfill;
 #[path = "../polls.rs"]
 mod polls;
 #[path = "../receipts.rs"]

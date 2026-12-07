@@ -3,7 +3,7 @@
 //! The poll tally: which responses to a poll count, and for which answers.
 //!
 //! Component 26 of [verification.md](../../../docs/verification.md),
-//! properties PL-1 to PL-19. The rules are MSC3381's (read 2026-12-03 from
+//! properties PL-1 to PL-25. The rules are MSC3381's (read 2026-12-03 from
 //! the proposal's text on the `main` branch of matrix-spec-proposals), in the
 //! reading of ruma-events 0.36.0's `compile_poll_results`, which matrix-sdk
 //! 0.20 uses for the polls it aggregates itself:
@@ -36,7 +36,17 @@
 //! to be back-filled and is refused when that failed, and the ballot the
 //! toggle starts from, which is the account's own response that is still
 //! on its way where there is one, and what the tally counts otherwise.
+//!
+//! [`BackfillWatch`], in the `retry` module, says when the actor asks for
+//! a failed back-fill again and how often (PL-20 to PL-25).
 use vstd::prelude::*;
+
+mod retry;
+
+pub use retry::{
+    BACKFILL_FIRST_WAIT_SECS, BACKFILL_RETRIES, BackfillEvent, BackfillModel, BackfillWatch,
+    RetryWait,
+};
 
 verus! {
 
