@@ -3538,6 +3538,13 @@ What is left:
       not the identities yet. Done when a T1a test has a peer user
       request verification in a DM it shares with kyubi, kyubi accepts
       through the actor, and both identities end verified with one flow.
+      CI, 2026-12-07: the test passed in its first two runs (`ci/r8a`
+      run 47914476125 and master `ef9bf3d`), then timed out at its
+      150-second step waiting for the peer's request twice, on master
+      `518a9e5` (run 47929876229) and on `ci/stack2` (run 47927032527),
+      and passed when each failed job was run again. So it is flaky; the
+      late in-room events below are the likely cause (inferred, not
+      traced).
 
 - [ ] Late in-room verification events
       ([Q125](docs/open-questions.md#settled-by-a-test-or-prototype)).
