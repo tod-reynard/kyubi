@@ -17,8 +17,8 @@ use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOpt
 use kyubi_automation_proto::{
     AccountSnapshot, ActionInfo, DISCOVERY_DIR, Discovery, EntrySnapshot, NodeSnapshot,
     NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, RailSnapshot,
-    RegionSnapshot, Reply, Request, Response, RowSnapshot, RowThreadSnapshot, Snapshot, Stamp,
-    TabSnapshot,
+    RegionSnapshot, Reply, Request, Response, RowSnapshot, RowThreadSnapshot, SendAsSnapshot,
+    Snapshot, Stamp, TabSnapshot,
 };
 use serde_json::{Value, json};
 
@@ -39,8 +39,9 @@ fn temp_root(name: &str) -> PathBuf {
 }
 
 /// The canned snapshot: a navigator in the left dock and a timeline in the
-/// centre, with one non-ASCII room name.
-fn snapshot(unredacted: bool) -> Snapshot {
+/// centre, with one non-ASCII room name. With `dialog`, the timeline holds
+/// its send-as confirmation open.
+fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
     let text = |s: &str| {
         if unredacted {
             s.to_owned()
@@ -131,7 +132,11 @@ fn snapshot(unredacted: bool) -> Snapshot {
             selected: None,
             reply_to: None,
             confirm: None,
-            send_as: None,
+            send_as: dialog.then(|| SendAsSnapshot {
+                send: "message".to_owned(),
+                account: "acct:1".to_owned(),
+                text: text("Send as Alice?"),
+            }),
             pinned: None,
             report: None,
             poll: None,
@@ -183,13 +188,15 @@ fn snapshot(unredacted: bool) -> Snapshot {
     }
 }
 
-fn answer(request: &Request) -> Response {
+fn answer(request: &Request, dialog: bool) -> Response {
     match request {
         Request::Hello { .. } => Response::Hello {
             protocol_version: PROTOCOL_VERSION,
             build_id: "test".to_owned(),
         },
-        Request::Snapshot { unredacted } => Response::Snapshot(Box::new(snapshot(*unredacted))),
+        Request::Snapshot { unredacted } => {
+            Response::Snapshot(Box::new(snapshot(*unredacted, dialog)))
+        }
         Request::Idle => Response::Idle {
             busy: 0,
             revision: 7,
@@ -237,7 +244,7 @@ const STAMP: Stamp = Stamp {
 };
 
 /// Serves one connection: one request per line, answered from [`answer`].
-fn serve(stream: interprocess::local_socket::Stream) {
+fn serve(stream: interprocess::local_socket::Stream, dialog: bool) {
     let mut reader = BufReader::new(stream);
     let mut line = String::new();
     while reader.read_line(&mut line).is_ok_and(|n| n > 0) {
@@ -246,7 +253,7 @@ fn serve(stream: interprocess::local_socket::Stream) {
         };
         let reply = Reply {
             at: (!matches!(request, Request::Hello { .. })).then_some(STAMP),
-            response: answer(&request),
+            response: answer(&request, dialog),
         };
         let mut out = serde_json::to_string(&reply).expect("a reply should encode");
         out.push('\n');
@@ -260,6 +267,11 @@ fn serve(stream: interprocess::local_socket::Stream) {
 /// Starts a fake endpoint for `root` and writes its discovery file. The
 /// listener thread lives until the test process ends.
 fn fake_app(root: &Path) -> u64 {
+    fake_app_with(root, false)
+}
+
+/// As [`fake_app`], with the timeline's send-as dialog open when `dialog`.
+fn fake_app_with(root: &Path, dialog: bool) -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
     let (endpoint, listener) = if cfg!(windows) {
@@ -287,7 +299,7 @@ fn fake_app(root: &Path) -> u64 {
     let listener = listener.expect("the fake endpoint should listen");
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            serve(stream);
+            serve(stream, dialog);
         }
     });
     let started_at = 1_700_000_000_000 + n;
@@ -721,6 +733,27 @@ fn snapshot_narrows_to_a_subtree_a_depth_and_a_part() {
     let (code, missing, _) = ctl(&["--data-root", &r, "snapshot", "--root", "panel:x#9"]);
     assert_eq!(code, 1, "{missing}");
     assert_eq!(missing["error"]["kind"], "NotFound");
+    let _gone = std::fs::remove_file(recording(&root, started_at));
+    let _gone = std::fs::remove_dir_all(&root);
+}
+
+/// A dialog a panel holds open is named in the focus part with its
+/// panel's ref, role and name, and `blocking` says that it waits for an
+/// answer (CT-10); the focused panel is still found by its number (CT-12).
+#[test]
+fn the_focus_part_names_an_open_dialog_and_blocks() {
+    let root = temp_root("dialog");
+    let started_at = fake_app_with(&root, true);
+    let r = root_arg(&root);
+    let (code, focus, _) = ctl(&["--data-root", &r, "snapshot", "--only", "focus"]);
+    assert_eq!(code, 0, "{focus}");
+    assert_eq!(focus["blocking"], true, "{focus}");
+    assert_eq!(focus["focused_panel"], "panel:timeline#3", "{focus}");
+    let dialogs = focus["dialogs"].as_array().cloned().unwrap_or_default();
+    assert_eq!(dialogs.len(), 1, "{focus}");
+    assert_eq!(dialogs[0]["panel"], "panel:timeline#3", "{focus}");
+    assert_eq!(dialogs[0]["role"], "alertdialog", "{focus}");
+    assert_eq!(dialogs[0]["name"], "(redacted, 14 chars)", "{focus}");
     let _gone = std::fs::remove_file(recording(&root, started_at));
     let _gone = std::fs::remove_dir_all(&root);
 }

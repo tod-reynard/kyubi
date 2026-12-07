@@ -9262,8 +9262,8 @@ names, when `do --panel` and `snapshot --panel` resolve one. It is CT-12
 (`find_panel`), specified on 2026-12-07 by the verus-specifier in the
 frozen-spec commit "Freeze the spec of find_panel (CT-12)" (ledger entry
 "kyubi-ctl's decisions (the panel a ref names)"). The verus-prover
-proved it the same day (verified), and `kyubi-ctl`'s `find_panel` keeps
-its own comparison until it calls the core
+proved it the same day (verified), and `kyubi-ctl`'s `find_panel` calls
+it since 2026-12-07 and keeps no comparison of its own
 ([TODO.md](../TODO.md)).
 
 *Sketch (as verified):*

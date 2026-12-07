@@ -13,7 +13,7 @@
 use std::fmt::Write as _;
 
 use kyubi_automation_proto::{NodeSnapshot, PanelModel, PanelSnapshot, Snapshot};
-use kyubi_core::ctl::{FocusRef, NodeSeen};
+use kyubi_core::ctl::{FocusRef, NodeSeen, PanelSeen};
 use serde_json::{Value, json};
 
 /// One node of the semantic tree: a role, a name, attributes, an optional
@@ -639,12 +639,42 @@ fn walk_find(node: &Node, wanted: &str, role: Option<&str>, found: &mut Vec<Valu
 }
 
 /// The panel `wanted` names: its full ref (`panel:timeline#2`), `panel:#2`,
-/// or its bare `PanelId` (`2`).
+/// or its bare `PanelId` (`2`). Which panel that is, if any, is the core's
+/// `find_panel` (CT-12): this parses the ref (EX-5), lists the layout's
+/// panels in the order [`panel_by_id`] walks them, each with its number and
+/// view, and takes the panel at the place the core answers.
 pub(crate) fn find_panel<'a>(snapshot: &'a Snapshot, wanted: &str) -> Option<&'a PanelSnapshot> {
     let (id, view) = panel_ref_parts(wanted)?;
-    let panel = panel_by_id(snapshot, id)?;
-    // A full ref must name the panel's own view as well.
-    view.is_none_or(|v| v == panel.view).then_some(panel)
+    let panels = layout_panels(snapshot);
+    let seen: Vec<PanelSeen<'_>> = panels
+        .iter()
+        .map(|panel| PanelSeen {
+            id: panel.id,
+            view: panel.view.as_bytes(),
+        })
+        .collect();
+    let at = kyubi_core::ctl::find_panel(&seen, id, view.map(str::as_bytes))?;
+    panels.get(at).copied()
+}
+
+/// The layout's panels, region by region and each tree depth first: the
+/// order [`panel_by_id`] walks them in.
+fn layout_panels(snapshot: &Snapshot) -> Vec<&PanelSnapshot> {
+    fn walk<'a>(node: &'a NodeSnapshot, out: &mut Vec<&'a PanelSnapshot>) {
+        match node {
+            NodeSnapshot::Split { children, .. } => {
+                for child in children {
+                    walk(child, out);
+                }
+            }
+            NodeSnapshot::TabGroup { panels, .. } => out.extend(panels),
+        }
+    }
+    let mut out = Vec::new();
+    for root in snapshot.regions.iter().filter_map(|r| r.tree.as_ref()) {
+        walk(root, &mut out);
+    }
+    out
 }
 
 /// The parts of a panel's ref (EX-5): the number after its last `#` (or
