@@ -580,6 +580,10 @@ impl Workspace {
                             this.pins.apply(index, event);
                             None
                         }
+                        kyubi_matrix::account::actor::AccountEvent::Members(event) => {
+                            this.members_event(index, event, cx);
+                            None
+                        }
                         kyubi_matrix::account::actor::AccountEvent::Focused(event) => {
                             this.focused.apply(index, event);
                             None
@@ -1900,7 +1904,7 @@ impl Workspace {
                 }
                 PanelKind::Event(_, _, focus) => body.child(self.render_focused(panel, focus)),
                 PanelKind::Members(account, room) => {
-                    body.child(self.render_members(panel, account, room))
+                    body.child(self.render_members(panel, account, room, cx))
                 }
                 PanelKind::View(kind) => {
                     let p = panel.raw();
@@ -2712,7 +2716,7 @@ impl Render for Workspace {
         self.reconcile_lists(cx);
         self.reconcile_threads(window, cx);
         self.reconcile_focused();
-        self.reconcile_members();
+        self.reconcile_members(window, cx);
         self.reconcile_browsers();
         self.update_receipts(window, cx);
         self.update_title(window);
@@ -3089,6 +3093,34 @@ impl Render for Workspace {
             )
             .on_action(cx.listener(|this, _: &members::actions::Refresh, _, cx| {
                 this.refresh_members(cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &members::actions::NextMembership, _, cx| {
+                    this.switch_membership(true, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &members::actions::PrevMembership, _, cx| {
+                    this.switch_membership(false, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &members::actions::FocusFilter, w, cx| {
+                    this.focus_member_filter(w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &members::actions::ClearFilter, w, cx| {
+                    this.leave_member_filter(true, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &members::actions::LeaveFilter, w, cx| {
+                    this.leave_member_filter(false, w, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, _: &members::actions::OpenChat, w, cx| {
+                this.open_member_chat(w, cx);
             }))
             .on_action(cx.listener(|this, _: &reporting::actions::Send, w, cx| {
                 this.send_report(w, cx);

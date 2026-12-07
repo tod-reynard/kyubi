@@ -76,7 +76,7 @@ pub enum LinkError {
 
 impl LinkError {
     /// The reason as a written-out word, for the log outline.
-    fn reason(&self) -> &'static str {
+    pub(super) fn reason(&self) -> &'static str {
         match self {
             Self::NotMatrix => "not_matrix",
             Self::Identifier => "identifier",
@@ -137,6 +137,13 @@ fn resolve(client: &Client, keys: &Keys, href: &str) -> Result<LinkTarget, LinkE
             client.get_dm_rooms(&user).collect()
         }
     };
+    opens(&uri, &rooms, keys)
+}
+
+/// What a link opens among `rooms`, the rooms the client holds that the
+/// link's identifier names, in the client's order: the core's answer. The
+/// members view asks the same for a member's direct room (`super::members`).
+pub(super) fn opens(uri: &MatrixUri, rooms: &[Room], keys: &Keys) -> Result<LinkTarget, LinkError> {
     let held: Vec<HeldRoom> = rooms
         .iter()
         .map(|room| HeldRoom {
@@ -147,7 +154,7 @@ fn resolve(client: &Client, keys: &Keys, href: &str) -> Result<LinkTarget, LinkE
     // What opens is the core's answer (LA-8, LA-9). No dialog asks about a
     // join or a new chat yet, so nothing is confirmed, and the core answers
     // `Join` and `Chat` only after a confirmation.
-    match link_opens(&uri, &held, false) {
+    match link_opens(uri, &held, false) {
         LinkOpens::Room { room, .. } => Ok(LinkTarget::Room(RoomKey(room))),
         LinkOpens::AskJoin | LinkOpens::Join => Err(LinkError::NotJoined),
         LinkOpens::AskChat | LinkOpens::Chat => Err(LinkError::NoChat),

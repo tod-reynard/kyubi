@@ -469,6 +469,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             room,
             room_name: _,
             state,
+            membership,
+            filter,
             members,
             selected,
             report,
@@ -477,10 +479,15 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr("account", account.clone())
                 .attr("room", room.clone())
                 .attr("state", state.clone())
+                .attr("membership", membership.clone())
+                .attr("filter", filter.clone())
                 .attr_opt("selected", selected.clone());
             for member in members {
                 let mut item = Node::new("listitem", member.reference.clone())
                     .with_ref(member.reference.clone())
+                    .attr("membership", member.membership.clone())
+                    .attr("role", member.role.clone())
+                    .attr_opt("power", member.power.map(|p| p.to_string()))
                     .flag("own", member.own)
                     .flag("selected", selected.as_ref() == Some(&member.reference));
                 item.text.clone_from(&member.name);

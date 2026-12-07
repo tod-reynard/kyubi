@@ -325,6 +325,7 @@ impl Kyubi {
                 | AccountEvent::ServerFacts(_)
                 | AccountEvent::RoomFacts { .. }
                 | AccountEvent::Notification(_)
+                | AccountEvent::Members(_)
                 | AccountEvent::ServiceStatus { .. } => {}
                 AccountEvent::Focused(event) => self.focused.push(event),
                 AccountEvent::RoomSettings { room, values } => {

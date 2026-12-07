@@ -1129,7 +1129,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Timeline | `Timeline` | (account, room) | `Timeline` with `TimelineFocus::Live` | `kyubi-ui` | |
 | Thread | `ThreadPanel` around `Timeline` | (account, room) plus the thread root event | `TimelineFocus::Thread { thread_id }` | `kyubi-ui`, enabled by `kyubi-feature-threads` | |
 | Thread list | `ThreadList` | (account, room) | `ThreadListService` | `kyubi-ui`, enabled by `kyubi-feature-threads` | yes |
-| Members | `Members` | (account, room) | room membership, as a `uniform_list`; built 2026-12-07 as a plain list of the joined members, read once through the panel's account ([below](#views)) | `kyubi-ui` | yes; opens the DM with a member (not built) |
+| Members | `Members` | (account, room) | room membership, as a `uniform_list`, followed through the panel's account; built 2026-12-07, one membership at a time in the core's order under a filter ([below](#views)) | `kyubi-ui` | yes; opens the DM with a member (a joined one; offering `room::StartDm` is not built) |
 | Space browser | `SpaceBrowser` | (account, space), or all accounts merged by space ID; as built (2026-12-03), (account, space) only | `SpaceRoomList` per browser, paged under the core's `HierarchyPermit` ([Space browser](#spacebrowser)) | `kyubi-ui`, enabled by `kyubi-feature-spaces` (built 2026-12-03) | yes; opens joined rooms |
 | Room info | `RoomInfo` | (account, room) | room state; a link to the room's settings scope | `kyubi-ui` | |
 | Search | `Search` | (account, room), one account, or all accounts | matrix-sdk-ui `SearchService` (behind `experimental-search`) | `kyubi-ui` | yes |
@@ -1930,24 +1930,48 @@ with the same text.
 *Built (2026-12-07):* the members view. `timeline::OpenMembers`
 (`space o m` in `Timeline && !Input`) opens the focused room's members
 from its timeline, through the timeline's account, where the layout
-core's open rules place it; the actor reads the joined members once.
-Each member is named by the actor's interned key and shown by its
-display name, or as "A member without a display name": no user ID
-reaches the view, its accessibility IDs or its snapshot. `j`/`k` and
-`down`/`up` (`members::SelectNext`/`SelectPrev`) select, `r`
-(`members::Refresh`) reads again, and `space r u`
+core's open rules place it. The actor follows the room's members until
+no members view shows the room: it sends the joined, invited, left and
+banned members when read and again whenever a member or power-levels
+event arrives for the room, read from the store then. Each member is
+named by the actor's interned key and shown by its display name, or as
+"A member without a display name", with its role and power level as the
+actor read them from the room's power levels (a creator of a version 12
+room shows as "creator", with no number): no user ID reaches the view,
+its accessibility IDs or its snapshot
+([Q207](open-questions.md#for-the-user)). The view shows one membership
+at a time, joined first; `]`/`[` (`members::NextMembership`,
+`PrevMembership`) show the next or previous of joined, invited, left and
+banned ([Q206](open-questions.md#for-the-user)). Which of them it lists
+and in which order is the core's `member_order`
+([verification.md §38](verification.md#38-member-order-and-filter), for
+the owner to confirm, [Q178](open-questions.md#for-the-user)), over the
+names and the filter field's text, each case-folded; `/`
+(`members::FocusFilter`) puts focus in the field, and in it `escape`
+(`members::ClearFilter`) clears it and `enter` (`members::LeaveFilter`)
+keeps it, each going back to the list (`MembersFilter > Input`). The
+rows are a `uniform_list`. `j`/`k` and `down`/`up`
+(`members::SelectNext`/`SelectPrev`) select; the selection stays on its
+member while the list changes and is dropped when the member is no
+longer listed ([TODO.md](../TODO.md), the members view). `enter`, `o`
+and `l` (`members::OpenChat`) open the joined direct room the panel's
+account shares with the selected member, as a link to the member would
+(the core's `link_opens`); with none the status says so and nothing is
+created. `r` (`members::Refresh`) reads the list again, and `space r u`
 (`reporting::ReportUser`, the reporting module's binding in
 `Members && !Input`) reports the selected member through the report
 dialog. Key context `Navigation Members`; accessibility IDs
-`kyubi.panel.members.<p>`, its `.state`, `.list`, `.member.<k>` (each a
-`ListItem`, the selection `aria-selected`) and `.report`. Its snapshot
-model is `members`: the account, the room, `state`, the members (`ref`
-`user:<k>`, the display name, `own`), `selected` and the report dialog.
-The SDK's order stands until the core decides one
-([TODO.md](../TODO.md), the members view). The order and the filter are
-specified since 2026-12-07 as component 38 of
-[verification.md](verification.md#38-member-order-and-filter), for the
-owner to confirm ([Q178](open-questions.md#for-the-user)).
+`kyubi.panel.members.<p>`, its `.membership` (a `Heading` naming the
+membership shown and its count), `.filter` (a `SearchInput`), `.state`,
+`.list`, `.member.<k>` (each a `ListItem` labelled with the name, role
+and power, the selection `aria-selected`) and `.report`. Its snapshot
+model is `members` (automation protocol 13): the account, the room,
+`state`, `membership`, `filter`, the members listed in the view's order
+(`ref` `user:<k>`, the display name, `own`, `membership`, `power`,
+`role`), `selected` and the report dialog. In the `standard` preset the
+bare keys above are not bound: `enter` opens the direct room, the
+filter field's `escape` and `enter` are the same, and the palette runs
+the rest.
 
 *Built (2026-12-07):* the event panel
 ([D68](architecture.md#decision-records)). `timeline::GoToPinned` on a

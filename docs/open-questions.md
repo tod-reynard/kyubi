@@ -1285,6 +1285,35 @@ document in brackets at the end of an entry is the one that raised it.
   to the palette in `standard`, which reaches all of them, since none
   takes arguments? [ui-and-keyboard.md]
 
+- **Q206. How does the members view show a room's other memberships?**
+  The design names the view and its order (Q178), not how joined,
+  invited, left and banned members share it. As built on 2026-12-07 the
+  view shows one membership at a time, joined first, and `]`/`[` move
+  through joined, invited, left and banned, each listed in §38's order;
+  a single list in §38's order would put a banned former administrator
+  among the joined members, since the core's order does not read the
+  membership. Knocking members are not listed: approving a knock is not
+  built. Confirm, or name another layout: one list in sections (joined,
+  invited, left, banned), joined and invited together, left and banned
+  hidden by default, or knocks as a fifth membership.
+  [ui-and-keyboard.md, TODO.md]
+
+- **Q207. May the members view show a member's user ID?** The view names
+  a member by display name alone, and a member without one as "A member
+  without a display name"; no user ID reaches the view, its
+  accessibility IDs or its snapshot (as built, 2026-12-07, the default
+  on record). If the owner says yes, in pixels only, the actor would
+  send each member's user ID for drawing alone, never into an
+  accessibility label, ID or the snapshot (D25: neither carries a Matrix
+  identifier), so the view would draw text that its automation channel
+  cannot read. Two members without a display name and of one power level
+  could then be told apart on screen; today they are not, and they may
+  swap places between two reads, since §38 keeps the SDK's order for
+  members it does not tell apart (Q178). Matching the filter against the
+  ID's local part would further need §38's `MemberSeen` to carry it, a
+  spec change. Say no, yes in pixels only, or the local part only.
+  [ui-and-keyboard.md, verification.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

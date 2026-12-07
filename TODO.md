@@ -2558,30 +2558,110 @@ What is left:
     for a room of ten thousand members one answer copies about fifty
     million places (inferred from the body, not measured).
 
-    Left for the shell, once the proofs have landed: the actor sends
-    each member's power level and creator flag (today it sends the key,
-    the display name and `own`); the view folds the names and the
-    filter's text with one folding (EX-3), asks `member_order` and draws
-    the places answered; a filter field with its action, binding and
-    accessibility ID (D25); and what the selection does when the list
-    changes under it, which is not specified. The owner's answer to
-    [Q178](docs/open-questions.md#for-the-user) may change the order.
-    Until then the view shows the SDK's order;
+    Built in the shell 2026-12-07 (M6 R7-C): the actor sends each
+    member's power level (`Power::Creator` for ruma's
+    `UserPowerLevel::Infinite`, MSC4289) with the key, the display name
+    and `own`; the view folds each display name and the filter field's
+    text with the palette's `fold` (EX-3), asks `member_order` for the
+    members of the membership it shows, and draws the places answered.
+    It asks when the list arrives, the filter changes or another
+    membership is shown, never while drawing, since the frozen body is
+    quadratic. The filter field is `kyubi.panel.members.<p>.filter`
+    (`members::FocusFilter` `/`, `ClearFilter` `escape`, `LeaveFilter`
+    `enter`). The owner's answer to
+    [Q178](docs/open-questions.md#for-the-user) may change the order;
+    the view builds to the frozen reading. Members the core does not
+    tell apart keep the SDK's order, which may differ between reads: two
+    members without a display name and of one power level may swap
+    places when the list is read again
+    ([Q207](docs/open-questions.md#for-the-user)).
 
-  - members who are invited, left or banned are not listed, and no power
-    level or role is shown;
+  - Invited, left and banned members, with power and role. Built
+    2026-12-07 (M6 R7-C): the actor reads joined, invited, left and
+    banned members (`RoomMemberships::JOIN | INVITE | LEAVE | BAN`; a
+    knock is not listed), each with its power level as ruma reads it
+    from the room's power levels and matrix-sdk's
+    `RoomMemberRole::suggested_role_for_power_level` (`Role`); the view
+    shows one membership at a time, `]`/`[` (`members::NextMembership`,
+    `PrevMembership`) moving through joined, invited, left and banned,
+    each row with its role and power (`.member.<k>`'s label; the
+    snapshot's `membership`, `power`, `role`, automation protocol 13).
+    How the memberships share the view, and knocks, is
+    [Q206](docs/open-questions.md#for-the-user).
 
-  - "opens the DM with a member" (the views table) is not built;
+  - "Opens the DM with a member". Built 2026-12-07 (M6 R7-C):
+    `members::OpenChat` (`enter`, `o`, `l` in `Members && !Input`) asks
+    the panel's account (`MembersCommand::OpenChat`), whose actor asks
+    the core's `link_opens` over `Client::get_dm_rooms` for the member,
+    as a link to the member would (LA-8, LA-9; `links::opens`, shared),
+    and the view opens the room through `OpenKind::Target`. Left: with
+    no joined direct room the core answers `AskChat`, and the view says
+    so and creates nothing. Offering `room::StartDm` in a confirmation
+    is the `AskChat` question of the item "Matrix links in the shell",
+    and creating the room needs its row in the egress inventory (D16).
+    `v` and `s` (open right, below) are not bound in the members view.
 
-  - the list is read once and on `r`; it does not follow membership
-    changes, and is not drawn as a `uniform_list`;
+  - A live `uniform_list`. Built 2026-12-07 (M6 R7-C):
+    `MembersCommand::Open` makes the actor follow the room: room event
+    handlers for `m.room.member` and `m.room.power_levels`, which the
+    SDK calls after it has written the sync to the store under sliding
+    sync as under `/sync`, read the list again from the store
+    (`Room::members_no_sync`, no request) once per burst and send it as
+    `MembersEvent::List`; the view sends `MembersCommand::Close` when no
+    members view shows the room, which removes the handlers. `Refresh`
+    (`r`) reads through `Room::members`. The rows are a `uniform_list`
+    inside `.list`; only the rows on screen are elements, so tests read
+    the snapshot.
 
-  - a member without a display name shows as "A member without a display
-    name", since the user ID stays in the actor; whether the view may
-    show user IDs to the user (pixels only, never in the snapshot) is
-    the owner's to say;
+  - Where the selection goes when the list changes under it is not
+    decided: the item "The members view's selection when its list
+    changes" below, for the verus-specifier.
 
-  - a T1b step through `kyubi-ctl` (open, select, report).
+  - User IDs ([Q207](docs/open-questions.md#for-the-user), the owner's;
+    the default on record is no). Built: no user ID reaches the view,
+    its accessibility IDs or its snapshot; a member without a display
+    name shows as "A member without a display name". What a yes would
+    change is in Q207.
+
+  - Tests (M6 R7-C; compiled under `just quick`, first run in CI):
+    `kyubi-matrix`'s
+    `members::the_members_arrive_by_key_with_membership_power_and_role`,
+    `members::a_creator_of_a_version_12_room_has_the_creators_power`,
+    `members::an_unknown_room_is_refused_without_a_request`,
+    `members::an_open_list_follows_a_member_who_joins` (the list sent
+    again from the store, none after `Close`) and
+    `members::a_members_direct_room_is_found_and_none_is_refused` (mock
+    server); `kyubi-ui`'s
+    `workspace::view_tests::members::the_members_view_orders_filters_and_follows_its_list`
+    and
+    `workspace::view_tests::members::opening_a_member_opens_their_direct_room_through_the_panels_account`.
+
+  - A T1b step through `kyubi-ctl`, on R17-A's list (M6 plan): with a
+    seeded room of several members and a direct room between the seeded
+    user and one of them, `space o m` from the room's timeline; the
+    `members` model lists the joined members in §38's order with their
+    roles; `/` and a typed filter narrow it and `escape` clears it; `]`
+    shows the invited; a peer who joins while the view is open is listed
+    without `r`; `j` and `space r u` report a member; `enter` on the
+    member with the direct room opens that room's timeline. Untested
+    live: none of the R7-C behaviour has run in the live app yet.
+
+- [ ] The members view's selection when its list changes, for the
+      verus-specifier (the item "The members view" above;
+      [verification.md §38](docs/verification.md#38-member-order-and-filter),
+      whose "Not proved" leaves it open). Where the selection goes when
+      the members listed change under it is a decision over plain data
+      with no core function. Since 2026-12-07 (M6 R7-C) the shell keeps
+      the selection on its member's key while that member is listed and
+      selects nothing otherwise, after a new list, a filter change or
+      another membership shown. Inputs: the selected key, the keys
+      listed before in order, and the keys listed after in order. Wanted
+      property, for the specifier to settle: a member still listed stays
+      selected; the answer is a listed key or none; and what is selected
+      when the member is no longer listed (none, its neighbour by the
+      old order, or the first), in keeping with the navigator's
+      `move_selection` (NV-1 to NV-5). Done when the core has the
+      function with its `ensures` and the members view calls it.
 
 - [ ] Reporting: the rest of the module
   ([Reporting](docs/features-and-mscs.md#reporting)). Built 2026-12-03:
