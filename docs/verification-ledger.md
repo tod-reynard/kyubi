@@ -10988,13 +10988,15 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - Proof: none was written. The specifier committed the obvious body,
     and Verus accepted it and both lemmas without a hint. The gate was
     run by the verus-prover, claude-opus-5-5, in a T3 Code child task
-    (Claude Code harness) in the specifier's worktree; the agent
-    definition sets the effort to xhigh, and the session does not show
-    its effort level by name. On the tip of this run's frozen specs with
-    the prover's proofs of SA-15 and `kyubi-core::ctl` on top, the gate
-    gave 3,097 verified and 0 errors: `NotifySession::step`,
-    `not_too_old` and both NT-16 lemmas verify as committed, and the
-    prover added nothing to them.
+    (Claude Code harness) in the specifier's worktree. The session was a
+    delegated T3 Code task told to read the agent definition and follow
+    it, not one started from that definition, so the definition's effort
+    (xhigh) did not apply: the harness ran it with a reasoning-effort
+    setting of 40. On the tip of this run's frozen specs with the
+    prover's proofs of SA-15 and `kyubi-core::ctl` on top, the gate gave
+    3,097 verified and 0 errors: `NotifySession::step`, `not_too_old`
+    and both NT-16 lemmas verify as committed, and the prover added
+    nothing to them.
 
 - **Size**: 4 exec lines and 28 proof lines added or changed (2 spec, 26
   proof, of which 24 are the two lemmas' statements), ratio 7.0, all in
@@ -11119,9 +11121,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     denies warnings and the test file calls the function.
   - Proof: claude-opus-5-5, as the verus-prover
     ([D71](architecture.md#decision-records)), in a T3 Code child task
-    (Claude Code harness) in the specifier's worktree. The agent
-    definition sets the effort to xhigh; the session does not show its
-    effort level by name. No switch of model and no escalation to the
+    (Claude Code harness) in the specifier's worktree. The session was a
+    delegated T3 Code task told to read the agent definition and follow
+    it, not one started from that definition, so the definition's effort
+    (xhigh) did not apply: the harness ran it with a reasoning-effort
+    setting of 40. No switch of model and no escalation to the
     specifier. The proof is a private helper,
     `lemma_sa15_what_waits_after_a_run`, which states by induction over
     the run what waits after it: the send that waited at its beginning,
