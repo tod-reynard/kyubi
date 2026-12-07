@@ -520,6 +520,7 @@ impl Workspace {
                             rooms: eyeball_im::Vector::new(),
                             timelines: HashMap::new(),
                             spaces: eyeball_im::Vector::new(),
+                            strip: eyeball_im::Vector::new(),
                             tab_rooms: eyeball_im::Vector::new(),
                             tab_rooms_for: None,
                         });
@@ -646,12 +647,14 @@ impl Workspace {
 
     /// The navigator's space tabs for the browsed account, as the core's
     /// `nav_tabs` lists them (RL-10): the pinned tab of rooms outside any
-    /// space, then each top-level joined space in the SDK's order (D38).
+    /// space, then each top-level joined space the strip shows, in the
+    /// SDK's order (D38). The strip holds while the spaces are being
+    /// replaced (RL-20).
     fn nav_tabs(&self) -> Vec<Tab> {
         let spaces: Vec<u64> = self
             .accounts
             .get(self.nav.account)
-            .map_or_else(Vec::new, |m| m.spaces.iter().map(|s| s.space.0).collect());
+            .map_or_else(Vec::new, |m| m.strip.iter().map(|s| s.space.0).collect());
         kyubi_core::room_list::nav_tabs(&spaces)
             .into_iter()
             .map(|tab| match tab {
@@ -1401,7 +1404,7 @@ impl Workspace {
         match self.panel_kind(panel) {
             PanelKind::View(ViewKind::Navigator) => {
                 let browsed = self.accounts.get(self.nav.account);
-                let spaces = browsed.map_or_else(Vec::new, |m| m.spaces.iter().cloned().collect());
+                let spaces = browsed.map_or_else(Vec::new, |m| m.strip.iter().cloned().collect());
                 Some(ModelSnap::Navigator {
                     account: browsed.map(|_| self.nav.account + 1),
                     rail: self
@@ -1975,7 +1978,7 @@ impl Workspace {
             })
             .collect();
         let spaces: Vec<(Tab, String)> = self.accounts.get(account).map_or_else(Vec::new, |m| {
-            m.spaces
+            m.strip
                 .iter()
                 .map(|s| (Tab::Space(s.space), s.name.clone()))
                 .collect()

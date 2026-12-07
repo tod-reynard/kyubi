@@ -17,15 +17,19 @@
 //! confirmation for a pin, an unpin and a report (D56); the draft and
 //! reply target a send waiting for its confirmation keeps; and the timeline
 //! panel's list (verification.md §36): the selection across a splice, and a
-//! request for older rows, one at a time, with its answer reported.
+//! request for older rows, one at a time, with its answer reported; and the
+//! navigator's tab strip, which holds through a replacement of the spaces
+//! in two batches (RL-20).
 
 use std::sync::{Arc, Mutex};
 
 use eyeball_im::VectorDiff;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::layout::{AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelRole};
-use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, SendError};
-use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey};
+use kyubi_matrix::account::actor::{
+    AccountEvent, AccountHandle, ActorGone, Command, SendError, Tab,
+};
+use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey, SpaceTab};
 use kyubi_matrix::account::spaces::{
     JoinRule, JoinedRoom, Membership, Paging, SpaceChild, SpaceRef,
 };
@@ -145,6 +149,7 @@ fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel {
         rooms: eyeball_im::Vector::new(),
         timelines: std::collections::HashMap::new(),
         spaces: eyeball_im::Vector::new(),
+        strip: eyeball_im::Vector::new(),
         tab_rooms: eyeball_im::Vector::new(),
         tab_rooms_for: None,
     };
@@ -2503,4 +2508,122 @@ fn the_timeline_asks_for_older_rows_one_request_at_a_time(cx: &mut TestAppContex
     cx.run_until_parked();
     assert_eq!(selected_and_items(&workspace, cx, panel).0, Some(100));
     assert_eq!(asked(&pages), 0, "nothing is asked past the start");
+}
+
+/// The navigator's tabs in the snapshot of the focused panel: each tab's
+/// space, name and whether it is selected.
+fn nav_tab_snaps(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> Vec<(Option<u64>, String, bool)> {
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        match ws.panel_model(ws.layout.focused_panel(), cx) {
+            Some(ModelSnap::Navigator { tabs, .. }) => tabs
+                .into_iter()
+                .map(|tab| (tab.space, tab.name, tab.selected))
+                .collect(),
+            _ => Vec::new(),
+        }
+    })
+}
+
+/// One batch of changes to account 1's spaces, taken as the workspace's
+/// event loop takes it: applied by the account's model, which steps its
+/// strip, then reported to the navigator.
+fn spaces_batch_of(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    diffs: Vec<VectorDiff<SpaceTab>>,
+) {
+    workspace.update(cx, |ws, _| {
+        let event = AccountEvent::Spaces(diffs);
+        let kinds = super::nav_tab::spaces_batch(&event).expect("a batch of spaces");
+        if let Some(model) = ws.accounts.get_mut(0) {
+            model.apply(event);
+        }
+        ws.spaces_changed(0, &kinds);
+    });
+    cx.run_until_parked();
+}
+
+fn space_tab(key: u64, name: &str) -> SpaceTab {
+    SpaceTab {
+        space: RoomKey(key),
+        name: name.to_owned(),
+    }
+}
+
+/// The SDK replaces an account's spaces with a clear and an append, which
+/// may come in two batches (RL-20): between them the navigator's tab strip,
+/// as the snapshot gives it, holds the tabs and names it showed, with the
+/// browsed space's tab still selected, while the account's mirror is empty.
+/// Once the append arrives the strip shows the new list.
+#[gpui::test]
+fn the_tab_strip_holds_through_a_replacement_in_two_batches(cx: &mut TestAppContext) {
+    let handle: Arc<dyn AccountHandle> = Arc::new(Joined {
+        acct: AcctId::new_random(),
+        rooms: Vec::new(),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_view(crate::views::ViewKind::Navigator, window, cx);
+    });
+    cx.run_until_parked();
+    spaces_batch_of(
+        &workspace,
+        cx,
+        vec![VectorDiff::Reset {
+            values: [space_tab(7, "Seven"), space_tab(8, "Eight")]
+                .into_iter()
+                .collect(),
+        }],
+    );
+    workspace.update(cx, |ws, _| ws.nav.tab = Tab::Space(RoomKey(7)));
+    let outside = (None, "Rooms outside spaces".to_owned(), false);
+    let before = vec![
+        outside.clone(),
+        (Some(7), "Seven".to_owned(), true),
+        (Some(8), "Eight".to_owned(), false),
+    ];
+    assert_eq!(nav_tab_snaps(&workspace, cx), before);
+
+    spaces_batch_of(&workspace, cx, vec![VectorDiff::Clear]);
+    let mirror_empty = cx.update(|_, cx| {
+        workspace
+            .read(cx)
+            .accounts
+            .first()
+            .is_some_and(|m| m.spaces.is_empty())
+    });
+    assert!(mirror_empty, "the mirror is cleared between the batches");
+    assert_eq!(
+        nav_tab_snaps(&workspace, cx),
+        before,
+        "the strip holds between the clear and the append"
+    );
+
+    spaces_batch_of(
+        &workspace,
+        cx,
+        vec![VectorDiff::Append {
+            values: [
+                space_tab(8, "Eight"),
+                space_tab(7, "Seven"),
+                space_tab(9, "Nine"),
+            ]
+            .into_iter()
+            .collect(),
+        }],
+    );
+    assert_eq!(
+        nav_tab_snaps(&workspace, cx),
+        vec![
+            outside,
+            (Some(8), "Eight".to_owned(), false),
+            (Some(7), "Seven".to_owned(), true),
+            (Some(9), "Nine".to_owned(), false),
+        ],
+        "the append shows the new list"
+    );
 }

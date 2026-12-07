@@ -276,8 +276,13 @@ pub struct AccountModel {
     pub rooms: Vector<RoomEntry>,
     /// The rows of each open timeline.
     pub timelines: HashMap<RoomKey, Vector<TimelineRow>>,
-    /// Its top-level joined spaces: the navigator's space tabs.
+    /// Its top-level joined spaces, as the actor's batches leave them:
+    /// what the core's `kept_tab_after` reads.
     pub spaces: Vector<SpaceTab>,
+    /// The spaces the navigator's tab strip shows for it (RL-20): the
+    /// mirror [`Self::spaces`] once a batch is applied, except while the
+    /// list is being replaced, when it keeps what it showed.
+    pub strip: Vector<SpaceTab>,
     /// The rooms of the tab the actor last sent changes for.
     pub tab_rooms: Vector<RoomEntry>,
     /// Which tab [`Self::tab_rooms`] belongs to; none before the first.
@@ -295,8 +300,16 @@ impl AccountModel {
                 }
             }
             AccountEvent::Spaces(diffs) => {
+                let kinds: Vec<_> = diffs.iter().map(diff_kind).collect();
                 for diff in diffs {
                     diff.apply(&mut self.spaces);
+                }
+                // Every account's strip steps on every batch of its spaces,
+                // browsed or not, so it is right when the account is
+                // browsed. The core says whether it shows the mirror.
+                match kyubi_core::room_list::strip_after(&kinds) {
+                    kyubi_core::room_list::StripStep::Show => self.strip = self.spaces.clone(),
+                    kyubi_core::room_list::StripStep::Hold => {}
                 }
             }
             AccountEvent::TabRooms { tab, diffs } => {

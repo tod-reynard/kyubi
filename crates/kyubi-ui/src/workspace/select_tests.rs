@@ -66,6 +66,7 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
             rooms: eyeball_im::Vector::new(),
             timelines: std::collections::HashMap::new(),
             spaces: eyeball_im::Vector::new(),
+            strip: eyeball_im::Vector::new(),
             tab_rooms: eyeball_im::Vector::new(),
             tab_rooms_for: Some(Tab::Outside),
         };

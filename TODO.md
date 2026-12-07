@@ -935,22 +935,20 @@ What M6 built is under Done. What is left of the rules in
     as committed (ledger entry "Room list (the tab strip over batches)",
     verified; the gate gave 3,168 verified, 0 errors).
 
-    Left for the shell, once the proof has landed:
-    - each `AccountModel` keeps the spaces its strip shows (key and
-      name) beside its mirror `spaces`, starting from the mirror, and
-      steps them on every batch of that account's spaces: on `Show` it
-      takes the mirror as it is once the batch is applied, on `Hold` it
-      keeps what it has. `spaces_changed` returns early for an account
-      that is not browsed, so the strip's step goes before that return
-      or into `AccountModel::apply`;
-    - `Workspace::nav_tabs`, and so `step_tab`, the navigator's snapshot
-      (`tabs` and their names) and `space_browser.rs`, read the spaces
-      the strip shows, not `model.spaces`; `tab_to_browse` still passes
-      the mirror to `kept_tab_after`;
-    - a test beside `nav_tab::tests` that a replacement in two batches
-      leaves the snapshot's `tabs` as they were between the batches.
-      `kyubi-matrix`'s `room_list::rl20_` tests hold the rule, first run
-      by CI;
+    Built in the shell on 2026-12-07 (M6 R5-B): each `AccountModel`
+    keeps the spaces its strip shows (`strip`, key and name) beside its
+    mirror `spaces`, both empty at first, and `AccountModel::apply`
+    steps it on every batch of that account's spaces, browsed or not: on
+    `Show` it takes the mirror as the batch left it, on `Hold` it keeps
+    what it has. `Workspace::nav_tabs` (and so `step_tab`, `select.rs`
+    and `space_browser.rs`), the navigator's snapshot (`tabs` and their
+    names) and the drawn strip read `strip`; `tab_to_browse` still
+    passes the mirror to `kept_tab_after`. The view test
+    `workspace::view_tests::the_tab_strip_holds_through_a_replacement_in_two_batches`
+    feeds a clear and an append in two batches through
+    `AccountModel::apply` and `spaces_changed` and checks the snapshot's
+    `tabs` (keys, names, selection) between and after them; it and
+    `kyubi-matrix`'s `room_list::rl20_` tests are first run by CI.
 
   - a check of the live navigator through `kyubi-ctl` (the item "A space
     left other than from a space browser" under "Spaces: the rest of the

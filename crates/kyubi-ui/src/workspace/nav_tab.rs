@@ -14,8 +14,12 @@
 //! replaces the list with a clear and an append, which may come in two
 //! batches (0.20.0, `spaces/mod.rs`); the core answers the first with
 //! `Wait`, so the navigator does not leave a tab whose space is still
-//! there. Nothing here decides: the functions convert, ask and carry out
-//! the answer (D15).
+//! there. The tab strip holds over the same batches: each account's model
+//! keeps the spaces its strip shows and steps them with the core's
+//! `strip_after` (RL-20, `AccountModel::apply`), and the strip, the
+//! navigator's snapshot and the space browser read those, while this file
+//! passes the mirror to `kept_tab_after`. Nothing here decides: the
+//! functions convert, ask and carry out the answer (D15).
 
 use kyubi_core::room_list::{self, TabStep, kept_tab_after};
 use kyubi_core::timeline::DiffKind;
