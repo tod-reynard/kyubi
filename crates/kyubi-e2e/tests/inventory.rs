@@ -37,6 +37,11 @@ enum Class {
     BlockingSleep,
     /// The one caller of `Room::decrypt_event`, under a `KeyPoolPermit` (D46).
     PooledDecryption,
+    /// The one upload of an attachment, under its `AttachmentPermit`
+    /// (verification.md section 17, AT-7).
+    AttachmentUpload,
+    /// A dev-only probe of the transport that uploads bytes it made itself.
+    DevUpload,
 }
 
 /// Every exception site: file, the item that follows the attribute (or
@@ -62,6 +67,21 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         "crates/kyubi-matrix/src/key_pool.rs",
         "decrypt_for",
         Class::PooledDecryption,
+    ),
+    (
+        "crates/kyubi-matrix/src/account/attachments.rs",
+        "upload",
+        Class::AttachmentUpload,
+    ),
+    (
+        "crates/kyubi-e2e/src/bin/kyubi-leak-probe.rs",
+        "account",
+        Class::DevUpload,
+    ),
+    (
+        "crates/kyubi-e2e/tests/wire.rs",
+        "login_requests_match_a_plain_sdk_client_and_the_golden_headers",
+        Class::DevUpload,
     ),
     (
         "crates/kyubi-e2e-peer/src/lib.rs",
@@ -180,7 +200,9 @@ fn item_after(lines: &[&str], at: usize, inner: bool) -> String {
                 || line.starts_with("pub async fn ")
                 || line.starts_with("async fn ")
                 || line.starts_with("pub(crate) fn ")
-                || line.starts_with("pub(super) fn "))
+                || line.starts_with("pub(super) fn ")
+                || line.starts_with("pub(crate) async fn ")
+                || line.starts_with("pub(super) async fn "))
         {
             return rest
                 .split(|c: char| !c.is_alphanumeric() && c != '_')
@@ -367,4 +389,64 @@ fn inventory_rows_name_code_that_exists() {
             );
         }
     }
+}
+
+/// The one attachment upload takes the core's `AttachmentPermit` by value,
+/// with the send-as permit and the processed item (verification.md section
+/// 17, AT-7): clippy refuses every SDK upload and attachment method
+/// elsewhere, and the test above holds the exceptions to the sanctioned
+/// sites. Its source is always bytes, never a path, which no lint can
+/// see: `AttachmentSource::File` appears nowhere, and
+/// `AttachmentSource::Data` only in the upload's file.
+#[test]
+fn no_upload_path_lacks_the_attachment_permit() {
+    let files = sources();
+    let upload = files
+        .iter()
+        .find(|(path, _)| path == "crates/kyubi-matrix/src/account/attachments.rs")
+        .map(|(_, text)| text)
+        .expect("the attachment upload's file");
+    let start = upload
+        .find("async fn upload(")
+        .expect("the upload function");
+    let signature: String = upload
+        .get(start..)
+        .and_then(|rest| rest.split(") ->").next())
+        .unwrap_or_default()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    for parameter in [
+        "send: SendPermit,",
+        "permit: AttachmentPermit,",
+        "item: Prepared,",
+    ] {
+        assert!(
+            signature.contains(parameter),
+            "the upload takes {parameter} by value: {signature}"
+        );
+    }
+    let uploads: Vec<_> = SANCTIONED
+        .iter()
+        .filter(|(_, _, class)| *class == Class::AttachmentUpload)
+        .collect();
+    assert_eq!(uploads.len(), 1, "one shipping upload site");
+    let mut stray = Vec::new();
+    for (path, text) in &files {
+        if path == "crates/kyubi-e2e/tests/inventory.rs" {
+            continue;
+        }
+        if text.contains("AttachmentSource::File") {
+            stray.push(format!("AttachmentSource::File in {path}"));
+        }
+        if text.contains("AttachmentSource::Data")
+            && path != "crates/kyubi-matrix/src/account/attachments.rs"
+        {
+            stray.push(format!("AttachmentSource::Data in {path}"));
+        }
+    }
+    assert!(
+        stray.is_empty(),
+        "attachment sources outside the upload: {stray:#?}"
+    );
 }

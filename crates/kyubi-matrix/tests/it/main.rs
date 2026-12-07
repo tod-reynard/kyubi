@@ -15,6 +15,8 @@ mod account_edges;
 mod account_state;
 #[path = "../cross_verify.rs"]
 mod cross_verify;
+#[path = "../attachments.rs"]
+mod attachments;
 #[path = "../device_name.rs"]
 mod device_name;
 #[path = "../device_rename.rs"]

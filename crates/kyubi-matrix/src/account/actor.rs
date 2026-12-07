@@ -54,6 +54,7 @@ use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 
 use super::ReceiveFrom;
+use super::attachments::{self, Attachment, AttachmentSend, Items, NotSent, PrepareError, Review};
 use super::crypto::{
     self, BackupStatus, CryptoError, CryptoOutcome, DeviceStatus, Flow, FlowKey, FlowOutcome,
     IdentityOutcome, Incoming, InviteKey, Invitee, OtherUser, RecoveryOutcome, RecoveryStatus,
@@ -129,6 +130,39 @@ pub enum Command {
         body: String,
         /// Answered when queued.
         done: oneshot::Sender<Result<(), SendError>>,
+    },
+    /// Run `kyubi-media`'s processing step on a file the user attached in
+    /// a room's panel, on a task of its own, and keep the item for a
+    /// [`Command::SendAttachment`] (`super::attachments`). Nothing leaves
+    /// the machine. The answer is what the review panel shows.
+    PrepareAttachment {
+        /// The room the panel shows.
+        room: RoomKey,
+        /// The file as the user gave it.
+        attachment: Attachment,
+        /// Whether the review panel asks for original quality.
+        original_quality: bool,
+        /// Answered when the step has run.
+        done: oneshot::Sender<PrepareOutcome>,
+    },
+    /// Upload a prepared item and queue its media event, under the send-as
+    /// check and the core's attachment permit (AT-6, AT-7). The item is
+    /// kept when the send is refused, so the user can confirm and send
+    /// again, and given up once it is queued.
+    SendAttachment {
+        /// The composer's account, and the user's confirmation.
+        send_as: SendAs,
+        /// The room; its timeline must be open.
+        room: RoomKey,
+        /// What the user chose in the review panel.
+        send: AttachmentSend,
+        /// Answered when queued.
+        done: oneshot::Sender<Result<(), SendError>>,
+    },
+    /// Forget a prepared item the user dropped.
+    DiscardAttachment {
+        /// Its handle.
+        item: u64,
     },
     /// Show this tab's rooms in [`AccountEvent::TabRooms`]: the rooms
     /// outside any space, or one joined space's rooms (the navigator, D38).
@@ -645,6 +679,20 @@ pub enum SendError {
     /// was sent.
     #[error("composer.confirm_send could not be read")]
     SettingUnread,
+    /// No prepared attachment of that handle waits for this room.
+    #[error("the attachment is no longer prepared")]
+    NoSuchAttachment,
+    /// The core issued no attachment permit (AT-6).
+    #[error("{0}")]
+    NotSent(NotSent),
+    /// `privacy.attachments.unstrippable` could not be read for the room;
+    /// nothing was sent.
+    #[error("privacy.attachments.unstrippable could not be read")]
+    UnstrippableUnread,
+    /// The attachment permit names another account, room or item than the
+    /// send it came with.
+    #[error("the attachment permit does not name this send")]
+    PermitMismatch,
     /// The actor has stopped.
     #[error("the account actor has stopped")]
     Gone,
@@ -1080,6 +1128,7 @@ pub async fn start_with(
             polls,
             receipts,
             send_checks,
+            items: Items::default(),
         })
         .instrument(span),
     );
@@ -1149,6 +1198,8 @@ struct Actor {
     receipts: Receipts,
     /// The send-as check's state.
     send_checks: SendChecks,
+    /// The prepared attachments, by handle.
+    items: Items,
 }
 
 /// Streams the browsed tab's rooms. The tab's SDK filter is rebuilt when
@@ -1287,6 +1338,34 @@ async fn serve(mut actor: Actor) {
                 };
                 let _answered = done.send(sent_logged(result));
             }
+            Command::PrepareAttachment {
+                room,
+                attachment,
+                original_quality,
+                done,
+            } => {
+                actor
+                    .prepare_attachment(room, attachment, original_quality, done)
+                    .await;
+            }
+            Command::SendAttachment {
+                send_as,
+                room,
+                send,
+                done,
+            } => {
+                let _busy = actor.busy.raise();
+                let result = match actor
+                    .send_checks
+                    .check(&actor.client, &actor.keys, send_as, room, None)
+                    .await
+                {
+                    Ok(permit) => actor.send_attachment(permit, &send).await,
+                    Err(e) => Err(e),
+                };
+                let _answered = done.send(sent_logged(result));
+            }
+            Command::DiscardAttachment { item } => actor.items.discard(item),
             Command::BrowseTab { tab } => {
                 let _sent = actor.tabs.send(tab);
             }
@@ -1748,11 +1827,64 @@ fn sent_logged(result: Result<(), SendError>) -> Result<(), SendError> {
             SendError::Refused(SendRefusal::NotJoined) => "not_joined",
             SendError::Refused(SendRefusal::CrossContext) => "cross_context",
             SendError::SettingUnread => "setting_unread",
+            SendError::NoSuchAttachment => "no_such_attachment",
+            SendError::NotSent(NotSent::ParseFailed) => "attachment_parse_failed",
+            SendError::NotSent(NotSent::Refused) => "attachment_refused",
+            SendError::NotSent(NotSent::Unconfirmed) => "attachment_unconfirmed",
+            SendError::UnstrippableUnread => "unstrippable_unread",
+            SendError::PermitMismatch => "permit_mismatch",
             SendError::Gone => "gone",
         };
         tracing::warn!(name: log_events::ACCOUNT_SEND_FAILED, reason);
     }
     result
+}
+
+/// Logs what the processing step did with an attachment, by written-out
+/// words and a count only.
+fn prepared_logged(answer: Result<&Review, &PrepareError>) {
+    use kyubi_media::{Done, MediaError};
+    let (outcome, findings) = match answer {
+        Ok(review) => (
+            match review.done {
+                Done::Processed => "processed",
+                Done::AsIs => "as_is",
+                Done::Ask => "ask",
+                Done::Refused => "refused",
+            },
+            review.findings.len(),
+        ),
+        Err(e) => (
+            match e {
+                PrepareError::Media(MediaError::Decode) => "decode",
+                PrepareError::Media(MediaError::Colour) => "colour",
+                PrepareError::Media(MediaError::Encode) => "encode",
+                PrepareError::Media(MediaError::Parts) => "parts",
+                PrepareError::Media(MediaError::Tags) => "tags",
+                PrepareError::Media(MediaError::Undecided) => "undecided",
+                PrepareError::Media(MediaError::FfmpegNotBuilt) => "ffmpeg_not_built",
+                PrepareError::Media(MediaError::NoStep) => "no_step",
+                PrepareError::SettingUnread => "setting_unread",
+                PrepareError::NoPolicy => "no_policy",
+                PrepareError::Stopped => "stopped",
+                PrepareError::Gone => "gone",
+            },
+            0,
+        ),
+    };
+    tracing::info!(name: log_events::ACCOUNT_ATTACHMENT_PREPARED, outcome, findings);
+}
+
+/// What a [`Command::PrepareAttachment`] is answered with.
+pub type PrepareOutcome = Result<Review, PrepareError>;
+
+/// The channel a [`Command::PrepareAttachment`] is answered on, so a caller
+/// needs no tokio of its own to make one.
+pub fn prepare_reply() -> (
+    oneshot::Sender<PrepareOutcome>,
+    oneshot::Receiver<PrepareOutcome>,
+) {
+    oneshot::channel()
 }
 
 /// What the user does with a row, as the actor carries it out.
@@ -2142,6 +2274,84 @@ impl Actor {
             .await
             .map(|_handle| ())
             .map_err(|e| SendError::Queue(Box::new(e)))
+    }
+
+    /// Reads `privacy.attachments.unstrippable` for `room`, then runs the
+    /// processing step on `attachment` on a task of its own, so the
+    /// commands after it are not held up, and keeps the item for a send.
+    /// The account's network policy is the one the UI gave with
+    /// [`Command::RefreshServerFacts`]; before it there is none, and
+    /// nothing is prepared.
+    async fn prepare_attachment(
+        &self,
+        room: RoomKey,
+        attachment: Attachment,
+        original_quality: bool,
+        done: oneshot::Sender<PrepareOutcome>,
+    ) {
+        let unstrippable = attachments::unstrippable(
+            &self.client,
+            &self.keys,
+            self.send_checks.lookups(),
+            self.send_checks.acct(),
+            room,
+        )
+        .await;
+        let ready = match (unstrippable, self.gate.policy()) {
+            (Some(unstrippable), Some(policy)) => Ok(attachments::settings(
+                original_quality,
+                unstrippable,
+                policy,
+            )),
+            (None, _) => Err(PrepareError::SettingUnread),
+            (_, None) => Err(PrepareError::NoPolicy),
+        };
+        let settings = match ready {
+            Ok(settings) => settings,
+            Err(e) => {
+                prepared_logged(Err(&e));
+                let _answered = done.send(Err(e));
+                return;
+            }
+        };
+        let items = self.items.clone();
+        let busy = self.busy.raise();
+        tokio::spawn(
+            async move {
+                let answer = attachments::prepare(items, room, attachment, settings).await;
+                prepared_logged(answer.as_ref());
+                drop(busy);
+                let _answered = done.send(answer);
+            }
+            .in_current_span(),
+        );
+    }
+
+    /// Uploads the prepared item `send` names to the room `permit` names,
+    /// once the core's `attachment_permit` issues its permit over the
+    /// item's inventory, the user's confirmations and
+    /// `privacy.attachments.unstrippable` as read for the room. A refusal
+    /// keeps the item.
+    async fn send_attachment(
+        &self,
+        permit: SendPermit,
+        send: &AttachmentSend,
+    ) -> Result<(), SendError> {
+        let room = self.permitted_room(&permit)?;
+        let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
+        let policy = attachments::unstrippable(
+            &self.client,
+            &self.keys,
+            self.send_checks.lookups(),
+            self.send_checks.acct(),
+            room,
+        )
+        .await
+        .ok_or(SendError::UnstrippableUnread)?;
+        let (attachment_permit, item) =
+            self.items
+                .permit(self.send_checks.acct(), room, send, policy)?;
+        attachments::upload(&open.timeline, permit, attachment_permit, item).await
     }
 
     /// Replies to or reacts to a row of the room `permit` names, under the

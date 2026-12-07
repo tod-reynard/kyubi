@@ -941,14 +941,21 @@ What M6 built is under Done. What is left of the rules in
     left is the item "The device rename: what is left" below;
   - attachment names and the permit
     ([verification.md §17](docs/verification.md#17-attachment-decisions)):
-    `kyubi-media` is empty. The upload path in `kyubi-matrix` has to
-    take an `AttachmentPermit` by value and send the name, `body` and
-    `filename` it carries, and the review panel has to show the values
-    of `outbound_name` and `body_and_filename`. Done when no upload path
-    lacks the permit, which a shell test checks, and the corpus test of
-    section 17 runs through the real parsers. Not started in M6 S-wire4
-    (2026-12-05): it needs `kyubi-media`'s sniffing and stripping first,
-    and the third-party egress review (D16) of the upload path;
+    the upload path is built (M6 R5-A, 2026-12-07):
+    `kyubi_matrix::account::attachments::upload` takes the core's
+    `AttachmentPermit`, the send-as permit and `kyubi_media::Prepared`
+    by value, refuses a permit for another account, room or item, and
+    sends the name, `body` and `filename` the permit carries (inventory
+    row 46, with its D16 review). The actor runs the processing step
+    (`Command::PrepareAttachment`) and asks `attachment_permit` before
+    it (`Command::SendAttachment`). Clippy's `disallowed-methods`
+    refuses every SDK upload and attachment method elsewhere, and
+    `kyubi-e2e`'s `no_upload_path_lacks_the_attachment_permit` checks
+    the one site, its signature and that no path source exists. The
+    corpus test is `kyubi-media`'s `tests/corpus.rs`. Tests first run by
+    CI: `kyubi-matrix`'s `attachments::` against a mock server. Left:
+    the review panel, which has to show the values of `outbound_name`
+    and `body_and_filename`;
   - the rich-text sanitizer
     ([verification.md §16](docs/verification.md#16-rich-text-sanitizer)):
     built on 2026-12-05: html5ever 0.39.0 parses a row's HTML

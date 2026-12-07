@@ -166,6 +166,17 @@ impl SendChecks {
         }
     }
 
+    /// The actor's own account.
+    pub(crate) const fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    /// The room-scope settings route, which the attachment path reads
+    /// `privacy.attachments.unstrippable` through.
+    pub(crate) const fn lookups(&self) -> Option<&RoomSettingsLookups> {
+        self.lookups.as_ref()
+    }
+
     /// Whether a permit names this actor's own account. The core's check
     /// binds it (SA-4); the send functions look again before they send.
     pub(crate) fn own(&self, permit: &SendPermit) -> bool {

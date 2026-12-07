@@ -327,6 +327,10 @@ fn first_of_each(seen: &[Captured]) -> BTreeMap<String, Captured> {
 /// header set as a
 /// plain matrix-sdk client's, in the same order, and the golden file pins
 /// it; neither login body names a device.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "compares the upload request's headers with a plain client's, for eight bytes it made (dev-only)"
+)]
 #[tokio::test]
 async fn login_requests_match_a_plain_sdk_client_and_the_golden_headers() {
     let (kyubi_url, kyubi_seen) = raw_server().await;

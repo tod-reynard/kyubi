@@ -1794,6 +1794,7 @@ is open.
 | 43 | Reports ([features-and-mscs.md](features-and-mscs.md#reporting)): of a room (`POST /rooms/{roomId}/report`, MSC4151), a user (`POST /users/{userId}/report`, MSC4260) or an event (`POST /rooms/{roomId}/report/{eventId}`), each with the reason the user typed, on the stable path or the unstable one the MSC names. Part of row 1, listed because the reason is the user's own text and the report is read by people | the account's homeserver alone, never the reported room's or user's server | TCP | To the homeserver and its administrators: the reporting account, the reported room, user or event, the reason as typed, and the time. They can read a reported event's content only in an unencrypted room. The reported user and the room's members are not told | account slot | account slot | proxy | direct | only when the user sends the report dialog | P |
 | 44 | Automatic read receipts and typing notices ([ui-and-keyboard.md](ui-and-keyboard.md#focus-rules)): `POST /rooms/{roomId}/receipt/{type}/{eventId}` (`m.read.private` by default, `m.read` with `privacy.receipts.public`; unthreaded, `main` or a thread root, D61), the `m.marked_unread` room account data the SDK clears when it marks a room read, and `PUT /rooms/{roomId}/typing/{userId}` while `privacy.typing.send` is on. Part of row 1, listed because each tells when the user read or typed, and only the focused panel's account may send them (D11) | the account's homeserver; a public receipt and a typing notice go on to the room's other servers over federation | TCP | To the homeserver: how far and when the account read each room or thread, and when it typed. A public receipt and a typing notice also to the room's members and their servers | account slot | account slot | proxy | direct | private receipts from the focused panel at its tail in an active window; no typing notices | P |
 | 45 | Space edits ([features-and-mscs.md](features-and-mscs.md#spaces)): an `m.space.child` state event in the space, and the `m.space.parent` the SDK also writes in the child where the account may (matrix-sdk-ui 0.20.0 `add_child_to_space` and `remove_child_from_space`). Part of row 1, listed because it links two rooms in the open, under the core's `SpaceEditPermit` (RL-15) | the account's homeserver, and the rooms' other servers over federation | TCP | To both rooms' members and servers: that the account linked or unlinked the child and the space, and the child's `via` servers | account slot | account slot | proxy | direct | only on the user's action | P |
+| 46 | Attachment uploads ([Metadata in content](#metadata-in-content)): the bytes `kyubi-media`'s processing step produced, or the file as the user gave it when the step left it as it is, to the account's media repository (`POST /_matrix/media/v3/upload`, encrypted on the device first in an encrypted room), then the `m.room.message` media event with its `body`, `filename` and MIME type, through the room's send queue (matrix-sdk-ui 0.20.0 `Timeline::send_attachment` with `use_send_queue`). Part of row 1, listed because it sends new content and metadata | the account's homeserver, which federates the event and serves the media to the room's members' servers on request | TCP | To the homeserver, in every room: the upload's size, its time, and that this account sent it. In an unencrypted room also the bytes, the MIME type and the event's `body` and `filename` (the neutral name, or the original name when the user kept it), which the room's members and their servers read. In an encrypted room the event's content and the file are encrypted, but the size and timing are not. The stored file outlives a redaction of the event. The upload request carries no file name (the plain upload's `filename` query parameter is not set by matrix-sdk 0.20.0's `upload_plain_media_and_thumbnail`). Before the send the SDK keeps a copy of the bytes in its media cache and send-queue store, under the account's store key | account slot | account slot | proxy | direct | only on the user's `Send` in the review panel | P |
 
 **Row 43's review (2026-12-03).** Reporting sends new content, the
 reason, but only to the account's own homeserver, so D16 asks for its
@@ -1925,6 +1926,7 @@ it.
 | 43 | `kyubi_matrix::account::reporting::send_in`, on the account's own client |
 | 44 | `kyubi_matrix::account::receipts::command` (the `Receipts` of each account, the only automatic caller of the SDK's receipt and typing calls), on the account's own client, under `ReceiptPermit` |
 | 45 | `kyubi_matrix::account::space_edits::edit`, on the account's own client, under `SpaceEditPermit` |
+| 46 | `kyubi_matrix::account::attachments::upload` (the only call of the SDK's upload and attachment methods, under the core's `AttachmentPermit`, with the send-as permit and the processed item), after `kyubi_matrix::account::attachments::prepare` (the processing step, which sends nothing), on the account's own client |
 | 25 | `kyubi_matrix::account::notify::watch` (the facts of a flagged event, read from local state), `kyubi_ui::notify::init` (the process's identity, activation, and the history cleared on exit) and `kyubi_ui::notify::clear_history` (the Windows toast history); the notifier posts through GPUI's `show_system_notification` |
 
 **Row 6 against the
@@ -1957,6 +1959,44 @@ not in a pull request). The Tor network is the third party.
   client; nothing names kyubi.
 - *Item 17.* The leak harness's `tor` run, through the supervisor with
   the fake helper, and the end-to-end `tor` tier.
+
+**Row 46 against the
+[third-party egress review](#third-party-egress-review)** (M6 R5-A,
+2026-12-07). Attachments go to the account's own homeserver only, so
+under D16 the path needs its inventory row and item 13; the other items
+are answered because the path sends new content.
+
+- *Items 2, 3 and 10.* Every request goes through the account's own
+  client (row 1's), so under `tor` and `tor-external` it takes the
+  account slot and fails closed with it. Nothing is sent before the
+  account's network policy exists: the actor prepares nothing until the
+  UI has given it the policy (`RefreshServerFacts`).
+- *Items 4 and 13.* What is sent is the processing step's output: a
+  stripped image or audio file, or a file left as it is only when its
+  parse found nothing or the user confirmed each kind of thing found
+  ([verification.md §17](verification.md#17-attachment-decisions),
+  AT-6). The name, `body` and `filename` are the core's (AT-1 to AT-4,
+  AT-7): the neutral name unless the user keeps the original one. A
+  still image's re-encode stops before the scaled size and the output
+  format, which have no core decision yet, so such an image is not sent
+  at all unless the user asks for original quality. A file whose parse
+  failed is never sent ([Q141](open-questions.md#for-the-user), read
+  fail closed until the owner answers).
+- *Item 9.* Only the user's `Send` in the review panel uploads; opening
+  a file runs the step locally and sends nothing.
+- *Items 12 and 14.* The request is the SDK's own, with its own
+  User-Agent (D23). The eight orientation blocks mark an image as sent
+  from kyubi, as the design accepts. A prepared item belongs to one
+  account's actor and is never offered to another.
+- *Item 15.* The platform's file dialog may record the file in the
+  operating system's recent-files list (inferred, not checked). The SDK
+  keeps the bytes in the account's media cache and send-queue store.
+  `debug!` in the send queue logs the file name (see
+  [What the SDK does not do](#what-the-sdk-does-not-do)).
+- *Item 16.* The review panel names the sending account before `Send`.
+- *Item 17.* `just leak-test` was not run for this change; the upload
+  takes the account's client, which the leak tier already exercises with
+  a media upload (`kyubi-leak-probe`).
 
 ### Real-address leaks behind a VPN or Tor
 
@@ -2685,9 +2725,11 @@ Since 2026-12-07 `kyubi-media` calls them: its processing step sniffs an
 item, parses it into the inventory, asks `attachment_action` and strips
 by the keep lists, while a re-encode stops before the scaled size and
 the output format, which have no core decision yet, and the ffmpeg
-routes are not built ([TODO.md](../TODO.md)). Nothing calls the
-processing step or the permit yet: the upload path and the review panel
-are not built.
+routes are not built ([TODO.md](../TODO.md)). Since 2026-12-07 the
+account actor runs the processing step on an attached file
+(`kyubi_matrix::account::attachments::prepare`) and the one upload path
+takes the permit by value (`kyubi_matrix::account::attachments::upload`,
+inventory row 46).
 
 ## Per-account isolation
 

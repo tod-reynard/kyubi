@@ -85,6 +85,13 @@ impl GateInputs {
         self.facts_inputs = Some((policy, capabilities));
     }
 
+    /// The account's network policy, as the last
+    /// [`super::Command::RefreshServerFacts`] gave it; none before the
+    /// first.
+    pub(super) fn policy(&self) -> Option<kyubi_core::egress::NetworkPolicy> {
+        self.facts_inputs.as_ref().map(|(policy, _)| *policy)
+    }
+
     /// Stops watching a room's facts.
     pub(super) fn unwatch(&mut self, room: RoomKey) {
         if let Some(task) = self.room_watches.remove(&room) {

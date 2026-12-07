@@ -650,6 +650,21 @@ Each sanctioned function carries
   ([accounts-and-crypto.md](../accounts-and-crypto.md#which-accounts-are-asked)).
   `clippy.toml` holds the entry since 2026-12-02 (path
   `matrix_sdk::Room::decrypt_event`).
+- **Attachment uploads** (since 2026-12-07): every SDK upload and
+  attachment method (`Timeline::send_attachment`,
+  `Timeline::edit_with_attachment`, `Room::send_attachment`,
+  `RoomSendQueue::send_attachment` and `edit_with_attachment`, the
+  gallery sends, `Media::upload` and `upload_preallocated`,
+  `Client::upload_encrypted_file`, and the account's and a room's
+  `upload_avatar`) only in `kyubi_matrix::account::attachments::upload`,
+  which takes the core's `AttachmentPermit` by value with the send-as
+  permit and the processed item
+  ([verification.md §17](../verification.md#17-attachment-decisions),
+  AT-7). Its source is always `AttachmentSource::Data`; a path source,
+  which no lint can see, is caught by `kyubi-e2e`'s inventory test
+  (`no_upload_path_lacks_the_attachment_permit`). Two dev-only
+  exceptions upload eight bytes they made to test the transport: the
+  leak probe's `account` and `wire.rs`'s header comparison.
 - **The OS time zone** (proposed): only `kyubi-ui`'s display formatter.
   `impl TryFrom<SystemTime> for jiff::ZonedDateTime` reads it through a
   trait impl the list cannot catch, so review does.

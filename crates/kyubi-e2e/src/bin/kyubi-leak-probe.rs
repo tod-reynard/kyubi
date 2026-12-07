@@ -251,6 +251,10 @@ fn start_supervisor(args: &Args) -> Result<Supervisor, &'static str> {
 
 /// One account: login through kyubi's constructors, a few seconds of the
 /// actor's sync, one media upload.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a probe of the transport uploads eight bytes it made, not an attachment (dev-only)"
+)]
 async fn account(
     args: &Args,
     index: usize,

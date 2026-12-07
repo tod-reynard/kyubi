@@ -24,6 +24,7 @@ eyeball-im.workspace = true
 futures-util.workspace = true
 keyring-core.workspace = true
 kyubi-core.workspace = true
+kyubi-media.workspace = true
 kyubi-net.workspace = true
 matrix-sdk.workspace = true
 matrix-sdk-base.workspace = true
