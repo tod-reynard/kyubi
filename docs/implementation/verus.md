@@ -748,7 +748,7 @@ same day; each is in its ledger entry.
   candidates (assertions, lemma calls, and what their removal left
   behind) took 16 runs, and 45 went.
 
-Found by the third run of the verus-specifier, the same day: the frozen
+Found by the fourth run of the verus-specifier, the same day: the frozen
 specs of SL-6 to SL-11, components 37 and 38, PL-20 to PL-25 and KT-12
 to KT-18; each is in its ledger entry.
 
@@ -891,9 +891,9 @@ conflict findings.
   past the range open: `((usize::MAX + 1) as usize) == 0` does not
   verify, so a witness must hold whatever the cast gives.
 
-Found by the fourth run of the verus-specifier the same day (M6 R4-C:
-the frozen specs of AS-9 to AS-15, ST-13 to ST-17, KV-9 to KV-12, LT-44
-to LT-46 and MK-2 and MK-3); each is in its ledger entry.
+Found by the fifth run of the verus-specifier the same day (M6 R4-C: the
+frozen specs of AS-9 to AS-15, ST-13 to ST-17, KV-9 to KV-12, LT-44 to
+LT-46 and MK-2 and MK-3); each is in its ledger entry.
 
 - **`just quick` stops at the core's gate on a frozen spec**, so the
   `kyubi-socks` gate and `just erasure` never run in it. Run both after
