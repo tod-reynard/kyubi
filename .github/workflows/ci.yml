@@ -116,8 +116,11 @@ jobs:
   # Windows (the two first-tier Verus platforms): the two verified crates and
   # the four island crates. `just verify-heavy` checks kyubi-matrix's and
   # kyubi-tor's graphs (matrix-sdk, arti) under the Verus driver, which no
-  # local check does, so the job needs what lint needs to build them; it had
-  # not run when it was added on 2026-12-07. Then the test that
+  # local check does, so the job needs what lint needs to build them. It runs
+  # on Linux only: on Windows its first run (2026-12-07) stopped in
+  # kyubi-matrix with "Option 'edition' given more than once", the driver's
+  # answer to a rustc command line of 39,141 characters, past Windows' 32,767
+  # (TODO.md, "verify-heavy on Windows"). Then the test that
   # `just quick`, which builds Verus and clippy locally, gives each git
   # worktree its own target directory and result (scripts/quick-target-test.sh).
   verify:
@@ -144,7 +147,9 @@ jobs:
       - name: Install Verus
         shell: bash
         run: .github/scripts/install-verus.sh ${{ matrix.platform }} ${{ matrix.sha256 }}
-      - run: just verify verify-heavy erasure
+      - run: just verify erasure
+      - if: runner.os == 'Linux'
+        run: just verify-heavy
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - run: just quick-target-test
 

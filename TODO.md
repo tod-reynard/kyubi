@@ -2193,6 +2193,20 @@ What M6 built is under Done. What is left of the rules in
       and release-check.yml passed (run 47748442497). The item stays
       open for what is left above, which later M6 tasks own.
 
+- [ ] verify-heavy on Windows. CI's first run of `just verify-heavy`
+      (2026-12-07, run 47910437402) checked kyubi-matrix's and
+      kyubi-tor's island crates under the Verus driver on Linux, and on
+      Windows stopped in kyubi-matrix with "Option 'edition' given more
+      than once". The rustc command cargo gave the driver there was
+      39,141 characters long, past Windows' 32,767-character limit, so
+      cargo would pass it through an `@` argument file; that the driver
+      then reads `--edition` twice is inferred, not read in its source.
+      CI's verify job runs `verify-heavy` on Linux only since then. Done
+      when the Windows job runs it too, through a Verus release that
+      handles the argument file or a shorter command line, or when the
+      limit is reported upstream and recorded in
+      docs/implementation/verus.md.
+
 ## Feature modules
 
 The module path is built (2026-12-03): `kyubi-feature-api` (trait, gate,
