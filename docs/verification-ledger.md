@@ -15248,3 +15248,239 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   holds this proof alone; with it and the proofs of the account state,
   the removal and cross-verification in the tree, the gate gave 3,342
   verified and 9 errors, the items of the layout's profiles.
+
+### 2026-12-07, Custom-event edits and reaction rows, not verified
+
+- **Component and properties**:
+  [39. Custom-event edits and reaction rows](verification.md#39-custom-event-edits-and-reaction-rows),
+  in the new `kyubi-core::custom_event`. Attempted: CE-1 to CE-13, the
+  last of the decisions verification.md listed as without a section:
+  which edit of a custom event applies, and how a reaction row is
+  grouped
+  ([features-and-mscs.md](features-and-mscs.md#limits-of-the-module-path),
+  "Module-side aggregation").
+  - `applied_edit` takes the item the edits name (`Parent`: room,
+    sender, type, and whether it is a state event, an edit, an
+    annotation, encrypted, redacted), the account's user, and the edits
+    held (`EditSeen`: a `Stamp`, room, sender, type, and whether it is a
+    state event, has an `m.new_content`, is encrypted, is redacted). Its
+    `ensures` is `spec_applied`: the place of a valid edit
+    (`spec_valid_edit`) that no other edit takes the place of
+    (`spec_edit_overtakes`: a valid edit that is later, or not told
+    apart and given later), or nothing where no edit is valid.
+  - `reaction_row` takes the item, the account's user and the reactions
+    held (`ReactionSeen`: a `Stamp`, room, sender, key, redacted, sender
+    ignored). Its `ensures` is `spec_row`: every place of a group stands
+    for its sender under the group's key (`spec_stands`: counted,
+    `spec_counted`, and before every other counted reaction of that
+    sender and key), every such place is in the row, no group is empty,
+    no two share a key, the places of a group and the groups by their
+    first places stand in order (`spec_reaction_before`), and each group
+    names the account's own place (`spec_mine`).
+  - A `Stamp` is where an event stands in time: still on its way, or its
+    `origin_server_ts` and its event ID's bytes. `spec_earlier` orders
+    two: arrived before pending, then the timestamp, then the ID in the
+    order of its bytes (`spec_id_before`).
+  - Fifteen lemmas state CE-1 to CE-12 over the specification functions:
+    what a valid edit is and that only one applies (two, CE-1); that
+    none applies exactly when none is valid (CE-2); that no valid edit
+    is later than the one that applies (CE-3); that IDs are ordered by
+    their bytes and that "earlier" is a total order up to events it does
+    not tell apart (two, CE-4); one answer (CE-5); that the order given
+    decides only between edits still on their way (CE-6); that a row
+    holds only counted reactions, and none for an item that carries none
+    (two, CE-7); one count for a user and key, and a place for every
+    counted reaction (two, CE-8); the earliest first, and that a
+    reaction no earlier than those counted moves nothing (two, CE-9);
+    the account's own place (CE-10); one row (CE-11); and that the order
+    given decides nothing once all have arrived (CE-12).
+
+  Proved at the frozen-spec commit, without a hint: the private
+  `earlier`, `valid_edit`, `counted` and `reaction_before`; both lemmas
+  of CE-1, the lemma of CE-2 and
+  `lemma_ce7_only_counted_reactions_are_in_a_row`. Not proved, left to
+  the verus-prover, each failing on body obligations alone: the private
+  `id_before`, `stands`, `placed`, `key_met` and `group_of`;
+  `applied_edit` and `reaction_row`; and the other thirteen lemmas. So
+  of the properties only CE-1 and CE-2 are stated by lemmas that verify,
+  and neither holds of `applied_edit` until its body is proved: no
+  property is proved yet.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)), in a T3 Code child task
+    (Claude Code harness) in a git worktree of its own: milestone M6,
+    task R6-C. The session was a delegated task told to read the agent
+    definition and follow it, not one started from that definition, so
+    the definition's effort (xhigh) did not apply: the harness ran it
+    with a reasoning-effort setting of 80. No switch of model. The
+    harness's advisor tool was called once before anything was written,
+    after the reading and with the design half settled. It said: to
+    write both halves as functions of the events held, as `tally` is,
+    and not as a fold with a rule for when it is stepped; to take the
+    specification's order of edits and not matrix-sdk-ui's, as a reading
+    with a question, since the SDK applies no edit to a custom type and
+    the poll tally's reason to follow ruma does not carry over; to take
+    the event ID as bytes, so that the comparison is the core's; to say
+    which copy wins when an event is held twice, and to state "one
+    answer" so that it survives that; to mark as readings a redacted
+    item, an edit that cannot be decrypted, an edit of the account's own
+    on its way, the encryption condition and the same-room check; to
+    decide for each rule of the row whether it is the core's or the
+    service's; to walk a back-filled and a live list through the row's
+    order, since `1` to `9` act on it; to stop at the row, with no
+    toggle; and to run `just quick` on the untouched tree first. All of
+    it was taken up. The agent had by then chosen the specification's
+    order and bytes for the ID, and had been weighing a function for the
+    toggle, which it dropped. A second call follows the frozen-spec
+    commit; what it changes, if anything, is in a later commit and is
+    recorded here by that commit.
+  - Proof: none yet.
+
+- **Size**: 202 exec lines and 590 proof lines (150 spec, 440 proof, of
+  which 344 are the fifteen lemmas' statements), ratio 2.9, in the new
+  `custom_event.rs`. No proof body is written. Counted by a script over
+  the formatted source, written again to the definition the first entry
+  of 2026-11-29 gives; on the frozen `members.rs` it gives 99, 61 and
+  148 where that entry gives 98, 61 and 149. `fmt.rs` gained the `Debug`
+  impls of the five types, which print the flags a rule reads, a
+  timestamp and counts, and an event ID's length and never its bytes.
+  The shell tests are a file of their own in `kyubi-feature-api`.
+
+- **Effort**: one session, from about 16:58 UTC to the frozen-spec
+  commit, whose time the history gives. Reading (the brief's documents,
+  the design's passage, the specification's two sections at v1.19 and
+  matrix-sdk-ui's aggregation code) until 17:05; the advisor's first
+  call; the module drafted outside the crate from 17:06, with the
+  release's `verus` binary and the API-safety check on a root file that
+  holds it alone (4 to 20 s a run), while the baseline `just quick` ran
+  on the untouched tree (3,521 verified and 0 errors in `kyubi-core`).
+  Six runs of the draft: the first stopped at the API-safety check (an
+  index into a `Vec`), the second at a quantifier with no trigger, the
+  third was well formed (13 verified, 26 errors, with the rlimit spent
+  on one lemma's empty body), the fourth and fifth, after the maps of
+  CE-6 and CE-12 and a lemma added to CE-7, gave 13 and 27, and the
+  sixth, after the probe and the second lemma of CE-9, 13 and 28. The
+  shell tests were written next and ran against the module's bodies in a
+  scratch crate at 17:23; six mutations of the bodies took until 17:27.
+  The probe of the lemmas (Spec review) took thirteen runs from 17:29 to
+  17:38, six of the whole module and seven focused. The documents
+  followed. In the crate, `just quick` in this worktree's own build
+  directory passed md-check, skills-check, reuse, fmt-check and clippy
+  on both workspaces with warnings denied, and stopped at the gate on
+  `kyubi-core` as intended: 3,534 verified and 28 errors, where the
+  untouched tree gave 3,521 and 0. The 28 are the seven functions and
+  thirteen lemmas above with each failing loop counted apart, in 40
+  diagnostics: 31 postconditions, 6 index bounds and 3 preconditions of
+  private calls, every one in `custom_event.rs`. The run's notes are all
+  of an index that the function's `requires` or an earlier clause of the
+  same `ensures` bounds, none of a cast. The stages it did not reach
+  were run after it in the same directory: the gate on `kyubi-socks`
+  (124 verified, 0 errors) and the plain builds of both verified crates
+  passed. It ran three times with the same result; after the last, one
+  sentence of this entry changed, and the Markdown checks ran again.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none new. An index into a `Vec` fails
+  the API-safety check (the companion's gotcha 9), so `reaction_row`
+  reads its places through `as_slice`, and the frozen body builds each
+  group whole and pushes it. `matches` followed by `&&` takes an
+  implication to its right into the conjunction (Notes).
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the specifier checked
+  the specification against:
+  - the Matrix specification at v1.19, read in its source at the `v1.19`
+    tag (`content/client-server-api/modules/event_replacements.md` and
+    `event_annotations.md`): the six conditions of a valid replacement,
+    the order of replacements by `origin_server_ts` and then event ID,
+    what a redaction does to an edit and to the original, "should" for
+    an edit of an encrypted event, and the four rules for counting
+    annotations;
+  - matrix-sdk-ui 0.20.0 and matrix-sdk-common 0.20.0 in the cargo
+    registry, for what the SDK does with the events it aggregates
+    itself: `resolve_edits` and `edit_item`
+    (`timeline/controller/aggregations.rs`),
+    `check_validity_of_replacement_events` (`edit_validation.rs`) and
+    `ReactionsByKeyBySender` (`timeline/event_item/mod.rs`). The section
+    says where it departs from them and why;
+  - section 31's reading of a relation-only event (RN-5), which this
+    section leaves as it is: an edit is hidden as a row of its own
+    whether or not it is valid here;
+  - that each failing obligation is the body's: Verus reported
+    postconditions, index bounds and preconditions of private calls, and
+    nothing about a specification;
+  - rules written apart, in `kyubi-feature-api`'s
+    `tests/it/custom_event.rs` (fifteen tests): for the edit, a filter
+    by validity and the greatest by a key of arrival, timestamp and ID
+    bytes; for the row, a sort by that key, a map of each user's first
+    reaction under a key, and a grouping. They ran against the module's
+    bodies in a scratch crate that depends on `kyubi-core` alone. Six
+    mutations of the bodies (a tie the other way, the encryption
+    condition dropped, the key left out of a user's count, the ID order
+    reversed, a pending reaction of another user counted, `mine` set for
+    the wrong user) each failed two to four of them. CI is the first to
+    run them in `kyubi-feature-api`
+    ([D72](architecture.md#decision-records));
+  - a probe of the lemmas, in a copy of the module outside the
+    repository that was not kept and is not passed to the prover: with
+    proof bodies written for them, Verus proved the lemmas of CE-1 to
+    CE-8 and CE-10 and `lemma_ce9_the_earliest_first`, with one clause
+    of CE-8 assumed (that a group holds no more places than there are
+    reactions). The lemmas of CE-11 and CE-12 and
+    `lemma_ce9_a_later_reaction_moves_nothing` were not tried, and no
+    exec body was: that they hold rests on the tests above, which check
+    CE-9's second lemma over every list of up to two reactions and 1,500
+    longer ones with every kind of reaction added, and CE-12 over
+    arrangements, reversals and doublings of the lists it speaks of, and
+    on the specifier's reading: `spec_earlier` is a strict weak order,
+    `spec_reaction_before` breaks its ties by place and so is a strict
+    total order of the places, and a row is the standing places grouped
+    by key in that order.
+
+  The probe changed the specification once, before it was frozen: the
+  draft's lemma of CE-6 stated
+  `one matches Some(p) && other matches Some(q) ==> ..`, which Verus
+  reads as "`one` is `Some`, and ..", false whenever no edit applies. It
+  is now `one matches Some(p) ==> (other matches Some(q) ==> ..)`. Three
+  more changes came from the review before the freeze: the two lemmas
+  about the order given (CE-6, CE-12) take their "same items" hypothesis
+  as two maps, since the pair of nested quantifiers first written
+  looped; the lemma for a counted reaction's place also states which
+  copy stands where the order does not tell two apart; and CE-9 gained
+  its second lemma, so that "a later reaction moves no group", which the
+  reading of the order rests on, is stated and not only said.
+
+  The readings are in section 39, and two questions put them to the
+  owner: [Q223](open-questions.md#for-the-user) (the specification's
+  order of edits against matrix-sdk-ui's, the encryption condition, an
+  edit that cannot be decrypted, an edit still on its way) and
+  [Q224](open-questions.md#for-the-user) (a row ordered by its earliest
+  reactions and not by count, whether the SDK's own rows take the same
+  order, what a row counts).
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: the aggregation service's keeping of events, its
+  conversions and its reading of the send queue, which are I/O and
+  conversion at the boundary and are not built; the parsing of a
+  relation and of `m.new_content` (EX-5). Section 39's **Not proved**
+  lists what the functions take on trust.
+
+- **Notes**: The two halves are functions of everything the service
+  holds, not steps of a state, as `tally` is: a fold would need a rule
+  for when it is stepped, and a batch gets "a redaction before its edit"
+  and "an edit before its original" for free. The answers name places,
+  which are good for the list given and no longer; the section says so
+  and walks a failed send and a late redaction through it. Whether
+  matrix-sdk-ui fills the reactions of a custom item is still Q49; the
+  source suggests it does (features-and-mscs.md), in which case
+  `reaction_row` is asked only if the owner wants the core's order for
+  every row (Q224).

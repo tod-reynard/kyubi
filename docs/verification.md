@@ -78,6 +78,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [36. Timeline list](#36-timeline-list)
   - [37. Theme contrast](#37-theme-contrast)
   - [38. Member order and filter](#38-member-order-and-filter)
+  - [39. Custom-event edits and reaction rows](#39-custom-event-edits-and-reaction-rows)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -137,8 +138,9 @@ are listed there. Every attempt, successful or not, is recorded in
 | 36 | Timeline list | `kyubi-core::timeline_list` | TL-1 to TL-14 | After every diff of a timeline's rows the panel's list holds the rows eyeball-im leaves in the mirror, and only the rows the diff names are measured again; the selection rests only on a row KS-35 allows, moves to the nearest such row without wrapping, stays on its row wherever a batch moves it, and gives way to the nearest row that is left when its own is gone, never to a row that is new; older rows are asked for only near the start of the list, one request at a time, and never once the start of the timeline is reached ([ui-and-keyboard.md](ui-and-keyboard.md#the-timeline)) |
 | 37 | Theme contrast | `kyubi-core::theme` | BC-1 to BC-5 | A theme's findings are exactly the pairs the design names whose colours lack their contrast: each text token on each surface below 4.5:1, the focus ring, the border, the accent and each account colour beside each surface below 3:1, by WCAG's ratio over the sanitizer's luminance table; each once, in one order ([ui-and-keyboard.md](ui-and-keyboard.md#theme-files-and-tokens)) |
 | 38 | Member order and filter | `kyubi-core::members` | MB-1 to MB-7 | The members view lists exactly the members its filter matches, each once; creators first, then by power level and by name, members the rule does not tell apart in the order given; the rule orders every two members, the list is the only one it allows, and a filter never reorders ([ui-and-keyboard.md](ui-and-keyboard.md#views), MSC4289) |
+| 39 | Custom-event edits and reaction rows | `kyubi-core::custom_event` | CE-1 to CE-13 | Only a valid edit of a custom event applies (one of the event's room, sender and type, no state event, with an `m.new_content`, not redacted, and encrypted where the event is), and of the valid ones the most recent, by timestamp and then by the larger event ID, in whatever order they arrived; a reaction row counts each user once for a key, leaves out redacted reactions and those of ignored users, and stands in the order of its earliest reactions, so a later reaction moves no group ([features-and-mscs.md](features-and-mscs.md#limits-of-the-module-path), Matrix v1.19) |
 
-Components 8 to 38 are decisions that
+Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
 ([Placement under D15](#placement-under-d15)). Their module names are
 proposed.
@@ -410,6 +412,7 @@ existing one:
 | Which call on a timeline panel's list follows each diff of its rows; where the selection stands, where it goes on a move and where it stands once the rows have changed; and when the panel asks its account's actor for older rows | [36. Timeline list](#36-timeline-list) | [ui-and-keyboard.md](ui-and-keyboard.md#the-timeline) |
 | Which of a theme's colours lack the contrast the design asks of them, and whether two colours have a given contrast | [37. Theme contrast](#37-theme-contrast) | [ui-and-keyboard.md](ui-and-keyboard.md#theme-files-and-tokens) |
 | Which of a room's members the members view lists under a filter, and in which order | [38. Member order and filter](#38-member-order-and-filter) | [ui-and-keyboard.md](ui-and-keyboard.md#views), MSC4289 |
+| Which edit of a custom event applies, and whether any does; which reactions a reaction row counts, how it groups them, in which order, and which group holds the account's own | [39. Custom-event edits and reaction rows](#39-custom-event-edits-and-reaction-rows) | [features-and-mscs.md](features-and-mscs.md#limits-of-the-module-path), Matrix v1.19 |
 
 #### Decisions without a section yet
 
@@ -437,20 +440,21 @@ may be written in a shell crate meanwhile:
   component 17. Two decisions of the image pipeline that the design does
   not list have no section: the size an image is scaled to and the
   format it is encoded in ([TODO.md](../TODO.md));
-- from [features-and-mscs.md](features-and-mscs.md): module-side
-  aggregation (whether a gate change means an open timeline is built
-  again landed as EF-11 of component 30 on 2026-12-05; the check of each
-  module's egress declaration landed as RG-9 and RG-10 of component 29,
-  and the slash-command split as component 32, both on 2026-12-05) other
-  than the poll tally, which landed as component 26 on 2026-12-03: which
-  edit of a custom event applies and how a reaction row is grouped (the
-  room predicates, "can send" in rooms of version 12 included, are GT-6;
-  which account pages a space's hierarchy is component 28 and the thread
-  badge, notify and treat-as-subscribed rules are component 27, both
-  since 2026-12-03; duplicate detection at startup is component 29,
-  filter terms 2 and 3 with the claim set and the deny-list table are
-  component 30, and the renderer key and fallback-row choice are
-  component 31, all three since 2026-12-03);
+- from [features-and-mscs.md](features-and-mscs.md): none since
+  2026-12-07, when the rest of module-side aggregation, which edit of a
+  custom event applies and how a reaction row is grouped, landed as
+  component 39 (the poll tally landed as component 26 on 2026-12-03;
+  whether a gate change means an open timeline is built again as EF-11
+  of component 30 on 2026-12-05; the check of each module's egress
+  declaration as RG-9 and RG-10 of component 29, and the slash-command
+  split as component 32, both on 2026-12-05; the room predicates, "can
+  send" in rooms of version 12 included, are GT-6; which account pages a
+  space's hierarchy is component 28 and the thread badge, notify and
+  treat-as-subscribed rules are component 27, both since 2026-12-03;
+  duplicate detection at startup is component 29, filter terms 2 and 3
+  with the claim set and the deny-list table are component 30, and the
+  renderer key and fallback-row choice are component 31, all three since
+  2026-12-03);
 
 Until a decision has property IDs, nothing checks that its code is
 properly verified, so this list is the record of that gap and shrinks
@@ -468,7 +472,9 @@ account-state transitions into [18. Account state](#18-account-state);
 the keymap conflict findings into
 [15. Keyboard tools](#15-keyboard-tools), where palette ranking landed
 on 2026-11-29 (KT-9 to KT-11) and they did on 2026-12-07 (KT-12 to
-KT-18). The rest need sections of their own. Nothing of
+KT-18). The rest need sections of their own; the last of them, what was
+left of module-side aggregation, got its section on 2026-12-07
+(component 39). Nothing of
 [ui-and-keyboard.md](ui-and-keyboard.md#what-kyubi-core-decides)'s table
 is on the list since 2026-12-07: its last entries landed as components
 34 and 36, as SL-6 to SL-11 of component 32, as component 37 and as
@@ -11104,6 +11110,313 @@ prover may sort otherwise. The proof of 2026-12-07 kept the frozen body.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 39. Custom-event edits and reaction rows
+
+**Purpose.** matrix-sdk-ui folds related events onto their target for a
+closed set of kinds, and a feature module cannot add one
+([features-and-mscs.md](features-and-mscs.md#limits-of-the-module-path)):
+an edit of a custom event is not applied, and whether the reactions of a
+custom item are filled is
+[Q49](open-questions.md#settled-by-a-test-or-prototype). A module that
+needs either aggregates itself: a service keeps the events that relate
+to an item, and "the aggregation itself is a `kyubi-core` function over
+plain data (D15): which responses count in a poll tally, which edit of a
+custom event applies, how a reaction row is grouped". The tally is
+component 26; the other two are here, in `kyubi-core::custom_event`.
+Specified 2026-12-07 by the verus-specifier (ledger entry "Custom-event
+edits and reaction rows"); the proofs are the verus-prover's and are
+open ([TODO.md](../TODO.md)). No shell code calls it: no module edits a
+custom event or draws a reaction row of its own yet, and the service is
+not built.
+
+The rules are the Matrix specification's, read on 2026-12-07 at v1.19
+([Event replacements](https://spec.matrix.org/v1.19/client-server-api/#event-replacements),
+[Event annotations and reactions](https://spec.matrix.org/v1.19/client-server-api/#event-annotations-and-reactions))
+in the specification's source at its `v1.19` tag
+(`content/client-server-api/modules/event_replacements.md` and
+`event_annotations.md`):
+
+- a replacement is valid when it and the original have "the same
+  `room_id`", "the same `sender`" and "the same `type`", neither has "a
+  `state_key` property", the original does "not, itself, have a
+  `rel_type` of `m.replace`", and the replacement "(once decrypted, if
+  appropriate)" has "an `m.new_content` property". "If any of these
+  criteria are not satisfied, implementations should ignore the
+  replacement event";
+- "Clients should render the content of the **most recent** valid
+  replacement event. The most recent event is determined by comparing
+  `origin_server_ts`; if two or more replacement events have identical
+  `origin_server_ts`, the event with the lexicographically largest
+  `event_id` is treated as more recent";
+- a redacted edit "removes that edit revision", and redacting "the
+  *original* message in effect removes the message, including all
+  subsequent edits";
+- "If the original event was encrypted, the replacement should be too";
+- of annotations: "Multiple identical annotations (i.e., with the same
+  event `type` and annotation `key`) from the same user (i.e., events
+  with the same `sender`) should be treated as a single annotation";
+  those "sent by ignored users should be excluded from the count"; "When
+  an annotation is redacted, it is removed from the count"; and
+  "Implementations should ignore any annotation event which refers to an
+  event which itself has an `m.relates_to` with `rel_type: m.annotation`
+  or `rel_type: m.replace`".
+
+matrix-sdk-ui 0.20.0 does otherwise for the events it aggregates itself
+(read 2026-12-07 in the cargo registry:
+`timeline/controller/aggregations.rs`, `resolve_edits` and `edit_item`;
+matrix-sdk-common 0.20.0, `edit_validation.rs`;
+`timeline/event_item/mod.rs`, `ReactionsByKeyBySender`). It takes the
+edit whose event stands last in the timeline, an edit of the account's
+own that is on its way first, and checks the validity of that one edit,
+so an invalid last edit leaves the original and not the valid edit
+before it. It keeps a row's keys, and the users under a key, in the
+order they were first applied, and moves the last one into the place of
+one that is removed. The poll tally follows ruma so that a poll shows
+one result whichever of the two tallied it; here there is nothing to
+agree with, since the SDK applies no edit to a custom type, and the
+service has no timeline position for an event it back-filled. So this
+section follows the specification's text
+([Q223](open-questions.md#for-the-user),
+[Q224](open-questions.md#for-the-user)).
+
+*Sketch (as frozen):*
+
+```rust
+pub struct Stamp<'a> { pub pending: bool, pub ts: u64, pub id: &'a [u8] }
+pub struct Parent { pub room: u64, pub sender: u64, pub kind: u64, pub state: bool,
+                    pub replaces: bool, pub annotates: bool, pub encrypted: bool,
+                    pub redacted: bool }
+pub struct EditSeen<'a> { pub stamp: Stamp<'a>, pub room: u64, pub sender: u64, pub kind: u64,
+                          pub state: bool, pub new_content: bool, pub encrypted: bool,
+                          pub redacted: bool }
+pub struct ReactionSeen<'a> { pub stamp: Stamp<'a>, pub room: u64, pub sender: u64, pub key: u64,
+                              pub redacted: bool, pub ignored: bool }
+pub struct ReactionGroup { pub key: u64, pub senders: Vec<usize>, pub mine: Option<usize> }
+
+pub fn applied_edit(parent: &Parent, own: u64, edits: &[EditSeen<'_>]) -> (applied: Option<usize>)
+    ensures spec_applied(*parent, own, edits@, applied);
+pub fn reaction_row(parent: &Parent, own: u64, reactions: &[ReactionSeen<'_>])
+    -> (row: Vec<ReactionGroup>)
+    ensures spec_row(*parent, own, reactions@, row@);
+```
+
+`Parent` is the item the related events name, as the service holds it:
+the room it arrived in, its sender, its type (after decryption where it
+was decrypted), whether it has a `state_key`, whether its own relation
+has the `rel_type` `m.replace` or `m.annotation`, whether it arrived
+encrypted, and whether it is redacted. `own` is the user of the account
+the service works for. An `EditSeen` is an event whose relation names
+the item with `m.replace`; `new_content` says whether its content,
+decrypted where it is encrypted, has an `m.new_content`, and is `false`
+for an edit that could not be decrypted. A `ReactionSeen` is an
+`m.reaction` event whose relation names the item with `m.annotation`;
+`ignored` says whether its sender is on the account's list of ignored
+users. Rooms, users, event types and reaction keys are the shell's
+interned keys: two are equal exactly when the strings are.
+
+A `Stamp` says where an event stands in time: its `origin_server_ts` and
+its event ID as bytes, or `pending` for an event of the account's own
+that is still on its way, queued or sent and not yet returned by the
+homeserver, whose timestamp and ID are then not read. One event is
+*earlier* than another when it has arrived and the other is still on its
+way; or both have arrived and it has the lower timestamp, or the same
+timestamp and the ID that comes first in the order of the IDs' bytes, an
+ID before any longer ID that starts with it. Of two events still on
+their way neither is earlier. An event ID is ASCII, and for UTF-8 the
+order of the bytes is the order of the code points, which is what
+"lexicographically" is read as.
+
+`applied_edit` answers the place in `edits` of the edit whose
+`m.new_content` replaces the item's content, or `None` where the item's
+own content shows. `reaction_row` answers the row's groups, the first to
+draw first. A group holds its key, the places in `reactions` of the
+reactions it counts, one for each user and the earliest first, so that
+its count is their number, and the place among them of the account's own
+reaction.
+
+**When the service asks.** Both are functions of everything the service
+holds for an item, not steps of a state: it asks again whenever that
+changes (an event arrives, is redacted or decrypted; an event of the
+account's own is queued, returned or cancelled; the list of ignored
+users changes) and passes all it holds each time. An answer names places
+in the list it was given and is good for that list alone, so the service
+turns each place into the event it holds there at once and keeps no
+place across a change. Two runs were walked through this before it was
+frozen. An edit of the account's own is queued and its send fails: while
+the send queue holds it, it is given as still on its way and its content
+shows; when the queue reports it cancelled, the service drops it and
+asks again, and the content before it shows. A redaction of the applied
+edit arrives after the row was drawn: the service marks the edit
+redacted and asks again, and the place the earlier answer named is not
+read again.
+
+**Properties.**
+
+- CE-1. A valid edit. Only a valid edit applies: one of the item's room,
+  sender and type, that is no state event, has an `m.new_content` and is
+  not redacted, that is encrypted where the item arrived encrypted, and
+  that is the account's own where it is still on its way.
+- CE-2. No edit of what cannot be edited. No edit applies to an item
+  that is redacted, to a state event, or to an item that is itself an
+  edit. `applied_edit` answers `None` exactly when none of the edits is
+  valid.
+- CE-3. The most recent valid edit. Of the valid edits the one that
+  applies is the latest: no valid edit is later than it. So a valid edit
+  still on its way applies before any that arrived; of edits that
+  arrived the one with the latest timestamp, and of those with one
+  timestamp the one with the larger event ID. Of valid edits the order
+  does not tell apart, the one given last applies: of two still on their
+  way that is the one queued last, and of an event given twice it is the
+  later copy.
+- CE-4. The order of events. "Earlier" is a total order up to events it
+  does not tell apart: no event is earlier than itself, of two at most
+  one is earlier, the order carries over an event in between, and so
+  does being told apart. It tells two events apart unless both are still
+  on their way, or both arrived with one timestamp and one ID. Event IDs
+  stand in the order of their bytes, which orders every two different
+  IDs.
+- CE-5. One answer. Two answers that meet CE-1 to CE-3 for the same item
+  and edits are the same answer, so it does not depend on how the edits
+  are searched.
+- CE-6. The order given decides only between edits still on their way.
+  Two lists that hold the same edits, in any order and each any number
+  of times, have an answer together or not at all, and their answers are
+  both still on their way, or have one timestamp and one event ID. So a
+  list back-filled from `/relations`, newest first, and one built as
+  events arrived give the same edit, also when both sources delivered an
+  event.
+- CE-7. What a row counts. A reaction is counted when the item can carry
+  reactions (it is not redacted, and is itself neither an edit nor an
+  annotation) and the reaction is of the item's room, not redacted, not
+  sent by an ignored user, and the account's own where it is still on
+  its way. Every place a row holds is a counted reaction with its
+  group's key, and the row of an item that carries none is empty.
+- CE-8. One count for a user and key. A row has one group for each key a
+  counted reaction has, and no two groups share a key. A group holds one
+  place for each user with a counted reaction of its key, whatever the
+  number of that user's reactions with it: no place twice, no two places
+  of one user, and for every counted reaction a place of its sender's
+  under its key. The place is the user's earliest such reaction, and of
+  copies the order does not tell apart the one given first. No group is
+  empty, and a group holds no more places than there are reactions.
+- CE-9. The earliest first. Within a group no place holds a reaction
+  earlier than the place before it, the first place holds the earliest
+  counted reaction with the group's key, and no group's first reaction
+  is earlier than that of the group before it. A reaction that is no
+  earlier than any counted one moves nothing: every group keeps its
+  place, its key and its places, with at most the new place after them,
+  and at most one group is new, the last. So only a reaction dated
+  before one already counted, or the loss of a group's first reaction,
+  changes where a group stands; the order does not follow the counts.
+- CE-10. The account's own reaction. A group names a place as `mine`
+  exactly when a counted reaction with the group's key is the account's
+  own; the place is one of the group's and holds a reaction the account
+  sent.
+- CE-11. One row. Two rows that meet CE-7 to CE-10 for the same item and
+  reactions are the same row, group for group and place for place.
+- CE-12. The order given decides nothing once all have arrived. Take two
+  lists that hold the same reactions, in any order and each any number
+  of times, none still on its way, in which one event ID at one
+  timestamp is one user's reaction with one key. Their rows have the
+  same keys in the same order, and under each key the same users in the
+  same order, by reactions with the same timestamp and ID. Reactions
+  still on their way stand last, in the order given, which is the order
+  they were queued in.
+- CE-13. Determinism and totality. `applied_edit` and `reaction_row`
+  have no precondition, never panic, and their answers depend only on
+  their arguments.
+
+Readings chosen on 2026-12-07 where the design and the specification do
+not decide, for the owner. For the edit
+([Q223](open-questions.md#for-the-user)):
+
+- The most recent edit is the specification's, by timestamp and then
+  event ID, and not matrix-sdk-ui's, by place in the timeline. An
+  invalid edit is passed over for the valid one before it, where the SDK
+  shows the original. A custom item's edits may so resolve differently
+  from an `m.room.message`'s in the same timeline when edits arrive out
+  of the order of their timestamps.
+- An edit of an item that arrived encrypted counts only if it arrived
+  encrypted too. The specification says "should"; matrix-sdk-common
+  0.20.0 refuses it (`ReplacementNotEncrypted`), and without the rule a
+  homeserver could replace what an encrypted message shows with content
+  it wrote itself. A clear item takes an edit of either kind.
+- An edit that could not be decrypted is no edit until it is: its
+  `m.new_content` cannot be read, so an earlier valid edit, or the
+  item's own content, shows meanwhile, and nothing says that a later
+  edit is waiting.
+- An edit of the account's own that is still on its way is the latest,
+  as matrix-sdk-ui has it, and of two the one queued last, as PL-19 has
+  it for a poll response. It is believed over an edit another of the
+  user's devices sent meanwhile, until its echo arrives.
+- The type compared is the event's type string, so an edit sent under a
+  type's unstable name does not apply to an item sent under its stable
+  name.
+- An item that is itself an annotation can be edited: none of the six
+  conditions refuses it. The specification notes that an edit cannot
+  change a reaction's relation, which leaves nothing to edit in an
+  `m.reaction`; a custom annotation with content of its own is another
+  matter.
+- Where two edits have one timestamp and one event ID the one given last
+  applies. They are the same event unless the service holds an event
+  twice.
+
+For the row ([Q224](open-questions.md#for-the-user)):
+
+- The groups stand in the order of their earliest reactions, not of
+  their counts and not of arrival. `1` … `9` toggle the nth reaction of
+  the selected row
+  ([ui-and-keyboard.md](ui-and-keyboard.md#timelineevent)), and an order
+  by count would move a group between the look and the key press when
+  someone else reacts. Element Web orders by count (inferred from
+  recall, not read for this section).
+- The row counts `m.reaction` events alone, and groups them by key
+  alone. The specification leaves counting each event type apart to the
+  implementation; no other annotation type is specified.
+- An item that is redacted has no row, as matrix-sdk-ui drops a redacted
+  item's aggregations. The specification does not say.
+- A reaction of the account's own that is still on its way is counted,
+  and stands after every reaction that arrived.
+- Of one user's several reactions with one key the earliest stands for
+  the user, so a copy that arrives later does not move the user within
+  the group.
+- Keys are compared as the strings they are: an emoji with and without a
+  variation selector are two keys.
+- `mine` is a place, not a flag, so that a later rule for toggling a
+  reaction can name the event to redact. That rule is not in this
+  section: `RowAction` and the toggle are left as they are.
+
+**Not proved.** That the service gives every event that relates to the
+item and none that relates to another, by the relation in the event's
+cleartext part, which is where the specification puts it for an
+encrypted event; that it gives each event once, with the facts it holds
+for it now, and drops a pending event once its echo is among those held,
+or the queue reports it cancelled (CE-6 and CE-12 say what a second copy
+changes: nothing for an edit, and nothing for a reaction whose copies
+have the same facts); that an interned key stands for one string, and
+two strings have two keys; that the room of an event is the room it was
+delivered in, which a sync response and `/relations` name and the
+event's own JSON need not; that the timestamps are the events'
+`origin_server_ts`, which the sending server chooses, so a server can
+date its users' events as it likes; that `new_content` is read from the
+decrypted payload of an encrypted edit and never from its cleartext
+part; that `ignored` is read from the account's `m.ignored_user_list` as
+it stands when the service asks; that only `m.reaction` events with a
+relation that parses, a key included, are given as reactions; that an
+event given as still on its way is one the account's send queue holds,
+which the core checks only as far as its sender being the account's
+user. That the renderer shows the `m.new_content` of the edit answered
+with the item's own relation left as it is ("Applying `m.new_content`"),
+draws the groups in the order answered with each group's count, and uses
+a place only for the list it was computed from. A row drawn by the
+fallback for an edit stays hidden under RN-5 whether or not this section
+finds the edit valid. Edits of `m.room.message` events and the reactions
+of the items matrix-sdk-ui fills are the SDK's and do not pass through
+here. The frozen bodies are quadratic in the number of reactions; CE-11
+fixes the answer, so the prover may build the row otherwise.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -11262,6 +11575,7 @@ island lands.
 | Timeline list | `kyubi-matrix` | In `tests/timeline_list.rs`: every run of up to three `VectorDiff`s, places past the end included, on lists of up to three rows, where the core's call carried out on a plain list must leave what eyeball-im's own `apply` leaves in the mirror, and the core refuses exactly the diffs `apply` panics on; the design's table row by row; the selected row's place and every move on every list of up to five rows against a rule over the places the selection may rest on; the selection after a change, for every list of up to three rows over five keys against a rule written with the standard library's searches, and through eyeball-im's diffs for the cases the panel meets; and every run of up to five events of the back-pagination watch against a history of the run kept apart from the watch |
 | Theme contrast | `kyubi-ui` | In `contrast_tests`: the answer for both needs against WCAG 2.2's formula in floating point, over every pair of 270 colours and every pair of greys, a pair within a hundredth of a ratio left open; the usual examples at 4.5:1 and 3:1; the design's sentence written as a table, which a theme of one colour fails whole, in order, for 0, 1, 8 and 11 account colours, and a theme of black on white passes; and one foreground, one surface or the hint labels' background changed, which fails exactly the table's pairs for it |
 | Member order and filter | `kyubi-ui` | In `member_order_tests`, against a rule written apart with the standard library, a stable sort by a key and a search over the name's windows: every list of up to two members of forty-eight kinds (both creator flags, four power levels, six names, one empty) and a sample of the lists of three, under six filters; that a filter keeps each member it matches once and no other, and that the list without a filter is a permutation; the rule's cases, the smallest and largest power level included; and that the list under a filter is the list without one with the dropped places taken out |
+| Custom-event edits and reaction rows | `kyubi-feature-api` | In `tests/it/custom_event.rs`, against rules written apart with the standard library (for the edit, a filter and the greatest by a key of arrival, timestamp and ID bytes; for the row, a sort, a map of each user's first reaction under a key, and a grouping): every list of up to two edits of forty-eight kinds (six stamps, valid and with each condition failing alone) and a sample of the lists of three, under six kinds of event and both as its sender and as another user; each condition alone; a clear edit of an encrypted event; the timestamp and then the ID, an ID that another starts with included; a redacted edit giving way; an edit still on its way; every arrangement of a list and the list given twice, for CE-6; every list of up to two reactions of a hundred and twenty kinds and 4,000 longer ones from a fixed generator, under four kinds of event; one count for a user and key; the earliest group first; a later reaction added to every such list, for CE-9; the account's own place; and arrangements, a reversal and a doubling of the lists CE-12 speaks of (2026-12-07; nothing calls the module yet) |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

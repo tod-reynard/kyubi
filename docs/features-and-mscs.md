@@ -1356,7 +1356,13 @@ A module cannot add a kind. Consequences:
   filter cannot see the relation (ruma drops unknown content), so the
   edit is admitted as a separate item. Its `latest_edit_json()` on the
   original stays `None`. The renderer stage hides such items, and the
-  module applies edits itself (below).
+  module applies edits itself (below). Which edit applies is
+  `kyubi-core::custom_event`'s `applied_edit` since 2026-12-07 (CE-1 to
+  CE-6 of
+  [verification.md](verification.md#39-custom-event-edits-and-reaction-rows)):
+  the most recent valid one by the Matrix specification's rule, which is
+  not matrix-sdk-ui's for an `m.room.message`
+  ([Q223](open-questions.md#for-the-user)). Nothing calls it yet.
 - **Stable polls are not aggregated by the SDK.** The SDK aggregates
   only `org.matrix.msc3381.poll.*`. A stable `m.poll.start` becomes
   `MsgLikeKind::Other`, and stable responses get no aggregation. The
@@ -1410,7 +1416,17 @@ A module cannot add a kind. Consequences:
   `MsgLikeKind::Other` item is
   [Q49](open-questions.md#settled-by-a-test-or-prototype). Until a test
   shows it does, the reaction row of module items is drawn from the
-  module's own aggregation.
+  module's own aggregation. How such a row is grouped and ordered is
+  `kyubi-core::custom_event`'s `reaction_row` since 2026-12-07 (CE-7 to
+  CE-12 of
+  [verification.md](verification.md#39-custom-event-edits-and-reaction-rows);
+  [Q224](open-questions.md#for-the-user)). Nothing calls it yet. Read
+  2026-12-07 in matrix-sdk-ui 0.20.0 (`timeline/event_item/mod.rs`,
+  `timeline/controller/aggregations.rs`): an item's reactions are a
+  field of `EventTimelineItem` itself, and the reaction aggregation
+  writes it without reading the item's content, which suggests that
+  `Other` items are filled too (an inference from the source, not a
+  test: Q49 stays open).
 
 **Module-side aggregation.** Status: **proposed**. When a module needs
 an aggregation the SDK lacks, it runs a background service with three
@@ -1428,14 +1444,19 @@ function over plain data (D15): which responses count in a poll tally
 (`kyubi-core::poll`, PL-1 to PL-12 in
 [verification.md](verification.md#26-poll-tally), specified on
 2026-12-03), which edit of a custom event applies, how a reaction row is
-grouped. The service converts each related event into core values, folds
-it into the state with the core function, and the renderer reads the
-result. A module that aggregates therefore has a section in `kyubi-core`
-as well as its crate. The module's `EventTypeSpec` lists the relation
-types as `EventRole::Aggregation`, so the filter never shows them as
-items. Read receipts, unread counts and notifications for module items
-still come from the SDK unchanged, because those depend on event IDs,
-not on content.
+grouped (`kyubi-core::custom_event`, CE-1 to CE-13 in
+[verification.md](verification.md#39-custom-event-edits-and-reaction-rows),
+specified on 2026-12-07). The service converts each related event into
+core values, folds it into the state with the core function, and the
+renderer reads the result. As specified there, the two functions of
+component 39 take everything the service holds for an item each time and
+keep no state of their own, so the service asks again whenever what it
+holds changes. A module that aggregates therefore has a section in
+`kyubi-core` as well as its crate. The module's `EventTypeSpec` lists
+the relation types as `EventRole::Aggregation`, so the filter never
+shows them as items. Read receipts, unread counts and notifications for
+module items still come from the SDK unchanged, because those depend on
+event IDs, not on content.
 
 If a feature needs deeper integration than this, it does not belong in a
 module yet. Examples are a new focus mode, or changes to receipt or

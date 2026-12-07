@@ -30,7 +30,9 @@
 //! ([`timeline_list`]). For the members view: which members it lists under
 //! a filter, and in which order ([`members`]). For the theme validator:
 //! which of a theme's colours lack the contrast the design asks of them
-//! ([`theme`]).
+//! ([`theme`]). For the service that aggregates for a feature module:
+//! which edit of a custom event applies, and how a reaction row is grouped
+//! ([`custom_event`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -72,6 +74,8 @@ pub mod capture;
 pub mod composer;
 
 pub mod ctl;
+
+pub mod custom_event;
 
 pub mod device_name;
 

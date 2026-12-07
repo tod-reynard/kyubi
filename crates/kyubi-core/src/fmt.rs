@@ -592,6 +592,63 @@ impl fmt::Debug for crate::members::MemberSeen {
     }
 }
 
+// Module-side aggregation (CE-1 to CE-13). Rooms, users, event types and
+// reaction keys are the shell's interned keys, and who edited or reacted
+// is still not written: the facts the rules read are printed, and counts.
+// An event's ID names an event, so its length is printed, never its bytes.
+impl fmt::Debug for crate::custom_event::Stamp<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Stamp")
+            .field("pending", &self.pending)
+            .field("ts", &self.ts)
+            .field("id_len", &self.id.len())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::custom_event::Parent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Parent")
+            .field("state", &self.state)
+            .field("replaces", &self.replaces)
+            .field("annotates", &self.annotates)
+            .field("encrypted", &self.encrypted)
+            .field("redacted", &self.redacted)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::custom_event::EditSeen<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EditSeen")
+            .field("stamp", &self.stamp)
+            .field("state", &self.state)
+            .field("new_content", &self.new_content)
+            .field("encrypted", &self.encrypted)
+            .field("redacted", &self.redacted)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::custom_event::ReactionSeen<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ReactionSeen")
+            .field("stamp", &self.stamp)
+            .field("redacted", &self.redacted)
+            .field("ignored", &self.ignored)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::custom_event::ReactionGroup {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ReactionGroup")
+            .field("senders", &self.senders.len())
+            .field("mine", &self.mine.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
 // The keymap's conflict findings (KT-12 to KT-18): layers, kinds and places
 // in the keymap, and the shell's numbers for actions.
 debug_variants!(crate::keys::Layer {

@@ -64,10 +64,10 @@ and time is never read.
 `rich_text`, `attachment`, `account_state`, `invite`,
 `key_verification`, `poll`, `thread_rules`, `space`, `registry`,
 `timeline`, `renderer`, `composer`, `settle`, `announce`, `ctl`,
-`timeline_list`, `members`, `theme`, plus `trusted`. The names for
-components 8 to 18 are **proposed**. A new decision gets its own module,
-or a fold into an existing one as verification.md proposes, never a
-helper in the shell crate that needed it.
+`timeline_list`, `members`, `theme`, `custom_event`, plus `trusted`. The
+names for components 8 to 18 are **proposed**. A new decision gets its
+own module, or a fold into an existing one as verification.md proposes,
+never a helper in the shell crate that needed it.
 
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
@@ -192,8 +192,9 @@ From
   filter), `RN-` (renderer choice and fallback row), `SL-` (the
   composer's draft), `IS-` (the idle settle rule), `AN-`
   (announcements), `CT-` (kyubi-ctl's decisions), `TL-` (the timeline's
-  list), `BC-` (theme contrast), `MB-` (member order and filter). The
-  ranges are in the [summary table](../verification.md#summary).
+  list), `BC-` (theme contrast), `MB-` (member order and filter), `CE-`
+  (custom-event edits and reaction rows). The ranges are in the
+  [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
@@ -999,6 +1000,58 @@ the layout); each is in its ledger entry.
   and no assertion of the steps it lacks once `lemma_st14_the_plan` gave
   the four plans; its two quantifiers over pairs of places needed a
   lemma that gives the rank at any place as a function of the place.
+
+Found by the verus-specifier's run of M6 R6-C the same day (the frozen
+spec of component 39, `custom_event`); each is in its ledger entry.
+
+- **`a matches Some(p) && b matches Some(q) ==> c` demands that `a` is
+  `Some`.** The `&&` after a `matches` takes everything to its right,
+  the implication included, so Verus reads the clause as
+  `a is Some && (b is Some ==> c)`. A lemma of the draft had it in its
+  `ensures` and was false whenever `a` was `None`. Write
+  `a matches Some(p) ==> (b matches Some(q) ==> c)`. `matches` followed
+  directly by `==>` reads as meant.
+- **`--expand-errors` prints a clause as Verus read it.** On a lemma
+  that fails it lists each conjunct with the binding structure spelled
+  out (`!(old(one) is Some && true) ==> false` gave the finding above
+  away), so a run of it over each lemma of a frozen spec checks the
+  parse of every clause before a prover meets it.
+- **Probe the lemmas before freezing.** A copy of the module outside the
+  repository, with proof bodies written for the lemmas that need no long
+  induction, took thirteen runs of the release's `verus` binary in nine
+  minutes, six of the module and seven of one lemma, and proved the
+  lemmas of ten of the twelve properties that have one, with one clause
+  assumed and one of a property's two lemmas left out; it found the
+  clause above, which a type-check, the well-formedness checks and the
+  shell tests had all passed, since none of them reads a lemma. The
+  probe is thrown away: the proofs are the prover's, and the ledger says
+  which statements were proved once.
+- **Two mirrored "holds the same items" hypotheses loop.**
+  `forall|i| exists|k| again[k] == held[i]` beside its mirror makes each
+  instantiation a new term that triggers the other, and Verus spent its
+  rlimit on a lemma with an empty body. Maps as lemma parameters say the
+  same without a loop: `there: Seq<int>` with
+  `again[there[i]] == held[i]`, triggered on `there[i]`, and `back` the
+  other way.
+- **A struct that holds a borrowing struct passes the API-safety check**:
+  `EditSeen<'a>` with a `Stamp<'a>` field whose `id` is `&'a [u8]`, with
+  `Clone` and `Copy` derived on both, as an item of a slice argument.
+  Specification functions take `Stamp<'_>` by value.
+- **A list of structs that each hold a `Vec` is built whole.** The
+  frozen `reaction_row` makes each `ReactionGroup` complete and pushes
+  it; pushing to the `Vec` of a group already in the row was not tried,
+  since writing to an element of a `Vec` is among the calls gotcha 9
+  lists.
+- **Mutations of the core, run against the shell tests in the scratch
+  crate, are a cheap check of the tests.** Six one-line changes of the
+  module's bodies (a tie the other way, a dropped condition, the ID
+  order reversed, the key left out of the count) took about half a
+  minute each, and each failed two to four tests. A change no test fails
+  would show a spec the tests cannot tell from a wrong implementation.
+- **More of clippy on the tests**: `manual_is_multiple_of` refuses
+  `n % 7 == 0` (write `n.is_multiple_of(7)`), and `type_complexity` a
+  function that returns a `Vec` of tuples holding a `Vec` of tuples
+  (name the parts with `type`).
 
 ## Limits and attributes
 
