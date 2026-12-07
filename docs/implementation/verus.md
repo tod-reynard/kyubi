@@ -649,6 +649,61 @@ day:
   the witness's term in the proof. A lemma that states only the `exists`
   was not tried.
 
+Found by the third run of the verus-specifier the same day (M6 R2-B: the
+frozen specs of ST-11 and ST-12, ID-15, NP-9, EG-21 to EG-24 and AT-9 to
+AT-19); each is in its ledger entry.
+
+- **Lint the frozen spec and its tests before they reach the tree.**
+  `just quick` takes ten to twenty minutes on a busy machine, and three
+  of this run's rounds were lost to clippy. A copy of `kyubi-core` in a
+  crate of its own outside the repository, with the workspace's lint
+  tables and `clippy.toml` copied into its manifest, lints in seconds;
+  so does a second crate that depends on that copy and holds the new
+  test files, under the same tables. The lints that fired: on the core,
+  `too_many_arguments` at an eighth argument (`policy_check` expects it
+  with its reason), `needless_pass_by_value` for an enum that is not
+  `Copy` (`egress::preview_requested` takes `&Read<bool>`),
+  `if_same_then_else` for two branches that keep (one condition with
+  `||`), `cast_lossless` (`u16::from`), and `byte_char_slices` and
+  `manual_range_contains`, which a module expects with their reasons as
+  `ids` does; on the tests, `identity_op`, `match_like_matches_macro`,
+  `trivially_copy_pass_by_ref`, an `assert!` on `is_empty`, and
+  `case_sensitive_file_extension_comparisons` for `ends_with(".onion")`.
+- **One module of the whole crate verifies outside cargo.** The
+  release's `verus` binary on a copy of `lib.rs`, with
+  `--verify-module <path>` for each module wanted, type-checks the crate
+  and verifies those modules alone, about two minutes on a busy machine
+  against four for a focused run in the crate. `--verify-only-module`
+  with `--verify-function` checks one lemma.
+- **`matches` with `&&` is refused on the right of `==>`**: "matches
+  with && is currently not allowed on the right-hand-side of most binary
+  operators". Put the conjunction in a `&&&` block in parentheses
+  (`egress::isolated_slot`).
+- **Two masks of one number need a hint.** Octal literals are accepted
+  in specifications and exec code, but a clause that relates
+  `mode & 0o077` to `mode & 0o070` and `mode & 0o007` is not proved
+  without `by (bit_vector)` (`storage::mode_acceptable`).
+- **A text set equal to a chain of `+` inside an implication is not
+  promoted to extensional equality.** State it, and expect the proof to
+  assert each case with `=~=`
+  (`ids::uri::lemma_id15_format_writes_what_ruma_writes`).
+- **A changed encoder can keep its proof.** ID-15 replaced the encoder
+  of `format` by the one `format_matrix_to` already used; renaming the
+  round trip's private helpers to the other encoder's lemmas verified on
+  the first run, because both proofs had been written over the same
+  private lemmas about pieces and stops.
+- **A submodule uses its parent's private exec functions** and names its
+  closed specification functions (`attachment::saved` calls `extension`
+  and `neutral_name`). Whether a child module sees the body of a
+  parent's closed specification function was not needed and not tried.
+- **An answer that names shell-held state names it by an ID.**
+  `isolated_slot` first answered a place in the list the shell passed. A
+  place is stale once the list changes, and then names another entry; an
+  ID is stale as "no such entry", which fails closed. A decision over a
+  list the shell keeps is frozen with the rule for when the shell asks,
+  adds and removes, written beside the function and walked through a
+  failed and a late input (verification.md §13, "When the shell asks").
+
 ## Limits and attributes
 
 From [Proof maintenance](../verification.md#proof-maintenance)
@@ -919,58 +974,3 @@ The questions an implementer meets here, all in
 Answered by M0 on 2026-11-29, and kept here for the record: Q13 (erasure
 and derives), Q51 (`--no-cheating` with `vstd`), Q55 (edition 2024) and
 Q56 (lints inside `verus!`).
-
-Found by the second run of the verus-specifier the same day (M6 R2-B:
-the frozen specs of ST-11 and ST-12, ID-15, NP-9, EG-21 to EG-24 and
-AT-9 to AT-19); each is in its ledger entry.
-
-- **Lint the frozen spec and its tests before they reach the tree.**
-  `just quick` takes ten to twenty minutes on a busy machine, and three
-  of this run's rounds were lost to clippy. A copy of `kyubi-core` in a
-  crate of its own outside the repository, with the workspace's lint
-  tables and `clippy.toml` copied into its manifest, lints in seconds;
-  so does a second crate that depends on that copy and holds the new
-  test files, under the same tables. The lints that fired: on the core,
-  `too_many_arguments` at an eighth argument (`policy_check` expects it
-  with its reason), `needless_pass_by_value` for an enum that is not
-  `Copy` (`egress::preview_requested` takes `&Read<bool>`),
-  `if_same_then_else` for two branches that keep (one condition with
-  `||`), `cast_lossless` (`u16::from`), and `byte_char_slices` and
-  `manual_range_contains`, which a module expects with their reasons as
-  `ids` does; on the tests, `identity_op`, `match_like_matches_macro`,
-  `trivially_copy_pass_by_ref`, an `assert!` on `is_empty`, and
-  `case_sensitive_file_extension_comparisons` for `ends_with(".onion")`.
-- **One module of the whole crate verifies outside cargo.** The
-  release's `verus` binary on a copy of `lib.rs`, with
-  `--verify-module <path>` for each module wanted, type-checks the crate
-  and verifies those modules alone, about two minutes on a busy machine
-  against four for a focused run in the crate. `--verify-only-module`
-  with `--verify-function` checks one lemma.
-- **`matches` with `&&` is refused on the right of `==>`**: "matches
-  with && is currently not allowed on the right-hand-side of most binary
-  operators". Put the conjunction in a `&&&` block in parentheses
-  (`egress::isolated_slot`).
-- **Two masks of one number need a hint.** Octal literals are accepted
-  in specifications and exec code, but a clause that relates
-  `mode & 0o077` to `mode & 0o070` and `mode & 0o007` is not proved
-  without `by (bit_vector)` (`storage::mode_acceptable`).
-- **A text set equal to a chain of `+` inside an implication is not
-  promoted to extensional equality.** State it, and expect the proof to
-  assert each case with `=~=`
-  (`ids::uri::lemma_id15_format_writes_what_ruma_writes`).
-- **A changed encoder can keep its proof.** ID-15 replaced the encoder
-  of `format` by the one `format_matrix_to` already used; renaming the
-  round trip's private helpers to the other encoder's lemmas verified on
-  the first run, because both proofs had been written over the same
-  private lemmas about pieces and stops.
-- **A submodule uses its parent's private exec functions** and names its
-  closed specification functions (`attachment::saved` calls `extension`
-  and `neutral_name`). Whether a child module sees the body of a
-  parent's closed specification function was not needed and not tried.
-- **An answer that names shell-held state names it by an ID.**
-  `isolated_slot` first answered a place in the list the shell passed. A
-  place is stale once the list changes, and then names another entry; an
-  ID is stale as "no such entry", which fails closed. A decision over a
-  list the shell keeps is frozen with the rule for when the shell asks,
-  adds and removes, written beside the function and walked through a
-  failed and a late input (verification.md §13, "When the shell asks").
