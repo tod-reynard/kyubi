@@ -8881,37 +8881,47 @@ its `unsigned` part, which the server adds for the device that sent it;
 it is dropped too when the queue reports the response cancelled. A
 report that comes before the note it is for, the two running on
 different tasks, is kept, up to 64 a room, for the note to find, and a
-report the actor misses because the queue's broadcast lagged leaves the
-note to the echo's transaction. A response the queue could not send
-stays in the queue and stays noted. That a homeserver puts the
-transaction in the echo's `unsigned` part is the server's (the spec asks
-it, and matrix-sdk-ui matches its own local echoes by it); a server that
-did not would leave a note whose report was missed until the room's
-polls are dropped. Also: that the response sent carries exactly the
-ballot, with each key turned back into its answer's ID; that another
-response of the account, sent from another device before this one
-arrives, is not overwritten unseen. For `check_poll_draft`: that the
-account actor asks it before every poll start it builds, which is the
-one place that builds one (`kyubi_matrix::account::polls::create`; the
-mock-server tests `a_poll_needs_an_answer` and
-`a_draft_the_core_refuses_is_not_sent` exercise it), and passes the
-question, the answers and the number as they are sent. For the back-fill
-watch (called by the account actor's aggregator and vote path since
-2026-12-07, `kyubi_matrix::account::polls`): that the actor steps it at
-the four moments above and at no other, hands `ended` the number the
-back-fill was started under, arms one timer for each wait and none
-otherwise, and starts one back-fill for each step that asks; that a seed
-is a fresh draw from the operating system for each failure, shared with
-no other account or poll (D11), which is tested and not verified, as for
-every delay of component 11, and that where the operating system gives
-none the actor arms no timer, so that only a vote asks again (a choice
-of the shell's, logged as `account.poll_backfill_unseeded`); that a
-dropped watch's back-fills and timers are stopped or their reports
-dropped, so that none reaches a later watch of the same poll (the actor
-does both: each watch carries a tag no other watch of the account had,
-every back-fill and timer carries its watch's tag and a report under
-another tag is dropped, and dropping a room's polls stops its back-fills
-and timers); that the timer waits the seconds it was given; and what a
+report that the server took a response, missed because the queue's
+broadcast lagged, leaves the note to the echo's transaction. A
+cancellation missed that way has no echo and leaves its note until the
+room's polls are dropped ([TODO.md](../TODO.md)): no code of kyubi's
+cancels a queued poll response (none holds the queue's send handle, and
+a response is no timeline item a user could cancel), and matrix-sdk 0.20
+cancels a queued event by itself only for a reaction the server already
+has. A response the queue could not send stays in the queue and stays
+noted. That a homeserver puts the transaction in the echo's `unsigned`
+part is the server's: the client-server spec's `transaction_id` of
+unsigned data, "the client-supplied transaction ID, if the client being
+given the event is the same one which sent it" (r0.6.1's text, read from
+a search snippet on 2026-12-07, not from the current spec's page), and
+matrix-sdk-ui 0.20 matches its own local echoes by it. Whether tuwunel
+sends it is untested; a server that did not would leave a note whose
+report was missed until the room's polls are dropped. Also: that the
+response sent carries exactly the ballot, with each key turned back into
+its answer's ID; that another response of the account, sent from another
+device before this one arrives, is not overwritten unseen. For
+`check_poll_draft`: that the account actor asks it before every poll
+start it builds, which is the one place that builds one
+(`kyubi_matrix::account::polls::create`; the mock-server tests
+`a_poll_needs_an_answer` and `a_draft_the_core_refuses_is_not_sent`
+exercise it), and passes the question, the answers and the number as
+they are sent. For the back-fill watch (called by the account actor's
+aggregator and vote path since 2026-12-07,
+`kyubi_matrix::account::polls`): that the actor steps it at the four
+moments above and at no other, hands `ended` the number the back-fill
+was started under, arms one timer for each wait and none otherwise, and
+starts one back-fill for each step that asks; that a seed is a fresh
+draw from the operating system for each failure, shared with no other
+account or poll (D11), which is tested and not verified, as for every
+delay of component 11, and that where the operating system gives none
+the actor arms no timer, so that only a vote asks again (a choice of the
+shell's, logged as `account.poll_backfill_unseeded`); that a dropped
+watch's back-fills and timers are stopped or their reports dropped, so
+that none reaches a later watch of the same poll (the actor does both:
+each watch carries a tag no other watch of the account had, every
+back-fill and timer carries its watch's tag and a report under another
+tag is dropped, and dropping a room's polls stops its back-fills and
+timers); that the timer waits the seconds it was given; and what a
 back-fill asks of the homeserver, which is matrix-sdk's own request with
 its own retries.
 

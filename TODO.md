@@ -2988,16 +2988,32 @@ What is left:
       gives the note its event, a cancelled one keeps the response from
       being noted), and an echo whose `unsigned` part carries a note's
       transaction drops the note whether or not the queue's report
-      arrived, so a lagged broadcast no longer leaves a note behind.
-      Left: a homeserver that sends no `transaction_id` to the sending
-      device would still leave a note whose report was missed until the
-      room's polls are dropped (verification.md §26, Not proved). Tests:
-      the unit tests `a_report_before_its_note_is_found_by_the_note`,
+      arrived, so a report that the server took a response, missed by a
+      lagged broadcast, no longer leaves its note behind. Tests: the
+      unit tests `a_report_before_its_note_is_found_by_the_note`,
       `a_cancel_before_its_note_keeps_it_from_being_noted`,
       `an_echo_with_the_notes_transaction_drops_it`,
       `an_echo_kept_before_the_note_keeps_it_from_being_noted` and
       `unmatched_reports_are_bounded` (compiled under `just quick`; CI's
-      test job is their first run);
+      test job is their first run). Left open:
+      - a cancellation the actor misses by a lagged broadcast has no
+        echo and leaves its note until the room's polls are dropped.
+        Nothing in kyubi cancels a queued poll response today (no code
+        holds the queue's send handle), so it cannot happen yet. Closing
+        it means reading the queue again after a lag and deciding what a
+        note whose transaction left the queue unseen (sent or cancelled,
+        unknown which) stands for: a decision over plain data, for the
+        verus-specifier (D15), with the notes and the transactions the
+        queue still holds as inputs and, as the wanted property, that a
+        vote never starts from a response that can no longer reach the
+        server, nor drops one that may still be echoed. Done when the
+        core gives that rule and an actor test of a missed cancellation
+        shows the note gone;
+      - the echo's transaction is the server's to send (verification.md
+        §26, Not proved); whether tuwunel sends it to the sending device
+        is untested. A T1a assertion on the account's own echo would
+        show it; without it, a server that does not send it leaves a
+        note whose report was missed until the room's polls are dropped;
 
     - a T1a check of two toggles in quick succession against tuwunel:
       built 2026-12-07 (M6 R9-B) in `kyubi-e2e`'s `polls::round`, run by

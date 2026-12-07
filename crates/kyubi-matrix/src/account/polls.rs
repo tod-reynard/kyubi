@@ -1284,8 +1284,9 @@ impl Polls {
                         Ok(RoomSendQueueUpdate::CancelledLocalEvent { transaction_id }) => {
                             Request::Cancelled(id.clone(), transaction_id)
                         }
-                        // A report missed by lagging leaves its note to the
-                        // echo, which carries the note's transaction.
+                        // A sent report missed by lagging leaves its note
+                        // to the echo, which carries the note's transaction;
+                        // a missed cancellation leaves its note (TODO.md).
                         Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => continue,
                         Err(broadcast::error::RecvError::Closed) => break,
                     };
