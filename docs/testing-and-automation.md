@@ -2976,7 +2976,7 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | `just snapshots` | `cargo insta pending-snapshots` | cargo-insta |
 | `just verify` | `cargo verus verify` with `--no-cheating` ([verification.md](verification.md#ci)) | Verus release |
 | `just check` | `sweep`, `md-check`, `skills-check`, `reuse`, format check, `lint`, `deny`, `test`, `verify`, `erasure`: every job of `ci.yml` but `e2e`, here; since 2026-12-06 for reproducing a CI failure, not before each commit | all of the above |
-| `just quick` | the local checks before a commit goes to CI ([What an agent runs before committing](#what-an-agent-runs-before-committing)): `md-check`, `skills-check`, `reuse`, format check, clippy on both workspaces with warnings denied, `verify`, `erasure`, all built into the worktree's own `<worktree>/target/quick` (`scripts/quick-target.sh`; `KYUBI_QUICK_TARGET` names another; one directory per worktree since 2026-12-07), swept first once a day; exists since 2026-12-06 | toolchain, Verus |
+| `just quick` | the local checks before a commit goes to CI ([What an agent runs before committing](#what-an-agent-runs-before-committing)): `md-check`, `skills-check`, `reuse`, format check, clippy on both workspaces with warnings denied, `verify`, `erasure`, all built into the worktree's own `<worktree>/target/quick` (`scripts/quick-target.sh`; `KYUBI_QUICK_TARGET` names another; one directory per worktree since 2026-12-07), which a new worktree's first run seeds with the main checkout's units of the registry crates (`scripts/quick-seed.py`, [Q156](open-questions.md#for-the-user)), swept first once a day; exists since 2026-12-06 | toolchain, Verus |
 | `just quick-target-test` | shows in a throwaway repository with two worktrees that one shared target directory gives a worktree the other's clippy result, and that `just quick`'s directory per worktree gives each its own ([One target directory per worktree](#one-target-directory-per-worktree)); CI's verify jobs run it; exists since 2026-12-07 | toolchain, git |
 | `just ctl-fetch [<commit>]` | downloads ci.yml's Windows automation build of a pushed commit and installs it in `target/kyubi-ctl/bin/dev/` ([CI-built binaries for live sessions](#ci-built-binaries-for-live-sessions)); exists since 2026-12-06 | `gh`, logged in; Windows |
 | `just e2e [--tier ..] [--server ..] [--scenario ..] [--keep]` | the [tiers](#tiers); writes `target/e2e/summary.json` with `SKIPPED` entries | for T1a, T1b and T2: the tuwunel binary on Linux, or the dedicated WSL2 distribution on Windows ([Q81](open-questions.md#for-the-user)); Docker on Linux for the Synapse and MAS tests |
@@ -3164,7 +3164,9 @@ then the gate is the agents' discipline alone.
 
 ### CI-built binaries for live sessions
 
-*Built, 2026-12-06; not yet run in CI.* Installing from a local
+*Built, 2026-12-06; the upload runs in CI, the download has not run.*
+`gui-windows` uploads the artifact (the upload step passed on master
+`2e75c6e`'s run 47752327392, 2026-12-07). Installing from a local
 directory (`scripts/ctl-fetch.sh --from <dir>`) into a throwaway
 worktree, then `just e2e-up --fetched` and a launch, was tested on
 2026-12-06 with no cargo on the path; the download from a run has not
@@ -3350,6 +3352,10 @@ raised here.
   post-quantum or cipher changes; D23). Changing the audit policy on a
   development machine for the OS-level leak tier still needs the user's
   go-ahead, and no question records it.
+- Answered by the user on 2026-12-07:
+  [Q156](open-questions.md#for-the-user) (each worktree's `just quick`
+  builds in a `target/quick` of its own, seeded from the main
+  checkout's).
 - For the user: [Q84](open-questions.md#for-the-user) (Kani),
   [Q85](open-questions.md#for-the-user) (a separate Windows session for
   synthesized keys).
