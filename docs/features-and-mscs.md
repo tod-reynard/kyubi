@@ -1392,15 +1392,19 @@ A module cannot add a kind. Consequences:
   response queued last while its echo has not arrived, so a second
   toggle keeps the first one's answer
   ([D67](architecture.md#decision-records), answering
-  [Q150](open-questions.md#for-the-user)). When a failed back-fill is
-  asked for again is specified since 2026-12-07 (PL-20 to PL-25 of
-  [verification.md](verification.md#26-poll-tally)) and not built; the
-  rule and its numbers are [Q179](open-questions.md#for-the-user).
-  Thread timelines carry poll relations too, and a vote or end from a
-  thread panel names its thread, so the actor finds the row in the
-  thread's timeline. The palette's "Create poll" opens a dialog in the
-  timeline panel that asks the core's `check_poll_draft` before it
-  dispatches `polls::Create` with the draft
+  [Q150](open-questions.md#for-the-user)). A failed back-fill is asked
+  for again by the core's rule (PL-20 to PL-25 of
+  [verification.md](verification.md#26-poll-tally), built 2026-12-07):
+  after a seeded wait that doubles from 30 seconds, at most five times,
+  and at once on a vote, which is itself refused; the rule and its
+  numbers are [Q179](open-questions.md#for-the-user). The responses the
+  room's send queue still holds, from an earlier run too, are noted as
+  on their way when the actor starts to watch the room. Thread timelines
+  carry poll relations too, and a vote or end from a thread panel names
+  its thread, so the actor finds the row in the thread's timeline. The
+  palette's "Create poll" opens a dialog in the timeline panel that asks
+  the core's `check_poll_draft` before it dispatches `polls::Create`
+  with the draft
   ([ui-and-keyboard.md](ui-and-keyboard.md#timelineevent)). The
   composer's `/poll <question> | <answer> | ...` (since 2026-12-07)
   splits its text at each `|` into the question and the answers of a
