@@ -13026,3 +13026,145 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the four items above beside those the earlier commits of this task
   leave open; its message gives the count. The prover's commit makes it
   pass.
+
+### 2026-12-07, The composer's draft (mention ranges and the order of `escape`), not verified
+
+- **Component and properties**:
+  [32. The composer's draft](verification.md#32-the-composers-draft), in
+  `kyubi-core::composer`. This entry continues
+  [the one that specified and proved SL-1 to SL-5](#2026-12-05-the-composers-draft-and-a-modules-declaration-verified).
+  Attempted, new: SL-6 to SL-11, two decisions ui-and-keyboard.md gives
+  the core and verification.md listed as without a section: what an edit
+  does to the draft's mentions, and the order in which `escape` unwinds
+  the composer.
+  - `edit_mentions` takes the draft's length, its mentions and one edit,
+    in UTF-8 bytes. Its `ensures` gives the fault as `spec_edit_fault`
+    (the first of four, in order) and, for an edit without one, the
+    carried edit as `spec_carried_start` and `spec_carried_end` (each
+    end moved out of the mention that holds it, by `spec_snap_start` and
+    `spec_snap_end`), the length after it, and the mentions after it as
+    `spec_mentions_after`: those before the carried edit, the new text
+    when it is a mention, and those behind it moved with their text. It
+    also states that the carried edit lies in the draft and that the
+    list after it is a mention list of the draft after it.
+  - Five lemmas state SL-6 to SL-9 over the specification functions:
+    when an edit has no fault and that a mention list comes out; that
+    every mention lies wholly before, behind or within the carried edit;
+    where the carried edit lies, and that an edit around mentions is
+    carried out as given; that an untouched mention keeps its text; and
+    that the list afterwards holds old mentions and the new one alone.
+  - `escape_step` takes three flags and answers one of four steps, with
+    the order spelled out in its `ensures`.
+    `lemma_sl11_four_presses_leave_the_composer` states that the fourth
+    press at the latest leaves the composer, over `spec_escape_carried`,
+    the model of what carrying a step out leaves.
+
+  Proved at the frozen-spec commit, without a hint: `escape_step`,
+  `lemma_sl10_escape_unwinds_in_order` and
+  `lemma_sl11_four_presses_leave_the_composer`, so SL-10 and SL-11. Not
+  proved, left to the verus-prover, each failing on body obligations
+  alone: the private `mentions_ok`, `snap_start`, `snap_end`,
+  `mentions_after` and `carry`, `edit_mentions`, and the five lemmas of
+  SL-6 to SL-9. So SL-6 to SL-9 are not proved yet.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)) in a T3 Code child task
+    (Claude Code harness) in a git worktree of its own. The session was
+    a delegated task told to read the agent definition and follow it,
+    not one started from that definition, so the definition's effort
+    (xhigh) did not apply: the harness ran it with a reasoning-effort
+    setting of 80. No switch of model. The harness's advisor tool, a
+    reviewer model whose ID the session does not show, reviewed the plan
+    for this task's five specifications (this one, components 37 and 38,
+    the keymap conflict findings of component 15 and the back-fill rule
+    of component 26) once, before any of them was written. Of this one
+    it said to mark the split of "the pending reply or edit" into two
+    steps as a reading, to state the unit of the offsets, and either to
+    test against gpui-base's textarea or to list the agreement as not
+    proved; all three are in section 32.
+  - Proof: not written yet.
+
+- **Size**: 154 exec lines and 346 proof lines (131 spec, 215 proof, of
+  which 161 are the seven lemmas' statements), ratio 2.2, all added to
+  `composer.rs`. No proof body is written. The exec lines include the
+  six type definitions. Counted by a script over the formatted source,
+  by the definition the first entry of 2026-11-29 gives. `fmt.rs` gained
+  the types' `Debug` impls.
+
+- **Effort**: about an hour of one session for this component, its
+  documents and its tests, after about an hour of reading for the five
+  specifications. The addition was drafted outside the crate, with the
+  release's `verus` binary and the API-safety check on a root file that
+  holds `composer` alone (about 3 s a run): one run, 19 verified and 15
+  errors, all postconditions and arithmetic and none a well-formedness,
+  trigger or API-safety error. In the crate, the gate in this worktree's
+  own build directory gave 3,181 verified and 15 errors (3,168 and none
+  before the change): 14 postconditions and 5 arithmetic obligations in
+  the eleven functions above, Verus counting four loops apart.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none new. A private exec helper whose
+  `requires` holds an `exists` over the draft's length
+  (`mentions_after`) passes the well-formedness checks without a trigger
+  annotation.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the specifier checked
+  the specification against:
+  - ui-and-keyboard.md's sentences for mentions ("deleted as a unit,
+    kept in place by edits around it") and for `escape` (the Composer
+    table's order, and "`escape` cancels and restores the previous
+    draft");
+  - gpui-base 0.11.0's `normalize_token_range`, `token_boundary` and
+    `InlineTokenStore::replace` (`src/input/base/inline_tokens.rs`, read
+    in the cargo registry), whose rule for an end inside a token and for
+    the tokens an edit overlaps the specification follows;
+  - `kyubi-ui`'s handler of `composer::Leave`, which today clears a
+    pending reply and otherwise leaves;
+  - that each failing obligation is the body's: Verus reported
+    postconditions and arithmetic in the eleven functions and nothing
+    else;
+  - a rule written apart, in `kyubi-ui`'s `composer_tests`: a draft as
+    cells marked with their mention, where an edit is a splice of the
+    cells, over every edit of up to two new bytes on every mention list
+    of every draft of up to six bytes; that no mention is cut; the
+    design's cases; the faults in their order, at the largest length
+    too; the order of `escape` for all eight states; and the longest run
+    of presses over every state a step can leave. The six tests passed
+    against the module's bodies in a scratch crate that depends on
+    `kyubi-core` alone, which tests the obvious bodies and the rule
+    against each other, not the proofs. CI is the first to run them in
+    `kyubi-ui` ([D72](architecture.md#decision-records)).
+
+  None of the eleven open statements was proved outside the repository.
+  That the five lemmas hold rests on the specifier's reading of them
+  against the definitions and on the test above; a prover who finds one
+  false reports it for review.
+
+  The readings are in section 32 for the owner, and
+  [Q176](open-questions.md#for-the-user) asks about two of them: an edit
+  is cancelled before a reply, and an edit that reaches into a mention
+  takes all of it while an insertion inside one lands behind it.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing calls either function yet (TODO.md).
+  Staying in the shell: reading the edit from the text field and the
+  composer's state from its views, carrying the answers out, and the
+  completion menu itself.
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose, with
+  the eleven functions above. The addition is new functions and types
+  beside `split_draft`: no signature, specification function or lemma of
+  SL-1 to SL-5 changed. The composer's `enter` (accept a completion or
+  send), which ui-and-keyboard.md also gives the core, has no section
+  and is not on verification.md's list of decisions without one; it was
+  not part of this task and is noted in TODO.md.

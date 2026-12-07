@@ -13,6 +13,8 @@ pub mod actions;
 #[cfg(test)]
 mod announce_tests;
 pub mod capture;
+#[cfg(test)]
+mod composer_tests;
 pub mod features;
 #[cfg(test)]
 mod hint_tests;

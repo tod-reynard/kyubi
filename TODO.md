@@ -1309,6 +1309,55 @@ What M6 built is under Done. What is left of the rules in
       shell interprets, and whether the rest of the name is cleaned, are
       [Q162](docs/open-questions.md#for-the-user).
 
+- [ ] The draft's mentions and the order of `escape`, for the
+      verus-prover and then a shell task. Specified 2026-12-07 by the
+      verus-specifier in `kyubi_core::composer`
+      ([verification.md §32](docs/verification.md#32-the-composers-draft),
+      SL-6 to SL-11), in the frozen-spec commit "Freeze the spec of the
+      draft's mentions and of escape (SL-6 to SL-11)". `edit_mentions`
+      takes the draft's length, its mention list and one edit, in UTF-8
+      bytes, and answers the edit to carry out on the text (the given
+      one with each end moved out of any mention), the length after it
+      and the mentions after it, or the first fault. `escape_step` takes
+      whether a completion menu is open, whether the draft is in edit
+      mode and whether it has a reply target, and answers the one thing
+      a press does: close the menu, cancel the edit, clear the reply
+      target, leave.
+
+      Left for the verus-prover, each failing on body obligations alone
+      (postconditions, and in `mentions_after` and `carry` the
+      arithmetic; every loop has a `decreases` and no invariant): the
+      private `mentions_ok`, `snap_start`, `snap_end`, `mentions_after`
+      and `carry`; `edit_mentions`; and the lemmas
+      `lemma_sl6_an_edit_leaves_a_mention_list`,
+      `lemma_sl7_no_edit_cuts_a_mention`,
+      `lemma_sl7_the_carried_edit_takes_whole_mentions`,
+      `lemma_sl8_an_untouched_mention_keeps_its_text` and
+      `lemma_sl8_every_mention_afterwards_is_an_old_one_or_the_new_one`.
+      `escape_step`, `lemma_sl10_escape_unwinds_in_order` and
+      `lemma_sl11_four_presses_leave_the_composer` verify as committed.
+      None of the open statements was proved outside the repository;
+      they rest on the specifier's reading and on `kyubi-ui`'s
+      `composer_tests`, which ran against the obvious bodies. The gate
+      (`just verify`) fails on them until they are proved.
+
+      Left for the shell, once the proofs have landed: `kyubi-ui`'s
+      handler of `composer::Leave` (`workspace.rs`) asks `escape_step`
+      on every press, with the state as it is then, and carries out the
+      one step answered, in place of its own "reply first, then leave";
+      the draft model, when the composer gets mentions, asks
+      `edit_mentions` for every edit and keeps what it answers. Also
+      left: a view test that the answer agrees with what gpui-base's
+      textarea does to its inline tokens, which the specification
+      follows from the source alone; and the owner's answer to
+      [Q176](docs/open-questions.md#for-the-user). The composer's
+      `enter` (accept a completion or send,
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#what-kyubi-core-decides))
+      has no section in verification.md and is not on its list of
+      decisions without one: it still needs a specification. Done when
+      the gate passes with these functions in it and the composer calls
+      both.
+
 - [ ] Verified islands in the shell crates (D18): timeline merging and
       local-echo reconciliation, the SOCKS handshake in `kyubi-tor` (the
       step between `kyubi-socks` and arti; tested, not yet attempted),
