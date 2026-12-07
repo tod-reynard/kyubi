@@ -38,6 +38,10 @@ pub struct Palette {
     order: Vec<usize>,
     selected: usize,
     tokens: Tokens,
+    /// The element focused when the palette opened, where the chosen
+    /// action is dispatched once focus returns: its bindings are the ones
+    /// in force for the entries.
+    back: Option<FocusHandle>,
     _subscription: Subscription,
 }
 
@@ -102,6 +106,7 @@ impl Palette {
             }
         });
         let tokens = Tokens::for_mode(mode);
+        let back = window.focused(cx);
         let mut this = Self {
             workspace,
             input,
@@ -109,6 +114,7 @@ impl Palette {
             order: Vec::new(),
             selected: 0,
             tokens,
+            back,
             _subscription: subscription,
         };
         this.refilter(cx);
@@ -182,12 +188,12 @@ impl Render for Palette {
             .filter_map(|(row, i)| {
                 let entry = self.entries.get(*i)?;
                 let selected = row == self.selected;
-                // The binding in force, so a screen reader can say it.
-                let keys = cx
-                    .build_action(entry.name, None)
-                    .ok()
-                    .map(|action| window.keystroke_text_for(action.as_ref(), cx))
-                    .filter(|keys| !keys.is_empty());
+                // The binding in force where the action will run, so a
+                // screen reader can say it; none for an unbound action.
+                let keys = cx.build_action(entry.name, None).ok().and_then(|action| {
+                    let back = self.back.as_ref()?;
+                    crate::a11y::shortcut(action.as_ref(), back, window, cx)
+                });
                 Some(
                     div()
                         .id(SharedString::from(format!("palette-entry-{row}")))

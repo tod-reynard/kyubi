@@ -123,6 +123,15 @@ pub struct SelectThreadRoot {
     pub row: Option<u64>,
 }
 
+/// Select a row of the focused timeline by its interned key, as in its
+/// `.row.<k>` ID. What selecting a row through the accessibility tree does.
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = timeline)]
+pub struct SelectRow {
+    /// The row's interned key.
+    pub row: u64,
+}
+
 fn thumbs_up() -> String {
     "\u{1f44d}".to_owned()
 }
@@ -211,6 +220,25 @@ pub mod navigator {
     pub struct BrowseAccount {
         /// The account's position on the rail, from 1 (its `acct:<n>`).
         pub account: usize,
+    }
+
+    /// Show one of the browsed account's tabs, as in its `.tab.<key>` ID.
+    /// What selecting a space tab through the accessibility tree does.
+    #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = navigator)]
+    pub struct ShowTab {
+        /// `outside`, or the space's interned key.
+        pub tab: String,
+    }
+
+    /// Select a room of the room tree by its interned key, as in its
+    /// `.entry.<k>` ID. What selecting an entry through the accessibility
+    /// tree does.
+    #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = navigator)]
+    pub struct Select {
+        /// The entry's interned (account, room) key.
+        pub entry: u64,
     }
 }
 

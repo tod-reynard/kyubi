@@ -28,6 +28,7 @@ use kyubi_matrix::account::actor::{AccountState, Command, Tab};
 use kyubi_matrix::account::manager::PasswordLogin;
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowPool, SendState};
 
+use crate::a11y;
 use crate::accounts::{
     self, AccountModel, AccountsGlobal, Marker, composer, navigator, pooled_row,
 };
@@ -62,6 +63,9 @@ mod reporting;
 mod rich_rows;
 mod room_picker;
 pub(crate) mod row_actions;
+mod select;
+#[cfg(test)]
+mod select_tests;
 mod send_as;
 mod slash;
 mod space_browser;
@@ -193,6 +197,8 @@ pub struct Workspace {
     recoveries: HashMap<usize, &'static str>,
     /// Bumped by every change to account data, for the idle signal.
     data_revision: u64,
+    /// The shortcuts of this frame's bound elements (`select.rs`).
+    frame_keys: select::FrameKeys,
     /// The feature modules' gate state for each account.
     features: FeatureState,
     /// Each space browser's state, by its context key (`space_browser.rs`).
@@ -272,6 +278,7 @@ impl Workspace {
             pending_recoveries: 0,
             recoveries: HashMap::new(),
             data_revision: 0,
+            frame_keys: select::FrameKeys::default(),
             features: FeatureState::default(),
             browsers: HashMap::new(),
             room_picker: None,
@@ -754,6 +761,11 @@ impl Workspace {
         let Some(tab) = move_in(at, tabs.len(), step).and_then(|i| tabs.get(i).copied()) else {
             return;
         };
+        self.browse_tab(tab, cx);
+    }
+
+    /// Shows the browsed account's `tab`, from its first entry.
+    fn browse_tab(&mut self, tab: Tab, cx: &mut Context<'_, Self>) {
         if let Some(model) = self.accounts.get(self.nav.account) {
             let _sent = model.handle.command(Command::BrowseTab { tab });
         }
@@ -1655,6 +1667,13 @@ impl Workspace {
                     .aria_selected(is_active)
                     .aria_position_in_set(i + 1)
                     .aria_size_of_set(count)
+                    .on_a11y_action(
+                        gpui::AccessibleAction::Click,
+                        a11y::select_handler(
+                            None,
+                            Box::new(actions::ActivatePanel { panel: p.raw() }),
+                        ),
+                    )
                     .px_2()
                     .py_0p5()
                     .when(is_active, |d| {
@@ -1902,6 +1921,17 @@ impl Workspace {
                     .aria_label(format!("{}, {}", a.label, accounts::state_name(a.state)))
                     .aria_selected(selected)
                     .accessibility_id(format!("kyubi.panel.navigator.{p}.account.{}", i + 1))
+                    .when_some(
+                        self.frame_keys.rail(p, i + 1),
+                        StatefulInteractiveElement::aria_keyshortcuts,
+                    )
+                    .on_a11y_action(
+                        gpui::AccessibleAction::Click,
+                        a11y::select_handler(
+                            Some(p),
+                            Box::new(navigator::BrowseAccount { account: i + 1 }),
+                        ),
+                    )
                     .child(self.marker(&a.marker, &Self::marker_text(a), selected))
                     .into_any_element()
             })
@@ -1929,6 +1959,13 @@ impl Workspace {
                     })
                     .aria_selected(selected)
                     .accessibility_id(format!("kyubi.panel.navigator.{p}.tab.{key}"))
+                    .on_a11y_action(
+                        gpui::AccessibleAction::Click,
+                        a11y::select_handler(
+                            Some(p),
+                            Box::new(navigator::ShowTab { tab: key.clone() }),
+                        ),
+                    )
                     .px_2()
                     .when(selected, |d| d.bg(t.accent_bg).text_color(t.fg))
                     .when(!selected, |d| d.text_color(t.muted))
@@ -1960,6 +1997,10 @@ impl Workspace {
                     .aria_position_in_set(i + 1)
                     .aria_size_of_set(count)
                     .accessibility_id(format!("kyubi.panel.navigator.{p}.entry.{k}"))
+                    .on_a11y_action(
+                        gpui::AccessibleAction::Click,
+                        a11y::select_handler(Some(p), Box::new(navigator::Select { entry: k })),
+                    )
                     // Focus stays on the panel while j and k move the
                     // selection, so the selected entry is the active
                     // descendant a screen reader announces.
@@ -1992,6 +2033,17 @@ impl Workspace {
                     .gap_1()
                     .children(rail),
             )
+            .children(self.accounts.get(account).map(|a| {
+                let state = accounts::state_name(a.state);
+                div()
+                    .id(SharedString::from(format!("nav-sync-{p}")))
+                    .role(Role::Status)
+                    .aria_label(format!("{}: {state}", a.label))
+                    .accessibility_id(format!("kyubi.panel.navigator.{p}.sync"))
+                    .text_sm()
+                    .text_color(t.muted)
+                    .child(state)
+            }))
             .child(
                 div()
                     .id(SharedString::from(format!("navtabs-{p}")))
@@ -2173,10 +2225,18 @@ impl Workspace {
                                     "kyubi.panel.timeline.{p}.row.{}",
                                     r.key.0
                                 ))
+                                .on_a11y_action(
+                                    gpui::AccessibleAction::Click,
+                                    a11y::select_handler(
+                                        Some(p),
+                                        Box::new(accounts::SelectRow { row: r.key.0 }),
+                                    ),
+                                )
                                 .flex()
                                 .flex_col()
                                 .when(is_selected, |d| d.bg(t.accent_bg))
                                 .child(drawn.body)
+                                .children(send_status(p, r, &t))
                                 .into_any_element(),
                         );
                     }
@@ -2237,6 +2297,13 @@ impl Workspace {
                                 StatefulInteractiveElement::aria_active_descendant,
                             )
                             .accessibility_id(format!("kyubi.panel.timeline.{p}.row.{}", r.key.0))
+                            .on_a11y_action(
+                                gpui::AccessibleAction::Click,
+                                a11y::select_handler(
+                                    Some(p),
+                                    Box::new(accounts::SelectRow { row: r.key.0 }),
+                                ),
+                            )
                             .relative()
                             .child(self.hint_target(hints::HintAction::Row(panel, r.key)))
                             .flex()
@@ -2252,6 +2319,7 @@ impl Workspace {
                                     .child(self.render_body(p, r, text)),
                             )
                             .children(self.render_row_thread(p, r))
+                            .children(send_status(p, r, &t))
                             .when(r.pinned, |d| {
                                 d.child(div().text_sm().text_color(t.muted).child("pinned"))
                             })
@@ -2384,7 +2452,19 @@ impl Workspace {
                     .flex_row()
                     .gap_2()
                     .child(self.marker(&model.marker, &model.label, true))
-                    .child(div().text_color(t.muted).child(room_name.clone())),
+                    .child(div().text_color(t.muted).child(room_name.clone()))
+                    .child({
+                        let state = accounts::state_name(model.state);
+                        div()
+                            .id(SharedString::from(format!("sync-{p}")))
+                            .role(Role::Status)
+                            .aria_label(format!("{}: {state}", model.label))
+                            .accessibility_id(format!("kyubi.panel.timeline.{p}.sync"))
+                            .ml_auto()
+                            .text_sm()
+                            .text_color(t.muted)
+                            .child(state)
+                    }),
             )
             .children(self.render_pinned(p, &room_name))
             .child(
@@ -2480,6 +2560,31 @@ fn window_units(window: &Window) -> (u32, u32) {
     (em as u32, lines as u32)
 }
 
+/// A pending or failed row's send state as a `Status` node of its own
+/// (ui-and-keyboard.md, Accessibility); the row's label says it too.
+fn send_status(
+    p: u64,
+    r: &kyubi_matrix::account::rows::TimelineRow,
+    t: &Tokens,
+) -> Option<AnyElement> {
+    let text = match r.send_state {
+        SendState::Sending => "sending".to_owned(),
+        SendState::Failed(failure) => format!("not sent: {}", failure.text()),
+        _ => return None,
+    };
+    Some(
+        div()
+            .id(SharedString::from(format!("send-{p}-{}", r.key.0)))
+            .role(Role::Status)
+            .aria_label(text.clone())
+            .accessibility_id(format!("kyubi.panel.timeline.{p}.row.{}.send", r.key.0))
+            .text_sm()
+            .text_color(t.muted)
+            .child(text)
+            .into_any_element(),
+    )
+}
+
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.frames = self.frames.wrapping_add(1);
@@ -2492,6 +2597,7 @@ impl Render for Workspace {
         self.update_title(window);
         self.hints.begin_frame();
         self.update_announcer(cx);
+        self.read_frame_keys(window, cx);
         let win = window_units(window);
         let t = self.tokens.clone();
         let left = self.render_dock(Region::Left, win, cx);
@@ -2629,6 +2735,9 @@ impl Render for Workspace {
                 let g = this.layout.focus();
                 this.edit(w, cx, |l| l.activate_relative(g, true));
             }))
+            .on_action(cx.listener(|this, a: &actions::ActivatePanel, w, cx| {
+                this.activate_panel(a.panel, w, cx);
+            }))
             .on_action(cx.listener(|this, _: &actions::PrevTab, w, cx| {
                 let g = this.layout.focus();
                 this.edit(w, cx, |l| l.activate_relative(g, false));
@@ -2735,6 +2844,12 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &navigator::PrevTab, _, cx| {
                 this.step_tab(Step::Prev, cx);
             }))
+            .on_action(cx.listener(|this, a: &navigator::ShowTab, _, cx| {
+                this.show_tab(&a.tab, cx);
+            }))
+            .on_action(cx.listener(|this, a: &navigator::Select, _, cx| {
+                this.select_entry(a.entry, cx);
+            }))
             .on_action(cx.listener(|this, _: &navigator::Open, w, cx| {
                 this.open_selected_room(OpenKind::Target, w, cx);
             }))
@@ -2752,6 +2867,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &accounts::SelectPrevRow, _, cx| {
                 this.step_row(Step::Prev, cx);
+            }))
+            .on_action(cx.listener(|this, a: &accounts::SelectRow, _, cx| {
+                this.select_row(a.row, cx);
             }))
             .on_action(cx.listener(|this, _: &accounts::Reply, w, cx| {
                 this.row_action(Act::Reply, w, cx);

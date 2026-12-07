@@ -483,12 +483,24 @@ pub fn render(
     let p = panel;
     let targets = view.targets.iter().map(|target| {
         let word = target.name.split(':').next().unwrap_or_default().to_owned();
+        let scope = match word.as_str() {
+            "application" => Some(TargetArg::Application),
+            "profile" => Some(TargetArg::Profile),
+            "account" => Some(TargetArg::Account),
+            _ => None,
+        };
         div()
             .id(SharedString::from(format!("settings-target-{p}-{word}")))
             .role(Role::Tab)
             .aria_label(target.name.clone())
             .aria_selected(target.selected)
             .accessibility_id(format!("kyubi.panel.settings.{p}.target.{word}"))
+            .when_some(scope, |d, scope| {
+                d.on_a11y_action(
+                    gpui::AccessibleAction::Click,
+                    crate::a11y::select_handler(Some(p), Box::new(SetTarget { scope })),
+                )
+            })
             .px_2()
             .when(target.selected, |d| d.bg(t.accent_bg).text_color(t.fg))
             .when(!target.selected, |d| d.text_color(t.muted))
@@ -530,6 +542,15 @@ pub fn render(
             .aria_size_of_set(count)
             .when(selected, StatefulInteractiveElement::aria_active_descendant)
             .accessibility_id(format!("kyubi.panel.settings.{p}.setting.{}", row.key))
+            .on_a11y_action(
+                gpui::AccessibleAction::Click,
+                crate::a11y::select_handler(
+                    Some(p),
+                    Box::new(Select {
+                        key: row.key.to_owned(),
+                    }),
+                ),
+            )
             .flex()
             .flex_col()
             .px_1()

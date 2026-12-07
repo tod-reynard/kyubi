@@ -2891,7 +2891,7 @@ Duplicate IDs in one frame silently drop nodes in release builds
 | Timeline | `Feed` of `Article`s. Each loaded event carries `aria_position_in_set` (its index among loaded events) and `aria_size_of_set` (the loaded count); the label is "sender, time, text". ARIA defines a feed as a list of articles "where scrolling may cause articles to be added to or removed from either end" ([WAI-ARIA 1.2](https://www.w3.org/TR/wai-aria-1.2/#feed)), which is what virtualization produces. |
 | Composer | `MultilineTextInput`, labelled "Message to <room> as <account>". `gpui-component`'s styled `Textarea` defaults to that role (`src/input/input.rs`, `accessibility_role`); `gpui-base`'s unstyled one takes its role from `InputAccessibility`, so kyubi sets it there explicitly, together with the `accessibility_id` |
 | Overlays | `Dialog`; hint labels expose their label text so a reader can speak them |
-| Bound elements | `aria_keyshortcuts` from `Window::keystroke_text_for(action)` |
+| Bound elements | `aria_keyshortcuts` with the binding in force for the element's action, from `Window::highest_precedence_binding_for_action_in` and the element's panel (`kyubi_ui::a11y::shortcut`); never `keystroke_text_for`, which names an unbound action |
 
 `aria_size_of_set` takes a `usize`, so kyubi cannot say "unknown" for a
 timeline whose history is not fully loaded; it reports the loaded count.
@@ -2953,12 +2953,14 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   timeline panel's pinned-events list is `.pinned`, its entries
   `.pinned.entry.<k>`, its report dialog `.report` and the dialog's
   reason field `.report.reason` (M6, 2026-12-03), and the navigator's
-  report dialog has the same suffixes (2026-12-06). The composer's and
-  the settings value field's IDs sit on the input itself, not on a group
-  around it, so `SetValue` reaches the control that holds them. The
-  value leaves the process, so no Matrix identifier, `acct-id` or
-  message text ever appears in it. A change to the scheme is a change to
-  the tests that select on it.
+  report dialog has the same suffixes (2026-12-06). Since 2026-12-07 a
+  timeline panel's sync state is `.sync`, the navigator's, for the
+  account it browses, `.sync` too, and a pending or failed row's send
+  state `.row.<k>.send`. The composer's and the settings value field's
+  IDs sit on the input itself, not on a group around it, so `SetValue`
+  reaches the control that holds them. The value leaves the process, so
+  no Matrix identifier, `acct-id` or message text ever appears in it. A
+  change to the scheme is a change to the tests that select on it.
 - **One accessibility action for every user-facing action.** Each
   palette entry and menu item is an option or menu item with a `Click`
   action that dispatches the same GPUI action as its key; each panel has
@@ -3016,6 +3018,37 @@ above, with the gaps listed below. The roles in use:
   documentation as description, and a Click handler that runs it.
 - Which-key is a `Status` of hints, each labelled "key: action", and the
   status line is a `Status` labelled with its text.
+- Sync and send state are `Status` nodes (2026-12-07): each timeline
+  panel's heading line has one labelled "<account>: <state>", as the
+  navigator has for the account it browses, and a pending or failed row
+  has one saying "sending" or "not sent: <reason>". The labels that
+  carried the state before keep it.
+- Every element with a selected state has an accessibility Click handler
+  (2026-12-07; `kyubi_ui::a11y::select_handler`), which UIA
+  `SelectionItem.Select` and AT-SPI's `click` reach: a group's tabs, the
+  navigator's rail markers, space tabs and room entries, timeline rows,
+  and the settings editor's rows and scope tabs. It dispatches
+  `tab_group::ActivatePanel { panel }`, which focuses the panel's group
+  and makes it the active tab, and then the action that selects the
+  element: `navigator::BrowseAccount`, `navigator::ShowTab { tab }`
+  (`outside` or the space's key), `navigator::Select { entry }`,
+  `timeline::SelectRow { row }`, `settings_editor::Select { key }` or
+  `settings_editor::SetTarget { scope }`. Their arguments are the keys
+  the elements' IDs carry. The new ones have no default binding, as
+  `settings_editor::Select` has none; `kyubi-ctl do` and the OS tree
+  reach them. A timeline row is an `Article`, on which UIA offers
+  neither SelectionItem nor Invoke, so on Windows the OS tree cannot
+  select one; AT-SPI's `click` can
+  ([Q165](open-questions.md#for-the-user)). Selecting an element inside
+  a panel that is already its group's active tab only focuses the group,
+  so it does not end the panel's preview.
+- A bound element carries the binding in force for its action as
+  `aria_keyshortcuts` (2026-12-07; `kyubi_ui::a11y::shortcut`), read
+  from the element's panel in the last frame: the rail markers (`1` to
+  `9`), the copy-source button and palette entries. Not from
+  `Window::keystroke_text_for`, which answers an unbound action's name
+  and reads the frame's end context, where no context-bound binding
+  matched; palette entries had shown action names that way.
 
 The selected entry, row or setting is the focused panel's active
 descendant (`aria_active_descendant`), because `j` and `k` move the
@@ -3033,14 +3066,12 @@ Not built yet (TODO.md, Accessibility):
 - the live-region announcer's send-failure and Tor-loss events: the
   element and its message announcements are built (2026-12-05), those
   two events are not fed to it yet;
-- `Status` nodes for sync and send state: an account's state is in its
-  rail marker's and account entry's labels, and a row's send state in
-  the row's label;
-- key shortcuts on anything but palette entries;
-- a11y actions behind the tabs, rail markers, space tabs, room entries,
-  timeline rows and settings rows. AccessKit offers UIA `Select` on each
-  of them, because they have a selected state, but kyubi registers no
-  handler, so selecting one through the OS tree does nothing.
+- a send-state `Status` on a thread panel's rows;
+- a11y actions behind the other elements with a selected state: member
+  list items, pinned-list entries, the space browser's rows and its
+  leave list, thread panel rows, thread list entries and event panel
+  rows. AccessKit offers UIA `Select` on each, but no handler is
+  registered, so selecting one through the OS tree does nothing.
 
 **Live regions.** Core GPUI has no live-region API, and `LiveRegion` is
 not in the pinned gpui-component: it exists only on gpui-kit's `main`

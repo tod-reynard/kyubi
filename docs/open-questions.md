@@ -915,6 +915,22 @@ document in brackets at the end of an entry is the one that raised it.
   it would jump there and ask for older rows. Confirm, or name another
   rule. [verification.md]
 
+- **Q165. Should a timeline row be selectable through UI Automation?** A
+  row is an `Article` in a `Feed`, as the Roles table designs it, and
+  since 2026-12-07 it has an accessibility Click handler that selects it
+  (`timeline::SelectRow`). AT-SPI's `click` reaches that handler, but on
+  Windows nothing does: `accesskit_windows` 0.34 offers SelectionItem
+  only on list box options, list items, tabs, tree items and grid cells
+  (`is_selection_item_pattern_supported`), and it offers Invoke only on
+  a node with no selected state (`accesskit_consumer` 0.35
+  `is_invocable`), so an `Article` with a selected state gets neither.
+  Should rows take a role UIA can select (`ListItem` in a `List`, giving
+  up the feed's semantics), drop the selected state in favour of Invoke,
+  or stay articles that UIA reads but does not select, with `j` and `k`
+  through the endpoint as the way to select one? Read from the source on
+  2026-12-07; not checked against a screen reader. [ui-and-keyboard.md,
+  testing-and-automation.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

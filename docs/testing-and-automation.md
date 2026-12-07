@@ -2844,7 +2844,12 @@ for the host terminal.
     (a `Status` labelled "Pending keys" whose items are "key: action"),
     and checks that after `settings_editor::SelectNext` the dump's
     `active_descendant_focus` is the node of the setting the snapshot
-    reports selected.
+    reports selected. It fails on a node with a selected state and no
+    Click action, and on a keyboard shortcut that is an action's name
+    rather than a binding; checks that each palette entry has a shortcut
+    exactly when `kyubi-ctl actions` reports a binding for it; and on
+    Windows presses a setting that is not selected and waits for the
+    editor to select it.
   - **The smoke test** checks a fresh minimized window. Its tree must
     fill, the structural IDs must be found, `SetValue` on the palette
     query must filter the palette, and pressing an entry must run its
@@ -2854,7 +2859,13 @@ for the host terminal.
   it runs the contract test's check over two timeline panels, their
   composers and the navigator with entries, on Linux too: CI's
   `gui-linux` job starts the AT-SPI bus as `a11y-linux.yml` does,
-  because `a11y dump` needs an AT-SPI client to activate GPUI's tree.
+  because `a11y dump` needs an AT-SPI client to activate GPUI's tree. It
+  also checks each account's sync `Status` and the rail markers'
+  shortcuts (`1`, `2`), and on Windows presses a rail marker and a space
+  tab of the unfocused navigator and waits for each to be selected in
+  the focused navigator. A timeline row is not pressed: UIA gives an
+  `Article` no SelectionItem or Invoke
+  ([Q165](open-questions.md#for-the-user)).
 
 `.github/workflows/a11y-linux.yml` runs the GitHub Actions variant
 above. Its probe script prints the Q89 answer, then it runs the `a11y`

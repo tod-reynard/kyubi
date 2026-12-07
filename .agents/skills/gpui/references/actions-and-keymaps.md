@@ -231,7 +231,10 @@ function again rather than deciding from the timer alone.
 ## Showing bindings in the UI
 
 - `window.keystroke_text_for(&action, cx)` gives a display string for
-  the highest precedence binding at the current focus.
+  the highest precedence binding in the last frame's context stack, and
+  the action's name when no binding is found, so it cannot tell bound
+  from unbound. Called during render, that stack is the one left at the
+  end of the previous frame, which can miss context-bound bindings.
 - `window.highest_precedence_binding_for_action_in(&action, &focus_handle)`
   gives the binding as seen from another focus, which a palette needs
   for the focus it will restore (`src/window.rs`).
