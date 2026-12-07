@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The account manager's selection and its device-rename dialog
-//! ([ui-and-keyboard.md, device names](../../../../docs/ui-and-keyboard.md#panels-and-views);
+//! ([ui-and-keyboard.md, device names](../../../../docs/ui-and-keyboard.md#views);
 //! [D23](../../../../docs/architecture.md#decision-records);
 //! [verification.md §5](../../../../docs/verification.md#5-device-name-generator)).
 //!
 //! `j` and `k` select an account (`account_manager::SelectNext`,
-//! `SelectPrev`); `r` (`account_manager::RenameDevice`) opens the dialog
+//! `SelectPrev`; `account_manager::Select` by position, which an entry's
+//! accessibility Click dispatches); `r` (`account_manager::RenameDevice`) opens the dialog
 //! for the selected account under the list. The dialog first shows the
 //! spec's warning that device names are public, and takes no name until
 //! the user goes on past it with `enter` (`device_rename::Continue`). Then
@@ -45,6 +46,25 @@ use crate::views::ViewKind;
 
 /// The account manager's actions.
 pub mod manager_actions {
+    #![expect(
+        clippy::unsafe_derive_deserialize,
+        reason = "the unsafe is in the impls gpui's Action derive generates; the argument is a plain integer"
+    )]
+
+    use gpui::Action;
+    use schemars::JsonSchema;
+    use serde::Deserialize;
+
+    /// Select an account of the focused account manager by its position,
+    /// from 1, as in its `.entry.<n>` ID. What selecting an entry through
+    /// the accessibility tree does.
+    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = account_manager)]
+    pub struct Select {
+        /// The account's position, from 1.
+        pub account: usize,
+    }
+
     gpui::actions!(
         account_manager,
         [
@@ -175,8 +195,9 @@ impl Workspace {
         .then_some(panel.raw())
     }
 
-    /// `account_manager::SelectNext` and `SelectPrev`: moves the focused
-    /// account manager's selection, as the core's `move_selection` says.
+    /// `account_manager::SelectNext`, `SelectPrev` and `Select`: moves the
+    /// focused account manager's selection, as the core's `move_selection`
+    /// says.
     pub(super) fn step_manager(&mut self, step: Step, cx: &mut Context<'_, Self>) {
         let Some(panel) = self.focused_manager() else {
             return;

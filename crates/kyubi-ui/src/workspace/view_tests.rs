@@ -2715,7 +2715,16 @@ fn a_flagged_device_name_is_not_sent_without_the_users_say(cx: &mut TestAppConte
     cx.dispatch_action(manager::RenameDevice);
     cx.run_until_parked();
     assert_eq!(rename_snap(&workspace, cx), None, "no account is selected");
-    cx.dispatch_action(manager::SelectNext);
+    cx.dispatch_action(manager::Select { account: 1 });
+    cx.run_until_parked();
+    let selected = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        match ws.panel_model(ws.layout.focused_panel(), cx) {
+            Some(ModelSnap::AccountManager(manager)) => manager.selected,
+            _ => None,
+        }
+    });
+    assert_eq!(selected, Some(1), "Select names the account by position");
     cx.dispatch_action(manager::RenameDevice);
     cx.run_until_parked();
     let warning = rename_snap(&workspace, cx).expect("the dialog is open");

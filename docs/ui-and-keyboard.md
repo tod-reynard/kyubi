@@ -1646,6 +1646,20 @@ Search and its filters, widgets by type, the row menu, space, room and
 condition-block targets, the lock file, fan-out and the confirmation for
 security-ordered settings are not built (TODO.md).
 
+#### AccountManager
+
+Context `AccountManager`, with `renaming` while its device-rename dialog
+is open ([Device names in the account manager](#views)).
+*Built, 2026-12-07:* the list and the rename dialog only.
+
+| Keys | Action | Not in text |
+|---|---|---|
+| `j` / `down`, `k` / `up` | next / previous account (`account_manager::SelectNext`, `SelectPrev`); `account_manager::Select {account}` selects one by position | yes |
+| `r` | rename the selected account's device (`account_manager::RenameDevice`): the dialog shows the public-name warning first | yes |
+| `enter` / `escape` while `renaming` | go on past the warning to the name field (`device_rename::Continue`) / close the dialog (`device_rename::Cancel`) | yes |
+| `alt-g` in the name field | offer a generated name (`device_rename::Generate`) | |
+| `enter` / `ctrl-enter` / `escape` in the name field | rename (`device_rename::Submit`) / send a flagged name as it is (`device_rename::SendAnyway`) / close the dialog (`device_rename::Cancel`) | |
+
 #### RoomList
 
 Context `RoomList`, inside `Navigation`, so the open keys above apply.

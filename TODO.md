@@ -861,9 +861,10 @@ What M6 built is under Done. What is left of the rules in
     and shows it to key queries (privacy-and-security.md, the
     checklist). Inputs: the name as typed and the user's confirmation;
     wanted property: an empty name is never sent, confirmed or not, and
-    a name `check_typed` flags is sent only with the confirmation.
-    Whether the core also bounds the length (the generator's DN-3 says
-    64 bytes; a typed name has no bound) is the specifier's to propose;
+    a name `check_typed` flags is sent only with the confirmation. A
+    name of only white space still goes today. Whether the core also
+    refuses that, and bounds the length (the generator's DN-3 says 64
+    bytes; a typed name has no bound), is the specifier's to propose;
   - `local_names` reads the host name and the OS user name from what
     every process is given: `COMPUTERNAME` and `USERNAME` on Windows
     (the NetBIOS name, at most 15 characters),
