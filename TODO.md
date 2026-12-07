@@ -1998,26 +1998,6 @@ What is left:
       turns into a delay (D11). Done when each actor refreshes on its
       own phase and a test shows two accounts' phases differ.
 
-- [ ] The core's own slash commands and default bindings in the startup
-      check. Since 2026-12-05 `Modules::check` passes every module's
-      slash commands and default bindings to the core's check
-      (`KeyKind::Command`, and `KeyKind::Binding` with the binding's key
-      context, RG-11), and a duplicate is reported like an action.
-      `kyubi-feature-api` does not see `kyubi-ui`'s keymap or the
-      composer's own commands (there are none yet), so a module's clash
-      with one of the core's is not found
-      ([verification.md §29](docs/verification.md#29-registry-duplicates),
-      **Not proved**). Bindings are compared as text: two spellings of
-      one keystroke, or two predicates that match one panel, are keymap
-      conflict findings, which fold into component 15 (specified
-      2026-12-07 as KT-12 to KT-18, where a module's binding against a
-      default's at one depth of one stack is a clash and an error;
-      Verified core, "The keymap's conflict findings"). Whether a
-      release build should refuse a command clash, as the design's
-      "startup error" can be read, is the owner's. Done when the core's
-      defaults are passed first and a module that binds one of them
-      again is reported.
-
 - [ ] A timeline rebuilt for a new claim set keeps its place: restore
       the scroll anchor by event ID once the timeline panel has its
       `ListState`, and measure what a rebuild costs
@@ -4655,3 +4635,52 @@ What is left:
       [verification.md](docs/verification.md). The `i <= usize::MAX`
       test and the three comments went in the commit after the
       amendment's, and the gate gave the same figures.
+
+- [x] The core's own slash commands and default bindings in the startup
+      check. Since 2026-12-05 `Modules::check` passes every module's
+      slash commands and default bindings to the core's check
+      (`KeyKind::Command`, and `KeyKind::Binding` with the binding's key
+      context, RG-11), and a duplicate is reported like an action.
+      `kyubi-feature-api` does not see `kyubi-ui`'s keymap or the
+      composer's own commands (there are none yet), so a module's clash
+      with one of the core's is not found
+      ([verification.md §29](docs/verification.md#29-registry-duplicates),
+      **Not proved**). Bindings are compared as text: two spellings of
+      one keystroke, or two predicates that match one panel, are keymap
+      conflict findings, which fold into component 15 (specified
+      2026-12-07 as KT-12 to KT-18, where a module's binding against a
+      default's at one depth of one stack is a clash and an error;
+      Verified core, "The keymap's conflict findings"). Whether a
+      release build should refuse a command clash, as the design's
+      "startup error" can be read, is the owner's. Done when the core's
+      defaults are passed first and a module that binds one of them
+      again is reported.
+
+      Shipped 2026-12-07 (M6 R6-B): `Modules::check` takes the core's
+      own as `CoreDefaults` (slash command names, and (context,
+      keystrokes) pairs as the default keymap writes them) and passes
+      them to `check_registry` ahead of every module's registration, so
+      each is the first of its key and a module that registers one again
+      is the registration reported: a debug build refuses to start, a
+      release build drops the module's, keeps the core's and logs
+      `features.duplicate` (`outcome`, RG-6). The core's own are never
+      dropped, and a duplicate among them is reported like any other.
+      `kyubi-ui`'s `features::core_defaults` gives the composer's own
+      commands (none yet) and the default bindings of the preset in
+      force, taken from the one table the keymap is bound from; `kyubi`
+      passes them at startup. Bindings are still compared as text; other
+      spellings and overlapping predicates are left to the conflict
+      checker (Verified core, "The keymap's conflict findings"). Should
+      the owner want a release build to refuse a clash with the core,
+      that changes the core's `outcome` (RG-6), a specification change
+      for the verus-specifier, not the shell's. Evidence:
+      `kyubi-feature-api`'s
+      `registry::a_module_that_registers_a_core_default_again_is_reported`
+      (refused in a debug build; in a release build, whatever order the
+      modules link in, the module's command and binding are dropped and
+      its other binding kept) and
+      `registry::a_core_duplicate_drops_nothing_of_the_modules`,
+      `kyubi-ui`'s `keymap::tests::each_presets_defaults_pass_the_startup_check`,
+      and `kyubi`'s `features::tests::the_linked_modules_pass_the_startup_check`,
+      now over both presets. Compiled under `just quick`; CI's test job
+      is their first run.

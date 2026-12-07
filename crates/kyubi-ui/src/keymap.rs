@@ -10,12 +10,14 @@
 //! are bound after `gpui_component::init`, so they win over the components'
 //! at equal depth. The user keymap file and its loader come later.
 //!
-//! One table holds every row, each marked with the presets that have it,
-//! and [`bind_preset`] binds a preset's rows. Which rows a preset has is
-//! data, not a rule: the `standard` preset leaves out every row whose
-//! first keystroke is a bare printable key or `space`, and `ctrl-,`, and
-//! adds D50's chords (`secondary-,` in place of `ctrl-,`), which a test
-//! checks against GPUI's parse.
+//! One table holds every row, each marked with the presets that have it:
+//! [`bind_preset`] binds a preset's rows, and [`texts`] gives the same rows
+//! as written here, for the startup check that finds a module binding one
+//! of them again (`kyubi_feature_api::registry::Modules::check`). Which
+//! rows a preset has is data, not a rule: the `standard` preset leaves out
+//! every row whose first keystroke is a bare printable key or `space`, and
+//! `ctrl-,`, and adds D50's chords (`secondary-,` in place of `ctrl-,`),
+//! which a test checks against GPUI's parse.
 
 use std::rc::Rc;
 
@@ -114,6 +116,15 @@ pub fn defaults(preset: KeymapPreset) -> Vec<DefaultBinding> {
         .into_iter()
         .filter(|r| r.presets.has(preset))
         .map(|r| r.binding)
+        .collect()
+}
+
+/// The default bindings of `preset` as (context, keystrokes), each as the
+/// table writes it: the core's part of the startup duplicate check.
+pub fn texts(preset: KeymapPreset) -> Vec<(&'static str, &'static str)> {
+    defaults(preset)
+        .into_iter()
+        .map(|d| (d.context, d.keystrokes))
         .collect()
 }
 

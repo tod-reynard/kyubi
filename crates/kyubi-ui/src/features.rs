@@ -48,13 +48,14 @@ use kyubi_core::gate::{
 use kyubi_core::renderer::{UnsupportedEvents, UnsupportedRead};
 use kyubi_feature_api::ModuleId;
 use kyubi_feature_api::keys::BindingError;
-use kyubi_feature_api::registry::{ModuleEntry, Modules};
+use kyubi_feature_api::registry::{CoreDefaults, ModuleEntry, Modules};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, Command};
 use kyubi_matrix::account::facts::{RoomFactsData, ServerFactsData};
 use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::room_settings::RoomSettingValues;
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::services::ServiceStart;
+use kyubi_settings::groups::KeymapPreset;
 use kyubi_settings::store::{Context as SettingsContext, Place};
 
 use crate::settings::SettingsGlobal;
@@ -70,6 +71,25 @@ impl Global for ModulesGlobal {}
 pub struct BindingFailures(pub Vec<(&'static str, BindingError)>);
 
 impl Global for BindingFailures {}
+
+/// The composer's own slash commands, without the slash: none yet. The
+/// composer looks a command up among the modules' alone
+/// (`workspace/slash.rs`); a command of its own goes here too, so that the
+/// startup check reports a module that registers its name again.
+const CORE_COMMANDS: [&str; 0] = [];
+
+/// The core's own slash commands and the default bindings of `preset`,
+/// each as the core writes it: what [`Modules::check`] passes to the
+/// core's duplicate check ahead of every module's registrations, so that a
+/// module that registers one of them again is reported
+/// (features-and-mscs.md, Composer slash commands and Key binding
+/// fragments).
+pub fn core_defaults(preset: KeymapPreset) -> CoreDefaults {
+    CoreDefaults {
+        commands: CORE_COMMANDS.to_vec(),
+        bindings: crate::keymap::texts(preset),
+    }
+}
 
 /// Installs the frozen modules: sets the global and binds the default key
 /// binding fragments of every compiled-in module, after the core defaults

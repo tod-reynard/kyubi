@@ -14,7 +14,7 @@ use kyubi_core::gate::{GateReason, Resolution, ServerTier};
 use kyubi_feature_api::FeatureModule as _;
 use kyubi_feature_api::events::{EventKind, EventRole};
 use kyubi_feature_api::gate::{DestinationClass, TransportNeeds};
-use kyubi_feature_api::registry::{ModuleEntry, Modules};
+use kyubi_feature_api::registry::{CoreDefaults, ModuleEntry, Modules};
 use kyubi_feature_polls::{
     Create, End, ID, POLLS_FLAG, Polls, Vote, create_command, end_command, names, vote_command,
 };
@@ -157,7 +157,10 @@ fn the_module_claims_the_start_and_aggregates_the_rest() {
         };
         assert_eq!(t.role, want, "{}", t.stable);
     }
-    assert!(modules.check(true).is_ok(), "no clash with itself");
+    assert!(
+        modules.check(&CoreDefaults::default(), true).is_ok(),
+        "no clash with itself"
+    );
 }
 
 /// The flag: `features.polls`, on by default (D49).
