@@ -192,11 +192,11 @@ fn each_standard_chord_runs_its_action_from_the_composer(cx: &mut TestAppContext
 }
 
 /// The actions the palette cannot reach yet: each takes arguments, and the
-/// palette lists only actions that build without them, until its preset
+/// palette lists only actions that build without them (`timeline::React`
+/// builds with its default key, a thumbs-up, so it is listed), until its preset
 /// entries exist (ui-and-keyboard.md, Command palette; TODO.md, Workspace).
-const NEEDS_ARGUMENTS: [&str; 6] = [
+const NEEDS_ARGUMENTS: [&str; 5] = [
     "navigator::BrowseAccount",
-    "timeline::React",
     "workspace::MoveGroupToRegion",
     "workspace::MoveToRegion",
     "workspace::ToggleDock",

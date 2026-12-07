@@ -2015,9 +2015,9 @@ not exist yet (TODO.md). The `ctrl-w` sequences stay
 ([Q203](open-questions.md#for-the-user)), and feature modules' bindings
 are bound whatever the preset ([Q202](open-questions.md#for-the-user)).
 `keymap.preset` is read at startup. The palette builds no action that
-takes arguments yet, so in `standard` the dock toggles, the moves,
-`timeline::React` and `navigator::BrowseAccount` are reached from
-neither a key nor the palette until its preset entries exist (TODO.md).
+takes arguments yet, so in `standard` the dock toggles, the moves and
+`navigator::BrowseAccount` are reached from neither a key nor the
+palette until its preset entries exist (TODO.md).
 
 ## Keyboard tools: which-key, palette, switcher, hints
 
