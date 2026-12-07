@@ -25,15 +25,29 @@
 //! `open` holds LA-8 to LA-11: [`link_opens`] says what a Matrix link
 //! opens, and [`link_action_for`] what a click does in a panel whose
 //! network policy the shell may not know.
+//!
+//! The submodule `slots` holds the section's "Isolated slots", EG-21:
+//! [`isolated_slot`] says which isolated slot a third party's request takes
+//! over Tor. The submodule `ice` holds "ICE servers", EG-22: [`ice_kept`]
+//! says which ICE server URIs a calls module hands to libwebrtc. The
+//! submodule `media` holds "Previews and media", EG-23 and EG-24:
+//! [`preview_requested`] says whether a URL preview is asked of the
+//! homeserver, and [`media_loads`] whether one media item is fetched.
 use vstd::prelude::*;
 
+mod ice;
 mod link;
+mod media;
 mod open;
 mod redirect;
+mod slots;
 
+pub use ice::{IceUri, ice_keeps, ice_kept};
 pub use link::{LinkAction, LinkFacts, LinkModel, link_action};
+pub use media::{MediaItem, MediaKind, media_loads, preview_requested};
 pub use open::{HeldRoom, LinkOpens, PanelPolicy, link_action_for, link_opens};
 pub use redirect::{HopAnswer, HopRefusals, MAX_REDIRECT_HOPS, redirect_hop};
+pub use slots::{HeldSlot, SlotChoice, isolated_slot};
 
 verus! {
 

@@ -926,6 +926,56 @@ impl fmt::Debug for crate::egress::PanelPolicy {
     }
 }
 
+// A slot's host is a destination a user's request named, so only its
+// length is written (D30).
+impl fmt::Debug for crate::egress::HeldSlot<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HeldSlot")
+            .field("id", &self.id)
+            .field("acct", &self.acct)
+            .field("host_len", &self.host.len())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::egress::SlotChoice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotIsolated => f.write_str("NotIsolated"),
+            Self::NoHost => f.write_str("NoHost"),
+            Self::Reuse(id) => f.debug_tuple("Reuse").field(id).finish(),
+            Self::Open => f.write_str("Open"),
+        }
+    }
+}
+
+// The scheme and the transport are text a server sent, so only their
+// lengths are written (D30).
+impl fmt::Debug for crate::egress::IceUri<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("IceUri")
+            .field("scheme_len", &self.scheme.len())
+            .field("transport_len", &self.transport.map(<[u8]>::len))
+            .finish()
+    }
+}
+
+debug_variants!(crate::egress::MediaKind { Media, Avatar });
+
+impl fmt::Debug for crate::egress::MediaItem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MediaItem")
+            .field("autoload", &self.autoload)
+            .field("previews", &self.previews)
+            .field("invite_avatars", &self.invite_avatars)
+            .field("join_rule", &self.join_rule)
+            .field("membership", &self.membership)
+            .field("kind", &self.kind)
+            .field("clicked", &self.clicked)
+            .finish()
+    }
+}
+
 // A URL's scheme and host are a homeserver's or a proxy's, so neither is
 // written: these two impls name the type and nothing else (D30).
 impl fmt::Debug for crate::network::UrlParts {

@@ -1014,6 +1014,59 @@ What M6 built is under Done. What is left of the rules in
       account refused on a system with a Tails marker while detection is
       on and admitted once the setting is off. The tests `np9_` in
       `kyubi-matrix`'s `tests/policy.rs` run first in CI.
+  - Isolated slots, ICE servers, previews and media
+    ([verification.md §13](docs/verification.md#isolated-slots), EG-21
+    to EG-24; ledger entry "Network decisions (isolated slots, ICE
+    servers, previews and media)"; commit "Freeze the spec of EG-21 to
+    EG-24").
+    - For the verus-prover: seven items of `kyubi-core::egress` fail,
+      each on body obligations alone (a loop with a `decreases` and no
+      invariant, lemmas with empty bodies): `isolated_slot`,
+      `lemma_eg21_the_slot_of_an_account_and_a_host`,
+      `lemma_eg21_a_slot_serves_one_account_and_one_host` and
+      `lemma_eg21_an_opened_slot_is_reused` in `egress/slots.rs`;
+      `ice_kept`, `lemma_eg22_only_tls_and_tcp_relays_are_kept` and
+      `lemma_eg22_the_kept_uris_are_those_that_pass` in `egress/ice.rs`.
+      `slot_serves`, `ice_keeps`, and all of `egress/media.rs`
+      (`preview_requested`, `media_loads` and the lemmas of EG-23 and
+      EG-24) verify as committed.
+    - For the shell, isolated slots (`kyubi-net`): the route
+      `Tor(PerDestination)` is refused as not wired. When it is built,
+      `kyubi-net` keeps one list of the isolated slots it has opened or
+      is opening, asks `isolated_slot` before every request under such a
+      permit and acts on the answer before any await: on `Open` it adds
+      the entry at once, with the ID and credentials it drew, and
+      registers the slot as `per_destination`; on `Reuse` it takes the
+      slot of that ID; a request on a slot still being registered waits
+      and fails when the registration fails or the slot is gone, and
+      never goes out on another slot; an entry leaves the list when its
+      registration failed and when the view that needed it closes. Done
+      when a test shows two requests for one pair made together on one
+      slot, a second host on another, and a failed registration that
+      leaves no entry.
+    - For the shell, ICE servers: no calls module exists
+      ([Calls](docs/privacy-and-security.md#calls)). One that is written
+      splits each ICE server URI into its scheme and `transport` value,
+      asks `ice_kept` and hands libwebrtc the URIs at the places it
+      names and no other.
+    - For the shell, previews and media (`kyubi-matrix`, `kyubi-ui`):
+      nothing requests a URL preview, and media is fetched without
+      asking. The one call site of `Media::get_media_preview` asks
+      `preview_requested` first, with what reading
+      `privacy.url_previews.server` gave and the room's encryption state
+      as the SDK reports it. Every fetch of a media item or an avatar
+      asks `media_loads` first, with what reading
+      `privacy.media.autoload` gave, the two homeserver settings as
+      SR-19 resolves them, the room's join rule, the account's
+      membership of the room the item is shown in and whether the user
+      clicked the item. Done when a view test shows an invite's avatar
+      and a room preview's media waiting for a click under the default,
+      and a T1a test shows no `/preview_url` request in an encrypted
+      room with the setting on.
+    - The tests `eg21_` and `eg22_` in `kyubi-net`'s `tests/slots.rs`
+      and `eg23_` and `eg24_` in `kyubi-matrix`'s `tests/media.rs` run
+      first in CI. Whether media of other servers, and items of no room,
+      should load is [Q160](docs/open-questions.md#for-the-user).
 
 - [ ] Verified islands in the shell crates (D18): timeline merging and
       local-echo reconciliation, the SOCKS handshake in `kyubi-tor` (the

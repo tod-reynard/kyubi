@@ -109,7 +109,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 10 | Notification decision | `kyubi-core::notify` | NT-1 to NT-20 | Nothing an account's first sync of a session delivers is reported, nothing more than five minutes older than the session's start ([D65](architecture.md#decision-records), [D69](architecture.md#decision-records)), and nothing under a setting that could not be read; a timed "do not disturb" holds exactly until its end; only a process that chose to post hands a notification to the operating system ([D64](architecture.md#decision-records)); a notification is shown only when the push rules and the resolved settings allow it, reveals no more than the content level of every account it names allows, and is shown once for an event several accounts receive; a thread reply is put to the thread rules first |
 | 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-10 | Every delay stays within its bounds and is fixed by its seed, and an explicit multi-account action never puts two accounts in the same instant ([D11](architecture.md#decision-records)) |
 | 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-2 | The theme mode follows the setting, and the OS when the setting is `system` |
-| 13 | Network decisions | `kyubi-core::egress` (the route, redirect hops and link actions), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-20, LA-1 to LA-11, NP-1 to NP-9, RS-1 to RS-9 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; no redirect hop from `https` to `http` outside `.onion`, none to another host on an isolated slot, and at most ten in a chain; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper is started, restarted and sent its leases by a fixed rule ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
+| 13 | Network decisions | `kyubi-core::egress` (the route, redirect hops, link actions, isolated slots, ICE servers, previews and media), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-24, LA-1 to LA-11, NP-1 to NP-9, RS-1 to RS-9 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; no redirect hop from `https` to `http` outside `.onion`, none to another host on an isolated slot, and at most ten in a chain; an isolated slot serves one account and one host; a calls module keeps only relays over TLS or TCP; no URL preview is requested in an encrypted room, and media outside a joined room loads only on a click under the default; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper is started, restarted and sent its leases by a fixed rule ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
 | 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-20 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the pinned tab and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it; a tab whose space is gone gives way to the pinned tab, and not while the list of spaces is only being replaced, through which the tab strip keeps the tabs it draws; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)) |
 | 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-11 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-8 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded |
@@ -376,7 +376,7 @@ existing one:
 | Which flagged events are reported at all, what an unknown encryption state, the settings as they were read and the threads module's activity count as, whether a notification is shown, with what content, and its posted title and body; an account's highlight count from its rooms, whether a "do not disturb" still holds, what the account's mute counts as when it was read, and whether the process hands notifications to the operating system | [10. Notification decision](#10-notification-decision) | [accounts-and-crypto.md](accounts-and-crypto.md#notifications-and-unread-counts), [privacy-and-security.md](privacy-and-security.md#matrix-leak-controls) |
 | Start, rotation, batching, leave and upload delays and orders, and the wait before a Tor account's connect gate reopens, from a seed the shell supplies | [11. Timing schedule](#11-timing-schedule) | [accounts-and-crypto.md](accounts-and-crypto.md#timing-linkage-d11), [configuration.md](configuration.md#optional-settings-sync-one-encrypted-blob), [features-and-mscs.md](features-and-mscs.md#when-the-gate-is-re-evaluated) |
 | The theme mode | [12. Appearance resolution](#12-appearance-resolution) | [ui-and-keyboard.md](ui-and-keyboard.md#following-the-os) |
-| Whether a request may leave and by which route, and the `EgressPermit` (`kyubi-core::egress`); whether a redirect hop is followed; which action a clicked link gets, also in a panel whose policy the shell does not know, and what a Matrix link opens; which network policies an account may have; accepted homeserver and proxy URLs; the Tor helper's restart rule, what a failed spawn counts as, when a lease is sent to the helper, and whether the helper is needed | [13. Network decisions](#13-network-decisions) | [D16](architecture.md#decision-records), [privacy-and-security.md](privacy-and-security.md#the-egress-decision), [Redirects](privacy-and-security.md#the-one-http-client-constructor), [Links and permalinks](privacy-and-security.md#matrix-leak-controls), [privacy-and-security.md](privacy-and-security.md#tor) |
+| Whether a request may leave and by which route, and the `EgressPermit` (`kyubi-core::egress`); whether a redirect hop is followed; which action a clicked link gets, also in a panel whose policy the shell does not know, and what a Matrix link opens; which isolated slot a third party's request takes over Tor, which ICE server URIs a calls module keeps, whether a homeserver URL preview is requested and whether one media item loads; which network policies an account may have, and whether the system the markers name counts; accepted homeserver and proxy URLs; the Tor helper's restart rule, what a failed spawn counts as, when a lease is sent to the helper, and whether the helper is needed | [13. Network decisions](#13-network-decisions) | [D16](architecture.md#decision-records), [privacy-and-security.md](privacy-and-security.md#the-egress-decision), [Redirects](privacy-and-security.md#the-one-http-client-constructor), [Links and permalinks](privacy-and-security.md#matrix-leak-controls), [privacy-and-security.md](privacy-and-security.md#tor) |
 | The navigator's tabs for an account, which rooms a tab lists, which memberships count as having left a room, the tab kept when the account's spaces change, which accounts are offered for a space edit and which of them is shown, what a space without a level for `m.space.child` asks of them, and the `SpaceEditPermit` | [14. Room list](#14-room-list) | [D38](architecture.md#decision-records), [D59](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#spaces-across-accounts) |
 | Which-key entries and hint labels | [15. Keyboard tools](#15-keyboard-tools) | [ui-and-keyboard.md](ui-and-keyboard.md#keyboard-tools-which-key-palette-switcher-hints) |
 | The rich-text sanitizer's allowlist and limits | [16. Rich-text sanitizer](#16-rich-text-sanitizer) | [ui-and-keyboard.md](ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model) |
@@ -420,14 +420,15 @@ may be written in a shell crate meanwhile:
   Tor bridge, pausing and resuming, an unsupported server, signing in
   again), if that document places them in the core; the three it takes
   are component 18 since 2026-12-05;
-- from [privacy-and-security.md](privacy-and-security.md): whether a
-  homeserver URL preview is requested; whether one media item autoloads
-  (the Unix mode-bit predicate landed as ST-11 and ST-12 of component 20
-  on 2026-12-07); which isolated slot a destination maps to; which ICE
-  server URIs a calls module keeps; what to do with an attachment
-  (strip, re-encode, ask, refuse), the keep allow-lists for segments and
-  chunks, the orientation transform and the eight synthetic EXIF byte
-  strings; the saved-file name and extension rule;
+- from [privacy-and-security.md](privacy-and-security.md): what to do
+  with an attachment (strip, re-encode, ask, refuse), the keep
+  allow-lists for segments and chunks, the orientation transform and the
+  eight synthetic EXIF byte strings; the saved-file name and extension
+  rule (the Unix mode-bit predicate landed as ST-11 and ST-12 of
+  component 20 on 2026-12-07, and the isolated-slot mapping, the ICE
+  server filter, whether a homeserver URL preview is requested and
+  whether one media item autoloads as EG-21 to EG-24 of component 13 the
+  same day);
 - from [features-and-mscs.md](features-and-mscs.md): module-side
   aggregation (whether a gate change means an open timeline is built
   again landed as EF-11 of component 30 on 2026-12-05; the check of each
@@ -449,8 +450,11 @@ only when a section or a fold lands. Proposed homes (2026-11-29): the
 isolated-slot mapping and the ICE server filter fold into
 [13. Network decisions](#13-network-decisions), beside the egress route,
 where the redirect-hop rule landed on 2026-12-01
-([Redirect hops](#redirect-hops), EG-16 to EG-20); the rest of the
-attachment table and the saved-file name rule into
+([Redirect hops](#redirect-hops), EG-16 to EG-20), and where both landed
+on 2026-12-07 with the URL preview and the media item
+([Isolated slots](#isolated-slots), [ICE servers](#ice-servers),
+[Previews and media](#previews-and-media)); the rest of the attachment
+table and the saved-file name rule into
 [17. Attachment decisions](#17-attachment-decisions); the other
 account-state transitions into [18. Account state](#18-account-state);
 the keymap conflict findings into
@@ -5012,7 +5016,12 @@ places the action a clicked link gets in the same module, and
 [privacy-and-security.md](privacy-and-security.md#tor) places two more
 network decisions in the core (`kyubi-core::network`, module name
 proposed): which network policies an account may have, with the URLs it
-accepts, and the Tor helper's restart rule. `kyubi-net` and the
+accepts, and the Tor helper's restart rule. Since 2026-12-07 the egress
+module also holds the four decisions that
+[privacy-and-security.md](privacy-and-security.md#the-egress-decision)
+and its leak controls give the core: the isolated slot of a destination,
+the ICE servers a calls module keeps, whether a URL preview is
+requested, and whether one media item loads. `kyubi-net` and the
 onboarding view convert inputs, call the core and carry out its answers;
 they never re-check the rules themselves. The egress inventory and the
 third-party egress review are D16's and live in
@@ -5392,6 +5401,199 @@ user agreed to that link. No dialog asks yet: the shell passes false and
 shows each question as a refusal. For LA-11: that the shell passes
 `Known` only with the policy of the panel's own account.
 
+#### Isolated slots
+
+Under `tor` and `tor-external` a third party never rides the account's
+slot (EG-4): it gets an isolated slot, one for each pair of an account
+and a destination host
+([Isolation between accounts over Tor](privacy-and-security.md#isolation-between-accounts-over-tor),
+[The egress decision](privacy-and-security.md#the-egress-decision)).
+Which slot a request takes is `kyubi-core::egress::isolated_slot`,
+specified on 2026-12-07 by the verus-specifier (ledger entry "Network
+decisions (isolated slots, ICE servers, previews and media)"); its
+proofs are the verus-prover's. Nothing calls it yet: `kyubi-net` refuses
+a `Tor(PerDestination)` route as not wired.
+
+*Sketch (as specified):*
+
+```rust
+pub struct HeldSlot<'a> { pub id: u64, pub acct: AcctId, pub host: &'a [u8] }
+pub enum SlotChoice { NotIsolated, NoHost, Reuse(u64), Open }
+pub fn isolated_slot(permit: &EgressPermit, held: &[HeldSlot<'_>], acct: AcctId, host: &[u8])
+    -> (choice: SlotChoice)
+    ensures
+        choice is NotIsolated <==> permit@.route != Route::Tor(Slot::PerDestination),
+        choice is NoHost <==> /* isolated route */ && dotless(host@).len() == 0,
+        choice matches SlotChoice::Reuse(id) ==> /* the first held slot of this account and host has this ID */,
+        choice is Open <==> /* isolated route, a host */ && spec_first_serving(held@, acct, host@, held@.len()) is None;
+```
+
+A `HeldSlot` is one isolated slot `kyubi-net` has opened or is opening:
+the random ID it is registered with the helper under, and the account
+and the destination host it was opened for. The credentials stay in the
+shell, which draws them, because randomness is I/O.
+
+- EG-21. The slot of an account and a host. Under a permit whose route
+  is not `Tor(PerDestination)` the answer is `NotIsolated`, so no
+  isolated slot is used or opened but for a third party over Tor. A
+  destination whose host is empty once its trailing dots are gone gets
+  `NoHost`, and the request is not made. Otherwise the answer is `Reuse`
+  with the ID of the first held slot that was opened for the same
+  account and the same host, and `Open` exactly when the list holds
+  none. Hosts are compared as the redirect rule compares them (EG-17):
+  ASCII case-insensitively, without their trailing dots. So a request
+  never takes a slot opened for another account or for another host; no
+  second slot is opened for a pair that holds one; two requests answered
+  with one slot come from one account and name one host; and once the
+  slot a request opened stands in the list, the same account's next
+  request to that host reuses a slot.
+
+**When the shell asks.** The list is state the shell holds, so the
+property above is only as good as the rule for keeping it. `kyubi-net`
+keeps one list of the isolated slots it has opened or is opening. Before
+every request under a `Tor(PerDestination)` permit it asks with the list
+as it stands, and acts on the answer in the same synchronous step,
+before any await. On `Open` it draws the slot's ID and credentials and
+adds the entry at once, so that a second request for the pair, which may
+come before the helper has registered the slot, is answered `Reuse` and
+no pair gets two slots. On `Reuse` it takes the slot with that ID. A
+request on a slot whose registration is still under way waits for it,
+and fails when the registration fails or when the list no longer holds a
+slot of that ID; it never goes out on another slot. An entry leaves the
+list when its registration failed and when the view that needed the slot
+closes (`remove_client`), and only then; a helper restart registers the
+entries again and removes none. Two runs were walked through this rule
+before the specification was frozen. Two requests for one pair that
+arrive together: the first gets `Open` and its entry is in the list
+before the second asks, which gets `Reuse`. A registration that fails:
+the entry goes, the requests waiting on it fail, and a new slot is
+opened only by a later request, which under EG-11 follows a user action.
+
+Readings made on 2026-12-07, for the owner to confirm:
+
+- The pair is an account and a host, as the design has it. The port and
+  the scheme are not part of it, so two services on one host share a
+  slot.
+- A host is compared as text: an IP literal in two spellings is two
+  hosts, and an internationalised name is compared in the form the URL
+  library gave it.
+- A destination without a host gets no slot, as a redirect to a URL
+  without a host is refused (EG-19).
+- The answer names a slot by its ID and not by its place in the list, so
+  an answer acted on late names a slot that is gone and fails, and never
+  points at another pair's slot.
+- Should the list hold two slots for one pair, the first is used.
+
+#### ICE servers
+
+No calls module exists ([Calls](privacy-and-security.md#calls)). If one
+is written, its ICE is relay-only and the relay is reached over TLS or
+TCP alone (requirement 3 there): kyubi supplies the ICE server list
+itself, and which of the URIs the homeserver or the SFU named survive is
+`kyubi-core::egress::ice_kept`, specified on 2026-12-07 with the
+isolated slots.
+
+*Sketch (as specified):*
+
+```rust
+pub struct IceUri<'a> { pub scheme: &'a [u8], pub transport: Option<&'a [u8]> }
+pub fn ice_keeps(uri: IceUri<'_>) -> (kept: bool)
+    ensures kept == spec_ice_keeps(uri);
+pub fn ice_kept(uris: &[IceUri<'_>]) -> (kept: Vec<usize>)
+    ensures kept@.map_values(|i: usize| i as int) == spec_ice_kept(uris@, uris@.len());
+```
+
+An `IceUri` is one URI as the shell split it (EX-5): its scheme, and the
+value of its `transport` parameter or none.
+
+- EG-22. Only relays over TLS or TCP are kept. A URI is kept exactly
+  when its scheme is `turns` and it names no transport or names `tcp`,
+  or its scheme is `turn` and it names `tcp`. Everything else is
+  dropped: `stun` and `stuns`, a `turn` URI without a transport (which
+  means UDP), any URI that names `udp` or a transport kyubi does not
+  know, and any other scheme. `ice_kept` names the kept URIs by their
+  places in the list, each once and in the list's order.
+
+Readings made on 2026-12-07, for the owner to confirm:
+
+- A `turns` URI with `transport=udp` is dropped. The design's sentence
+  keeps "only `turns:` URIs and `turn:` URIs with `transport=tcp`", and
+  its heading is "TURN over TLS or TCP only"; `turns` over UDP is DTLS
+  (RFC 7065, recalled and not re-read), which the heading rules out.
+- Scheme and transport are compared ASCII case-insensitively.
+- The filter reads no network policy. That a calls module never runs for
+  a `tor`, `tor-external` or `proxy` account is the gate's, the derived
+  policy value's and the route's (GT-3, SR-15, EG-2, EG-6).
+- An empty answer is an answer: a relay-only call then has no relay.
+  Whether the call is refused is not decided here.
+
+#### Previews and media
+
+Two requests to the account's own homeserver are allowed by the route
+(inventory rows 3 and 4) and still not always made
+([URL previews, Media and avatars](privacy-and-security.md#matrix-leak-controls)).
+Whether they are made is `kyubi-core::egress::preview_requested` and
+`media_loads`, specified on 2026-12-07 with the isolated slots; both
+verify as specified.
+
+*Sketch (as specified):*
+
+```rust
+pub fn preview_requested(setting: &Read<bool>, encryption: RoomEncryption) -> (requested: bool)
+    ensures requested <==> *setting == Read::Value(true) && encryption is NotEncrypted;
+
+pub enum MediaKind { Media, Avatar }
+pub struct MediaItem { pub autoload: Read<Autoload>, pub previews: MediaPreviews,
+                       pub invite_avatars: InviteAvatars, pub join_rule: JoinRule,
+                       pub membership: Option<Membership>, pub kind: MediaKind, pub clicked: bool }
+pub fn media_loads(item: &MediaItem) -> (loads: bool)
+    ensures loads == spec_media_loads(*item), item.clicked ==> loads;
+```
+
+`Read` and `RoomEncryption` are component 10's (`kyubi-core::notify`),
+`Autoload`, `MediaPreviews`, `InviteAvatars` and `JoinRule` component
+2's (SR-19), and `Membership` component 14's.
+
+- EG-23. A URL preview. `preview_requested` takes what reading
+  `privacy.url_previews.server` gave for the room and what the client
+  knows of the room's encryption. A preview is asked of the homeserver
+  exactly when the setting was read as on and the room is known not to
+  be encrypted. So none is requested in an encrypted room whatever the
+  setting says, none in a room whose encryption is not known, and none
+  while the setting is off or could not be read.
+- EG-24. One media item. `media_loads` takes the item's facts. A click
+  on the item always loads it. Without one, the item loads by the
+  autoload value in force: `privacy.media.autoload` as it was read,
+  `never` when the read gave no value, met with the homeserver's
+  constraint for the room as SR-19 says (the function computes the meet
+  itself, so the shell cannot pass a value the constraint was not
+  applied to). Under `never` nothing loads. Under `joined` an item loads
+  exactly when the account has joined the item's room, so media and
+  avatars of an invite, of a room preview, of the room directory and of
+  a room the account left or is banned from wait. Under `all` everything
+  loads but the avatar of an invite while the homeserver's setting for
+  invite avatars is off. The homeserver's settings only hold items back:
+  an item that loads without a click also loads with the constraint `on`
+  and invite avatars on.
+
+Readings made on 2026-12-07, for the owner to confirm:
+
+- A room whose encryption is not known counts as encrypted for a
+  preview, as it does for a notification (NT-11).
+- A click loads the item under `never` too, and under the homeserver's
+  `off`: both say what loads by itself.
+- An item of no room has no membership and waits under `joined`: an
+  entry of the room directory, as the design says, and also a user's
+  avatar shown outside any room and the account's own. Whether those
+  should load, and whether media hosted on another server should load
+  only on a click, at least for a Tor account, is
+  [Q160](open-questions.md#for-the-user); the item's server is not an
+  input yet.
+- The avatar of an invite is an avatar shown for a room the account is
+  invited to, the room's or the inviter's. configuration.md notes that
+  the default `joined` already keeps it from loading; under `all` the
+  homeserver's `invite_avatars = off` is what holds it back.
+
 #### Account policy and accepted URLs
 
 *Unchecked sketch:*
@@ -5715,8 +5917,25 @@ in that root, which is tested
 that the connect gate refuses connections while closed (EX-4); arti's
 isolation between tokens and handles; the URL library's split into
 scheme and host (EX-5); that the marker files say what they seem to. For
-NP-9: that the shell passes the resolved
-`network.tor.detect_environment` of the application scope;
+EG-21: everything the rule under "When the shell asks" says of
+`kyubi-net`, which holds the list: that it asks before every request
+under a `Tor(PerDestination)` permit and acts on the answer before any
+await, adds an entry on `Open` and only then, takes the slot of the ID
+on `Reuse`, never sends a request on another slot, and removes an entry
+when its registration failed and when its view closes; that the IDs it
+draws differ; that the account passed is the one whose request it is and
+the host the one the request goes to; and the helper's pin of a
+`per_destination` slot, which is `kyubi-socks`'s. For EG-22: that a
+calls module passes every URI it was given and hands libwebrtc only
+those at the places answered; that the URI's scheme and `transport`
+value are split as RFC 7065 reads them (EX-5); that libwebrtc then
+allocates no UDP relay. For EG-23 and EG-24: that the one call site of
+the preview request and every fetch of media ask first; that the
+encryption state, the membership and the join rule passed are those the
+client holds for the room the item is shown in; that `clicked` is set
+only by the user's action on that item; and what the homeserver does
+with a request once it is made. For NP-9: that the shell passes the
+resolved `network.tor.detect_environment` of the application scope;
 `kyubi_matrix::account` passes its default, on, until the setting
 reaches the account's client ([TODO.md](../TODO.md)), and onboarding's
 prefill of the endpoint field does not ask `env_in_force` yet.
@@ -9463,7 +9682,7 @@ island lands.
 | Notification decision | `kyubi-matrix` | Scenario tables from accounts-and-crypto.md: muted accounts, own-account senders, a shared event seen by two accounts, encrypted rooms under each content level; thread replies under each `threads.notify` and subscription; the badge total with a muted account and at the largest count. For NT-16 to NT-20 (2026-12-06; NT-16 again on 2026-12-07 for D69, against the rule written over 128-bit numbers, with the edges at exactly five minutes and at both ends of the clock): every pair of a session's start and an event's time from a table of the edges, with the same answer after further steps; a timed "do not disturb" over a grid of times and lengths against 128-bit arithmetic; an account's count and the badge total against 128-bit sums over lists that reach the largest count; both delivery functions on every input; the mute under each outcome of a read, for the notification and for the badge; and an actor test that an event dated more than five minutes before the session's start is not reported, and one dated exactly five minutes before it is |
 | Timing schedule | `kyubi`, `kyubi-net` (the gate delay) | Many seeds: every delay in bounds, every account once, gaps respected; every second of the gate delay's bounds reached. Built for the schedules and the phase (2026-12-05, `kyubi-net`'s `tests/timing.rs`), against a reference written from the timing table |
 | Appearance resolution | `kyubi-ui` | All six combinations of setting and OS appearance |
-| Network decisions | `kyubi-net`, `kyubi-ui` (links) | Every row of the egress inventory under every network policy, transport and stage, with and without a user action; a client built only from the permit's route; homeserver and proxy URL tables, onion and loopback cases included; a link table (`matrix:`, `matrix.to`, `https`, `mailto`, `magnet`, `file:`, UNC, unknown schemes, mixed case) under every policy; recorded helper event sequences (crash, crash loop, port change, a helper that cannot be started) with the expected commands; leases taken in every phase, each sent before its gate opens; policy lists for `helper_needed`. For NP-9 (2026-12-07, `kyubi-matrix`'s `tests/policy.rs`): every policy, default policy, value of `network.require_tor`, system and value of the detection setting, for an `https` and an onion homeserver, against NP-5 read off the system in force; with detection off, the same answer as on a plain system |
+| Network decisions | `kyubi-net`, `kyubi-ui` (links) | Every row of the egress inventory under every network policy, transport and stage, with and without a user action; a client built only from the permit's route; homeserver and proxy URL tables, onion and loopback cases included; a link table (`matrix:`, `matrix.to`, `https`, `mailto`, `magnet`, `file:`, UNC, unknown schemes, mixed case) under every policy; recorded helper event sequences (crash, crash loop, port change, a helper that cannot be started) with the expected commands; leases taken in every phase, each sent before its gate opens; policy lists for `helper_needed`. For EG-21 and EG-22 (2026-12-07, `kyubi-net`'s `tests/slots.rs`): held slots over two accounts and nine spellings of hosts under both Tor policies against a search over canonical hosts, no isolated slot under a permit of another route, a run that opens when told and ends with one slot for each pair, and every scheme under every transport against the design's sentence; for EG-23 and EG-24 (`kyubi-matrix`'s `tests/media.rs`): every reading of the preview setting under every encryption state, and every combination of a media item's facts against the design's sentences written as code. For NP-9 (2026-12-07, `kyubi-matrix`'s `tests/policy.rs`): every policy, default policy, value of `network.require_tor`, system and value of the detection setting, for an `https` and an onion homeserver, against NP-5 read off the system in force; with detection off, the same answer as on a plain system |
 | Room list | `kyubi-matrix`, `kyubi-ui` (the kept tab over batches) | One account's lists (two top-level spaces, a subspace, a room in two spaces, rooms the account left) against a naive reading of the actor's tab filter; the tab order and the kept tab; the candidates for a space edit under every combination of membership, power level and creator flags, and a permit only for an offered account; for RL-16, every kind of last change after nothing, a clear or an append, for three tabs and three lists of spaces, and in `kyubi-ui` (`nav_tab::tests`) the SDK's clear and append applied to the mirror of an account's spaces in one batch and in two, with the space kept, gone, and the last one gone; for RL-20 (`room_list::rl20_`), that the strip holds exactly when the navigator waits, and over every run of up to three batches from nine, applied to a plain list, that the strip is the list as it stood after the last batch that settled it and that the tab browsed is always one of the strip's tabs |
 | Keyboard tools | `kyubi-ui` | Recorded GPUI binding sets for which-key; random target counts and alphabets for hint labels, with every narrowing path. Built for hint mode (2026-12-05, `hint_tests`): fourteen target counts under five alphabets with the label length worked out apart, reading order against a sort, and every label typed letter by letter |
 | Rich-text sanitizer | `kyubi-ui` | A corpus of real and hostile `formatted_body` HTML through the actual parser; the spec's examples; fuzzed node trees |
