@@ -217,7 +217,13 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       [ui-and-keyboard.md](docs/ui-and-keyboard.md#theme-files-and-tokens)
       with the chosen values; the group splits use `divider` and the
       focused group's frame uses `accent`; and a test runs the core's
-      contrast check over the built-in themes. Waits on Q117.
+      contrast check over the built-in themes. Waits on Q117. The check
+      is specified since 2026-12-07 as
+      `kyubi_core::theme::contrast_findings`
+      ([verification.md §37](docs/verification.md#37-theme-contrast)),
+      with its proofs open (Verified core, "Theme contrast"); which
+      pairs it holds to which ratio is
+      [Q177](docs/open-questions.md#for-the-user).
 
 - [ ] Ship the chosen marks with the app: the window and taskbar icon
       (rasterised per platform: `.ico` on Windows, `.icns` on macOS, PNG
@@ -1357,6 +1363,49 @@ What M6 built is under Done. What is left of the rules in
       decisions without one: it still needs a specification. Done when
       the gate passes with these functions in it and the composer calls
       both.
+
+- [ ] Theme contrast, for the verus-prover and then a shell task.
+      Specified 2026-12-07 by the verus-specifier as the new
+      `kyubi_core::theme`
+      ([verification.md §37](docs/verification.md#37-theme-contrast),
+      BC-1 to BC-5), in the frozen-spec commit "Freeze the spec of the
+      theme contrast check (BC-1 to BC-5)". `meets` says whether two
+      colours have 4.5:1 (text) or 3:1 (what is not text), by WCAG's
+      ratio over the sanitizer's luminance table. `contrast_findings`
+      takes a theme's colours as `ThemeColours` and answers each pair
+      the design names that lacks its contrast: the four text tokens on
+      the four surfaces, the focus ring, the border, the accent and the
+      account colours beside the four surfaces, and the hint labels'
+      text on their background. "Account badge shapes", which
+      verification.md's list named beside it, is closed without a
+      specification: the design replaced the badge shape with the
+      marker's colour and tag, and the `auto` colour is MK-1.
+
+      Left for the verus-prover, each failing on postconditions alone
+      (the one loop has a `decreases` and no invariant): the private
+      `check_surface`, `contrast_findings`, and the lemmas
+      `lemma_bc1_what_a_contrast_is`,
+      `lemma_bc3_the_findings_are_exactly_the_pairs_that_fail` and
+      `lemma_bc4_the_findings_come_once_in_one_order`. `meets`, the
+      private `check` and `surface_colour`, and
+      `lemma_bc2_the_pairs_the_design_names` verify as committed, and so
+      do the two lemmas `rich_text` gained for it
+      (`lemma_hs7_luminance_lies_between_black_and_white`,
+      `lemma_hs7_contrast_is_the_ratio_of_luminances`), which say what
+      HS-7's closed functions are. None of the open statements was
+      proved outside the repository; they rest on the specifier's
+      reading and on `kyubi-ui`'s `contrast_tests`, which ran against
+      the obvious bodies. The gate fails on them until they are proved.
+
+      Left for the shell, once the proofs have landed and a design
+      language is chosen ([Q117](docs/open-questions.md#for-the-user)):
+      the theme loader converts each token to an opaque colour and
+      shows each finding as a diagnostic, the theme still loading; a
+      test runs the check over the built-in themes (Design language,
+      above). The owner's answer to
+      [Q177](docs/open-questions.md#for-the-user) may change the pairs.
+      Done when the gate passes with these functions in it and the
+      loader and the built-ins' test call the check.
 
 - [ ] Verified islands in the shell crates (D18): timeline merging and
       local-echo reconciliation, the SOCKS handshake in `kyubi-tor` (the

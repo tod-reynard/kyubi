@@ -1074,6 +1074,29 @@ document in brackets at the end of an entry is the one that raised it.
   inline tokens. Confirm both, or name other rules. [verification.md,
   ui-and-keyboard.md]
 
+- **Q177. Which pairs of theme tokens does the contrast check hold to
+  which ratio?** The design says the validator "checks text tokens
+  against their surfaces for 4.5:1 contrast and `focus_ring`, `border`,
+  `accent` and the account colours for 3:1". The specification of
+  2026-12-07 (BC-2) reads that as: `text`, `text_muted`, `text_disabled`
+  and `link` on each of `background`, `surface`, `surface_raised` and
+  `overlay` at 4.5:1; `focus_ring`, `border`, `accent` and each account
+  colour beside each of those four at 3:1; and `hint_label_text` on
+  `hint_label_background` at 4.5:1. Three things in it are choices.
+  `text_disabled` is held to 4.5:1 because the sentence says "text
+  tokens", although WCAG 2.2 SC 1.4.3 asks no contrast of inactive
+  components, and a disabled colour that reaches 4.5:1 hardly reads as
+  disabled: should it be exempt? Every checked token is held against all
+  four surfaces, though a theme may never draw some of them on, say,
+  `overlay`: should the pairs be fewer? And nothing is checked for
+  `divider` (design-language.md has both proposals keep `border` for
+  controls at 3:1 and `divider` for structure), `selection`, `hover`,
+  `danger`, `warning`, `success`, the Matrix group, text on
+  `code_background` or a token a design language adds (text on
+  `accent`): should any of them be? The answer goes with
+  [Q117](#for-the-user), since the built-in themes must pass the check.
+  [verification.md, ui-and-keyboard.md, design-language.md]
+
 - **Q178. How does the members view order and filter a room's members?**
   The design says only that the view lists them and that creators are
   shown as "creator" (MSC4289). The specification of 2026-12-07 (MB-1 to

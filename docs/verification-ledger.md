@@ -13300,3 +13300,148 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   is new and nothing else in the core changed. Section 38 comes before
   section 37 exists: the task numbered the theme contrast check 37 and
   it is frozen in the next commit.
+
+### 2026-12-07, Theme contrast, not verified
+
+- **Component and properties**:
+  [37. Theme contrast](verification.md#37-theme-contrast), in the new
+  `kyubi-core::theme`. Attempted: BC-1 to BC-5, the contrast check
+  ui-and-keyboard.md gives the core and verification.md listed as
+  without a section. The same list entry named "account badge shapes":
+  section 37 records that the design has had no badge shape since its
+  review pass, where the marker's colour and tag replaced it, and that
+  the `auto` colour is MK-1; nothing was specified for it.
+  - `meets` takes two colours and a need and answers whether WCAG's
+    contrast ratio of the two is at least 4.5 (text) or 3 (what is not
+    text), in integers over the rich-text sanitizer's luminance
+    (`spec_luminance`, HS-7), whose exec function it calls.
+  - `contrast_findings` takes a theme's colours and answers the pairs
+    that lack their contrast. Its `ensures` is `spec_findings`: a pair
+    is in the answer exactly when it fails (`spec_fails`: it is checked,
+    by `spec_checked`, and its colours do not meet its need), and each
+    finding is listed before every one after it (`spec_listed_before`,
+    by the rank of the background and then of the foreground), which
+    also keeps any from coming twice.
+  - Four lemmas state BC-1 to BC-4: what a contrast is, with its
+    symmetry, its tie to HS-7's check, black on white and a colour on
+    itself; the pairs the design names; that the findings are exactly
+    the pairs that fail; and that they come once, in one order, so that
+    two lists of one theme's findings are one list.
+  - `rich_text` gained two lemmas that say what HS-7's closed functions
+    are, so that this module can state BC-1 against them:
+    `lemma_hs7_luminance_lies_between_black_and_white` and
+    `lemma_hs7_contrast_is_the_ratio_of_luminances`. Its private
+    `luminance` became visible to the crate. No specification function,
+    `requires` or `ensures` of HS-1 to HS-8 changed.
+
+  Proved at the frozen-spec commit: `meets`, the private `check` and
+  `surface_colour`, and `lemma_bc2_the_pairs_the_design_names`, without
+  a hint; and the two lemmas in `rich_text`, the first by three calls of
+  that module's `lemma_linear_is_bounded`, which the specifier wrote.
+  Not proved, left to the verus-prover, each failing on postconditions
+  alone: the private `check_surface`, `contrast_findings`,
+  `lemma_bc1_what_a_contrast_is`,
+  `lemma_bc3_the_findings_are_exactly_the_pairs_that_fail` and
+  `lemma_bc4_the_findings_come_once_in_one_order`. So BC-2 is proved as
+  a statement about `spec_checked`, and BC-1, BC-3 and BC-4 are not
+  proved yet.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)) in a T3 Code child task
+    (Claude Code harness) in a git worktree of its own, the session of
+    the two entries before this one: delegated, so the definition's
+    effort (xhigh) did not apply, and run by the harness with a
+    reasoning-effort setting of 80. No switch of model. The harness's
+    advisor tool reviewed the plan for the five specifications once,
+    before any was written. Of this one it said that leaving
+    `text_disabled` out of the text tokens would be a reading that needs
+    a question, since the design's sentence says "text tokens" (it is
+    now checked, and Q177 asks whether it should be exempt); that the
+    two focus indicators of the Focus rules must be among the pairs
+    (they are: `focus_ring` and `accent`); and that dropping the badge
+    shapes was right on the evidence and must be said in the section,
+    the commit and the report.
+  - Proof: the two lemmas in `rich_text` by the specifier, in the same
+    session; the rest not written yet.
+
+- **Size**: 125 exec lines and 247 proof lines (98 spec, 149 proof, of
+  which 102 are the four lemmas' statements), ratio 2.0, in the new
+  `theme.rs`. No proof body is written there. The exec lines include the
+  four type definitions. `rich_text.rs` gained 23 proof lines, three of
+  them the first lemma's body. Counted by a script over the formatted
+  source, by the definition the first entry of 2026-11-29 gives.
+  `fmt.rs` gained the types' `Debug` impls.
+
+- **Effort**: about twenty minutes of one session for this component,
+  its documents and its tests, part of it while the gate of the entry
+  before this one ran. The module was drafted outside the crate, with
+  the release's `verus` binary and the API-safety check on a root file
+  that holds it beside a stand-in for the four items it imports from
+  `rich_text` (about 3 s a run): one run, 13 verified and 5 errors, all
+  postconditions. In the crate, the gate in this worktree's own build
+  directory gave 3,193 verified and 36 errors: the 31 of the two entries
+  before this one and 5 here, which are 8 postconditions in the five
+  functions above. No error is in `rich_text.rs`.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none new. A closed specification
+  function of another module (`rich_text`'s `spec_luminance` and
+  `spec_contrast_ok`) cannot be unfolded here, so what this module needs
+  to know of them is stated by lemmas of that module. `matches` with
+  `&&` inside `||` needs its parentheses, as after `==>`.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the specifier checked
+  the specification against:
+  - ui-and-keyboard.md's sentence for the validator, its token table,
+    and the Focus rules' "both indicators must reach 3:1 contrast
+    against adjacent colours"; design-language.md's statement of the
+    same pairs;
+  - WCAG 2.2's definitions of relative luminance and contrast ratio, in
+    `kyubi-ui`'s `contrast_tests`: `meets` for both needs against the
+    formula in floating point, over every pair of 270 colours and every
+    pair of greys, where a pair within a hundredth of a ratio is left
+    open, and the usual examples (`#767676` and `#777777` on white for
+    4.5:1, `#949494` and `#959595` for 3:1);
+  - the pairs, in the same tests: the design's sentence written as a
+    table, which a theme of one colour fails whole and in order for 0,
+    1, 8 and 11 account colours and a theme of black on white passes;
+    and one foreground, one surface or the hint labels' background
+    changed, which fails exactly the table's pairs for it. The four
+    tests passed against the module's bodies in a scratch crate that
+    depends on `kyubi-core` alone. CI is the first to run them in
+    `kyubi-ui` ([D72](architecture.md#decision-records));
+  - that each failing obligation is the body's: Verus reported
+    postconditions in the five functions and nothing else.
+
+  None of the five open statements was proved outside the repository.
+  That they hold rests on the specifier's reading: two different checked
+  pairs differ in the rank of their background or of their foreground,
+  so `spec_listed_before` is a strict total order of the checked pairs,
+  from which BC-4 follows; the private `check_surface`'s contract was
+  walked through `contrast_findings` by hand.
+
+  The readings are in section 37, and
+  [Q177](open-questions.md#for-the-user) puts three to the owner:
+  `text_disabled` held to 4.5:1, every checked token held against all
+  four surfaces, and the tokens no pair is checked for.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing calls the module yet (TODO.md). Staying
+  in the shell: reading a theme file, flattening a token with alpha to
+  the colour drawn, and showing the findings.
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose, with
+  the five functions above and those of the two entries before this one.
+  `theme` is the second module to read HS-7's luminance table; the table
+  itself stays in `rich_text`, and that it is the sRGB transfer function
+  is still tested, not proved.
