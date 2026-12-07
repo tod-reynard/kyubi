@@ -952,6 +952,133 @@ async fn sas_verification_between_two_users_verifies_both_identities() {
     assert!(kyubi_device.is_verified(), "the peer trusts kyubi's device");
 }
 
+/// Verification requested by another user: a peer user asks a kyubi
+/// account to verify in the direct room the two share and starts SAS,
+/// through `kyubi_e2e_peer::verify`, the code `kyubi-ctl peer <role>
+/// verify <room> <role>` runs. Kyubi accepts the request and the SAS,
+/// sees the emoji the peer saw and confirms; the peer's side finishes and
+/// kyubi trusts the peer's device.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn a_peer_user_asks_kyubi_to_verify_in_the_room_they_share() {
+    use kyubi_e2e_peer::verify::{Emoji, Side, Verify};
+
+    let fixture = fixture();
+    let kyubi_user = new_user(&fixture, "verify-b").await;
+    let peer_user = new_user(&fixture, "peer-b").await;
+    let peer = Peer::login(
+        &fixture.homeserver,
+        &peer_user.localpart,
+        &peer_user.password,
+        None,
+    )
+    .await
+    .expect("the peer logs in");
+    let mut kyubi = Account::login(
+        &fixture.homeserver,
+        &kyubi_user,
+        "verify-b",
+        BackupDownload::Once,
+    )
+    .await;
+    kyubi
+        .until("kyubi's device to be cross-signed", |a| {
+            a.device == Some(DeviceStatus::Verified)
+        })
+        .await;
+    let name = format!("direct-{}", random_tag());
+    let direct = peer
+        .create_direct_room(&name, &kyubi_user.user_id)
+        .await
+        .expect("the peer opens a direct room with kyubi");
+    let at_kyubi = kyubi.room(&name).await;
+    kyubi.join(at_kyubi).await;
+
+    let (shown_tx, mut shown_rx) = mpsc::unbounded_channel::<Vec<Emoji>>();
+    // Both sides in one task: the peer's side syncs the peer while kyubi's
+    // waits on its actor's events.
+    let peer_side = Verify {
+        peer: &peer,
+        room: &direct,
+        side: Side::Request(kyubi_user.user_id.clone()),
+        password: &peer_user.password,
+        timeout: IN_ROOM_STEP * 4,
+    }
+    .run(|emoji| {
+        let _sent = shown_tx.send(emoji.to_vec());
+    });
+    let kyubi_side = async {
+        let flow = kyubi
+            .step_within("the peer's request", IN_ROOM_STEP, |s| {
+                matches!(s, VerificationStep::Requested { own_user: false })
+            })
+            .await;
+        kyubi
+            .flow_command(|done| Command::AcceptVerification { flow, done })
+            .await;
+        kyubi
+            .until_within("the peer's SAS start", IN_ROOM_STEP, |a| {
+                a.steps
+                    .iter()
+                    .any(|(f, s)| *f == flow && matches!(s, VerificationStep::SasStarted))
+            })
+            .await;
+        kyubi
+            .flow_command(|done| Command::AcceptSas { flow, done })
+            .await;
+        let peer_emoji: Vec<String> = tokio::time::timeout(IN_ROOM_STEP, shown_rx.recv())
+            .await
+            .expect("the peer shows its emoji in time")
+            .expect("the peer's emoji")
+            .into_iter()
+            .map(|e| e.symbol)
+            .collect();
+        kyubi
+            .until_within("kyubi's emoji", IN_ROOM_STEP, |a| {
+                a.steps
+                    .iter()
+                    .any(|(f, s)| *f == flow && matches!(s, VerificationStep::Emoji(_)))
+            })
+            .await;
+        let kyubi_emoji: Vec<String> = kyubi
+            .steps
+            .iter()
+            .find_map(|(f, s)| match s {
+                VerificationStep::Emoji(e) if *f == flow => {
+                    Some(e.iter().map(|e| e.symbol.clone()).collect())
+                }
+                _ => None,
+            })
+            .expect("kyubi's emoji");
+        assert_eq!(kyubi_emoji.len(), 7, "seven emoji");
+        assert_eq!(kyubi_emoji, peer_emoji, "both sides show the same emoji");
+        kyubi
+            .flow_command(|done| Command::ConfirmSas { flow, done })
+            .await;
+        flow
+    };
+    let (verified, flow) = tokio::join!(peer_side, kyubi_side);
+    let verified = verified.expect("the peer's side finishes");
+    assert!(verified.done, "the peer's SAS finished");
+    kyubi
+        .until_within("kyubi's SAS to finish", IN_ROOM_STEP, |a| {
+            a.steps
+                .iter()
+                .any(|(f, s)| *f == flow && matches!(s, VerificationStep::SasDone { .. }))
+        })
+        .await;
+    assert!(
+        kyubi.steps.iter().any(|(f, s)| *f == flow
+            && matches!(
+                s,
+                VerificationStep::SasDone {
+                    other_device_verified: true
+                }
+            )),
+        "kyubi trusts the peer's device"
+    );
+}
+
 /// Key backup and recovery: a kyubi account sends in an encrypted room and
 /// sets up recovery; a second kyubi device of the same user restores with
 /// the recovery key, and the old messages decrypt there.

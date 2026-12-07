@@ -1691,6 +1691,13 @@ The test names are:
   confirms, each through its named action, and an action the core does
   not allow at the step sends nothing. The T1b run in the window is not
   built.
+- `a_peer_user_asks_kyubi_to_verify_in_the_room_they_share` (written
+  2026-12-07, its first run in CI pending). A peer user asks a kyubi
+  account to verify in the direct room they share and starts SAS,
+  through `kyubi_e2e_peer::verify`, the code
+  `kyubi-ctl peer <role> verify` runs; kyubi accepts the request and the
+  SAS through the actor, shows the emoji the peer saw and confirms, and
+  trusts the peer's device.
 - `a_second_device_recovers_and_reads_old_messages_from_the_backup`. The
   account sends in an encrypted room and sets up recovery. A second
   kyubi device of the same user recovers with the key, becomes
