@@ -32,7 +32,9 @@
 //!
 //! For the development build's automation endpoint: whether it may start
 //! and what it may show in clear ([`dirs`]), and whether the app has
-//! settled ([`settle`]). What the live region announces to a screen
+//! settled ([`settle`]). For the development tool that drives it: which
+//! instance a call talks to, whether a `wait` condition holds and whether a
+//! dialog blocks ([`ctl`]). What the live region announces to a screen
 //! reader, and when ([`announce`]).
 #![forbid(unsafe_code)]
 #![warn(missing_docs, clippy::missing_errors_doc)]
@@ -61,6 +63,8 @@ pub mod attachment;
 pub mod capture;
 
 pub mod composer;
+
+pub mod ctl;
 
 pub mod device_name;
 

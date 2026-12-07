@@ -74,6 +74,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [32. The composer's draft](#32-the-composers-draft)
   - [33. The idle settle rule](#33-the-idle-settle-rule)
   - [34. Announcements](#34-announcements)
+  - [35. kyubi-ctl's decisions](#35-kyubi-ctls-decisions)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -129,8 +130,9 @@ are listed there. Every attempt, successful or not, is recorded in
 | 32 | The composer's draft | `kyubi-core::composer` | SL-1 to SL-5 | A draft is a message, an escaped message or a slash command, exactly one of them, and a command's name and arguments are found at fixed offsets ([features-and-mscs.md](features-and-mscs.md#composer-slash-commands)) |
 | 33 | The idle settle rule | `kyubi-core::settle` | IS-1 to IS-6 | `kyubi-ctl` takes the app as settled only when nothing was busy and neither revision moved between two observations at least the quiet period apart, and with a clock that never goes back whenever that holds ([D25](architecture.md#decision-records)) |
 | 34 | Announcements | `kyubi-core::announce` | AN-1 to AN-9 | The live region announces new messages for the focused panel's room alone, as one announcement and at most once every two seconds; a failed send and a lost Tor connection of the focused panel's account are said at once, assertively; typing is never announced ([ui-and-keyboard.md](ui-and-keyboard.md#accessibility)) |
+| 35 | kyubi-ctl's decisions | `kyubi-core::ctl` | CT-1 to CT-11 | A `kyubi-ctl` call takes its data root from a flag before the environment and from the environment before the scan, uses the newest instance of a root (of `--pid`'s process when one is given), and uses a scanned root only when it is the one whose instance answered, never one of several; a `wait` condition holds exactly when the app's answer says so; a snapshot blocks exactly when a panel holds a dialog open ([D25](architecture.md#decision-records), [D26](architecture.md#decision-records)) |
 
-Components 8 to 34 are decisions that
+Components 8 to 35 are decisions that
 [D15](architecture.md#decision-records) moves into the core
 ([Placement under D15](#placement-under-d15)). Their module names are
 proposed.
@@ -392,6 +394,7 @@ existing one:
 | Whether the composer's draft is a message, an escaped message or a slash command, and where the command's name and arguments are | [32. The composer's draft](#32-the-composers-draft) | [features-and-mscs.md](features-and-mscs.md#composer-slash-commands) |
 | Whether the automation endpoint may show a snapshot's text, a named log value, the window's pixels or the OS accessibility tree in clear, and the `RevealPermit` | [19. Data root and the automation gate](#19-data-root-and-the-automation-gate), AG-5 to AG-8 | [testing-and-automation.md](testing-and-automation.md#redaction-and-the-d16-review), [D25](architecture.md#decision-records) |
 | Whether the app has settled, from the answers to `kyubi-ctl`'s idle polls | [33. The idle settle rule](#33-the-idle-settle-rule) | [testing-and-automation.md](testing-and-automation.md#waiting-for-idle) |
+| Where a `kyubi-ctl` call's data root comes from, which instance of a root it uses and what a scan of the roots chooses; whether a `wait` condition holds of the app's answer; which dialogs the panels hold open and whether one blocks | [35. kyubi-ctl's decisions](#35-kyubi-ctls-decisions) | [testing-and-automation.md](testing-and-automation.md#shape), [D25](architecture.md#decision-records) |
 | Which rows of a batch of timeline changes are new messages, which events the live region announces, how new messages are put together, how often, and at which politeness | [34. Announcements](#34-announcements) | [ui-and-keyboard.md](ui-and-keyboard.md#accessibility), [D25](architecture.md#decision-records) |
 
 #### Decisions without a section yet
@@ -8526,6 +8529,228 @@ flag and send state are its event's.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 35. kyubi-ctl's decisions
+
+**Purpose.** `kyubi-ctl` is the development tool agents drive kyubi with
+([testing-and-automation.md](testing-and-automation.md#subcommands),
+[D25](architecture.md#decision-records)). Most of it is I/O: it reads
+flags, the environment and discovery files, asks the app and prints
+JSON. Three things it decides over plain data, and under D15 they are
+the core's, in `kyubi-core::ctl`, although only the development tool
+calls them: which instance a call talks to, whether a `wait` condition
+holds of what the app answered, and whether a dialog blocks
+(`snapshot --only focus`). `kyubi-ctl` depends on `kyubi-core` already
+([crate map](architecture.md#crate-map)), for the settle rule
+([component 33](#33-the-idle-settle-rule)). Specified 2026-12-07 for
+milestone M6 (ledger entry "kyubi-ctl's decisions"), by the
+verus-specifier; the proofs are the verus-prover's. Until `kyubi-ctl`
+calls these functions the decisions are still made in its `main.rs` and
+`view.rs` ([TODO.md](../TODO.md)).
+
+*Sketch (as specified):*
+
+```rust
+pub enum EnvRoot { Unset, Empty, Value }
+pub struct RootGiven { pub data_root: bool, pub fixture: bool, pub instance: bool,
+                       pub launch: bool, pub environment: EnvRoot }
+pub enum RootSource { DataRoot, Named, Environment, Scan }
+pub enum RootRefusal { DataRootWithName, LaunchWithDataRoot }
+pub fn root_source(given: RootGiven) -> (source: Result<RootSource, RootRefusal>)
+    ensures source == spec_root_source(given);
+
+pub struct DiscoveryFile { pub pid: u32, pub started_at: u64 }
+pub fn discovery_choice(files: &[DiscoveryFile], pid: Option<u32>) -> (chosen: Option<usize>)
+    ensures chosen matches Some(i) ==> spec_discovery_choice(files@, pid, files@.len()) == Some(i as int),
+            chosen is None ==> spec_discovery_choice(files@, pid, files@.len()) is None;
+
+pub enum RootSeen { NoDiscovery, Silent, Answered }
+pub enum ScanChoice { Use(usize), NoInstance, AmbiguousInstance }
+pub struct Scan { pub live: Vec<usize>, pub choice: ScanChoice }
+pub fn scan_choice(roots: &[RootSeen]) -> (scan: Scan)
+    ensures scan.live@.map_values(|i: usize| i as int) == spec_live(roots@, roots@.len()),
+            match scan.choice {
+                ScanChoice::Use(i) => scan.live@ == seq![i],
+                ScanChoice::NoInstance => scan.live@.len() == 0,
+                ScanChoice::AmbiguousInstance => scan.live@.len() >= 2,
+            };
+
+pub fn text_present(strings: &[&[u8]], wanted: &[u8]) -> (present: bool)
+    ensures present == spec_text_present(strings@, wanted@);
+pub fn text_gone(strings: &[&[u8]], wanted: &[u8]) -> (gone: bool)
+    ensures gone == !spec_text_present(strings@, wanted@);
+pub struct FocusSeen<'a> { pub group: &'a [u8], pub panel: u64, pub view: Option<&'a [u8]> }
+pub enum FocusRef<'a> { Group(&'a [u8]), Panel { id: u64, view: Option<&'a [u8]> }, Other }
+pub fn focus_matches(seen: FocusSeen<'_>, wanted: FocusRef<'_>) -> (matches: bool)
+    ensures matches == spec_focus_matches(seen, wanted);
+pub struct AccountSeen<'a> { pub reference: &'a [u8], pub state: &'a [u8] }
+pub fn account_in_state(accounts: &[AccountSeen<'_>], account: &[u8], state: &[u8]) -> (found: bool)
+    ensures found == spec_account_in_state(accounts@, account@, state@);
+pub fn revision_reached(revision: u64, wanted: u64) -> (reached: bool)
+    ensures reached <==> revision >= wanted;
+pub fn text_contains(text: &[u8], pattern: &[u8]) -> (found: bool)
+    ensures found == spec_contains(text@, pattern@);
+pub struct ActionSeen<'a> { pub name: &'a [u8], pub available: bool }
+pub fn action_available(actions: &[ActionSeen<'_>], name: &[u8]) -> (available: bool)
+    ensures available == spec_action_available(actions@, name@);
+
+pub struct NodeSeen<'a> { pub role: &'a [u8], pub in_panel: bool }
+pub struct Dialogs { pub open: Vec<usize>, pub blocking: bool }
+pub fn open_dialogs(nodes: &[NodeSeen<'_>]) -> (dialogs: Dialogs)
+    ensures dialogs.open@.map_values(|i: usize| i as int) == spec_open_dialogs(nodes@, nodes@.len()),
+            dialogs.blocking <==> dialogs.open@.len() > 0;
+```
+
+Text is given as its UTF-8 bytes and compared byte for byte, which for
+two texts is the same as comparing them. A `RootGiven` holds what a call
+gives that bears on its root: which of the three flags were given,
+whether the subcommand is `launch`, and what `KYUBI_DATA_ROOT` holds. A
+`DiscoveryFile` is one `<pid>.json` of a root's automation directory:
+the process ID it records and when that instance started. A `RootSeen`
+is what the scan found at one root of this worktree's fixture parent. A
+`FocusSeen` is the focus as a snapshot shows it: the focused group's id,
+the focused panel's number, and the view of the panel with that number
+in the snapshot's layout, or none when the layout holds no such panel. A
+`FocusRef` is the argument of `wait focus` as `kyubi-ctl` parsed it. A
+`NodeSeen` is one node of the semantic tree: its role, and whether it
+stands under a panel's node.
+
+**Properties.**
+
+- CT-1. The root's source. `root_source` says where a call's data root
+  comes from, in the order
+  [testing-and-automation.md](testing-and-automation.md#shape) gives:
+  the directory `--data-root` names; else the root `--fixture` and
+  `--instance` name under the fixture parent, which `launch` always
+  takes, also when it was given neither; else `KYUBI_DATA_ROOT`, when it
+  holds a value; else the scan. So a flag beats the environment
+  ([D26](architecture.md#decision-records)), which beats the scan, and
+  the environment changes nothing for a call that gives a flag. An unset
+  variable and one set to the empty string are alike: neither names a
+  root. `--data-root` with `--fixture` or `--instance` is refused, and
+  so is `launch` with `--data-root`, since `launch` makes its roots
+  itself; of the two refusals the first is reported when both apply.
+- CT-2. The instance of a root. `discovery_choice` takes the discovery
+  files of a root in the order they were listed and the call's `--pid`.
+  Without `--pid` the call may use any of them; with it, only the file
+  of that process. The file used is the newest of those the call may
+  use, by the time its instance started, and of two equally new ones the
+  one listed first. Where the call may use none, the answer is none, and
+  the root holds no instance for the call. So `--pid` picks one process
+  within the chosen roots and never brings in a root's other instance.
+- CT-3. One, none or several. `scan_choice` takes what the scan found at
+  each root: no discovery file the call may use (by CT-2), one whose
+  endpoint did not answer `hello`, or one whose endpoint answered. Only
+  a root that answered is live. The answer names the live roots by their
+  places in the list, each once and in the order listed. One live root
+  is the one the call uses; none is `NoInstance`; two or more are
+  `AmbiguousInstance`, and the live roots named are its candidates. So a
+  bare call never picks one of several running instances by itself.
+- CT-4. `wait text` and `wait gone`. `text_present` takes every string
+  of a snapshot and the text waited for. The text is present exactly
+  when some string is the text: the whole string, byte for byte, not a
+  part of one and not ignoring case. `text_gone` is its negation: no
+  string is the text. Nothing is present in a snapshot without strings.
+- CT-5. `wait focus`. `focus_matches` takes the focus a snapshot shows
+  and the ref waited for. A group's ref matches exactly when the focused
+  group's id is the id it gives. A panel's ref matches exactly when the
+  layout holds a panel of the focused number, the ref gives that number,
+  and the view the ref names, if it names one, is that panel's view. So
+  a ref of another panel never matches, a full ref with the wrong view
+  does not match the focused panel, and no panel's ref matches while the
+  focused number names no panel of the layout. Text that is neither ref
+  matches nothing.
+- CT-6. `wait account`. `account_in_state` takes the accounts a snapshot
+  lists, the account argument as given and the state waited for. The
+  argument names a ref: itself when it begins with `acct:`, and
+  otherwise `acct:` followed by it. The condition holds exactly when the
+  snapshot lists an account with that ref whose state is the state
+  waited for, byte for byte. The ref named always begins with `acct:`,
+  and an argument and the ref it names name the same account.
+- CT-7. `wait revision`. `revision_reached` holds exactly when the
+  workspace's edit revision is the one waited for or a later one, so a
+  wait for a revision the app has already passed returns at once.
+- CT-8. `wait layout`. `text_contains` holds exactly when the pattern's
+  bytes stand in the text at some place, as one run. The empty pattern
+  is contained in every text, the empty text included; a text contains
+  itself and every part of itself; a pattern longer than the text is
+  contained in none.
+- CT-9. `wait action`. `action_available` takes the app's action list
+  and a name. It holds exactly when an entry of the list has that name,
+  byte for byte, and says the action is available from the focused
+  element. An action the list names only as unavailable is not
+  available, and neither is one it does not name.
+- CT-10. `blocking`. `open_dialogs` takes every node of the semantic
+  tree in document order. A node is an open dialog exactly when its role
+  is `dialog` or `alertdialog` and it stands under a panel. The answer
+  names the open dialogs by their places, each once and in document
+  order, and `blocking` is true exactly when there is one: a panel holds
+  a dialog open.
+- CT-11. Totality and determinism. Every function has no precondition,
+  never panics, and answers from its arguments alone.
+
+Where the design did not speak, these readings were made on 2026-12-07,
+for the owner to confirm. Each is what `kyubi-ctl` did unless it says
+otherwise.
+
+- Of the two refusals of CT-1 the name beside `--data-root` comes first.
+  `kyubi-ctl`'s argument parser refused it before `launch` was looked
+  at, so the order is the same.
+- CT-2's tie between two files of the same start time goes to the one
+  listed first, and the order a directory lists its files in is the
+  operating system's. Two instances of one root that started in the same
+  millisecond are not told apart by anything else the file holds.
+- CT-4 compares whole strings. A text that is part of a longer string of
+  the snapshot is not present, so `wait text` waits for a message's text
+  as a whole.
+- CT-5 takes the ref already parsed. Splitting `group:<id>`,
+  `panel:<view>#<id>`, `panel:#<id>` and a bare number, and reading the
+  number, stay in `kyubi-ctl` under EX-5; whether the view a ref names
+  has to match is decided here. `kyubi-ctl` read the number after the
+  last `#` and the view before the first, and took any text ending in
+  `#<number>` as a panel's ref without a view. Whether the ref's grammar
+  should be the core's too is [Q155](open-questions.md#for-the-user).
+- CT-6 is `kyubi-ctl`'s rule as it was written: a prefix `acct:` is
+  added only when it is missing.
+- CT-8 compares bytes, which for two UTF-8 texts finds the same places a
+  comparison of characters finds. "Ignoring case" is not the core's:
+  `kyubi-ctl` puts both texts in lower case first with the standard
+  library's Unicode tables (EX-3), and the function compares what it is
+  given.
+- CT-10 changes one thing. `kyubi-ctl` listed every node with a dialog's
+  role and called the snapshot blocking when there was one, also for a
+  dialog outside every panel. The owner's wording is "a panel holds a
+  dialog open", so a dialog node outside every panel is not listed and
+  does not block. The tree `kyubi-ctl` builds has no such node today.
+  The two roles are the ones its tree uses for a panel's confirmation
+  and for a module's form.
+
+**Not proved.** That `kyubi-ctl` asks: until it calls these functions
+its own code decides ([TODO.md](../TODO.md)). That it reports the flags,
+the subcommand and the environment variable as they are. The names
+`empty` and `default` it takes for a fixture or an instance that was not
+given, and the path each source turns into. That it lists every
+discovery file of a root that can be read, each with the process ID and
+start time the file holds; a file that cannot be read or parsed is left
+out. That the scan covers every root under this worktree's fixture
+parent, reports a root as answered only when its endpoint answered
+`hello` to the file CT-2 chose, and names the candidates in the order of
+their paths. That an instance which answered is alive in any further
+sense: the single-instance lock is not designed yet
+([testing-and-automation.md](testing-and-automation.md#shape)). That
+`kyubi-ctl` collects every string value of the unredacted snapshot's
+JSON for CT-4, the keys left out, and nothing else; that the snapshot it
+reads is the app's current one. The parse of a ref (EX-5), and that the
+view passed for the focused panel is that of the panel with the focus's
+number in the same snapshot. The lower-casing of both texts before CT-8
+(EX-3), and that the text passed is the ARIA text of the layout part.
+That the action list is the one the app answered for the focused
+element. That the nodes passed for CT-10 are all of the tree's, in
+document order, each with whether a panel's node stands above it. The
+polling around a `wait`: its interval, its timeout and the order of the
+two, which are `kyubi-ctl`'s.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -8675,6 +8900,7 @@ island lands.
 | Data root and the automation gate (the reveal decision) | `kyubi-automation` | A permit only when every held homeserver is on the allowlist, none for one account outside it, an empty allowlist or the platform's own directories; text shown only under a permit for text and a log value only under one for log fields, with a permit for another thing showing neither |
 | The idle settle rule | `kyubi-ctl` | Fixed runs of observations: one observation never settles; a revision bump and a busy observation restart the quiet period; a quiet period of zero still takes two observations that agree; a clock set back counts as no time |
 | Announcements | `kyubi-ui` | Random runs of steps on a clock that never goes back against a model that keeps the waiting senders as a list: what each step says, a wake time exactly while messages wait, polite announcements two seconds apart; the same run without its typing notices says the same; what waits is said at the wake time; the design's example, three messages from one sender |
+| kyubi-ctl's decisions | `kyubi-ctl` | In `tests/decisions.rs`, each against a rule written apart from its specification: every combination of the root flags and the three states of `KYUBI_DATA_ROOT`; every list of up to four discovery files of two processes and three start times, under no `--pid`, each process's and a third's; every list of up to five scanned roots; whole strings against parts and other case for `wait text` and `gone`; the focus cases over two panels and three views; account arguments with and without `acct:`; revisions at both ends of the range; every text of up to five bytes against every pattern of up to three by a search over the text's windows; the action list; and every list of up to three nodes of six roles, under a panel and not |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

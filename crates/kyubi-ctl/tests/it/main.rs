@@ -6,3 +6,5 @@
 
 #[path = "../ctl.rs"]
 mod ctl;
+#[path = "../decisions.rs"]
+mod decisions;

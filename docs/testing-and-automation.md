@@ -2392,8 +2392,14 @@ dispatches through the panel's `FocusHandle`. `snapshot --root`,
 `--pid`, `KYUBI_DATA_ROOT` and the bare scan choose the instance in the
 order above; the scan judges an instance live when its endpoint answers
 `hello`, because the single-instance lock is not designed yet.
-`just ctl` and `just dev-run` exist. Two T1b tests drive these against
-the harness
+*Specified, 2026-12-07:* where a call's root comes from, which discovery
+file of a root it uses, what the scan chooses, the `wait` conditions and
+`blocking` are decisions over plain data and so `kyubi-core`'s
+([verification.md, kyubi-ctl's decisions](verification.md#35-kyubi-ctls-decisions));
+`kyubi-ctl` still decides them itself until it calls the core
+([TODO.md](../TODO.md)). One reading differs from what is built:
+`blocking` counts only a dialog that stands under a panel. `just ctl`
+and `just dev-run` exist. Two T1b tests drive these against the harness
 (`gui::with_kyubi_ctl_alone_a_room_is_opened_and_a_message_read_back`,
 `gui::with_a_reset_instance_a_recorded_session_replays`), and the gui
 tier runs its tests one at a time, in name order, without stopping at

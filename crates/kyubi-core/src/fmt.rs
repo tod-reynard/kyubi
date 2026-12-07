@@ -3789,3 +3789,131 @@ impl fmt::Debug for crate::announce::Stepped {
             .finish_non_exhaustive()
     }
 }
+
+// kyubi-ctl's decisions (CT-1 to CT-10): flags, process IDs, times and
+// places in a list. The texts are automation refs, state names, action
+// names and roles, never a Matrix identifier or a message's text; they are
+// written by their length all the same, as the other texts of the core.
+debug_variants!(crate::ctl::EnvRoot {
+    Unset,
+    Empty,
+    Value
+});
+
+impl fmt::Debug for crate::ctl::RootGiven {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RootGiven")
+            .field("data_root", &self.data_root)
+            .field("fixture", &self.fixture)
+            .field("instance", &self.instance)
+            .field("launch", &self.launch)
+            .field("environment", &self.environment)
+            .finish()
+    }
+}
+
+debug_variants!(crate::ctl::RootSource {
+    DataRoot,
+    Named,
+    Environment,
+    Scan,
+});
+
+debug_variants!(crate::ctl::RootRefusal {
+    DataRootWithName,
+    LaunchWithDataRoot,
+});
+
+impl fmt::Debug for crate::ctl::DiscoveryFile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DiscoveryFile")
+            .field("pid", &self.pid)
+            .field("started_at", &self.started_at)
+            .finish()
+    }
+}
+
+debug_variants!(crate::ctl::RootSeen {
+    NoDiscovery,
+    Silent,
+    Answered,
+});
+
+impl fmt::Debug for crate::ctl::ScanChoice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Use(place) => f.debug_tuple("Use").field(place).finish(),
+            Self::NoInstance => f.write_str("NoInstance"),
+            Self::AmbiguousInstance => f.write_str("AmbiguousInstance"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::ctl::Scan {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Scan")
+            .field("live", &self.live)
+            .field("choice", &self.choice)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::ctl::FocusSeen<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FocusSeen")
+            .field("group_len", &self.group.len())
+            .field("panel", &self.panel)
+            .field("view_len", &self.view.map(<[u8]>::len))
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::ctl::FocusRef<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Group(id) => f.debug_struct("Group").field("len", &id.len()).finish(),
+            Self::Panel { id, view } => f
+                .debug_struct("Panel")
+                .field("id", id)
+                .field("view_len", &view.map(<[u8]>::len))
+                .finish(),
+            Self::Other => f.write_str("Other"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::ctl::AccountSeen<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AccountSeen")
+            .field("reference_len", &self.reference.len())
+            .field("state_len", &self.state.len())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::ctl::ActionSeen<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ActionSeen")
+            .field("name_len", &self.name.len())
+            .field("available", &self.available)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::ctl::NodeSeen<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NodeSeen")
+            .field("role_len", &self.role.len())
+            .field("in_panel", &self.in_panel)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::ctl::Dialogs {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Dialogs")
+            .field("open", &self.open)
+            .field("blocking", &self.blocking)
+            .finish()
+    }
+}
