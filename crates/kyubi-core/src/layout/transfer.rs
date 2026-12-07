@@ -1020,7 +1020,10 @@ impl Arena {
 
     /// The panels of the item, in tab order, with the tab that is active
     /// in the destination, or why the item cannot leave (LT-25, LT-10).
-    fn item_victims(&self, item: TransferItem) -> (r: Result<(Vec<PanelId>, usize), EditError>)
+    pub(crate) fn item_victims(&self, item: TransferItem) -> (r: Result<
+        (Vec<PanelId>, usize),
+        EditError,
+    >)
         requires
             self.repr_ok(),
             self@.wf(),
@@ -1234,7 +1237,7 @@ impl Arena {
     }
 
     /// The facts of each of `ps`, in order.
-    fn facts_of(&self, ps: &Vec<PanelId>) -> (r: Vec<PanelFacts>)
+    pub(crate) fn facts_of(&self, ps: &Vec<PanelId>) -> (r: Vec<PanelFacts>)
         requires
             self.repr_ok(),
             forall|i: int| 0 <= i < ps@.len() ==> self@.info.contains_key(#[trigger] ps@[i]),
@@ -1598,10 +1601,8 @@ impl Layout {
     /// - `Exhausted` when the item holds every panel of this workspace's
     ///   centre and its panel counter cannot number the start panel that
     ///   would take their place.
-    pub fn transfer(&mut self, item: TransferItem, to: &mut Layout, dest: Dest) -> (r: Result<
-        Transferred,
-        EditError,
-    >)
+    pub(crate) fn transfer(&mut self, item: TransferItem, to: &mut Layout, dest: Dest) -> (r:
+        Result<Transferred, EditError>)
         ensures
             match r {
                 Ok(t) => {

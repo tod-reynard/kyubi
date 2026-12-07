@@ -14738,3 +14738,158 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   verifies. The refusal of interactive verification between two own
   accounts, which the same section of the design asks for, is a decision
   of its own and stays an open TODO.md item.
+
+### 2026-12-07, Workspace and layout tree (profiles hold accounts), partly verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  in a new submodule of `kyubi-core::layout`, `profile`. This entry
+  continues
+  [the one on the side of a new group](#2026-12-05-workspace-and-layout-tree-the-side-of-a-new-group-verified).
+  D37 left the property open on 2026-12-01 ("a core property stating
+  this for the layout's `transfer` is open"). Attempted, all new: LT-44
+  to LT-46.
+  - LT-44 is `admits` over the registry's rows as `AccountHome`s, with
+    `spec_at_home`, `spec_admits` and `spec_all_admitted`;
+    `Layout::open_within` and `Layout::transfer_within`;
+    `lemma_lt44_an_account_has_one_home`.
+  - LT-45 is `spec_names` (what a workspace names: its panels, its
+    closed-panel and jump lists, and what undo and redo hold) and
+    `spec_confined`; `lemma_lt45_an_open_names_no_new_account`,
+    `lemma_lt45_a_transfer_names_no_new_account`,
+    `lemma_lt45_an_open_keeps_a_window_to_its_profile` and
+    `lemma_lt45_a_transfer_keeps_both_windows_to_their_profiles`.
+  - LT-46 is `lemma_lt46_a_closed_account_is_named_nowhere` and
+    `lemma_lt46_moving_an_account_keeps_a_window_to_its_profile`.
+
+  No existing specification function, `requires` or `ensures` changed.
+  Three visibilities did: `Layout::transfer` went from public to private
+  to the crate, since nothing outside the crate called it and
+  `transfer_within` is to be the one public edit between windows; and
+  the arena's `item_victims` and `facts_of`, private to their module,
+  became visible to the crate for `transfer_within`. The contracts of
+  `open`, `transfer` and `close_account` are written out again as
+  `open_contract`, `transfer_contract` and `close_account_contract`, for
+  the lemmas to be stated over.
+
+  Proved at the frozen-spec commit, without a hint: `admits`,
+  `open_within`, `ProfileRef`'s functions and
+  `lemma_lt44_an_account_has_one_home`; and of `transfer_within` every
+  clause but one, among them that what `transfer` promises is
+  `transfer_contract`, which shows that the copy is faithful. Not
+  proved, left to the verus-prover as a list of its own, nine items,
+  each failing on a postcondition alone: the private `at_home` and
+  `all_admitted` (loops with a `decreases` and no invariant);
+  `transfer_within` (at its `OtherProfile` exit, that the facts it read
+  are the item's); and the six lemmas of LT-45 and LT-46. So LT-44 is
+  proved for `open_within` up to `at_home`, and LT-45 and LT-46 are not
+  proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)); harness and effort as in
+    the first entry of this task, "Account state (the user's and the
+    actor's own edges)". The advisor (the one call that entry describes)
+    said of this one: that a property on a new `transfer_within` proves
+    nothing about `transfer` while `transfer` stays public, and that the
+    search for its callers had come back empty, so the checked function
+    can be the only public one; that plain `open` is then to be listed
+    as unchecked until the wiring; to decide what carries the profile
+    and walk an account that changed profile between the shell's read
+    and the call; to say which panels count and list the other
+    entrances; to separate what each edit promises at its call from an
+    invariant over runs; and to keep every item of this property in its
+    own file, ledger entry and TODO block. The agent had planned the two
+    checked edits beside two public unchecked ones.
+  - Proof: not started.
+
+- **Size**: 98 exec lines and 339 proof lines (112 spec, 227 proof,
+  which are the functions' clauses and the lemmas' statements), ratio
+  3.5, in the new file. Counted by the script of the first entry of this
+  task. `fmt.rs` gained three `Debug` impls.
+
+- **Effort**: about two hours of the session of the first entry of this
+  task, with its tests and documents, after about an hour of reading
+  `open`'s and `transfer`'s contracts and the history functions they are
+  stated with (`pushed`, `replaced`, `transferred`, `jumps_after`,
+  `closed_all`, `account_closed`). Four runs of the release's `verus`
+  binary on the crate's `lib.rs` with `--verify-module` for the module
+  (about 40 s each): a syntax error, then 11 verified and 9 errors, the
+  nine items above, and a run with `--expand-errors` on
+  `transfer_within`.
+
+- **Human help**: none.
+
+- **Unsupported features met**: `final(self)@` cannot be broken over
+  three lines with a comma after `self`, the way verusfmt breaks other
+  calls: the comma is a syntax error. The clause went into a `&&&`
+  block. A copy of another function's inline `ensures` as an open
+  specification function was proved from that function's own
+  postcondition without a hint (`transfer_contract` from `transfer`),
+  quantifiers included.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the specifier checked
+  the specification against:
+  - D37's sentences
+    ([architecture.md](architecture.md#decision-records)): a window
+    "shows only that profile's accounts", "all accounts" anywhere in a
+    window means all accounts of its profile, and the edits that carry
+    panels between windows "must not carry an account's panel into a
+    window of another profile";
+  - that the six open lemmas are true, by reading and not by proof: of
+    `open`, `placed` fixes the panel set after it (the old one, less a
+    replaced panel, plus the new one), `open_create_post` gives the new
+    panel the facts handed in and `panels_stay` keeps every other
+    panel's; `pushed` puts the arrangement before the edit on the undo
+    stack and the replaced panel's own facts on the closed list;
+    `jumps_after` adds the focused panel's facts, a panel of the new
+    arrangement by its well-formedness, which is why the lemmas require
+    it. Of `transfer`, `arrived` gives every arrived panel the facts of
+    the panel it was, `closed_set_post` lets the source gain only a
+    start panel, which names no account, and `transferred` empties both
+    undo and redo stacks. Of `close_account`, `account_closed` keeps of
+    the two lists only the entries not bound to the account and empties
+    both stacks;
+  - `transfer_within` with `--expand-errors`: every clause but the one
+    named above is proved, `transfer_contract` among them;
+  - runs written apart from it, in `kyubi-ui`'s
+    `tests/layout/profiles.rs`: `admits` against the test's own table;
+    both edits on panels of the profile's own account, of another
+    profile's, of an account listed twice and of one not listed; a group
+    with a stranger at each tab; and 40 runs of 120 random edits (opens,
+    transfers, closes, undos, redos, reopens, jumps) over three windows
+    of two profiles, after each of which no window holds a panel of
+    another profile's account. A first version of one test expected
+    three panels opened one after another to share a tab group, which
+    `open`'s default target does not do; the core's answer was right and
+    the test's helper was changed to `insert`. They passed against the
+    core in a scratch crate that depends on `kyubi-core` alone, where
+    they were also linted under the workspace's lint tables; CI is the
+    first to run them in their own crate
+    ([D72](architecture.md#decision-records)).
+
+  The readings are in section 1 for the owner, and
+  [Q195](open-questions.md#for-the-user) asks about four of them.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: every caller: `kyubi-ui` calls plain `open`, and
+  nothing moves a panel between windows. The edits that are not behind
+  the check (`insert`, `split`, `replace_context`, `open_thread_tab`,
+  the loaders), and that the other edits keep a workspace confined.
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose, with
+  the nine items above beside the five the earlier commits of this task
+  leave open: the gate on `kyubi-core` gives 3,326 verified and 14
+  errors, where the commit before left 3,315 and 5, and `kyubi-socks`
+  verifies. The nine are used by nothing else in the crate: should the
+  two hard lemmas not close, the rest of this task's specifications can
+  be proved and landed without them, with this module's items left
+  failing or the module held back.

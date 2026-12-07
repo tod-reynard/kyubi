@@ -17,6 +17,9 @@ use kyubi_core::layout::{
 };
 use proptest::prelude::*;
 
+#[path = "layout/profiles.rs"]
+mod profiles;
+
 const START: u64 = 1;
 
 fn facts(context: u64) -> PanelFacts {
