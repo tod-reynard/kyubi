@@ -121,6 +121,12 @@ impl Palette {
         this
     }
 
+    /// The names of the actions the palette lists, by name.
+    #[cfg(test)]
+    pub(crate) fn names(&self) -> Vec<&'static str> {
+        self.entries.iter().map(|e| e.name).collect()
+    }
+
     /// Puts focus in the query field.
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
         let handle = self.input.read(cx).focus_handle(cx);

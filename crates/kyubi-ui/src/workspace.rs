@@ -63,6 +63,8 @@ mod nav_tab;
 mod notifier;
 mod pins;
 mod poll_dialog;
+#[cfg(test)]
+mod preset_tests;
 pub use poll_dialog::PollDraftSnap;
 mod receipts;
 mod reporting;

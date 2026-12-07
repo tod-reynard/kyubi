@@ -2006,6 +2006,19 @@ as". Every other `space` action (dock toggles and sizes, moves, links,
 the other openers, window focus) has no chord in `standard` and is run
 from the palette, and a user can bind it in a keymap file.
 
+**Built 2026-12-07** (`kyubi-ui`'s `keymap.rs`): one table holds both
+presets, each row marked with the presets that have it. `standard` has
+every row of the vim-like preset but those whose first keystroke is a
+bare printable key or `space` and `ctrl-,`, which `secondary-,`
+replaces, and the chords above but the two for layouts, whose actions do
+not exist yet (TODO.md). The `ctrl-w` sequences stay
+([Q203](open-questions.md#for-the-user)), and feature modules' bindings
+are bound whatever the preset ([Q202](open-questions.md#for-the-user)).
+`keymap.preset` is read at startup. The palette builds no action that
+takes arguments yet, so in `standard` the dock toggles, the moves,
+`timeline::React` and `navigator::BrowseAccount` are reached from
+neither a key nor the palette until its preset entries exist (TODO.md).
+
 ## Keyboard tools: which-key, palette, switcher, hints
 
 ### Which-key overlay

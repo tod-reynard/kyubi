@@ -1260,6 +1260,31 @@ document in brackets at the end of an entry is the one that raised it.
   should they get the same check, and should every edit be proved to
   keep a window to its profile? [architecture.md, verification.md]
 
+- **Q202. Which feature-module bindings does the `standard` preset
+  keep?** The `standard` keymap preset (D28, D50) has no binding of the
+  core's that starts with a bare printable key or `space` (built
+  2026-12-07). A module's key binding fragment names no preset, and
+  fragments are bound whatever the preset, so `standard` still has the
+  modules' `space p p` (pins), `space v 1` (polls), `space r r`
+  (reporting) and the threads list's `j`, `k`, `m` and `n`. Keep every
+  fragment in both presets, as built? Leave out in `standard` a fragment
+  whose first keystroke is a bare printable key or `space`, its action
+  then reached from the palette (a rule over the keystrokes, so a
+  `kyubi-core` function)? Or let a fragment name its presets, each
+  module writing chords for `standard`? [ui-and-keyboard.md,
+  features-and-mscs.md]
+
+- **Q203. Do the `ctrl-w` window commands stay in the `standard`
+  preset?** D50 gives `standard` no `space`-led sequences, because a
+  leader chord would bring back multi-stroke sequences in a preset meant
+  to avoid them. The `ctrl-w` sequences (`ctrl-w h`, `ctrl-w v`, ...)
+  start with a chord but take two keystrokes, and the design keeps them
+  as part of the chord layer that works outside text
+  ([The keyboard model](ui-and-keyboard.md#the-keyboard-model)). As
+  built on 2026-12-07 they are in both presets. Keep them, or leave them
+  to the palette in `standard`, which reaches all of them, since none
+  takes arguments? [ui-and-keyboard.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
