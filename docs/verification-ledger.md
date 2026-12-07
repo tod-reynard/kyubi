@@ -15009,7 +15009,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   be proved and landed without them, with this module's items left
   failing or the module held back.
 
-### 2026-12-07, Account markers (the position after a removal), partly verified
+### 2026-12-07, Account markers (the position after a removal), verified
 
 - **Component and properties**:
   [22. Account markers and selection moves](verification.md#22-account-markers-and-selection-moves),
@@ -15042,6 +15042,14 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   and the hardest. So neither property is proved yet. The prover is not
   to start before the owner has answered.
 
+  Proved by the verus-prover on 2026-12-07, on top of the frozen spec
+  and without changing it, before the owner's answer: the brief of the
+  prover's task (M6 R5-C) asked for the proof as frozen, in a commit of
+  its own, so that the other answer to Q191 replaces the frozen-spec
+  commit and this proof's commit and nothing else. `marker_position` and
+  the four lemmas, so MK-2 and MK-3 are proved under the reading
+  specified. Not proved: none.
+
 - **Kind**: core (`kyubi-core`).
 
 - **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
@@ -15063,12 +15071,38 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     differs, the registry's writes and `next_order`. Before the call the
     agent had found that the two readings give the same colours, and had
     not settled what the property was to be.
-  - Proof: not started.
+  - Proof: claude-opus-5-5, as the verus-prover, in the session of the
+    entry "Account state (the user's and the actor's own edges)", with
+    its harness and effort. `marker_position`'s loop keeps the count
+    equal to `spec_position` of the list's prefix up to the loop's
+    place, with the step that the prefix one longer without its last
+    order is the prefix, and the whole list as the prefix after the
+    loop. `lemma_mk2_positions_follow_the_orders` and
+    `lemma_mk2_a_removal_moves_the_later_accounts_up` recurse on the
+    list without its last order; the first takes a private lemma,
+    `lemma_contains_in_rest`, that a listed order which is not the last
+    is in the rest, and the second two extensional equalities about
+    `remove`. `lemma_mk2_without_a_gap_the_position_is_the_order` is a
+    counting argument over sets of `vstd`: the list's set has as many
+    orders as the list (`unique_seq_to_set`); its orders below the
+    account's are a subset of `Set::<u32>::range(0, order)` and the rest
+    a subset of `range(order, n)`, or for a list longer than `u32::MAX`,
+    of `range(order, u32::MAX)` with `u32::MAX`; `lemma_len_subset`
+    bounds each part and `lemma_set_disjoint_lens` adds them to the
+    list's length, so the lower part holds exactly `order`. A private
+    lemma, `lemma_position_counts_the_smaller`, shows by recursion that
+    for a list without duplicates the position is the size of that lower
+    part. `lemma_mk3_neighbours_differ_across_a_gap` calls the first
+    MK-2 lemma; the remainders modulo 8 needed no hint.
 
 - **Size**: 16 exec lines and 67 proof lines (20 spec, 47 proof, which
   are the functions' clauses and the lemmas' statements), ratio 4.2,
   added to `markers.rs`. Counted by the script of the first entry of
-  this task, as the file's count less the count of the file before.
+  this task, as the file's count less the count of the file before. The
+  proof added 86 proof lines and no exec line (non-blank lines that are
+  not comments, counted from the diff by a script, as in the batch's
+  other entries), so the ratio is now 9.6: most of it is the counting
+  argument of the first MK-2 lemma.
 
 - **Effort**: about 12 minutes of the session of the first entry of this
   task, with its tests and documents, by the times of the commits. One
@@ -15076,6 +15110,15 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the crate's `lib.rs` with `--verify-module` for the module: 5 verified
   and 6 errors, the five items above (Verus counts the loop apart from
   its function).
+
+  The proof, in the prover's session (whose runs the entry "Account
+  state (the user's and the actor's own edges)" gives), went through on
+  its first run of the release's `verus` binary on the crate's `lib.rs`
+  with `--verify-module markers` (13 verified, 0 errors, at 15:15),
+  about two minutes after the proofs of the account state, the removal
+  and cross-verification. The shared trim pass removed 12 of its 15
+  candidate hints; the three kept are the set of the list with one more
+  order, the empty list's set, and the call that gives the set's size.
 
 - **Human help**: none.
 
@@ -15123,4 +15166,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   beside the fourteen the earlier commits of this task leave open: the
   gate on `kyubi-core` gives 3,328 verified and 20 errors, where the
   commit before left 3,326 and 14 (the loop counts as an error of its
-  own), and `kyubi-socks` verifies.
+  own), and `kyubi-socks` verifies. The prover's commit for this entry
+  holds this proof alone; with it and the proofs of the account state,
+  the removal and cross-verification in the tree, the gate gave 3,342
+  verified and 9 errors, the items of the layout's profiles.

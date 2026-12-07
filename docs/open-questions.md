@@ -1164,11 +1164,12 @@ document in brackets at the end of an entry is the one that raised it.
   *Suggested: the position function*, which is what
   [verification.md §22](verification.md#22-account-markers-and-selection-moves)
   specifies as MK-2 and MK-3 (2026-12-07), in a commit of its own, so
-  that the other answer replaces that commit alone. The plan gave as its
-  reason that renumbering changes the remaining accounts' colours.
-  Worked through, it does not tell the two apart: with orders 0, 1 and 2
-  and the middle account removed, the last account goes from the third
-  colour to the second under both, as
+  that the other answer replaces that commit alone (and the commit that
+  proves it, which holds nothing else). The plan gave as its reason that
+  renumbering changes the remaining accounts' colours. Worked through,
+  it does not tell the two apart: with orders 0, 1 and 2 and the middle
+  account removed, the last account goes from the third colour to the
+  second under both, as
   [Account markers](accounts-and-crypto.md#account-markers) already says
   of a removal. What differs is the registry: renumbering rewrites the
   other accounts' entries at every removal and keeps the numbers dense;

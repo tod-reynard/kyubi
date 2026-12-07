@@ -112,12 +112,23 @@ pub fn marker_position(orders: &[u32], order: u32) -> (r: usize)
     let mut count: usize = 0;
     let mut at: usize = 0;
     while at < orders.len()
+        invariant
+            at <= orders.len(),
+            count <= at,
+            count as nat == spec_position(orders@.subrange(0, at as int), order),
         decreases orders.len() - at,
     {
+        proof {
+            let next = orders@.subrange(0, at as int + 1);
+            assert(next.drop_last() =~= orders@.subrange(0, at as int));
+        }
         if orders[at] < order {
             count += 1;
         }
         at += 1;
+    }
+    proof {
+        assert(orders@.subrange(0, at as int) =~= orders@);
     }
     count
 }
@@ -153,6 +164,71 @@ pub proof fn lemma_mk2_without_a_gap_the_position_is_the_order(orders: Seq<u32>,
     ensures
         spec_position(orders, order) == order,
 {
+    let n = orders.len();
+    let all = orders.to_set();
+    let below = all.filter(|x: u32| x < order);
+    let above = all.filter(|x: u32| x >= order);
+    orders.unique_seq_to_set();
+    lemma_position_counts_the_smaller(orders, order);
+    // The orders below the account's are some of 0 to `order`, and the
+    // others some of `order` to `n`, so neither part holds more.
+    vstd::set_lib::lemma_len_subset(below, Set::<u32>::range(0, order));
+    if n <= u32::MAX as nat {
+        let top = n as u32;
+        vstd::set_lib::lemma_len_subset(above, Set::<u32>::range(order, top));
+    } else {
+        let wide = Set::<u32>::range(order, u32::MAX).insert(u32::MAX);
+        vstd::set_lib::lemma_len_subset(above, wide);
+    }
+    // Together the two parts are all the orders, and they share none.
+    assert(below + above =~= all);
+    vstd::set_lib::lemma_set_disjoint_lens(below, above);
+}
+
+/// For orders without duplicates, the position counts the set of orders
+/// below the account's.
+proof fn lemma_position_counts_the_smaller(orders: Seq<u32>, order: u32)
+    requires
+        orders.no_duplicates(),
+    ensures
+        spec_position(orders, order) == orders.to_set().filter(|x: u32| x < order).len(),
+    decreases orders.len(),
+{
+    if orders.len() == 0 {
+        assert(orders.to_set().filter(|x: u32| x < order) =~= Set::<u32>::empty());
+    } else {
+        let rest = orders.drop_last();
+        let last = orders.last();
+        lemma_position_counts_the_smaller(rest, order);
+        assert(orders.to_set() =~= rest.to_set().insert(last)) by {
+            assert forall|x: u32| orders.contains(x) <==> rest.contains(x) || x == last by {
+                if orders.contains(x) && x != last {
+                    let k = choose|k: int| 0 <= k < orders.len() && orders[k] == x;
+                    assert(rest[k] == x);
+                }
+            }
+        }
+        let before = rest.to_set().filter(|x: u32| x < order);
+        if last < order {
+            assert(orders.to_set().filter(|x: u32| x < order) =~= before.insert(last));
+        } else {
+            assert(orders.to_set().filter(|x: u32| x < order) =~= before);
+        }
+    }
+}
+
+/// An order a list holds that is not its last is in the list without its
+/// last order.
+proof fn lemma_contains_in_rest(orders: Seq<u32>, a: u32)
+    requires
+        orders.len() > 0,
+        orders.contains(a),
+        orders.last() != a,
+    ensures
+        orders.drop_last().contains(a),
+{
+    let k = choose|k: int| 0 <= k < orders.len() && orders[k] == a;
+    assert(orders.drop_last()[k] == a);
 }
 
 /// MK-2. Positions follow the orders: the position is at most the number
@@ -165,7 +241,15 @@ pub proof fn lemma_mk2_positions_follow_the_orders(orders: Seq<u32>, a: u32, b: 
         a <= b ==> spec_position(orders, a) <= spec_position(orders, b),
         a < b && orders.contains(a) ==> spec_position(orders, a) < spec_position(orders, b),
         orders.contains(a) ==> spec_position(orders, a) < orders.len(),
+    decreases orders.len(),
 {
+    if orders.len() > 0 {
+        let rest = orders.drop_last();
+        lemma_mk2_positions_follow_the_orders(rest, a, b);
+        if orders.contains(a) && orders.last() != a {
+            lemma_contains_in_rest(orders, a);
+        }
+    }
 }
 
 /// MK-2. A removal moves the later accounts up: when the entry at `at` is
@@ -181,7 +265,15 @@ pub proof fn lemma_mk2_a_removal_moves_the_later_accounts_up(orders: Seq<u32>, a
         } else {
             0nat
         }) == spec_position(orders, order),
+    decreases orders.len(),
 {
+    if at == orders.len() - 1 {
+        assert(orders.remove(at) =~= orders.drop_last());
+    } else {
+        let rest = orders.drop_last();
+        lemma_mk2_a_removal_moves_the_later_accounts_up(rest, at, order);
+        assert(orders.remove(at).drop_last() =~= rest.remove(at));
+    }
 }
 
 /// MK-3. Neighbours differ across a gap: two accounts whose positions are
@@ -201,6 +293,9 @@ pub proof fn lemma_mk3_neighbours_differ_across_a_gap(orders: Seq<u32>, a: u32, 
         spec_without_gap(orders) && a < orders.len() ==> spec_auto_colour(orders, a)
             == spec_marker_colour(a),
 {
+    if spec_without_gap(orders) && a < orders.len() {
+        lemma_mk2_without_a_gap_the_position_is_the_order(orders, a);
+    }
 }
 
 } // verus!

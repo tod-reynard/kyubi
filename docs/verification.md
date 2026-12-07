@@ -7976,9 +7976,11 @@ removal)"), and frozen.
 colour follows the account's position among the orders, and no `order`
 is renumbered. The other reading renumbers `order` on removal, keeps
 `marker_colour(order)` and needs none of MK-2 and MK-3; they are in a
-commit of their own, so that answer replaces that commit and nothing
-else. Nothing calls the two functions, and five proofs are the
-verus-prover's ([TODO.md](../TODO.md)).
+commit of their own, and the verus-prover proved the five open items the
+same day, as frozen and before the owner's answer, in another, so that
+answer replaces those two commits and nothing else. MK-2 and MK-3 are
+verified under this reading. Nothing calls the two functions
+([TODO.md](../TODO.md)).
 
 *Sketch (as verified):*
 
