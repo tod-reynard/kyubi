@@ -344,8 +344,8 @@ the MSVC tools ahead of Git's `/usr/bin` on `PATH`
 ([verification.md, CI](../verification.md#ci)).
 
 The gate, erasure and format commands are `just verify`, `just erasure`
-and `just fmt-check`, part of `just check`. The full pre-commit gate is
-in
+and `just fmt-check`, part of `just quick` and `just check`. The full
+pre-commit gate is in
 [testing-and-automation.md](../testing-and-automation.md#what-an-agent-runs-before-committing).
 
 ### Iterating on one module, and string findings (2026-12-04)

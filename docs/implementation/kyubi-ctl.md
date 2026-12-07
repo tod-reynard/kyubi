@@ -37,6 +37,14 @@ target/debug/kyubi-ctl --instance <yours> launch --fixture default
   people, and `just dev-run [scenario]` builds, seeds the harness if no
   fixture file names the scenario, launches the instance `dev` and logs
   every `kyubi-*` user in.
+- Without a local build, on Windows: `just ctl-fetch [<commit>]`
+  installs the automation build CI made for a pushed commit in
+  `target/kyubi-ctl/bin/dev/` (the app, its build-ID sidecar,
+  `kyubi-ctl.exe` and the seeder), `just e2e-up --fetched` seeds the
+  harness with that seeder, and the fetched binary runs as
+  `target/kyubi-ctl/bin/dev/kyubi-ctl.exe`
+  ([testing-and-automation.md, CI-built binaries for live sessions](../testing-and-automation.md#ci-built-binaries-for-live-sessions)).
+  A fetched binary finds the worktree it sits in at run time.
 - `--fixture <scenario>` names the seeded scenario (`default` today;
   `empty` needs no homeserver), `--instance <name>` keeps your instance
   apart from other agents' in the same worktree. Every other subcommand
@@ -80,7 +88,10 @@ pinned-events list), `panel:<view>#<id>`.
 
 - `target/kyubi-ctl/bin/<profile>/kyubi` and `kyubi.build-id` (the
   SHA-256 `just automation-build` writes) are what `launch` starts and
-  compares against.
+  compares against. After `just ctl-fetch`, `bin/dev/` also holds
+  `kyubi-ctl.exe`, `kyubi-e2e-seed.exe` and `fetched`, the commit they
+  were built from. `target/` is the worktree's own: the one above the
+  running `kyubi-ctl` (`kyubi_e2e_peer::workspace_root`).
 - `target/kyubi-ctl/run/` holds the shadow copies,
   `target/kyubi-ctl/screenshots/` the PNGs, `target/kyubi-ctl/sessions/`
   the recordings, named `<fixture>-<instance>-<started_at>.jsonl` (or
@@ -98,5 +109,6 @@ pinned-events list), `panel:<view>#<id>`.
 - Never point `--data-root` at a real profile: the endpoint refuses to
   start there, and `fixture reset` refuses `--data-root` altogether.
 - A change visible in the UI is checked once in a live session before it
-  is committed, and the commit message names the subcommands driven and
-  the scenario ([AGENTS.md](../../AGENTS.md#committing)).
+  reaches master, from CI's build of its `ci/<task>` push or a local
+  one, and the commit message or the report names the subcommands driven
+  and the scenario ([AGENTS.md](../../AGENTS.md#committing)).

@@ -1988,3 +1988,27 @@ limited; proof work against a fixed target is where a cheaper model can
 be tried, and the ledger will show how far it reaches. Before this, one
 Fable `verus-prover` did both, and most runs landed spec and proof in
 one commit.
+
+### D72. CI is the gate before master, without pull requests (accepted)
+
+The owner chose it on 2026-12-06. An agent commits locally, runs the
+cheap checks (`just quick`, or the Markdown checks for documentation),
+pushes the commit to a scratch branch `ci/<task>` and waits for CI on
+it. Only when every run passed, and master has not moved, does it push
+the same commit to master as a fast-forward and delete the scratch
+branch; when master moved it rebases its own commits and tries again,
+and when CI fails it fixes the cause in a new commit. Master receives
+only commits that passed. ci.yml's `gate` job is the single check that
+says so; a repository ruleset requiring it is to be turned on once a
+test push confirms GitHub accepts a direct push of a commit that passed
+on another branch
+([testing-and-automation.md, CI as the gate](testing-and-automation.md#ci-as-the-gate)).
+`just check` stays as a recipe, for reproducing a CI failure.
+
+Reason: a local `just check` builds GPUI, matrix-sdk and arti, which
+takes tens of minutes and about 10 GB a worktree, on a machine with
+little disk and several agents at once; GitHub Actions is free for this
+public repository, runs Linux and Windows side by side and keeps warm
+caches. Before this, every commit ran `just check` locally and went to
+master directly, and CI found what the Windows-only local gate missed
+only after the push.

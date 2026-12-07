@@ -33,8 +33,9 @@ yet. What exists:
 | `lint-canary/` | A crate outside both workspaces that clippy must reject (Q54) |
 | `fuzz/` | The fuzz targets, a third workspace on the nightly toolchain (`just fuzz`) |
 | `scripts/sweep.py` | Deletes build output cargo no longer uses (`just sweep`) |
+| `scripts/ctl-fetch.sh` | Installs CI's Windows automation build of a pushed commit for a live session (`just ctl-fetch`) |
 | `REUSE.toml`, [LICENSES/](LICENSES/) | REUSE licence metadata and texts |
-| `.github/workflows/ci.yml` | CI for Windows, Linux and macOS, run by GitHub Actions on every push to `master` |
+| `.github/workflows/ci.yml` | CI for Windows and Linux (macOS nightly, in `ci-macos.yml`), run by GitHub Actions on every push to `master` and to a `ci/*` branch; its `gate` job decides whether a commit may reach master (see *Committing*) |
 | `justfile` | The recipes below (see *Committing*) |
 | [LICENSE](LICENSE) | GPL-3.0; kyubi is GPL-3.0-or-later (D21) |
 | `.rumdl.toml` | Markdown formatting and lint settings (see *Markdown*) |
@@ -283,40 +284,107 @@ Q-number.
 
 ## Committing
 
-Commit your own finished work without waiting to be asked. Before every
-commit, run `just fmt`, then the checks the change can affect, and
-commit only when they pass:
+Commit your own finished work without waiting to be asked. CI on GitHub
+is the gate ([D72](docs/architecture.md#decision-records)): master only
+ever receives a commit whose CI run passed, and this machine runs only
+the cheap checks. Building GPUI, matrix-sdk and arti here takes tens of
+minutes and fills the disk; GitHub Actions is free for this public
+repository and has warm caches.
+
+**Where you work.** When your delegation gives you a git worktree of
+your own, work and commit there. Otherwise commit on the branch that is
+checked out. Other agents may be working in the same tree at the same
+time.
+
+**Before every commit**, run `just fmt`, then:
 
 - **Documentation only**: a commit that touches nothing but Markdown
   (`docs/`, `TODO.md`, this file, the skills), research records, and the
   HTML, CSS, SVG, images and scripts under `docs/`. Run `just md-check`,
-  `just skills-check` and `just reuse`. The Rust stages cannot fail on
-  such a change, and a cold run of them takes tens of minutes.
-- **Everything else** runs the full `just check`: Rust code, manifests
-  and the lockfile, `rust-toolchain.toml`, the lint, format and
-  supply-chain settings, `.cargo/`, the `justfile`, `.rumdl.toml`,
-  `REUSE.toml`, CI workflows, `lint-canary/`, `e2e/`, and anything else
-  a build, lint or test reads.
-- When unsure which applies, run `just check`. The commit message names
-  the checks that ran.
+  `just skills-check` and `just reuse`. CI still runs every job on it:
+  two documents are read by a test (`docs/implementation/rust.md` and
+  `docs/privacy-and-security.md`, through kyubi-e2e's inventory test).
+- **Everything else** runs `just quick`: those three, the Rust format
+  check, clippy on both workspaces with warnings denied, `just verify`
+  and `just erasure`. Clippy and Verus build into `target/quick` of the
+  main checkout, which every worktree shares; nothing links GPUI or
+  matrix-sdk and no test runs.
+- When unsure which applies, run `just quick`. The commit message names
+  the checks that ran locally.
+
+**Landing a commit on master.** Name the task with a short lowercase
+slug (`a-z`, `0-9`, `-`). Then:
+
+1. Push the commit to the scratch branch `ci/<task>` by refspec, without
+   creating a local branch:
+   `git push origin <sha>:refs/heads/ci/<task>`. Agents may push `ci/*`
+   branches without asking. Several commits may go in one push; CI
+   checks the tip.
+2. Wait for every workflow run that push started:
+   `gh run list --commit <sha> --branch ci/<task>`, then
+   `gh run watch <id> --exit-status` for each, in the background. ci.yml
+   always runs; release-check.yml, fuzz.yml and a11y-linux.yml run when
+   the commit touches their paths. Every run must conclude `success`;
+   ci.yml's `gate` job is the check a ruleset on master is to require
+   once a test push has confirmed it (not on as of 2026-12-06).
+3. If a run fails, read `gh run view <id> --log-failed`, fix the cause
+   in a new commit, push to the same `ci/<task>` and wait again. A
+   failure in a test the change cannot reach may be a flake: rerun the
+   failed jobs once (`gh run rerun <id> --failed`) and report it; a
+   second failure is a failure.
+4. When every run passed, `git fetch origin master`. If `origin/master`
+   is an ancestor of your commit, push the same commit to master, a
+   fast-forward: `git push origin <sha>:refs/heads/master`. Then delete
+   the scratch branch: `git push origin --delete ci/<task>`.
+5. If master moved meanwhile, rebase your own commits that have not
+   reached master onto `origin/master`, run the local checks again if
+   the rebase changed anything, push the result to `ci/<task>`
+   (replacing it with `--force` is allowed there, on your own
+   `ci/<task>` only) and go back to step 2.
+
+Never push to master a commit whose runs have not all passed, never
+force-push master, and never push to another agent's `ci/*` branch. The
+details, and how a docs-only commit fares, are in
+[testing-and-automation.md, What an agent runs before committing](docs/testing-and-automation.md#what-an-agent-runs-before-committing).
+
+**What still runs locally**, and when:
+
+- `just check` only to reproduce a CI failure whose log does not explain
+  it. CI runs its lint, test and verify jobs on Linux and Windows.
+- `just e2e` and its tiers when the work is on the harness itself, or on
+  what CI cannot run: the `a11y` tier over UIA on Windows, the OS-level
+  leak tier, and `--tier tor-live` (only with the user's go-ahead for
+  that run, D44). CI runs mock, real, gui (on Linux under Xvfb), leak
+  and tor.
+- A live session with `kyubi-ctl` for a change visible in the UI (see
+  below), from the binaries CI built for the pushed commit.
+- `just leak-test` after a change to `kyubi-net`, `kyubi-matrix`'s
+  client construction or anything that opens a connection, and
+  `just fuzz <target> 60` for a parser change, where the machine allows;
+  CI runs the in-process leak tier and the fuzz smoke runs as well.
 
 What the recipes do:
 
 - `just fmt` formats Rust in both workspaces (verusfmt inside `verus!`,
   rustfmt elsewhere) and every Markdown file, and refreshes the skill
   mirror.
+- `just quick` runs `md-check` (rumdl), `skills-check`, `reuse` (REUSE
+  compliance), `fmt-check`, then clippy on both workspaces with warnings
+  denied, `verify` (`cargo verus verify` with `--no-cheating` and the
+  API-safety check on `kyubi-core` and `kyubi-socks`) and `erasure`
+  (plain `cargo build` of both verified crates), all in `target/quick`.
+  A cold run took about the time and space recorded in
+  [testing-and-automation.md](docs/testing-and-automation.md#what-an-agent-runs-before-committing).
 - `just check` runs, in order: `sweep` (deletes build output in
-  `target/` and `tor/target/` that no command has used for 72 hours,
-  under cargo's own lock), `md-check` (rumdl), `skills-check`, `reuse`
-  (REUSE compliance), `fmt-check`, `lint` (the lint canary, then clippy
-  and rustdoc on both workspaces with warnings denied), `deny`
-  (cargo-deny on both), `test` (nextest, with insta snapshots checked
-  through `cargo insta test`, and doctests, on both), `verify`
-  (`cargo verus verify` with `--no-cheating` and the API-safety check on
-  `kyubi-core` and `kyubi-socks`) and `erasure` (plain `cargo build` of
-  both verified crates). Each recipe also runs alone, as `just lint` and
-  so on. A cold run builds GPUI, matrix-sdk and arti, which takes
-  several tens of minutes and about 10 GB of disk.
+  `target/`, `tor/target/` and `target/quick/` that no command has used
+  for 72 hours, under cargo's own lock), `md-check`, `skills-check`,
+  `reuse`, `fmt-check`, `lint` (the lint canary, then clippy and rustdoc
+  on both workspaces with warnings denied), `deny` (cargo-deny on both),
+  `test` (nextest, with insta snapshots checked through
+  `cargo insta test`, and doctests, on both), `verify` and `erasure`.
+  Each recipe also runs alone, as `just lint` and so on. A cold run
+  builds GPUI, matrix-sdk and arti, which takes several tens of minutes
+  and about 10 GB of disk.
 - `just e2e` runs the end-to-end tiers outside `just check`: T0 against
   a mock server, T1a against a throwaway tuwunel that it starts on
   loopback, and T1b, which builds the automation binaries (as
@@ -334,13 +402,18 @@ What the recipes do:
   user's go-ahead for that run (D44). `just e2e-up` and `just e2e-down`
   start and stop a seeded server for `kyubi-ctl` sessions
   ([docs/testing-and-automation.md](docs/testing-and-automation.md#a-throwaway-local-homeserver)).
+- `just ctl-fetch [<commit>]` downloads the Windows automation build CI
+  made for a pushed commit (HEAD by default) and installs it in
+  `target/kyubi-ctl/bin/dev/`, where `kyubi-ctl launch` takes it, with
+  `kyubi-ctl.exe` and the seeder beside it; `just e2e-up --fetched`
+  starts the harness with that seeder, so a live session needs no local
+  build
+  ([docs/implementation/kyubi-ctl.md](docs/implementation/kyubi-ctl.md)).
 - `just leak-test` runs the network-leak harness: kyubi's account path
   in a child process under hostile proxy variables, watched by a fake
   SOCKS recorder and listeners that must see nothing. It prints each
   run's verdict and exits 0 only when every clean run passes and the run
-  with an injected direct request is caught. Run it after any change to
-  `kyubi-net`, `kyubi-matrix`'s client construction or anything that
-  opens a connection
+  with an injected direct request is caught
   ([docs/testing-and-automation.md](docs/testing-and-automation.md#11-the-network-leak-harness)).
 - `just test-ui` runs the tests of `kyubi-ui` and the feature crates,
   where the `#[gpui::test]` view tests live; `SEED` and `ITERATIONS`
@@ -349,22 +422,22 @@ What the recipes do:
   it with `cargo insta review`; never accept blindly.
 - `just fuzz [<target>|all] [seconds]` runs the fuzz targets in `fuzz/`
   through cargo-fuzz on the nightly toolchain, 60 seconds each by
-  default, and is not part of `just check`. Run it for the targets a
-  parser change touches
+  default, and is not part of `just check`
   ([docs/testing-and-automation.md](docs/testing-and-automation.md#8-fuzzing)).
 
-Do not document a recipe here before it runs. The testing layers an
-agent runs before committing, and how to check UI work against the live
-app with `kyubi-ctl` (D25), are in
+Do not document a recipe here before it runs. The extra checks for
+network, parser, UI, verification and logging changes, and how to check
+UI work against the live app with `kyubi-ctl` (D25), are in
 [docs/testing-and-automation.md](docs/testing-and-automation.md#what-an-agent-runs-before-committing).
 
-Commit on the branch that is checked out. Do not create, switch or
-delete branches, and do not stash, rebase, reset or rewrite history
-unless the user asks. Never run `git checkout -- <file>` or
-`git restore` on a file you did not create: it discards other agents'
-uncommitted work. Other agents may be working in this tree at the same
-time. Commit only the paths your task changed, named on the commit after
-`--`, from a list you kept while editing. Never take that list from
+**Which paths a commit holds.** Do not create, switch or delete local
+branches, and do not stash, reset or rewrite history unless the user
+asks; the scratch branches `ci/<task>` above, pushed by refspec, and the
+rebase of your own commits that have not reached master are the
+exceptions. Never run `git checkout -- <file>` or `git restore` on a
+file you did not create: it discards other agents' uncommitted work.
+Commit only the paths your task changed, named on the commit after `--`,
+from a list you kept while editing. Never take that list from
 `git diff --name-only`. A new file needs `git add -- <path>` first.
 Inspect the diff of shared files before naming them, especially
 `docs/architecture.md`, `docs/open-questions.md`, this file and
@@ -388,12 +461,11 @@ delegated model contributes substantially to the commit (for example
 duplicating a model already listed. Preserve the configured Git author
 and committer identity; attribute agents only in trailers.
 
-The remote is `origin`, on GitHub (since 2026-12-02). Push `master` to
-it without asking, with a plain `git push`, once its commits' checks
-pass. Pushing any other branch, force-pushing, and rewriting history
-that has been pushed each wait on the user's go-ahead. Every push to
-`master` runs CI (`.github/workflows/ci.yml`); when it fails, read the
-failing job's log and fix the cause in a new commit.
+The remote is `origin`, on GitHub (since 2026-12-02). Pushing a `ci/*`
+branch, and moving master to a commit whose runs all passed, need no
+one's go-ahead. Pushing any other branch, force-pushing anything but
+your own `ci/<task>`, and rewriting history that has reached master each
+wait on the user's go-ahead.
 
 ## Markdown
 
