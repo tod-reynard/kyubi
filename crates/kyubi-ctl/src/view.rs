@@ -554,6 +554,19 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr("mentions", room_mentions.to_string())
                 .child(threads)
         }
+        PanelModel::AccountManager { selected, rename } => {
+            let panel = panel.attr_opt("selected", selected.clone());
+            match rename {
+                None => panel,
+                Some(rename) => panel.child(
+                    Node::new("dialog", "rename device")
+                        .attr("account", rename.account.clone())
+                        .attr("stage", rename.stage.clone())
+                        .attr("name", format!("{} chars", rename.name_chars))
+                        .attr_opt("flagged", rename.flagged.clone()),
+                ),
+            }
+        }
     }
 }
 

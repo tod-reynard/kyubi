@@ -1154,7 +1154,10 @@ document in brackets at the end of an entry is the one that raised it.
   no OAuth login yet, so there is nothing to measure; the device-names
   scenario of
   [testing-and-automation.md](testing-and-automation.md#e2ee-scenarios)
-  waits for it.
+  waits for it. *Still not settled, 2026-12-07 (M6 R5-B):* the rename
+  itself is built (`kyubi_matrix::account::device::rename`, after the
+  account manager's dialog), but there is still no OAuth login and no
+  MAS in the harness to measure against.
 - **Q13. Erased `vstd` on stable.** Does `kyubi-core` build with plain
   `cargo build` on the pinned toolchain, with ghost code erased, and do
   `#[derive(Debug)]` and similar derives inside `verus!` behave as

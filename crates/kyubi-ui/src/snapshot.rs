@@ -325,6 +325,8 @@ pub enum ModelSnap {
         /// The room badge's mentions (TH-6).
         room_mentions: u64,
     },
+    /// The account manager: its selection and its device-rename dialog.
+    AccountManager(crate::workspace::ManagerSnap),
 }
 
 /// One member of a members view. No user ID: the member is named by the

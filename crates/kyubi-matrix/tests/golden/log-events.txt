@@ -33,6 +33,8 @@ account.focus_opened info context:number
 account.focus_failed warn stage:string
 account.report_sent info subject:string
 account.report_failed warn subject:string,error:string
+account.device_renamed info confirmed:boolean
+account.device_rename_failed warn error:string
 account.rooms_subscribed info rooms:number
 account.poll_sent info command:string,ok:boolean,reason:string
 account.poll_backfilled info ok:boolean,pages:number

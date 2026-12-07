@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 11;
+pub const PROTOCOL_VERSION: u32 = 12;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -597,6 +597,27 @@ pub enum PanelModel {
         /// The room badge's mentions (TH-6).
         room_mentions: u64,
     },
+    /// The account manager: its selection and its device-rename dialog.
+    AccountManager {
+        /// `acct:<n>`: the selected account.
+        selected: Option<String>,
+        /// The rename dialog, while it is open.
+        rename: Option<RenameSnapshot>,
+    },
+}
+
+/// The account manager's device-rename dialog, without the name.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct RenameSnapshot {
+    /// `acct:<n>`: the account whose device it renames.
+    pub account: String,
+    /// `warning`, `naming`, `flagged` or `sending`.
+    pub stage: String,
+    /// How many characters the name field holds.
+    pub name_chars: usize,
+    /// What a flagged name holds: `localpart`, `server_name`, `host_name`
+    /// or `user_name`.
+    pub flagged: Option<String>,
 }
 
 /// One thread of a thread list.

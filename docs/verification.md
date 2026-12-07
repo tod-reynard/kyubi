@@ -3460,10 +3460,15 @@ publish ([privacy-and-security.md](privacy-and-security.md)).
 
 **Status (2026-12-04).** Written and verified in
 `kyubi-core::device_name`: DN-1 to DN-8 (ledger entry "Device-name
-generator"). Nothing calls it yet: the rename view is not built
-([TODO.md](../TODO.md)). The two word lists were written for kyubi by
-the agent that proved the component and wait for the owner's review by
-hand ([TODO.md](../TODO.md)); the copy to review is
+generator"). Called since 2026-12-07 by the account manager's rename
+dialog: `kyubi_matrix::account::device` draws the two indices from the
+OS generator (the low bits of a v4 UUID) for `generate`, and runs every
+name through `check_typed` before `rename_device`, with the avoid list
+in the order the MXID's localpart, the server name, the host name, the
+OS user name ([TODO.md](../TODO.md), the device-rename item, for what is
+left). The two word lists were written for kyubi by the agent that
+proved the component and wait for the owner's review by hand
+([TODO.md](../TODO.md)); the copy to review is
 `crates/kyubi-matrix/tests/golden/device-name-words.txt`, which a test
 holds the code's tables to.
 

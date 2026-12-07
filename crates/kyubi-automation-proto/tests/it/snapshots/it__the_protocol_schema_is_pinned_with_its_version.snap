@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 11,
+  "protocol_version": 12,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1382,6 +1382,37 @@ expression: schema
               "room_count",
               "room_mentions"
             ]
+          },
+          {
+            "description": "The account manager: its selection and its device-rename dialog.",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "account_manager"
+              },
+              "selected": {
+                "description": "`acct:<n>`: the selected account.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "rename": {
+                "description": "The rename dialog, while it is open.",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/RenameSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
           }
         ]
       },
@@ -2247,6 +2278,38 @@ expression: schema
           "participated",
           "mentioned",
           "selected"
+        ]
+      },
+      "RenameSnapshot": {
+        "description": "The account manager's device-rename dialog, without the name.",
+        "type": "object",
+        "properties": {
+          "account": {
+            "description": "`acct:<n>`: the account whose device it renames.",
+            "type": "string"
+          },
+          "stage": {
+            "description": "`warning`, `naming`, `flagged` or `sending`.",
+            "type": "string"
+          },
+          "name_chars": {
+            "description": "How many characters the name field holds.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "flagged": {
+            "description": "What a flagged name holds: `localpart`, `server_name`, `host_name`\nor `user_name`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "account",
+          "stage",
+          "name_chars"
         ]
       },
       "AccountSnapshot": {

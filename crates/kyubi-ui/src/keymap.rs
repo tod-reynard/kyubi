@@ -295,6 +295,29 @@ pub fn bind_defaults(cx: &mut App) {
             ]
         }));
     }
+    // The account manager: its list, and its device-rename dialog, whose
+    // warning keeps the keys on the panel (`renaming`) and whose name field
+    // pushes `Input` inside `DeviceRenameName`.
+    {
+        use crate::workspace::account_manager_actions as manager;
+        use crate::workspace::device_rename_actions as rename;
+        const AM: Option<&str> = Some("AccountManager && !Input");
+        const DIALOG: Option<&str> = Some("AccountManager && renaming && !Input");
+        const FIELD: Option<&str> = Some("DeviceRenameName > Input");
+        cx.bind_keys([
+            KeyBinding::new("j", manager::SelectNext, AM),
+            KeyBinding::new("down", manager::SelectNext, AM),
+            KeyBinding::new("k", manager::SelectPrev, AM),
+            KeyBinding::new("up", manager::SelectPrev, AM),
+            KeyBinding::new("r", manager::RenameDevice, AM),
+            KeyBinding::new("enter", rename::Continue, DIALOG),
+            KeyBinding::new("escape", rename::Cancel, DIALOG),
+            KeyBinding::new("enter", rename::Submit, FIELD),
+            KeyBinding::new("alt-g", rename::Generate, FIELD),
+            KeyBinding::new("ctrl-enter", rename::SendAnyway, FIELD),
+            KeyBinding::new("escape", rename::Cancel, FIELD),
+        ]);
+    }
     // The settings editor (ui-and-keyboard.md, Default keymap: SettingsEditor).
     cx.bind_keys([
         KeyBinding::new("ctrl-,", actions::OpenSettings, Some("Workspace")),

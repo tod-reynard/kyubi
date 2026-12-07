@@ -29,6 +29,7 @@ use kyubi_core::layout::{AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFact
 use kyubi_matrix::account::actor::{
     AccountEvent, AccountHandle, ActorGone, Command, SendError, Tab,
 };
+use kyubi_matrix::account::device::{Avoided, RenameError};
 use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey, SpaceTab};
 use kyubi_matrix::account::spaces::{
     JoinRule, JoinedRoom, Membership, Paging, SpaceChild, SpaceRef,
@@ -36,6 +37,7 @@ use kyubi_matrix::account::spaces::{
 use kyubi_matrix::account::threads::{ThreadCommand, ThreadError};
 use kyubi_matrix::storage::AcctId;
 
+use super::account_manager::RenameSnap;
 use super::send_as::{PendingSend, SEND_WAITS};
 use super::space_browser::BrowserUi;
 use super::{PanelKind, Workspace};
@@ -2625,5 +2627,201 @@ fn the_tab_strip_holds_through_a_replacement_in_two_batches(cx: &mut TestAppCont
             (Some(9), "Nine".to_owned(), false),
         ],
         "the append shows the new list"
+    );
+}
+
+/// What a fake actor saw of each rename it was asked for: the name and
+/// whether the user confirmed it.
+type Renames = Arc<Mutex<Vec<(String, bool)>>>;
+
+/// An actor whose account's localpart is `alice`: it flags an unconfirmed
+/// name that holds it, as the real actor's check does, and renames
+/// anything else.
+struct Renaming {
+    acct: AcctId,
+    seen: Renames,
+}
+
+impl AccountHandle for Renaming {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        if let Command::RenameDevice(rename) = command {
+            if let Ok(mut seen) = self.seen.lock() {
+                seen.push((rename.name.clone(), rename.confirmed));
+            }
+            let answer = if !rename.confirmed && rename.name.contains("alice") {
+                Err(RenameError::Flagged(Avoided::Localpart))
+            } else {
+                Ok(())
+            };
+            let _answered = rename.done.send(answer);
+        }
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// The focused account manager's rename dialog in the snapshot.
+fn rename_snap(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<RenameSnap> {
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        match ws.panel_model(ws.layout.focused_panel(), cx) {
+            Some(ModelSnap::AccountManager(manager)) => manager.rename,
+            _ => None,
+        }
+    })
+}
+
+/// Puts `name` in the focused account manager's rename field.
+fn type_name(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, name: &str) {
+    workspace.update_in(cx, |ws, window, cx| {
+        let panel = ws.layout.focused_panel().raw();
+        if let Some(field) = ws.rename_field(panel) {
+            field.update(cx, |state, cx| state.set_value(name.to_owned(), window, cx));
+        }
+    });
+    cx.run_until_parked();
+}
+
+/// The rename dialog shows the warning that device names are public and
+/// takes no name before the user goes on past it. A name that holds the
+/// account's localpart is flagged and not sent again until the user says
+/// so with `device_rename::SendAnyway` on that same name: submitting it
+/// again, or sending another name anyway, asks the actor without the
+/// user's say each time, and only the say on the asked name goes
+/// confirmed. A rename the actor takes closes the dialog.
+#[gpui::test]
+fn a_flagged_device_name_is_not_sent_without_the_users_say(cx: &mut TestAppContext) {
+    use super::account_manager::{manager_actions as manager, rename_actions as rename};
+
+    let seen = Renames::default();
+    let handle: Arc<dyn AccountHandle> = Arc::new(Renaming {
+        acct: AcctId::new_random(),
+        seen: Arc::clone(&seen),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_view(crate::views::ViewKind::AccountManager, window, cx);
+    });
+    cx.run_until_parked();
+    let renames = || seen.lock().map_or_else(|_| Vec::new(), |s| s.clone());
+
+    cx.dispatch_action(manager::RenameDevice);
+    cx.run_until_parked();
+    assert_eq!(rename_snap(&workspace, cx), None, "no account is selected");
+    cx.dispatch_action(manager::SelectNext);
+    cx.dispatch_action(manager::RenameDevice);
+    cx.run_until_parked();
+    let warning = rename_snap(&workspace, cx).expect("the dialog is open");
+    assert_eq!((warning.account, warning.stage), (1, "warning"));
+
+    // No name is taken, or sent, before the warning is passed.
+    cx.dispatch_action(rename::Submit);
+    cx.dispatch_action(rename::SendAnyway);
+    cx.run_until_parked();
+    assert_eq!(renames(), Vec::new(), "nothing is sent from the warning");
+    assert_eq!(
+        rename_snap(&workspace, cx).map(|s| s.stage),
+        Some("warning")
+    );
+
+    cx.dispatch_action(rename::Continue);
+    cx.run_until_parked();
+    assert_eq!(rename_snap(&workspace, cx).map(|s| s.stage), Some("naming"));
+    type_name(&workspace, cx, "alice-laptop");
+    cx.dispatch_action(rename::Submit);
+    cx.run_until_parked();
+    let flagged = rename_snap(&workspace, cx).expect("the dialog stays open");
+    assert_eq!(
+        (flagged.stage, flagged.flagged, flagged.name_chars),
+        ("flagged", Some("localpart"), 12)
+    );
+
+    // Submitting it again is not the user's say.
+    cx.dispatch_action(rename::Submit);
+    cx.run_until_parked();
+    // Nor is sending a changed name anyway.
+    type_name(&workspace, cx, "alice-desktop");
+    cx.dispatch_action(rename::SendAnyway);
+    cx.run_until_parked();
+    assert_eq!(
+        renames(),
+        vec![
+            ("alice-laptop".to_owned(), false),
+            ("alice-laptop".to_owned(), false),
+            ("alice-desktop".to_owned(), false),
+        ],
+        "a flagged name is never sent confirmed without the say"
+    );
+    assert_eq!(
+        rename_snap(&workspace, cx).map(|s| s.stage),
+        Some("flagged")
+    );
+
+    // The say, on the name it asked about.
+    cx.dispatch_action(rename::SendAnyway);
+    cx.run_until_parked();
+    assert_eq!(renames().last(), Some(&("alice-desktop".to_owned(), true)));
+    assert_eq!(
+        rename_snap(&workspace, cx),
+        None,
+        "renamed: the dialog closed"
+    );
+}
+
+/// `device_rename::Generate` offers a name from the verified generator,
+/// which the actor takes at once; `Cancel` closes the dialog and sends
+/// nothing.
+#[gpui::test]
+fn a_generated_device_name_is_sent_and_cancel_sends_nothing(cx: &mut TestAppContext) {
+    use super::account_manager::{manager_actions as manager, rename_actions as rename};
+
+    let seen = Renames::default();
+    let handle: Arc<dyn AccountHandle> = Arc::new(Renaming {
+        acct: AcctId::new_random(),
+        seen: Arc::clone(&seen),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_view(crate::views::ViewKind::AccountManager, window, cx);
+    });
+    cx.run_until_parked();
+    let renames = || seen.lock().map_or_else(|_| Vec::new(), |s| s.clone());
+
+    cx.dispatch_action(manager::SelectNext);
+    cx.dispatch_action(manager::RenameDevice);
+    cx.dispatch_action(rename::Cancel);
+    cx.run_until_parked();
+    assert_eq!(rename_snap(&workspace, cx), None);
+    assert_eq!(renames(), Vec::new(), "nothing is sent");
+
+    cx.dispatch_action(manager::RenameDevice);
+    cx.dispatch_action(rename::Continue);
+    cx.run_until_parked();
+    cx.dispatch_action(rename::Generate);
+    cx.run_until_parked();
+    let offered = rename_snap(&workspace, cx).map_or(0, |s| s.name_chars);
+    assert!(
+        (7..=19).contains(&offered),
+        "a generated name: {offered} chars"
+    );
+    cx.dispatch_action(rename::Submit);
+    cx.run_until_parked();
+    let sent = renames();
+    assert_eq!(sent.len(), 1);
+    assert!(
+        sent.iter()
+            .all(|(name, confirmed)| !confirmed && name.chars().count() == offered)
+    );
+    assert_eq!(
+        rename_snap(&workspace, cx),
+        None,
+        "renamed: the dialog closed"
     );
 }

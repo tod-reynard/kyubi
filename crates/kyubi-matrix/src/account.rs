@@ -17,6 +17,7 @@
 
 pub mod actor;
 pub mod crypto;
+pub mod device;
 pub mod facts;
 pub mod filter;
 pub mod focused;
