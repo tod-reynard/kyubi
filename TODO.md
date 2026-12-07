@@ -1109,7 +1109,8 @@ What M6 built is under Done. What is left of the rules in
       `close_account`'s contract.
 
     `admits`, `open_within` and `lemma_lt44_an_account_has_one_home`
-    verify as committed;
+    verify as committed. All nine proved 2026-12-07 (M6 R5-C), through
+    private lemmas over the jump list, the closed list and `keep`;
 
   - for the shell (`kyubi-ui`, none of it built): one `ProfileRef` for
     each profile and one `AcctRef` for each account across every window;
@@ -1240,7 +1241,12 @@ What M6 built is under Done. What is left of the rules in
   account state's edges, the removal and cross-verification are
   verified. The gate on `kyubi-core`, with these proofs and the markers'
   in the tree, gave 3,342 verified and 9 errors, the nine items of the
-  layout's profiles.
+  layout's profiles. The marker position (MK-2, MK-3) was proved in a
+  commit of its own, and the nine items of the layout's profiles (LT-44
+  to LT-46) in a third, after which the gate gave 3,356 verified and 0
+  errors, and `kyubi-socks` 124 and 0. Left: CI's run on the pushed
+  commits, then this item moves to Done; the shell's part of each is in
+  the part's own item.
 
 - [ ] The privacy-and-security batch of that list (M6 R2-B), specified on
   2026-12-07 by the verus-specifier, one frozen-spec commit for each
