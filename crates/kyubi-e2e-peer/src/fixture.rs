@@ -10,22 +10,77 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId};
 use serde::{Deserialize, Serialize};
 
-/// The workspace this crate was built from. The worktree hash and the live
-/// port derive from it, never from the current directory, so every binary
-/// that links this crate agrees on them.
-const WORKSPACE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+/// The root of the worktree this program serves: the nearest directory
+/// above the running executable that holds this workspace (a `Cargo.toml`
+/// beside `crates/kyubi-e2e-peer/`), or, for an executable outside every
+/// worktree (a `CARGO_TARGET_DIR` elsewhere), the workspace this crate was
+/// built in. The worktree hash, the live port and `kyubi-ctl`'s `target/`
+/// derive from it, never from the current directory, so every binary of
+/// one worktree agrees on them, and a binary built elsewhere (CI's, which
+/// `just ctl-fetch` installs) serves the worktree it was put in.
+#[must_use]
+pub fn workspace_root() -> PathBuf {
+    static ROOT: OnceLock<PathBuf> = OnceLock::new();
+    ROOT.get_or_init(|| {
+        std::env::current_exe()
+            .ok()
+            .and_then(|exe| {
+                exe.ancestors()
+                    .skip(1)
+                    .find(|dir| is_workspace(dir))
+                    .map(Path::to_path_buf)
+            })
+            .unwrap_or_else(built_in)
+    })
+    .clone()
+}
 
-/// A short, stable hash (FNV-1a, 48 bits) of the workspace root this crate
-/// was built from, naming this worktree's harness state.
+fn is_workspace(dir: &Path) -> bool {
+    dir.join("Cargo.toml").is_file()
+        && dir
+            .join("crates")
+            .join("kyubi-e2e-peer")
+            .join("Cargo.toml")
+            .is_file()
+}
+
+/// The workspace this crate was compiled in.
+fn built_in() -> PathBuf {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    manifest
+        .ancestors()
+        .nth(2)
+        .unwrap_or(manifest)
+        .to_path_buf()
+}
+
+/// The root's text for hashing, one spelling per directory: resolved,
+/// with `/` separators and no verbatim prefix, and lowercase on Windows,
+/// whose paths ignore case.
+fn root_key(root: &Path) -> String {
+    let resolved = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let text = resolved.to_string_lossy().replace('\\', "/");
+    let text = text.strip_prefix("//?/").unwrap_or(&text);
+    let text = text.trim_end_matches('/');
+    if cfg!(windows) {
+        text.to_lowercase()
+    } else {
+        text.to_owned()
+    }
+}
+
+/// A short, stable hash (FNV-1a, 48 bits) of [`workspace_root`], naming
+/// this worktree's harness state.
 #[must_use]
 pub fn worktree_hash() -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in WORKSPACE.as_bytes() {
+    for byte in root_key(&workspace_root()).as_bytes() {
         hash ^= u64::from(*byte);
         hash = hash.wrapping_mul(0x0100_0000_01b3);
     }

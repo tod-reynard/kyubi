@@ -191,9 +191,9 @@ erasure:
 
 # Install the pinned tuwunel, tor and chutney for the end-to-end harness: into
 # the dedicated WSL2 distribution `kyubi-harness` on Windows (Q81), natively on
-# Linux.
-e2e-setup:
-    sh e2e/harness/e2e.sh setup
+# Linux. `--no-tor` installs tuwunel alone.
+e2e-setup *args:
+    sh e2e/harness/e2e.sh setup {{ args }}
 
 # The end-to-end tiers (docs/testing-and-automation.md, Tiers). With no
 # --tier it runs mock (T0), real (T1a), gui (T1b, which builds the
@@ -206,12 +206,15 @@ e2e *args:
 
 # Start this worktree's live homeserver on its fixed loopback port, seeded,
 # with the fixture at target/e2e/fixture.json; for kyubi-ctl sessions.
+# `--fetched` seeds with the seeder `just ctl-fetch` installed and builds
+# nothing.
 e2e-up *args:
     sh e2e/harness/e2e.sh up {{ args }}
 
-# Stop the live homeserver and remove its fixture file.
-e2e-down:
-    sh e2e/harness/e2e.sh down
+# Stop the live homeserver and remove its fixture file (`--fetched` as for
+# e2e-up).
+e2e-down *args:
+    sh e2e/harness/e2e.sh down {{ args }}
 
 # Build the automation binary (`kyubi --features automation` under the dev
 # profile, or automation-opt) and `kyubi-ctl`, which `kyubi-ctl launch` starts
@@ -219,16 +222,25 @@ e2e-down:
 automation-build profile="dev":
     sh e2e/harness/automation-build.sh {{ profile }}
 
+# Install CI's Windows automation build of a pushed commit (HEAD by default)
+# in target/kyubi-ctl/bin/dev/, where `kyubi-ctl launch` takes it, with
+# kyubi-ctl.exe and the seeder beside it, so a live session needs no local
+# build (scripts/ctl-fetch.sh). Needs `gh`, logged in.
+ctl-fetch commit="HEAD":
+    sh scripts/ctl-fetch.sh {{ commit }}
+
 # Run the built kyubi-ctl with the arguments given, unchanged: a convenience
 # for people. It builds nothing; agents and the other recipes run
-# target/debug/kyubi-ctl directly (docs/implementation/kyubi-ctl.md).
+# target/debug/kyubi-ctl directly (docs/implementation/kyubi-ctl.md). Without
+# a local build it runs the one `just ctl-fetch` installed.
 [positional-arguments]
 ctl *args:
     #!/usr/bin/env sh
     exe=target/debug/kyubi-ctl
     [ -f "$exe.exe" ] && exe=$exe.exe
+    [ -f "$exe" ] || exe=target/kyubi-ctl/bin/dev/kyubi-ctl.exe
     if [ ! -f "$exe" ]; then
-        echo '{"error":{"kind":"NotAutomationBuild","message":"no kyubi-ctl; run `just automation-build`"}}'
+        echo '{"error":{"kind":"NotAutomationBuild","message":"no kyubi-ctl; run `just automation-build` or `just ctl-fetch`"}}'
         exit 3
     fi
     MSYS2_ARG_CONV_EXCL='*' exec "$exe" "$@"

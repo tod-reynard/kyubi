@@ -13,6 +13,12 @@
 //! Without either variable a test fails; it never passes vacuously. Each
 //! run uses an instance of its own, named after the seed's run ID, so no
 //! earlier root can be stale, and the root is removed afterwards.
+//!
+//! Windows launch minimized unless `KYUBI_E2E_WINDOW` names another mode:
+//! Linux CI sets `shown`, since Xvfb has no window manager to draw a
+//! minimized window (Q89, Q100). `screenshot` is asserted only on Windows
+//! and macOS, where kyubi-ctl builds it; elsewhere the test prints what the
+//! call returned.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -128,6 +134,14 @@ impl Drop for Ctl {
 pub(super) fn pause(d: Duration) {
     std::thread::sleep(d);
 }
+
+/// How `launch` shows the window: `KYUBI_E2E_WINDOW`, or `minimized`.
+fn window_mode() -> String {
+    std::env::var("KYUBI_E2E_WINDOW").unwrap_or_else(|_| "minimized".to_owned())
+}
+
+/// Whether kyubi-ctl's `screenshot` is built on this platform.
+const SCREENSHOTS: bool = cfg!(any(windows, target_os = "macos"));
 
 fn fixture() -> Fixture {
     let path = std::env::var_os("KYUBI_E2E_FIXTURE")
@@ -680,7 +694,8 @@ fn key_pool(ctl: &Ctl, fixture: &Fixture) {
 fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
     let fixture = fixture();
     let mut ctl = Ctl::new(&fixture);
-    let launched = ctl.run(&["launch", "--window", "minimized", "--timeout", "120"]);
+    let window = window_mode();
+    let launched = ctl.run(&["launch", "--window", &window, "--timeout", "120"]);
     ctl.root = launched["data_root"].as_str().map(PathBuf::from);
     assert_eq!(launched["fixture_session"], true);
 
@@ -836,11 +851,16 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
 
     if let Some(dir) = std::env::var_os("KYUBI_E2E_ARTIFACTS") {
         let file = Path::new(&dir).join(format!("gui-{}.png", fixture.run_id));
-        let shot = ctl.run(&["screenshot", &file.display().to_string()]);
-        assert!(
-            shot["width"].as_u64().unwrap_or(0) > 1,
-            "a full-size screenshot"
-        );
+        let file = file.display().to_string();
+        if SCREENSHOTS {
+            let shot = ctl.run(&["screenshot", &file]);
+            assert!(
+                shot["width"].as_u64().unwrap_or(0) > 1,
+                "a full-size screenshot"
+            );
+        } else {
+            println!("screenshot here: {:?}", ctl.try_run(&["screenshot", &file]));
+        }
     }
 }
 
@@ -1393,7 +1413,8 @@ fn with_kyubi_ctl_alone_a_room_is_opened_and_a_message_read_back() {
     let fixture = fixture();
     let mut ctl = Ctl::new(&fixture);
     ctl.instance = format!("gui-ctl-{}", fixture.run_id);
-    let launched = ctl.run(&["launch", "--timeout", "120"]);
+    let window = window_mode();
+    let launched = ctl.run(&["launch", "--window", &window, "--timeout", "120"]);
     ctl.root = launched["data_root"].as_str().map(PathBuf::from);
 
     // `fixture load` checks the seeded scenario and names it by aliases.
@@ -1527,9 +1548,13 @@ fn with_kyubi_ctl_alone_a_room_is_opened_and_a_message_read_back() {
     ctl.run(&["wait", "layout", "panel:timeline"]);
     ctl.run(&["wait", "action", "workspace::OpenNavigator"]);
 
-    let shot = ctl.run(&["screenshot"]);
-    assert!(shot["width"].as_u64().unwrap_or(0) > 0, "{shot}");
-    let _removed = std::fs::remove_file(shot["path"].as_str().unwrap_or_default());
+    if SCREENSHOTS {
+        let shot = ctl.run(&["screenshot"]);
+        assert!(shot["width"].as_u64().unwrap_or(0) > 0, "{shot}");
+        let _removed = std::fs::remove_file(shot["path"].as_str().unwrap_or_default());
+    } else {
+        println!("screenshot here: {:?}", ctl.try_run(&["screenshot"]));
+    }
     let logs = ctl.run(&["logs"]);
     assert!(logs["records"].is_array());
 }
@@ -1544,7 +1569,8 @@ fn with_a_reset_instance_a_recorded_session_replays() {
     let mut ctl = Ctl::new(&fixture);
     ctl.instance = format!("gui-replay-{}", fixture.run_id);
     ctl.fixture = "empty";
-    let launched = ctl.run(&["launch", "--timeout", "120"]);
+    let window = window_mode();
+    let launched = ctl.run(&["launch", "--window", &window, "--timeout", "120"]);
     ctl.root = launched["data_root"].as_str().map(PathBuf::from);
     let started_at = launched["started_at"].as_u64().expect("started_at");
 

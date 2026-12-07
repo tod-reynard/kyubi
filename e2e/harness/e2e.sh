@@ -8,21 +8,28 @@
 # WSL2 distribution `kyubi-harness` (Q81), or a Linux shell, where it runs
 # natively.
 #
-#   e2e.sh setup                 install the pinned tuwunel, tor and chutney into
-#                                the runtime
+#   e2e.sh setup [--no-tor]      install the pinned tuwunel, tor and chutney into
+#                                the runtime; tuwunel alone with --no-tor
 #   e2e.sh run [--tier T] [--server S] [--scenario N] [--keep]
 #                                mock (T0), real (T1a), gui (T1b), a11y, leak (T3) and
 #                                tor (the private Tor network) by default;
 #                                tor-live (the public Tor network) only when named
-#   e2e.sh up [--scenario N]     start and seed this worktree's live stack
-#   e2e.sh down                  stop it
+#   e2e.sh up [--scenario N] [--fetched]
+#                                start and seed this worktree's live stack
+#   e2e.sh down [--fetched]      stop it
 #
 # `run` prints one line per tier, `RAN tier=... tests=N`, `SKIPPED tier=...
 # reason=...` or `FAILED tier=... reason=...`, and writes the same to
 # <target>/e2e/summary.json. A skipped tier is never reported as run.
+#
+# With --fetched, `up` and `down` build nothing: they run the seeder that
+# `just ctl-fetch` put in <target>/kyubi-ctl/bin/dev/ from a CI build.
+#
+# KYUBI_HARNESS_DISTRO names another WSL distribution than `kyubi-harness`;
+# the Windows gui job in CI uses the one setup-wsl installs.
 set -eu
 
-DISTRO=kyubi-harness
+DISTRO=${KYUBI_HARNESS_DISTRO:-kyubi-harness}
 TUWUNEL=/opt/tuwunel/current/tuwunel
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
@@ -105,7 +112,20 @@ random_hex() {
 }
 
 build_seed() {
+    if [ "$FETCHED" = 1 ]; then
+        [ -x "$SEED" ] || die "no fetched seeder at $SEED; run \`just ctl-fetch\`"
+        return 0
+    fi
     cargo build --workspace --bin kyubi-e2e-seed --locked
+}
+
+# --fetched: the seeder `just ctl-fetch` put beside the fetched app.
+FETCHED=0
+use_fetched() {
+    FETCHED=1
+    exe=""
+    case "$RUNTIME_KIND" in wsl) exe=.exe ;; esac
+    SEED="$TARGET/kyubi-ctl/bin/dev/kyubi-e2e-seed$exe"
 }
 
 # Waits until the homeserver answers from this side of the WSL boundary.
@@ -119,18 +139,25 @@ wait_reachable() {
 }
 
 cmd_setup() {
+    tor=1
+    while [ $# -gt 0 ]; do
+        case "$1" in
+        --no-tor) tor=0; shift ;;
+        *) die "unknown argument to setup: $1" ;;
+        esac
+    done
     if [ "$RUNTIME_KIND" = wsl ]; then
         command -v wsl.exe > /dev/null 2>&1 || die "wsl.exe is not available"
         wsl.exe -l -q | tr -d '\000\r' | grep -qx "$DISTRO" ||
             die "the WSL2 distribution $DISTRO does not exist; create it first (Q81)"
         in_rt "$HERE/install-tuwunel.sh"
-        in_rt "$HERE/install-tor.sh"
+        [ "$tor" = 0 ] || in_rt "$HERE/install-tor.sh"
     elif [ "$(id -u)" -eq 0 ]; then
         sh "$HERE/install-tuwunel.sh"
-        sh "$HERE/install-tor.sh"
+        [ "$tor" = 0 ] || sh "$HERE/install-tor.sh"
     else
         sudo sh "$HERE/install-tuwunel.sh"
-        sudo sh "$HERE/install-tor.sh"
+        [ "$tor" = 0 ] || sudo sh "$HERE/install-tor.sh"
     fi
 }
 
@@ -158,6 +185,7 @@ cmd_up() {
     while [ $# -gt 0 ]; do
         case "$1" in
         --scenario) scenario=$2; shift 2 ;;
+        --fetched) use_fetched; shift ;;
         *) die "unknown argument to up: $1" ;;
         esac
     done
@@ -176,6 +204,12 @@ cmd_up() {
 }
 
 cmd_down() {
+    while [ $# -gt 0 ]; do
+        case "$1" in
+        --fetched) use_fetched; shift ;;
+        *) die "unknown argument to down: $1" ;;
+        esac
+    done
     build_seed
     port=$("$SEED" live-port)
     if have_runtime; then
@@ -531,5 +565,5 @@ setup) cmd_setup "$@" ;;
 run) cmd_run "$@" ;;
 up) cmd_up "$@" ;;
 down) cmd_down "$@" ;;
-*) die "usage: e2e.sh setup | run [--tier T] [--server S] [--scenario N] [--keep] | up [--scenario N] | down" ;;
+*) die "usage: e2e.sh setup [--no-tor] | run [--tier T] [--server S] [--scenario N] [--keep] | up [--scenario N] [--fetched] | down [--fetched]" ;;
 esac

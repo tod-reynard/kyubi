@@ -58,7 +58,9 @@ mod fixture;
 pub mod leak;
 pub mod relay;
 
-pub use fixture::{Fixture, FixtureError, FixtureRoom, FixtureUser, live_port, worktree_hash};
+pub use fixture::{
+    Fixture, FixtureError, FixtureRoom, FixtureUser, live_port, workspace_root, worktree_hash,
+};
 
 /// What a peer operation failed at. Messages name the step, never an
 /// identifier or a server name.
