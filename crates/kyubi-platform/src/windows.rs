@@ -262,8 +262,49 @@ pub(crate) fn read_acl(path: &Path) -> io::Result<AclFacts> {
         (Trustee::OwnerRights, &owner_rights),
     ];
 
+    // SAFETY: `dacl` is non-null and points to the DACL inside `sd`, which
+    // lives to the end of this function; the descriptor GetNamedSecurityInfoW
+    // allocated holds the ACL's `AclSize` bytes.
+    let aces = unsafe { read_aces(dacl, &known) }?;
+    Ok(AclFacts {
+        protected,
+        dacl_present: true,
+        aces,
+    })
+}
+
+/// The length of a SID with no sub-authorities: its revision, its
+/// sub-authority count and its six-byte identifier authority (winnt.h's
+/// `SID`). Each sub-authority adds a `u32`.
+const SID_MIN_LEN: usize = 8;
+/// Where a SID keeps its sub-authority count.
+const SID_COUNT_AT: usize = 1;
+
+fn malformed_ace() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        "an ACL entry does not fit its ACL or is too short for its contents",
+    )
+}
+
+/// Reads the entries of the ACL at `dacl`, naming each trustee found in
+/// `known`.
+///
+/// Nothing is read outside the ACL's `AclSize` bytes or past an entry's
+/// `AceSize`: an entry that does not fit the ACL, or an allowed or denied
+/// entry whose size does not cover its mask and its whole SID, is an
+/// `InvalidData` error.
+///
+/// # Safety
+///
+/// `dacl` must point to an ACL whose header's `AclSize` bytes are readable
+/// for the whole call.
+#[expect(unsafe_code, reason = "Win32 ACL read (D35)")]
+unsafe fn read_aces(dacl: *const ACL, known: &[(Trustee, &OwnedSid)]) -> io::Result<Vec<AceFact>> {
+    // SAFETY: the caller guarantees the ACL header at `dacl` is readable.
+    let acl_size = usize::from(unsafe { dacl.read_unaligned() }.AclSize);
     let mut info = ACL_SIZE_INFORMATION::default();
-    // SAFETY: `dacl` is a valid ACL inside the live descriptor; `info` is a
+    // SAFETY: `dacl` is a readable ACL (the caller's guarantee); `info` is a
     // writable ACL_SIZE_INFORMATION of the size given.
     unsafe {
         GetAclInformation(
@@ -275,24 +316,47 @@ pub(crate) fn read_acl(path: &Path) -> io::Result<AclFacts> {
     }
     .map_err(|e| win_err(&e))?;
 
+    let sid_at = std::mem::offset_of!(ACCESS_ALLOWED_ACE, SidStart);
     let mut aces = Vec::new();
     for index in 0..info.AceCount {
         let mut ace: *mut c_void = std::ptr::null_mut();
         // SAFETY: `index` is below the ACL's ACE count; `ace` receives a
-        // pointer into the live ACL.
+        // pointer into the ACL.
         unsafe { GetAce(dacl, index, &raw mut ace) }.map_err(|e| win_err(&e))?;
-        // SAFETY: every ACE starts with an ACE_HEADER; `ace` points to one.
+        if ace.is_null() {
+            return Err(malformed_ace());
+        }
+        // The bytes of the ACL from the entry's start to the ACL's end. An
+        // entry outside the ACL has none: one before it wraps to an offset
+        // beyond `acl_size`.
+        let room = acl_size
+            .checked_sub(ace.addr().wrapping_sub(dacl.addr()))
+            .ok_or_else(malformed_ace)?;
+        if room < size_of::<ACE_HEADER>() {
+            return Err(malformed_ace());
+        }
+        // SAFETY: the header's bytes lie inside the ACL's `AclSize` bytes,
+        // which the caller guarantees are readable.
         let header = unsafe { ace.cast::<ACE_HEADER>().read_unaligned() };
+        let ace_size = usize::from(header.AceSize);
+        if ace_size < size_of::<ACE_HEADER>() || ace_size > room {
+            return Err(malformed_ace());
+        }
+        // From here every read stays inside the entry's `ace_size` bytes,
+        // which lie inside the ACL.
         let kind = match header.AceType {
             ACCESS_ALLOWED => AceKind::Allow,
             ACCESS_DENIED => AceKind::Deny,
             other => AceKind::Other(other),
         };
         let (mask, trustee) = if matches!(kind, AceKind::Allow | AceKind::Deny) {
-            // Allowed and denied ACEs share ACCESS_ALLOWED_ACE's layout, and
-            // the header says this is one of them; the field addresses are
-            // computed without dereferencing.
-            let base = ace.cast::<u8>();
+            // Allowed and denied ACEs share ACCESS_ALLOWED_ACE's layout: the
+            // header, the mask, then a SID from SidStart to the entry's end.
+            // The entry must hold at least a SID without sub-authorities.
+            if ace_size < sid_at + SID_MIN_LEN {
+                return Err(malformed_ace());
+            }
+            let base = ace.cast::<u8>().cast_const();
             #[expect(
                 clippy::cast_ptr_alignment,
                 reason = "the mask is read with read_unaligned"
@@ -300,19 +364,24 @@ pub(crate) fn read_acl(path: &Path) -> io::Result<AclFacts> {
             let mask_at = base
                 .wrapping_add(std::mem::offset_of!(ACCESS_ALLOWED_ACE, Mask))
                 .cast::<u32>();
-            // SAFETY: `mask_at` lies inside the ACE, which GetAce returned
-            // from the live ACL.
+            // SAFETY: the mask ends where the SID starts, at `sid_at`, which
+            // is inside the entry (checked above).
             let mask = unsafe { mask_at.read_unaligned() };
-            // The SID begins at SidStart and runs to the end of the ACE.
-            let sid = PSID(
-                base.wrapping_add(std::mem::offset_of!(ACCESS_ALLOWED_ACE, SidStart))
-                    .cast(),
-            );
+            let sid_start = base.wrapping_add(sid_at);
+            // SAFETY: the count byte is among the SID's first SID_MIN_LEN
+            // bytes, which are inside the entry (checked above).
+            let count = unsafe { sid_start.wrapping_add(SID_COUNT_AT).read() };
+            let sid_len = SID_MIN_LEN + size_of::<u32>() * usize::from(count);
+            if ace_size < sid_at + sid_len {
+                return Err(malformed_ace());
+            }
+            let sid = PSID(sid_start.cast_mut().cast());
             let trustee = known
                 .iter()
                 .find(|(_, known)| {
-                    // SAFETY: both SIDs are valid: one inside the live ACL,
-                    // the other in an owned buffer.
+                    // SAFETY: both SIDs are readable to their length: this
+                    // one inside the entry (its length, from its count, was
+                    // checked above), the other in an owned buffer.
                     unsafe { EqualSid(sid, known.psid()) }.is_ok()
                 })
                 .map_or(Trustee::Other, |(t, _)| *t);
@@ -327,11 +396,7 @@ pub(crate) fn read_acl(path: &Path) -> io::Result<AclFacts> {
             trustee,
         });
     }
-    Ok(AclFacts {
-        protected,
-        dacl_present: true,
-        aces,
-    })
+    Ok(aces)
 }
 
 // --- processes ---------------------------------------------------------------
@@ -592,4 +657,88 @@ pub(crate) fn command_line(program: &Path, args: &[&OsStr]) -> OsString {
         push_arg(&mut line, arg);
     }
     OsString::from_wide(&line)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+
+    use windows::Win32::Security::WinLocalSystemSid;
+
+    use super::{ACCESS_ALLOWED, OwnedSid, read_aces, well_known_sid};
+    use crate::{AceFact, AceKind, Trustee};
+
+    /// `S-1-5-18`, `NT AUTHORITY\SYSTEM`: revision 1, one sub-authority,
+    /// authority 5, sub-authority 18.
+    const SYSTEM_SID: [u8; 12] = [1, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0];
+    const MASK: u32 = 0x001F_01FF;
+
+    /// An ACL of one entry, built by hand: the ACL header, then the entry's
+    /// header with `ace_size` as its size, its mask and `sid`. The ACL's
+    /// `AclSize` covers exactly those bytes, whatever `ace_size` says.
+    fn one_entry_acl(ace_size: u16, sid: &[u8]) -> Vec<u64> {
+        let acl_size = 8 + 4 + 4 + sid.len();
+        let mut bytes = vec![2, 0]; // ACL_REVISION, Sbz1
+        bytes.extend(u16::try_from(acl_size).unwrap().to_le_bytes());
+        bytes.extend(1u16.to_le_bytes()); // AceCount
+        bytes.extend(0u16.to_le_bytes()); // Sbz2
+        bytes.extend([ACCESS_ALLOWED, 0]); // AceType, AceFlags
+        bytes.extend(ace_size.to_le_bytes());
+        bytes.extend(MASK.to_le_bytes());
+        bytes.extend_from_slice(sid);
+        // u64 storage keeps the ACL aligned; the tail is zero padding.
+        let mut buf = vec![0u64; acl_size.div_ceil(8)];
+        for (i, b) in bytes.iter().enumerate() {
+            buf[i / 8] |= u64::from(*b) << (8 * (i % 8));
+        }
+        buf
+    }
+
+    #[expect(unsafe_code, reason = "feeds a hand-built ACL to read_aces")]
+    fn read(buf: &[u64], known: &[(Trustee, &OwnedSid)]) -> io::Result<Vec<AceFact>> {
+        // SAFETY: `buf` holds the whole ACL, `AclSize` bytes and more, and
+        // lives for the call.
+        unsafe { read_aces(buf.as_ptr().cast(), known) }
+    }
+
+    fn assert_refused(result: io::Result<Vec<AceFact>>) {
+        let err = result.expect_err("a malformed entry should be refused");
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData, "{err}");
+    }
+
+    #[test]
+    fn a_well_formed_entry_is_read() {
+        let system = well_known_sid(WinLocalSystemSid).unwrap();
+        let acl = one_entry_acl(20, &SYSTEM_SID);
+        let aces = read(&acl, &[(Trustee::System, &system)]).unwrap();
+        assert_eq!(
+            aces,
+            [AceFact {
+                kind: AceKind::Allow,
+                flags: 0,
+                mask: MASK,
+                trustee: Trustee::System,
+            }]
+        );
+    }
+
+    #[test]
+    fn an_entry_too_short_for_a_sid_is_refused() {
+        // Header and mask only: the SID's bytes follow, outside the entry.
+        assert_refused(read(&one_entry_acl(8, &SYSTEM_SID), &[]));
+        // A SID's first bytes, but not the eight of the shortest SID.
+        assert_refused(read(&one_entry_acl(12, &SYSTEM_SID), &[]));
+    }
+
+    #[test]
+    fn a_sid_longer_than_its_entry_is_refused() {
+        // The count says one sub-authority, but the entry ends after the
+        // SID's first eight bytes.
+        assert_refused(read(&one_entry_acl(16, &SYSTEM_SID), &[]));
+    }
+
+    #[test]
+    fn an_entry_past_the_end_of_its_acl_is_refused() {
+        assert_refused(read(&one_entry_acl(200, &SYSTEM_SID), &[]));
+    }
 }
