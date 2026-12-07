@@ -3644,6 +3644,30 @@ debug_variants!(crate::space::ExpandAnswer {
     NotASpace,
 });
 
+// What `Open` and `Join` do with a browser's selected row (SH-15): a flag
+// and a membership.
+impl fmt::Debug for crate::space::SelectedChild {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SelectedChild")
+            .field("is_space", &self.is_space)
+            .field("membership", &self.membership)
+            .finish()
+    }
+}
+
+debug_variants!(crate::space::OpenAnswer {
+    NothingSelected,
+    Browser,
+    Timeline,
+    AskJoin,
+});
+
+debug_variants!(crate::space::JoinAnswer {
+    NothingSelected,
+    AlreadyJoined,
+    AskJoin,
+});
+
 // Announcements (AN-1 to AN-8): interned keys, counts and times.
 impl fmt::Debug for crate::announce::Focus {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

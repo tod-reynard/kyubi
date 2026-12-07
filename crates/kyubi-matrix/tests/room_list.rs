@@ -8,7 +8,7 @@
 //! filters, and the space-edit offer against the power-level rule of
 //! accounts-and-crypto.md's "Spaces across accounts", written here
 //! independently of the specs. RL-7 and RL-10 to RL-19, and SH-8 of
-//! `kyubi-core::space`, which reads the same memberships. SH-9 to SH-13,
+//! `kyubi-core::space`, which reads the same memberships. SH-9 to SH-15,
 //! what a space browser does with the rows it shows, are checked here too,
 //! each against a rule written apart from its specification.
 
@@ -19,9 +19,10 @@ use kyubi_core::room_list::{
     space_editors, tab_entries, tab_lists,
 };
 use kyubi_core::space::{
-    CollapseTarget, ExpandAnswer, Expanded, HeldBy, ListPaging, PreviewSource, ShownRow,
-    collapse_target, dropped_with, expand_answer, list_holding, may_ask_page, may_remove,
-    preview_source,
+    CollapseTarget, ExpandAnswer, Expanded, HeldBy, JoinAnswer, ListPaging, OpenAnswer,
+    PreviewSource, SelectedChild, ShownRow, collapse_target, dropped_with, expand_answer,
+    join_answer, list_holding, may_ask_page, may_remove, open_answer, preview_source,
+    select_asks_page,
 };
 use kyubi_core::timeline::DiffKind;
 
@@ -630,5 +631,79 @@ fn sh12_sh13_what_a_row_takes() {
     assert_eq!(expand_answer(true, true), ExpandAnswer::AlreadyShown);
     for expanded in BOOLS {
         assert_eq!(expand_answer(false, expanded), ExpandAnswer::NotASpace);
+    }
+}
+
+/// SH-14: a move of the selection asks the browser's own list for a page
+/// exactly when no row shown stands after the selection. The rule is
+/// written here as a count of the rows after it, over every selection and
+/// every number of rows up to eight, and at the largest numbers, where
+/// nothing wraps.
+#[test]
+fn sh14_only_the_last_row_asks_for_a_page() {
+    for shown in 0..=8_usize {
+        for selection in 0..=9_usize {
+            let after = (0..shown).filter(|row| *row > selection).count();
+            assert_eq!(
+                select_asks_page(selection, shown),
+                after == 0,
+                "{selection} of {shown}"
+            );
+        }
+    }
+    assert!(select_asks_page(0, 0), "an empty browser asks");
+    assert!(select_asks_page(4, 5), "the last row");
+    assert!(!select_asks_page(3, 5), "the row before the last");
+    assert!(select_asks_page(usize::MAX, usize::MAX));
+    assert!(select_asks_page(usize::MAX - 1, usize::MAX));
+    assert!(!select_asks_page(usize::MAX - 2, usize::MAX));
+    assert!(select_asks_page(usize::MAX, 0));
+    assert!(!select_asks_page(0, usize::MAX));
+}
+
+/// SH-15: what `Open` and `Join` do with a browser's selected row, for
+/// every membership and both kinds of row, against a table written from
+/// the sentence "a subspace opens a browser, a joined room its timeline,
+/// any other room asks to join; a joined room is not joined again".
+#[test]
+fn sh15_what_open_and_join_do_with_a_childs_membership() {
+    assert_eq!(open_answer(None), OpenAnswer::NothingSelected);
+    assert_eq!(join_answer(None), JoinAnswer::NothingSelected);
+    let memberships = [
+        None,
+        Some(Membership::Joined),
+        Some(Membership::Left),
+        Some(Membership::Invited),
+        Some(Membership::Knocked),
+        Some(Membership::Banned),
+    ];
+    for membership in memberships {
+        let joined = matches!(membership, Some(Membership::Joined));
+        // A subspace opens a browser of its own, joined or not.
+        let space = Some(SelectedChild {
+            is_space: true,
+            membership,
+        });
+        assert_eq!(open_answer(space), OpenAnswer::Browser, "{membership:?}");
+        // A room opens its timeline only when joined, and asks otherwise.
+        let room = Some(SelectedChild {
+            is_space: false,
+            membership,
+        });
+        let opens = if joined {
+            OpenAnswer::Timeline
+        } else {
+            OpenAnswer::AskJoin
+        };
+        assert_eq!(open_answer(room), opens, "{membership:?}");
+        // What is joined is not joined again; everything else asks, a
+        // subspace included.
+        let joins = if joined {
+            JoinAnswer::AlreadyJoined
+        } else {
+            JoinAnswer::AskJoin
+        };
+        assert_eq!(join_answer(space), joins, "a space, {membership:?}");
+        assert_eq!(join_answer(room), joins, "a room, {membership:?}");
     }
 }
