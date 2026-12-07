@@ -14,7 +14,8 @@
 //!   push rules flag and each state of the account's room list. An event is
 //!   reported only after a state that follows a completed sync, only when
 //!   it is a timeline event (an invite's stripped state is not), and only
-//!   when it is not older than the session's start (D65).
+//!   when it is not more than five minutes older than the session's start
+//!   (D65, D69).
 //! - [`counts_as_encrypted`] reads a room whose encryption state is not
 //!   known as encrypted.
 //! - [`settings_as_read`] gives the settings of an event's (account, room)
@@ -57,12 +58,14 @@ pub closed spec fn spec_reports(synced: bool, passed: Passed) -> bool {
     synced && passed == Passed::Flagged(FlaggedAs::Sync)
 }
 
-/// NT-16. Whether an event is not older than the session's start: both
-/// times are known, and the event's is the start's or a later one. The times
-/// are milliseconds since the Unix epoch, as `origin_server_ts` counts them.
-pub closed spec fn spec_not_older(started: Option<u64>, sent: Option<u64>) -> bool {
+/// NT-16. Whether an event is not too old for the session: both times are
+/// known, and the event's is not more than the allowance, five minutes,
+/// before the session's start (D65, D69). The times are milliseconds since
+/// the Unix epoch, as `origin_server_ts` counts them. The difference is taken
+/// over the integers, so no time is too large or too small for the rule.
+pub closed spec fn spec_not_too_old(started: Option<u64>, sent: Option<u64>) -> bool {
     match (started, sent) {
-        (Some(start), Some(at)) => at >= start,
+        (Some(start), Some(at)) => start as int - at as int <= START_ALLOWANCE_MS as int,
         _ => false,
     }
 }
@@ -251,13 +254,18 @@ fn follows_a_sync(state: ListState) -> (r: bool)
     matches!(state, ListState::SettingUp | ListState::Recovering | ListState::Running)
 }
 
-/// Whether an event is not older than the session's start (NT-16).
-fn not_older(started: Option<u64>, sent: Option<u64>) -> (r: bool)
+/// The clock difference the session-start rule allows between the sending
+/// server and this machine, in milliseconds: five minutes (NT-16, D69).
+pub const START_ALLOWANCE_MS: u64 = 300_000;
+
+/// Whether an event is not too old for the session: not more than five
+/// minutes older than its start (NT-16).
+fn not_too_old(started: Option<u64>, sent: Option<u64>) -> (r: bool)
     ensures
-        r == spec_not_older(started, sent),
+        r == spec_not_too_old(started, sent),
 {
     if let (Some(start), Some(at)) = (started, sent) {
-        at >= start
+        at >= start || start - at <= START_ALLOWANCE_MS
     } else {
         false
     }
@@ -320,17 +328,18 @@ impl NotifySession {
     ///   nothing.
     /// - NT-14: only an event of a room's timeline is reported. An
     ///   invite's stripped state is not.
-    /// - NT-16 (D65): an event older than the session's start is not
-    ///   reported, whenever it arrives. Neither is an event whose time
-    ///   cannot be read, nor any event of a session whose start is not
-    ///   known. An event dated at the start or after it, the future
-    ///   included, is not older. No step changes the session's start.
+    /// - NT-16 (D65, D69): an event more than five minutes older than the
+    ///   session's start is not reported, whenever it arrives. Neither is
+    ///   an event whose time cannot be read, nor any event of a session
+    ///   whose start is not known. An event dated up to five minutes before
+    ///   the start, at the start or after it, the future included, is not
+    ///   held back by its time. No step changes the session's start.
     /// - The function has no precondition and never panics.
     pub fn step(self, passed: Passed, sent: Option<u64>) -> (r: SessionStep)
         ensures
             r.session.synced() == spec_synced_after(self.synced(), passed),
             r.session.started() == self.started(),
-            r.reports == (spec_reports(self.synced(), passed) && spec_not_older(
+            r.reports == (spec_reports(self.synced(), passed) && spec_not_too_old(
                 self.started(),
                 sent,
             )),
@@ -343,14 +352,15 @@ impl NotifySession {
             // NT-14. Only a timeline event.
             r.reports ==> passed == Passed::Flagged(FlaggedAs::Sync),
             passed == Passed::Flagged(FlaggedAs::Stripped) ==> !r.reports,
-            // NT-16. Nothing older than the session's start.
-            r.reports ==> (self.started() matches Some(start) && sent matches Some(at) && at
-                >= start),
+            // NT-16. Nothing more than five minutes older than the session's
+            // start.
+            r.reports ==> (self.started() matches Some(start) && sent matches Some(at) && start - at
+                <= 300_000),
             self.started() is None || sent is None ==> !r.reports,
     {
         match passed {
             Passed::Flagged(flagged) => {
-                let reports = self.synced && matches!(flagged, FlaggedAs::Sync) && not_older(
+                let reports = self.synced && matches!(flagged, FlaggedAs::Sync) && not_too_old(
                     self.started,
                     sent,
                 );
@@ -700,30 +710,47 @@ pub proof fn lemma_nt10_nothing_before_the_first_completed_sync(run: Seq<Passed>
     lemma_synced_after_a_state(run, i as nat);
 }
 
-/// NT-16. Nothing older than the session's start: an event counts as not
-/// older exactly when the session's start and the event's time are both
-/// known and the event's is the start's or a later one. So an event dated
-/// before the start is held back, as is one whose time cannot be read and
-/// every event of a session whose start is not known; an event dated in the
-/// future is not.
-pub proof fn lemma_nt16_nothing_older_than_the_start(started: Option<u64>, sent: Option<u64>)
+/// NT-16. Nothing more than five minutes older than the session's start
+/// (D65, D69): an event counts as not too old exactly when the session's
+/// start and the event's time are both known and the event's is not more
+/// than five minutes, 300,000 milliseconds, before the start. So an event
+/// dated more than five minutes before the start is held back, as is one
+/// whose time cannot be read and every event of a session whose start is not
+/// known. An event dated exactly five minutes before the start is not held
+/// back, nor is one dated at the start or after it, the future included. An
+/// event that is not too old stays so at every later time it could carry.
+pub proof fn lemma_nt16_nothing_more_than_five_minutes_older(
+    started: Option<u64>,
+    sent: Option<u64>,
+)
     ensures
-        spec_not_older(started, sent) <==> (started matches Some(start) && sent matches Some(at)
-            && at >= start),
-        !spec_not_older(None, sent),
-        !spec_not_older(started, None),
+        START_ALLOWANCE_MS == 5 * 60 * 1000,
+        spec_not_too_old(started, sent) <==> (started matches Some(start) && sent matches Some(at)
+            && start - at <= 300_000),
+        !spec_not_too_old(None, sent),
+        !spec_not_too_old(started, None),
         forall|start: u64, at: u64|
-            at < start ==> !#[trigger] spec_not_older(Some(start), Some(at)),
+            start - at > 300_000 ==> !#[trigger] spec_not_too_old(Some(start), Some(at)),
         forall|start: u64, at: u64|
-            at >= start ==> #[trigger] spec_not_older(Some(start), Some(at)),
+            start - at <= 300_000 ==> #[trigger] spec_not_too_old(Some(start), Some(at)),
+        forall|start: u64, at: u64|
+            at >= start ==> #[trigger] spec_not_too_old(Some(start), Some(at)),
+        forall|start: u64, at: u64|
+            start - at == 300_000 ==> #[trigger] spec_not_too_old(Some(start), Some(at)),
+        forall|start: u64, at: u64|
+            start - at == 300_001 ==> !#[trigger] spec_not_too_old(Some(start), Some(at)),
+        forall|start: u64, at: u64, later: u64|
+            at <= later && #[trigger] spec_not_too_old(Some(start), Some(at))
+                ==> #[trigger] spec_not_too_old(Some(start), Some(later)),
 {
 }
 
 /// NT-10, NT-14, NT-16. What a session reports: in any run of things heard
 /// from a session's start, the thing heard at `i`, sent at `sent`, is
 /// reported exactly when it is a timeline event, a state that follows a
-/// completed sync was heard before it, and it is not older than the
-/// session's start. NT-16 only takes away from what NT-10 and NT-14 report.
+/// completed sync was heard before it, and it is not more than five minutes
+/// older than the session's start. NT-16 only takes away from what NT-10 and
+/// NT-14 report.
 pub proof fn lemma_nt16_a_session_reports(
     run: Seq<Passed>,
     started: Option<u64>,
@@ -733,11 +760,11 @@ pub proof fn lemma_nt16_a_session_reports(
     requires
         0 <= i < run.len(),
     ensures
-        spec_reports(spec_session_run(run, i as nat), run[i]) && spec_not_older(started, sent)
+        spec_reports(spec_session_run(run, i as nat), run[i]) && spec_not_too_old(started, sent)
             <==> run[i] == Passed::Flagged(FlaggedAs::Sync) && (exists|j: int|
             0 <= j < i && (#[trigger] run[j] matches Passed::State(state) && (state is SettingUp
                 || state is Recovering || state is Running))) && (started matches Some(start)
-            && sent matches Some(at) && at >= start),
+            && sent matches Some(at) && start - at <= 300_000),
 {
     lemma_nt10_nothing_before_the_first_completed_sync(run, i);
 }

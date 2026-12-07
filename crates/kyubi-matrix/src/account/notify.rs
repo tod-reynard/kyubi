@@ -25,10 +25,10 @@
 //! passes each flagged event, with its `origin_server_ts`, and each state
 //! of the account's room list to `NotifySession::step`, in the order they
 //! arrive, and reports an event only when the step says so: a timeline
-//! event, heard after a sync of the session has completed, and not older
-//! than the session's start, which the task reads off the wall clock once
-//! (D65). It passes the room's encryption state to
-//! `counts_as_encrypted`, what reading each setting gave to
+//! event, heard after a sync of the session has completed, and not more
+//! than five minutes older than the session's start, which the task reads
+//! off the wall clock once (D65, D69). It passes the room's encryption
+//! state to `counts_as_encrypted`, what reading each setting gave to
 //! `settings_as_read`, and whether the event is a reply in a thread, with
 //! what it knows of the threads module's activity, to `thread_rules_apply`.
 //!
@@ -343,8 +343,9 @@ pub async fn watch(
 ///
 /// `started` is when the session started, in milliseconds since the Unix
 /// epoch, or `None` where the clock gave none. The core's session holds
-/// back every event whose `origin_server_ts` is older (NT-16). [`watch`]
-/// reads the clock; a test gives the start itself.
+/// back every event whose `origin_server_ts` is more than five minutes
+/// older (NT-16, D69). [`watch`] reads the clock; a test gives the start
+/// itself.
 pub async fn watch_from(
     watch: Watch,
     states: impl Stream<Item = ListState> + Send + 'static,

@@ -813,14 +813,28 @@ What M6 built is under Done. What is left of the rules in
     2026-12-06 (run F8, [D65](docs/architecture.md#decision-records),
     NT-16): the session starts with the wall clock's time, the task
     passes each flagged event's `origin_server_ts`, and the core's step
-    reports no event older than the start
-    (`notify::facts::an_event_older_than_the_session_is_not_reported`).
-    Left: the rule compares the homeserver's clock with this machine's
-    and allows for no difference
-    ([Q153](docs/open-questions.md#for-the-user)). In `just e2e` the
-    homeserver's clock is the WSL distribution's: where it runs behind
-    Windows' by more than the seconds between a session's start and a
-    peer's message, that message is held back and the T1b step
+    reports no event older than the start. Specified 2026-12-07
+    ([D69](docs/architecture.md#decision-records), the answer to
+    [Q153](docs/open-questions.md#for-the-user)): the step holds an
+    event back only when it is more than five minutes older than the
+    start (`spec_not_too_old`, `START_ALLOWANCE_MS`), in the frozen-spec
+    commit "Freeze the spec of NT-16 for D69". The actor's call is
+    unchanged, so the shell has nothing to do. Verus accepted the
+    changed rule with its body and both lemmas as committed, without a
+    hint. Left for the verus-prover: run the gate on that commit and
+    confirm `NotifySession::step`, `not_too_old`,
+    `lemma_nt16_nothing_more_than_five_minutes_older` and
+    `lemma_nt16_a_session_reports` in `notify/report.rs`, then add its
+    line to the ledger entry "Notification decision (the session-start
+    rule allows five minutes)". Left for CI: the two tests changed with
+    the rule have not run with matrix-sdk built
+    (`notify::nt16_only_an_event_more_than_five_minutes_older_is_held_back`,
+    which passed against the core alone in a scratch crate, and the
+    mock-server test
+    `notify::facts::an_event_more_than_five_minutes_older_than_the_session_is_not_reported`,
+    which has not run at all). In `just e2e` the homeserver's clock is
+    the WSL distribution's: where it runs more than five minutes behind
+    Windows', a peer's fresh message is held back and the T1b step
     `notifications_withheld` fails. Not seen: measured once on
     2026-12-06, the two clocks were within a second of each other. A
     check of the two clocks before the gui tier would say so in place of

@@ -10924,3 +10924,125 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   order they were made. For any other order it drops what is reached
   through parents listed earlier, which the lemma states as it is; the
   shell's list is in that order because it only ever appends.
+
+### 2026-12-07, Notification decision (the session-start rule allows five minutes), verified
+
+- **Component and properties**:
+  [10. Notification decision](verification.md#10-notification-decision),
+  in `kyubi-core::notify::report`. This entry continues
+  [the one on the session's start](#2026-12-06-notification-decision-the-sessions-start-do-not-disturb-an-accounts-count-delivery-and-the-mute-verified).
+  Attempted: NT-16, changed. **This changes a specification that was
+  proved, on the owner's decision.** The owner answered
+  [Q153](open-questions.md#for-the-user) on 2026-12-06 with
+  [D69](architecture.md#decision-records): the rule of D65 holds an
+  event back only when its `origin_server_ts` is more than five minutes
+  older than the session's start, so that a sending server whose clock
+  runs a little behind this machine's does not silence new messages. The
+  rule proved on 2026-12-06 had no allowance. No proof had failed and
+  nothing was weakened to make one pass: the property itself changed.
+
+  Spec diff, all of it NT-16's:
+  - `spec_not_older(started, sent)`, which said `at >= start`, is
+    `spec_not_too_old(started, sent)`, which says
+    `start - at <= START_ALLOWANCE_MS` over the integers. The name
+    changed with the meaning: the events it lets through may be older
+    than the start.
+  - `START_ALLOWANCE_MS` is new, a public constant of 300,000.
+  - `NotifySession::step`: the clause
+    `r.reports == (spec_reports(..) && spec_not_older(..))` names the
+    new function, and the clause `r.reports ==> (.. at >= start)` became
+    `r.reports ==> (.. start - at <= 300_000)`. Every other clause is
+    unchanged, as are `start`, `spec_reports`, `spec_synced_after`,
+    `spec_session_run` and the lemmas of NT-10 and NT-14.
+  - `lemma_nt16_nothing_older_than_the_start` is
+    `lemma_nt16_nothing_more_than_five_minutes_older`. It states the
+    constant as five times sixty thousand, the rule as an equivalence,
+    both unknown times, the two sides of the line, the two edges
+    (exactly 300,000 ms older is reported, 300,001 is not), that an
+    event dated at or after the start is never held back, and that an
+    event which is not too old stays so at every later time.
+  - `lemma_nt16_a_session_reports` states the joined rule with the new
+    bound.
+
+  Proved at the frozen-spec commit: all of the above. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)) in a T3 Code child task
+    (Claude Code harness) in a git worktree of its own. The agent
+    definition sets the effort to xhigh; the session does not show its
+    effort level by name. No switch of model. The harness's advisor
+    tool, a reviewer model whose ID the session does not show, reviewed
+    the plan for this task's four groups once, before any code. Of this
+    one it said: that the rule is in three places beside the
+    specification function (the step's NT-16 clauses and both lemmas),
+    each of which would have stated the old rule; to write the rule over
+    `int` and keep the exec body free of a subtraction that can
+    underflow; and that the actor test's row for a session started at
+    1,001 flips to reported, so it needs rows at 301,000 and 301,001.
+  - Proof: none was written. The specifier committed the obvious body,
+    and Verus accepted it and both lemmas without a hint. The
+    verus-prover adds its line here when it has run the gate on the
+    frozen-spec commit.
+
+- **Size**: 4 exec lines and 28 proof lines added or changed (2 spec, 26
+  proof, of which 24 are the two lemmas' statements), ratio 7.0, all in
+  `notify/report.rs`. Counted by hand from the diff, by the definition
+  the first entry of 2026-11-29 gives.
+
+- **Effort**: one session for this task's four groups. After the reading
+  for all of them, this change took about 20 minutes with its documents.
+  It verified on its first run: the gate in the crate gave 3,032
+  verified, 0 errors in 3 minutes 24 seconds, on a machine other agents
+  were building on.
+
+- **Human help**: none. The decision is the owner's; the specification
+  is the agent's.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the specifier checked
+  the specification against:
+  - D69's wording, "more than five minutes older": the bound is not
+    strict, so an event exactly five minutes older is reported, and the
+    lemma pins both edges;
+  - Q153's answer, "the two smaller readings stand": an event dated at
+    the start is reported and one whose time cannot be read is not, both
+    still clauses of the step and the lemma;
+  - the largest and smallest times: the specification subtracts over the
+    integers and the body subtracts only where the start is the later
+    time, which Verus's overflow check accepts;
+  - a rule written apart from it: the table test
+    `notify::nt16_only_an_event_more_than_five_minutes_older_is_held_back`
+    in `kyubi-matrix` compares every pair from thirteen times, the edges
+    at five minutes and both ends of the clock among them, with
+    `start <= at + 300_000` over 128-bit numbers. It passed against the
+    changed core in a scratch crate that depends on `kyubi-core` alone.
+    The mock-server test of the actor was changed to the new edges
+    (301,000 reported and 301,001 held back for a message dated 1,000)
+    and has not run: this machine does not build matrix-sdk since
+    [D72](architecture.md#decision-records), so CI runs it first.
+
+  The readings are in section 10 for the owner: the bound to the
+  millisecond, the allowance on one side only, and that the rule still
+  reads the session's start alone.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: as in the entry this one continues: reading the
+  wall clock and the event's field. That the two clocks differ by less
+  than the allowance is not the core's to know, and section 10 lists it
+  under "Not proved".
+
+- **Notes**: this is the first change of a proved specification under
+  D71, and the first frozen-spec commit. With D69 the end-to-end tier's
+  risk shrinks: the harness homeserver's clock would have to run more
+  than five minutes behind this machine's for a fresh message to be held
+  back.

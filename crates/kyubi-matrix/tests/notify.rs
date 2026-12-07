@@ -442,19 +442,29 @@ fn nt10_nt14_nothing_is_reported_before_the_first_completed_sync() {
     );
 }
 
-/// NT-16 (D65): once a sync of the session has completed, a timeline event
-/// is reported exactly when the session's start and the event's time are
-/// both known and the event is not older than the start. The rule is
-/// written here apart from the specification, over every pair of a start
-/// and a time from a table that holds the edges.
+/// NT-16 (D65, D69): once a sync of the session has completed, a timeline
+/// event is reported exactly when the session's start and the event's time
+/// are both known and the event is not more than five minutes, 300,000
+/// milliseconds, older than the start. The rule is written here apart from
+/// the specification, over 128-bit numbers, for every pair of a start and a
+/// time from a table that holds the edges: exactly five minutes older is
+/// reported, a millisecond more is not, and nothing wraps at either end of
+/// the clock.
 #[test]
-fn nt16_nothing_older_than_the_session_start_is_reported() {
+fn nt16_only_an_event_more_than_five_minutes_older_is_held_back() {
     let times = [
         None,
         Some(0),
-        Some(999),
-        Some(1_000),
-        Some(1_001),
+        Some(1),
+        Some(299_999),
+        Some(300_000),
+        Some(300_001),
+        Some(1_000_000),
+        Some(1_299_999),
+        Some(1_300_000),
+        Some(1_300_001),
+        Some(u64::MAX - 300_001),
+        Some(u64::MAX - 300_000),
         Some(u64::MAX),
     ];
     for started in times {
@@ -462,7 +472,10 @@ fn nt16_nothing_older_than_the_session_start_is_reported() {
             let synced = NotifySession::start(started)
                 .step(Passed::State(ListState::Running), None)
                 .session;
-            let expected = matches!((started, sent), (Some(start), Some(at)) if at >= start);
+            let expected = matches!(
+                (started, sent),
+                (Some(start), Some(at)) if u128::from(start) <= u128::from(at) + 300_000
+            );
             let stepped = synced.step(Passed::Flagged(FlaggedAs::Sync), sent);
             assert_eq!(stepped.reports, expected, "{started:?} {sent:?}");
             // The start stays what it was: the same event is answered the
@@ -490,6 +503,27 @@ fn nt16_nothing_older_than_the_session_start_is_reported() {
     // time.
     let state = NotifySession::start(Some(0)).step(Passed::State(ListState::Running), Some(5));
     assert!(!state.reports);
+    // The edges, spelled out: five minutes older is reported, a millisecond
+    // more is not, and an event dated after the start always is.
+    let reports = |started: u64, sent: u64| {
+        NotifySession::start(Some(started))
+            .step(Passed::State(ListState::Running), None)
+            .session
+            .step(Passed::Flagged(FlaggedAs::Sync), Some(sent))
+            .reports
+    };
+    assert!(reports(1_300_000, 1_000_000), "exactly five minutes older");
+    assert!(!reports(1_300_001, 1_000_000), "a millisecond more");
+    assert!(reports(1_000_000, 1_000_000), "dated at the start");
+    assert!(reports(0, u64::MAX), "dated in the future");
+    assert!(
+        !reports(u64::MAX, 0),
+        "the oldest event of the latest session"
+    );
+    assert!(
+        reports(300_000, 0),
+        "a session five minutes after the epoch"
+    );
 }
 
 /// NT-17: a timed "do not disturb" holds exactly until its length in
@@ -940,16 +974,19 @@ mod facts {
         }
     }
 
-    /// NT-16 (D65) in the actor: a flagged event whose `origin_server_ts`
-    /// is older than the session's start is not reported, though a sync of
-    /// the session has completed; one dated at the start is; and a session
-    /// whose start is not known reports none. The test's messages are dated
-    /// 1,000.
+    /// NT-16 (D65, D69) in the actor: a flagged event whose
+    /// `origin_server_ts` is more than five minutes older than the session's
+    /// start is not reported, though a sync of the session has completed;
+    /// one dated exactly five minutes before the start is, as is one dated
+    /// a little before it, at it or after it; and a session whose start is
+    /// not known reports none. The test's messages are dated 1,000.
     #[tokio::test(flavor = "multi_thread")]
-    async fn an_event_older_than_the_session_is_not_reported() {
+    async fn an_event_more_than_five_minutes_older_than_the_session_is_not_reported() {
         let ids = ProfileIds::default();
         for (started, reported) in [
-            (Some(1_001), false),
+            (Some(301_001), false),
+            (Some(301_000), true),
+            (Some(1_001), true),
             (Some(1_000), true),
             (Some(999), true),
             (None, false),
