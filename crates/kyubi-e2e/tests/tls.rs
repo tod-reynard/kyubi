@@ -371,6 +371,7 @@ async fn connect(
         backup_download: kyubi_matrix::account::BackupDownload::Once,
         receive_from: kyubi_matrix::account::ReceiveFrom::CrossSignedOrLegacy,
         threading: kyubi_matrix::account::Threading::Off,
+        versions: kyubi_matrix::account::Versions::Discover,
     };
     let built = build_client(&spec).await;
     assert!(built.is_err(), "the listener never completes the handshake");

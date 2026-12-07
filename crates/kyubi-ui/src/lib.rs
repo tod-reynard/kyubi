@@ -123,6 +123,8 @@ pub fn open_main_window(
     )?;
     let workspace =
         workspace.ok_or_else(|| anyhow::anyhow!("the window opened without a workspace"))?;
+    // The registry's accounts, each started after its own delay.
+    workspace.update(cx, Workspace::restore_accounts);
     if presence == WindowPresence::Minimized {
         window.update(cx, |_, window, _| window.minimize_window())?;
     }

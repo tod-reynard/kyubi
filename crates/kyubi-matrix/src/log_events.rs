@@ -69,6 +69,12 @@ pub const ACCOUNT_REMOVAL_STEP: &str = "account.removal_step";
 /// An account's actor did not start after its registry entry was written;
 /// `entry_removed` says whether the entry was taken out again.
 pub const ACCOUNT_START_FAILED: &str = "account.start_failed";
+/// The registry's accounts were listed at application start; `accounts`
+/// counts them and `starting` those the start schedule holds.
+pub const ACCOUNT_RESTORE_LISTED: &str = "account.restore_listed";
+/// A restored account did not start; `step` names where it stopped:
+/// `seed`, `keys`, `build`, `session` or `actor`.
+pub const ACCOUNT_RESTORE_FAILED: &str = "account.restore_failed";
 /// An invite was sent or failed; `history` says whether it shared history.
 pub const ACCOUNT_INVITE_SENT: &str = "account.invite_sent";
 /// A command the user gave failed; `command` names it.
@@ -294,6 +300,16 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_START_FAILED,
         level: "warn",
         fields: &[("entry_removed", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_RESTORE_LISTED,
+        level: "info",
+        fields: &[("accounts", "number"), ("starting", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_RESTORE_FAILED,
+        level: "warn",
+        fields: &[("step", "string")],
     },
     EventDecl {
         name: ACCOUNT_INVITE_SENT,

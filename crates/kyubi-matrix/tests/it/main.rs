@@ -55,6 +55,8 @@ mod removal;
 mod removal_effects;
 #[path = "../reporting.rs"]
 mod reporting;
+#[path = "../restore.rs"]
+mod restore;
 #[path = "../room_list.rs"]
 mod room_list;
 #[path = "../send.rs"]

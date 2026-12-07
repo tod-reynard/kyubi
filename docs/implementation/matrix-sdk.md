@@ -296,10 +296,15 @@ the routes. What an implementer must carry:
 - **Sign-out.** On `SessionChange::UnknownToken` the next state is
   `after_unknown_token`'s answer, never the actor's choice
   ([worked example 1](#1-unknowntoken-to-the-next-account-state)).
-- **Offline restore** is open ([Q71][qt]). One option, proposed and not
-  decided, stores the resolved homeserver URL and the selected
-  sliding-sync `Version` in the account registry and builds without
-  discovery. Do not implement it until Q71 is answered.
+- **Offline restore** ([Q71][qt], answered by a test 2026-12-07; D73,
+  proposed). A restore builds with `Versions::Stored`: `build_client`
+  passes `VersionBuilder::None` to the builder, then reads
+  `Client::supported_versions()`, which answers from the account's state
+  store when the SDK cached `/versions` there after a request with the
+  account's token (matrix-sdk 0.20.0 `client/mod.rs` L2643-L2735), and
+  sets the version `VersionBuilder::Discover.build` chooses from it with
+  `set_sliding_sync_version`. The registry holds no version. Login and
+  the onboarding client keep `Versions::Discover`.
 
 ## Privacy defaults and their settings
 
@@ -332,11 +337,13 @@ make kyubi stand out among SDK clients; privacy wins there
   `privacy.timing.startup_delay_max_secs` (default 30); the actor only
   waits. Then: keyring, `build_client`, `restore_session` once, privacy
   defaults, `SyncService` and `RoomListService`. A newly added account
-  starts at once.
+  starts at once. Built 2026-12-07 (`Manager::restore`): the keyring is
+  read when the window opens, before the delays, and each account's
+  handle takes commands from then on, served once its actor runs.
 - **Offline.** `SyncService`'s offline mode brings every account back
-  within about a second, which D11 treats as a linkage signal. Whether
-  kyubi uses it or restarts each actor after its own random delay is
-  [Q72][qt].
+  within about a second, which D11 treats as a linkage signal, so kyubi
+  does not use it ([Q72][qt], answered 2026-12-07). Restarting an actor
+  after its own delay is not built (TODO.md, timed delays).
 - **Spans.** The `SyncService` span, like every actor span, carries the
   `acct-id` only.
 - **Room list** (the navigator,

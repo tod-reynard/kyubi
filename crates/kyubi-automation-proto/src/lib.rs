@@ -374,13 +374,18 @@ pub struct AccountSnapshot {
     /// `acct:<n>`.
     #[serde(rename = "ref")]
     pub reference: String,
+    /// Its local `acct-id`, `acct-` and a random UUID: no Matrix
+    /// identifier, and the same from one start to the next, where
+    /// `acct:<n>` follows the rail (protocol 16). `fixture login` keeps it
+    /// for the role it logged in.
+    pub id: String,
     /// Its label, or a length marker.
     pub label: String,
     /// `starting`, `syncing`, `offline`, `error`, `soft_logged_out`,
     /// `signed_out` or `stopped`; `removed` for an account removed in this
-    /// session, whose `acct:<n>` stays its own (protocol 14); and `locked`,
-    /// `waiting_for_tor`, `paused` or `unsupported` once an account can be
-    /// in those states.
+    /// session, whose `acct:<n>` stays its own (protocol 14); `locked`,
+    /// `paused`, `waiting_for_tor` and `unsupported`, which a restored
+    /// account can be in (protocol 16).
     pub state: String,
     /// How many rooms it lists.
     pub rooms: usize,

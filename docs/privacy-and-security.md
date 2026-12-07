@@ -1005,10 +1005,11 @@ subset is small enough to prove.
   own. For a helper restart that delay is `gate_open_delay`, within the
   startup delay's bounds ([Restart](#restart), step 4); the other two
   have no function yet. D11's text names only startup and user actions.
-  Whether `SyncService`'s offline mode can be used under this rule is
-  [Q72](open-questions.md#settled-by-a-test-or-prototype). Verus can
-  check how each delay is computed from its seed and bound; that the
-  seeds are independent is the shell's job and is tested, not verified.
+  `SyncService`'s offline mode is not used under this rule
+  ([Q72](open-questions.md#settled-by-a-test-or-prototype), answered
+  2026-12-07). Verus can check how each delay is computed from its seed
+  and bound; that the seeds are independent is the shell's job and is
+  tested, not verified.
 - **No key-pool timing (D46).** The local key pool sends nothing, so it
   needs no delay. With `encryption.backup_download` at its default
   `once`, a pooled decryption never fetches from the decrypting
@@ -2350,10 +2351,10 @@ spec's warning that device names are public.
   (D11).
 - **Startup.** Each account starts syncing after its own random delay,
   computed in `kyubi-core` from a seed the shell supplies (D11,
-  `privacy.timing.startup_delay_max_secs`). Whether `SyncService`'s
-  offline mode, which brings every account back within about a second,
-  defeats this is
-  [Q72](open-questions.md#settled-by-a-test-or-prototype).
+  `privacy.timing.startup_delay_max_secs`), built 2026-12-07 for the
+  accounts restored at application start. `SyncService`'s offline mode,
+  which brings every account back within about a second, is not used
+  ([Q72](open-questions.md#settled-by-a-test-or-prototype)).
 - **Daily rhythm**, when the user is active, is out of scope. D11's
   jitter does not hide it.
 

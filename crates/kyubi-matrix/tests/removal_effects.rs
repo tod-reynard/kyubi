@@ -479,6 +479,7 @@ async fn a_built_clients_directories_are_deleted_after_it_is_dropped() {
         backup_download: kyubi_matrix::account::BackupDownload::Once,
         receive_from: kyubi_matrix::account::ReceiveFrom::CrossSignedOrLegacy,
         threading: kyubi_matrix::account::Threading::Off,
+        versions: kyubi_matrix::account::Versions::Discover,
     };
     let client = build_client(&spec).await.expect("the client is built");
     assert!(dirs.sdk.exists(), "the stores were opened");

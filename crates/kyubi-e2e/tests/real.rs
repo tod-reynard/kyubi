@@ -247,6 +247,7 @@ impl Kyubi {
             backup_download: kyubi_matrix::account::BackupDownload::Once,
             receive_from: kyubi_matrix::account::ReceiveFrom::CrossSignedOrLegacy,
             threading,
+            versions: kyubi_matrix::account::Versions::Discover,
         };
         let (client, session) = login_password(&spec, localpart, password)
             .await

@@ -2631,12 +2631,16 @@ expression: schema
             "description": "`acct:<n>`.",
             "type": "string"
           },
+          "id": {
+            "description": "Its local `acct-id`, `acct-` and a random UUID: no Matrix\nidentifier, and the same from one start to the next, where\n`acct:<n>` follows the rail (protocol 16). `fixture login` keeps it\nfor the role it logged in.",
+            "type": "string"
+          },
           "label": {
             "description": "Its label, or a length marker.",
             "type": "string"
           },
           "state": {
-            "description": "`starting`, `syncing`, `offline`, `error`, `soft_logged_out`,\n`signed_out` or `stopped`; `removed` for an account removed in this\nsession, whose `acct:<n>` stays its own (protocol 14); and `locked`,\n`waiting_for_tor`, `paused` or `unsupported` once an account can be\nin those states.",
+            "description": "`starting`, `syncing`, `offline`, `error`, `soft_logged_out`,\n`signed_out` or `stopped`; `removed` for an account removed in this\nsession, whose `acct:<n>` stays its own (protocol 14); `locked`,\n`paused`, `waiting_for_tor` and `unsupported`, which a restored\naccount can be in (protocol 16).",
             "type": "string"
           },
           "rooms": {
@@ -2655,6 +2659,7 @@ expression: schema
         },
         "required": [
           "ref",
+          "id",
           "label",
           "state",
           "rooms"

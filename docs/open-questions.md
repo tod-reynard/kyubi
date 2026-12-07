@@ -1373,6 +1373,20 @@ document in brackets at the end of an entry is the one that raised it.
   selector are two keys, as the strings differ. [verification.md,
   ui-and-keyboard.md]
 
+- **Q227. What does a restored account show when its start fails?** At
+  application start a restored account waits its delay, then its client
+  is built and its session restored (D73). When the server answered
+  without simplified sliding sync, the core's `after_server_check` makes
+  it `Unsupported` (AS-13). Every other failure (a store that holds no
+  `/versions` answer while the server cannot be reached, a policy the
+  core refuses, a session the SDK does not restore, an actor that does
+  not start) is taken as the actor's end: `after_stop` makes it
+  `Stopped`, and nothing tries again in this run. Should such an account
+  rather be `Offline` or `Error`, and try again after its own delay from
+  the core? Only a new core decision can answer either way
+  ([TODO.md](../TODO.md), timed delays). [accounts-and-crypto.md,
+  verification.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
@@ -1980,7 +1994,21 @@ document in brackets at the end of an entry is the one that raised it.
   `build_client` uses `VersionBuilder::Discover`, which needs the
   network (gotcha 7), and restoring an account at startup, online or
   offline, is not built yet: accounts are not written to the registry
-  ([TODO.md](../TODO.md), the account actor).
+  ([TODO.md](../TODO.md), the account actor). *Answered by a test,
+  2026-12-07 (M6 R7-A; [D73](architecture.md#decision-records),
+  proposed):* a restore builds the client with `Versions::Stored`, which
+  reads the `/versions` answer matrix-sdk 0.20.0 keeps in the account's
+  own state store from its last request made with the account's token
+  (`Client::supported_versions`, `client/mod.rs` L2643-L2735, read
+  2026-12-07), and chooses the version from it as
+  `VersionBuilder::Discover` does; only a store that holds no answer
+  asks the server. The registry stays as it was. `kyubi-matrix`'s test
+  `restore::an_added_account_restores_offline_with_its_stored_rooms`
+  adds an account through the account manager against a mock server,
+  stops it, drops the server and restores the account with a new
+  manager: the client is built, the session restored and the room list
+  shows the room the store holds. A restore whose store holds no answer
+  still needs the server; what it then shows is [Q227](#for-the-user).
 - **Q72. Offline mode versus staggered restarts.** `SyncService` offline
   mode probes and brings every account back within about a second, which
   defeats D11's independent delays. Use it, or restart each account
@@ -1989,7 +2017,16 @@ document in brackets at the end of an entry is the one that raised it.
   without `.with_offline_mode()`, so it uses neither option yet. It
   reports the SDK's `Offline` and `Error` states as account states, and
   nothing restarts it. The choice waits for the restart design and the
-  core's D11 timing schedule.
+  core's D11 timing schedule. *Answered 2026-12-07 (M6 R7-A;
+  [D73](architecture.md#decision-records), proposed):* the second.
+  Offline mode stays off, as D11's independent delays require, and every
+  start of several accounts at once goes through the core's
+  `startup_schedule`: at application start since 2026-12-07, each
+  restored account's actor after its own delay. Restarting an account
+  whose sync stopped on an error or went offline is not built: when to
+  try again is a decision over plain data that the core does not have
+  yet ([TODO.md](../TODO.md), timed delays). Until then such an account
+  stays in the state the core gave it, with the rooms its store holds.
 - **Q73. An authenticated-only media fetcher.** How is the media fetcher
   built so it can never fall back to unauthenticated media endpoints,
   and how are its caches keyed per account? [matrix-sdk skill,

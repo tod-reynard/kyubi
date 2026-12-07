@@ -535,6 +535,21 @@ expression: s
         "privacy"
       ]
     },
+    "privacy.timing.startup_delay_max_secs": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "title": "Longest start delay",
+      "description": "The longest wait, in seconds, before an account starts when kyubi\nstarts. Each account waits its own random time up to this. 0 starts\nevery account at once.",
+      "markdownDescription": "The longest wait, in seconds, before an account starts when kyubi\nstarts. Each account waits its own random time up to this. 0 starts\nevery account at once.",
+      "default": 30,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
+    },
     "privacy.typing.send": {
       "type": "boolean",
       "title": "Send",
@@ -1349,6 +1364,21 @@ expression: s
             "privacy"
           ]
         },
+        "timing.startup_delay_max_secs": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "title": "Longest start delay",
+          "description": "The longest wait, in seconds, before an account starts when kyubi\nstarts. Each account waits its own random time up to this. 0 starts\nevery account at once.",
+          "markdownDescription": "The longest wait, in seconds, before an account starts when kyubi\nstarts. Each account waits its own random time up to this. 0 starts\nevery account at once.",
+          "default": 30,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
         "typing.send": {
           "type": "boolean",
           "title": "Send",
@@ -1494,6 +1524,27 @@ expression: s
               "markdownDescription": "Hide kyubi's windows from screenshots, screen recording, screen\nsharing and Windows Recall. While it is on, the window is blank in\nscreen shares and screenshots you take on purpose too. Best effort:\nWindows 10 version 2004 and later honour it; it has no effect on\ncurrent macOS or on Linux.",
               "default": "(platform)",
               "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "timing": {
+          "type": "object",
+          "properties": {
+            "startup_delay_max_secs": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0,
+              "title": "Longest start delay",
+              "description": "The longest wait, in seconds, before an account starts when kyubi\nstarts. Each account waits its own random time up to this. 0 starts\nevery account at once.",
+              "markdownDescription": "The longest wait, in seconds, before an account starts when kyubi\nstarts. Each account waits its own random time up to this. 0 starts\nevery account at once.",
+              "default": 30,
+              "x-kyubi-max-scope": "application",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never",
               "x-kyubi-tags": [

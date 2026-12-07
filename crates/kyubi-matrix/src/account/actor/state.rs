@@ -9,7 +9,9 @@
 //! changes it only by one of the core's steps
 //! (`kyubi_core::account_state`): `after_sync` for a report of the sync
 //! service, `after_unknown_token` for a rejected access token and
-//! `after_stop` at shutdown. A step reads the state, asks the core, keeps
+//! `after_stop` at shutdown. A restored account's cell starts where
+//! `at_restore` says, and takes `after_bridge` and `after_server_check`
+//! (AS-9, AS-11, AS-13) as the restore learns of them. A step reads the state, asks the core, keeps
 //! the answer and publishes it, all under one lock. So the steps of the
 //! sync task, the session task and the shutdown happen one after another,
 //! and the state the UI heard last is the state the cell holds. Whether a
@@ -23,7 +25,8 @@ use std::sync::{Arc, Mutex};
 
 pub use kyubi_core::account_state::AccountState;
 use kyubi_core::account_state::{
-    SyncReport, after_stop, after_sync, after_unknown_token, at_start, sync_phase,
+    BridgeReport, SyncReport, after_bridge, after_server_check, after_stop, after_sync,
+    after_unknown_token, at_restore, at_start, sync_phase,
 };
 use kyubi_core::gate::refresh_due;
 use matrix_sdk_ui::sync_service::State as SyncState;
@@ -97,6 +100,24 @@ impl StateCell {
         }
     }
 
+    /// A cell for an account of the registry, in the state the core gives
+    /// it at application start from the entry's `enabled` and whether its
+    /// store key and session were read (AS-9), published on `events`.
+    #[must_use]
+    pub fn restored(
+        events: mpsc::UnboundedSender<AccountEvent>,
+        enabled: bool,
+        keys: bool,
+    ) -> Self {
+        let state = at_restore(enabled, keys);
+        tracing::info!(name: log_events::ACCOUNT_STATE_CHANGED, state = state_name(state));
+        let _sent = events.send(AccountEvent::State(state));
+        Self {
+            state: Arc::new(Mutex::new(state)),
+            events,
+        }
+    }
+
     /// The state the cell holds.
     #[must_use]
     pub fn get(&self) -> AccountState {
@@ -117,6 +138,22 @@ impl StateCell {
     /// The actor was shut down.
     pub fn stopped(&self) -> Stepped {
         self.step(after_stop)
+    }
+
+    /// The account's connect gate reported, for an account under `policy`
+    /// (AS-11).
+    pub fn bridge_reported(
+        &self,
+        policy: kyubi_core::egress::NetworkPolicy,
+        report: BridgeReport,
+    ) -> Stepped {
+        self.step(|current| after_bridge(current, policy, report))
+    }
+
+    /// The homeserver answered the check of D13: whether it offers
+    /// simplified sliding sync (AS-13).
+    pub fn server_checked(&self, supported: bool) -> Stepped {
+        self.step(|current| after_server_check(current, supported))
     }
 
     /// One step: the state is read, the core is asked, and its answer is

@@ -43,6 +43,7 @@ fn inventory_collects_every_first_setting() {
         "privacy.receipts.public",
         "privacy.attachments.unstrippable",
         "privacy.screen_capture.exclude",
+        "privacy.timing.startup_delay_max_secs",
         "privacy.typing.send",
         "encryption.backup_download",
         "key_pool.enabled",
@@ -85,6 +86,7 @@ fn defaults_are_the_documented_ones() {
         ("privacy.receipts.public", json!(false)),
         ("privacy.attachments.unstrippable", json!("ask")),
         ("privacy.screen_capture.exclude", json!(cfg!(windows))),
+        ("privacy.timing.startup_delay_max_secs", json!(30)),
         ("privacy.typing.send", json!(false)),
         ("encryption.backup_download", json!("once")),
         ("key_pool.enabled", json!(true)),
@@ -115,6 +117,7 @@ fn documented_scopes_and_merge_kinds() {
         "network.require_tor",
         "network.direct.ipv4_only",
         "network.tor.detect_environment",
+        "privacy.timing.startup_delay_max_secs",
     ] {
         assert_eq!(meta(key).max_scope, Scope::Application, "{key}");
     }
@@ -159,6 +162,10 @@ fn documented_scopes_and_merge_kinds() {
         MergeKind::TightenOnly
     );
     assert_eq!(meta("network.require_tor").merge, MergeKind::TightenOnly);
+    assert_eq!(
+        meta("privacy.timing.startup_delay_max_secs").merge,
+        MergeKind::Replace
+    );
     // `grants.share_with` is the test binary's own (tests/resolve.rs), with
     // the metadata of the withdrawn `key_share.share_with` (D46).
     assert_eq!(

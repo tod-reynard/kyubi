@@ -645,13 +645,33 @@ What M6 built is under Done. What is left of the rules in
 - [ ] Timed delays in the shell, for an Opus shell task. The decisions are
   built and verified (2026-12-05) in `kyubi_core::timing`
   ([verification.md §11](docs/verification.md#11-timing-schedule)), and
-  the shell calls none of them but the gate delay. Left:
-  - the start delay (D11): at application start, and when several paused
-    accounts are resumed at once, the shell draws one seed for each
-    account from the operating system, calls `startup_schedule` once
-    with all of them and the resolved
-    `privacy.timing.startup_delay_max_secs`, and starts each actor after
-    its step's `wait`;
+  the shell calls none of them but the gate delay and, since 2026-12-07,
+  the start delay at application start. Left:
+  - the start delay (D11): at application start, built 2026-12-07 (M6
+    R7-A, [D73](docs/architecture.md#decision-records)):
+    `kyubi_matrix::account::manager::Manager::restore` draws one seed
+    for each account the core puts in `Starting` from the operating
+    system, calls `startup_schedule` once with all of them and the
+    resolved `privacy.timing.startup_delay_max_secs` (registered then in
+    `kyubi-settings`), and starts each actor after its step's `wait`,
+    counted from the schedule's start. Tested by `kyubi-matrix`'s
+    `restore::two_accounts_of_one_start_wait_as_one_schedule_call_says`
+    (two accounts' waits against one call's answer, and each account's
+    first step after its wait), which only CI runs. Left: several paused
+    accounts resumed at once, which waits on pause and resume;
+  - **for the verus-specifier**: when an account starts again after its
+    sync stopped on an error or went offline, or after its restore
+    failed for another reason than an unsupported server
+    ([Q72](docs/open-questions.md#settled-by-a-test-or-prototype),
+    answered 2026-12-07: not by `SyncService`'s offline mode;
+    [Q227](docs/open-questions.md#for-the-user)). Inputs: the accounts
+    whose state is `Offline`, `Error` or `Stopped` by a failed start,
+    what failed, and a seed for each; wanted property: each tries again
+    only after its own delay from one schedule (TM-1 to TM-4), never two
+    in the same instant, and an account that does not sync or send for
+    another reason (signed out, paused, locked) never does. Until then
+    nothing restarts such an account, and a failed restore ends
+    `Stopped` (`after_stop`);
   - explicit multi-account actions ("leave with all my accounts", the
     two halves of a mutual cross-verification) and several accounts'
     pending settings-sync uploads go through one `fan_out_schedule` call
@@ -1850,6 +1870,18 @@ What M6 built is under Done. What is left of the rules in
 
 ## Testing and automation
 
+- [ ] `kyubi-ctl fixture login`'s matches, for the verus-specifier (M6
+      R7-A, 2026-12-07). `fixture_login` decides in the shell which
+      listed account is the user's from an earlier login (the snapshot's
+      account whose `id` is the recorded `acct-id` and whose state is
+      not `removed`), and whether the new account syncs
+      (`state == "syncing"`), over plain data (D15). Inputs: the
+      snapshot's accounts (ref, `id`, state) and the recorded `acct-id`;
+      wanted property: the answer is an account of that `id` in a state
+      other than `removed`, or none, beside CT-6's `account_in_state`.
+      Done when `kyubi_core::ctl` decides both and `fixture_login` asks
+      it.
+
 - [ ] CodeQL advanced setup's first runs
       ([testing-and-automation.md](docs/testing-and-automation.md#ci-matrix)).
       `.github/workflows/codeql.yml` and
@@ -2543,9 +2575,14 @@ What is left:
     yet registered with the settings store (`Settings::set_account` runs
     in the window once the actor has started); and (2) when either
     setting changes at account scope after the client is built, which
-    needs the client rebuilt (Q47's reopen). Done when the restore path
-    passes the account's own resolution to its client, with a test whose
-    account layer differs from its profile's.
+    needs the client rebuilt (Q47's reopen). Since 2026-12-07 (M6 R7-A)
+    the restore path passes the account's own resolution: `kyubi`'s
+    `restore_inputs` resolves `encryption.backup_download`,
+    `features.threads` and `threads.subscriptions` in each registry
+    account's `Context::Account`, after `set_account` registered it, and
+    `Manager::restore` builds each client with them. Left: a test whose
+    account layer differs from its profile's. Done when that test
+    passes.
   - MSC4308: tested since 2026-12-06 (M6 S5a). `kyubi-matrix`'s
     `threads::the_sync_asks_for_thread_subscriptions_exactly_where_they_are_on`
     (mock server) runs the room list's sliding sync, the SDK path the
@@ -3075,14 +3112,17 @@ What is left:
         `lemma_as15_only_a_tor_account_waits_for_tor`. Every function
         and every other lemma verifies as committed. Proved 2026-12-07
         (M6 R5-C), each by induction over the run;
-      - for the shell (`kyubi-matrix`'s actor and manager, none of it
-        built): start each registry entry where `at_restore` says; step
-        the six edges through the one `StateCell`, in the order and at
-        the moments section 18's "When the actor steps" gives, with
-        `after_bridge` and then `after_sync` asked after every step that
-        answers `Starting`; replace the store exactly when
-        `sign_in_again` answers `Replaces`; a test of a `tor` account
-        whose helper exits and returns;
+      - for the shell (`kyubi-matrix`'s actor and manager): start each
+        registry entry where `at_restore` says, built 2026-12-07 (M6
+        R7-A: `StateCell::restored`, with `after_bridge` asked before
+        anything is built and `after_server_check` for a server without
+        simplified sliding sync); step the other edges through the one
+        `StateCell`, in the order and at the moments section 18's "When
+        the actor steps" gives, with `after_bridge` and then
+        `after_sync` asked after every step that answers `Starting`;
+        replace the store exactly when `sign_in_again` answers
+        `Replaces`; a test of a `tor` account whose helper exits and
+        returns;
       - for the owner: the readings of
         [Q192](docs/open-questions.md#for-the-user);
 
@@ -3200,14 +3240,28 @@ What is left:
       new account's registry entry with `next_account_label`,
       `next_order` and its profile (D37); the registry's homeservers are
       the automation gate's stored list. Evidence:
-      `crates/kyubi-matrix/tests/storage.rs`. Left: restoring accounts
-      at startup (Q71), which waits on D11's timing schedule, so a
-      relaunched root lists its accounts but starts none, and a second
-      `fixture login` of the same user adds a second entry;
-      `session/windows.enc`; the passphrase fallback with `keys.enc`;
-      and the size of an `OAuthSession` (Q37). Done when an account
-      added through the app restores after a restart with its stores
-      opened under its key.
+      `crates/kyubi-matrix/tests/storage.rs`. Restoring accounts at
+      startup is built since 2026-12-07 (M6 R7-A,
+      [D73](docs/architecture.md#decision-records), proposed; Q71 and
+      Q72 answered): `Manager::restore` lists every registry entry when
+      the window opens, in `order` and in the state `at_restore` gives
+      it, and starts each account the core puts in `Starting` after its
+      own delay, its client built from the `/versions` answer its store
+      holds; a second `fixture login` of the same user finds the account
+      again by its `acct-id` (protocol 16). Evidence, which only CI
+      runs: `kyubi-matrix`'s
+      `restore::an_added_account_restores_offline_with_its_stored_rooms`
+      (an account added through the account manager restores after a
+      restart, its stores opened under its key, without its server) and
+      `restore::as9_entries_start_paused_locked_or_starting_and_only_starting_ones_wait`,
+      and `kyubi-ctl`'s
+      `a_second_fixture_login_of_the_same_user_finds_its_account`. Not
+      checked in the live app: a relaunched instance listing its
+      accounts on the rail and syncing them, and a `just dev-run` on a
+      root that holds them (a T1b test of a relaunch is not written).
+      Left: that live check and its T1b test; `session/windows.enc`; the
+      passphrase fallback with `keys.enc`; and the size of an
+      `OAuthSession` (Q37). Done when those are.
 
 - [ ] The `kyubi-tor` helper and its supervisor, what is left after M4
       (Done, below;
