@@ -1700,40 +1700,17 @@ What M6 built is under Done. What is left of the rules in
       key, the places of the reactions counted, one for each user and
       the earliest first, and the place of the account's own.
 
-      For the verus-prover, without changing a specification function, a
-      public signature or a lemma's statement (ledger entry
-      "Custom-event edits and reaction rows"), each failing on body
-      obligations alone: the private `id_before`, `stands`, `placed`,
-      `key_met` and `group_of`; `applied_edit` and `reaction_row`; and
-      the thirteen lemmas
-      `lemma_ce3_the_most_recent_valid_edit_applies`,
-      `lemma_ce4_ids_are_ordered_by_their_bytes`,
-      `lemma_ce4_the_order_of_events`, `lemma_ce5_one_edit_applies`,
-      `lemma_ce6_the_order_given_does_not_decide`,
-      `lemma_ce7_no_row_for_an_event_that_carries_none`,
-      `lemma_ce8_one_count_for_a_user_and_key`,
-      `lemma_ce8_every_counted_reaction_has_its_place`,
-      `lemma_ce9_the_earliest_first`,
-      `lemma_ce9_a_later_reaction_moves_nothing`,
-      `lemma_ce10_the_accounts_own_reaction`,
-      `lemma_ce11_the_row_is_the_only_one` and
-      `lemma_ce12_the_order_given_does_not_decide`. The private
-      `earlier`, `valid_edit`, `counted` and `reaction_before`, both
-      lemmas of CE-1, the lemma of CE-2 and
-      `lemma_ce7_only_counted_reactions_are_in_a_row` verify as
-      committed. The private functions and their contracts are the
-      specifier's proposal for the bodies and may be replaced: the
-      frozen bodies are quadratic in the number of reactions, and CE-11
-      fixes the row, so it may be built otherwise. The specifier proved
-      the lemmas of CE-1 to CE-8 and CE-10 and
-      `lemma_ce9_the_earliest_first` once, in a copy outside the
-      repository that was not kept, with one clause assumed (a group
-      holds no more places than there are reactions); the lemmas of
-      CE-11 and CE-12, `lemma_ce9_a_later_reaction_moves_nothing` and
-      every exec body were not tried. In the gate each open lemma fails
-      on postconditions and none spends the rlimit; `--expand-errors` on
-      the empty lemma of CE-11 does, after about 50 s, so read that
-      lemma's clauses from the source.
+      Proved by the verus-prover on 2026-12-07, without a change to a
+      specification function, a public signature or a lemma's statement
+      (ledger entry "Custom-event edits and reaction rows"): the private
+      `id_before`, `stands`, `placed`, `key_met` and `group_of`,
+      `applied_edit` and `reaction_row`, and the thirteen lemmas that
+      were open, so the whole of CE-1 to CE-13 verifies in the gate
+      (`just quick`: 3,595 verified and 0 errors in `kyubi-core`). The
+      frozen bodies and the private functions' contracts were kept, with
+      one change to an exec body that leaves its answer as it was:
+      `reaction_row` binds each group before it pushes it, so that a
+      ghost record of the group's first place goes in between.
 
       Left for the shell, once the proofs have landed: the service of
       [Module-side

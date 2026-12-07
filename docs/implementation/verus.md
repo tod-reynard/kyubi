@@ -1056,6 +1056,47 @@ spec of component 39, `custom_event`); each is in its ledger entry.
   function that returns a `Vec` of tuples holding a `Vec` of tuples
   (name the parts with `type`).
 
+Found by the verus-prover's run on component 39 (M6 R7-B), the same day;
+each is in its ledger entry.
+
+- **A `broadcast use` at the start of an exec function does not reach
+  its loops.** `placed` and `group_of` failed on `contains` after `push`
+  with `lemma_seq_contains_after_push` brought in there. At the start of
+  a `proof` block at the end of the loop's body it reached the loop; a
+  module-level one did too, but it reaches every function. Most likely
+  because a loop's body is verified apart (the skill's gotcha 9);
+  inferred, not isolated by a run.
+- **A lemma over a `spec_fn` order serves several element types.**
+  `custom_event::lemma_one_list<A>(before: spec_fn(A, A) -> bool, ..)`
+  (two lists strictly ordered by a relation in which nothing comes
+  before what comes before it, holding the same items, are one list)
+  proved CE-11 and CE-9's second lemma over places, with
+  `|p: usize, q: usize| spec_reaction_before(reactions, p as int, q as int)`,
+  and CE-12 over `(u64, u64, Seq<u8>)` tuples. The caller proves the
+  asymmetry with
+  `assert forall|p, q| #[trigger] before(p, q) implies !before(q, p)`;
+  the closure's applications unfolded without a hint.
+- **Two lists that may hold an item twice are compared through what
+  their items are, not through their places.** CE-12's rows of two lists
+  of the same reactions were matched by each reaction's sender,
+  timestamp and ID (`spec_values`), since the places differ between the
+  lists.
+- **A `map_values`'s length is not read off an equality of two mapped
+  sequences.** Assert each side's `len()` against its source list first
+  (`lemma_ce12_group`).
+- **A lemma that returns a value can be called as a statement** where
+  its `ensures` alone is wanted (`lemma_group_found(..);` in CE-11's
+  lemma).
+- **A trim pass takes more than one round.** The first, over every
+  assertion and lemma call (298), removed 180 in 40 runs; four more,
+  over what it had emptied (`if` blocks, `else` arms, chains of empty
+  branches, bindings no line read any more), removed 53 of 63 in 15
+  runs, and two lemmas came out with empty bodies (`lemma_group_holds`,
+  `lemma_mine_once`). A binding no line reads can be the hint:
+  `let to = there[x];` names the term that triggers the map's
+  quantifier, and its lemma failed without it, so such a binding gets a
+  comment that says what it brings in.
+
 ## Limits and attributes
 
 From [Proof maintenance](../verification.md#proof-maintenance)
