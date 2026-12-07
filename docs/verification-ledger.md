@@ -13100,7 +13100,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     delegated task told to read the agent definition and follow it, not
     one started from that definition, so the definition's effort (xhigh)
     did not apply: the harness ran it with a reasoning-effort setting of
-    40. No switch of model. The harness's advisor tool was called three
+    40. No switch of model. The harness's advisor tool was called four
     times: the first call, before any proof was written, timed out
     without an answer; the second, once every proof of the batch but
     three clauses verified outside the crate and before the gate ran
@@ -13112,22 +13112,24 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     with the amendment applied, Size lines that say whether they
     count before or after a trim, and corrections to the records
     (the count of `broadcast use`, the number of advisor calls, and
-    timings taken before clippy's restructuring). None of them
-    changed a proof. The loops of `mentions_ok`, `snap_start`,
-    `snap_end` and `mentions_after` keep invariants that state the
-    specification at the loop's place. The rest rests on private
-    lemmas: where `spec_snap_start` and `spec_snap_end` land
-    (`lemma_snap_start`, `lemma_snap_end`); `lemma_carried`, where
-    the carried edit lies and that every mention lies wholly before,
-    behind or within it, which gives SL-7 and SL-9; the kept and the
-    moved mentions by induction over the list (`lemma_before_from`,
-    `lemma_before_order`, `lemma_behind_from`,
-    `lemma_behind_order`); and `lemma_after_shape`, the layout of
-    the list after the edit through three private specification
-    functions that name its parts (`spec_kept`, `spec_moved`,
-    `spec_lead`), with one lemma over it for each of SL-6's list
-    (`lemma_after_ok`) and SL-8's two directions
-    (`lemma_after_keeps`, `lemma_after_from`).
+    timings taken before clippy's restructuring); the fourth, after
+    the trim's commit, found nothing that blocks it and asked for
+    this count to be corrected and for one figure of the Verus
+    companion to be dated. None of them changed a proof. The loops
+    of `mentions_ok`, `snap_start`, `snap_end` and `mentions_after`
+    keep invariants that state the specification at the loop's
+    place. The rest rests on private lemmas: where `spec_snap_start`
+    and `spec_snap_end` land (`lemma_snap_start`, `lemma_snap_end`);
+    `lemma_carried`, where the carried edit lies and that every
+    mention lies wholly before, behind or within it, which gives
+    SL-7 and SL-9; the kept and the moved mentions by induction over
+    the list (`lemma_before_from`, `lemma_before_order`,
+    `lemma_behind_from`, `lemma_behind_order`); and
+    `lemma_after_shape`, the layout of the list after the edit
+    through three private specification functions that name its
+    parts (`spec_kept`, `spec_moved`, `spec_lead`), with one lemma
+    over it for each of SL-6's list (`lemma_after_ok`) and SL-8's
+    two directions (`lemma_after_keeps`, `lemma_after_from`).
 
 - **Size**: 154 exec lines and 346 proof lines (131 spec, 215 proof, of
   which 161 are the seven lemmas' statements), ratio 2.2, all added to
@@ -13308,7 +13310,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     delegated task told to read the agent definition and follow it, not
     one started from that definition, so the definition's effort (xhigh)
     did not apply: the harness ran it with a reasoning-effort setting of
-    40. No switch of model. The harness's advisor tool was called three
+    40. No switch of model. The harness's advisor tool was called four
     times: the first call, before any proof was written, timed out
     without an answer; the second, once every proof of the batch but
     three clauses verified outside the crate and before the gate ran
@@ -13320,25 +13322,27 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     with the amendment applied, Size lines that say whether they
     count before or after a trim, and corrections to the records
     (the count of `broadcast use`, the number of advisor calls, and
-    timings taken before clippy's restructuring). None of them
-    changed a proof. The loops keep invariants that state the
-    specification at the loop's place: `placed` a ghost insertion
-    point, with the places before it not put after the new one by
-    the rule and the place at it put after; `member_order`
-    `spec_shown` over the places so far. The order rests on private
-    lemmas: that the order of names is irreflexive, asymmetric,
-    transitive and tells two different names apart, each by
-    induction over the place (`lemma_name_irreflexive`,
-    `lemma_name_asymmetric`, `lemma_name_transitive`,
-    `lemma_name_total`); the same of the rule, and that a member
-    stands the same way to two the rule does not tell apart
-    (`lemma_rank_order`), which `lemma_placed` needs to put a member
-    before a run of equals; and MB-5 by induction, two lists of the
-    same places each strictly ordered by `spec_stands_before` being
-    one list (`lemma_one_list`). MB-2's bound maps the places to
-    integers and compares their set with `set_int_range`
-    (`lemma_places_fit`). The frozen body's quadratic insertion was
-    kept.
+    timings taken before clippy's restructuring); the fourth, after
+    the trim's commit, found nothing that blocks it and asked for
+    this count to be corrected and for one figure of the Verus
+    companion to be dated. None of them changed a proof. The loops
+    keep invariants that state the specification at the loop's
+    place: `placed` a ghost insertion point, with the places before
+    it not put after the new one by the rule and the place at it put
+    after; `member_order` `spec_shown` over the places so far. The
+    order rests on private lemmas: that the order of names is
+    irreflexive, asymmetric, transitive and tells two different
+    names apart, each by induction over the place
+    (`lemma_name_irreflexive`, `lemma_name_asymmetric`,
+    `lemma_name_transitive`, `lemma_name_total`); the same of the
+    rule, and that a member stands the same way to two the rule does
+    not tell apart (`lemma_rank_order`), which `lemma_placed` needs
+    to put a member before a run of equals; and MB-5 by induction,
+    two lists of the same places each strictly ordered by
+    `spec_stands_before` being one list (`lemma_one_list`). MB-2's
+    bound maps the places to integers and compares their set with
+    `set_int_range` (`lemma_places_fit`). The frozen body's
+    quadratic insertion was kept.
   - Escalation: the clauses of MB-1 and MB-2 above go back to the
     verus-specifier through the parent, with the counterexample and a
     tested amendment (Notes).
@@ -13536,7 +13540,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     delegated task told to read the agent definition and follow it, not
     one started from that definition, so the definition's effort (xhigh)
     did not apply: the harness ran it with a reasoning-effort setting of
-    40. No switch of model. The harness's advisor tool was called three
+    40. No switch of model. The harness's advisor tool was called four
     times: the first call, before any proof was written, timed out
     without an answer; the second, once every proof of the batch but
     three clauses verified outside the crate and before the gate ran
@@ -13548,19 +13552,21 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     with the amendment applied, Size lines that say whether they
     count before or after a trim, and corrections to the records
     (the count of `broadcast use`, the number of advisor calls, and
-    timings taken before clippy's restructuring). None of them
-    changed a proof. `check_surface` carries a private
-    `spec_surface_done` (the findings before the surface, then its
-    failing pairs with the foregrounds checked so far, in order)
-    through its eight checks and its loop, with a step lemma after
-    each check (`lemma_surface_step`) and, in the loop's invariant,
-    that every failing pair of a surface ranks below the account
-    colours' end; `lemma_hint_labels_last` adds the last pair. BC-1
-    calls the two `rich_text` lemmas; BC-4's one list is a lemma by
-    induction that two lists of the same findings, each strictly
-    ordered by `spec_listed_before`, are one list
-    (`lemma_one_list`), which needs the order to be asymmetric and
-    not total.
+    timings taken before clippy's restructuring); the fourth, after
+    the trim's commit, found nothing that blocks it and asked for
+    this count to be corrected and for one figure of the Verus
+    companion to be dated. None of them changed a proof.
+    `check_surface` carries a private `spec_surface_done` (the
+    findings before the surface, then its failing pairs with the
+    foregrounds checked so far, in order) through its eight checks
+    and its loop, with a step lemma after each check
+    (`lemma_surface_step`) and, in the loop's invariant, that every
+    failing pair of a surface ranks below the account colours' end;
+    `lemma_hint_labels_last` adds the last pair. BC-1 calls the two
+    `rich_text` lemmas; BC-4's one list is a lemma by induction that
+    two lists of the same findings, each strictly ordered by
+    `spec_listed_before`, are one list (`lemma_one_list`), which
+    needs the order to be asymmetric and not total.
 
 - **Size**: 125 exec lines and 247 proof lines (98 spec, 149 proof, of
   which 102 are the four lemmas' statements), ratio 2.0, in the new
@@ -13739,7 +13745,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     delegated task told to read the agent definition and follow it, not
     one started from that definition, so the definition's effort (xhigh)
     did not apply: the harness ran it with a reasoning-effort setting of
-    40. No switch of model. The harness's advisor tool was called three
+    40. No switch of model. The harness's advisor tool was called four
     times: the first call, before any proof was written, timed out
     without an answer; the second, once every proof of the batch but
     three clauses verified outside the crate and before the gate ran
@@ -13751,9 +13757,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     with the amendment applied, Size lines that say whether they
     count before or after a trim, and corrections to the records
     (the count of `broadcast use`, the number of advisor calls, and
-    timings taken before clippy's restructuring). None of them
-    changed a proof. PL-21 calls `timing`'s
-    `lemma_tm1_delay_is_within_its_bounds` and
+    timings taken before clippy's restructuring); the fourth, after
+    the trim's commit, found nothing that blocks it and asked for
+    this count to be corrected and for one figure of the Verus
+    companion to be dated. None of them changed a proof. PL-21 calls
+    `timing`'s `lemma_tm1_delay_is_within_its_bounds` and
     `lemma_tm9_delay_is_the_seed_modulo_the_span` on the failure's
     least wait. PL-24 calls a private lemma by induction over the
     run, `lemma_retries_follow_failures`: the waits that asked are
@@ -13950,7 +13958,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     delegated task told to read the agent definition and follow it, not
     one started from that definition, so the definition's effort (xhigh)
     did not apply: the harness ran it with a reasoning-effort setting of
-    40. No switch of model. The harness's advisor tool was called three
+    40. No switch of model. The harness's advisor tool was called four
     times: the first call, before any proof was written, timed out
     without an answer; the second, once every proof of the batch but
     three clauses verified outside the crate and before the gate ran
@@ -13962,24 +13970,26 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     with the amendment applied, Size lines that say whether they
     count before or after a trim, and corrections to the records
     (the count of `broadcast use`, the number of advisor calls, and
-    timings taken before clippy's restructuring). None of them
-    changed a proof. The loops keep invariants that state the
-    specification at the loop's place: `first_clash` and
-    `override_at` the first match from the loop's place on,
-    `match_owned`, `longer_owned` and `handled` the specification
-    over the matches so far, `probe_findings` the findings added so
-    far as the findings of the sites so far, and `conflict_findings`
-    the findings of the probes so far. The lemmas rest on private
-    lemmas that state each recursive specification function as a
-    quantifier over places (`lemma_clash_with`, `lemma_override_of`,
-    `lemma_match_owned`, `lemma_longer_owned`, `lemma_handled_in`,
-    `lemma_handled`), and for KT-18 on three that state the findings
-    of a kind, of a probe and of the first probes as the findings of
-    their sites (`lemma_site_findings`, `lemma_probe_has`,
-    `lemma_probes_have`). A private specification function names a
-    probe's findings before the sequence kind (`spec_probe_head`),
-    so that `probe_findings` ends in its last loop and not in a
-    proof block.
+    timings taken before clippy's restructuring); the fourth, after
+    the trim's commit, found nothing that blocks it and asked for
+    this count to be corrected and for one figure of the Verus
+    companion to be dated. None of them changed a proof. The loops
+    keep invariants that state the specification at the loop's
+    place: `first_clash` and `override_at` the first match from the
+    loop's place on, `match_owned`, `longer_owned` and `handled` the
+    specification over the matches so far, `probe_findings` the
+    findings added so far as the findings of the sites so far, and
+    `conflict_findings` the findings of the probes so far. The
+    lemmas rest on private lemmas that state each recursive
+    specification function as a quantifier over places
+    (`lemma_clash_with`, `lemma_override_of`, `lemma_match_owned`,
+    `lemma_longer_owned`, `lemma_handled_in`, `lemma_handled`), and
+    for KT-18 on three that state the findings of a kind, of a probe
+    and of the first probes as the findings of their sites
+    (`lemma_site_findings`, `lemma_probe_has`, `lemma_probes_have`).
+    A private specification function names a probe's findings before
+    the sequence kind (`spec_probe_head`), so that `probe_findings`
+    ends in its last loop and not in a proof block.
   - Escalation: the clause of KT-17 above goes back to the
     verus-specifier through the parent, with the counterexample and a
     tested amendment (Notes).
