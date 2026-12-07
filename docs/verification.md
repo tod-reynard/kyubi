@@ -6818,6 +6818,19 @@ segment (`JpegSegment::new_exif`) and nothing before it in a PNG's
 `eXIf` chunk and a WebP's `EXIF` chunk (read in the registry on
 2026-12-07).
 
+The codes the keep lists compare were checked on 2026-12-07 against the
+constants of the libraries the workspace locks, read in the registry:
+the JPEG marker codes against img-parts 0.4.2's `jpeg/markers.rs`
+(`SOF0` to `SOF15`, `DHT`, `JPG`, `DAC`, `RST0` to `RST7`, `SOI`, `EOI`,
+`SOS`, `DQT`, `DNL`, `DRI`, `DHP`, `EXP`, `APP0` to `APP15`, `COM`); the
+PNG chunk types against png 0.18.1's `chunk.rs`; the WebP chunk codes,
+with the spaces of `VP8` and `XMP `, against img-parts' `CHUNK_*`
+constants and the `VP8X` flag bits against its `webp/flags.rs`; and the
+GIF block and extension codes and `NETSCAPE2.0` against gif 0.14.2's
+`common.rs` and `reader/mod.rs`. All agree. The shell tests compare the
+core with the same codes written out again, so they would not have shown
+a wrong one.
+
 Where the design did not speak, these readings were made on 2026-12-07
 for AT-9 to AT-17, for the owner to confirm. The first three are
 [Q161](open-questions.md#for-the-user).
@@ -6936,12 +6949,15 @@ right ones for their types; that the user understood what they
 confirmed; that a kept original name is one the user wants to publish.
 For AT-9 to AT-17, none of which has a caller yet: that `kyubi-media`
 asks `attachment_action` and does what it answers, re-encoding and
-stripping only then; that the inventory it passes is the parse of the
-item as the user gave it, and that a type it has no parser for is
-reported as one it could not parse or with a finding
-([Q141](open-questions.md#for-the-user)); that `animated` and `ffmpeg`
-are true facts, and that the ffmpeg kyubi runs is the one the user
-configured or approved, under the flags
+stripping only then; that for an item left as it is the inventory it
+hands `attachment_permit` is the one it handed `attachment_action`
+(AT-10 holds of one inventory, and AT-6 names an independent re-parse;
+where the two differ the permit decides, which fails closed); that the
+inventory it passes is the parse of the item as the user gave it, and
+that a type it has no parser for is reported as one it could not parse
+or with a finding ([Q141](open-questions.md#for-the-user)); that
+`animated` and `ffmpeg` are true facts, and that the ffmpeg kyubi runs
+is the one the user configured or approved, under the flags
 [privacy-and-security.md](privacy-and-security.md#video-audio-documents-and-archives)
 lists; that it lists every part of a file in the file's order, with the
 marker, type or block facts the file holds, asks the verdict for each

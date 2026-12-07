@@ -12633,6 +12633,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     the eight orientations the core's `Transform` is named after;
   - AT-6: the cross-check of AT-10 is run as a test against
     `attachment_permit` itself;
+  - the codes themselves, added later on 2026-12-07 after the harness's
+    advisor pointed out that the tests repeat the core's constants and
+    so could not show a wrong one: the JPEG marker codes, the PNG chunk
+    types, the WebP chunk codes and flag bits, and the GIF block and
+    extension codes were compared with the constants of img-parts 0.4.2,
+    png 0.18.1 and gif 0.14.2 in the registry, and all agree. Section 17
+    names the files;
   - that each failing obligation is the body's: Verus reported only
     postconditions and index bounds, in the seven items listed;
   - that the open statements are true. Two were checked by proof:
