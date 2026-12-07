@@ -14504,3 +14504,117 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   and 2 errors, where it gave 3,259 and 0 before, and `kyubi-socks`
   verifies. No `AccountState` variant was added, so the chain needs no
   shell change to build, which the milestone's plan had expected.
+
+### 2026-12-07, Storage decisions (removing an account), partly verified
+
+- **Component and properties**:
+  [20. Storage decisions](verification.md#20-storage-decisions), in a
+  new submodule of `kyubi-core::storage`, `removal`. This entry
+  continues
+  [the one on the Unix mode](#2026-12-07-storage-decisions-the-unix-mode-verified).
+  Attempted, all new: ST-13 to ST-17, the removal of an account as
+  accounts-and-crypto.md lists it, which had no core function and no
+  section.
+  - ST-13 is `Removals`, which holds at most one run, with `begin`,
+    `done` and `running`, and the `RemovalTicket` its two steps issue;
+    `lemma_st13_one_removal_at_a_time`.
+  - ST-14 is `spec_plan`, the ordered steps of each removal, and
+    `spec_done`, what a report does to a run; `lemma_st14_the_plan`,
+    `lemma_st14_the_order` and `lemma_st14_one_step_at_a_time`.
+  - ST-15 is `spec_done`'s failed case;
+    `lemma_st15_a_failed_sign_out_deletes_nothing`.
+  - ST-16 is `spec_begin_refusal` over `RemovalFacts`;
+    `lemma_st16_keys_are_not_lost_unasked`.
+  - ST-17 is in the two lemmas about the plan, and in the absence of a
+    precondition.
+
+  No existing specification changed.
+
+  Proved at the frozen-spec commit, without a hint: `begin`, `done`,
+  `running`, `idle`, the private `step_at`, `same_step` and
+  `key_loss_at_stake`, the ticket's accessors, and every lemma but one.
+  Not proved, left to the verus-prover, failing on its postcondition
+  alone: `lemma_st14_the_order` (no step twice, which steps a plan
+  holds, and that every plan follows one order), which needs the four
+  plans written out and witnesses for `contains`. So ST-13, ST-15 and
+  ST-16 are proved, and ST-14 and ST-17 are proved except for what that
+  lemma states.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)); harness and effort as in
+    the first entry of this task, "Account state (the user's and the
+    actor's own edges)". The advisor (the one call that entry describes)
+    said of this one: that "one account per action" is trivially true if
+    it is only the function's signature, and is to be stated over state,
+    such as a second request while one runs; to walk a crash between the
+    deletion of the secrets and of the registry entry, specify the
+    design's order and raise the crash as a question; to cover a failed
+    sign-out against "Forget locally"; and to keep this commit silent on
+    the `order` of the accounts that stay, so that the marker's commit
+    can be replaced alone. The agent had planned a function from one
+    account to a list of steps.
+  - Proof: not started.
+
+- **Size**: 169 exec lines and 271 proof lines (108 spec, 163 proof,
+  which are the functions' clauses and the lemmas' statements), ratio
+  1.6, in the new file. Counted by the script of the first entry of this
+  task. `fmt.rs` gained seven `Debug` impls.
+
+- **Effort**: about an hour of the session of the first entry of this
+  task, with its tests and documents. One run of the release's `verus`
+  binary on the crate's `lib.rs` with `--verify-module` for the module:
+  18 verified, 1 error, the lemma above.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. A struct with a private `Option`
+  of a private struct, a `View` to an `Option` of a ghost struct and a
+  type invariant over it verified as written, with `&mut self` steps
+  that assign the field. The plan as a concatenation of three `seq!`
+  literals was unfolded without a hint by the exec function that answers
+  a place of it; the lemma that quantifies over two places of a plan was
+  not.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the specifier checked
+  the specification against:
+  - the numbered list of
+    [Removing an account](accounts-and-crypto.md#removing-an-account),
+    step by step, "Forget locally" under it, and the row of
+    [Timing linkage](accounts-and-crypto.md#timing-linkage-d11) for
+    "Sign out everywhere, remove account";
+  - a process that dies at each point of a run, walked by hand against
+    AS-9: with the secrets deleted first, no point leaves an account
+    that can start with a store that is not its own;
+  - the open lemma by reading the four plans, which
+    `lemma_st14_the_plan` writes out and Verus proves;
+  - runs written apart from it, in `kyubi-matrix`'s `tests/removal.rs`:
+    the four removals against the design's order, a failure at every
+    step of every plan, tickets of another run, account and step, a
+    second removal while one runs, and all 36 combinations of the
+    key-loss facts. They passed against the core in a scratch crate that
+    depends on `kyubi-core` alone, where they were also linted under the
+    workspace's lint tables; CI is the first to run them in their own
+    crate ([D72](architecture.md#decision-records)).
+
+  The readings are in section 20 for the owner, and
+  [Q193](open-questions.md#for-the-user) asks about five of them.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: every caller: nothing removes an account. That
+  each of the shell's effect functions takes its ticket and acts on the
+  ticket's account alone, which a shell integration test is to check;
+  the I/O of each step.
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose, with
+  the lemma above beside the two the first commit of this task leaves
+  open: the gate on `kyubi-core` gives 3,298 verified and 3 errors,
+  where that commit left 3,280 and 2, and `kyubi-socks` verifies.

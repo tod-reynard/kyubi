@@ -1176,6 +1176,28 @@ document in brackets at the end of an entry is the one that raised it.
   bridge is down; only the `tor` policy waits, not `tor-external`. Is
   that the wanted display? [accounts-and-crypto.md, verification.md]
 
+- **Q193. Are the readings of account removal right, and what does a
+  start make of a removal the process died in?**
+  [Removing an account](accounts-and-crypto.md#removing-an-account)
+  lists eight steps, and the core now hands them out one at a time
+  ([verification.md §20](verification.md#20-storage-decisions), ST-13 to
+  ST-17, specified 2026-12-07; the section lists every reading). (1)
+  Within step 5 the core deletes the keyring entries before the
+  directories, so that nothing can run or be read once a later step
+  fails; the list names the directories first. Is that order right? (2)
+  The question of step 6, whether to keep the settings, is asked in the
+  dialog before anything is done. (3) "One account per action" is read
+  as one removal running at a time: a second is refused while one runs,
+  and nothing delays a removal the user starts right after another.
+  Should the core space them, as it spaces a fanned-out action? (4) A
+  step that fails ends the run and keeps the registry entry; the user
+  runs the removal again. (5) A process that dies after the secrets are
+  gone leaves an entry the next start shows as a locked account, and one
+  that dies earlier leaves an account that starts again. Should the
+  registry record that a removal began, so that the next start finishes
+  it? That would be a new registry field. [accounts-and-crypto.md,
+  verification.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

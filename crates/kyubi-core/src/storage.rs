@@ -20,6 +20,13 @@
 use crate::dirs::{BuildKind, RootSource};
 use vstd::prelude::*;
 
+mod removal;
+
+pub use removal::{
+    DoneModel, RemovalFacts, RemovalKind, RemovalNext, RemovalRefusal, RemovalStep, RemovalTicket,
+    Removals, RunModel,
+};
+
 verus! {
 
 /// ST-1. Whether an access-control entry is one an owner-only directory may

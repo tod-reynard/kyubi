@@ -466,6 +466,67 @@ impl fmt::Debug for crate::storage::SecretStoreChoice {
     }
 }
 
+// Account removal (ST-13 to ST-17). A ticket prints its account as the
+// `acct-id`'s number, which names nothing on the wire.
+debug_variants!(crate::storage::RemovalKind {
+    Remove,
+    ForgetLocally,
+});
+debug_variants!(crate::storage::RemovalStep {
+    SignOut,
+    ClosePanels,
+    StopActor,
+    DeleteSecrets,
+    DeleteData,
+    DeleteCache,
+    DeleteSettings,
+    DeleteEntry,
+});
+debug_variants!(crate::storage::RemovalRefusal {
+    Busy,
+    KeyLossUnconfirmed,
+});
+
+impl fmt::Debug for crate::storage::RemovalFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RemovalFacts")
+            .field("kind", &self.kind)
+            .field("last_device", &self.last_device)
+            .field("recovery_set_up", &self.recovery_set_up)
+            .field("key_loss_confirmed", &self.key_loss_confirmed)
+            .field("keep_settings", &self.keep_settings)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::storage::RemovalTicket {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RemovalTicket")
+            .field("acct", &self.acct())
+            .field("step", &self.step())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::storage::RemovalNext {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Do(ticket) => f.debug_tuple("Do").field(ticket).finish(),
+            Self::Finished => f.write_str("Finished"),
+            Self::Failed(step) => f.debug_tuple("Failed").field(step).finish(),
+            Self::NotRunning => f.write_str("NotRunning"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::storage::Removals {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Removals")
+            .field("running", &self.running())
+            .finish()
+    }
+}
+
 impl fmt::Debug for crate::storage::ModeRefusals {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ModeRefusals")

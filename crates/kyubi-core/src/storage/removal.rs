@@ -1,0 +1,651 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Removing an account: which steps a removal takes, in which order, and
+//! that one removal runs at a time, for one account.
+//!
+//! Properties ST-13 to ST-17 of component 20 of
+//! [verification.md](../../../../docs/verification.md). The rule is
+//! accounts-and-crypto.md's, under *Removing an account*: "Remove account"
+//! signs the device out and deletes everything kyubi holds for the account,
+//! and "Forget locally" does the same without the sign-out. One action
+//! removes one account and is never fanned out (D11).
+//!
+//! The shell holds one [`Removals`] for the process. It asks
+//! [`Removals::begin`] when the user confirmed the dialog, carries out the
+//! step of the [`RemovalTicket`] it is given, for the ticket's account and
+//! no other, and hands the ticket back to [`Removals::done`] with whether
+//! the step succeeded. The answer is the next ticket, or the end of the
+//! run. A step that failed ends the run: every step is one the shell can
+//! carry out again, so the user runs the removal again, or forgets the
+//! account locally when it was the sign-out that failed.
+use crate::key_pool::AcctId;
+use vstd::prelude::*;
+
+verus! {
+
+/// ST-14. The steps of a removal, in order: the sign-out for "Remove
+/// account" alone; then the account's panels, its actor, its secrets, its
+/// data and its cache; its settings unless the user keeps them; and the
+/// registry entry last.
+pub open spec fn spec_plan(kind: RemovalKind, keep_settings: bool) -> Seq<RemovalStep> {
+    let head = if kind is Remove {
+        seq![RemovalStep::SignOut]
+    } else {
+        Seq::<RemovalStep>::empty()
+    };
+    let tail = if keep_settings {
+        seq![RemovalStep::DeleteEntry]
+    } else {
+        seq![RemovalStep::DeleteSettings, RemovalStep::DeleteEntry]
+    };
+    head + seq![
+        RemovalStep::ClosePanels,
+        RemovalStep::StopActor,
+        RemovalStep::DeleteSecrets,
+        RemovalStep::DeleteData,
+        RemovalStep::DeleteCache,
+    ] + tail
+}
+
+/// ST-16. Whether a removal with these facts waits for the user's word on
+/// the loss of keys: "Remove account", unless it was read that this is not
+/// the account's last device or that recovery is set up.
+pub closed spec fn spec_key_loss_at_stake(facts: RemovalFacts) -> bool {
+    facts.kind is Remove && facts.last_device != Some(false) && facts.recovery_set_up != Some(true)
+}
+
+/// ST-13, ST-16. Why a removal does not begin: another one runs, or the
+/// keys are at stake and the user has not confirmed.
+pub closed spec fn spec_begin_refusal(running: Option<RunModel>, facts: RemovalFacts) -> Option<
+    RemovalRefusal,
+> {
+    if running is Some {
+        Some(RemovalRefusal::Busy)
+    } else if spec_key_loss_at_stake(facts) && !facts.key_loss_confirmed {
+        Some(RemovalRefusal::KeyLossUnconfirmed)
+    } else {
+        None
+    }
+}
+
+/// ST-13 to ST-15. What a report that `step` was carried out for `acct`
+/// does to the run. A report for another account, or for another step than
+/// the run's current one, is not this run's and changes nothing. A step
+/// that failed ends the run. The last step ends it. Any other step moves
+/// the run on by one.
+pub closed spec fn spec_done(
+    running: Option<RunModel>,
+    acct: AcctId,
+    step: RemovalStep,
+    ok: bool,
+) -> DoneModel {
+    match running {
+        None => DoneModel::NotRunning,
+        Some(run) => {
+            let plan = spec_plan(run.kind, run.keep_settings);
+            if run.acct != acct || run.at >= plan.len() || plan[run.at as int] != step {
+                DoneModel::NotRunning
+            } else if !ok {
+                DoneModel::Failed(step)
+            } else if run.at + 1 == plan.len() {
+                DoneModel::Finished
+            } else {
+                DoneModel::Next(RunModel { at: run.at + 1, ..run })
+            }
+        },
+    }
+}
+
+/// The run after a report, as [`spec_done`] answers it.
+pub open spec fn spec_after_done(running: Option<RunModel>, done: DoneModel) -> Option<RunModel> {
+    match done {
+        DoneModel::Next(run) => Some(run),
+        DoneModel::Finished | DoneModel::Failed(_) => None,
+        DoneModel::NotRunning => running,
+    }
+}
+
+/// Which removal the user asked for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RemovalKind {
+    /// "Remove account": sign this device out, then delete everything
+    /// kyubi holds for the account.
+    Remove,
+    /// "Forget locally": delete everything kyubi holds for the account and
+    /// leave the device on the server, for a homeserver that is gone or
+    /// unreachable.
+    ForgetLocally,
+}
+
+/// One step of a removal. Each acts on the one account of its ticket.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RemovalStep {
+    /// Sign the device out (`Client::logout`).
+    SignOut,
+    /// Close the account's panels in every window (`close_account`,
+    /// LT-32).
+    ClosePanels,
+    /// Stop the account's actor and close its client. The key pool is told,
+    /// so the rows the account decrypted for others revert.
+    StopActor,
+    /// Delete the account's store key and session from the secret store.
+    DeleteSecrets,
+    /// Delete `<data>/accounts/<acct-id>/`: the stores, kyubi's own caches
+    /// and `session.enc`.
+    DeleteData,
+    /// Delete `<cache>/accounts/<acct-id>/`.
+    DeleteCache,
+    /// Delete `<config>/accounts/<acct-id>/`, the account's settings.
+    DeleteSettings,
+    /// Delete the account's entry from the registry.
+    DeleteEntry,
+}
+
+/// What the dialog and the account's client gave for a removal.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct RemovalFacts {
+    /// Which removal the user asked for.
+    pub kind: RemovalKind,
+    /// Whether this is the account's last device, when that was read.
+    pub last_device: Option<bool>,
+    /// Whether recovery is set up, when that was read.
+    pub recovery_set_up: Option<bool>,
+    /// Whether the user was told that encrypted history becomes unreadable
+    /// everywhere and chose to go on.
+    pub key_loss_confirmed: bool,
+    /// Whether the user chose to keep the account's settings. Deleting
+    /// them is the default.
+    pub keep_settings: bool,
+}
+
+/// Why a removal did not begin. Nothing changed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RemovalRefusal {
+    /// A removal is running. One runs at a time (D11).
+    Busy,
+    /// The keys are at stake and the user has not confirmed.
+    KeyLossUnconfirmed,
+}
+
+/// A removal that runs, as the specification reads it.
+pub ghost struct RunModel {
+    /// The account being removed.
+    pub acct: AcctId,
+    /// Which removal it is.
+    pub kind: RemovalKind,
+    /// Whether the account's settings are kept.
+    pub keep_settings: bool,
+    /// The place of the current step in the plan.
+    pub at: nat,
+}
+
+/// The answer to a report, as the specification reads it.
+pub ghost enum DoneModel {
+    /// The run goes on, with this step next.
+    Next(RunModel),
+    /// The run's last step is done.
+    Finished,
+    /// The step failed, and the run ended there.
+    Failed(RemovalStep),
+    /// The report was not for the run's current step.
+    NotRunning,
+}
+
+/// The permission to carry out one step of a removal, for one account.
+/// Only [`Removals::begin`] and [`Removals::done`] make one, it cannot be
+/// copied, and [`Removals::done`] takes it back.
+pub struct RemovalTicket {
+    acct: AcctId,
+    step: RemovalStep,
+}
+
+impl RemovalTicket {
+    /// The account the step is for, as a spec value.
+    pub closed spec fn spec_acct(&self) -> AcctId {
+        self.acct
+    }
+
+    /// The step, as a spec value.
+    pub closed spec fn spec_step(&self) -> RemovalStep {
+        self.step
+    }
+
+    /// The account the step is for.
+    pub fn acct(&self) -> (r: AcctId)
+        ensures
+            r == self.spec_acct(),
+    {
+        self.acct
+    }
+
+    /// The step to carry out.
+    pub fn step(&self) -> (r: RemovalStep)
+        ensures
+            r == self.spec_step(),
+    {
+        self.step
+    }
+}
+
+/// What follows a report.
+pub enum RemovalNext {
+    /// The next step of the run.
+    Do(RemovalTicket),
+    /// The run is finished: the account is removed.
+    Finished,
+    /// The step failed. The run ended, and no further step is taken.
+    Failed(RemovalStep),
+    /// The ticket was not for the current step of a run. Nothing changed.
+    NotRunning,
+}
+
+/// The run a [`Removals`] holds.
+struct Run {
+    acct: AcctId,
+    kind: RemovalKind,
+    keep_settings: bool,
+    at: usize,
+}
+
+/// The removals of the process: at most one runs (ST-13). Its fields are
+/// private: it starts from [`Removals::idle`] and changes only by
+/// [`Removals::begin`] and [`Removals::done`].
+pub struct Removals {
+    run: Option<Run>,
+}
+
+impl View for Removals {
+    type V = Option<RunModel>;
+
+    closed spec fn view(&self) -> Option<RunModel> {
+        match self.run {
+            Some(run) => Some(
+                RunModel {
+                    acct: run.acct,
+                    kind: run.kind,
+                    keep_settings: run.keep_settings,
+                    at: run.at as nat,
+                },
+            ),
+            None => None,
+        }
+    }
+}
+
+/// Whether two steps are the same.
+fn same_step(a: RemovalStep, b: RemovalStep) -> (r: bool)
+    ensures
+        r == (a == b),
+{
+    matches!(
+        (a, b),
+        (RemovalStep::SignOut, RemovalStep::SignOut)
+            | (RemovalStep::ClosePanels, RemovalStep::ClosePanels)
+            | (RemovalStep::StopActor, RemovalStep::StopActor)
+            | (RemovalStep::DeleteSecrets, RemovalStep::DeleteSecrets)
+            | (RemovalStep::DeleteData, RemovalStep::DeleteData)
+            | (RemovalStep::DeleteCache, RemovalStep::DeleteCache)
+            | (RemovalStep::DeleteSettings, RemovalStep::DeleteSettings)
+            | (RemovalStep::DeleteEntry, RemovalStep::DeleteEntry)
+    )
+}
+
+/// The step at place `at` of the plan, if the plan is that long.
+fn step_at(kind: RemovalKind, keep_settings: bool, at: usize) -> (r: Option<RemovalStep>)
+    ensures
+        r == (if at < spec_plan(kind, keep_settings).len() {
+            Some(spec_plan(kind, keep_settings)[at as int])
+        } else {
+            None
+        }),
+{
+    if at >= 8 {
+        return None;
+    }
+    let place = match kind {
+        RemovalKind::Remove => at,
+        RemovalKind::ForgetLocally => at + 1,
+    };
+    match place {
+        0 => Some(RemovalStep::SignOut),
+        1 => Some(RemovalStep::ClosePanels),
+        2 => Some(RemovalStep::StopActor),
+        3 => Some(RemovalStep::DeleteSecrets),
+        4 => Some(RemovalStep::DeleteData),
+        5 => Some(RemovalStep::DeleteCache),
+        6 => {
+            if keep_settings {
+                Some(RemovalStep::DeleteEntry)
+            } else {
+                Some(RemovalStep::DeleteSettings)
+            }
+        },
+        7 => {
+            if keep_settings {
+                None
+            } else {
+                Some(RemovalStep::DeleteEntry)
+            }
+        },
+        _ => None,
+    }
+}
+
+/// Whether the keys are at stake ([`spec_key_loss_at_stake`]).
+fn key_loss_at_stake(facts: RemovalFacts) -> (r: bool)
+    ensures
+        r == spec_key_loss_at_stake(facts),
+{
+    let last_device_ruled_out = match facts.last_device {
+        Some(last) => !last,
+        None => false,
+    };
+    let recovery = facts.recovery_set_up.unwrap_or(false);
+    matches!(facts.kind, RemovalKind::Remove) && !last_device_ruled_out && !recovery
+}
+
+impl Removals {
+    /// A run's place is inside its plan.
+    #[verifier::type_invariant]
+    spec fn inv(self) -> bool {
+        self.run matches Some(run) ==> run.at < spec_plan(run.kind, run.keep_settings).len()
+    }
+
+    /// No removal runs.
+    pub fn idle() -> (r: Removals)
+        ensures
+            r@ is None,
+    {
+        Removals { run: None }
+    }
+
+    /// The account whose removal runs, if one does.
+    pub fn running(&self) -> (r: Option<AcctId>)
+        ensures
+            r is Some <==> self@ is Some,
+            r matches Some(acct) ==> self@ matches Some(run) && run.acct == acct,
+    {
+        let mut acct = None;
+        if let Some(run) = &self.run {
+            acct = Some(run.acct);
+        }
+        acct
+    }
+
+    /// Begins the removal of `acct`, and answers the ticket for its first
+    /// step.
+    ///
+    /// - ST-13: one removal runs at a time. While one runs, every other is
+    ///   refused, for the same account and for any other, and nothing
+    ///   changes.
+    /// - ST-16: "Remove account" begins without the user's word on the
+    ///   loss of keys only when it was read that this is not the account's
+    ///   last device, or that recovery is set up. What could not be read
+    ///   counts as the worse case. "Forget locally" asks nothing of the
+    ///   server and is not held back.
+    /// - ST-14: the first step is the sign-out for "Remove account" and the
+    ///   closing of the account's panels for "Forget locally".
+    ///
+    /// # Errors
+    ///
+    /// `Busy` while a removal runs, and otherwise `KeyLossUnconfirmed` when
+    /// the keys are at stake and the user has not confirmed. Nothing
+    /// changed.
+    pub fn begin(&mut self, acct: AcctId, facts: RemovalFacts) -> (r: Result<
+        RemovalTicket,
+        RemovalRefusal,
+    >)
+        ensures
+            match r {
+                Ok(ticket) => {
+                    &&& spec_begin_refusal(old(self)@, facts) is None
+                    &&& old(self)@ is None
+                    &&& final(self)@ == Some(
+                        RunModel {
+                            acct,
+                            kind: facts.kind,
+                            keep_settings: facts.keep_settings,
+                            at: 0,
+                        },
+                    )
+                    &&& ticket.spec_acct() == acct
+                    &&& ticket.spec_step() == spec_plan(facts.kind, facts.keep_settings)[0]
+                },
+                Err(e) => spec_begin_refusal(old(self)@, facts) == Some(e) && final(self)@ == old(
+                    self,
+                )@,
+            },
+    {
+        if self.run.is_some() {
+            return Err(RemovalRefusal::Busy);
+        }
+        if key_loss_at_stake(facts) && !facts.key_loss_confirmed {
+            return Err(RemovalRefusal::KeyLossUnconfirmed);
+        }
+        let step = match facts.kind {
+            RemovalKind::Remove => RemovalStep::SignOut,
+            RemovalKind::ForgetLocally => RemovalStep::ClosePanels,
+        };
+        self.run = Some(Run { acct, kind: facts.kind, keep_settings: facts.keep_settings, at: 0 });
+        Ok(RemovalTicket { acct, step })
+    }
+
+    /// Takes back the ticket of a step with whether the step succeeded,
+    /// and answers what follows.
+    ///
+    /// - ST-14: the steps come in the plan's order, each once, and each
+    ///   only after the one before it was reported done: a step that
+    ///   succeeded is followed by the next step of the plan, for the same
+    ///   account, and the last by `Finished`.
+    /// - ST-15: a step that failed ends the run. No further step is
+    ///   answered, so a sign-out that failed deletes nothing.
+    /// - ST-13: a ticket that is not for the current step of the run, or
+    ///   for another account, changes nothing and is answered
+    ///   `NotRunning`.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "the ticket is taken back, so that a step is reported once"
+    )]
+    pub fn done(&mut self, ticket: RemovalTicket, ok: bool) -> (r: RemovalNext)
+        ensures
+            final(self)@ == spec_after_done(
+                old(self)@,
+                spec_done(old(self)@, ticket.spec_acct(), ticket.spec_step(), ok),
+            ),
+            match spec_done(old(self)@, ticket.spec_acct(), ticket.spec_step(), ok) {
+                DoneModel::Next(run) => r matches RemovalNext::Do(next) && next.spec_acct()
+                    == run.acct && next.spec_step() == spec_plan(
+                    run.kind,
+                    run.keep_settings,
+                )[run.at as int],
+                DoneModel::Finished => r is Finished,
+                DoneModel::Failed(step) => r matches RemovalNext::Failed(failed) && failed == step,
+                DoneModel::NotRunning => r is NotRunning,
+            },
+    {
+        let (acct, kind, keep_settings, at) = match &self.run {
+            Some(run) => (run.acct, run.kind, run.keep_settings, run.at),
+            None => {
+                return RemovalNext::NotRunning;
+            },
+        };
+        let Some(current) = step_at(kind, keep_settings, at) else {
+            return RemovalNext::NotRunning;
+        };
+        if !acct.same(ticket.acct) || !same_step(current, ticket.step) {
+            return RemovalNext::NotRunning;
+        }
+        if !ok {
+            self.run = None;
+            return RemovalNext::Failed(current);
+        }
+        if at >= 7 {
+            self.run = None;
+            return RemovalNext::Finished;
+        }
+        if let Some(next) = step_at(kind, keep_settings, at + 1) {
+            self.run = Some(Run { acct, kind, keep_settings, at: at + 1 });
+            RemovalNext::Do(RemovalTicket { acct, step: next })
+        } else {
+            self.run = None;
+            RemovalNext::Finished
+        }
+    }
+}
+
+/// ST-13. One removal at a time, for one account: while a run is in
+/// progress no other begins, whatever it is for; a report for another
+/// account is not the run's; and a run that goes on keeps its account, its
+/// kind and the user's choice about the settings.
+pub proof fn lemma_st13_one_removal_at_a_time(
+    run: RunModel,
+    facts: RemovalFacts,
+    acct: AcctId,
+    step: RemovalStep,
+    ok: bool,
+)
+    ensures
+        spec_begin_refusal(Some(run), facts) == Some(RemovalRefusal::Busy),
+        acct != run.acct ==> spec_done(Some(run), acct, step, ok) is NotRunning,
+        spec_done(Some(run), acct, step, ok) matches DoneModel::Next(next) ==> next.acct == run.acct
+            && next.kind == run.kind && next.keep_settings == run.keep_settings && acct == run.acct,
+        spec_done(None, acct, step, ok) is NotRunning,
+{
+}
+
+/// ST-14. The plan: the four lists, written out.
+pub proof fn lemma_st14_the_plan()
+    ensures
+        spec_plan(RemovalKind::Remove, false) == seq![
+            RemovalStep::SignOut,
+            RemovalStep::ClosePanels,
+            RemovalStep::StopActor,
+            RemovalStep::DeleteSecrets,
+            RemovalStep::DeleteData,
+            RemovalStep::DeleteCache,
+            RemovalStep::DeleteSettings,
+            RemovalStep::DeleteEntry,
+        ],
+        spec_plan(RemovalKind::Remove, true) == seq![
+            RemovalStep::SignOut,
+            RemovalStep::ClosePanels,
+            RemovalStep::StopActor,
+            RemovalStep::DeleteSecrets,
+            RemovalStep::DeleteData,
+            RemovalStep::DeleteCache,
+            RemovalStep::DeleteEntry,
+        ],
+        spec_plan(RemovalKind::ForgetLocally, false) == seq![
+            RemovalStep::ClosePanels,
+            RemovalStep::StopActor,
+            RemovalStep::DeleteSecrets,
+            RemovalStep::DeleteData,
+            RemovalStep::DeleteCache,
+            RemovalStep::DeleteSettings,
+            RemovalStep::DeleteEntry,
+        ],
+        spec_plan(RemovalKind::ForgetLocally, true) == seq![
+            RemovalStep::ClosePanels,
+            RemovalStep::StopActor,
+            RemovalStep::DeleteSecrets,
+            RemovalStep::DeleteData,
+            RemovalStep::DeleteCache,
+            RemovalStep::DeleteEntry,
+        ],
+{
+}
+
+/// ST-14, ST-17. What every plan holds: no step twice; the sign-out
+/// exactly for "Remove account", and then first; the settings exactly when
+/// the user does not keep them; the panels, the actor, the secrets, the
+/// data and the cache in that order, all before the registry entry, which
+/// is last; and nothing is deleted before the actor stopped.
+pub proof fn lemma_st14_the_order(kind: RemovalKind, keep_settings: bool)
+    ensures
+        ({
+            let plan = spec_plan(kind, keep_settings);
+            &&& forall|i: int, j: int|
+                0 <= i < j < plan.len() ==> #[trigger] plan[i] != #[trigger] plan[j]
+            &&& plan.contains(RemovalStep::SignOut) <==> kind is Remove
+            &&& kind is Remove ==> plan[0] == RemovalStep::SignOut
+            &&& plan.contains(RemovalStep::DeleteSettings) <==> !keep_settings
+            &&& plan.last() == RemovalStep::DeleteEntry
+            &&& forall|i: int, j: int|
+                0 <= i < plan.len() && 0 <= j < plan.len() && spec_rank(#[trigger] plan[i])
+                    < spec_rank(#[trigger] plan[j]) ==> i < j
+            &&& plan.contains(RemovalStep::ClosePanels) && plan.contains(RemovalStep::StopActor)
+                && plan.contains(RemovalStep::DeleteSecrets) && plan.contains(
+                RemovalStep::DeleteData,
+            ) && plan.contains(RemovalStep::DeleteCache)
+        }),
+{
+}
+
+/// ST-14. The place of a step in the one order every plan follows.
+pub open spec fn spec_rank(step: RemovalStep) -> nat {
+    match step {
+        RemovalStep::SignOut => 0,
+        RemovalStep::ClosePanels => 1,
+        RemovalStep::StopActor => 2,
+        RemovalStep::DeleteSecrets => 3,
+        RemovalStep::DeleteData => 4,
+        RemovalStep::DeleteCache => 5,
+        RemovalStep::DeleteSettings => 6,
+        RemovalStep::DeleteEntry => 7,
+    }
+}
+
+/// ST-14, ST-15. One step at a time: the one report that moves a run is
+/// the report for its own account and its current step. When the step
+/// succeeded the run stands at the next step of the plan, or is finished
+/// after the last; when it failed the run has ended, whatever the step.
+pub proof fn lemma_st14_one_step_at_a_time(run: RunModel, acct: AcctId, step: RemovalStep, ok: bool)
+    requires
+        run.at < spec_plan(run.kind, run.keep_settings).len(),
+    ensures
+        ({
+            let plan = spec_plan(run.kind, run.keep_settings);
+            let done = spec_done(Some(run), acct, step, ok);
+            let mine = acct == run.acct && step == plan[run.at as int];
+            &&& !mine <==> done is NotRunning
+            &&& mine && !ok <==> done is Failed
+            &&& mine && ok && run.at + 1 == plan.len() <==> done is Finished
+            &&& mine && ok && run.at + 1 < plan.len() <==> done is Next
+            &&& done matches DoneModel::Next(next) ==> next.at == run.at + 1 && next.at < plan.len()
+            &&& done is Failed ==> spec_after_done(Some(run), done) is None
+            &&& done is NotRunning ==> spec_after_done(Some(run), done) == Some(run)
+        }),
+{
+}
+
+/// ST-15. A sign-out that failed deletes nothing: it is the first step of
+/// "Remove account", and its failure ends the run before any other step is
+/// answered.
+pub proof fn lemma_st15_a_failed_sign_out_deletes_nothing(acct: AcctId, keep_settings: bool)
+    ensures
+        ({
+            let run = RunModel { acct, kind: RemovalKind::Remove, keep_settings, at: 0 };
+            let done = spec_done(Some(run), acct, RemovalStep::SignOut, false);
+            done == DoneModel::Failed(RemovalStep::SignOut) && spec_after_done(
+                Some(run),
+                done,
+            ) is None
+        }),
+{
+}
+
+/// ST-16. When a removal begins: with none running, exactly when it is
+/// "Forget locally", or it was read that this is not the last device, or
+/// that recovery is set up, or the user confirmed the loss of keys.
+pub proof fn lemma_st16_keys_are_not_lost_unasked(facts: RemovalFacts)
+    ensures
+        spec_begin_refusal(None, facts) is None <==> facts.kind is ForgetLocally
+            || facts.last_device == Some(false) || facts.recovery_set_up == Some(true)
+            || facts.key_loss_confirmed,
+        spec_begin_refusal(None, facts) is Some ==> spec_begin_refusal(None, facts) == Some(
+            RemovalRefusal::KeyLossUnconfirmed,
+        ),
+{
+}
+
+} // verus!
