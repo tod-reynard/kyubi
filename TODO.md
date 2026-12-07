@@ -1147,7 +1147,9 @@ What M6 built is under Done. What is left of the rules in
   the accounts that stay. Left:
   - for the verus-prover, without changing a specification function, a
     `requires` or an `ensures`: `lemma_st14_the_order`. Everything else
-    verifies as committed;
+    verifies as committed. Proved 2026-12-07 (M6 R5-C), through a
+    private lemma that gives the rank of the step at each place of a
+    plan;
   - for the shell (none of it built): one `Removals` for the process;
     the dialog, with the key-loss warning and the question about the
     settings, reading `is_last_device` and the recovery state when the
@@ -1226,6 +1228,14 @@ What M6 built is under Done. What is left of the rules in
   shell crate called, is private to the crate now. The readings the
   owner is to confirm are gathered in the item "Review what the M6 R4-C
   specifications read" under "Decisions waiting on the user".
+
+  Proved 2026-12-07 by the verus-prover (M6 R5-C), without changing a
+  specification function, a `requires` or an `ensures`: the two lemmas
+  of AS-15, the one of ST-14 and the two loops of KV-9 and KV-10, so the
+  account state's edges, the removal and cross-verification are
+  verified. The gate on `kyubi-core`, with these proofs and the markers'
+  in the tree, gave 3,342 verified and 9 errors, the nine items of the
+  layout's profiles.
 
 - [ ] The privacy-and-security batch of that list (M6 R2-B), specified on
   2026-12-07 by the verus-specifier, one frozen-spec commit for each
@@ -2728,7 +2738,8 @@ What is left:
         a `requires` or an `ensures`: the two lemmas over runs,
         `lemma_as15_a_run_without_the_user_never_starts` and
         `lemma_as15_only_a_tor_account_waits_for_tor`. Every function
-        and every other lemma verifies as committed;
+        and every other lemma verifies as committed. Proved 2026-12-07
+        (M6 R5-C), each by induction over the run;
       - for the shell (`kyubi-matrix`'s actor and manager, none of it
         built): start each registry entry where `at_restore` says; step
         the six edges through the one `StateCell`, in the order and at
@@ -3049,7 +3060,8 @@ What is left:
   - for the verus-prover, without changing a specification function, a
     `requires` or an `ensures`: the private `listed` and `key_copy`,
     each a loop with a `decreases` and no invariant. Both public
-    functions and the three lemmas verify as committed;
+    functions and the three lemmas verify as committed. Proved
+    2026-12-07 (M6 R5-C), each by a loop invariant;
   - before anything is built: the key query and the signature upload, in
     each direction, as rows of the egress inventory with what each
     homeserver learns, and their review (D16);
