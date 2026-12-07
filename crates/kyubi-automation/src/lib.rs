@@ -29,10 +29,10 @@ use kyubi_automation_proto::{
     AccountSnapshot, ActionInfo, ConfirmSnapshot, DISCOVERY_DIR, Discovery, EntrySnapshot,
     ErrorCode, FieldOutline, HintSnapshot, LogOutline, MemberSnapshot, NodeSnapshot,
     NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, PinnedEntrySnapshot,
-    PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot, RailSnapshot, RegionSnapshot, Reply,
-    ReportSnapshot, Request, Response, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot,
-    SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, TabSnapshot,
-    ThreadEntrySnapshot,
+    PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot, RailSnapshot, RegionSnapshot,
+    RenameSnapshot, Reply, ReportSnapshot, Request, Response, RowSnapshot, RowThreadSnapshot,
+    SENTINEL, SendAsSnapshot, SettingRowSnapshot, SettingsTargetSnapshot, Snapshot,
+    SpaceEntrySnapshot, Stamp, TabSnapshot, ThreadEntrySnapshot,
 };
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
 use kyubi_ui::Workspace;
@@ -1435,6 +1435,15 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             room_unread: *room_unread,
             room_count: *room_count,
             room_mentions: *room_mentions,
+        },
+        ModelSnap::AccountManager(manager) => PanelModel::AccountManager {
+            selected: manager.selected.map(|a| format!("acct:{a}")),
+            rename: manager.rename.as_ref().map(|r| RenameSnapshot {
+                account: format!("acct:{}", r.account),
+                stage: r.stage.to_owned(),
+                name_chars: r.name_chars,
+                flagged: r.flagged.map(str::to_owned),
+            }),
         },
     }
 }

@@ -13,6 +13,8 @@ mod account;
 mod account_state;
 #[path = "../device_name.rs"]
 mod device_name;
+#[path = "../device_rename.rs"]
+mod device_rename;
 #[path = "../facts.rs"]
 mod facts;
 #[path = "../filter.rs"]

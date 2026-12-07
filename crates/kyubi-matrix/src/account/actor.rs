@@ -59,6 +59,7 @@ use super::crypto::{
     IdentityOutcome, Incoming, InviteKey, Invitee, OtherUser, RecoveryOutcome, RecoveryStatus,
     VerificationStep,
 };
+use super::device::{self, RenameCommand};
 use super::facts::{RoomFactsData, SendType, ServerFactsData};
 use super::filter::{self, TimelineClaims};
 use super::focused::{FocusCommand, FocusEvent, FocusTarget, Focused};
@@ -458,6 +459,10 @@ pub enum Command {
     /// Send a report to the account's homeserver (features-and-mscs.md,
     /// Reporting).
     Report(ReportCommand),
+    /// Rename this account's device on its homeserver (`super::device`):
+    /// to a name the user generated or typed after the warning that device
+    /// names are public, checked with the core's `check_typed` first.
+    RenameDevice(RenameCommand),
     /// An automatic read receipt or typing notice under the core's permit,
     /// or the end of a typing notice (`super::receipts`, D11, D61).
     Receipts(ReceiptCommand),
@@ -1650,6 +1655,10 @@ async fn serve(mut actor: Actor) {
                 let _busy = actor.busy.raise();
                 let listed = super::members::list(&actor.client, &actor.keys, room).await;
                 let _answered = done.send(listed);
+            }
+            Command::RenameDevice(command) => {
+                let _busy = actor.busy.raise();
+                device::rename(&actor.client, command, device::local_names()).await;
             }
             Command::Report(command) => {
                 let _busy = actor.busy.raise();

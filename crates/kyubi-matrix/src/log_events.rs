@@ -109,6 +109,13 @@ pub const ACCOUNT_FOCUS_FAILED: &str = "account.focus_failed";
 pub const ACCOUNT_REPORT_SENT: &str = "account.report_sent";
 /// A report was refused; `subject` says what it named and `error` why.
 pub const ACCOUNT_REPORT_FAILED: &str = "account.report_failed";
+/// The device was renamed to a name the user chose; `confirmed` says
+/// whether it was one the check flagged and the user sent anyway. The
+/// name is never logged.
+pub const ACCOUNT_DEVICE_RENAMED: &str = "account.device_renamed";
+/// A rename was refused or failed; `error` says why (`flagged` for a name
+/// the check flagged that the user has not confirmed).
+pub const ACCOUNT_DEVICE_RENAME_FAILED: &str = "account.device_rename_failed";
 /// The room list's room subscriptions were set; `rooms` counts them
 /// (in-room verifications and open timelines).
 pub const ACCOUNT_ROOMS_SUBSCRIBED: &str = "account.rooms_subscribed";
@@ -343,6 +350,16 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_REPORT_FAILED,
         level: "warn",
         fields: &[("subject", "string"), ("error", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_DEVICE_RENAMED,
+        level: "info",
+        fields: &[("confirmed", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_DEVICE_RENAME_FAILED,
+        level: "warn",
+        fields: &[("error", "string")],
     },
     EventDecl {
         name: ACCOUNT_ROOMS_SUBSCRIBED,

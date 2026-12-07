@@ -802,15 +802,30 @@ What M6 built is under Done. What is left of the rules in
   shell code calls it:
   - device names
     ([verification.md §5](docs/verification.md#5-device-name-generator)):
-    the rename view that offers a name from
-    `kyubi_core::device_name::generate`, with two indices drawn from the
-    operating system's random number generator, and runs a typed name
-    through `check_typed` with the avoid list collected locally (the
-    MXID's localpart, the server name, the host name, the OS user name),
-    both after the spec's warning that device names are public. Done
-    when the view exists with its actions (D25) and a test shows that a
-    flagged name is not sent without the user's say. Not started in M6
-    S-wire4 (2026-12-05);
+    built 2026-12-07 (M6 R5-B). The account manager selects an account
+    (`account_manager::SelectNext`, `SelectPrev`; `j`, `k`) and opens
+    the rename dialog for it (`account_manager::RenameDevice`, `r`),
+    which shows the warning that device names are public and takes no
+    name until `device_rename::Continue` (`enter`). `Generate` (`alt-g`
+    in the field) puts `kyubi_core::device_name::generate` of two
+    indices from the OS generator (a v4 UUID's low bits) in the field
+    (`kyubi_matrix::account::device::offered_name`); `Submit` (`enter`)
+    sends the name through the selected account's actor
+    (`Command::RenameDevice`), whose `rename` runs it through
+    `check_typed` with the MXID's localpart, the server name and the
+    host and OS user names (`local_names`) before
+    `Client::rename_device`. A flagged name comes back as
+    `RenameError::Flagged` with its class only, and goes only by
+    `SendAnyway` (`ctrl-enter`) on that same name. The dialog has its
+    a11y ids (`kyubi.panel.account_manager.<p>.rename`, `.warning`,
+    `.name`, `.flagged`) and the account manager's snapshot gives the
+    selection and the dialog's stage, length and flag (protocol 12).
+    Tests, first run by CI: `kyubi-ui`'s
+    `view_tests::a_flagged_device_name_is_not_sent_without_the_users_say`
+    and `a_generated_device_name_is_sent_and_cancel_sends_nothing`, and
+    `kyubi-matrix`'s `device_rename::` against a mock server (no request
+    for a flagged or an empty name, one for a confirmed one). What is
+    left is the item "The device rename: what is left" below;
   - attachment names and the permit
     ([verification.md §17](docs/verification.md#17-attachment-decisions)):
     `kyubi-media` is empty. The upload path in `kyubi-matrix` has to
@@ -837,6 +852,38 @@ What M6 built is under Done. What is left of the rules in
   - the voice-message and location texts of
     `kyubi_core::attachment::generated_text` (`VoiceMessage`,
     `Location`, `LocationAttachment`) wait for their features.
+
+- [ ] The device rename: what is left (M6 R5-B, 2026-12-07; the device names
+  of the item above):
+  - **For the verus-specifier.**
+    `kyubi_matrix::account::device::rename_step` refuses an empty name
+    itself, a shell decision over plain data (D15): Synapse stores `""`
+    and shows it to key queries (privacy-and-security.md, the
+    checklist). Inputs: the name as typed and the user's confirmation;
+    wanted property: an empty name is never sent, confirmed or not, and
+    a name `check_typed` flags is sent only with the confirmation.
+    Whether the core also bounds the length (the generator's DN-3 says
+    64 bytes; a typed name has no bound) is the specifier's to propose;
+  - `local_names` reads the host name and the OS user name from what
+    every process is given: `COMPUTERNAME` and `USERNAME` on Windows
+    (the NetBIOS name, at most 15 characters),
+    `/proc/sys/kernel/hostname` or `/etc/hostname` and `USER` or
+    `LOGNAME` elsewhere. One it cannot read is empty and flags nothing
+    (fail-open), and on macOS neither host file exists. Reading them
+    through the OS (`GetComputerNameExW` and `GetUserNameW` in
+    `kyubi-platform`, `gethostname` and `getpwuid_r` on Unix) needs a
+    dependency change;
+  - the chosen name is not kept as the account's `privacy.device_name`
+    ([configuration.md](docs/configuration.md)), which no settings group
+    declares yet, and an onboarding login cannot take a name;
+  - a live check of the dialog through `kyubi-ctl` against the harness,
+    and the E2EE scenario's device-names steps
+    ([testing-and-automation.md](docs/testing-and-automation.md#e2ee-scenarios)):
+    that a rename reaches tuwunel, and that `GET /devices` shows it;
+  - [Q12](docs/open-questions.md#settled-by-a-test-or-prototype) waits
+    for an OAuth login.
+
+  Done when each is built and tested, or recorded as declined.
 
 - [ ] Desktop notifications, what the closed item left (2026-12-07; its
   history is the Done item "Desktop notifications: what is left"):

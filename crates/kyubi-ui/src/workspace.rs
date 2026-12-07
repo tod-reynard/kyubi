@@ -51,6 +51,8 @@ use crate::theme::Tokens;
 use crate::views::ViewKind;
 use crate::which_key::WhichKey;
 
+mod account_manager;
+pub use account_manager::{ManagerSnap, RenameSnap};
 mod announcer;
 mod focused;
 mod hints;
@@ -80,6 +82,8 @@ mod timeline_list;
 #[cfg(test)]
 mod view_tests;
 
+pub use account_manager::manager_actions as account_manager_actions;
+pub use account_manager::rename_actions as device_rename_actions;
 pub use hints::actions as hint_actions;
 pub use members::actions as members_actions;
 pub use pins::actions as pins_actions;
@@ -227,6 +231,9 @@ pub struct Workspace {
     reports: reporting::ReportsUi,
     /// The poll dialogs of timeline panels (`poll_dialog.rs`).
     poll_dialogs: poll_dialog::PollDialogs,
+    /// The account manager panels' selections and rename dialogs
+    /// (`account_manager.rs`).
+    manager: account_manager::ManagerUi,
     /// Automatic read receipts and typing notices (`receipts.rs`).
     receipts: receipts::ReceiptsUi,
     /// The desktop notifications this window posted (`notifier.rs`).
@@ -295,6 +302,7 @@ impl Workspace {
             announcer: announcer::AnnouncerUi::default(),
             reports: reporting::ReportsUi::default(),
             poll_dialogs: poll_dialog::PollDialogs::default(),
+            manager: account_manager::ManagerUi::default(),
             receipts: receipts::ReceiptsUi::default(),
             notifier: notifier::Notifier::default(),
             title: None,
@@ -412,6 +420,7 @@ impl Workspace {
     pub fn busy_and_data_revision(&self) -> (usize, u64) {
         let busy = self.pending_logins
             + self.pending_recoveries
+            + self.manager.pending
             + self.accounts.iter().map(|a| a.handle.busy()).sum::<usize>();
         (busy, self.data_revision)
     }
@@ -1050,6 +1059,7 @@ impl Workspace {
         self.keep_pinned(&live);
         self.keep_reports(&live);
         self.keep_poll_dialogs(&live);
+        self.keep_manager(&live);
         for panel in panels {
             match self.panel_kind(panel) {
                 PanelKind::Timeline(..) if !self.composers.contains_key(&panel.raw()) => {
@@ -1583,6 +1593,9 @@ impl Workspace {
             PanelKind::Thread(..) | PanelKind::ThreadList(..) => self.thread_model(panel, cx),
             PanelKind::Event(_, _, focus) => self.focused_model(focus),
             PanelKind::Members(..) => self.members_model(panel, cx),
+            PanelKind::View(ViewKind::AccountManager) => Some(ModelSnap::AccountManager(
+                self.manager_snap(panel.raw(), cx),
+            )),
             PanelKind::View(_) => None,
         }
     }
@@ -1775,6 +1788,9 @@ impl Workspace {
             let kind = self.panel_kind(panel);
             let view = self.panel_view_name(panel);
             let key_context = match kind {
+                PanelKind::View(ViewKind::AccountManager) if self.renaming(panel.raw()) => {
+                    "AccountManager renaming"
+                }
                 PanelKind::View(kind) => kind.key_context(),
                 PanelKind::Timeline(..)
                     if self
@@ -2160,7 +2176,8 @@ impl Workspace {
     fn render_account_manager(&self, panel: PanelId) -> AnyElement {
         let t = self.tokens.clone();
         let p = panel.raw();
-        div()
+        let selected = self.manager_selection(p);
+        let list = div()
             .id(SharedString::from(format!("accounts-{p}")))
             .role(Role::List)
             .aria_label("Accounts")
@@ -2168,19 +2185,28 @@ impl Workspace {
             .flex_col()
             .children(self.accounts.iter().enumerate().map(|(i, a)| {
                 let state = accounts::state_name(a.state);
+                let chosen = selected == Some(i);
                 div()
                     .id(SharedString::from(format!("account-{p}-{i}")))
                     .role(Role::ListItem)
                     .aria_label(format!("{}, {state}", a.label))
+                    .aria_selected(chosen)
                     .aria_position_in_set(i + 1)
                     .aria_size_of_set(self.accounts.len())
                     .accessibility_id(format!("kyubi.panel.account_manager.{p}.entry.{}", i + 1))
                     .flex()
                     .flex_row()
                     .gap_2()
+                    .when(chosen, |d| d.bg(t.accent_bg))
                     .child(a.label.clone())
                     .child(div().text_color(t.muted).child(state))
-            }))
+            }));
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(list)
+            .children(self.render_rename_dialog(p))
             .into_any_element()
     }
 
@@ -3058,6 +3084,46 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &reporting::actions::Send, w, cx| {
                 this.send_report(w, cx);
             }))
+            .on_action(cx.listener(
+                |this, _: &account_manager::manager_actions::SelectNext, _, cx| {
+                    this.step_manager(Step::Next, cx);
+                },
+            ))
+            .on_action(cx.listener(
+                |this, _: &account_manager::manager_actions::SelectPrev, _, cx| {
+                    this.step_manager(Step::Prev, cx);
+                },
+            ))
+            .on_action(cx.listener(
+                |this, _: &account_manager::manager_actions::RenameDevice, _, cx| {
+                    this.open_rename(cx);
+                },
+            ))
+            .on_action(cx.listener(
+                |this, _: &account_manager::rename_actions::Continue, w, cx| {
+                    this.rename_step(account_manager::RenameAct::Continue, w, cx);
+                },
+            ))
+            .on_action(cx.listener(
+                |this, _: &account_manager::rename_actions::Generate, w, cx| {
+                    this.rename_step(account_manager::RenameAct::Generate, w, cx);
+                },
+            ))
+            .on_action(
+                cx.listener(|this, _: &account_manager::rename_actions::Submit, w, cx| {
+                    this.rename_step(account_manager::RenameAct::Submit, w, cx);
+                }),
+            )
+            .on_action(cx.listener(
+                |this, _: &account_manager::rename_actions::SendAnyway, w, cx| {
+                    this.rename_step(account_manager::RenameAct::SendAnyway, w, cx);
+                },
+            ))
+            .on_action(
+                cx.listener(|this, _: &account_manager::rename_actions::Cancel, w, cx| {
+                    this.rename_step(account_manager::RenameAct::Cancel, w, cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &reporting::actions::Cancel, w, cx| {
                 this.cancel_report(w, cx);
             }))

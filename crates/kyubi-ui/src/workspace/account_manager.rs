@@ -1,0 +1,491 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The account manager's selection and its device-rename dialog
+//! ([ui-and-keyboard.md, device names](../../../../docs/ui-and-keyboard.md#panels-and-views);
+//! [D23](../../../../docs/architecture.md#decision-records);
+//! [verification.md §5](../../../../docs/verification.md#5-device-name-generator)).
+//!
+//! `j` and `k` select an account (`account_manager::SelectNext`,
+//! `SelectPrev`); `r` (`account_manager::RenameDevice`) opens the dialog
+//! for the selected account under the list. The dialog first shows the
+//! spec's warning that device names are public, and takes no name until
+//! the user goes on past it with `enter` (`device_rename::Continue`). Then
+//! it has a field for the name: `alt-g` puts a neutral name from the
+//! verified generator in it (`device_rename::Generate`), and `enter`
+//! renames (`device_rename::Submit`). The rename goes through the
+//! selected account's own actor, which checks the name against the
+//! account's MXID localpart and server name and the machine's host and
+//! user names with the core's `check_typed` before anything is sent. A
+//! name that holds one of them comes back flagged with what it holds, and
+//! the dialog says so; `ctrl-enter` (`device_rename::SendAnyway`) sends
+//! that name as it is, and nothing else does. `escape` closes the dialog
+//! (`device_rename::Cancel`).
+//!
+//! The name is text the user chose: it is never logged, and the snapshot
+//! gives its length only.
+
+use std::collections::HashMap;
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div,
+};
+use gpui_base::input::{Input, InputAccessibility, InputState};
+use kyubi_core::navigator::Step;
+use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::device::{
+    Avoided, RenameCommand, RenameError, offered_name, rename_reply,
+};
+
+use super::{PanelKind, Workspace, move_in};
+use crate::views::ViewKind;
+
+/// The account manager's actions.
+pub mod manager_actions {
+    gpui::actions!(
+        account_manager,
+        [
+            /// Select the next account.
+            SelectNext,
+            /// Select the previous account.
+            SelectPrev,
+            /// Rename the selected account's device: opens a dialog that
+            /// first says device names are public.
+            RenameDevice,
+        ]
+    );
+}
+
+/// The rename dialog's actions.
+pub mod rename_actions {
+    gpui::actions!(
+        device_rename,
+        [
+            /// Go on past the warning that device names are public, to the
+            /// name.
+            Continue,
+            /// Put a neutral name from the verified generator in the field.
+            Generate,
+            /// Rename the device to the field's name. A name that holds the
+            /// account's or the computer's name is not sent; the dialog
+            /// asks.
+            Submit,
+            /// Rename the device to the name the dialog asked about, as it
+            /// is.
+            SendAnyway,
+            /// Close the dialog without renaming.
+            Cancel,
+        ]
+    );
+}
+
+/// The warning the dialog shows before it takes a name.
+pub(super) const PUBLIC_WARNING: &str = "Device names are public: other users can see this \
+     device's name, and your homeserver keeps it. Choose a name that does not say who you are \
+     or which computer this is.";
+
+/// Where a rename dialog is.
+#[derive(Clone, PartialEq, Eq, Debug)]
+enum Stage {
+    /// The warning, before any name.
+    Warning,
+    /// The field, ready for a name.
+    Naming,
+    /// The actor flagged this name: it holds what [`Avoided`] names.
+    Flagged(Avoided, String),
+    /// A rename was asked for; its answer has not come.
+    Sending,
+}
+
+impl Stage {
+    fn name(&self) -> &'static str {
+        match self {
+            Stage::Warning => "warning",
+            Stage::Naming => "naming",
+            Stage::Flagged(..) => "flagged",
+            Stage::Sending => "sending",
+        }
+    }
+}
+
+/// One panel's rename dialog.
+struct RenameDialog {
+    /// The account, by its index in the window's accounts.
+    account: usize,
+    stage: Stage,
+    /// The field, made once the user goes on past the warning.
+    name: Option<Entity<InputState>>,
+}
+
+/// The account manager panels' state.
+#[derive(Default)]
+pub(super) struct ManagerUi {
+    /// Each panel's selected account, by `PanelId`.
+    selected: HashMap<u64, usize>,
+    /// Each panel's open rename dialog, by `PanelId`.
+    dialogs: HashMap<u64, RenameDialog>,
+    /// Renames in flight, for the idle signal.
+    pub(super) pending: usize,
+}
+
+/// One of the dialog's actions, as [`Workspace::rename_step`] takes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RenameAct {
+    Continue,
+    Generate,
+    Submit,
+    SendAnyway,
+    Cancel,
+}
+
+/// What an account manager panel shows, for its snapshot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ManagerSnap {
+    /// The selected account's position, from 1.
+    pub selected: Option<usize>,
+    /// The rename dialog, while it is open.
+    pub rename: Option<RenameSnap>,
+}
+
+/// An open rename dialog, without its text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RenameSnap {
+    /// The account it renames the device of, by its position from 1.
+    pub account: usize,
+    /// `warning`, `naming`, `flagged` or `sending`.
+    pub stage: &'static str,
+    /// How many characters the field holds.
+    pub name_chars: usize,
+    /// What a flagged name holds: `localpart`, `server_name`, `host_name`
+    /// or `user_name`.
+    pub flagged: Option<&'static str>,
+}
+
+impl Workspace {
+    /// The focused panel, when it is an account manager.
+    fn focused_manager(&self) -> Option<u64> {
+        let panel = self.layout.focused_panel();
+        matches!(
+            self.panel_kind(panel),
+            PanelKind::View(ViewKind::AccountManager)
+        )
+        .then_some(panel.raw())
+    }
+
+    /// `account_manager::SelectNext` and `SelectPrev`: moves the focused
+    /// account manager's selection, as the core's `move_selection` says.
+    pub(super) fn step_manager(&mut self, step: Step, cx: &mut Context<'_, Self>) {
+        let Some(panel) = self.focused_manager() else {
+            return;
+        };
+        let at = self.manager.selected.get(&panel).copied();
+        match move_in(at, self.accounts.len(), step) {
+            Some(i) => {
+                self.manager.selected.insert(panel, i);
+            }
+            None => {
+                self.manager.selected.remove(&panel);
+            }
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// The account selected in account manager `panel`, while it exists.
+    pub(super) fn manager_selection(&self, panel: u64) -> Option<usize> {
+        self.manager
+            .selected
+            .get(&panel)
+            .copied()
+            .filter(|&i| i < self.accounts.len())
+    }
+
+    /// `account_manager::RenameDevice`: opens the rename dialog for the
+    /// focused account manager's selected account, at its warning. A dialog
+    /// already open there stays as it is.
+    pub(super) fn open_rename(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(panel) = self.focused_manager() else {
+            return;
+        };
+        let Some(account) = self.manager_selection(panel) else {
+            self.status = Some("Refused: select an account first (j, k)".into());
+            cx.notify();
+            return;
+        };
+        self.manager
+            .dialogs
+            .entry(panel)
+            .or_insert_with(|| RenameDialog {
+                account,
+                stage: Stage::Warning,
+                name: None,
+            });
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Carries out one of the dialog's actions on the focused panel's
+    /// dialog.
+    pub(super) fn rename_step(
+        &mut self,
+        act: RenameAct,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(panel) = self.focused_manager() else {
+            return;
+        };
+        let Some(dialog) = self.manager.dialogs.get_mut(&panel) else {
+            return;
+        };
+        match act {
+            RenameAct::Continue => {
+                // Past the warning, `enter` on the panel goes back to the
+                // field.
+                if let Some(field) = dialog.name.as_ref() {
+                    let handle = field.read(cx).focus_handle(cx);
+                    window.focus(&handle, cx);
+                    return;
+                }
+                let field = cx.new(|cx| {
+                    let mut state = InputState::new(window, cx);
+                    state.set_accessibility(
+                        InputAccessibility::new(Some(Role::TextInput))
+                            .with_label(Some("Device name".into()))
+                            .with_accessibility_id(Some(
+                                format!("kyubi.panel.account_manager.{panel}.rename.name").into(),
+                            )),
+                    );
+                    state
+                });
+                let handle = field.read(cx).focus_handle(cx);
+                dialog.name = Some(field);
+                dialog.stage = Stage::Naming;
+                window.focus(&handle, cx);
+            }
+            RenameAct::Generate => {
+                if matches!(dialog.stage, Stage::Warning | Stage::Sending) {
+                    return;
+                }
+                let Some(field) = dialog.name.clone() else {
+                    return;
+                };
+                let name = offered_name();
+                field.update(cx, |state, cx| state.set_value(name, window, cx));
+                dialog.stage = Stage::Naming;
+            }
+            RenameAct::Submit | RenameAct::SendAnyway => {
+                if matches!(dialog.stage, Stage::Warning | Stage::Sending) {
+                    return;
+                }
+                let Some(field) = dialog.name.as_ref() else {
+                    return;
+                };
+                let name = field.read(cx).value().to_string();
+                // Only the name the dialog asked about, unchanged, goes as
+                // it is.
+                let confirmed = act == RenameAct::SendAnyway
+                    && matches!(&dialog.stage, Stage::Flagged(_, asked) if *asked == name);
+                let account = dialog.account;
+                self.send_rename(panel, account, name, confirmed, window, cx);
+                return;
+            }
+            RenameAct::Cancel => {
+                self.manager.dialogs.remove(&panel);
+                self.sync_focus(window, cx);
+            }
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Asks account `account`'s actor to rename its device to `name`, and
+    /// carries out the answer.
+    fn send_rename(
+        &mut self,
+        panel: u64,
+        account: usize,
+        name: String,
+        confirmed: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(model) = self.accounts.get(account) else {
+            self.status = Some("Refused: no such account".into());
+            cx.notify();
+            return;
+        };
+        let (done, answer) = rename_reply();
+        let command = Command::RenameDevice(RenameCommand {
+            name: name.clone(),
+            confirmed,
+            done,
+        });
+        if model.handle.command(command).is_err() {
+            self.status = Some("Refused: the account has stopped".into());
+            cx.notify();
+            return;
+        }
+        if let Some(dialog) = self.manager.dialogs.get_mut(&panel) {
+            dialog.stage = Stage::Sending;
+        }
+        self.manager.pending += 1;
+        self.data_revision += 1;
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let outcome = answer.await.unwrap_or(Err(RenameError::NoSession));
+            let _updated = this.update_in(cx, |this, window, cx| {
+                this.manager.pending = this.manager.pending.saturating_sub(1);
+                this.renamed(panel, name, outcome, window, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Carries out the actor's answer to a rename: closes the dialog once
+    /// renamed, asks about a flagged name, and otherwise says why it
+    /// failed, with the field kept.
+    fn renamed(
+        &mut self,
+        panel: u64,
+        name: String,
+        outcome: Result<(), RenameError>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        match outcome {
+            Ok(()) => {
+                if self.manager.dialogs.remove(&panel).is_some() {
+                    self.sync_focus(window, cx);
+                }
+                self.notice = Some("Device renamed".into());
+            }
+            Err(RenameError::Flagged(holds)) => {
+                if let Some(dialog) = self.manager.dialogs.get_mut(&panel) {
+                    dialog.stage = Stage::Flagged(holds, name);
+                }
+            }
+            Err(e) => {
+                if let Some(dialog) = self.manager.dialogs.get_mut(&panel) {
+                    dialog.stage = Stage::Naming;
+                }
+                self.status = Some(format!("Device not renamed: {e}").into());
+            }
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Whether account manager `panel` holds its rename dialog open: its
+    /// key context then says `renaming`.
+    pub(super) fn renaming(&self, panel: u64) -> bool {
+        self.manager.dialogs.contains_key(&panel)
+    }
+
+    /// The name field of account manager `panel`'s rename dialog, once the
+    /// user went on past the warning.
+    #[cfg(test)]
+    pub(super) fn rename_field(&self, panel: u64) -> Option<Entity<InputState>> {
+        self.manager.dialogs.get(&panel)?.name.clone()
+    }
+
+    /// Forgets the selections and dialogs of panels that are gone. `live`
+    /// lists the open panels' raw IDs.
+    pub(super) fn keep_manager(&mut self, live: &[u64]) {
+        self.manager.selected.retain(|raw, _| live.contains(raw));
+        self.manager.dialogs.retain(|raw, _| live.contains(raw));
+    }
+
+    /// The panel's rename dialog, while it is open.
+    pub(super) fn render_rename_dialog(&self, p: u64) -> Option<AnyElement> {
+        let dialog = self.manager.dialogs.get(&p)?;
+        let t = &self.tokens;
+        let label = self
+            .accounts
+            .get(dialog.account)
+            .map_or_else(String::new, |a| a.label.clone());
+        let title = format!("Rename this device of {label}");
+        let base = format!("kyubi.panel.account_manager.{p}.rename");
+        let flagged = match &dialog.stage {
+            Stage::Flagged(holds, _) => Some(format!(
+                "This name holds your {}. Send it anyway (ctrl-enter), or change it.",
+                holds.text()
+            )),
+            _ => None,
+        };
+        let keys = match dialog.stage {
+            Stage::Warning => "enter: go on      escape: cancel",
+            Stage::Flagged(..) => {
+                "ctrl-enter: send anyway      enter: check again      escape: cancel"
+            }
+            Stage::Naming | Stage::Sending => {
+                "alt-g: offer a name      enter: rename      escape: cancel"
+            }
+        };
+        Some(
+            div()
+                .id(SharedString::from(format!("rename-dialog-{p}")))
+                .role(Role::Dialog)
+                .aria_label(title.clone())
+                .accessibility_id(base.clone())
+                .key_context("DeviceRename")
+                .border_1()
+                .border_color(t.border)
+                .p_1()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(title)
+                .child(
+                    div()
+                        .id(SharedString::from(format!("rename-warning-{p}")))
+                        .role(Role::Paragraph)
+                        .aria_label(PUBLIC_WARNING)
+                        .accessibility_id(format!("{base}.warning"))
+                        .child(PUBLIC_WARNING),
+                )
+                .when_some(dialog.name.as_ref(), |d, field| {
+                    d.child(
+                        div()
+                            .key_context("DeviceRenameName")
+                            .child(Input::new(field)),
+                    )
+                })
+                .when_some(flagged, |d, text| {
+                    d.child(
+                        div()
+                            .id(SharedString::from(format!("rename-flagged-{p}")))
+                            .role(Role::Alert)
+                            .aria_label(text.clone())
+                            .accessibility_id(format!("{base}.flagged"))
+                            .child(text),
+                    )
+                })
+                .child(div().text_color(t.muted).child(keys))
+                .into_any_element(),
+        )
+    }
+
+    /// Account manager `p`'s view model, for the snapshot.
+    pub(super) fn manager_snap(&self, p: u64, cx: &gpui::App) -> ManagerSnap {
+        let rename = self.manager.dialogs.get(&p).map(|dialog| RenameSnap {
+            account: dialog.account + 1,
+            stage: dialog.stage.name(),
+            name_chars: dialog
+                .name
+                .as_ref()
+                .map_or(0, |f| f.read(cx).value().chars().count()),
+            flagged: match &dialog.stage {
+                Stage::Flagged(holds, _) => Some(holds.name()),
+                _ => None,
+            },
+        });
+        ManagerSnap {
+            selected: self.manager_selection(p).map(|i| i + 1),
+            rename,
+        }
+    }
+}

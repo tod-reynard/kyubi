@@ -1186,6 +1186,20 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
   user names, and the chosen name is the account's `privacy.device_name`
   ([privacy-and-security.md](privacy-and-security.md#user-agent-and-device-display-names)).
   That the dialog lives in the account manager is proposed.
+  *Built, 2026-12-07:* in context `AccountManager`, `j` / `k` (and
+  `down` / `up`) select an account (`account_manager::SelectNext`,
+  `SelectPrev`) and `r` opens the dialog for it
+  (`account_manager::RenameDevice`), a `Dialog`
+  (`kyubi.panel.account_manager.<p>.rename`) whose warning
+  (`.rename.warning`) comes first; the panel's context then says
+  `renaming`, and `enter` goes on to the name field (`.rename.name`,
+  `device_rename::Continue`) and `escape` closes it
+  (`device_rename::Cancel`). In the field, `alt-g` offers a generated
+  name (`Generate`), `enter` renames (`Submit`), `ctrl-enter` sends a
+  flagged name as it is (`SendAnyway`), and `escape` cancels. A flagged
+  name shows an `Alert` (`.rename.flagged`) that says what it holds. The
+  account's own actor checks the name; the chosen name is not kept as
+  `privacy.device_name` yet ([TODO.md](../TODO.md)).
 - **Settings that name kyubi to the homeserver.** Turning on a setting
   whose data sits in kyubi's own namespace, such as
   `accounts.settings_sync` ([Q18](open-questions.md#for-the-user)),
