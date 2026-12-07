@@ -3426,10 +3426,16 @@ What is left:
       ([Verification](docs/accounts-and-crypto.md#verification)). The
       T1a test covers kyubi as the requester only. The actor's handler
       for an incoming in-room request, and the reuse of a request that
-      the room subscription delivers again, run in no test. Done when a
-      T1a test has a peer user request verification in a DM it shares
-      with kyubi, kyubi accepts through the actor, and both identities
-      end verified with one flow.
+      the room subscription delivers again, run in no test. Written
+      2026-12-07 (R8-A), its first CI run pending:
+      `a_peer_user_asks_kyubi_to_verify_in_the_room_they_share` in
+      `kyubi-e2e/tests/e2ee.rs`: a peer user asks in the direct room the
+      two share and starts SAS, through `kyubi_e2e_peer::verify` (the
+      code of `kyubi-ctl peer verify`), and kyubi accepts both through
+      the actor and confirms. It checks the device trust on both sides,
+      not the identities yet. Done when a T1a test has a peer user
+      request verification in a DM it shares with kyubi, kyubi accepts
+      through the actor, and both identities end verified with one flow.
 
 - [ ] Late in-room verification events
       ([Q125](docs/open-questions.md#settled-by-a-test-or-prototype)).
