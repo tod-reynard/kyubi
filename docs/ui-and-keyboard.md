@@ -1845,6 +1845,29 @@ The send asks the core's `check_poll_draft` first and keeps the dialog
 open with the reason in the status line when it refuses. Not yet in the
 panel's automation snapshot (TODO.md).
 
+The composer's `secondary-u` (`composer::Attach`) attaches a file: the
+platform's file dialog asks for it, or the action's `path` argument
+names it (how `kyubi-ctl` attaches one). The panel's account runs
+`kyubi-media`'s processing step on it and the review dialog opens under
+the rows
+([privacy-and-security.md, The pre-send review panel](privacy-and-security.md#the-pre-send-review-panel)),
+a `Dialog` (`kyubi.panel.timeline.<p>.attachment`) naming the sending
+account (`.account`), the name the item is sent under (`.name`), the
+event's `body` and `filename` (`.body`, `.filename`), each read from the
+core's `outbound_name` and `body_and_filename`, the MIME type and size
+(`.type`), each kind of thing found (`ListItem`s `.finding_<n>`), what
+`Send` will do (`.status`), and a caption field (`.caption`), which
+takes focus. In the caption field (`AttachmentCaption > Input`)
+`ctrl-enter` sends (`attachment_review::Send`), `escape` drops the item
+(`Cancel`), `alt-n` keeps or drops the original name (`ToggleKeepName`),
+`alt-q` asks for original quality and runs the step again
+(`ToggleOriginalQuality`), and `alt-c` confirms every kind of thing
+found (`ConfirmFindings`). An item whose parse failed has nothing to
+confirm and is not sent ([Q141](open-questions.md#for-the-user)). The
+timeline's snapshot gives the dialog's stage, what the step did, the
+kinds found, the flags, the caption's length and the name while it is
+the neutral one (protocol 13).
+
 #### Composer
 
 Context `Composer`, around the composer's multi-line text field,
@@ -1867,7 +1890,7 @@ parenthesized forms below is
 | `up` | `(Composer && empty) > Input` | edit the last message this account sent |
 | `tab` / `shift-tab` | `Composer > Input` | next / previous completion; with no menu open, complete the word before the caret |
 | `secondary-b` / `secondary-i` / `` secondary-` `` | `Composer > Input` | bold / italic / inline code (Markdown markers around the selection) |
-| `secondary-u` | `Composer` | attach a file through the platform's file dialog |
+| `secondary-u` | `Composer` | attach a file through the platform's file dialog (`composer::Attach`), then review it before it is sent |
 | `secondary-shift-a` | `Composer` | send as (`composer::SwitchAccount`): replace this panel, in place, with the same room seen through the next local account that has joined it, or focus that account's panel if one is open ([accounts-and-crypto.md](accounts-and-crypto.md#choosing-send-as)); the layout edit is `replace_context` |
 | `ctrl-w` | `Input` | delete the word before the caret (`input::DeleteToPreviousWordStart`), as in vim's insert mode; in every text input, not only the composer |
 

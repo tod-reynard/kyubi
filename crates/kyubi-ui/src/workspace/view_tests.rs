@@ -2847,3 +2847,237 @@ fn a_generated_device_name_is_sent_and_cancel_sends_nothing(cx: &mut TestAppCont
         "renamed: the dialog closed"
     );
 }
+
+/// What a fake actor saw of attachment commands: the original names and
+/// original-quality flags it was asked to prepare, and the sends.
+#[derive(Default)]
+struct Attachments {
+    prepared: Mutex<Vec<(String, bool)>>,
+    sent: Mutex<Vec<kyubi_matrix::account::attachments::AttachmentSend>>,
+    discarded: Mutex<Vec<u64>>,
+}
+
+/// An actor that answers a prepare with a JPEG in which a place and a
+/// device were found, or with one whose parse failed, and queues every
+/// attachment send.
+struct Reviewing {
+    acct: AcctId,
+    parse_ok: bool,
+    seen: Arc<Attachments>,
+}
+
+impl AccountHandle for Reviewing {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        use kyubi_core::attachment::{Finding, FindingKind, MimeKey, Sniffed, Stem};
+        use kyubi_matrix::account::attachments::{Done, Review};
+        match command {
+            Command::PrepareAttachment {
+                attachment,
+                original_quality,
+                done,
+                ..
+            } => {
+                if let Ok(mut prepared) = self.seen.prepared.lock() {
+                    prepared.push((attachment.name.clone(), original_quality));
+                }
+                let review = Review {
+                    item: 77,
+                    sniffed: Sniffed {
+                        stem: Stem::Image,
+                        mime: Some(MimeKey::Jpeg),
+                    },
+                    done: if self.parse_ok {
+                        Done::Ask
+                    } else {
+                        Done::Refused
+                    },
+                    findings: if self.parse_ok {
+                        vec![
+                            Finding {
+                                id: 0,
+                                kind: FindingKind::Location,
+                            },
+                            Finding {
+                                id: 1,
+                                kind: FindingKind::Device,
+                            },
+                        ]
+                    } else {
+                        Vec::new()
+                    },
+                    parse_ok: self.parse_ok,
+                    len: attachment.bytes.len(),
+                    mime_type: "image/jpeg",
+                };
+                let _answered = done.send(Ok(review));
+            }
+            Command::SendAttachment { send, done, .. } => {
+                if let Ok(mut sent) = self.seen.sent.lock() {
+                    sent.push(send);
+                }
+                let _answered = done.send(Ok(()));
+            }
+            Command::DiscardAttachment { item } => {
+                if let Ok(mut discarded) = self.seen.discarded.lock() {
+                    discarded.push(item);
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// The review dialog shows the name, `body` and `filename` the core's
+/// `outbound_name` and `body_and_filename` give for its inputs (AT-7), and
+/// sends what the user chose through its actions: the caption, the kept
+/// name and the confirmation of every finding. Asking for original quality
+/// runs the step again with the item discarded first. The snapshot gives
+/// the neutral name only, never the original one.
+#[gpui::test]
+fn the_review_dialog_shows_the_cores_names_and_sends_the_choice(cx: &mut TestAppContext) {
+    use super::attachment_review::actions as review;
+    use kyubi_core::attachment::{MimeKey, Sniffed, Stem, body_and_filename, outbound_name};
+    let original = "IMG_20010203_040506.jpg";
+    let sniffed = Sniffed {
+        stem: Stem::Image,
+        mime: Some(MimeKey::Jpeg),
+    };
+    let seen = Arc::new(Attachments::default());
+    let handle: Arc<dyn AccountHandle> = Arc::new(Reviewing {
+        acct: AcctId::new_random(),
+        parse_ok: true,
+        seen: Arc::clone(&seen),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_review(
+            panel,
+            vec![0xff, 0xd8, 0xff, 0xd9],
+            original.to_owned(),
+            window,
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    let shown =
+        |cx: &mut VisualTestContext| cx.update(|_, cx| workspace.read(cx).review_shown(panel, cx));
+    let snap =
+        |cx: &mut VisualTestContext| cx.update(|_, cx| workspace.read(cx).review_snap(panel, cx));
+
+    let (body, filename) = body_and_filename(None, false, sniffed, original);
+    assert_eq!(
+        shown(cx),
+        Some((outbound_name(false, sniffed, original), body, filename)),
+        "the core's names, before any choice"
+    );
+    let first = snap(cx).expect("the dialog is open");
+    assert_eq!(first.stage, "ready");
+    assert_eq!(first.findings, ["location", "device"]);
+    assert_eq!(first.name.as_deref(), Some("image.jpg"));
+    assert!(!first.confirmed && !first.keep_name);
+
+    cx.dispatch_action(review::ToggleOriginalQuality);
+    cx.run_until_parked();
+    assert_eq!(
+        *seen.prepared.lock().expect("prepared"),
+        [(original.to_owned(), false), (original.to_owned(), true)],
+        "original quality runs the step again"
+    );
+    assert_eq!(*seen.discarded.lock().expect("discarded"), [77]);
+
+    workspace.update_in(cx, |ws, window, cx| {
+        let draft = ws.review_dialogs.dialogs.get(&panel).expect("the dialog");
+        let caption = draft.caption.clone();
+        caption.update(cx, |state, cx| state.set_value("Holiday", window, cx));
+    });
+    cx.dispatch_action(review::ToggleKeepName);
+    cx.dispatch_action(review::ConfirmFindings);
+    cx.run_until_parked();
+    let (body, filename) = body_and_filename(Some("Holiday"), true, sniffed, original);
+    assert_eq!(
+        shown(cx),
+        Some((outbound_name(true, sniffed, original), body, filename)),
+        "the core's names, with the caption and the kept name"
+    );
+    let chosen = snap(cx).expect("the dialog is open");
+    assert_eq!(
+        chosen.name, None,
+        "a kept original name is not in the snapshot"
+    );
+    assert!(chosen.confirmed && chosen.keep_name && chosen.original_quality);
+    assert_eq!(chosen.caption_chars, 7);
+
+    cx.dispatch_action(review::Send);
+    cx.run_until_parked();
+    {
+        let sent = seen.sent.lock().expect("sent");
+        let send = sent.first().expect("one send");
+        assert_eq!(sent.len(), 1);
+        assert_eq!(send.item, 77);
+        assert_eq!(send.caption.as_deref(), Some("Holiday"));
+        assert!(send.keep_name);
+        assert_eq!(send.confirmed, [0, 1]);
+    }
+    assert_eq!(snap(cx), None, "queued: the dialog closed");
+}
+
+/// An item whose parse failed has nothing to confirm and is never sent:
+/// the dialog stays and says so (Q141, read fail closed).
+#[gpui::test]
+fn a_failed_parse_is_not_sent(cx: &mut TestAppContext) {
+    use super::attachment_review::actions as review;
+    let seen = Arc::new(Attachments::default());
+    let handle: Arc<dyn AccountHandle> = Arc::new(Reviewing {
+        acct: AcctId::new_random(),
+        parse_ok: false,
+        seen: Arc::clone(&seen),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_review(
+            panel,
+            b"not a file kyubi reads".to_vec(),
+            String::new(),
+            window,
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    cx.dispatch_action(review::ConfirmFindings);
+    cx.dispatch_action(review::Send);
+    cx.run_until_parked();
+    assert!(
+        seen.sent.lock().expect("sent").is_empty(),
+        "nothing was sent"
+    );
+    let snap = cx.update(|_, cx| workspace.read(cx).review_snap(panel, cx));
+    let snap = snap.expect("the dialog stays");
+    assert!(!snap.parse_ok);
+    assert_eq!(snap.done, Some("refused"));
+    cx.dispatch_action(review::Cancel);
+    cx.run_until_parked();
+    assert_eq!(
+        cx.update(|_, cx| workspace.read(cx).review_snap(panel, cx)),
+        None
+    );
+    assert_eq!(*seen.discarded.lock().expect("discarded"), [77]);
+}

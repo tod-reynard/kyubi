@@ -442,6 +442,9 @@ pub enum PanelModel {
         /// The poll dialog, while it is open (polls module).
         #[serde(default)]
         poll: Option<PollDraftSnapshot>,
+        /// The attachment review dialog, while it is open.
+        #[serde(default)]
+        attachment: Option<AttachmentReviewSnapshot>,
     },
     /// A settings editor, for one account or for the window.
     Settings {
@@ -947,6 +950,37 @@ pub struct PollDraftSnapshot {
     pub undisclosed: bool,
     /// How many answers one user may select.
     pub max_selections: u64,
+}
+
+/// A timeline's open attachment review dialog, without the file's name
+/// or the caption.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct AttachmentReviewSnapshot {
+    /// `preparing`, `ready` or `failed`.
+    pub stage: String,
+    /// What the processing step did: `stripped`, `as_is`, `ask` or
+    /// `refused`.
+    pub done: Option<String>,
+    /// The kinds of thing found, in order.
+    pub findings: Vec<String>,
+    /// Whether the parse of what would be uploaded succeeded.
+    pub parse_ok: bool,
+    /// Whether the user confirmed every finding.
+    pub confirmed: bool,
+    /// Whether the original name is kept.
+    pub keep_name: bool,
+    /// Whether original quality is asked for.
+    pub original_quality: bool,
+    /// Whether a send waits for the actor's answer.
+    pub sending: bool,
+    /// The name the item is sent under, while it is the neutral one.
+    pub name: Option<String>,
+    /// The MIME type the upload declares.
+    pub mime_type: Option<String>,
+    /// The size of what would be uploaded, in bytes.
+    pub len: Option<u64>,
+    /// How many characters the caption holds.
+    pub caption_chars: usize,
 }
 
 /// A timeline's or the navigator's open report dialog. The reason is the

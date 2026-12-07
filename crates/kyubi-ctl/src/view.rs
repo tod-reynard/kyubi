@@ -229,6 +229,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             confirm,
             send_as,
             poll,
+            attachment,
         } => {
             let mut panel = panel
                 .attr("account", account.clone())
@@ -297,6 +298,19 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         .attr("answers", poll.answers.to_string())
                         .flag("undisclosed", poll.undisclosed)
                         .attr("max-selections", poll.max_selections.to_string()),
+                );
+            }
+            if let Some(review) = attachment {
+                panel = panel.child(
+                    Node::new("dialog", "attachment")
+                        .attr("stage", review.stage.clone())
+                        .attr_opt("done", review.done.clone())
+                        .attr_opt("name", review.name.clone())
+                        .attr("findings", review.findings.join(","))
+                        .flag("confirmed", review.confirmed)
+                        .flag("keep-name", review.keep_name)
+                        .flag("original-quality", review.original_quality)
+                        .attr("caption", format!("{} chars", review.caption_chars)),
                 );
             }
             panel

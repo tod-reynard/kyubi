@@ -1371,7 +1371,9 @@ impl Workspace {
     fn thread_send_waiting(&self, panel: u64) -> Option<&'static str> {
         match self.threads.panels.get(&panel)?.send_confirm.as_ref()? {
             PendingSend::Module { kind, .. } => Some(*kind),
-            PendingSend::Text { .. } | PendingSend::React { .. } => Some("thread_reply"),
+            PendingSend::Text { .. }
+            | PendingSend::React { .. }
+            | PendingSend::Attachment { .. } => Some("thread_reply"),
         }
     }
 
@@ -1433,8 +1435,8 @@ impl Workspace {
                     (held.resend)(window, cx);
                 }
             }
-            // A thread panel holds no reaction.
-            PendingSend::React { .. } => {}
+            // A thread panel holds no reaction and no attachment.
+            PendingSend::React { .. } | PendingSend::Attachment { .. } => {}
         }
         self.data_revision += 1;
         cx.notify();

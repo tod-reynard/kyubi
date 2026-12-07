@@ -178,6 +178,8 @@ pub enum ModelSnap {
         send_as: Option<SendAsSnap>,
         /// The poll dialog, while it is open (polls module).
         poll: Option<crate::workspace::PollDraftSnap>,
+        /// The attachment review dialog, while it is open.
+        attachment: Option<crate::workspace::ReviewSnap>,
     },
     /// A settings editor: its context, its edited scope and its rows.
     Settings {

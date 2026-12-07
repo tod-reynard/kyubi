@@ -26,13 +26,13 @@ use gpui::{AnyWindowHandle, App, AsyncApp, Entity, Keystroke};
 use interprocess::local_socket::tokio::prelude::*;
 use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOptions};
 use kyubi_automation_proto::{
-    AccountSnapshot, ActionInfo, ConfirmSnapshot, DISCOVERY_DIR, Discovery, EntrySnapshot,
-    ErrorCode, FieldOutline, HintSnapshot, LogOutline, MemberSnapshot, NodeSnapshot,
-    NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, PinnedEntrySnapshot,
-    PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot, RailSnapshot, RegionSnapshot,
-    RenameSnapshot, Reply, ReportSnapshot, Request, Response, RowSnapshot, RowThreadSnapshot,
-    SENTINEL, SendAsSnapshot, SettingRowSnapshot, SettingsTargetSnapshot, Snapshot,
-    SpaceEntrySnapshot, Stamp, TabSnapshot, ThreadEntrySnapshot,
+    AccountSnapshot, ActionInfo, AttachmentReviewSnapshot, ConfirmSnapshot, DISCOVERY_DIR,
+    Discovery, EntrySnapshot, ErrorCode, FieldOutline, HintSnapshot, LogOutline, MemberSnapshot,
+    NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot,
+    PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot, RailSnapshot,
+    RegionSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, Response, RowSnapshot,
+    RowThreadSnapshot, SENTINEL, SendAsSnapshot, SettingRowSnapshot, SettingsTargetSnapshot,
+    Snapshot, SpaceEntrySnapshot, Stamp, TabSnapshot, ThreadEntrySnapshot,
 };
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
 use kyubi_ui::Workspace;
@@ -1086,6 +1086,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             confirm,
             send_as,
             poll,
+            attachment,
         } => PanelModel::Timeline {
             account: format!("acct:{account}"),
             account_label: shown(account_label, clear),
@@ -1156,6 +1157,20 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 answers: p.answers,
                 undisclosed: p.undisclosed,
                 max_selections: p.max_selections,
+            }),
+            attachment: attachment.as_ref().map(|a| AttachmentReviewSnapshot {
+                stage: a.stage.to_owned(),
+                done: a.done.map(str::to_owned),
+                findings: a.findings.iter().map(|k| (*k).to_owned()).collect(),
+                parse_ok: a.parse_ok,
+                confirmed: a.confirmed,
+                keep_name: a.keep_name,
+                original_quality: a.original_quality,
+                sending: a.sending,
+                name: a.name.clone(),
+                mime_type: a.mime_type.map(str::to_owned),
+                len: a.len.and_then(|n| u64::try_from(n).ok()),
+                caption_chars: a.caption_chars,
             }),
         },
         ModelSnap::Settings {

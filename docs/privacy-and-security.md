@@ -2681,6 +2681,20 @@ toggles original quality and another keeps the name. An item that is not
 clean needs its own explicit confirmation, or is refused when
 `privacy.attachments.unstrippable` is `refuse`.
 
+*Built 2026-12-07 (M6 R5-A):* `kyubi-ui`'s review dialog
+(`workspace/attachment_review.rs`; its keys are in
+[ui-and-keyboard.md](ui-and-keyboard.md#composer)) shows the sending
+account, the name, `body` and `filename` from the core's `outbound_name`
+and `body_and_filename`, the MIME type and size, and each kind of thing
+the parse of what would be uploaded found. `alt-c` confirms every
+finding at once. Not shown yet ([TODO.md](../TODO.md)): whether the room
+is encrypted, dimensions and duration, the thumbnail and blurhash (not
+generated yet), and what was removed beside what remains.
+`privacy.attachments.review`, `.strip`, `.original_quality` and
+`.keep_filenames` are not settings yet: the dialog always opens, the
+strip is on, and original quality and the kept name are its per-send
+toggles, off when it opens.
+
 ### Core and shell
 
 Under D15 the decisions are `kyubi-core` functions over a plain-data

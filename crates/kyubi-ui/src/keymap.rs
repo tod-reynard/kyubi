@@ -493,6 +493,25 @@ fn rows() -> Vec<Row> {
             ]
         }));
     }
+    // Attaching a file from the composer (ui-and-keyboard.md, Composer),
+    // and the attachment review dialog, whose caption field pushes `Input`
+    // inside `AttachmentCaption`.
+    {
+        use crate::workspace::attachment_review_actions as review;
+        const CAPTION: Option<&str> = Some("AttachmentCaption > Input");
+        cx.bind_keys([
+            KeyBinding::new(
+                "secondary-u",
+                accounts::composer::Attach::default(),
+                Some("Composer"),
+            ),
+            KeyBinding::new("ctrl-enter", review::Send, CAPTION),
+            KeyBinding::new("escape", review::Cancel, CAPTION),
+            KeyBinding::new("alt-n", review::ToggleKeepName, CAPTION),
+            KeyBinding::new("alt-q", review::ToggleOriginalQuality, CAPTION),
+            KeyBinding::new("alt-c", review::ConfirmFindings, CAPTION),
+        ]);
+    }
     // The account manager: its list, and its device-rename dialog, whose
     // warning keeps the keys on the panel (`renaming`) and whose name field
     // pushes `Input` inside `DeviceRenameName`.

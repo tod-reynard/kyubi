@@ -35,6 +35,7 @@ use gpui::{Context, Window};
 use kyubi_core::send::hold_send;
 use kyubi_feature_api::host::{HeldSend, HostError};
 use kyubi_matrix::account::actor::{Command, SendError};
+use kyubi_matrix::account::attachments::AttachmentSend;
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 use kyubi_matrix::account::send_as::{SendAs, Target};
 
@@ -62,6 +63,18 @@ pub(super) enum PendingSend {
         /// The row's context.
         target: Target,
     },
+    /// An attachment from the panel's review dialog
+    /// (`attachment_review.rs`): what the user chose there.
+    Attachment {
+        /// The prepared item's handle.
+        item: u64,
+        /// The caption, if the user wrote one.
+        caption: Option<String>,
+        /// Whether the original name is kept.
+        keep_name: bool,
+        /// The findings the user confirmed, by ID.
+        confirmed: Vec<u64>,
+    },
     /// A feature module's send, which the module sends again itself.
     Module {
         /// What it is, as the module names it.
@@ -78,6 +91,7 @@ impl PendingSend {
             Self::Text { reply: None, .. } => "message",
             Self::Text { reply: Some(_), .. } => "reply",
             Self::React { .. } => "react",
+            Self::Attachment { .. } => "attachment",
             Self::Module { kind, .. } => kind,
         }
     }
@@ -174,6 +188,22 @@ impl Workspace {
                 confirmed: pooled,
                 done,
             },
+            PendingSend::Attachment {
+                item,
+                caption,
+                keep_name,
+                confirmed,
+            } => Command::SendAttachment {
+                send_as,
+                room,
+                send: AttachmentSend {
+                    item,
+                    caption,
+                    keep_name,
+                    confirmed,
+                },
+                done,
+            },
             // Carried out above.
             PendingSend::Module { .. } => return,
         };
@@ -209,6 +239,13 @@ impl Workspace {
     ) {
         if matches!(pending, PendingSend::Text { .. }) {
             self.timeline_ui.entry(panel).or_default().sending = false;
+        }
+        if matches!(pending, PendingSend::Attachment { .. }) {
+            self.review_sent(panel, outcome.is_ok());
+            if outcome.is_ok() {
+                // The dialog closed: focus goes back to the panel.
+                self.sync_focus(window, cx);
+            }
         }
         match outcome {
             Ok(()) => {
