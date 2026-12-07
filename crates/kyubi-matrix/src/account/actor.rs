@@ -61,6 +61,7 @@ use super::crypto::{
 };
 use super::facts::{RoomFactsData, SendType, ServerFactsData};
 use super::filter::{self, TimelineClaims};
+use super::focused::{FocusCommand, FocusEvent, FocusTarget, Focused};
 use super::links::{self, LinkCommand};
 use super::notify::{self, NotifyFacts, ProfileIds, ThreadsActive};
 use super::pins::{PinCommand, PinEvent, Pins};
@@ -430,6 +431,8 @@ pub enum Command {
     Threads(ThreadCommand),
     /// A pins command (features-and-mscs.md, Pinned events).
     Pins(PinCommand),
+    /// Open or close an event-focused timeline (D68, `super::focused`).
+    Focus(FocusCommand),
     /// Send a report to the account's homeserver (features-and-mscs.md,
     /// Reporting).
     Report(ReportCommand),
@@ -552,6 +555,9 @@ pub enum AccountEvent {
     /// A room's pinned-events list changed (features-and-mscs.md, Pinned
     /// events).
     Pins(PinEvent),
+    /// An event-focused timeline's rows changed, or it could not open
+    /// (D68, `super::focused`).
+    Focused(FocusEvent),
     /// A module's background service reported a status: a written-out
     /// word, never data.
     ServiceStatus {
@@ -987,6 +993,7 @@ pub async fn start_with(
     .with_polls(polls.watch())
     .with_seat(seat.clone());
     let pins = Pins::new(client.clone(), keys.clone(), events.clone());
+    let focused = Focused::new(client.clone(), keys.clone(), events.clone());
     let receipts = Receipts::new(client.clone(), acct, options.room_settings.clone());
     let send_checks = SendChecks::new(acct, options.room_settings.clone());
     let handle = ActorHandle {
@@ -1019,6 +1026,7 @@ pub async fn start_with(
             hierarchies: Hierarchies::default(),
             spaces,
             pins,
+            focused,
             threads,
             polls,
             receipts,
@@ -1080,6 +1088,8 @@ struct Actor {
     spaces: Arc<SpaceService>,
     /// The open pinned-events lists.
     pins: Pins,
+    /// The open event-focused timelines (D68).
+    focused: Focused,
     /// Thread timelines, thread lists and the thread memory.
     threads: Threads,
     /// The relations of the polls shown, and poll sends.
@@ -1572,6 +1582,25 @@ async fn serve(mut actor: Actor) {
                     )
                     .await;
             }
+            Command::Focus(FocusCommand::Open {
+                room,
+                target,
+                focus,
+            }) => {
+                let _busy = actor.busy.raise();
+                // The event the UI's target names, resolved here so no
+                // event ID leaves the actor.
+                let event = match target {
+                    FocusTarget::Pinned(entry) => actor.pins.event_of_entry(room, entry).await,
+                    FocusTarget::Thread(thread) => actor
+                        .threads
+                        .root_of(thread)
+                        .filter(|(room_id, _)| actor.keys.room_id(room).as_ref() == Some(room_id))
+                        .map(|(_, root)| root),
+                };
+                actor.focused.open(room, focus, event).await;
+            }
+            Command::Focus(FocusCommand::Close { focus }) => actor.focused.close(focus),
             Command::Report(command) => {
                 let _busy = actor.busy.raise();
                 let timelines = &actor.timelines;
@@ -1619,6 +1648,7 @@ async fn serve(mut actor: Actor) {
     actor.threads.stop();
     actor.polls.stop();
     actor.pins.stop();
+    actor.focused.stop();
     actor.gate.stop_all();
     actor.sync.stop().await;
     // The session task is stopped, and waited for, before the pool hears of

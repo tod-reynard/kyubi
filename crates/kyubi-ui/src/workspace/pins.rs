@@ -24,8 +24,8 @@
 //! room's pinned events), shown and read as "pinned". `timeline::GoToPinned`
 //! (`g p`) selects the list's selected entry in the timeline's rows, which
 //! the actor finds by its event (`PinCommand::Locate`); an event the
-//! timeline has not loaded is refused for now, since jumping to it needs an
-//! event-focused timeline (TODO.md, pinned events).
+//! timeline has not loaded opens in an event panel beside it
+//! (`focused.rs`, D68), and the timeline keeps its place.
 
 use std::collections::HashMap;
 
@@ -37,6 +37,8 @@ use gpui::{
 use kyubi_core::navigator::Step;
 use kyubi_feature_api::host::HostError;
 use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::focused::FocusTarget;
+
 use kyubi_matrix::account::pins::{PinChange, PinCommand, PinEvent, locate_reply, pin_reply};
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, TimelineRow};
 
@@ -179,9 +181,11 @@ impl Workspace {
 
     /// `timeline::GoToPinned`: selects, among the focused timeline's rows,
     /// the event of its shown list's selected entry. The actor says which
-    /// row shows it; one the timeline has not loaded is refused.
-    pub(super) fn go_to_pinned(&mut self, cx: &mut Context<'_, Self>) {
-        let panel = self.layout.focused_panel().raw();
+    /// row shows it; one the timeline has not loaded opens in an event
+    /// panel from the timeline (D68), and the timeline's selection stays.
+    pub(super) fn go_to_pinned(&mut self, window: &mut gpui::Window, cx: &mut Context<'_, Self>) {
+        let from = self.layout.focused_panel();
+        let panel = from.raw();
         let Some(shown) = self.pins.panels.get(&panel) else {
             self.status = Some("Refused: show the pinned events first (space o p)".into());
             cx.notify();
@@ -206,19 +210,17 @@ impl Workspace {
             cx.notify();
             return;
         }
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let found = answer.await.ok().flatten();
-            let _updated = this.update(cx, |this, cx| {
-                match found {
-                    Some(row) => {
-                        this.timeline_ui.entry(panel).or_default().selected = Some(row);
-                        this.status = None;
-                    }
-                    None => {
-                        this.status =
-                            Some("Refused: the pinned event is not loaded in this timeline".into());
-                    }
+            let _updated = this.update_in(cx, |this, window, cx| {
+                if let Some(row) = found {
+                    this.timeline_ui.entry(panel).or_default().selected = Some(row);
+                    this.status = None;
+                } else {
+                    let target = FocusTarget::Pinned(entry);
+                    this.open_focused(from, account, room, target, window, cx);
                 }
+
                 this.data_revision += 1;
                 cx.notify();
             });

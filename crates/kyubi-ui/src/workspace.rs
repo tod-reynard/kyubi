@@ -47,6 +47,7 @@ use crate::views::ViewKind;
 use crate::which_key::WhichKey;
 
 mod announcer;
+mod focused;
 mod hints;
 /// One resize keystroke moves 5 % of the parent (ui-and-keyboard.md,
 /// Weights and integer geometry).
@@ -119,6 +120,10 @@ enum PanelKind {
     Thread(usize, RoomKey, kyubi_matrix::account::threads::ThreadKey),
     /// A room's thread list, hosted for the threads module.
     ThreadList(usize, RoomKey),
+    /// An event panel of (account, room): an event the timeline had not
+    /// loaded, with its context (D68), by its context key, which is also
+    /// the actor's number for it (`focused.rs`).
+    Event(usize, RoomKey, u64),
 }
 
 /// What the navigator browses (D38): an account of the rail, by its index
@@ -196,6 +201,8 @@ pub struct Workspace {
     joined: space_edit::JoinedSets,
     /// The pinned-events lists of timeline panels (`pins.rs`).
     pins: pins::PinsUi,
+    /// The event panels (`focused.rs`, D68).
+    focused: focused::FocusedUi,
     /// Hint mode (`hints.rs`).
     hints: hints::HintUi,
     /// The live-region announcer (`announcer.rs`).
@@ -264,6 +271,7 @@ impl Workspace {
             room_picker: None,
             joined: space_edit::JoinedSets::default(),
             pins: pins::PinsUi::default(),
+            focused: focused::FocusedUi::default(),
             hints: hints::HintUi::default(),
             announcer: announcer::AnnouncerUi::default(),
             reports: reporting::ReportsUi::default(),
@@ -539,6 +547,10 @@ impl Workspace {
                         }
                         kyubi_matrix::account::actor::AccountEvent::Pins(event) => {
                             this.pins.apply(index, event);
+                            None
+                        }
+                        kyubi_matrix::account::actor::AccountEvent::Focused(event) => {
+                            this.focused.apply(index, event);
                             None
                         }
                         kyubi_matrix::account::actor::AccountEvent::Notification(facts) => {
@@ -901,6 +913,9 @@ impl Workspace {
         if let Some(kind) = self.threads.kind(facts.context.raw()) {
             return kind;
         }
+        if let Some(kind) = self.focused.kind(facts.context.raw()) {
+            return kind;
+        }
         if facts.context == ViewKind::Settings.key() {
             return PanelKind::Settings(None);
         }
@@ -916,6 +931,7 @@ impl Workspace {
             PanelKind::SpaceBrowser(_) => "space_browser",
             PanelKind::Thread(..) => threads::THREAD_VIEW,
             PanelKind::ThreadList(..) => threads::THREAD_LIST_VIEW,
+            PanelKind::Event(..) => focused::EVENT_VIEW,
         }
     }
 
@@ -932,6 +948,7 @@ impl Workspace {
             PanelKind::SpaceBrowser(context) => self.browser_title(context),
             PanelKind::Thread(account, room, _) => self.thread_title(account, room),
             PanelKind::ThreadList(account, room) => self.thread_list_title(account, room),
+            PanelKind::Event(account, room, _) => self.focused_title(account, room),
             // An account's editor names its account (D11).
             PanelKind::Settings(account) => match account.and_then(|a| self.accounts.get(a)) {
                 Some(a) => format!("{} - {}", ViewKind::Settings.title(), a.label),
@@ -1499,6 +1516,7 @@ impl Workspace {
             }
             PanelKind::SpaceBrowser(context) => self.browser_model(context),
             PanelKind::Thread(..) | PanelKind::ThreadList(..) => self.thread_model(panel, cx),
+            PanelKind::Event(_, _, focus) => self.focused_model(focus),
             PanelKind::View(_) => None,
         }
     }
@@ -1712,6 +1730,7 @@ impl Workspace {
                 }
                 PanelKind::Thread(..) => "ThreadPanel",
                 PanelKind::ThreadList(..) => "Navigation ThreadList",
+                PanelKind::Event(..) => "EventPanel",
             };
             let handle = self.handle_for(panel, cx);
             let body = div()
@@ -1784,6 +1803,7 @@ impl Workspace {
                 PanelKind::ThreadList(account, room) => {
                     body.child(self.render_thread_list(panel, account, room))
                 }
+                PanelKind::Event(_, _, focus) => body.child(self.render_focused(panel, focus)),
                 PanelKind::View(kind) => {
                     let p = panel.raw();
                     body.children(kind.empty_state().iter().enumerate().map(|(i, line)| {
@@ -2445,6 +2465,7 @@ impl Render for Workspace {
         self.frames = self.frames.wrapping_add(1);
         self.reconcile_composers(window, cx);
         self.reconcile_threads(window, cx);
+        self.reconcile_focused();
         self.reconcile_browsers();
         self.update_receipts(window, cx);
         self.update_title(window);
@@ -2723,8 +2744,8 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &accounts::CopySource, _, cx| {
                 this.copy_source(cx);
             }))
-            .on_action(cx.listener(|this, a: &accounts::SelectThreadRoot, _, cx| {
-                this.select_thread_root(a.row, cx);
+            .on_action(cx.listener(|this, a: &accounts::SelectThreadRoot, w, cx| {
+                this.select_thread_root(a.row, w, cx);
             }))
             .on_action(cx.listener(|this, a: &accounts::React, w, cx| {
                 this.row_action(Act::React(a.key.clone()), w, cx);
@@ -2782,8 +2803,8 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &pins::actions::PrevPinned, _, cx| {
                 this.step_pinned(Step::Prev, cx);
             }))
-            .on_action(cx.listener(|this, _: &pins::actions::GoToPinned, _, cx| {
-                this.go_to_pinned(cx);
+            .on_action(cx.listener(|this, _: &pins::actions::GoToPinned, w, cx| {
+                this.go_to_pinned(w, cx);
             }))
             .on_action(cx.listener(|this, _: &reporting::actions::Send, w, cx| {
                 this.send_report(w, cx);

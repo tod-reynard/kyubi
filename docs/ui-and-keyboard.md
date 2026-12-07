@@ -1670,7 +1670,7 @@ selected and holds focus, so these bindings apply alongside the
 | `/` | search this room | yes |
 | `space o p` | show or hide the room's pinned events above the rows (`timeline::ShowPinned`; where the pins module is active for the account) | yes |
 | `]` / `[` | select the next / previous pinned event of the shown list (`timeline::NextPinned` / `PrevPinned`) | yes |
-| `g p` | select the shown list's selected pinned event among the timeline's rows, where it is loaded (`timeline::GoToPinned`) | yes |
+| `g p` | select the shown list's selected pinned event among the timeline's rows, where it is loaded; else open it in an event panel (D68) (`timeline::GoToPinned`) | yes |
 
 #### TimelineEvent
 
@@ -1692,7 +1692,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `>` / `@` | quote into the composer / mention the sender in the composer | yes |
 | `u` | show the sender in the members view | yes |
 | `g s` | view the event source (JSON) | yes |
-| `g r` | select the root of the thread this reply is in, where replies show inline (`timeline::SelectThreadRoot`) | yes |
+| `g r` | select the root of the thread this reply is in, where replies show inline; a root not loaded opens in an event panel (D68) (`timeline::SelectThreadRoot`) | yes |
 | `space p p` / `space p u` | pin the event / unpin it, or the pinned list's selected entry (`pins::Pin` / `pins::Unpin`; pins module, only where the user may send `m.room.pinned_events`) | yes |
 | `space r r` / `space r e` / `space r u` | report the room / this event / its sender to the account's own homeserver, through the report dialog (`reporting::ReportRoom` / `ReportEvent` / `ReportUser`; reporting module) | yes |
 | `space v 1` … `space v 9` / `space v e` | toggle the nth answer of the selected poll / end it (`polls::Vote` with `number`, `polls::End`; polls module, also in a thread panel) | yes |
@@ -1884,6 +1884,22 @@ off) a `Link` with the same ID, labelled "in thread", runs
 `timeline::SelectThreadRoot`, bound to `g r` in `Timeline && !Input`,
 which selects the thread's root when it is loaded. The row's label ends
 with the same text.
+
+*Built (2026-12-07):* the event panel
+([D68](architecture.md#decision-records)). `timeline::GoToPinned` on a
+pinned entry, and `timeline::SelectThreadRoot` on a reply whose root is
+not loaded, open the event with its context in a panel of its own,
+through the timeline panel's account, where the layout core's
+`open(from, facts, OpenKind::Target)` places it; the timeline keeps its
+live tail, its context and its selection. The panel is read-only: its
+rows, oldest first, with the event selected, and no composer, row
+actions or read receipt. Key context `EventPanel`; accessibility IDs
+`kyubi.panel.event.<p>`, its `.state` (a `Status` while it loads or when
+it failed), `.rows` (a `List`) and `.row.<k>` (each a `ListItem`, the
+event's `aria-selected`). Its snapshot model is `event`: the account,
+the room, `opened_from` (`pinned` or `thread`), `state` (`loading`,
+`shown` or `failed`), the rows and the `target` row. `q` closes it, and
+the account's actor closes the focused timeline.
 
 #### Palette
 

@@ -1256,12 +1256,14 @@ What is left:
       which a test module's command dispatches its action from the
       composer (only the split is tested, `slash::tests`). Done when
       both are.
+
 - [ ] The periodic server-facts refresh
       ([When the gate is re-evaluated](docs/features-and-mscs.md#when-the-gate-is-re-evaluated)).
       Missing: the period, which the design does not name, and a random
       seed per actor for the phase, which `kyubi_core::timing::delay_in`
       turns into a delay (D11). Done when each actor refreshes on its
       own phase and a test shows two accounts' phases differ.
+
 - [ ] The core's own slash commands and default bindings in the startup
       check. Since 2026-12-05 `Modules::check` passes every module's
       slash commands and default bindings to the core's check
@@ -1278,6 +1280,7 @@ What is left:
       error" can be read, is the owner's. Done when the core's defaults
       are passed first and a module that binds one of them again is
       reported.
+
 - [ ] A timeline rebuilt for a new claim set keeps its place: restore
       the scroll anchor by event ID once the timeline panel has its
       `ListState`, and measure what a rebuild costs
@@ -1301,12 +1304,14 @@ What is left:
       table, still rebuilds. Done when the selected event is still
       selected after such a rebuild and the panel's other row references
       follow it, with tests.
+
 - [ ] A custom event end to end: a T0 test that sends an unknown
       message-like type through `MatrixMockServer`, sees it admitted by
       the actor's filter and drawn by a test module's renderer, then
       with the module's flag off drawn by the fallback. The pieces are
       tested apart (`kyubi-matrix` `tests/filter.rs`, `kyubi-ui`
       `features::tests`). Done when the T0 test passes.
+
 - [ ] The rest of the module UI: the settings editor's "Experimental"
       grouping and "takes effect at next start" note
       ([Settings contributions](docs/features-and-mscs.md#settings-contributions));
@@ -1326,9 +1331,11 @@ What is left:
       representations (drawn as text with markup removed now). A module
       row's text in the panel's snapshot (`RowSnap::text` is `None` for
       it). Done when each has its view test.
+
 - [ ] `AccountHooks::on_removed` is never called, because no account can
       be removed yet. Done when account removal calls it for every
       module.
+
 - [ ] Spaces: the rest of the module
   ([Spaces](docs/features-and-mscs.md#spaces)). Built 2026-12-03:
   `kyubi-feature-spaces` (gate, flag, event types), the space browser in
@@ -1444,6 +1451,7 @@ What is left:
     owner may later want configurable navigation views, one resembling
     the space list; keep the space filter and tab order as core data
     over one account's lists so such a view can be added.
+
 - [ ] Threads: the rest of the module
   ([Threads](docs/features-and-mscs.md#threads)). Built 2026-12-03:
   `kyubi-feature-threads` (gate, flag, `threads.*` settings, fourteen
@@ -1547,13 +1555,12 @@ What is left:
     facts carry the thread's mode and subscription for a reply while the
     module is active, and the window's notifier asks the core (the item
     "Desktop notifications: what is left").
-  - The "in thread" link selects its root only when the root is among
-    the loaded rows; otherwise `timeline::SelectThreadRoot` refuses with
-    "the thread's root is not loaded". The root opens in a new panel by
-    [D68](docs/architecture.md#decision-records) (the item "An event
-    that is not loaded opens in a new panel"). Rows a module's renderer
-    or the generic fallback draws (a poll that roots a thread) show no
-    thread part.
+  - The "in thread" link selects its root when the root is among the
+    loaded rows, and since 2026-12-07 opens a root that is not in an
+    event panel ([D68](docs/architecture.md#decision-records), the item
+    "An event that is not loaded opens in a new panel"). Rows a module's
+    renderer or the generic fallback draws (a poll that roots a thread)
+    show no thread part.
   - Room timelines open before the module's account-level resolution
     changes keep their focus; a change re-focuses only timelines opened
     after it (the reopen is Q47's).
@@ -1637,13 +1644,37 @@ What is left:
     own and from replies the user sent through kyubi or saw in an open
     thread timeline; the bundled `current_user_participated` is not
     read, because `ThreadListService` does not pass it on.
+
 - [ ] An event that is not loaded opens in a new panel
   ([D68](docs/architecture.md#decision-records), the owner, 2026-12-06).
+  Built 2026-12-07 (M6 S6a) to the design below, read on 2026-12-06:
   `timeline::GoToPinned` on a pinned entry, and the "in thread" link
-  (`timeline::SelectThreadRoot`), refuse an event the panel's timeline
-  has not loaded ("not loaded in this timeline", "the thread's root is
-  not loaded"). Not built in M6 S5c, which ran out of room for it after
-  the other items; the design read on 2026-12-06:
+  (`timeline::SelectThreadRoot`), open an event the panel's timeline has
+  not loaded in an event panel (`kyubi-ui/src/workspace/focused.rs`,
+  `kyubi-matrix/src/account/focused.rs`, automation protocol 10's
+  `event` panel model, `kyubi-ctl`'s aria arm, egress row 1's note in
+  privacy-and-security.md). Tests: `kyubi-matrix`'s
+  `focused::an_event_opens_with_its_context_as_rows` and
+  `focused::an_unresolved_target_fails_without_a_request` (mock server)
+  and `kyubi-ui`'s
+  `workspace::view_tests::a_pinned_row_is_marked_and_the_list_goes_to_it`
+  (the unloaded entry asked for as a focused timeline, the event panel
+  focused, the timeline panel and its selection kept, the panel's rows
+  with the event selected). Left:
+  - a T1a or T1b step against tuwunel (the pinned entry's event out of
+    the live timeline's reach, then `g p`);
+  - the key pool: the focused timeline's rows are not marked from the
+    account's seat (D46), so a pooled event shows as undecryptable
+    there;
+  - the "in thread" path has no view test of its own (the shared
+    `open_focused` is tested through `GoToPinned`), and a thread whose
+    root lies outside the loaded rows comes from a reply's row only;
+  - the panel draws every row it got (about 40) and cannot scroll or
+    paginate further; that waits for the `ListState` timeline;
+  - opening the same target again while its panel shows focuses that
+    panel and asks nothing; a failed one is asked again.
+
+  The design:
   - Actor: a `kyubi_matrix::account::focused` module that opens a
     `TimelineBuilder` with
     `TimelineFocus::Event { target, num_context_events, thread_mode: Automatic { hide_threaded_events: false } }`
@@ -1671,6 +1702,7 @@ What is left:
     context arrive as rows, nothing else is requested), a view test
     (`GoToPinned` with the entry not loaded opens the panel beside the
     timeline and leaves the timeline's context), and a T1a or T1b step.
+
 - [ ] Pinned events: the rest of the module
   ([Pinned events](docs/features-and-mscs.md#pinned-events)). Built
   2026-12-03: `kyubi-feature-pins` (gate `ClientOnly` from v1.1 with the
@@ -1703,14 +1735,13 @@ What is left:
     `pins::the_pinned_list_arrives_as_rows_and_unpins` (the entry
     located with a live timeline, not without) and `kyubi-ui`'s
     `workspace::view_tests::a_pinned_row_is_marked_and_the_list_goes_to_it`.
-    Left: an event the timeline has not loaded is refused ("not loaded
-    in this timeline"); it opens in a new panel by
-    [D68](docs/architecture.md#decision-records) (the item above). The
-    row selected may lie above the rows the panel draws (`ROWS_DRAWN`),
-    which only the `ListState` timeline will scroll to. Built 2026-12-06
-    (M6 S5c): the automation protocol's row carries `pinned`, and the
-    T1b step `pinned_mark` sees the mark on a row a peer pinned
-    (`kyubi-ctl peer <role> pin <room> <text>`).
+    An event the timeline has not loaded opens in an event panel since
+    2026-12-07 ([D68](docs/architecture.md#decision-records), the item
+    above). Left: the row selected may lie above the rows the panel
+    draws (`ROWS_DRAWN`), which only the `ListState` timeline will
+    scroll to. Built 2026-12-06 (M6 S5c): the automation protocol's row
+    carries `pinned`, and the T1b step `pinned_mark` sees the mark on a
+    row a peer pinned (`kyubi-ctl peer <role> pin <room> <text>`).
   - Not planned for the first release (the owner, 2026-12-06): the
     MSC4238 pinned read marker, once it is accepted.
   - A view test of the pin actions in GPUI's test dispatcher (the list's
@@ -1724,6 +1755,7 @@ What is left:
     holds for open timelines grow over a session: closing a panel should
     close its room's timeline in the actor when no other panel shows it,
     and drop the subscription with it.
+
 - [ ] Reporting: the rest of the module
   ([Reporting](docs/features-and-mscs.md#reporting)). Built 2026-12-03:
   `kyubi-feature-reporting` (gate `Tiered` on v1.1, flag,
@@ -1767,6 +1799,7 @@ What is left:
     `workspace::view_tests::the_report_dialog_sends_through_the_panels_account`
     (the reason sent through the panel's account, the notice, the dialog
     closed; a cancelled one sends nothing).
+
 - [ ] The polls module, what is left after 2026-12-06
   ([features-and-mscs.md](docs/features-and-mscs.md#limits-of-the-module-path),
   MSC3381). Left:

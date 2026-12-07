@@ -414,10 +414,16 @@ fn the_poll_dialog_drafts_and_sends_a_poll(cx: &mut TestAppContext) {
     );
 }
 
+/// The focused timelines a fake actor was asked to open: room, target and
+/// number.
+type Focuses = Arc<Mutex<Vec<(RoomKey, kyubi_matrix::account::focused::FocusTarget, u64)>>>;
+
 /// An actor that finds every pinned-list entry at row 7 of the live
-/// timeline, except entry 901, which it has not loaded.
+/// timeline, except entry 901, which it has not loaded, and records each
+/// event-focused timeline it is asked to open.
 struct Locating {
     acct: AcctId,
+    focuses: Focuses,
 }
 
 impl AccountHandle for Locating {
@@ -426,13 +432,25 @@ impl AccountHandle for Locating {
     }
 
     fn command(&self, command: Command) -> Result<(), ActorGone> {
-        if let Command::Pins(kyubi_matrix::account::pins::PinCommand::Locate {
-            entry, done, ..
-        }) = command
-        {
-            let found = (entry != kyubi_matrix::account::rows::RowKey(901))
-                .then_some(kyubi_matrix::account::rows::RowKey(7));
-            let _answered = done.send(found);
+        use kyubi_matrix::account::focused::FocusCommand;
+        match command {
+            Command::Pins(kyubi_matrix::account::pins::PinCommand::Locate {
+                entry, done, ..
+            }) => {
+                let found = (entry != kyubi_matrix::account::rows::RowKey(901))
+                    .then_some(kyubi_matrix::account::rows::RowKey(7));
+                let _answered = done.send(found);
+            }
+            Command::Focus(FocusCommand::Open {
+                room,
+                target,
+                focus,
+            }) => {
+                if let Ok(mut focuses) = self.focuses.lock() {
+                    focuses.push((room, target, focus));
+                }
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -465,13 +483,19 @@ fn message_row(key: u64, pinned: bool) -> kyubi_matrix::account::rows::TimelineR
 
 /// A pinned event's row carries the mark into the snapshot, and
 /// `timeline::GoToPinned` selects the list's selected entry among the
-/// timeline's rows where the actor finds it loaded, and says so where it
-/// does not.
+/// timeline's rows where the actor finds it loaded. Where it does not, the
+/// event opens in an event panel from the timeline (D68): the actor is
+/// asked for the focused timeline of that entry, the panel shows the rows
+/// it sends with the event selected, and the timeline panel stays with its
+/// selection.
 #[gpui::test]
 fn a_pinned_row_is_marked_and_the_list_goes_to_it(cx: &mut TestAppContext) {
+    use kyubi_matrix::account::focused::FocusTarget;
     use kyubi_matrix::account::rows::RowKey;
+    let focuses = Focuses::default();
     let handle: Arc<dyn AccountHandle> = Arc::new(Locating {
         acct: AcctId::new_random(),
+        focuses: Arc::clone(&focuses),
     });
     let (workspace, cx) = workspace(cx, handle);
     workspace.update_in(cx, |ws, window, cx| {
@@ -528,10 +552,65 @@ fn a_pinned_row_is_marked_and_the_list_goes_to_it(cx: &mut TestAppContext) {
     });
     cx.dispatch_action(super::pins::actions::GoToPinned);
     cx.run_until_parked();
-    let status = cx.update(|_, cx| workspace.read(cx).status.clone());
+    let asked = focuses.lock().map_or_else(|_| Vec::new(), |f| f.clone());
+    assert_eq!(asked.len(), 1, "one focused timeline asked for");
+    let (room, target, focus) = *asked.first().expect("a focused timeline asked for");
     assert_eq!(
-        status.as_deref(),
-        Some("Refused: the pinned event is not loaded in this timeline")
+        (room, target),
+        (RoomKey(1), FocusTarget::Pinned(RowKey(901)))
+    );
+    let opened = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        let focused = ws.layout.focused_panel();
+        (
+            ws.panel_kind(focused),
+            ws.layout.panels().iter().any(|p| p.raw() == panel),
+        )
+    });
+    assert_eq!(
+        opened,
+        (super::PanelKind::Event(0, RoomKey(1), focus), true),
+        "the event panel is focused and the timeline panel stays"
+    );
+    let kept = cx.update(|_, cx| {
+        workspace
+            .read(cx)
+            .timeline_ui
+            .get(&panel)
+            .and_then(|u| u.selected)
+    });
+    assert_eq!(kept, Some(RowKey(7)), "the timeline keeps its selection");
+
+    workspace.update(cx, |ws, _| {
+        ws.show_focused_rows(
+            focus,
+            0,
+            vec![message_row(50, false), message_row(51, true)],
+            Some(RowKey(51)),
+        );
+    });
+    let model = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        match ws.panel_model(ws.layout.focused_panel(), cx) {
+            Some(ModelSnap::Event {
+                opened_from,
+                state,
+                rows,
+                target,
+                ..
+            }) => Some((
+                opened_from,
+                state,
+                rows.iter().map(|r| r.key).collect::<Vec<_>>(),
+                target,
+            )),
+            _ => None,
+        }
+    });
+    assert_eq!(
+        model,
+        Some(("pinned", "shown", vec![50, 51], Some(51))),
+        "the panel's rows, its event selected"
     );
 }
 

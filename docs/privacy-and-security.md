@@ -1782,7 +1782,13 @@ or in a snapshot; nothing leaves before the user sends the dialog, which
 says who will read it; and no report goes to the reported room's or
 user's server. Pinning (`m.room.pinned_events`) is a state event of row
 1: it tells the room's members which events the account pinned, like any
-state change it makes.
+state change it makes. An event panel (D68) asks the account's own
+homeserver for an event and its context
+(`GET /rooms/{roomId}/context/{eventId}`, part of row 1, through
+matrix-sdk-ui's `TimelineFocus::Event`) only when the user jumps to an
+event the timeline has not loaded, from a pinned entry or an "in thread"
+link; it tells that homeserver which event the user looked at, as
+scrolling back does, and sends no receipt.
 
 **Rows 31 to 38 can link two local accounts.** Every request in them
 goes to the sending account's own homeserver, so under D16 each needs

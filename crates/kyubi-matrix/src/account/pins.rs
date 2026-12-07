@@ -283,6 +283,19 @@ impl Pins {
             .map(|i| self.keys.row(room, generation, &i.unique_id().0))
     }
 
+    /// The event an entry of the room's open pinned-events list names, for
+    /// an event-focused timeline (D68); `None` when the list is not open or
+    /// has no such entry, or the entry is not sent.
+    pub(crate) async fn event_of_entry(
+        &self,
+        room: RoomKey,
+        entry: RowKey,
+    ) -> Option<OwnedEventId> {
+        let list = self.lists.get(&room)?;
+        let event = find(&self.keys, room, list.generation, &list.timeline, entry).await?;
+        event.event_id().map(ToOwned::to_owned)
+    }
+
     /// Ends every list's task.
     pub fn stop(&mut self) {
         for (_, open) in self.lists.drain() {

@@ -746,6 +746,12 @@ impl Threads {
         Some(self.ids.key(&room_id, &root))
     }
 
+    /// The room and root event of a thread the actor has interned, for an
+    /// event-focused timeline on the root (D68).
+    pub(crate) fn root_of(&self, thread: ThreadKey) -> Option<(OwnedRoomId, OwnedEventId)> {
+        self.ids.root(thread)
+    }
+
     /// Stops every thread task, when the actor stops.
     pub fn stop(&mut self) {
         for (_, open) in self.timelines.drain() {

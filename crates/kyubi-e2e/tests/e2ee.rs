@@ -254,6 +254,7 @@ impl Account {
             | AccountEvent::Hierarchy { .. }
             | AccountEvent::Threads(_)
             | AccountEvent::Pins(_)
+            | AccountEvent::Focused(_)
             | AccountEvent::ServiceStatus { .. } => {}
         }
     }

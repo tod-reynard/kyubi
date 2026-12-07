@@ -462,6 +462,34 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             }
             panel
         }
+        PanelModel::Event {
+            account,
+            account_label: _,
+            room,
+            room_name: _,
+            opened_from,
+            state,
+            rows,
+            target,
+        } => {
+            let mut panel = panel
+                .attr("account", account.clone())
+                .attr("room", room.clone())
+                .attr("from", opened_from.clone())
+                .attr("state", state.clone())
+                .attr_opt("selected", target.clone());
+            for row in rows {
+                let mut article = Node::new("article", row.reference.clone())
+                    .with_ref(row.reference.clone())
+                    .attr_opt("from", row.from.clone())
+                    .flag("own", row.own)
+                    .flag("selected", target.as_ref() == Some(&row.reference))
+                    .attr("state", row.state.clone());
+                article.text.clone_from(&row.text);
+                panel = panel.child(article);
+            }
+            panel
+        }
         PanelModel::ThreadList {
             account,
             account_label: _,

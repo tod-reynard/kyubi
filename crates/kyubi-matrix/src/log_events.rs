@@ -93,6 +93,12 @@ pub const ACCOUNT_PIN_CHANGED: &str = "account.pin_changed";
 pub const ACCOUNT_PIN_FAILED: &str = "account.pin_failed";
 /// A room's pinned-events list was sent to the UI; `rows` counts it.
 pub const ACCOUNT_PINS_LISTED: &str = "account.pins_listed";
+/// An event-focused timeline opened (D68); `context` is how many events
+/// of context were asked for around the event.
+pub const ACCOUNT_FOCUS_OPENED: &str = "account.focus_opened";
+/// An event-focused timeline could not open; `stage` is `target` (the
+/// event could not be resolved) or `build` (the SDK could not build it).
+pub const ACCOUNT_FOCUS_FAILED: &str = "account.focus_failed";
 /// The homeserver took a report; `subject` is `room`, `event` or `user`.
 /// The reason the user typed is never logged.
 pub const ACCOUNT_REPORT_SENT: &str = "account.report_sent";
@@ -302,6 +308,16 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_PINS_LISTED,
         level: "info",
         fields: &[("rows", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_FOCUS_OPENED,
+        level: "info",
+        fields: &[("context", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_FOCUS_FAILED,
+        level: "warn",
+        fields: &[("stage", "string")],
     },
     EventDecl {
         name: ACCOUNT_REPORT_SENT,
