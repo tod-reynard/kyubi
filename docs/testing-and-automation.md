@@ -2839,13 +2839,22 @@ for the host terminal.
     any node of GPUI's tree, read with `kyubi-ctl a11y dump`, whose role
     a reader announces and which has no label. On Windows it also fails
     on any `accessibility_id` in the OS tree that is outside the scheme
-    or used twice; the frame's own AutomationIds are skipped.
+    or used twice; the frame's own AutomationIds are skipped. Since
+    2026-12-07 it also reads which-key's hints while `space` is pending
+    (a `Status` labelled "Pending keys" whose items are "key: action"),
+    and checks that after `settings_editor::SelectNext` the dump's
+    `active_descendant_focus` is the node of the setting the snapshot
+    reports selected.
   - **The smoke test** checks a fresh minimized window. Its tree must
     fill, the structural IDs must be found, `SetValue` on the palette
     query must filter the palette, and pressing an entry must run its
     action.
 - **The GUI tier** adds the IDs that need accounts (composer, rows,
-  navigator entries), and `SetValue` on the composer.
+  navigator entries), and `SetValue` on the composer. Since 2026-12-07
+  it runs the contract test's check over two timeline panels, their
+  composers and the navigator with entries, on Linux too: CI's
+  `gui-linux` job starts the AT-SPI bus as `a11y-linux.yml` does,
+  because `a11y dump` needs an AT-SPI client to activate GPUI's tree.
 
 `.github/workflows/a11y-linux.yml` runs the GitHub Actions variant
 above. Its probe script prints the Q89 answer, then it runs the `a11y`

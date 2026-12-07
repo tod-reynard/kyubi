@@ -207,17 +207,23 @@ What M6 built is under Done. What is left of the rules in
       handler dispatches the named action the key does (D25). Done when
       the contract test checks that every node with a selected state has
       a Click handler and every bound element has its key shortcut.
-- [ ] Widen the contract test. The change was written on 2026-12-03 but
-      not run, because every build in the checkout then failed on
-      LNK1104 (rust-analyzer's proc-macro server held the proc-macro
-      DLLs open); the patch is with the M6 report. It has the `a11y`
-      tier check which-key's hints, and assert after
-      `settings_editor::SelectNext` that the dump's
-      `active_descendant_focus` is the selected setting, and the GUI
-      tier run the same contract check over two timelines, the navigator
-      with entries and the composers. Until it runs, the
-      active-descendant wiring is unverified: the only dump read had
-      `active_descendant_focus: null`, with no selection made.
+- [ ] Widen the contract test. The 2026-12-03 patch was never run and
+      was lost; it was rewritten on 2026-12-07 (M6 R2-C), not yet run.
+      The `a11y` tier's contract test (`kyubi-e2e/tests/a11y.rs`) now
+      reads which-key's hints while `space` is pending, and checks that
+      after `settings_editor::SelectNext` the dump's
+      `active_descendant_focus` is the node of the setting the snapshot
+      reports selected (matched by element name, `setting-<p>-<i>`). The
+      GUI tier (`gui.rs`, `accessibility_contract`) runs the same check,
+      `a11y::contract`, over two timelines, the navigator with entries
+      and the composers, after counting them in the tree; CI's
+      `gui-linux` job now starts the AT-SPI bus for it. Left: a green
+      run of the `a11y` tier (a11y-linux.yml, or by hand on Windows) and
+      of `gui-linux` and `gui-windows`, and the active-descendant result
+      it prints (`active_descendant_focus is ...`). Until then the
+      active-descendant wiring is unverified: the only dump read, on
+      2026-12-03, had `active_descendant_focus: null`, with no selection
+      made.
 - [ ] Q88's open half: whether UIA Invoke reaches an `on_click` through
       GPUI's fallback (a synthesized mouse click at the node's centre)
       in a minimized window. No kyubi control is invocable in
