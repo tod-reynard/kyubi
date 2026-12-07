@@ -4,7 +4,12 @@
 //! verification flow takes at the step it has reached.
 //!
 //! Component 25 of [verification.md](../../../docs/verification.md),
-//! properties KV-1 to KV-8. "Verification" here is Matrix's: two devices
+//! properties KV-1 to KV-8 here, and KV-9 to KV-12 in the submodule `cross`:
+//! whether one of the user's own accounts may ask for another's identity
+//! ([`cross_query_permit`]) and sign its master key
+//! ([`cross_sign_permit`]), which takes no flow at all.
+//!
+//! "Verification" in the rest of this file is Matrix's: two devices
 //! compare a short authentication string, shown as emoji, and sign each
 //! other. Every move of a flow is one of five named actions of the
 //! verification panel (D25), and none is taken for the user.
