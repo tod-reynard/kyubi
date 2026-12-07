@@ -100,8 +100,8 @@ fn the_module_is_registered() {
 }
 
 /// Its claims: three actions and their bindings, `space r r` in the
-/// navigator as well; no event type, renderer or command, and no room
-/// predicate to watch.
+/// navigator and `space r u` in a members view as well; no event type,
+/// renderer or command, and no room predicate to watch.
 #[test]
 fn the_module_claims_its_actions_alone() {
     let modules = modules();
@@ -120,15 +120,28 @@ fn the_module_claims_its_actions_alone() {
         ]
     );
     let keys: Vec<_> = claims.bindings.iter().map(|(_, (_, k))| *k).collect();
-    assert_eq!(keys, ["space r r", "space r e", "space r u", "space r r"]);
+    assert_eq!(
+        keys,
+        [
+            "space r r",
+            "space r e",
+            "space r u",
+            "space r r",
+            "space r u"
+        ]
+    );
     let contexts: Vec<_> = Reporting
         .keybindings()
         .iter()
         .map(|b| (b.context, b.action))
         .collect();
     assert_eq!(
-        contexts.last(),
+        contexts.get(3),
         Some(&("Navigator && !Input", "reporting::ReportRoom"))
+    );
+    assert_eq!(
+        contexts.last(),
+        Some(&("Members && !Input", "reporting::ReportUser"))
     );
     assert_eq!(Reporting.event_types().len(), 0);
     assert_eq!(modules.send_types().len(), 0);

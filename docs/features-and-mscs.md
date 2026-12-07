@@ -2180,9 +2180,12 @@ navigator where the core resolves the module active for that account
 (the module has no room predicate) and its palette entry is meant for
 `Timeline || Navigator`. Tests: `kyubi-ui`'s
 `workspace::view_tests::the_navigator_reports_its_selected_room` and the
-T1b step `report_from_navigator`. Reporting from a member list waits for
-a member list view, which kyubi does not have yet
-([TODO.md](../TODO.md), Reporting).
+T1b step `report_from_navigator`. *Built (2026-12-07):* reporting from
+the members view ([ui-and-keyboard.md](ui-and-keyboard.md#views)):
+`reporting::ReportUser` there (`space r u` in `Members && !Input`)
+reports the selected member, whom the actor resolves from its interned
+key (`Subject::Member`) to `POST /users/{userId}/report` on the
+account's own homeserver ([TODO.md](../TODO.md), Reporting).
 
 ## Roadmap
 

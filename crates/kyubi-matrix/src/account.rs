@@ -22,6 +22,7 @@ pub mod filter;
 pub mod focused;
 pub mod links;
 pub mod manager;
+pub mod members;
 pub mod notify;
 pub mod pins;
 pub mod poll_start;

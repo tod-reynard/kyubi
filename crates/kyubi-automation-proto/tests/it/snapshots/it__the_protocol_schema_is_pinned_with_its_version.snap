@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 10,
+  "protocol_version": 11,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1184,6 +1184,71 @@ expression: schema
             ]
           },
           {
+            "description": "A members view of (account, room): the room's joined members.",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "members"
+              },
+              "account": {
+                "description": "`acct:<n>`: the account the panel is bound to.",
+                "type": "string"
+              },
+              "account_label": {
+                "description": "That account's label, or a length marker.",
+                "type": "string"
+              },
+              "room": {
+                "description": "`room:<k>`.",
+                "type": "string"
+              },
+              "room_name": {
+                "description": "The room's name, or a length marker.",
+                "type": "string"
+              },
+              "state": {
+                "description": "`loading`, `shown` or `failed`.",
+                "type": "string"
+              },
+              "members": {
+                "description": "The members, in the SDK's order.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/MemberSnapshot"
+                }
+              },
+              "selected": {
+                "description": "`user:<k>`: the selected member.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "report": {
+                "description": "The report dialog, while it is open (`reporting::ReportUser`).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ReportSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              }
+            },
+            "required": [
+              "kind",
+              "account",
+              "account_label",
+              "room",
+              "room_name",
+              "state",
+              "members"
+            ]
+          },
+          {
             "description": "An event panel (D68): an event a timeline had not loaded, with its\ncontext, seen through one account. Read-only.",
             "type": "object",
             "properties": {
@@ -2088,6 +2153,31 @@ expression: schema
           "loading",
           "offered",
           "picking"
+        ]
+      },
+      "MemberSnapshot": {
+        "description": "One member of a members view, named by the app's interned key: no user\nID.",
+        "type": "object",
+        "properties": {
+          "ref": {
+            "description": "`user:<k>`.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The display name they set, or a length marker; none when they set\nnone.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "own": {
+            "description": "Whether the member is the panel's account.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ref",
+          "own"
         ]
       },
       "ThreadEntrySnapshot": {

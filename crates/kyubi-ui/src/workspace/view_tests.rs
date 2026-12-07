@@ -1025,3 +1025,149 @@ fn a_timed_do_not_disturb_ends_by_itself(cx: &mut TestAppContext) {
     workspace.update(cx, |ws, cx| ws.toggle_do_not_disturb(None, cx));
     assert!(!holds(cx) && !toggled(cx), "and ends when turned off");
 }
+
+/// An actor whose room has two joined members, this account and another
+/// without a display name, and which takes every report.
+struct Membered {
+    acct: AcctId,
+    seen: Reports,
+}
+
+impl AccountHandle for Membered {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        use kyubi_matrix::account::members::Member;
+        use kyubi_matrix::account::rows::UserKey;
+        match command {
+            Command::Members { done, .. } => {
+                let _answered = done.send(Ok(vec![
+                    Member {
+                        user: UserKey(41),
+                        display_name: Some("Me".to_owned()),
+                        own: true,
+                    },
+                    Member {
+                        user: UserKey(42),
+                        display_name: None,
+                        own: false,
+                    },
+                ]));
+            }
+            Command::Report(report) => {
+                if let Ok(mut seen) = self.seen.lock() {
+                    seen.push((report.subject, report.reason, report.room));
+                }
+                let _answered = report.done.send(Ok(()));
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// `timeline::OpenMembers` opens the room's members view from its
+/// timeline, through the panel's account: the members arrive from the
+/// panel's actor by key, a member without a display name is said to have
+/// none, and no user ID is in the model. `members::SelectNext` selects the
+/// second member, and `reporting::ReportUser` there (the host's
+/// `ReportSelectedSender`) opens the report dialog in the members panel,
+/// which `report_dialog::Send` sends through the panel's account, naming
+/// the member by key.
+#[gpui::test]
+fn the_members_view_lists_the_room_and_reports_a_member(cx: &mut TestAppContext) {
+    use kyubi_feature_api::host::HostRequest;
+    use kyubi_matrix::account::reporting::Subject;
+    use kyubi_matrix::account::rows::UserKey;
+
+    use super::members::actions as members;
+    use super::reporting::actions as report;
+    use crate::snapshot::MemberSnap;
+    let seen = Reports::default();
+    let handle: Arc<dyn AccountHandle> = Arc::new(Membered {
+        acct: AcctId::new_random(),
+        seen: Arc::clone(&seen),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    cx.dispatch_action(members::OpenMembers);
+    cx.run_until_parked();
+    let view = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            match ws.panel_model(ws.layout.focused_panel(), cx) {
+                Some(ModelSnap::Members {
+                    state,
+                    members,
+                    selected,
+                    report,
+                    ..
+                }) => Some((state, members, selected, report)),
+                _ => None,
+            }
+        })
+    };
+    let (state, listed, selected, dialog) = view(cx).expect("the members view is focused");
+    assert_eq!(state, "shown");
+    assert_eq!(
+        listed,
+        [
+            MemberSnap {
+                user: 41,
+                display_name: Some("Me".to_owned()),
+                own: true,
+            },
+            MemberSnap {
+                user: 42,
+                display_name: None,
+                own: false,
+            },
+        ]
+    );
+    assert_eq!((selected, dialog), (None, None));
+
+    cx.dispatch_action(members::SelectNext);
+    cx.dispatch_action(members::SelectNext);
+    cx.run_until_parked();
+    let (_, _, selected, _) = view(cx).expect("still the members view");
+    assert_eq!(selected, Some(42), "the second member");
+
+    let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
+    let opened = workspace.update_in(cx, |ws, window, cx| {
+        ws.host_request(HostRequest::ReportSelectedSender, panel, window, cx)
+    });
+    opened.expect("the members view takes the report");
+    cx.run_until_parked();
+    let (_, _, _, dialog) = view(cx).expect("still the members view");
+    assert_eq!(
+        dialog.map(|d| (d.subject, d.row)),
+        Some(("user", None)),
+        "the dialog is the members view's"
+    );
+    workspace.update_in(cx, |ws, window, cx| {
+        if let Some(input) = ws.reason_input(panel) {
+            input.update(cx, |state, cx| state.set_value("harassment", window, cx));
+        }
+    });
+    cx.dispatch_action(report::Send);
+    cx.run_until_parked();
+    let sent = seen.lock().map_or_else(|_| Vec::new(), |s| s.clone());
+    assert_eq!(
+        sent,
+        [(
+            Subject::Member(UserKey(42)),
+            "harassment".to_owned(),
+            RoomKey(1)
+        )],
+        "the selected member, by key, through the panel's account"
+    );
+}

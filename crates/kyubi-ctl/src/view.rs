@@ -462,6 +462,34 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             }
             panel
         }
+        PanelModel::Members {
+            account,
+            account_label: _,
+            room,
+            room_name: _,
+            state,
+            members,
+            selected,
+            report,
+        } => {
+            let mut panel = panel
+                .attr("account", account.clone())
+                .attr("room", room.clone())
+                .attr("state", state.clone())
+                .attr_opt("selected", selected.clone());
+            for member in members {
+                let mut item = Node::new("listitem", member.reference.clone())
+                    .with_ref(member.reference.clone())
+                    .flag("own", member.own)
+                    .flag("selected", selected.as_ref() == Some(&member.reference));
+                item.text.clone_from(&member.name);
+                panel = panel.child(item);
+            }
+            if let Some(report) = report {
+                panel = panel.child(report_node(report));
+            }
+            panel
+        }
         PanelModel::Event {
             account,
             account_label: _,

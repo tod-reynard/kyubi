@@ -25,6 +25,8 @@ mod log_events;
 mod matrix_to;
 #[path = "../matrix_uri.rs"]
 mod matrix_uri;
+#[path = "../members.rs"]
+mod members;
 #[path = "../notify.rs"]
 mod notify;
 #[path = "../pins.rs"]

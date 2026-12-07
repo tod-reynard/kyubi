@@ -27,6 +27,8 @@ account.thread_memory info written:boolean
 account.pin_changed info pin:boolean,changed:boolean
 account.pin_failed warn pin:boolean,reason:string
 account.pins_listed info rows:number
+account.members_listed info members:number
+account.members_failed warn reason:string
 account.focus_opened info context:number
 account.focus_failed warn stage:string
 account.report_sent info subject:string

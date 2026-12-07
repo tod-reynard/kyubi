@@ -80,6 +80,7 @@ fn dialog_text(subject: Subject, room_name: &str) -> String {
         Subject::Room => format!("the room {room_name}"),
         Subject::Event(_) => "the selected event".to_owned(),
         Subject::Sender(_) => "the sender of the selected event".to_owned(),
+        Subject::Member(_) => format!("the selected member of {room_name}"),
     };
     format!(
         "Report {what} to your homeserver's administrators. They see the report and the reason you give."
@@ -189,14 +190,80 @@ impl Workspace {
 
     /// The view name of panel `panel` in accessibility IDs.
     fn report_view(&self, panel: u64) -> &'static str {
-        let navigator = self.layout.panels().into_iter().any(|p| {
-            p.raw() == panel
-                && matches!(
-                    self.panel_kind(p),
-                    super::PanelKind::View(crate::views::ViewKind::Navigator)
-                )
-        });
-        if navigator { "navigator" } else { "timeline" }
+        let kind = self
+            .layout
+            .panels()
+            .into_iter()
+            .find(|p| p.raw() == panel)
+            .map(|p| self.panel_kind(p));
+        match kind {
+            Some(super::PanelKind::View(crate::views::ViewKind::Navigator)) => "navigator",
+            Some(super::PanelKind::Members(..)) => super::members::MEMBERS_VIEW,
+            _ => "timeline",
+        }
+    }
+
+    /// `reporting::ReportUser` in a members view: opens the report dialog
+    /// in members panel `panel` for its selected member of (`account`,
+    /// `room`), through the panel's account (D11), and focuses its reason
+    /// field. A member has no row, so the key pool asks nothing (D56).
+    pub(super) fn open_member_report(
+        &mut self,
+        panel: u64,
+        account: usize,
+        room: RoomKey,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), HostError> {
+        let user = self
+            .selected_member(panel)
+            .map(|m| m.user)
+            .ok_or(HostError::NothingSelected)?;
+        self.open_report_dialog(
+            Subject::Member(user),
+            panel,
+            account,
+            room,
+            false,
+            window,
+            cx,
+        );
+        Ok(())
+    }
+
+    /// Puts the reporting module's handlers meant for the members view on
+    /// members panel `panel`'s element, where the core resolves the module
+    /// active for the panel's account `account`. The module has no room
+    /// predicate, so the account's resolution is the room's.
+    pub(super) fn install_member_reports(
+        &self,
+        element: gpui::Stateful<gpui::Div>,
+        account: usize,
+        panel: u64,
+        cx: &gpui::App,
+    ) -> gpui::Stateful<gpui::Div> {
+        let (Some(modules), Some(model)) = (
+            cx.try_global::<crate::features::ModulesGlobal>(),
+            self.accounts.get(account),
+        ) else {
+            return element;
+        };
+        let resolutions: Vec<_> = self
+            .features
+            .resolutions(account, None)
+            .iter()
+            .filter(|(id, _)| id.as_str() == MODULE)
+            .copied()
+            .collect();
+        let here = gpui::KeyContext::parse("Members").unwrap_or_default();
+        modules.0.install_actions_where(
+            element,
+            &resolutions,
+            &model.handle,
+            None,
+            panel,
+            |entry| entry.meant_for(&here),
+        )
     }
 
     /// `reporting::ReportRoom` in the navigator: opens the report dialog in
@@ -378,7 +445,7 @@ impl Workspace {
     pub(super) fn report_snap(&self, p: u64, cx: &gpui::App) -> Option<ReportSnap> {
         let dialog = self.reports.dialogs.get(&p)?;
         let row = match dialog.subject {
-            Subject::Room => None,
+            Subject::Room | Subject::Member(_) => None,
             Subject::Event(row) | Subject::Sender(row) => Some(row.0),
         };
         Some(ReportSnap {

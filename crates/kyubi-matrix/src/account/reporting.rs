@@ -34,7 +34,7 @@ use matrix_sdk::ruma::api::error::ErrorKind;
 use matrix_sdk_ui::timeline::Timeline;
 use tokio::sync::oneshot;
 
-use super::rows::{Keys, RoomKey, RowKey};
+use super::rows::{Keys, RoomKey, RowKey, UserKey};
 use crate::key_pool::Seat;
 use crate::log_events;
 
@@ -47,6 +47,9 @@ pub enum Subject {
     Event(RowKey),
     /// The sender of a row's event (`POST /users/{userId}/report`).
     Sender(RowKey),
+    /// A member of the room, as the members view names them by the
+    /// actor's interned key (`POST /users/{userId}/report`).
+    Member(UserKey),
 }
 
 impl Subject {
@@ -55,7 +58,7 @@ impl Subject {
         match self {
             Self::Room => "room",
             Self::Event(_) => "event",
-            Self::Sender(_) => "user",
+            Self::Sender(_) | Self::Member(_) => "user",
         }
     }
 }
@@ -113,6 +116,9 @@ pub enum ReportError {
     /// The homeserver says the subject does not exist.
     #[error("the homeserver does not know what was reported")]
     NotFound,
+    /// The member's key names no user the account's actor knows.
+    #[error("the account knows no such member")]
+    NoSuchMember,
     /// The homeserver refused, or the request failed.
     #[error("the report could not be sent")]
     Request(#[source] Box<matrix_sdk::Error>),
@@ -128,6 +134,7 @@ impl ReportError {
             Self::NeedsConfirmation => "needs_confirmation",
             Self::NotSupported => "not_supported",
             Self::NotFound => "not_found",
+            Self::NoSuchMember => "no_such_member",
             Self::Request(_) => "request",
         }
     }
@@ -241,8 +248,20 @@ async fn report(
                 .map(|_| ())
                 .map_err(ReportError::from_sdk);
         }
+        // A member: no row, so no key-pool question; the user ID comes
+        // from the actor's interner and never left it.
+        Subject::Member(user) => {
+            let user_id = keys.user_id(user).ok_or(ReportError::NoSuchMember)?;
+            let request = report_user::v3::Request::new(user_id, reason);
+            return client
+                .send(request)
+                .await
+                .map(|_| ())
+                .map_err(|e| ReportError::from_sdk(e.into()));
+        }
         Subject::Event(row) | Subject::Sender(row) => row,
     };
+
     let (timeline, generation) = live(room).ok_or(ReportError::NotOpen)?;
     let event = timeline
         .items()

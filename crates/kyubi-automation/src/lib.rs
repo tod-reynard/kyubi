@@ -27,10 +27,10 @@ use interprocess::local_socket::tokio::prelude::*;
 use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOptions};
 use kyubi_automation_proto::{
     AccountSnapshot, ActionInfo, ConfirmSnapshot, DISCOVERY_DIR, Discovery, EntrySnapshot,
-    ErrorCode, FieldOutline, HintSnapshot, LogOutline, NodeSnapshot, NotificationsSnapshot,
-    PROTOCOL_VERSION, PanelModel, PanelSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
-    PollDraftSnapshot, PoolRowSnapshot, RailSnapshot, RegionSnapshot, Reply, ReportSnapshot,
-    Request, Response, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot,
+    ErrorCode, FieldOutline, HintSnapshot, LogOutline, MemberSnapshot, NodeSnapshot,
+    NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, PinnedEntrySnapshot,
+    PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot, RailSnapshot, RegionSnapshot, Reply,
+    ReportSnapshot, Request, Response, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot,
     SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, TabSnapshot,
     ThreadEntrySnapshot,
 };
@@ -1331,6 +1331,36 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 send: s.send.to_owned(),
                 account: format!("acct:{account}"),
                 text: shown(&s.text, clear),
+            }),
+        },
+        ModelSnap::Members {
+            account,
+            account_label,
+            room,
+            room_name,
+            state,
+            members,
+            selected,
+            report,
+        } => PanelModel::Members {
+            account: format!("acct:{account}"),
+            account_label: shown(account_label, clear),
+            room: format!("room:{room}"),
+            room_name: shown(room_name, clear),
+            state: (*state).to_owned(),
+            members: members
+                .iter()
+                .map(|m| MemberSnapshot {
+                    reference: format!("user:{}", m.user),
+                    name: m.display_name.as_deref().map(|n| shown(n, clear)),
+                    own: m.own,
+                })
+                .collect(),
+            selected: selected.map(|k| format!("user:{k}")),
+            report: report.as_ref().map(|r| ReportSnapshot {
+                subject: r.subject.to_owned(),
+                row: r.row.map(|k| format!("msg:{k}")),
+                reason_chars: r.reason_chars,
             }),
         },
         ModelSnap::Event {

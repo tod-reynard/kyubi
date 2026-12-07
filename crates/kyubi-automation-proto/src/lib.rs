@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 10;
+pub const PROTOCOL_VERSION: u32 = 11;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -532,6 +532,26 @@ pub enum PanelModel {
         #[serde(default)]
         send_as: Option<SendAsSnapshot>,
     },
+    /// A members view of (account, room): the room's joined members.
+    Members {
+        /// `acct:<n>`: the account the panel is bound to.
+        account: String,
+        /// That account's label, or a length marker.
+        account_label: String,
+        /// `room:<k>`.
+        room: String,
+        /// The room's name, or a length marker.
+        room_name: String,
+        /// `loading`, `shown` or `failed`.
+        state: String,
+        /// The members, in the SDK's order.
+        members: Vec<MemberSnapshot>,
+        /// `user:<k>`: the selected member.
+        selected: Option<String>,
+        /// The report dialog, while it is open (`reporting::ReportUser`).
+        #[serde(default)]
+        report: Option<ReportSnapshot>,
+    },
     /// An event panel (D68): an event a timeline had not loaded, with its
     /// context, seen through one account. Read-only.
     Event {
@@ -912,6 +932,20 @@ pub struct ReportSnapshot {
     pub row: Option<String>,
     /// How many characters the reason holds.
     pub reason_chars: usize,
+}
+
+/// One member of a members view, named by the app's interned key: no user
+/// ID.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct MemberSnapshot {
+    /// `user:<k>`.
+    #[serde(rename = "ref")]
+    pub reference: String,
+    /// The display name they set, or a length marker; none when they set
+    /// none.
+    pub name: Option<String>,
+    /// Whether the member is the panel's account.
+    pub own: bool,
 }
 
 /// The confirmation `composer.confirm_send` asks for before a send.
