@@ -2221,7 +2221,10 @@ impl Workspace {
                     this.render_timeline_row(panel, account, room, ix, &drawn)
                 }),
             )
-            .size_full()
+            // The feed's column gives the list the height left over
+            // (the gpui skill's `list` example).
+            .flex_1()
+            .w_full()
         });
         // The confirmation before acting on a pooled row, and the reply
         // target above the composer.

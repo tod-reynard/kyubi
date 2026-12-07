@@ -1311,9 +1311,14 @@ What is left:
       active is built once (`kyubi-feature-api`'s test
       `a_timeline_is_rebuilt_only_when_its_filter_would_answer_differently`).
       A module that claims a state type, or a type on the protocol deny
-      table, still rebuilds. Done when the selected event is still
-      selected after such a rebuild and the panel's other row references
-      follow it, with tests.
+      table, still rebuilds. Since 2026-12-07 the panel has its
+      `ListState` (`kyubi-ui`'s `workspace/timeline_list.rs`), and every
+      reset drops its scroll anchor: a rebuild, and also opening a room
+      whose timeline is already open, which has the actor send its rows
+      again as a reset, scroll the panel to its end, and a selection
+      kept by key may then stand off screen. Done when the selected
+      event is still selected after such a rebuild and the panel's other
+      row references follow it, with tests.
 
 - [ ] A custom event end to end: a T0 test that sends an unknown
       message-like type through `MatrixMockServer`, sees it admitted by

@@ -24,8 +24,9 @@
 //! - after a gate or a setting changed what the rows show: each panel's
 //!   selection is asked again and its list measured again, with no step;
 //! - after a move of the selection (`j`, `k`, `g g`, `shift-g`) or a
-//!   selection by key: the row answered is revealed, following the tail is
-//!   paused or resumed by `newest` (TL-7), and the watch is stepped once;
+//!   selection by key: following the tail is resumed for the newest row
+//!   and paused for any other, which is revealed (TL-7), and the watch is
+//!   stepped once. A batch leaves following to the list;
 //! - after a scroll event: its `visible_range.start` becomes the panel's
 //!   first row on screen, and the watch is stepped once.
 //!
@@ -284,10 +285,12 @@ impl Workspace {
     }
 
     /// Stores the key of the row at the place the core answered as
-    /// `panel`'s selection, none for none. A move reveals the row and
-    /// follows the tail again when it is the newest (TL-7); any answer that
-    /// is not the newest pauses following, so rows that arrive below do not
-    /// carry the selected row off screen.
+    /// `panel`'s selection, none for none. A move follows the tail again
+    /// when the row is the newest, and otherwise pauses following and
+    /// reveals the row (TL-7). After a batch, following is left to the
+    /// list: a pause there would not hold at the end, where GPUI takes up
+    /// following again in its next layout, and the receipts, read before
+    /// that layout, would see the panel off its tail for that frame.
     fn settle_selection(
         &mut self,
         panel: u64,
@@ -300,16 +303,16 @@ impl Workspace {
         let (Some(at), Some(list)) = (to, self.lists.list(panel)) else {
             return;
         };
-        match (at.newest, moved) {
-            (true, true) => list.set_follow_mode(FollowMode::Tail),
-            (false, true) => {
-                // A list still following would put its end back in the
-                // next layout.
-                list.pause_following_tail();
-                list.scroll_to_reveal_item(at.place);
-            }
-            (false, false) => list.pause_following_tail(),
-            (true, false) => {}
+        if !moved {
+            return;
+        }
+        if at.newest {
+            list.set_follow_mode(FollowMode::Tail);
+        } else {
+            // A list still following would put its end back in the next
+            // layout.
+            list.pause_following_tail();
+            list.scroll_to_reveal_item(at.place);
         }
     }
 
