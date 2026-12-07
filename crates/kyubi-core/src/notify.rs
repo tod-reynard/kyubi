@@ -52,8 +52,8 @@ mod report;
 
 pub use report::{
     AsRead, FlaggedAs, ListState, NotifyReads, NotifySession, Passed, Posted, Read, RoomEncryption,
-    SessionStep, counts_as_encrypted, muted_as_read, muted_for_badge, posted_text,
-    settings_as_read, thread_rules_apply,
+    START_ALLOWANCE_MS, SessionStep, counts_as_encrypted, muted_as_read, muted_for_badge,
+    posted_text, settings_as_read, thread_rules_apply,
 };
 
 verus! {
