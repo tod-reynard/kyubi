@@ -359,6 +359,11 @@ pub fn member_order(members: &[MemberSeen], filter: &[u32]) -> (shown: Vec<usize
 /// is in the list exactly when the filter's text stands somewhere in the
 /// member's name. The empty filter matches every name, and the empty name,
 /// which is a member without a name, matches the empty filter alone.
+///
+/// The members are no more than a `usize` counts, which holds of every
+/// slice, where `members@.len() == members.len()`. The list names a member
+/// by its place as a `usize`, and in a longer list a place past
+/// `usize::MAX` has none: `i as usize` is then some other member's place.
 pub proof fn lemma_mb1_the_filter_keeps_exactly_its_matches(
     members: Seq<MemberSeen>,
     filter: Seq<u32>,
@@ -368,6 +373,7 @@ pub proof fn lemma_mb1_the_filter_keeps_exactly_its_matches(
     requires
         spec_shown(members, filter, shown),
         0 <= i < members.len(),
+        members.len() <= usize::MAX,
     ensures
         shown.contains(i as usize) <==> spec_matches(members[i].name@, filter),
         spec_matches(members[i].name@, filter) <==> exists|at: int|
@@ -406,6 +412,11 @@ pub proof fn lemma_mb1_the_filter_keeps_exactly_its_matches(
 /// MB-2. A permutation: the list holds no place twice and none that is no
 /// member's, and without a filter it holds every member's place, so it is
 /// the members in another order, as many as were given.
+///
+/// The members are no more than a `usize` counts, as in the lemma of MB-1
+/// and as every slice is: a list of places that holds none twice holds at
+/// most `usize::MAX + 1`, so it cannot hold every place of a list with more
+/// members.
 pub proof fn lemma_mb2_the_list_is_a_permutation_of_what_the_filter_keeps(
     members: Seq<MemberSeen>,
     filter: Seq<u32>,
@@ -413,6 +424,7 @@ pub proof fn lemma_mb2_the_list_is_a_permutation_of_what_the_filter_keeps(
 )
     requires
         spec_shown(members, filter, shown),
+        members.len() <= usize::MAX,
     ensures
         shown.no_duplicates(),
         forall|k: int| 0 <= k < shown.len() ==> (#[trigger] shown[k]) < members.len(),
