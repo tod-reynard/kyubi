@@ -95,6 +95,48 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       when a commit has landed through a `ci/*` branch with every run
       green and the ruleset's state is recorded with its evidence.
 
+- [ ] `just quick` in the shared `target/quick` can answer one
+      worktree's check from another worktree's build
+      ([D72](docs/architecture.md#decision-records),
+      [testing-and-automation.md](docs/testing-and-automation.md#what-an-agent-runs-before-committing)).
+      Seen three times on 2026-12-07 by the verus-specifier's run, in a
+      worktree beside another agent's, both building into the main
+      checkout's `target/quick`. First, `just quick` passed on a commit
+      whose `pub` constant clippy refuses (`unreachable_pub`): its
+      clippy stage waited for the build directory's lock and then
+      finished without a `Checking kyubi-core` line, and the lint showed
+      at the next change of the crate. Second, a gate run that followed
+      a clippy stage exited 0 and printed no `verification results` line
+      while a lemma of the tree failed; with a core source touched right
+      before the gate, the same tree gave the failure. Third, clippy
+      stopped in `crates/kyubi-ctl/tests/ctl.rs`, which the change did
+      not touch, on a field of `kyubi_automation_proto::AccountSnapshot`
+      that this worktree's source does not have and the other worktree's
+      does (E0063): the test was compiled against the other worktree's
+      build of the crate.
+
+      The cause is inferred from the third, not read in cargo's source:
+      in one target directory cargo does not tell the two worktrees'
+      crates apart, and takes a crate as fresh when the build there is
+      newer than this worktree's files, whoever built it. Two runs in
+      build directories of their own, with this worktree alone, agree
+      with that: the gate run right after clippy, without a touch,
+      verified and printed its result, and clippy over the whole root
+      workspace passed where the shared directory had given E0063. A
+      touch of a source right before a stage gets that crate built from
+      this worktree and does nothing for the crates a change leaves
+      alone. So
+      a green `just quick` in a worktree is no evidence while another
+      worktree builds into the same directory, and its gate can pass
+      without verifying. CI is not affected. Intended outcome: each
+      worktree's `just quick` reads only its own sources, for instance
+      through a build directory per worktree (`KYUBI_QUICK_TARGET` names
+      one today; a cold run was measured at 25 minutes and 3.2 GB), or
+      the checks say when they were answered from a build they did not
+      make. Done when two worktrees that differ in a crate only one of
+      them changed each get their own result, with a test that shows it,
+      and AGENTS.md and testing-and-automation.md say what was chosen.
+
 - [ ] GitHub's Dependabot security update for `rsa` fails on every push
       to `master` (runs 47499688773, 47544222174 and 47627560085, from
       2026-12-05). Alert 1 (GHSA-c38w-74pg-36hr, RUSTSEC-2023-0071) is
@@ -716,7 +758,11 @@ What M6 built is under Done. What is left of the rules in
       `lemma_sa15_the_send_that_waits_stays`, which Verus accepted as
       committed. Then add its line to the ledger entry "Sending-account
       checks (a send that arrives while one waits is refused)" and set
-      the entry's outcome.
+      the entry's outcome. A `decreases` clause on a lemma, a loop
+      invariant and a private helper lemma or specification function are
+      the proof's to add, here and for every frozen spec of 2026-12-07:
+      none changes a specification. What is frozen is each specification
+      function's body and each `requires` and `ensures`.
     - For the shell: each of the four places takes the panel's
       `send_confirm` out, passes it as `waiting` with the arriving send
       to `hold_send` and puts `waits` back. For a `refused` send it says
@@ -1300,7 +1346,9 @@ What M6 built is under Done. What is left of the rules in
       `lemma_ct3_the_live_roots_are_those_that_answered`,
       `lemma_ct8_a_pattern_is_contained_where_it_stands` and
       `lemma_ct10_the_open_dialogs_are_those_a_panel_holds`. Prove them
-      without changing a specification, and confirm the twelve Verus
+      without changing a specification (loop invariants, `decreases`
+      clauses on the lemmas and private helper lemmas are the proof's to
+      add), and confirm the twelve Verus
       accepted as committed (`root_source`, `of_process`, `text_gone`,
       `focus_matches`, `has_acct_prefix`, `revision_reached`,
       `dialog_role` and the lemmas of CT-1, CT-4, CT-5, CT-6 and CT-9).

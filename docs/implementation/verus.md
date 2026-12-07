@@ -527,6 +527,42 @@ M6 shell work had left in shell crates); each is in its ledger entry.
   failed" unless it is run from the repository's directory, where rustup
   picks the pinned toolchain.
 
+### Findings of 2026-12-07
+
+Found by the first run of the verus-specifier
+([D71](../architecture.md#decision-records)): the frozen specs of NT-16,
+SA-15, SH-14, SH-15 and `kyubi-core::ctl`; each is in its ledger entry.
+
+- **Slices of byte slices and structs with borrowed fields pass the
+  API-safety check.** `&[&[u8]]` and `&[AccountSeen<'_>]`, whose fields
+  are `&'a [u8]`, are arguments of public functions, and a specification
+  function takes `Seq<&[u8]>` and `Seq<AccountSeen<'_>>` (`ctl`). Text
+  compared as its UTF-8 bytes needs none of `str`'s methods.
+- **A `pub` item in a private submodule needs its re-export.** Clippy's
+  `unreachable_pub` refuses a `pub const` of `notify::report` that
+  `notify` does not `pub use`. Verus accepts it, so only the lint stage
+  shows it.
+- **A helper of a private submodule is shared by a `pub(crate) use`.**
+  `settings::seqs::bytes_eq` is proved once; `settings` re-exports it to
+  the crate and `ctl` calls it, where earlier modules each wrote a
+  comparison of their own.
+- **A frozen spec's loop takes a `decreases` and no invariant.** Verus
+  then reports the body's obligations (postconditions, index bounds,
+  overflow) and nothing about the specification, and counts the loop
+  apart from its function: thirteen functions gave 17 errors.
+  `Vec::is_empty` is specified, which clippy asks for in place of a
+  comparison of `len()` with zero, and clippy takes a `match` on
+  `len()`.
+- **A prefix and a role compared with byte literals verify without a
+  hint**: `has_acct_prefix` against `seq![b'a', ..].is_prefix_of(..)`,
+  and `dialog_role` with two arrays through `as_slice` and `bytes_eq`.
+- **A new module is drafted fastest outside the crate.** A root file
+  with `pub mod ctl;` and a copy of the one function it imports ran in
+  about 10 s with the API-safety check, against three and a half minutes
+  for the gate while another agent was building.
+- **A run can be answered from another worktree's build** in the shared
+  `target/quick` (gotcha 10 below, and TODO.md).
+
 ## Limits and attributes
 
 From [Proof maintenance](../verification.md#proof-maintenance)
@@ -678,7 +714,16 @@ skill's own gotchas cover Verus in general.
     unchanged sources can be a cargo cache hit that prints no
     `verification results` line. Touch a source file before reading a
     result. A focused run is a cache hit too when only the Verus
-    arguments change.
+    arguments change. In the shared `target/quick` the hit can come from
+    another worktree's build (seen 2026-12-07, with a second agent
+    building there): a gate run exited 0 without a result line while a
+    lemma of the tree failed, and `just quick`'s clippy stage reported
+    `kyubi-core` fresh and missed a lint. Touch a source of the crate
+    right before clippy and again right before the gate, and read the
+    log for this worktree's path in `Checking kyubi-core` and for the
+    result line. A touch does nothing for the crates a change leaves
+    alone, which can still come from the other worktree
+    ([TODO.md](../../TODO.md), Workspace).
 11. **A match arm with both an or-pattern and a guard is refused by
     Verus** at the pinned release; split it into one arm per pattern.
 12. **Windows Defender can quarantine `verus.exe`.** On 2026-11-30 it
