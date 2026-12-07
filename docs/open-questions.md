@@ -1714,6 +1714,15 @@ document in brackets at the end of an entry is the one that raised it.
   `org.nspasteboard.ConcealedType`, `x-kde-passwordManagerHint`)? If
   not, secret copies need platform clipboard code in `kyubi-ui`.
   [privacy-and-security.md]
+  *Answered from source, 2026-12-07 (M6): no, on Windows.*
+  gpui-pre-windows 0.3.14's `write_to_clipboard` (`src/clipboard.rs`)
+  writes `CF_UNICODETEXT`, and for a string with metadata its own two
+  registered formats ("GPUI internal text hash", "GPUI internal
+  metadata"), and no format a caller names. So a secret copy bypasses
+  GPUI: `kyubi_ui::secret_clipboard` opens the Windows clipboard itself
+  and places the three marking formats beside the text. macOS and Linux
+  were not read; there the copy is refused until their marking is built
+  (TODO.md, "Secret copies on macOS and Linux").
 - **Q41. Timeouts with a custom HTTP client.** When matrix-sdk 0.20 gets
   a `reqwest::Client` through `http_client()`, do `RequestConfig`
   timeouts still apply per request, or must every timeout be set on the

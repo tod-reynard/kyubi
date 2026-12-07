@@ -416,6 +416,23 @@ What M6 built is under Done. What is left of the rules in
       in a minimized window. No kyubi control is invocable in
       AccessKit's sense yet (clickable, with no selected, toggled or
       expanded state). Done when one is, and the `a11y` tier presses it.
+- [ ] Secret copies on macOS and Linux
+      ([privacy-and-security.md, Clipboard](docs/privacy-and-security.md#clipboard)).
+      `kyubi_ui::secret_clipboard` marks a copy on Windows only (Q40,
+      2026-12-07); elsewhere it refuses the copy, so the recovery key
+      cannot be copied there at all. Left:
+      `org.nspasteboard.ConcealedType` and `TransientType` on macOS,
+      `x-kde-passwordManagerHint` on Linux (X11 and Wayland), each
+      through platform code beside the Windows module. Done when a copy
+      on each platform carries its markers, read back from outside the
+      process.
+- [ ] `privacy.clipboard.secret_clear_secs` and
+      `privacy.clipboard.mark_messages` as registered settings
+      ([privacy-and-security.md, Defaults](docs/privacy-and-security.md#defaults)).
+      Neither is registered, so a secret copy is cleared after the
+      default's 45 seconds, a constant in `kyubi-ui`, and copied message
+      text is never marked. Done when both are registered with their
+      scopes and the clear step reads the setting.
 - [ ] Masked inputs. No password, passphrase or recovery-key field
       exists yet; login takes its password as action arguments. Done
       when each such field sets `InputAccessibility::with_value_exposed

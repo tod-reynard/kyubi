@@ -3236,6 +3236,21 @@ that bypasses GPUI's clipboard, unless the pinned snapshot turns out to
 support custom formats
 ([Q40](open-questions.md#settled-by-a-test-or-prototype)).
 
+*Built, 2026-12-07 (M6), on Windows.* GPUI's clipboard cannot carry the
+marking (Q40, answered from source). `kyubi_ui::secret_clipboard` copies
+a secret with Win32 calls of its own: the text as `CF_UNICODETEXT` and
+the three registered formats of the table, each a DWORD 0. It keeps the
+clipboard's sequence number after the copy, never the text, and the view
+that copied asks it 45 seconds later to empty the clipboard, which it
+does only while that number is still the clipboard's, read with the
+clipboard held open. A copy another program makes in the moment between
+kyubi's close and its read of the number would be taken for kyubi's
+(inferred, not tested). On macOS and Linux the copy is refused with an
+error and nothing reaches the clipboard: a secret is never copied
+unmarked. Not built: the marking on macOS and Linux, and
+`privacy.clipboard.secret_clear_secs` as a registered setting, so the 45
+seconds are its default, fixed (TODO.md).
+
 ## Defaults
 
 All keys are provisional and must match

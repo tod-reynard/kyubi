@@ -1,0 +1,263 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Copying a secret, such as a recovery key, to the clipboard marked as
+//! sensitive, and clearing it later if it is still there
+//! ([privacy-and-security.md, Clipboard](../../docs/privacy-and-security.md#clipboard)).
+//!
+//! GPUI's clipboard cannot carry the marking: gpui-pre-windows 0.3.14's
+//! `write_to_clipboard` puts `CF_UNICODETEXT` and its own two registered
+//! formats ("GPUI internal text hash", "GPUI internal metadata") and no
+//! other (`src/clipboard.rs`, read 2026-12-07; Q40). So a secret never goes
+//! through `cx.write_to_clipboard`: it goes through [`copy_secret`], which
+//! on Windows opens the clipboard itself and places, beside the text, the
+//! registered formats `ExcludeClipboardContentFromMonitorProcessing`,
+//! `CanIncludeInClipboardHistory` (DWORD 0) and `CanUploadToCloudClipboard`
+//! (DWORD 0). Where the marking is not built (macOS and Linux) the copy is
+//! refused with [`ClipboardError::Unsupported`]: a secret is never copied
+//! unmarked.
+//!
+//! What is kept of a copy is the clipboard's sequence number after it, a
+//! [`SecretCopy`], never the text. [`clear_if_current`] empties the
+//! clipboard only while that number is still the clipboard's, so a later
+//! copy by the user is never wiped.
+//!
+//! Views reach the clipboard through [`SecretClipboardGlobal`] when a test
+//! installs one, and through the platform otherwise, so a view test never
+//! touches the real clipboard.
+
+use std::rc::Rc;
+
+/// A secret copy the clipboard may still hold: the clipboard's sequence
+/// number just after it. It holds nothing of the secret.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SecretCopy {
+    sequence: u32,
+}
+
+impl SecretCopy {
+    /// A copy with this sequence number, for a test's clipboard.
+    #[must_use]
+    pub fn new(sequence: u32) -> Self {
+        Self { sequence }
+    }
+
+    /// Its sequence number.
+    #[must_use]
+    pub fn sequence(self) -> u32 {
+        self.sequence
+    }
+}
+
+/// Why a secret was not copied or cleared. Messages hold nothing of it.
+#[derive(Debug, thiserror::Error, Clone, Copy, PartialEq, Eq)]
+pub enum ClipboardError {
+    /// This platform's clipboard cannot be marked yet, so nothing was copied.
+    #[error("this platform's clipboard cannot mark a secret yet, so nothing was copied")]
+    Unsupported,
+    /// The operating system refused a clipboard call.
+    #[error("the clipboard could not be used")]
+    Os,
+}
+
+/// Where a secret copy goes: the platform's clipboard, or a test's.
+pub trait SecretClipboard {
+    /// Places `text` on the clipboard, marked as sensitive.
+    ///
+    /// # Errors
+    ///
+    /// [`ClipboardError::Unsupported`] where marking is not built, and
+    /// [`ClipboardError::Os`] when a clipboard call fails.
+    fn copy(&self, text: &str) -> Result<SecretCopy, ClipboardError>;
+
+    /// Empties the clipboard if `copy` is still its content; says whether it
+    /// did.
+    ///
+    /// # Errors
+    ///
+    /// As for [`SecretClipboard::copy`].
+    fn clear_if_current(&self, copy: SecretCopy) -> Result<bool, ClipboardError>;
+}
+
+/// The secret clipboard a test installs; without one, views use the
+/// platform's ([`Platform`]).
+#[derive(Clone)]
+pub struct SecretClipboardGlobal(pub Rc<dyn SecretClipboard>);
+
+impl gpui::Global for SecretClipboardGlobal {}
+
+/// The platform's clipboard.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Platform;
+
+impl SecretClipboard for Platform {
+    fn copy(&self, text: &str) -> Result<SecretCopy, ClipboardError> {
+        copy_secret(text)
+    }
+
+    fn clear_if_current(&self, copy: SecretCopy) -> Result<bool, ClipboardError> {
+        clear_if_current(copy)
+    }
+}
+
+/// The clipboard views use: the test's, if one is installed, else the
+/// platform's.
+pub fn current(cx: &gpui::App) -> Rc<dyn SecretClipboard> {
+    cx.try_global::<SecretClipboardGlobal>().map_or_else(
+        || Rc::new(Platform) as Rc<dyn SecretClipboard>,
+        |g| Rc::clone(&g.0),
+    )
+}
+
+/// Places `text` on the platform's clipboard, marked as sensitive.
+///
+/// # Errors
+///
+/// [`ClipboardError::Unsupported`] on macOS and Linux, where the marking is
+/// not built; [`ClipboardError::Os`] when a Windows clipboard call fails.
+pub fn copy_secret(text: &str) -> Result<SecretCopy, ClipboardError> {
+    platform::copy(text).map(|sequence| SecretCopy { sequence })
+}
+
+/// Empties the platform's clipboard if `copy` is still its content.
+///
+/// # Errors
+///
+/// As for [`copy_secret`].
+pub fn clear_if_current(copy: SecretCopy) -> Result<bool, ClipboardError> {
+    platform::clear_if_current(copy.sequence)
+}
+
+#[cfg(windows)]
+#[expect(
+    unsafe_code,
+    reason = "Win32 clipboard calls that mark a secret copy (D35; privacy-and-security.md, Clipboard)"
+)]
+mod platform {
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::DataExchange::{
+        CloseClipboard, EmptyClipboard, GetClipboardSequenceNumber, OpenClipboard,
+        RegisterClipboardFormatW, SetClipboardData,
+    };
+    use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+    use windows::Win32::System::Ole::CF_UNICODETEXT;
+    use windows::core::{Owned, PCWSTR, w};
+
+    use super::ClipboardError;
+
+    /// The registered formats that mark a copy, each with a DWORD 0
+    /// (learn.microsoft.com, Clipboard Formats, "Cloud Clipboard and
+    /// Clipboard History Formats").
+    const MARKS: [PCWSTR; 3] = [
+        w!("ExcludeClipboardContentFromMonitorProcessing"),
+        w!("CanIncludeInClipboardHistory"),
+        w!("CanUploadToCloudClipboard"),
+    ];
+
+    /// The clipboard, open for this thread until dropped.
+    struct Open;
+
+    impl Open {
+        fn new() -> Result<Self, ClipboardError> {
+            // SAFETY: no window owns the clipboard while it is open (a null
+            // owner is allowed), and `Drop` closes it on every path.
+            unsafe { OpenClipboard(None) }.map_err(|_os| ClipboardError::Os)?;
+            Ok(Self)
+        }
+    }
+
+    impl Drop for Open {
+        fn drop(&mut self) {
+            // SAFETY: this thread opened the clipboard in `Open::new`.
+            let _closed = unsafe { CloseClipboard() };
+        }
+    }
+
+    /// Hands `data` to the open clipboard as `format`, in a moveable global
+    /// block the system owns once the call succeeds.
+    fn put<T: Copy>(format: u32, data: &[T]) -> Result<(), ClipboardError> {
+        let size = size_of_val(data);
+        // SAFETY: a plain allocation of `size` bytes; the block is freed by
+        // `Owned` unless the clipboard takes it below.
+        let global =
+            unsafe { GlobalAlloc(GMEM_MOVEABLE, size) }.map_err(|_os| ClipboardError::Os)?;
+        // SAFETY: `global` is a live block this function allocated.
+        let global = unsafe { Owned::new(global) };
+        // SAFETY: `global` is a live moveable block; the lock is undone
+        // below.
+        let ptr = unsafe { GlobalLock(*global) };
+        if ptr.is_null() {
+            return Err(ClipboardError::Os);
+        }
+        // SAFETY: `ptr` points at `size` writable bytes, which `data` fills
+        // exactly; the two do not overlap.
+        unsafe {
+            std::ptr::copy_nonoverlapping(data.as_ptr().cast::<u8>(), ptr.cast::<u8>(), size);
+        }
+        // SAFETY: the block was locked once above. Its result says whether
+        // the lock count reached zero, which it must, and is not an error.
+        let _unlocked = unsafe { GlobalUnlock(*global) };
+        // SAFETY: the clipboard is open (the caller holds `Open`) and was
+        // emptied by this thread, and `global` is a moveable block holding
+        // the data of `format`.
+        unsafe { SetClipboardData(format, Some(HANDLE(global.0))) }
+            .map_err(|_os| ClipboardError::Os)?;
+        // The system owns the block now.
+        let _owned_by_the_system = std::mem::ManuallyDrop::new(global);
+        Ok(())
+    }
+
+    pub(super) fn copy(text: &str) -> Result<u32, ClipboardError> {
+        let mut wide: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
+        let put_all = (|| {
+            let _open = Open::new()?;
+            // SAFETY: this thread holds the clipboard open.
+            unsafe { EmptyClipboard() }.map_err(|_os| ClipboardError::Os)?;
+            put(u32::from(CF_UNICODETEXT.0), &wide)?;
+            for name in MARKS {
+                // SAFETY: `name` is a static NUL-terminated wide string.
+                let format = unsafe { RegisterClipboardFormatW(name) };
+                if format == 0 {
+                    return Err(ClipboardError::Os);
+                }
+                put(format, &[0_u32])?;
+            }
+            Ok(())
+        })();
+        // Best effort: the text's own copy here does not outlive the call.
+        wide.fill(0);
+        std::hint::black_box(&wide);
+        put_all?;
+        // Read once the clipboard is closed, so it counts every change this
+        // copy made. A copy by another program in the moment between the
+        // close and this read would be taken for kyubi's, and cleared later.
+        // SAFETY: no precondition.
+        Ok(unsafe { GetClipboardSequenceNumber() })
+    }
+
+    pub(super) fn clear_if_current(sequence: u32) -> Result<bool, ClipboardError> {
+        let _open = Open::new()?;
+        // While the clipboard is open no other program can change it, so
+        // the check and the clear see the same content.
+        // SAFETY: no precondition.
+        if unsafe { GetClipboardSequenceNumber() } != sequence {
+            return Ok(false);
+        }
+        // SAFETY: this thread holds the clipboard open.
+        unsafe { EmptyClipboard() }.map_err(|_os| ClipboardError::Os)?;
+        Ok(true)
+    }
+}
+
+#[cfg(not(windows))]
+mod platform {
+    use super::ClipboardError;
+
+    pub(super) fn copy(_text: &str) -> Result<u32, ClipboardError> {
+        Err(ClipboardError::Unsupported)
+    }
+
+    pub(super) fn clear_if_current(_sequence: u32) -> Result<bool, ClipboardError> {
+        Err(ClipboardError::Unsupported)
+    }
+}
