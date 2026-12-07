@@ -789,6 +789,58 @@ to KT-18; each is in its ledger entry.
   place, with a single lemma that ties the list to the places
   (`keys::conflicts::spec_finding_at`, KT-18).
 
+Found by the verus-prover's run on those frozen specs (M6 R4-B), the
+same day; each is in its ledger entry.
+
+- **A lemma over a `Seq` that turns a place into a `usize` needs a bound
+  on the `Seq`'s length.** Verus reads `i as usize` for an `int` as
+  `clip(usize, i)` (an expanded error shows it), which past `usize::MAX`
+  is some other place, so `shown.contains(i as usize)` says nothing of
+  member `i`. Three frozen lemmas (MB-1, MB-2, KT-17) cannot be proved
+  as written for that reason; with the length bounded by `usize::MAX` in
+  their `requires` they verified. The exec functions are not affected: a
+  slice's length is a `usize`.
+- **An `assert forall` discharges a postcondition only over the same
+  terms.** In `composer::lemma_behind_from` an `assert forall` written
+  over a `let` name for `spec_behind(..)` passed, and the postcondition,
+  the same formula over the expression, still failed: the postcondition
+  is proved through a term that never becomes ground. Written over the
+  expression itself it verified.
+- **A lemma can fail with every one of its conclusions proved.**
+  `--expand-errors` marked each of six clauses of a first
+  `composer::lemma_before` as proved while the lemma failed ("Verus
+  failed to prove an assertion even though all of its sub-assertions
+  succeeded"); split into a lemma for membership and one for order, both
+  verified. A lemma that drew five conclusions about one concatenation
+  exceeded the rlimit; one lemma for the layout of its parts, with three
+  private specification functions that name them, and one lemma for each
+  conclusion verified, the largest at about 1.1 million rlimit units.
+  `--time-expanded --output-json` gives each function's units under
+  `"times-ms".smt."smt-run-module-times"[]."function-breakdown"[]`.
+- **vstd's lemmas about `contains` after `push` and `+` are not
+  broadcast by default**: `group_seq_properties` is not part of
+  `group_vstd_default` at the pinned release.
+  `broadcast use vstd::seq_lib::lemma_seq_contains_after_push;` at the
+  start of a lemma's body brings one in for that lemma alone, and the
+  plain build takes it.
+- **Two lists of the same items, each strictly ordered, are one list**,
+  and the order need not be total. MB-5 and BC-4 were proved by one
+  induction: the first item of each list comes before every later item
+  of its list, so by asymmetry the two first items are one, and the rest
+  are lists of the same items. Give the membership equivalence a trigger
+  on each side
+  (`#![trigger one.contains(x)] #![trigger other.contains(x)]`), or the
+  witnesses of one side are never found.
+- **A unit function may not end in a `proof` block**: clippy's
+  `semicolon_if_nothing_returned` refuses it, as it refuses one that
+  ends a branch (the finding of 2026-12-05). Call the lemma before the
+  last loop and carry its conclusion in the loop's invariant
+  (`theme::check_surface`, `keys::conflicts::probe_findings`).
+- **A loop that returns what it read before the loop** needs the tie in
+  its invariant: `override_at` returns from inside its loop, and its
+  postcondition, about `probe`, failed until the invariant said
+  `matched@ == probe.matched@`.
+
 ## Limits and attributes
 
 From [Proof maintenance](../verification.md#proof-maintenance)

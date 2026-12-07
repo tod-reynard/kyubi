@@ -6368,9 +6368,11 @@ mode)"), each for the owner to confirm:
 - KT-8. The length of a label is counted in `usize` and the reach of the
   alphabet in `u128`, so neither overflows for any number of targets.
 
-**Conflict findings** (specified 2026-12-07 by the verus-specifier,
-frozen for the verus-prover; ledger entry "Keyboard tools (keymap
-conflict findings)"), the home this document proposed for them. "GPUI's
+**Conflict findings** (specified 2026-12-07 by the verus-specifier, and
+proved by the verus-prover the same day but for the first clause of
+KT-17's lemma, which needs a length bound on the keymap
+([TODO.md](../TODO.md)); ledger entry "Keyboard tools (keymap conflict
+findings)"), the home this document proposed for them. "GPUI's
 predicates are boolean expressions, so overlap between two predicates is
 not decidable by inspecting them. kyubi checks bindings against the
 context stacks it actually produces instead": for every registered stack
@@ -7977,7 +7979,7 @@ pub fn vote_ballot(poll: &Poll, ends: &[PollEnd], responses: &[PollResponse], ow
                    backfill: Backfill, queued: &[Vec<u64>], answer: u64)
     -> (r: Result<Vec<u64>, VoteRefusal>);
 
-// Added 2026-12-07 (PL-20 to PL-25), frozen for the verus-prover.
+// Added 2026-12-07 (PL-20 to PL-25), proved the same day.
 pub const BACKFILL_RETRIES: u32 = 5;
 pub const BACKFILL_FIRST_WAIT_SECS: u32 = 30;
 pub struct RetryWait { pub secs: u32, pub failure: u32 }
@@ -8155,13 +8157,13 @@ timers, or drop their reports (**Not proved**, below).
   answer in, in a poll of more than one selection with room left, keeps
   them all beside the new one.
 - PL-20. One back-fill at a time (added 2026-12-07 with PL-21 to PL-25,
-  frozen for the verus-prover). A `BackfillWatch` asks for a back-fill
-  only from a failed one: never while one is running, and never once the
-  poll is complete, which no step leaves. Each back-fill it asks for
-  gets the next number, and the end of a back-fill is taken only while
-  one is running and only under that back-fill's number; any other end
-  changes nothing. An end that brought every page completes the poll,
-  and one that did not leaves it failed.
+  and proved by the verus-prover the same day). A `BackfillWatch` asks
+  for a back-fill only from a failed one: never while one is running,
+  and never once the poll is complete, which no step leaves. Each
+  back-fill it asks for gets the next number, and the end of a back-fill
+  is taken only while one is running and only under that back-fill's
+  number; any other end changes nothing. An end that brought every page
+  completes the poll, and one that did not leaves it failed.
 - PL-21. A failure waits, longer each time. The end of a back-fill gives
   a wait exactly when it is taken as a failure and the poll's failures,
   this one included, are at most five (`BACKFILL_RETRIES`). The wait
@@ -9294,9 +9296,9 @@ then a separator is a command with an empty name, which no command has:
 the composer says so and sends nothing.
 
 **Mentions and `escape`** (specified 2026-12-07 by the verus-specifier,
-frozen for the verus-prover; ledger entry "The composer's draft (mention
-ranges and the order of `escape`)"). Two more decisions of the composer
-are over plain data
+and proved by the verus-prover the same day; ledger entry "The
+composer's draft (mention ranges and the order of `escape`)"). Two more
+decisions of the composer are over plain data
 ([ui-and-keyboard.md](ui-and-keyboard.md#what-kyubi-core-decides)): "A
 chosen mention is an atomic range in the draft model (deleted as a unit,
 kept in place by edits around it). How an edit moves or removes the
@@ -10274,10 +10276,10 @@ colour channels (D15). It uses an integer table for sRGB linearization,
 so it needs no floating point"
 ([ui-and-keyboard.md](ui-and-keyboard.md#theme-files-and-tokens)). That
 function is `kyubi-core::theme::contrast_findings`, specified 2026-12-07
-by the verus-specifier and frozen for the verus-prover (ledger entry
-"Theme contrast"). No shell code calls it yet: `kyubi-ui`'s `theme.rs`
-still holds M1's placeholder colours under its own names, and the
-built-in themes' values wait on
+by the verus-specifier and proved by the verus-prover the same day
+(ledger entry "Theme contrast"). No shell code calls it yet:
+`kyubi-ui`'s `theme.rs` still holds M1's placeholder colours under its
+own names, and the built-in themes' values wait on
 [Q117](open-questions.md#for-the-user).
 
 **Account badge shapes are not specified, because the design has none.**
@@ -10401,8 +10403,10 @@ members view"): "inputs each member's key, display name, power level and
 creator flag, and the filter text; wanted property: the order is a
 permutation of the members, total and stable, and a filter keeps exactly
 the members it matches", with creators first as MSC4289 asks. Specified
-2026-12-07 by the verus-specifier and frozen for the verus-prover
-(ledger entry "Member order and filter"). No shell code calls it yet.
+2026-12-07 by the verus-specifier, and proved by the verus-prover the
+same day but for one clause each of the lemmas of MB-1 and MB-2, which
+need a length bound on the members ([TODO.md](../TODO.md)) (ledger entry
+"Member order and filter"). No shell code calls it yet.
 
 *Sketch (as frozen):*
 
@@ -10492,7 +10496,7 @@ view's selection goes when the list changes under it is not decided
 here: the view keeps an index, which the navigator's `move_selection`
 (NV-1 to NV-5) moves. The frozen body places each member with a pass
 over the list so far, which is quadratic; MB-5 fixes the answer, so the
-prover may sort otherwise.
+prover may sort otherwise. The proof of 2026-12-07 kept the frozen body.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 

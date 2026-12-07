@@ -332,6 +332,30 @@ pub closed spec fn spec_mentions_after(mentions: Seq<Mention>, edit: DraftEdit) 
     }
 }
 
+/// The mentions kept before the carried edit.
+closed spec fn spec_kept(mentions: Seq<Mention>, edit: DraftEdit) -> Seq<Mention> {
+    spec_before(mentions, spec_carried_start(mentions, edit), mentions.len() as int)
+}
+
+/// The mentions behind the carried edit, moved.
+closed spec fn spec_moved(mentions: Seq<Mention>, edit: DraftEdit) -> Seq<Mention> {
+    spec_behind(
+        mentions,
+        spec_carried_end(mentions, edit),
+        spec_edit_delta(mentions, edit),
+        mentions.len() as int,
+    )
+}
+
+/// Where the moved mentions begin in the list after the edit.
+closed spec fn spec_lead(mentions: Seq<Mention>, edit: DraftEdit) -> int {
+    spec_kept(mentions, edit).len() + if edit.mention {
+        1int
+    } else {
+        0int
+    }
+}
+
 /// SL-6. Why an edit is not carried out, and `None` when it is: the first
 /// of the faults that holds, in the order of [`EditFault`]'s variants.
 pub closed spec fn spec_edit_fault(len: int, mentions: Seq<Mention>, edit: DraftEdit) -> Option<
@@ -467,6 +491,15 @@ fn mentions_ok(len: usize, mentions: &[Mention]) -> (ok: bool)
     let mut floor: usize = 0;
     let mut i: usize = 0;
     while i < mentions.len()
+        invariant
+            i <= mentions@.len(),
+            i == 0 ==> floor == 0,
+            i > 0 ==> floor == mentions@[i - 1].end,
+            forall|j: int|
+                0 <= j < i ==> (#[trigger] mentions@[j]).start < mentions@[j].end
+                    && mentions@[j].end <= len && mentions@[j].end <= floor,
+            forall|j: int, k: int|
+                0 <= j < k < i ==> (#[trigger] mentions@[j]).end <= (#[trigger] mentions@[k]).start,
         decreases mentions.len() - i,
     {
         let mention = mentions[i];
@@ -486,6 +519,13 @@ fn snap_start(mentions: &[Mention], at: usize) -> (snapped: usize)
 {
     let mut i: usize = 0;
     while i < mentions.len()
+        invariant
+            i <= mentions@.len(),
+            spec_snap_start(mentions@, at as int, i as int) == spec_snap_start(
+                mentions@,
+                at as int,
+                0,
+            ),
         decreases mentions.len() - i,
     {
         let mention = mentions[i];
@@ -504,6 +544,9 @@ fn snap_end(mentions: &[Mention], at: usize) -> (snapped: usize)
 {
     let mut i: usize = 0;
     while i < mentions.len()
+        invariant
+            i <= mentions@.len(),
+            spec_snap_end(mentions@, at as int, i as int) == spec_snap_end(mentions@, at as int, 0),
         decreases mentions.len() - i,
     {
         let mention = mentions[i];
@@ -527,9 +570,16 @@ fn mentions_after(mentions: &[Mention], edit: DraftEdit, start: usize, end: usiz
     ensures
         after@ == spec_mentions_after(mentions@, edit),
 {
+    let ghost len = choose|len: int| spec_edit_fault(len, mentions@, edit) is None;
+    proof {
+        lemma_carried(len, mentions@, edit);
+    }
     let mut after: Vec<Mention> = Vec::new();
     let mut i: usize = 0;
     while i < mentions.len()
+        invariant
+            i <= mentions@.len(),
+            after@ == spec_before(mentions@, start as int, i as int),
         decreases mentions.len() - i,
     {
         let mention = mentions[i];
@@ -541,8 +591,22 @@ fn mentions_after(mentions: &[Mention], edit: DraftEdit, start: usize, end: usiz
     if edit.mention {
         after.push(Mention { start, end: start + edit.inserted });
     }
+    let ghost prefix = after@;
     let mut j: usize = 0;
     while j < mentions.len()
+        invariant
+            j <= mentions@.len(),
+            start == spec_carried_start(mentions@, edit),
+            end == spec_carried_end(mentions@, edit),
+            start <= end <= len,
+            len - (end - start) + edit.inserted <= usize::MAX,
+            spec_mentions_ok(len, mentions@),
+            after@ == prefix + spec_behind(
+                mentions@,
+                end as int,
+                spec_edit_delta(mentions@, edit),
+                j as int,
+            ),
         decreases mentions.len() - j,
     {
         let mention = mentions[j];
@@ -582,6 +646,9 @@ fn carry(len: usize, mentions: &[Mention], edit: DraftEdit) -> (r: Result<Edited
     } else {
         snap_start(mentions, edit.start)
     };
+    proof {
+        lemma_carried(len as int, mentions@, edit);
+    }
     let kept = len - (end - start);
     match kept.checked_add(edit.inserted) {
         None => Err(EditFault::TooLong),
@@ -650,6 +717,9 @@ pub fn edit_mentions(len: usize, mentions: &[Mention], edit: DraftEdit) -> (r: R
     } else if edit.mention && edit.inserted == 0 {
         Err(EditFault::EmptyMention)
     } else {
+        proof {
+            lemma_sl6_an_edit_leaves_a_mention_list(len as int, mentions@, edit);
+        }
         carry(len, mentions, edit)
     }
 }
@@ -716,6 +786,12 @@ pub proof fn lemma_sl6_an_edit_leaves_a_mention_list(
             0 <= i < j < mentions.len() ==> (#[trigger] mentions[i]).end <= (
             #[trigger] mentions[j]).start),
 {
+    if spec_mentions_ok(len, mentions) && edit.start <= edit.end && edit.end <= len {
+        lemma_carried(len, mentions, edit);
+    }
+    if spec_edit_fault(len, mentions, edit) is None {
+        lemma_after_ok(len, mentions, edit);
+    }
 }
 
 /// SL-7. A mention is atomic: of an edit that is carried out, every mention
@@ -740,6 +816,7 @@ pub proof fn lemma_sl7_no_edit_cuts_a_mention(
             ||| (start <= mentions[i].start && mentions[i].end <= end && start < end)
         }),
 {
+    lemma_carried(len, mentions, edit);
 }
 
 /// SL-7 and SL-9. Where the carried edit lies. A replacement or a deletion
@@ -780,6 +857,7 @@ pub proof fn lemma_sl7_the_carried_edit_takes_whole_mentions(
         forall|mention: Mention, at: int| #[trigger]
             spec_inside(mention, at) <==> mention.start < at < mention.end,
 {
+    lemma_carried(len, mentions, edit);
 }
 
 /// SL-8. An untouched mention is kept with its text: a mention before the
@@ -807,6 +885,7 @@ pub proof fn lemma_sl8_an_untouched_mention_keeps_its_text(
                     && after[k].end == mentions[i].end + delta
         }),
 {
+    lemma_after_keeps(len, mentions, edit, i);
 }
 
 /// SL-8. Nothing else is a mention afterwards: every mention of the list
@@ -847,6 +926,8 @@ pub proof fn lemma_sl8_every_mention_afterwards_is_an_old_one_or_the_new_one(
                 edit,
             )[n].end == spec_carried_start(mentions, edit) + edit.inserted,
 {
+    lemma_after_from(len, mentions, edit, k);
+    lemma_after_shape(len, mentions, edit);
 }
 
 /// SL-10. One thing a press, in the design's order: the menu is closed
@@ -888,6 +969,418 @@ pub proof fn lemma_sl11_four_presses_leave_the_composer(
             && !second.replying,
         spec_escape_step(first) is Leave ==> second == first,
 {
+}
+
+/// Where `spec_snap_start` lands: at `at` when no mention from place `from`
+/// on holds it inside, and otherwise at the start of one that does.
+proof fn lemma_snap_start(mentions: Seq<Mention>, at: int, from: int)
+    requires
+        0 <= from <= mentions.len(),
+    ensures
+        ((forall|j: int| from <= j < mentions.len() ==> !spec_inside(#[trigger] mentions[j], at))
+            && spec_snap_start(mentions, at, from) == at) || (exists|j: int|
+            from <= j < mentions.len() && spec_inside(#[trigger] mentions[j], at)
+                && spec_snap_start(mentions, at, from) == mentions[j].start),
+    decreases mentions.len() - from,
+{
+    if from < mentions.len() {
+        lemma_snap_start(mentions, at, from + 1);
+    }
+}
+
+/// Where `spec_snap_end` lands: at `at` when no mention from place `from`
+/// on holds it inside, and otherwise at the end of one that does.
+proof fn lemma_snap_end(mentions: Seq<Mention>, at: int, from: int)
+    requires
+        0 <= from <= mentions.len(),
+    ensures
+        ((forall|j: int| from <= j < mentions.len() ==> !spec_inside(#[trigger] mentions[j], at))
+            && spec_snap_end(mentions, at, from) == at) || (exists|j: int|
+            from <= j < mentions.len() && spec_inside(#[trigger] mentions[j], at) && spec_snap_end(
+                mentions,
+                at,
+                from,
+            ) == mentions[j].end),
+    decreases mentions.len() - from,
+{
+    if from < mentions.len() {
+        lemma_snap_end(mentions, at, from + 1);
+    }
+}
+
+/// Where the carried edit lies, for a mention list and an edit within the
+/// draft: within the draft, around what was given, each end moved only to
+/// the bound of the mention that held it, and every mention wholly before,
+/// behind or within it.
+proof fn lemma_carried(len: int, mentions: Seq<Mention>, edit: DraftEdit)
+    requires
+        spec_mentions_ok(len, mentions),
+        edit.start <= edit.end <= len,
+    ensures
+        ({
+            let start = spec_carried_start(mentions, edit);
+            let end = spec_carried_end(mentions, edit);
+            &&& 0 <= start <= end <= len
+            &&& edit.start < edit.end ==> start <= edit.start && edit.end <= end && start < end
+            &&& edit.start == edit.end ==> start == end
+            &&& edit.start < edit.end ==> start == edit.start || exists|i: int|
+                0 <= i < mentions.len() && spec_inside(#[trigger] mentions[i], edit.start as int)
+                    && start == mentions[i].start
+            &&& end == edit.end || exists|i: int|
+                0 <= i < mentions.len() && spec_inside(#[trigger] mentions[i], edit.end as int)
+                    && end == mentions[i].end
+            &&& (forall|i: int|
+                0 <= i < mentions.len() ==> !spec_inside(#[trigger] mentions[i], edit.start as int)
+                    && !spec_inside(mentions[i], edit.end as int)) ==> start == edit.start && end
+                == edit.end
+            &&& forall|i: int|
+                0 <= i < mentions.len() ==> ((#[trigger] mentions[i]).end <= start || end
+                    <= mentions[i].start || (start <= mentions[i].start && mentions[i].end <= end
+                    && start < end))
+        }),
+{
+    lemma_snap_start(mentions, edit.start as int, 0);
+    lemma_snap_end(mentions, edit.start as int, 0);
+    lemma_snap_end(mentions, edit.end as int, 0);
+}
+
+/// The mentions kept before the carried edit, among the first `upto`: each
+/// is a mention that ends at or before `start`, and each such mention is
+/// one.
+proof fn lemma_before_from(mentions: Seq<Mention>, start: int, upto: int)
+    requires
+        0 <= upto <= mentions.len(),
+    ensures
+        forall|k: int|
+            #![trigger spec_before(mentions, start, upto)[k]]
+            0 <= k < spec_before(mentions, start, upto).len() ==> exists|i: int|
+                0 <= i < upto && #[trigger] mentions[i] == spec_before(mentions, start, upto)[k]
+                    && mentions[i].end <= start,
+        forall|i: int|
+            0 <= i < upto && (#[trigger] mentions[i]).end <= start ==> spec_before(
+                mentions,
+                start,
+                upto,
+            ).contains(mentions[i]),
+    decreases upto,
+{
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+    if upto > 0 {
+        lemma_before_from(mentions, start, upto - 1);
+        let kept = spec_before(mentions, start, upto - 1);
+        if mentions[upto - 1].end <= start {
+            assert(spec_before(mentions, start, upto) == kept.push(mentions[upto - 1]));
+        } else {
+            assert(spec_before(mentions, start, upto) == kept);
+        }
+        assert forall|k: int|
+            #![trigger spec_before(mentions, start, upto)[k]]
+            0 <= k < spec_before(mentions, start, upto).len() implies exists|i: int|
+            0 <= i < upto && #[trigger] mentions[i] == spec_before(mentions, start, upto)[k]
+                && mentions[i].end <= start by {
+            if k < kept.len() {
+                assert(spec_before(mentions, start, upto)[k] == kept[k]);
+            }
+        }
+    }
+}
+
+/// The mentions kept before the carried edit, among the first `upto`, of a
+/// mention list: none is empty, each ends at or before `start`, they are in
+/// order, and each ends at or before the start of every mention from place
+/// `upto` on.
+proof fn lemma_before_order(len: int, mentions: Seq<Mention>, start: int, upto: int)
+    requires
+        0 <= upto <= mentions.len(),
+        spec_mentions_ok(len, mentions),
+    ensures
+        ({
+            let kept = spec_before(mentions, start, upto);
+            &&& forall|k: int|
+                0 <= k < kept.len() ==> (#[trigger] kept[k]).start < kept[k].end && kept[k].end
+                    <= start
+            &&& forall|k: int, i: int|
+                0 <= k < kept.len() && upto <= i < mentions.len() ==> (#[trigger] kept[k]).end <= (
+                #[trigger] mentions[i]).start
+            &&& forall|j: int, k: int|
+                0 <= j < k < kept.len() ==> (#[trigger] kept[j]).end <= (#[trigger] kept[k]).start
+        }),
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_before_order(len, mentions, start, upto - 1);
+        let kept = spec_before(mentions, start, upto - 1);
+        if mentions[upto - 1].end <= start {
+            let more = kept.push(mentions[upto - 1]);
+            assert(more[kept.len() as int] == mentions[upto - 1]);
+            assert forall|k: int| 0 <= k < kept.len() implies #[trigger] more[k] == kept[k] by {}
+        }
+    }
+}
+
+/// The mentions behind the carried edit, among the first `upto`, moved by
+/// `delta`: each is a mention that starts at or after `end`, moved, and
+/// each such mention is one.
+proof fn lemma_behind_from(mentions: Seq<Mention>, end: int, delta: int, upto: int)
+    requires
+        0 <= upto <= mentions.len(),
+    ensures
+        forall|k: int|
+            #![trigger spec_behind(mentions, end, delta, upto)[k]]
+            0 <= k < spec_behind(mentions, end, delta, upto).len() ==> exists|i: int|
+                0 <= i < upto && end <= (#[trigger] mentions[i]).start && spec_behind(
+                    mentions,
+                    end,
+                    delta,
+                    upto,
+                )[k] == spec_shifted(mentions[i], delta),
+        forall|i: int|
+            0 <= i < upto && end <= (#[trigger] mentions[i]).start ==> spec_behind(
+                mentions,
+                end,
+                delta,
+                upto,
+            ).contains(spec_shifted(mentions[i], delta)),
+    decreases upto,
+{
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+    if upto > 0 {
+        lemma_behind_from(mentions, end, delta, upto - 1);
+        let moved = spec_behind(mentions, end, delta, upto - 1);
+        if mentions[upto - 1].start >= end {
+            assert(spec_behind(mentions, end, delta, upto) == moved.push(
+                spec_shifted(mentions[upto - 1], delta),
+            ));
+        } else {
+            assert(spec_behind(mentions, end, delta, upto) == moved);
+        }
+        assert forall|k: int|
+            #![trigger spec_behind(mentions, end, delta, upto)[k]]
+            0 <= k < spec_behind(mentions, end, delta, upto).len() implies exists|i: int|
+            0 <= i < upto && end <= (#[trigger] mentions[i]).start && spec_behind(
+                mentions,
+                end,
+                delta,
+                upto,
+            )[k] == spec_shifted(mentions[i], delta) by {
+            if k < moved.len() {
+                assert(spec_behind(mentions, end, delta, upto)[k] == moved[k]);
+            }
+        }
+    }
+}
+
+/// The mentions behind the carried edit, among the first `upto`, of a
+/// mention list moved within a `usize`: none is empty, each starts at or
+/// after `end` moved and ends at or before the draft's end moved, they are
+/// in order, and each ends at or before the moved start of every mention
+/// from place `upto` on.
+proof fn lemma_behind_order(len: int, mentions: Seq<Mention>, end: int, delta: int, upto: int)
+    requires
+        0 <= upto <= mentions.len(),
+        spec_mentions_ok(len, mentions),
+        0 <= end + delta,
+        len + delta <= usize::MAX,
+    ensures
+        ({
+            let moved = spec_behind(mentions, end, delta, upto);
+            &&& forall|k: int|
+                0 <= k < moved.len() ==> end + delta <= (#[trigger] moved[k]).start
+                    && moved[k].start < moved[k].end && moved[k].end <= len + delta
+            &&& forall|k: int, i: int|
+                0 <= k < moved.len() && upto <= i < mentions.len() ==> (#[trigger] moved[k]).end
+                    <= (#[trigger] mentions[i]).start + delta
+            &&& forall|j: int, k: int|
+                0 <= j < k < moved.len() ==> (#[trigger] moved[j]).end <= (
+                #[trigger] moved[k]).start
+        }),
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_behind_order(len, mentions, end, delta, upto - 1);
+        let moved = spec_behind(mentions, end, delta, upto - 1);
+        let mention = mentions[upto - 1];
+        if mention.start >= end {
+            let more = moved.push(spec_shifted(mention, delta));
+            assert(more[moved.len() as int] == spec_shifted(mention, delta));
+            assert(spec_shifted(mention, delta).start == mention.start + delta);
+            assert(spec_shifted(mention, delta).end == mention.end + delta);
+            assert forall|k: int| 0 <= k < moved.len() implies #[trigger] more[k] == moved[k] by {}
+        }
+    }
+}
+
+/// How the list after an edit without a fault is laid out: the kept
+/// mentions, then the new one when the new text is a mention, then the
+/// moved ones; and where the carried edit lies.
+proof fn lemma_after_shape(len: int, mentions: Seq<Mention>, edit: DraftEdit)
+    requires
+        spec_edit_fault(len, mentions, edit) is None,
+    ensures
+        ({
+            let start = spec_carried_start(mentions, edit);
+            let end = spec_carried_end(mentions, edit);
+            let kept = spec_kept(mentions, edit);
+            let moved = spec_moved(mentions, edit);
+            let lead = spec_lead(mentions, edit);
+            let after = spec_mentions_after(mentions, edit);
+            &&& 0 <= start <= end <= len
+            &&& spec_edit_delta(mentions, edit) == edit.inserted - (end - start)
+            &&& spec_len_after(len, mentions, edit) == len - (end - start) + edit.inserted
+            &&& spec_len_after(len, mentions, edit) <= usize::MAX
+            &&& spec_mentions_ok(len, mentions)
+            &&& edit.mention ==> edit.inserted > 0
+            &&& after.len() == lead + moved.len()
+            &&& forall|k: int| 0 <= k < kept.len() ==> #[trigger] after[k] == kept[k]
+            &&& edit.mention ==> after[kept.len() as int].start == start
+                && after[kept.len() as int].end == start + edit.inserted
+            &&& forall|k: int| lead <= k < after.len() ==> #[trigger] after[k] == moved[k - lead]
+        }),
+{
+    lemma_carried(len, mentions, edit);
+    let start = spec_carried_start(mentions, edit);
+    let kept = spec_kept(mentions, edit);
+    let moved = spec_moved(mentions, edit);
+    let new = spec_new_mention(mentions, edit);
+    let after = spec_mentions_after(mentions, edit);
+    if edit.mention {
+        let prefix = kept.push(new);
+        assert(after == prefix + moved);
+        assert(prefix[kept.len() as int] == new);
+        assert forall|k: int| 0 <= k < kept.len() implies #[trigger] after[k] == kept[k] by {
+            assert(prefix[k] == kept[k]);
+        }
+        assert(after[kept.len() as int] == new);
+    } else {
+        assert(after == kept + moved);
+    }
+}
+
+/// SL-6. The list after an edit without a fault is a mention list of the
+/// draft after it.
+proof fn lemma_after_ok(len: int, mentions: Seq<Mention>, edit: DraftEdit)
+    requires
+        spec_edit_fault(len, mentions, edit) is None,
+    ensures
+        spec_mentions_ok(spec_len_after(len, mentions, edit), spec_mentions_after(mentions, edit)),
+{
+    let start = spec_carried_start(mentions, edit);
+    let end = spec_carried_end(mentions, edit);
+    let delta = spec_edit_delta(mentions, edit);
+    let kept = spec_kept(mentions, edit);
+    let moved = spec_moved(mentions, edit);
+    let lead = spec_lead(mentions, edit);
+    let after = spec_mentions_after(mentions, edit);
+    let len_after = spec_len_after(len, mentions, edit);
+    lemma_after_shape(len, mentions, edit);
+    lemma_before_order(len, mentions, start, mentions.len() as int);
+    lemma_behind_order(len, mentions, end, delta, mentions.len() as int);
+    assert forall|k: int| 0 <= k < after.len() implies (#[trigger] after[k]).start < after[k].end
+        && after[k].end <= len_after by {
+        if lead <= k {
+            assert(after[k] == moved[k - lead]);
+        }
+    }
+    assert forall|j: int, k: int| 0 <= j < k < after.len() implies (#[trigger] after[j]).end <= (
+    #[trigger] after[k]).start by {
+        if k < kept.len() {
+            assert(after[j] == kept[j] && after[k] == kept[k]);
+        } else if k < lead {
+            assert(after[j] == kept[j]);
+        } else if j < lead {
+            assert(after[k] == moved[k - lead]);
+            if j < kept.len() {
+                assert(after[j] == kept[j]);
+            }
+        } else {
+            assert(after[j] == moved[j - lead]);
+            assert(after[k] == moved[k - lead]);
+        }
+    }
+}
+
+/// SL-8. Every mention before the carried edit is in the list after it,
+/// and every mention behind it is there moved with its text.
+proof fn lemma_after_keeps(len: int, mentions: Seq<Mention>, edit: DraftEdit, i: int)
+    requires
+        spec_edit_fault(len, mentions, edit) is None,
+        0 <= i < mentions.len(),
+    ensures
+        ({
+            let start = spec_carried_start(mentions, edit);
+            let end = spec_carried_end(mentions, edit);
+            let delta = edit.inserted - (end - start);
+            let after = spec_mentions_after(mentions, edit);
+            &&& mentions[i].end <= start ==> after.contains(mentions[i])
+            &&& end <= mentions[i].start ==> exists|k: int|
+                0 <= k < after.len() && (#[trigger] after[k]).start == mentions[i].start + delta
+                    && after[k].end == mentions[i].end + delta
+        }),
+{
+    let start = spec_carried_start(mentions, edit);
+    let end = spec_carried_end(mentions, edit);
+    let delta = spec_edit_delta(mentions, edit);
+    let kept = spec_kept(mentions, edit);
+    let moved = spec_moved(mentions, edit);
+    let lead = spec_lead(mentions, edit);
+    let after = spec_mentions_after(mentions, edit);
+    lemma_after_shape(len, mentions, edit);
+    if mentions[i].end <= start {
+        lemma_before_from(mentions, start, mentions.len() as int);
+        assert(kept.contains(mentions[i]));
+        let k = choose|k: int| 0 <= k < kept.len() && kept[k] == mentions[i];
+        assert(after[k] == mentions[i]);
+    }
+    if end <= mentions[i].start {
+        lemma_behind_from(mentions, end, delta, mentions.len() as int);
+        assert(moved.contains(spec_shifted(mentions[i], delta)));
+        let m = choose|m: int| 0 <= m < moved.len() && moved[m] == spec_shifted(mentions[i], delta);
+        assert(after[lead + m] == moved[m]);
+    }
+}
+
+/// SL-8. Every mention of the list after an edit without a fault is a
+/// mention before the carried edit, one behind it moved, or the new text.
+proof fn lemma_after_from(len: int, mentions: Seq<Mention>, edit: DraftEdit, k: int)
+    requires
+        spec_edit_fault(len, mentions, edit) is None,
+        0 <= k < spec_mentions_after(mentions, edit).len(),
+    ensures
+        ({
+            let start = spec_carried_start(mentions, edit);
+            let end = spec_carried_end(mentions, edit);
+            let delta = edit.inserted - (end - start);
+            let after = spec_mentions_after(mentions, edit);
+            ||| exists|i: int|
+                0 <= i < mentions.len() && (#[trigger] mentions[i]).end <= start && after[k]
+                    == mentions[i]
+            ||| exists|i: int|
+                0 <= i < mentions.len() && end <= (#[trigger] mentions[i]).start && after[k].start
+                    == mentions[i].start + delta && after[k].end == mentions[i].end + delta
+            ||| (edit.mention && after[k].start == start && after[k].end == start + edit.inserted)
+        }),
+{
+    let start = spec_carried_start(mentions, edit);
+    let end = spec_carried_end(mentions, edit);
+    let delta = spec_edit_delta(mentions, edit);
+    let kept = spec_kept(mentions, edit);
+    let moved = spec_moved(mentions, edit);
+    let lead = spec_lead(mentions, edit);
+    let after = spec_mentions_after(mentions, edit);
+    lemma_after_shape(len, mentions, edit);
+    if k < kept.len() {
+        lemma_before_from(mentions, start, mentions.len() as int);
+        assert(after[k] == kept[k]);
+    } else if lead <= k {
+        lemma_behind_from(mentions, end, delta, mentions.len() as int);
+        assert(after[k] == moved[k - lead]);
+        let i = choose|i: int|
+            0 <= i < mentions.len() && end <= (#[trigger] mentions[i]).start && moved[k - lead]
+                == spec_shifted(mentions[i], delta);
+        assert(mentions[i].end <= len);
+    }
 }
 
 } // verus!

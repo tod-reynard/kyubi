@@ -1337,22 +1337,12 @@ What M6 built is under Done. What is left of the rules in
       a press does: close the menu, cancel the edit, clear the reply
       target, leave.
 
-      Left for the verus-prover, each failing on body obligations alone
-      (postconditions, and in `mentions_after` and `carry` the
-      arithmetic; every loop has a `decreases` and no invariant): the
-      private `mentions_ok`, `snap_start`, `snap_end`, `mentions_after`
-      and `carry`; `edit_mentions`; and the lemmas
-      `lemma_sl6_an_edit_leaves_a_mention_list`,
-      `lemma_sl7_no_edit_cuts_a_mention`,
-      `lemma_sl7_the_carried_edit_takes_whole_mentions`,
-      `lemma_sl8_an_untouched_mention_keeps_its_text` and
-      `lemma_sl8_every_mention_afterwards_is_an_old_one_or_the_new_one`.
-      `escape_step`, `lemma_sl10_escape_unwinds_in_order` and
-      `lemma_sl11_four_presses_leave_the_composer` verify as committed.
-      None of the open statements was proved outside the repository;
-      they rest on the specifier's reading and on `kyubi-ui`'s
-      `composer_tests`, which ran against the obvious bodies. The gate
-      (`just verify`) fails on them until they are proved.
+      Proved by the verus-prover on 2026-12-07, without a change to the
+      specification (ledger entry "The composer's draft (mention ranges
+      and the order of `escape`)"): the private `mentions_ok`,
+      `snap_start`, `snap_end`, `mentions_after` and `carry`,
+      `edit_mentions`, and the five lemmas of SL-6 to SL-9, so the whole
+      of SL-6 to SL-11 verifies in the gate.
 
       Left for the shell, once the proofs have landed: `kyubi-ui`'s
       handler of `composer::Leave` (`workspace.rs`) asks `escape_step`
@@ -1388,21 +1378,10 @@ What M6 built is under Done. What is left of the rules in
       specification: the design replaced the badge shape with the
       marker's colour and tag, and the `auto` colour is MK-1.
 
-      Left for the verus-prover, each failing on postconditions alone
-      (the one loop has a `decreases` and no invariant): the private
-      `check_surface`, `contrast_findings`, and the lemmas
-      `lemma_bc1_what_a_contrast_is`,
-      `lemma_bc3_the_findings_are_exactly_the_pairs_that_fail` and
-      `lemma_bc4_the_findings_come_once_in_one_order`. `meets`, the
-      private `check` and `surface_colour`, and
-      `lemma_bc2_the_pairs_the_design_names` verify as committed, and so
-      do the two lemmas `rich_text` gained for it
-      (`lemma_hs7_luminance_lies_between_black_and_white`,
-      `lemma_hs7_contrast_is_the_ratio_of_luminances`), which say what
-      HS-7's closed functions are. None of the open statements was
-      proved outside the repository; they rest on the specifier's
-      reading and on `kyubi-ui`'s `contrast_tests`, which ran against
-      the obvious bodies. The gate fails on them until they are proved.
+      Proved by the verus-prover on 2026-12-07, without a change to the
+      specification (ledger entry "Theme contrast"): the private
+      `check_surface`, `contrast_findings`, and the lemmas of BC-1, BC-3
+      and BC-4, so the whole of BC-1 to BC-5 verifies in the gate.
 
       Left for the shell, once the proofs have landed and a design
       language is chosen ([Q117](docs/open-questions.md#for-the-user)):
@@ -1431,19 +1410,15 @@ What M6 built is under Done. What is left of the rules in
       `finding_severity` is the design's table, and also serves the
       three kinds the loader finds of one entry.
 
-      Left for the verus-prover, each failing on body obligations alone
-      (postconditions and index bounds; every loop has a `decreases`
-      and no invariant): the private `first_clash`, `clash_at`,
-      `override_at`, `match_owned`, `longer_owned`, `handled` and
-      `probe_findings`; `conflict_findings`; and the lemmas of KT-13,
-      KT-14, KT-15, KT-17 and KT-18. `finding_severity`, the private
-      `layer_of`, `owner_of`, `owned_by`, `clashes`, `owners_equal`,
-      `ambiguous_at`, `in_text_at` and `unhandled_at`, and the lemmas
-      of KT-12 and KT-16 verify as committed. None of the open
-      statements was proved outside the repository; they rest on the
-      specifier's reading and on `kyubi-ui`'s `conflict_tests`, which
-      ran against the obvious bodies. The gate fails on them until
-      they are proved.
+      Proved by the verus-prover on 2026-12-07, without a change to the
+      specification (ledger entry "Keyboard tools (keymap conflict
+      findings)"): the private `first_clash`, `clash_at`, `override_at`,
+      `match_owned`, `longer_owned`, `handled` and `probe_findings`,
+      `conflict_findings`, and the lemmas of KT-13, KT-14, KT-15 and
+      KT-18. The lemma of KT-17 is proved but for its first clause,
+      which needs a length bound on the keymap (the item "A length
+      bound for MB-1, MB-2 and KT-17" below); the gate fails on it until
+      the bound is added.
 
       Left for the shell, once the proofs have landed: the keymap
       loader and the checker of
@@ -1463,6 +1438,34 @@ What M6 built is under Done. What is left of the rules in
       [Q175](docs/open-questions.md#for-the-user) may change what a
       clash is. Done when the gate passes with these functions in it
       and the test over the shipped keymap runs the checker.
+
+- [ ] A length bound for MB-1, MB-2 and KT-17, for the
+      verus-specifier. Three lemmas of the round-3 specs take a `Seq`
+      without a bound on its length and turn a place `i: int` into a
+      `usize` (`i as usize`, which Verus encodes as
+      `clip(usize, i)`), so a clause of each cannot hold for a list
+      longer than `usize::MAX`, and the gate fails on them:
+      `lemma_mb1_the_filter_keeps_exactly_its_matches` (its first
+      clause, from `shown` to the filter),
+      `lemma_mb2_the_list_is_a_permutation_of_what_the_filter_keeps`
+      (the length under the empty filter), and
+      `lemma_kt17_a_binding_no_view_handles_is_found` (its first
+      clause: the site reads `place as usize`, the clause's `handled`
+      reads `place`). A counterexample of MB-1: 2^64 + 1 members whose
+      names all match but the last's; the list then holds every
+      `usize` place, so it holds `2^64 as usize` while the last member
+      does not match. The verus-prover found them on 2026-12-07 and
+      left them failing with their full `ensures`
+      ([verification ledger](docs/verification-ledger.md), the entries
+      "Member order and filter" and "Keyboard tools (keymap conflict
+      findings)"). Tested amendment: `members.len() <= usize::MAX` in
+      the `requires` of the two MB lemmas and `bindings.len() <=
+      usize::MAX` in that of KT-17's; with it `members` and
+      `keys::conflicts` verified with no error outside the crate, in a
+      run whose change was undone. The exec functions take slices,
+      which a `usize` counts, so the bound costs their callers nothing.
+      Done when the specifier has decided the amendment and the gate
+      passes with the three lemmas.
 
 - [ ] Verified islands in the shell crates (D18): timeline merging and
       local-echo reconciliation, the SOCKS handshake in `kyubi-tor` (the
@@ -2368,23 +2371,16 @@ What is left:
     and by name, members it does not tell apart in the order given. It
     does not read the key: the answer names members by place.
 
-    Left for the verus-prover, each failing on body obligations alone
-    (postconditions, index bounds, one overflow and the two calls of
-    private functions with a `requires`; every loop has a `decreases`
-    and no invariant): the private `named_before`, `occurs_at`,
-    `matches` and `placed`; `member_order`; and the six lemmas
-    `lemma_mb1_the_filter_keeps_exactly_its_matches`,
-    `lemma_mb2_the_list_is_a_permutation_of_what_the_filter_keeps`,
-    `lemma_mb3_creators_then_power_then_name`,
-    `lemma_mb4_the_rule_orders_every_two_members`,
-    `lemma_mb5_the_list_is_the_only_one` and
-    `lemma_mb6_a_filter_keeps_the_order`. The private `ranks_before`
-    verifies as committed. None of the open statements was proved
-    outside the repository; they rest on the specifier's reading and on
-    `kyubi-ui`'s `member_order_tests`, which ran against the obvious
-    bodies. The frozen body is quadratic; MB-5 fixes the answer, so the
-    prover may sort otherwise. The gate fails on these until they are
-    proved.
+    Proved by the verus-prover on 2026-12-07, without a change to the
+    specification (ledger entry "Member order and filter"): the private
+    `named_before`, `occurs_at`, `matches` and `placed`, `member_order`,
+    and the lemmas of MB-3 to MB-6. The lemmas of MB-1 and MB-2 are
+    proved but for one clause each, which needs a length bound on the
+    members (Verified core, "A length bound for MB-1, MB-2 and KT-17");
+    the gate fails on those two until the bound is added. The prover
+    kept the frozen body, which is quadratic: for a room of ten thousand
+    members one answer copies about fifty million places (inferred from
+    the body, not measured).
 
     Left for the shell, once the proofs have landed: the actor sends
     each member's power level and creator flag (today it sends the key,
@@ -2524,16 +2520,13 @@ What is left:
       five times, after seeded waits that double from 30 seconds, one at
       a time, and otherwise by a vote.
 
-      Left for the verus-prover, each failing on a postcondition alone:
-      `lemma_pl21_a_failure_waits_longer_each_time`, which needs the
-      timing module's lemmas of TM-1 and TM-9, and
-      `lemma_pl24_at_most_five_retries_by_itself`, which needs an
-      induction over the run. The watch's six functions, the private
-      `backfill_base` and the lemmas of PL-20, PL-22 and PL-23 verify as
-      committed. Both open lemmas were proved once in a copy outside the
-      repository, the first against a stand-in for the timing lemmas
-      with their statement; the proofs were discarded. The gate fails on
-      the two until they are proved.
+      Proved by the verus-prover on 2026-12-07, without a change to the
+      specification (ledger entry "Poll tally (when a failed back-fill
+      is asked for again)"):
+      `lemma_pl21_a_failure_waits_longer_each_time` with the timing
+      module's lemmas of TM-1 and TM-9, and
+      `lemma_pl24_at_most_five_retries_by_itself` by an induction over
+      the run, so the whole of PL-20 to PL-25 verifies in the gate.
 
       Left for the shell, once the proofs have landed: the actor's
       aggregator (`kyubi_matrix::account::polls`) keeps a
