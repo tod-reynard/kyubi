@@ -1849,6 +1849,12 @@ async fn serve(mut actor: Actor) {
     // What a stopped actor's state is called is the core's (AS-6): a
     // signed-out account stays signed out.
     let _stepped = actor.state.stopped();
+    // The client and everything else the actor holds go before a `Stop`
+    // is answered, so a removal's deletions come after them. The SQLite
+    // connections themselves close on a background thread
+    // (deadpool-sync 0.2.0's `SyncWrapper::drop`), which the deletions
+    // wait out (`super::removal`).
+    drop(actor);
     if let Some(done) = stopped {
         let _answered = done.send(());
     }

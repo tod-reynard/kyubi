@@ -945,6 +945,11 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        if self.accounts.get(account).is_none_or(|a| a.removed) {
+            self.status = Some("Refused: no such account".into());
+            cx.notify();
+            return;
+        }
         let context = self.timeline_context(account, room);
         let Ok(raw) = u32::try_from(account + 1) else {
             return;

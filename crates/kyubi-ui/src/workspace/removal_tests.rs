@@ -240,6 +240,8 @@ fn a_removed_account_leaves_its_slot_and_every_module_hears_once(cx: &mut TestAp
     use kyubi_feature_api::FeatureModule;
     use kyubi_feature_api::registry::Modules;
 
+    // A run of this test that went before (`ITERATIONS`) heard its own.
+    REMOVED.lock().unwrap().clear();
     cx.update(|cx| {
         crate::features::install(
             Modules::freeze([

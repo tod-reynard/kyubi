@@ -1565,7 +1565,10 @@ impl Workspace {
         let Some(ui) = self.browsers.get(&context) else {
             return Err(HostError::NotHere);
         };
-        let Some(next) = move_in(Some(ui.account), self.accounts.len(), step) else {
+        // Among the accounts that are not removed.
+        let live = self.live_accounts();
+        let at = live.iter().position(|&i| i == ui.account);
+        let Some(&next) = move_in(at, live.len(), step).and_then(|place| live.get(place)) else {
             return Ok(());
         };
         if next == ui.account {

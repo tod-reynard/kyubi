@@ -33,7 +33,8 @@ enum Class {
     ShippingConstructor,
     /// Dev-only test support that connects to loopback only.
     DevNetwork,
-    /// A blocking wait in a process or test with no executor; not network.
+    /// A blocking wait in a process or test with no executor, or on a
+    /// blocking thread of the runtime; not network.
     BlockingSleep,
     /// The one caller of `Room::decrypt_event`, under a `KeyPoolPermit` (D46).
     PooledDecryption,
@@ -106,6 +107,11 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
     (
         "crates/kyubi-e2e/tests/gui.rs",
         "pause",
+        Class::BlockingSleep,
+    ),
+    (
+        "crates/kyubi-matrix/src/account/removal.rs",
+        "sleep",
         Class::BlockingSleep,
     ),
 ];

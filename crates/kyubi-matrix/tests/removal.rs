@@ -7,7 +7,8 @@
 //! ([verification.md, Property tests in the shell](../../../docs/verification.md#property-tests-in-the-shell))
 //! and this crate is to carry the steps out. The expected orders are
 //! written from the numbered list of accounts-and-crypto.md's "Removing an
-//! account", apart from the specification. Nothing removes an account yet.
+//! account", apart from the specification. The effects of the steps are
+//! tested in `removal_effects.rs`.
 
 use kyubi_core::key_pool::AcctId;
 use kyubi_core::storage::{

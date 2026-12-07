@@ -106,9 +106,13 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 - [ ] Review what the M6 R4-C specifications read where the design was
   silent (2026-12-07). Each reading is listed in its section of
-  [verification.md](docs/verification.md) "for the owner to confirm",
-  and nothing calls the functions yet, so a change costs a specification
-  and no behaviour:
+  [verification.md](docs/verification.md) "for the owner to confirm".
+  Since 2026-12-07 (M6 R6-A) the shell calls the removal (ST-13 to
+  ST-17) and the marker position (MK-2, MK-3), so an answer to Q191 or
+  Q193 that changes them now changes behaviour too: for Q191, the marker
+  commit is reverted and removal renumbers; for Q193, the run's steps or
+  a registry field change. The other functions are not called yet, and a
+  change to them costs a specification and no behaviour:
   - **first**, because a specification waits on it:
     [Q191](docs/open-questions.md#for-the-user) (the plan's U11),
     whether the marker colour after a removal follows a counted position
@@ -1214,13 +1218,14 @@ What M6 built is under Done. What is left of the rules in
 
 - [ ] Removing an account, and the marker colour after it
   ([accounts-and-crypto.md](docs/accounts-and-crypto.md#account-markers)).
-  No account can be removed yet, so each account's registry `order`
-  (ST-7: one more than the greatest in use) is also its position, and
-  `kyubi-ui` passes the `order` value to `marker_colour` (MK-1). Once
-  removal leaves a gap, the two differ: orders 0 and 8 would give
-  neighbours one colour. Done when removal exists and the position comes
-  from a core function over the registry's orders, with its property, or
-  the design says `order` is renumbered on removal.
+  Until an account was removed, each account's registry `order` (ST-7:
+  one more than the greatest in use) was also its position, and
+  `kyubi-ui` passed the `order` value to `marker_colour` (MK-1). Removal
+  leaves a gap, and the two differ: orders 0 and 8 would give neighbours
+  one colour. Done when removal exists and the position comes from a
+  core function over the registry's orders, with its property, or the
+  design says `order` is renumbered on removal. Both parts are built
+  since 2026-12-07 (M6 R6-A); what is left is listed below.
 
   The removal itself was specified on 2026-12-07 by the verus-specifier
   as `kyubi_core::storage`'s `Removals` (`idle`, `running`, `begin`,

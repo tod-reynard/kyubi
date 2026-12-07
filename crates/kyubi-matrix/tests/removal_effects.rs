@@ -491,3 +491,52 @@ async fn a_built_clients_directories_are_deleted_after_it_is_dropped() {
     assert!(!account_dir(&install.places.data, acct).exists());
     assert!(!account_dir(&install.places.cache, acct).exists());
 }
+
+/// The account manager holds the process's one run: a second removal is
+/// refused while it runs, its storage steps are carried out by `delete`
+/// on a blocking thread and handed back with their ticket, and the run
+/// finishes with nothing of the account left and the other untouched.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_manager_runs_one_removal_to_its_end() {
+    use kyubi_core::storage::RemovalRefusal;
+    use kyubi_matrix::account::manager::Manager;
+
+    let install = Installation::new("manager");
+    let places = install.places.clone();
+    let manager = Manager::new(
+        tokio::runtime::Handle::current(),
+        places.store,
+        places.data,
+        places.cache,
+        places.config,
+        Vec::new(),
+        kyubi_core::network::Environment::Plain,
+        places.book,
+    );
+    let forget = facts(RemovalKind::ForgetLocally, false);
+    let mut ticket = manager
+        .begin_removal(install.a, forget)
+        .expect("the removal begins");
+    assert_eq!(manager.removing(), Some(install.a));
+    assert!(matches!(
+        manager.begin_removal(install.b, forget),
+        Err(RemovalRefusal::Busy)
+    ));
+    loop {
+        let (back, ok) = match ticket.step() {
+            RemovalStep::ClosePanels | RemovalStep::StopActor => (ticket, true),
+            _ => manager.delete(ticket).await.expect("the step answered"),
+        };
+        assert!(ok, "every step succeeds");
+        match manager.removal_done(back, ok) {
+            RemovalNext::Do(next) => ticket = next,
+            end => {
+                assert!(matches!(end, RemovalNext::Finished), "{end:?}");
+                break;
+            }
+        }
+    }
+    assert_eq!(manager.removing(), None);
+    assert_eq!(install.left(install.a), (false, false));
+    assert_eq!(install.left(install.b), (true, true));
+}
