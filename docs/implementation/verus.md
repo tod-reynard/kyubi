@@ -814,8 +814,9 @@ same day; each is in its ledger entry.
   verified. A lemma that drew five conclusions about one concatenation
   exceeded the rlimit; one lemma for the layout of its parts, with three
   private specification functions that name them, and one lemma for each
-  conclusion verified, the largest at about 1.1 million rlimit units.
-  `--time-expanded --output-json` gives each function's units under
+  conclusion verified, the largest at about 1.1 million rlimit units
+  before the trim pass. `--time-expanded --output-json` gives each
+  function's units under
   `"times-ms".smt."smt-run-module-times"[]."function-breakdown"[]`.
 - **vstd's lemmas about `contains` after `push` and `+` are not
   broadcast by default**: `group_seq_properties` is not part of
