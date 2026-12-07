@@ -3248,7 +3248,7 @@ What is left:
       it, and starts each account the core puts in `Starting` after its
       own delay, its client built from the `/versions` answer its store
       holds; a second `fixture login` of the same user finds the account
-      again by its `acct-id` (protocol 16). Evidence, which only CI
+      again by its `acct-id` (protocol 17). Evidence, which only CI
       runs: `kyubi-matrix`'s
       `restore::an_added_account_restores_offline_with_its_stored_rooms`
       (an account added through the account manager restores after a
