@@ -44,6 +44,35 @@ const fn stem_of(mime: Option<MimeKey>) -> Stem {
     }
 }
 
+/// The MIME type an upload of a sniffed type declares: the allow-list's
+/// entry as [privacy-and-security.md](../../../docs/privacy-and-security.md#file-names-bodies-and-generated-text)
+/// writes it, and `application/octet-stream` for a type without one. This
+/// writes the core's key out in the wire format and chooses nothing
+/// (verification.md, exception class EX-5).
+#[must_use]
+pub const fn mime_type(mime: Option<MimeKey>) -> &'static str {
+    match mime {
+        Some(MimeKey::Jpeg) => "image/jpeg",
+        Some(MimeKey::Png) => "image/png",
+        Some(MimeKey::Gif) => "image/gif",
+        Some(MimeKey::Webp) => "image/webp",
+        Some(MimeKey::Heic) => "image/heic",
+        Some(MimeKey::Avif) => "image/avif",
+        Some(MimeKey::Mp4) => "video/mp4",
+        Some(MimeKey::Webm) => "video/webm",
+        Some(MimeKey::QuickTime) => "video/quicktime",
+        Some(MimeKey::Ogg) => "audio/ogg",
+        Some(MimeKey::Mp3) => "audio/mpeg",
+        Some(MimeKey::M4a) => "audio/mp4",
+        Some(MimeKey::Flac) => "audio/flac",
+        Some(MimeKey::Wav) => "audio/wav",
+        Some(MimeKey::Pdf) => "application/pdf",
+        Some(MimeKey::Zip) => "application/zip",
+        Some(MimeKey::Text) => "text/plain",
+        None => "application/octet-stream",
+    }
+}
+
 fn mime_of(b: &[u8]) -> Option<MimeKey> {
     if b.starts_with(&[0xff, 0xd8, 0xff]) {
         return Some(MimeKey::Jpeg);

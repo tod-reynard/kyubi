@@ -8,8 +8,8 @@
 //! type gives a name of the reviewed set, an original name seeded with a
 //! date, a language and a counter reaches `body` and `filename` only when
 //! kept, and no permit is issued for an item that is not clean without the
-//! user's confirmation. The corpus of real files that section asks for
-//! waits on the parsers, which this crate does not hold yet.
+//! user's confirmation. The corpus of files with known metadata that
+//! section asks for, through the real parsers, is `corpus.rs`.
 
 use kyubi_core::attachment::{
     Finding, FindingKind, Inventory, MimeKey, NotClean, Sniffed, Stem, Unstrippable, Upload,

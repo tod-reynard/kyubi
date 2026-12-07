@@ -16,6 +16,8 @@
 //! - [`inventory()`] converts what the parsers find into the plain
 //!   `Inventory` the core reads;
 //! - [`process()`] asks `attachment_action` and carries out its answer;
+//! - [`Prepared`] is one processed item under the handle the send permit
+//!   names, built only by running the step;
 //! - [`decode`] decodes the four image formats kyubi accepts, each through
 //!   the decoder kyubi names, and encodes to a target the caller gives.
 //!
@@ -27,6 +29,7 @@
 
 pub mod decode;
 pub mod inventory;
+mod item;
 mod metadata;
 mod parts;
 pub mod process;
@@ -38,8 +41,9 @@ use tracing as _;
 
 pub use decode::{EncodeTarget, ImageFormat, OutputFormat, encode, prepare};
 pub use inventory::inventory;
+pub use item::{Done, Prepared};
 pub use process::{Examined, Outcome, Settings, examine, process};
-pub use sniff::sniff;
+pub use sniff::{mime_type, sniff};
 
 /// Why the processing step could not finish. No variant carries a
 /// parser's message: those can quote what the file holds.

@@ -1493,25 +1493,29 @@ What M6 built is under Done. What is left of the rules in
       they exist, the JPEG it writes carries a JFIF segment the re-parse
       lists (Q187). `ReEncode` of HEIC or AVIF and `Strip` of video
       return `MediaError::FfmpegNotBuilt` (the HEIC and AVIF item under
-      Workspace). The corpus test of section 17's row, with real photos,
-      videos and documents, is not built; the fixtures are synthetic.
-      Nothing calls `process` yet: the upload path and the review panel
-      are M6 R5-A. As specified: the processing step sniffs an item,
-      parses it into an `Inventory` and asks `attachment_action`, then
-      does what it answers and nothing else. For `Strip` of an image it
-      lists the file's parts in order, asks `jpeg_verdict`,
-      `png_verdict`, `webp_verdict` (also of the chunks inside an
-      animation frame) or `gif_verdict` for each, asks `kept_places`
-      which to write, and for a WebP file writes the `VP8X` flags
-      `webp_flags` gives. For `ReEncode` it applies the transform
-      `orientation_transform` names; for `Strip` it inserts the block
-      `orientation_block` gives, when it gives one. The independent
-      re-parse leaves an EXIF block that `orientation_of_block`
-      recognises out of the inventory it hands `attachment_permit`, and
-      lists every other as a finding. It compares no marker, chunk type,
-      flag or tag value itself. Done when the corpus test of section
-      17's row runs through the real parsers and a test shows a stripped
-      JPEG with an orientation passing the permit with no finding.
+      Workspace). The corpus test of section 17's row runs through the
+      real parsers since 2026-12-07 (M6 R5-A, `tests/corpus.rs`): 20
+      files that ffmpeg, ExifTool and Python's zipfile wrote with
+      made-up metadata (`scripts/media-corpus.sh`), first run by CI.
+      `kyubi_media::Prepared` is the processed item the send permit's
+      `item` names: only a run of the step builds one, so the inventory
+      the permit reads and the bytes uploaded come from the same run. As
+      specified: the processing step sniffs an item, parses it into an
+      `Inventory` and asks `attachment_action`, then does what it
+      answers and nothing else. For `Strip` of an image it lists the
+      file's parts in order, asks `jpeg_verdict`, `png_verdict`,
+      `webp_verdict` (also of the chunks inside an animation frame) or
+      `gif_verdict` for each, asks `kept_places` which to write, and for
+      a WebP file writes the `VP8X` flags `webp_flags` gives. For
+      `ReEncode` it applies the transform `orientation_transform` names;
+      for `Strip` it inserts the block `orientation_block` gives, when
+      it gives one. The independent re-parse leaves an EXIF block that
+      `orientation_of_block` recognises out of the inventory it hands
+      `attachment_permit`, and lists every other as a finding. It
+      compares no marker, chunk type, flag or tag value itself. Done
+      when the corpus test of section 17's row runs through the real
+      parsers and a test shows a stripped JPEG with an orientation
+      passing the permit with no finding.
     - For the verus-specifier, found while writing these: two decisions
       of the image pipeline have no core function. The size an image is
       scaled to, from its width and height,
