@@ -38,7 +38,7 @@ use matrix_sdk::ruma::events::room::message::{
     RoomMessageEventContentWithoutRelation,
 };
 use matrix_sdk::ruma::presence::PresenceState;
-use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId, RoomId};
+use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId, RoomId, UserId};
 use matrix_sdk::{AuthSession, Client, Room, RoomState, SessionChange};
 use matrix_sdk_ui::room_list_service::RoomListItem;
 use matrix_sdk_ui::room_list_service::filters::{BoxedFilterFn, new_filter_non_left};
@@ -233,6 +233,24 @@ pub enum Command {
     IdentityStatus {
         /// The other user.
         user: OtherUser,
+        /// Answered with the status.
+        done: oneshot::Sender<IdentityOutcome>,
+    },
+    /// [`Command::RequestVerification`] for a user the UI names by the
+    /// actor's key, as a members view does: the actor finds the user ID,
+    /// which never reaches the UI. A key the actor did not make is answered
+    /// with [`CryptoError::UnknownUser`], and nothing is sent.
+    RequestMemberVerification {
+        /// The other user, as the actor interned them.
+        user: UserKey,
+        /// Answered with the flow once the request is sent.
+        done: oneshot::Sender<FlowOutcome>,
+    },
+    /// [`Command::IdentityStatus`] for a user the UI names by the actor's
+    /// key; nothing is sent.
+    MemberIdentityStatus {
+        /// The other user, as the actor interned them.
+        user: UserKey,
         /// Answered with the status.
         done: oneshot::Sender<IdentityOutcome>,
     },
@@ -1434,17 +1452,28 @@ async fn serve(mut actor: Actor) {
                 // TODO(TODO.md, "Refuse interactive verification between own
                 // accounts"): the core decides whether the user is another
                 // local account, which this request must never verify.
-                let result = actor.request_verification(&user).await;
+                let result = actor.request_verification(&user.0).await;
+                let _answered = done.send(logged("request_verification", result));
+            }
+            Command::RequestMemberVerification { user, done } => {
+                let _busy = actor.busy.raise();
+                // TODO(TODO.md, "Refuse interactive verification between own
+                // accounts"), as for `RequestVerification` above.
+                let result = match actor.keys.user_id(user) {
+                    Some(id) => actor.request_verification(&id).await,
+                    None => Err(CryptoError::UnknownUser),
+                };
                 let _answered = done.send(logged("request_verification", result));
             }
             Command::IdentityStatus { user, done } => {
-                let result = actor
-                    .client
-                    .encryption()
-                    .get_user_identity(&user.0)
-                    .await
-                    .map(|identity| crypto::identity_status(identity.as_ref()))
-                    .map_err(CryptoError::at("identity lookup"));
+                let result = actor.identity_status(&user.0).await;
+                let _answered = done.send(logged("identity_status", result));
+            }
+            Command::MemberIdentityStatus { user, done } => {
+                let result = match actor.keys.user_id(user) {
+                    Some(id) => actor.identity_status(&id).await,
+                    None => Err(CryptoError::UnknownUser),
+                };
                 let _answered = done.send(logged("identity_status", result));
             }
             Command::AcceptVerification { flow, done } => {
@@ -2046,13 +2075,23 @@ impl Actor {
         tracing::info!(name: log_events::ACCOUNT_ROOMS_SUBSCRIBED, rooms = rooms.len());
     }
 
+    /// Whether the account trusts `user`'s identity, from its own store.
+    async fn identity_status(&self, user: &UserId) -> IdentityOutcome {
+        self.client
+            .encryption()
+            .get_user_identity(user)
+            .await
+            .map(|identity| crypto::identity_status(identity.as_ref()))
+            .map_err(CryptoError::at("identity lookup"))
+    }
+
     /// Fetches the other user's identity from the account's homeserver and
     /// asks them to verify in a direct room.
-    async fn request_verification(&mut self, user: &OtherUser) -> FlowOutcome {
+    async fn request_verification(&mut self, user: &UserId) -> FlowOutcome {
         let identity = self
             .client
             .encryption()
-            .request_user_identity(&user.0)
+            .request_user_identity(user)
             .await
             .map_err(CryptoError::at("identity query"))?
             .ok_or(CryptoError::NoIdentity)?;

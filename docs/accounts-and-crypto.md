@@ -1118,14 +1118,19 @@ fetches the user's identity from the account's homeserver
 `UserIdentity::request_verification`, which sends the request in a DM
 room. The answer is the new `FlowKey`, and the commands above drive the
 flow. `IdentityStatus` reads the account's stored view of the user's
-identity (`is_verified`), and sends nothing. The route is the DM because
-spec v1.19 says that verifying between two different users "should be
-performed using in-room messages" (Key verification framework). The SDK
-would also complete a to-device SAS between two users' devices: nothing
-in matrix-sdk-crypto 0.20.0 restricts a to-device request to the own
-user (`receive_any_event`, `verification/machine.rs`), and nothing in
-the identity marking below depends on the transport
-*[source-read, not tested]*.
+identity (`is_verified`), and sends nothing. Since 2026-12-07 (M6) both
+have a twin that takes the user as the actor's interned key, as a
+members view names them: `RequestMemberVerification` and
+`MemberIdentityStatus`. The actor finds the user ID in its own interner,
+so the ID never reaches the UI, and a key it did not make is answered
+with `CryptoError::UnknownUser` and sends nothing. The route is the DM
+because spec v1.19 says that verifying between two different users
+"should be performed using in-room messages" (Key verification
+framework). The SDK would also complete a to-device SAS between two
+users' devices: nothing in matrix-sdk-crypto 0.20.0 restricts a
+to-device request to the own user (`receive_any_event`,
+`verification/machine.rs`), and nothing in the identity marking below
+depends on the transport *[source-read, not tested]*.
 
 How the identities end verified, in matrix-sdk-crypto 0.20.0 *[source]*:
 each side adds its own master key to the SAS MAC when its own identity

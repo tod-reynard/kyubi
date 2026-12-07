@@ -219,6 +219,9 @@ pub enum CryptoError {
     /// The other user has no cross-signing identity to verify.
     #[error("the user has no cross-signing identity")]
     NoIdentity,
+    /// The UI named a user by a key the actor did not make.
+    #[error("the user is not known to the account")]
+    UnknownUser,
     /// No direct room with the other user exists and none could be made.
     #[error("the direct room for the verification could not be made")]
     DirectRoom,
