@@ -306,6 +306,46 @@ fn composer_and_rows_in_the_os_tree(ctl: &Ctl, account: &str) {
     });
 }
 
+/// The `a11y` tier's contract check (`a11y::contract`) over the views that
+/// need accounts: two timeline panels with their rows and composers, and
+/// the navigator with entries. GPUI's own tree is read on every platform
+/// (`kyubi-ctl a11y dump`, which needs an AT-SPI bus on Linux); the OS
+/// tree's `accessibility_id`s on Windows. The views are counted first, so
+/// the check never passes over a tree that lacks them.
+fn accessibility_contract(ctl: &Ctl, what: &str) {
+    use super::a11y;
+    let dump = ctl.run(&["a11y", "dump", "--unredacted"]);
+    let nodes = a11y::nodes(&dump).expect("the dump has nodes");
+    let count = |pick: &dyn Fn(&Value) -> bool| nodes.values().filter(|n| pick(n)).count();
+    let feeds = count(&|n| a11y::role(n) == "Feed");
+    let composers = count(&|n| a11y::role(n) == "MultilineTextInput");
+    let entries = count(&|n| {
+        a11y::role(n) == "ListBoxOption"
+            && a11y::element_name(n).is_some_and(|e| e.starts_with("entry-"))
+    });
+    assert!(
+        feeds >= 2,
+        "{what}: two timelines' feeds in the tree, not {feeds}"
+    );
+    assert!(
+        composers >= 2,
+        "{what}: two composers in the tree, not {composers}"
+    );
+    assert!(entries >= 1, "{what}: the navigator's entries in the tree");
+    let mut problems = a11y::contract(&dump);
+    if cfg!(windows) {
+        let all = ctl.run(&["a11y", "find", "*"]);
+        problems.extend(a11y::id_problems(
+            all["elements"].as_array().map_or(&[][..], Vec::as_slice),
+        ));
+    }
+    assert!(
+        problems.is_empty(),
+        "{what}: the accessibility contract is broken:\n{}",
+        problems.join("\n")
+    );
+}
+
 /// The settings editor's row of `key`.
 fn setting<'a>(editor: &'a Value, key: &str) -> Option<&'a Value> {
     editor["rows"].as_array()?.iter().find(|r| r["key"] == key)
@@ -791,6 +831,7 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
     ctl.act("tab_group::FocusLeft", None);
     send_from(&ctl, "acct:1", &text_a);
     composer_and_rows_in_the_os_tree(&ctl, "acct:1");
+    accessibility_contract(&ctl, "two timelines and the navigator");
 
     // A scripted peer reads each message with its own sender.
     let read_a = ctl.run(&[

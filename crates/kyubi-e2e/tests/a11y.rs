@@ -12,7 +12,11 @@
 //!   GPUI's tree to the contract in ui-and-keyboard.md, Accessibility:
 //!   every node with a role a reader announces has a label, and on Windows
 //!   every `accessibility_id` the OS tree reports follows kyubi's scheme,
-//!   holds no identifier and is unique in the window.
+//!   holds no identifier and is unique in the window. It also reads
+//!   which-key's hints while a key sequence is pending, and checks that
+//!   the setting `settings_editor::SelectNext` selects is the tree's active
+//!   descendant. The GUI tier runs the same [`contract`] over the views
+//!   that need accounts.
 //! - **The smoke test** (Q88 on Windows, Q89 on Linux) checks that a fresh
 //!   window, never brought to the front, exposes a populated tree with the
 //!   expected IDs (role and name pairs on Linux), that pressing a palette
@@ -143,32 +147,80 @@ const UNNAMED_ROLES: [&str; 5] = [
     "ScrollView",
 ];
 
-/// The contract's violations in one dump: nodes with an announced role and
-/// no label. Synthetic nodes are the inputs' own text runs.
-fn unlabelled(dump: &Value) -> Vec<String> {
-    let Some(nodes) = dump.pointer("/tree/nodes").and_then(Value::as_object) else {
+/// The nodes of a `kyubi-ctl a11y dump`, by their ephemeral keys.
+pub(super) fn nodes(dump: &Value) -> Option<&serde_json::Map<String, Value>> {
+    dump.pointer("/tree/nodes").and_then(Value::as_object)
+}
+
+/// A node's role, as GPUI's dump writes AccessKit's (`"ListBoxOption"`).
+pub(super) fn role(node: &Value) -> &str {
+    node.pointer("/aria/role")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+}
+
+/// A node's label, empty when it has none.
+pub(super) fn label(node: &Value) -> &str {
+    node.pointer("/aria/label")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+}
+
+/// The name of the GPUI element a node was drawn from, such as
+/// `setting-3-0`: the dump writes the element ID's `Debug` form
+/// (`Name("setting-3-0")`) in debug builds, which the automation build is.
+pub(super) fn element_name(node: &Value) -> Option<&str> {
+    let id = node.get("element_id").and_then(Value::as_str)?;
+    let start = id.find('"')?;
+    let end = id.rfind('"')?;
+    id.get(start + 1..end).filter(|_| end > start)
+}
+
+/// Where a node came from, for a message.
+fn whence(node: &Value) -> String {
+    format!(
+        "{} at {} ({})",
+        role(node),
+        node.get("element_id")
+            .and_then(Value::as_str)
+            .unwrap_or("no element ID"),
+        node.get("source_location")
+            .and_then(Value::as_str)
+            .unwrap_or("no source location"),
+    )
+}
+
+/// The contract's violations in one dump of GPUI's tree, read
+/// unredacted: nodes with an announced role and no label. Synthetic nodes
+/// are the inputs' own text runs.
+pub(super) fn contract(dump: &Value) -> Vec<String> {
+    let Some(nodes) = nodes(dump) else {
         return vec!["the dump has no nodes".to_owned()];
     };
     nodes
         .values()
         .filter(|node| node.get("synthetic").and_then(Value::as_bool) != Some(true))
+        .filter(|node| node.pointer("/aria/role").is_some())
         .filter_map(|node| {
-            let role = node.pointer("/aria/role").and_then(Value::as_str)?;
-            let label = node.pointer("/aria/label").and_then(Value::as_str);
-            let announced = !UNNAMED_ROLES.contains(&role);
-            (announced && label.is_none_or(str::is_empty)).then(|| {
-                format!(
-                    "{role} at {} ({})",
-                    node.get("element_id")
-                        .and_then(Value::as_str)
-                        .unwrap_or("no element ID"),
-                    node.get("source_location")
-                        .and_then(Value::as_str)
-                        .unwrap_or("no source location"),
-                )
-            })
+            let announced = !UNNAMED_ROLES.contains(&role(node));
+            (announced && label(node).is_empty()).then(|| format!("no label: {}", whence(node)))
         })
         .collect()
+}
+
+/// On Windows, the problems with the `accessibility_id`s of the OS tree's
+/// elements (`kyubi-ctl a11y find '*'`): outside the scheme, or used twice.
+pub(super) fn id_problems(elements: &[Value]) -> Vec<String> {
+    let mut problems = Vec::new();
+    for (id, n) in ids(elements) {
+        if !well_formed(&id) {
+            problems.push(format!("{id} is not from the scheme"));
+        }
+        if n > 1 {
+            problems.push(format!("{id} is used {n} times"));
+        }
+    }
+    problems
 }
 
 /// The `AutomationId`s Windows gives the window frame it draws around
@@ -224,6 +276,115 @@ fn panel_of(ctl: &Ctl, view: &str) -> u64 {
     find(&ctl.run(&["snapshot"]), view).expect("the snapshot holds a panel of the view")
 }
 
+/// The hints of which-key's overlay in a dump: the labels of the items of
+/// the `Status` node labelled "Pending keys", once it is drawn.
+fn which_key_hints(dump: &Value) -> Option<Vec<String>> {
+    let nodes = nodes(dump)?;
+    let overlay = nodes
+        .values()
+        .find(|n| role(n) == "Status" && label(n) == "Pending keys")?;
+    let hints: Vec<String> = overlay
+        .get("children")
+        .and_then(Value::as_array)?
+        .iter()
+        .filter_map(|key| nodes.get(key.as_str()?))
+        .map(|n| label(n).to_owned())
+        .collect();
+    (!hints.is_empty()).then_some(hints)
+}
+
+/// While `space` is pending, which-key's overlay is a `Status` whose items
+/// each name a key and what it does ("o: …"). Polled past the overlay's
+/// show delay; `escape` ends the sequence afterwards.
+fn which_key_in_the_tree(ctl: &Ctl) -> Vec<String> {
+    let mut problems = Vec::new();
+    ctl.run(&["keys", "space"]);
+    let started = Instant::now();
+    let hints = loop {
+        let dump = ctl.run(&["a11y", "dump", "--unredacted"]);
+        if let Some(hints) = which_key_hints(&dump) {
+            break hints;
+        }
+        if started.elapsed() > Duration::from_secs(10) {
+            problems.push("which-key: no \"Pending keys\" status with hints after `space`".into());
+            break Vec::new();
+        }
+        pause(Duration::from_millis(250));
+    };
+    for hint in &hints {
+        let named = hint
+            .split_once(": ")
+            .is_some_and(|(key, what)| !key.trim().is_empty() && !what.trim().is_empty());
+        if !named {
+            problems.push(format!(
+                "which-key: the hint {hint:?} is not \"key: action\""
+            ));
+        }
+    }
+    ctl.run(&["keys", "escape"]);
+    problems
+}
+
+/// After `settings_editor::SelectNext`, the dump's `active_descendant_focus`
+/// is the node of the setting the snapshot reports selected: the panel
+/// keeps focus while `j` and `k` move the selection.
+fn active_descendant_is_the_selected_setting(ctl: &Ctl) -> (Vec<String>, String) {
+    ctl.act("workspace::OpenSettings");
+    ctl.act("settings_editor::SelectNext");
+    let p = panel_of(ctl, "settings");
+    let snapshot = ctl.run(&["snapshot"]);
+    let rows = find_settings_rows(&snapshot);
+    let Some(at) = rows
+        .iter()
+        .position(|r| r.get("selected").and_then(Value::as_bool) == Some(true))
+    else {
+        let problem = "settings: the snapshot has no selected setting".to_owned();
+        return (vec![problem], String::new());
+    };
+    let wanted = format!("setting-{p}-{at}");
+    let dump = ctl.run(&["a11y", "dump", "--unredacted"]);
+    let focus = dump
+        .pointer("/tree/active_descendant_focus")
+        .and_then(Value::as_str);
+    let report = format!(
+        "active_descendant_focus is {focus:?}, gpui_focus {:?}; wanted {wanted}",
+        dump.pointer("/tree/gpui_focus")
+    );
+    let Some(node) = focus.and_then(|key| nodes(&dump)?.get(key)) else {
+        let problem = format!("settings: no active descendant after SelectNext; wanted {wanted}");
+        return (vec![problem], report);
+    };
+    let mut problems = Vec::new();
+    if element_name(node) != Some(wanted.as_str()) {
+        problems.push(format!(
+            "settings: the active descendant is {}, not {wanted}",
+            whence(node)
+        ));
+    }
+    if node.pointer("/aria/selected").and_then(Value::as_bool) != Some(true) {
+        problems.push(format!(
+            "settings: the active descendant {} is not selected",
+            whence(node)
+        ));
+    }
+    (problems, report)
+}
+
+/// The settings editor's rows in a snapshot.
+fn find_settings_rows(snapshot: &Value) -> Vec<Value> {
+    fn find(v: &Value) -> Option<&Vec<Value>> {
+        match v {
+            Value::Object(map) if map.get("kind").and_then(Value::as_str) == Some("settings") => {
+                map.get("rows").and_then(Value::as_array)
+            }
+            Value::Object(map) => map.values().find_map(find),
+            Value::Array(items) => items.iter().find_map(find),
+            _ => None,
+        }
+    }
+    find(snapshot).cloned().unwrap_or_default()
+}
+
 #[test]
 #[ignore = "needs a desktop and the automation build; run it through `just e2e --tier a11y`"]
 fn every_view_meets_the_accessibility_contract() {
@@ -231,36 +392,37 @@ fn every_view_meets_the_accessibility_contract() {
     // The palette and every view the workspace opens without an account;
     // the timeline, the composer and the navigator's entries need accounts
     // and are checked in the GUI tier.
-    let mut problems = Vec::new();
-    let mut check = |what: &str| {
+    let check = |what: &str| -> Vec<String> {
         let dump = ctl.run(&["a11y", "dump", "--unredacted"]);
-        for p in unlabelled(&dump) {
-            problems.push(format!("{what}: {p}"));
-        }
+        let mut found = contract(&dump);
         if cfg!(windows) {
-            let all = ctl.find("*");
-            for (id, n) in ids(&all) {
-                if !well_formed(&id) {
-                    problems.push(format!("{what}: {id} is not from the scheme"));
-                }
-                if n > 1 {
-                    problems.push(format!("{what}: {id} is used {n} times"));
-                }
-            }
+            found.extend(id_problems(&ctl.find("*")));
         }
+        found.into_iter().map(|p| format!("{what}: {p}")).collect()
     };
-    check("start");
+    let mut problems = check("start");
     for action in [
         "workspace::OpenNavigator",
         "workspace::OpenAccountManager",
         "workspace::OpenSettings",
         "workspace::OpenLog",
+    ] {
+        ctl.act(action);
+        problems.extend(check(action));
+    }
+    // Before the split and the collapse, while the settings panel is
+    // drawn in full.
+    let (found, report) = active_descendant_is_the_selected_setting(&ctl);
+    println!("a11y-contract: {report}");
+    problems.extend(found);
+    problems.extend(which_key_in_the_tree(&ctl));
+    for action in [
         "tab_group::SplitRight",
         "tab_group::Collapse",
         "palette::Open",
     ] {
         ctl.act(action);
-        check(action);
+        problems.extend(check(action));
     }
     assert!(
         problems.is_empty(),
