@@ -1463,8 +1463,11 @@ What M6 built is under Done. What is left of the rules in
       its `blocking`. None of these arms and functions compares for
       itself. `tests/decisions.rs` (ten tests) and `tests/ctl.rs`
       (seventeen) passed in CI on Linux and Windows (master `2e75c6e`'s CI run 47752327392, 2026-12-07).
-      Left: no test of `tests/ctl.rs` shows a dialog, so none changes
-      with `blocking`.
+      Since 2026-12-07 (M6 R5-B) the fake endpoint of `tests/ctl.rs`
+      can serve the timeline with its send-as confirmation open, and
+      `the_focus_part_names_an_open_dialog_and_blocks` checks that the
+      focus part names that dialog with its panel's ref, role and name
+      and gives `blocking: true`; first run by CI.
 
       Found 2026-12-07 while wiring the above: `find_panel` (`view.rs`)
       still decides whether a full ref's view is the view of the panel
@@ -1490,13 +1493,16 @@ What M6 built is under Done. What is left of the rules in
       panel a ref names)", verified; the gate gave 3,168 verified, 0
       errors).
 
-      Left for the shell, once the proof has landed: `kyubi-ctl`'s
-      `find_panel` flattens the snapshot's regions to `PanelSeen`s in
-      the order `panel_by_id` walks them, passes them with the parts
-      `panel_ref_parts` gives, takes the panel at the place answered and
-      keeps no comparison of its own. `tests/decisions.rs` has the
-      test of the rule (`ct12_`), first run by CI. Until then
-      `find_panel` keeps the comparison.
+      Wired in the shell on 2026-12-07 (M6 R5-B): `kyubi-ctl`'s
+      `find_panel` lists the layout's panels (`layout_panels`, region by
+      region and each tree depth first, the order `panel_by_id` walks
+      them) as `PanelSeen`s, passes them with the parts
+      `panel_ref_parts` gives to the core's `find_panel`, takes the
+      panel at the place answered and keeps no comparison of its own.
+      `tests/decisions.rs` has the test of the rule (`ct12_`), and
+      `tests/ctl.rs`'s `snapshot --panel` and `do --panel` tests run the
+      wired lookup, a full ref with another view refused included; both
+      first run by CI with this change.
 
       Left in `kyubi-ctl` and not specified: the parse of a ref (EX-5),
       the lower-casing before `wait layout` (EX-3), the names `empty`
