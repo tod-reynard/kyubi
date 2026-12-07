@@ -1644,7 +1644,10 @@ account. Key context: `ThreadPanel`, around the panel's `Timeline`
 ([ui-and-keyboard.md](ui-and-keyboard.md)). Actions:
 
 - `threads::Open` opens the thread of the selected event, or starts one
-  on it.
+  on it. On a row the key pool decrypted it asks first, as a reply does
+  ([accounts-and-crypto.md](accounts-and-crypto.md#acting-on-a-pooled-message),
+  KS-24; built 2026-12-07), since the thread panel replies to that row;
+  the actor refuses an unconfirmed reply to a pooled root.
 - `threads::ReplyInThread` focuses the thread composer.
 - `threads::Close`.
 - `threads::ToggleSubscription`.

@@ -76,12 +76,16 @@ pub(super) enum Act {
         /// Whether the report is of the row's sender.
         sender: bool,
     },
+    /// `threads::Open` on the row: opens the thread it belongs to, whose
+    /// panel replies to its root, so it asks first as a reply does (KS-24).
+    OpenThread,
 }
 
 impl Act {
     fn core(&self) -> RowAction {
         match self {
-            Self::Reply => RowAction::Reply,
+            // A thread panel replies to the row it opens from.
+            Self::Reply | Self::OpenThread => RowAction::Reply,
             Self::Quote => RowAction::Quote,
             Self::React(_) => RowAction::React,
             Self::Pin => RowAction::Pin,
@@ -99,6 +103,7 @@ impl Act {
             Self::Pin => "pin",
             Self::Unpin => "unpin",
             Self::Report { .. } => "report",
+            Self::OpenThread => "open_thread",
         }
     }
 }
@@ -447,7 +452,20 @@ impl Workspace {
                 };
                 self.open_report_dialog(subject, panel, account, room, confirmed, window, cx);
             }
+            Act::OpenThread => {
+                let from = self.layout.panels().into_iter().find(|p| p.raw() == panel);
+                if let Some(from) = from
+                    && self
+                        .resolve_and_open_thread(
+                            from, account, room, row.key, confirmed, window, cx,
+                        )
+                        .is_err()
+                {
+                    self.status = Some("Refused: the account has stopped".into());
+                }
+            }
         }
+
         self.data_revision += 1;
         cx.notify();
     }
@@ -473,6 +491,7 @@ pub(super) const UNDECRYPTABLE_TEXT: &str = "Unable to decrypt this message";
 pub(super) fn confirm_text(act: &Act, this: &str, by: &str) -> String {
     let (what, seen) = match act {
         Act::Reply => ("Reply to", None),
+        Act::OpenThread => ("Open a thread to reply to", None),
         Act::Quote => ("Quote", None),
         Act::React(_) => ("React to", None),
         Act::Pin => (

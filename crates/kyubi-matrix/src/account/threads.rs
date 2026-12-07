@@ -239,6 +239,18 @@ pub enum ThreadError {
     /// permit; only the actor asks for one.
     #[error("the send was not checked")]
     NoPermit,
+    /// The thread's root was decrypted with another account's keys, and
+    /// replying to it asks the user first: the core's `needs_confirmation`
+    /// (KS-24, D46). The reply carried no confirmation.
+    #[error(
+        "replying to this thread asks first: its root was decrypted with another account's keys"
+    )]
+    NeedsConfirmation,
+    /// The thread's root is in neither the thread's timeline nor the
+    /// room's, so whose keys decrypted it is not known and the reply is
+    /// not sent.
+    #[error("the thread's root is not loaded")]
+    RootNotLoaded,
     /// The actor has stopped.
     #[error("the account actor has stopped")]
     Gone,
@@ -254,6 +266,8 @@ impl ThreadError {
             Self::Queue(_) => "queue",
             Self::SendAs(_) => "send_as",
             Self::NoPermit => "no_permit",
+            Self::NeedsConfirmation => "needs_confirmation",
+            Self::RootNotLoaded => "root_not_loaded",
             Self::Gone => "gone",
         }
     }
@@ -313,7 +327,9 @@ pub enum ThreadCommand {
     /// Send a plain-text reply in an open thread: the SDK adds the
     /// `m.thread` relation and the fallback for unthreaded clients. The
     /// actor asks the send-as check first (`super::send_as`), with the
-    /// thread panel's context as the relation's.
+    /// thread panel's context as the relation's. A root the key pool
+    /// decrypted with another account's keys is refused unless
+    /// `confirmed`: the core's `needs_confirmation` (KS-24).
     Send {
         /// The thread panel's account, and the user's confirmation.
         send_as: SendAs,
@@ -325,6 +341,9 @@ pub enum ThreadCommand {
         thread: ThreadKey,
         /// The text.
         body: String,
+        /// Whether the user confirmed replying to a root the key pool
+        /// decrypted (D46).
+        confirmed: bool,
         /// Answered when queued.
         done: oneshot::Sender<ThreadOutcome>,
     },
@@ -648,10 +667,17 @@ impl Threads {
                 }
             }
             ThreadCommand::Send {
-                thread, body, done, ..
+                thread,
+                body,
+                confirmed,
+                done,
+                ..
             } => {
                 let result = match permit {
-                    Some(permit) => self.send(permit, thread, body).await,
+                    Some(permit) => {
+                        let room = RoomKey(permit.room());
+                        self.send(permit, thread, body, confirmed, main(room)).await
+                    }
                     None => Err(ThreadError::NoPermit),
                 };
                 let _answered = done.send(logged("thread_send", result));
@@ -790,12 +816,37 @@ impl Threads {
     /// Sends a reply in `thread` of the room `permit` names, under the
     /// send-as check's permit, taken by value (SA-7): the only caller of
     /// a thread timeline's send.
-    async fn send(&self, permit: SendPermit, thread: ThreadKey, body: String) -> ThreadOutcome {
+    /// Sends a reply in `thread` under the send-as check's permit, taken by
+    /// value (SA-7). Whether replying to the thread's root needs the user's
+    /// confirmation is the core's `needs_confirmation` (KS-24), with the
+    /// root's provenance from the account's seat in the key pool (KS-33);
+    /// an unconfirmed reply that needs it is refused. `main` is the room's
+    /// open live timeline, where the root is looked for when the thread's
+    /// own timeline does not hold it yet.
+    async fn send(
+        &self,
+        permit: SendPermit,
+        thread: ThreadKey,
+        body: String,
+        confirmed: bool,
+        main: Option<(Arc<Timeline>, u64)>,
+    ) -> ThreadOutcome {
         let room = RoomKey(permit.room());
         let open = self
             .timelines
             .get(&(room, thread))
             .ok_or(ThreadError::NotOpen)?;
+        let (_, root) = self.ids.root(thread).ok_or(ThreadError::Unknown)?;
+        let provenance = self
+            .root_provenance(&open.timeline, main.map(|(t, _)| t), &root)
+            .await?;
+        if kyubi_core::key_pool::needs_confirmation(
+            kyubi_core::key_pool::RowAction::Reply,
+            provenance,
+        ) && !confirmed
+        {
+            return Err(ThreadError::NeedsConfirmation);
+        }
         open.timeline
             .send(RoomMessageEventContent::text_plain(body).into())
             .await
@@ -816,6 +867,34 @@ impl Threads {
                 .await;
         }
         Ok(())
+    }
+
+    /// Whose keys decrypted the thread's root: the core's `row_provenance`
+    /// (KS-33) through the account's seat, given whether the account's own
+    /// client holds the root as undecryptable. The root is looked for in
+    /// the thread's timeline, then in the room's; a root in neither is
+    /// [`ThreadError::RootNotLoaded`].
+    async fn root_provenance(
+        &self,
+        thread: &Timeline,
+        main: Option<Arc<Timeline>>,
+        root: &EventId,
+    ) -> Result<kyubi_core::key_pool::Provenance, ThreadError> {
+        let mut found = find_event(thread, root).await;
+        if found.is_none()
+            && let Some(main) = main
+        {
+            found = find_event(&main, root).await;
+        }
+        let own_undecryptable = found.ok_or(ThreadError::RootNotLoaded)?;
+        Ok(match &self.seat {
+            Some(seat) => seat.provenance(root, own_undecryptable),
+            // Outside a pool the pool holds nothing.
+            None => kyubi_core::key_pool::row_provenance(
+                own_undecryptable,
+                kyubi_core::key_pool::PoolResult::Nothing,
+            ),
+        })
     }
 
     async fn mark_read(&self, room: RoomKey, thread: ThreadKey, public: bool) -> ThreadOutcome {
@@ -1036,6 +1115,18 @@ fn profile_name(profile: &TimelineDetails<Profile>, sender: &UserId) -> String {
 }
 
 /// Logs a failed thread command by its name and reason, never its cause.
+/// Whether `timeline` holds `event` as an item, and if so whether the
+/// account's own client could not decrypt it.
+async fn find_event(timeline: &Timeline, event: &EventId) -> Option<bool> {
+    timeline
+        .items()
+        .await
+        .iter()
+        .filter_map(|i| i.as_event())
+        .find(|e| e.event_id() == Some(event))
+        .map(|e| e.content().is_unable_to_decrypt())
+}
+
 fn logged(command: &'static str, result: ThreadOutcome) -> ThreadOutcome {
     if let Err(e) = &result {
         tracing::warn!(name: log_events::ACCOUNT_THREAD_FAILED, command, reason = e.name());

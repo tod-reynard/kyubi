@@ -1550,18 +1550,29 @@ What is left:
     shared-key badge in its label and its snapshot's `pool`. Test: the
     T1a test `e2ee::key_pool_decrypts_a_thread_for_another_account` (A
     starts a thread and replies before B is invited; B's thread timeline
-    shows the reply decrypted by A, marked with A). Left:
-    `threads::Open` on a row the key pool shows from another account's
-    keys is still refused when replying to it asks first
-    (`needs_confirmation`, KS-24). The thread panel now has a
-    confirmation of its own for sends (`composer.confirm_send`, held
-    module sends), but the actor's `ThreadCommand::Send` carries no
-    KS-24 confirmation for its root, so the actor could not check one;
-    the refusal stays until the send takes the confirmation (inputs: the
-    root's provenance from the seat, the user's answer; the core's
-    `needs_confirmation(Reply, ..)`), and `threads::Open` can then ask
-    through the timeline panel's pooled-row confirmation as
-    `reporting::ReportEvent` does.
+    shows the reply decrypted by A, marked with A). Built 2026-12-07 (M6
+    S6a): KS-24 on thread replies. `ThreadCommand::Send` carries the
+    user's confirmation (`confirmed`), and the actor asks the core's
+    `needs_confirmation(Reply, ..)` over the root's provenance from the
+    seat (`row_provenance`, KS-33), with the root looked for in the
+    thread's timeline and then the room's; an unconfirmed reply to a
+    pooled root is refused (`ThreadError::NeedsConfirmation`), and one
+    whose root is loaded in neither is refused as `RootNotLoaded`.
+    `threads::Open` on a pooled row no longer refuses: it asks through
+    the timeline panel's pooled-row confirmation (`Act::OpenThread`, the
+    snapshot's `confirm.action` `open_thread`), and
+    `pooled_row::Continue` opens the thread with its root marked
+    confirmed for the window, so the thread panel's replies carry the
+    confirmation. Tests: the T1a test above, extended (B's unconfirmed
+    reply refused, its confirmed one queued), and `kyubi-ui`'s
+    `workspace::view_tests::opening_a_thread_on_a_pooled_row_asks_first`
+    (nothing resolved before `Continue`, the reply then confirmed).
+    Left: a thread panel opened another way (the thread list, a move to
+    the next unread thread, `show_thread_in_place`) carries no
+    confirmation, so its reply to a pooled root is refused with a status
+    line that says to open the thread from its row; asking from the
+    thread panel itself would need a second held-send dialog, which
+    waits on D70's SA-15 respecification.
   - The client's threading support follows `features.threads` and
     `threads.subscriptions` resolved for the window's profile when the
     account manager is built, while the gate reads the flag at account

@@ -337,6 +337,7 @@ async fn a_thread_is_listed_read_replied_to_and_marked_read() {
             room,
             thread,
             body: own_body.clone(),
+            confirmed: false,
             done,
         }))
         .expect("the actor takes commands");

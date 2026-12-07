@@ -1733,6 +1733,7 @@ async fn key_pool_decrypts_a_thread_for_another_account() {
                 room: at_a,
                 thread,
                 body: reply.clone(),
+                confirmed: false,
                 done,
             })
         })
@@ -1785,6 +1786,49 @@ async fn key_pool_decrypts_a_thread_for_another_account() {
                     shown_by(r, by)
                         && matches!(&r.content, RowContent::Message { body } if *body == reply)
                 })
+            })
+        })
+        .await;
+
+    // KS-24 on a thread reply: B's root came from A's keys, so B's reply in
+    // the thread is refused without the user's confirmation and queued with
+    // it.
+    let b_acct = second.acct;
+    let b_send = |body: &str, confirmed: bool| {
+        let body = body.to_owned();
+        move |done| {
+            Command::Threads(ThreadCommand::Send {
+                send_as: SendAs::new(b_acct),
+                target: Target {
+                    acct: b_acct,
+                    room: at_b,
+                },
+                room: at_b,
+                thread: b_thread,
+                body,
+                confirmed,
+                done,
+            })
+        }
+    };
+    let refused: Result<(), kyubi_matrix::account::threads::ThreadError> =
+        second.ask(b_send("an unconfirmed reply", false)).await;
+    assert!(
+        matches!(
+            refused,
+            Err(kyubi_matrix::account::threads::ThreadError::NeedsConfirmation)
+        ),
+        "an unconfirmed reply to a pooled root is refused"
+    );
+    let b_reply = format!("B's confirmed reply {}", random_tag());
+    let sent: Result<(), kyubi_matrix::account::threads::ThreadError> =
+        second.ask(b_send(&b_reply, true)).await;
+    sent.expect("B's confirmed reply is queued");
+    second
+        .until("B's confirmed reply in its thread", |s| {
+            s.threads.get(&b_thread).is_some_and(|rows| {
+                rows.iter()
+                    .any(|r| matches!(&r.content, RowContent::Message { body } if *body == b_reply))
             })
         })
         .await;
