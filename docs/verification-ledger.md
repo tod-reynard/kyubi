@@ -13027,7 +13027,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   leave open; its message gives the count. The prover's commit makes it
   pass.
 
-### 2026-12-07, The composer's draft (mention ranges and the order of `escape`), not verified
+### 2026-12-07, The composer's draft (mention ranges and the order of `escape`), verified
 
 - **Component and properties**:
   [32. The composer's draft](verification.md#32-the-composers-draft), in
@@ -13067,6 +13067,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `mentions_after` and `carry`, `edit_mentions`, and the five lemmas of
   SL-6 to SL-9. So SL-6 to SL-9 are not proved yet.
 
+  Proved by the verus-prover on 2026-12-07, on top of the frozen spec
+  and without changing it: all eleven, so SL-6 to SL-9 are proved, and
+  with SL-10 and SL-11 the whole addition. Not proved: none.
+
 - **Kind**: core (`kyubi-core`).
 
 - **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
@@ -13088,14 +13092,46 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     steps as a reading, to state the unit of the offsets, and either to
     test against gpui-base's textarea or to list the agreement as not
     proved; all three are in section 32.
-  - Proof: not written yet.
+  - Proof: claude-opus-5-5, as the verus-prover
+    ([D71](architecture.md#decision-records)), in a T3 Code child task
+    (Claude Code harness) in a git worktree of its own, made from master
+    and brought to the frozen specs by a fast-forward: milestone M6,
+    task R4-B, the proofs of the whole batch. The session was a
+    delegated task told to read the agent definition and follow it, not
+    one started from that definition, so the definition's effort (xhigh)
+    did not apply: the harness ran it with a reasoning-effort setting of
+    40. No switch of model. The harness's advisor tool was called twice:
+    the first call, before any proof was written, timed out without
+    an answer; the second, once every proof of the batch but three
+    clauses verified outside the crate and before the gate ran in
+    it, agreed that the three clauses go back to the specifier, and
+    asked for the gate in the crate, the rlimit figures, the stages
+    `just quick` skips, the clippy log and a check that no frozen
+    line changed; it changed no proof. The loops of `mentions_ok`,
+    `snap_start`, `snap_end` and `mentions_after` keep invariants
+    that state the specification at the loop's place. The rest rests
+    on private lemmas: where `spec_snap_start` and `spec_snap_end`
+    land (`lemma_snap_start`, `lemma_snap_end`); `lemma_carried`,
+    where the carried edit lies and that every mention lies wholly
+    before, behind or within it, which gives SL-7 and SL-9; the kept
+    and the moved mentions by induction over the list
+    (`lemma_before_from`, `lemma_before_order`, `lemma_behind_from`,
+    `lemma_behind_order`); and `lemma_after_shape`, the layout of
+    the list after the edit through three private specification
+    functions that name its parts (`spec_kept`, `spec_moved`,
+    `spec_lead`), with one lemma over it for each of SL-6's list
+    (`lemma_after_ok`) and SL-8's two directions
+    (`lemma_after_keeps`, `lemma_after_from`).
 
 - **Size**: 154 exec lines and 346 proof lines (131 spec, 215 proof, of
   which 161 are the seven lemmas' statements), ratio 2.2, all added to
   `composer.rs`. No proof body is written. The exec lines include the
   six type definitions. Counted by a script over the formatted source,
   by the definition the first entry of 2026-11-29 gives. `fmt.rs` gained
-  the types' `Debug` impls.
+  the types' `Debug` impls. The proof added 442 proof lines and no exec
+  line (non-blank lines that are not comments, counted from the diff by
+  a script, as the entries of the batch before this one count), so the
+  addition's ratio is now 5.1.
 
 - **Effort**: about 22 minutes of one session for this component, its
   documents and its tests (from 11:40 to the commit at 12:02 UTC), after
@@ -13109,7 +13145,22 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   trigger or API-safety error. In the crate, the gate in this worktree's
   own build directory gave 3,181 verified and 15 errors (3,168 and none
   before the change): 14 postconditions and 5 arithmetic obligations in
-  the eleven functions above, Verus counting four loops apart.
+  the eleven functions above, Verus counting four loops apart. The
+  proof: one session for the whole batch, from about 13:10 UTC (the
+  first run of Verus at 13:16) to the commit. Its proofs were written
+  outside the crate's build, with the release's `verus` binary on the
+  crate's own `lib.rs` and `--verify-module` for the module (45 to 65 s
+  a run), and then checked by the gate in this worktree's own build
+  directory. This component's took from 13:32 to 13:46 and nine runs,
+  four of them of one function: a first lemma of the list after the edit
+  exceeded the rlimit and was split into a layout lemma and three more;
+  a first `lemma_before` failed with each of its six clauses proved and
+  was split into two; and `lemma_behind_from` needed its `assert forall`
+  written over the same expression as its postcondition. Verification
+  time of the module's functions, from `--time-expanded` in one run
+  outside the crate: 1.4 s; the largest, `mentions_after`, took about
+  1.5 million rlimit units. The gate's figures for the batch are in the
+  entry of the keymap conflict findings.
 
 - **Human help**: none.
 
@@ -13172,7 +13223,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   and is not on verification.md's list of decisions without one; it was
   not part of this task and is noted in TODO.md.
 
-### 2026-12-07, Member order and filter, not verified
+  The proof changed no specification function, `requires` or `ensures`
+  of the frozen spec and no exec statement: it adds loop invariants,
+  ghost bindings, proof blocks, private lemmas and private specification
+  functions.
+
+### 2026-12-07, Member order and filter, partly verified
 
 - **Component and properties**:
   [38. Member order and filter](verification.md#38-member-order-and-filter),
@@ -13208,6 +13264,19 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `matches` and `placed`, `member_order`, and the six lemmas. So none of
   MB-1 to MB-7 is proved yet.
 
+  Proved by the verus-prover on 2026-12-07, on top of the frozen spec
+  and without changing it: the private `named_before`, `occurs_at`,
+  `matches` and `placed`, `member_order`, and the lemmas of MB-3 to
+  MB-6, so MB-3 to MB-7 are proved, and MB-1 and MB-2 hold of
+  `member_order`'s answer, whose `ensures` states them. Not proved: one
+  clause of each of the lemmas of MB-1 and MB-2, which cannot hold as
+  frozen for a list of more members than a `usize` counts (Notes):
+  MB-1's
+  `shown.contains(i as usize) ==> spec_matches(members[i].name@, filter)`
+  and MB-2's `filter.len() == 0 ==> shown.len() == members.len()`. Both
+  lemmas stay failing with their full `ensures`; every other clause of
+  them is proved.
+
 - **Kind**: core (`kyubi-core`).
 
 - **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
@@ -13223,14 +13292,52 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     advisor tool reviewed the plan for the five specifications once,
     before any was written; of this one it said only to allot one
     question to the component's readings.
-  - Proof: not written yet.
+  - Proof: claude-opus-5-5, as the verus-prover
+    ([D71](architecture.md#decision-records)), in a T3 Code child task
+    (Claude Code harness) in a git worktree of its own, made from master
+    and brought to the frozen specs by a fast-forward: milestone M6,
+    task R4-B, the proofs of the whole batch. The session was a
+    delegated task told to read the agent definition and follow it, not
+    one started from that definition, so the definition's effort (xhigh)
+    did not apply: the harness ran it with a reasoning-effort setting of
+    40. No switch of model. The harness's advisor tool was called twice:
+    the first call, before any proof was written, timed out without
+    an answer; the second, once every proof of the batch but three
+    clauses verified outside the crate and before the gate ran in
+    it, agreed that the three clauses go back to the specifier, and
+    asked for the gate in the crate, the rlimit figures, the stages
+    `just quick` skips, the clippy log and a check that no frozen
+    line changed; it changed no proof. The loops keep invariants
+    that state the specification at the loop's place: `placed` a
+    ghost insertion point, with the places before it not put after
+    the new one by the rule and the place at it put after;
+    `member_order` `spec_shown` over the places so far. The order
+    rests on private lemmas: that the order of names is irreflexive,
+    asymmetric, transitive and tells two different names apart, each
+    by induction over the place (`lemma_name_irreflexive`,
+    `lemma_name_asymmetric`, `lemma_name_transitive`,
+    `lemma_name_total`); the same of the rule, and that a member
+    stands the same way to two the rule does not tell apart
+    (`lemma_rank_order`), which `lemma_placed` needs to put a member
+    before a run of equals; and MB-5 by induction, two lists of the
+    same places each strictly ordered by `spec_stands_before` being
+    one list (`lemma_one_list`). MB-2's bound maps the places to
+    integers and compares their set with `set_int_range`
+    (`lemma_places_fit`). The frozen body's quadratic insertion was
+    kept.
+  - Escalation: the clauses of MB-1 and MB-2 above go back to the
+    verus-specifier through the parent, with the counterexample and a
+    tested amendment (Notes).
 
 - **Size**: 98 exec lines and 210 proof lines (61 spec, 149 proof, of
   which 108 are the six lemmas' statements), ratio 2.1, in the new
   `members.rs`. No proof body is written. Counted by a script over the
   formatted source, by the definition the first entry of 2026-11-29
   gives. `fmt.rs` gained `MemberSeen`'s `Debug` impl, which prints the
-  name's length and never the name.
+  name's length and never the name. The proof added 441 proof lines and
+  no exec line (non-blank lines that are not comments, counted from the
+  diff by a script, as the entries of the batch before this one count),
+  so the addition's ratio is now 6.6.
 
 - **Effort**: about a quarter of an hour of one session for this
   component, its documents and its tests, part of it while the gate of
@@ -13242,7 +13349,19 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   verified and 31 errors: the 15 of the entry before this one and 16
   here, which are 18 postconditions, 3 index bounds, 1 overflow and the
   2 calls of private functions with a `requires`, in the five functions
-  (each with one loop, counted apart) and the six lemmas above.
+  (each with one loop, counted apart) and the six lemmas above. The
+  proof: one session for the whole batch, from about 13:10 UTC (the
+  first run of Verus at 13:16) to the commit. Its proofs were written
+  outside the crate's build, with the release's `verus` binary on the
+  crate's own `lib.rs` and `--verify-module` for the module (45 to 65 s
+  a run), and then checked by the gate in this worktree's own build
+  directory. This component's took from 13:46 to 13:52 and two runs, the
+  second leaving the two clauses of the Notes; one more run, with the
+  bound of the Notes added and then undone, verified the module.
+  Verification time of the module's functions, from `--time-expanded` in
+  one run outside the crate: 1.1 s; the largest, `lemma_placed`, took
+  about 1.1 million rlimit units. The gate's figures for the batch are
+  in the entry of the keymap conflict findings.
 
 - **Human help**: none.
 
@@ -13301,7 +13420,27 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   section 37 exists: the task numbered the theme contrast check 37 and
   it is frozen in the next commit.
 
-### 2026-12-07, Theme contrast, not verified
+  The verus-prover's run found that one clause each of the lemmas of
+  MB-1 and MB-2 cannot hold as frozen. The lemmas take the members as a
+  `Seq`, whose length is not bounded, and turn a place `i: int` into a
+  `usize` with `i as usize`, which Verus reads as `clip(usize, i)` (the
+  expanded error shows it): past `usize::MAX` it names some other place.
+  A counterexample: 2^64 + 1 members whose names all match the filter
+  but the last's. `shown` then holds every `usize` place, so
+  `shown.contains(2^64 as usize)` holds while the last member does not
+  match (MB-1), and under the empty filter `shown` holds 2^64 places,
+  one fewer than the members (MB-2). With `members.len() <= usize::MAX`
+  added to the `requires` concerned, the module verified with no error,
+  in a run outside the crate whose change was then undone; the frozen
+  spec is unchanged in the commit. The exec function is not affected: it
+  takes a slice, whose length a `usize` counts. The prover reported it
+  for the specifier (TODO.md, "A length bound for MB-1, MB-2 and
+  KT-17"). The proof changed no specification function, `requires` or
+  `ensures` of the frozen spec and no exec statement: it adds loop
+  invariants, ghost bindings, proof blocks, private lemmas and private
+  specification functions.
+
+### 2026-12-07, Theme contrast, verified
 
 - **Component and properties**:
   [37. Theme contrast](verification.md#37-theme-contrast), in the new
@@ -13346,6 +13485,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   a statement about `spec_checked`, and BC-1, BC-3 and BC-4 are not
   proved yet.
 
+  Proved by the verus-prover on 2026-12-07, on top of the frozen spec
+  and without changing it: all five, so BC-1 to BC-5 are proved. Not
+  proved: none.
+
 - **Kind**: core (`kyubi-core`).
 
 - **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
@@ -13368,7 +13511,34 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     shapes was right on the evidence and must be said in the section,
     the commit and the report.
   - Proof: the two lemmas in `rich_text` by the specifier, in the same
-    session; the rest not written yet.
+    session.
+  - Proof: claude-opus-5-5, as the verus-prover
+    ([D71](architecture.md#decision-records)), in a T3 Code child task
+    (Claude Code harness) in a git worktree of its own, made from master
+    and brought to the frozen specs by a fast-forward: milestone M6,
+    task R4-B, the proofs of the whole batch. The session was a
+    delegated task told to read the agent definition and follow it, not
+    one started from that definition, so the definition's effort (xhigh)
+    did not apply: the harness ran it with a reasoning-effort setting of
+    40. No switch of model. The harness's advisor tool was called twice:
+    the first call, before any proof was written, timed out without
+    an answer; the second, once every proof of the batch but three
+    clauses verified outside the crate and before the gate ran in
+    it, agreed that the three clauses go back to the specifier, and
+    asked for the gate in the crate, the rlimit figures, the stages
+    `just quick` skips, the clippy log and a check that no frozen
+    line changed; it changed no proof. `check_surface` carries a
+    private `spec_surface_done` (the findings before the surface,
+    then its failing pairs with the foregrounds checked so far, in
+    order) through its eight checks and its loop, with a step lemma
+    after each check (`lemma_surface_step`) and a lemma that ranks
+    every failing pair of a surface below the account colours' end
+    (`lemma_surface_ranks`); `lemma_hint_labels_last` adds the last
+    pair. BC-1 calls the two `rich_text` lemmas; BC-4's one list is
+    a lemma by induction that two lists of the same findings, each
+    strictly ordered by `spec_listed_before`, are one list
+    (`lemma_one_list`), which needs the order to be asymmetric and
+    not total.
 
 - **Size**: 125 exec lines and 247 proof lines (98 spec, 149 proof, of
   which 102 are the four lemmas' statements), ratio 2.0, in the new
@@ -13376,7 +13546,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   four type definitions. `rich_text.rs` gained 23 proof lines, three of
   them the first lemma's body. Counted by a script over the formatted
   source, by the definition the first entry of 2026-11-29 gives.
-  `fmt.rs` gained the types' `Debug` impls.
+  `fmt.rs` gained the types' `Debug` impls. The proof added 291 proof
+  lines and no exec line (non-blank lines that are not comments, counted
+  from the diff by a script, as the entries of the batch before this one
+  count), so the addition's ratio is now 4.3.
 
 - **Effort**: about twenty minutes of one session for this component,
   its documents and its tests, part of it while the gate of the entry
@@ -13387,7 +13560,20 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   postconditions. In the crate, the gate in this worktree's own build
   directory gave 3,193 verified and 36 errors: the 31 of the two entries
   before this one and 5 here, which are 8 postconditions in the five
-  functions above. No error is in `rich_text.rs`.
+  functions above. No error is in `rich_text.rs`. The proof: one session
+  for the whole batch, from about 13:10 UTC (the first run of Verus at
+  13:16) to the commit. Its proofs were written outside the crate's
+  build, with the release's `verus` binary on the crate's own `lib.rs`
+  and `--verify-module` for the module (45 to 65 s a run), and then
+  checked by the gate in this worktree's own build directory. This
+  component's took from 13:27 to 13:32 and three runs: the first stopped
+  on an `int` given where a `nat` was, and the second left the
+  uniqueness lemma, whose membership equivalence needed a trigger on
+  each side. Clippy then refused a proof block at the end of
+  `check_surface`, whose lemma moved before the loop (one more run).
+  Verification time of the module's functions, from `--time-expanded` in
+  one run outside the crate: 1.0 s. The gate's figures for the batch are
+  in the entry of the keymap conflict findings.
 
 - **Human help**: none.
 
@@ -13445,7 +13631,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   itself stays in `rich_text`, and that it is the sRGB transfer function
   is still tested, not proved.
 
-### 2026-12-07, Poll tally (when a failed back-fill is asked for again), not verified
+  The proof changed no specification function, `requires` or `ensures`
+  of the frozen spec and no exec statement: it adds loop invariants,
+  ghost bindings, proof blocks, private lemmas and private specification
+  functions.
+
+### 2026-12-07, Poll tally (when a failed back-fill is asked for again), verified
 
 - **Component and properties**:
   [26. Poll tally](verification.md#26-poll-tally), in
@@ -13487,6 +13678,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   exec function and not yet as the lemma states it, and PL-24 is not
   proved yet.
 
+  Proved by the verus-prover on 2026-12-07, on top of the frozen spec
+  and without changing it: both, so PL-20 to PL-25 are proved. Not
+  proved: none.
+
 - **Kind**: core (`kyubi-core`).
 
 - **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
@@ -13510,7 +13705,29 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     reports reaching a later watch, which section 26 lists as not
     proved; the first is why a wait carries its failure and an end its
     back-fill's number.
-  - Proof: not written yet.
+  - Proof: claude-opus-5-5, as the verus-prover
+    ([D71](architecture.md#decision-records)), in a T3 Code child task
+    (Claude Code harness) in a git worktree of its own, made from master
+    and brought to the frozen specs by a fast-forward: milestone M6,
+    task R4-B, the proofs of the whole batch. The session was a
+    delegated task told to read the agent definition and follow it, not
+    one started from that definition, so the definition's effort (xhigh)
+    did not apply: the harness ran it with a reasoning-effort setting of
+    40. No switch of model. The harness's advisor tool was called twice:
+    the first call, before any proof was written, timed out without
+    an answer; the second, once every proof of the batch but three
+    clauses verified outside the crate and before the gate ran in
+    it, agreed that the three clauses go back to the specifier, and
+    asked for the gate in the crate, the rlimit figures, the stages
+    `just quick` skips, the clippy log and a check that no frozen
+    line changed; it changed no proof. PL-21 calls `timing`'s
+    `lemma_tm1_delay_is_within_its_bounds` and
+    `lemma_tm9_delay_is_the_seed_modulo_the_span` on the failure's
+    least wait. PL-24 calls a private lemma by induction over the
+    run, `lemma_retries_follow_failures`: the waits that asked are
+    at most the failures and at most the retries, fewer than the
+    failures while the poll stands failed, and the failures at most
+    one past the retries. Both verified on the first run.
 
 - **Size**: 86 exec lines and 260 proof lines (128 spec, 132 proof, of
   which 85 are the five lemmas' statements), ratio 3.0, in the new
@@ -13518,7 +13735,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the formatted source, by the definition the first entry of 2026-11-29
   gives; the script first missed the clauses of functions inside an
   `impl`, which this entry's count includes. `fmt.rs` gained the types'
-  `Debug` impls.
+  `Debug` impls. The proof added 26 proof lines and no exec line
+  (non-blank lines that are not comments, counted from the diff by a
+  script, as the entries of the batch before this one count), so the
+  addition's ratio is now 3.3.
 
 - **Effort**: about twenty-five minutes of one session for this
   component, its documents and its tests, part of it while the gate of
@@ -13530,7 +13750,16 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   gave 17 verified and 2 errors, three postconditions in the two lemmas
   above. In the crate, the gate in this worktree's own build directory
   gave 3,208 verified and 38 errors: the 36 of the three entries before
-  this one and the two lemmas here.
+  this one and the two lemmas here. The proof: one session for the whole
+  batch, from about 13:10 UTC (the first run of Verus at 13:16) to the
+  commit. Its proofs were written outside the crate's build, with the
+  release's `verus` binary on the crate's own `lib.rs` and
+  `--verify-module` for the module (45 to 65 s a run), and then checked
+  by the gate in this worktree's own build directory. This component's
+  took from 13:19 to 13:27 and one run, which verified both lemmas.
+  Verification time of the module's functions, from `--time-expanded` in
+  one run outside the crate: 0.2 s. The gate's figures for the batch are
+  in the entry of the keymap conflict findings.
 
 - **Human help**: none.
 
@@ -13597,7 +13826,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   was committed); the commit before this one fixes the first two and
   says so.
 
-### 2026-12-07, Keyboard tools (keymap conflict findings), not verified
+  The proof changed no specification function, `requires` or `ensures`
+  of the frozen spec and no exec statement: it adds loop invariants,
+  ghost bindings, proof blocks, private lemmas and private specification
+  functions.
+
+### 2026-12-07, Keyboard tools (keymap conflict findings), partly verified
 
 - **Component and properties**:
   [15. Keyboard tools](verification.md#15-keyboard-tools), in
@@ -13641,6 +13875,16 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   a statement about a site, and KT-13 to KT-15, KT-17 and KT-18 are not
   proved yet.
 
+  Proved by the verus-prover on 2026-12-07, on top of the frozen spec
+  and without changing it: the eight functions and the lemmas of KT-13,
+  KT-14, KT-15 and KT-18, so KT-13 to KT-15 and KT-18 are proved. Not
+  proved: the first clause of the lemma of KT-17, which cannot hold as
+  frozen for a keymap of more bindings than a `usize` counts (Notes): a
+  site's finding is read at `place as usize` and the clause's `handled`
+  at `place`. The lemma stays failing with its full `ensures`; its
+  second clause, what the finding is, is proved. KT-17 holds as
+  `conflict_findings` answers it, which is `spec_conflict_findings`.
+
 - **Kind**: core (`kyubi-core`).
 
 - **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
@@ -13664,14 +13908,51 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     component library a layer of its own; both are readings in section
     15 and in Q175. It also said to keep a module's binding against a
     default's reported, which TODO.md asks for.
-  - Proof: not written yet.
+  - Proof: claude-opus-5-5, as the verus-prover
+    ([D71](architecture.md#decision-records)), in a T3 Code child task
+    (Claude Code harness) in a git worktree of its own, made from master
+    and brought to the frozen specs by a fast-forward: milestone M6,
+    task R4-B, the proofs of the whole batch. The session was a
+    delegated task told to read the agent definition and follow it, not
+    one started from that definition, so the definition's effort (xhigh)
+    did not apply: the harness ran it with a reasoning-effort setting of
+    40. No switch of model. The harness's advisor tool was called twice:
+    the first call, before any proof was written, timed out without
+    an answer; the second, once every proof of the batch but three
+    clauses verified outside the crate and before the gate ran in
+    it, agreed that the three clauses go back to the specifier, and
+    asked for the gate in the crate, the rlimit figures, the stages
+    `just quick` skips, the clippy log and a check that no frozen
+    line changed; it changed no proof. The loops keep invariants
+    that state the specification at the loop's place: `first_clash`
+    and `override_at` the first match from the loop's place on,
+    `match_owned`, `longer_owned` and `handled` the specification
+    over the matches so far, `probe_findings` the findings added so
+    far as the findings of the sites so far, and `conflict_findings`
+    the findings of the probes so far. The lemmas rest on private
+    lemmas that state each recursive specification function as a
+    quantifier over places (`lemma_clash_with`, `lemma_override_of`,
+    `lemma_match_owned`, `lemma_longer_owned`, `lemma_handled_in`,
+    `lemma_handled`), and for KT-18 on three that state the findings
+    of a kind, of a probe and of the first probes as the findings of
+    their sites (`lemma_site_findings`, `lemma_probe_has`,
+    `lemma_probes_have`). A private specification function names a
+    probe's findings before the sequence kind (`spec_probe_head`),
+    so that `probe_findings` ends in its last loop and not in a
+    proof block.
+  - Escalation: the clause of KT-17 above goes back to the
+    verus-specifier through the parent, with the counterexample and a
+    tested amendment (Notes).
 
 - **Size**: 368 exec lines and 692 proof lines (393 spec, 299 proof, of
   which 246 are the seven lemmas' statements), ratio 1.9, in the new
   `keys/conflicts.rs`. No proof body is written. The exec lines include
   the eight type definitions. Counted by a script over the formatted
   source, by the definition the first entry of 2026-11-29 gives.
-  `fmt.rs` gained the types' `Debug` impls.
+  `fmt.rs` gained the types' `Debug` impls. The proof added 432 proof
+  lines and no exec line (non-blank lines that are not comments, counted
+  from the diff by a script, as the entries of the batch before this one
+  count), so the addition's ratio is now 3.1.
 
 - **Effort**: about twenty-five minutes of one session for this
   component, its documents and its tests (from the draft at about 12:35
@@ -13693,7 +13974,31 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   counting two loops apart (`first_clash`'s and `override_at`'s, each
   with an index bound of its own). This sentence first said "seven of
   them with a loop, counted apart", which the commit after the frozen
-  spec corrected from the gate's log.
+  spec corrected from the gate's log. The proof: one session for the
+  whole batch, from about 13:10 UTC (the first run of Verus at 13:16) to
+  the commit. Its proofs were written outside the crate's build, with
+  the release's `verus` binary on the crate's own `lib.rs` and
+  `--verify-module` for the module (45 to 65 s a run), and then checked
+  by the gate in this worktree's own build directory. This component's
+  took from 13:52 to 13:58 and two runs: the first also failed
+  `override_at`, whose loop invariant lacked the tie between the slice
+  it reads and the probe its postcondition names; the second left the
+  clause of the Notes. One more run, with the bound added and then
+  undone, verified the module. Clippy then refused a proof block at the
+  end of `probe_findings`, which a private specification function and
+  the last loop's invariant replaced (one more run). Verification time
+  of the module's functions, from `--time-expanded` in one run outside
+  the crate: 2.1 s.
+
+  The gate for the batch,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating -V check-api-safety`
+  in `just quick`, gave 3,426 verified and 3 errors with the proofs: the
+  clauses of MB-1 and MB-2 (the entry of the member order) and of KT-17
+  (Notes). At the frozen tip, the five modules gave 53 errors in runs
+  outside the crate (15 and 38), as the specifier's gate had; the gate
+  in the crate was not run at the tip. The gate on `kyubi-socks` gave
+  124 verified and 0 errors, and the erasure builds of both crates
+  passed with warnings denied.
 
 - **Human help**: none.
 
@@ -13776,3 +14081,21 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   findings of its sites kept every property but one free of the list: a
   first draft that stated each property as "the list holds a finding
   such that" needed a nested existential for every kind.
+
+  The verus-prover's run found that the first clause of the lemma of
+  KT-17 cannot hold as frozen. `spec_unhandled_at` reads the binding at
+  `place as usize`, which Verus reads as `clip(usize, place)`, while the
+  clause's `handled` compares each match's binding with `place` itself.
+  For a keymap of more than 2^64 bindings and a place past `usize::MAX`,
+  `handled` is false, while a probe whose match handles the binding at
+  `clip(usize, place)` makes the site's finding none: the two sides of
+  the clause differ. With `bindings.len() <= usize::MAX` added to the
+  `requires` concerned, the module verified with no error, in a run
+  outside the crate whose change was then undone; the frozen spec is
+  unchanged in the commit. The exec function is not affected: it takes a
+  slice, whose length a `usize` counts. The prover reported it for the
+  specifier (TODO.md, "A length bound for MB-1, MB-2 and KT-17"). The
+  proof changed no specification function, `requires` or `ensures` of
+  the frozen spec and no exec statement: it adds loop invariants, ghost
+  bindings, proof blocks, private lemmas and private specification
+  functions.

@@ -464,6 +464,31 @@ pub closed spec fn spec_probe_findings(
     ) + spec_site_findings(bindings, probes, FindingKind::SequenceInText, probe, matches)
 }
 
+/// The findings of one probe before those of the sequence kind: its
+/// clashes, its override, its ambiguity and its printable kind.
+closed spec fn spec_probe_head(bindings: Seq<BindingSeen>, probes: Seq<Probe>, probe: int) -> Seq<
+    Finding,
+> {
+    let matches = if 0 <= probe < probes.len() {
+        probes[probe].matched@.len() as int
+    } else {
+        0
+    };
+    spec_site_findings(bindings, probes, FindingKind::Clash, probe, matches) + spec_site_findings(
+        bindings,
+        probes,
+        FindingKind::Override,
+        probe,
+        1,
+    ) + spec_site_findings(bindings, probes, FindingKind::Ambiguous, probe, 1) + spec_site_findings(
+        bindings,
+        probes,
+        FindingKind::PrintableInText,
+        probe,
+        matches,
+    )
+}
+
 /// KT-18. The findings of the first `upto` probes, probe by probe.
 pub closed spec fn spec_probes_findings(
     bindings: Seq<BindingSeen>,
@@ -711,6 +736,15 @@ fn first_clash(bindings: &[BindingSeen], matched: &[Match], at: usize) -> (with:
 {
     let mut with: usize = 0;
     while with < at
+        invariant
+            with <= at,
+            at < matched@.len(),
+            spec_clash_with(bindings@, matched@, at as int, with as int) == spec_clash_with(
+                bindings@,
+                matched@,
+                at as int,
+                0,
+            ),
         decreases at - with,
     {
         if clashes(bindings, matched[with], matched[at]) {
@@ -731,6 +765,9 @@ fn clash_at(bindings: &[BindingSeen], probe: &Probe, number: usize, at: usize) -
     let matched = probe.matched.as_slice();
     if at >= matched.len() {
         return None;
+    }
+    proof {
+        lemma_clash_with(bindings@, matched@, at as int, 0);
     }
     match (owner_of(bindings, matched[at].binding), first_clash(bindings, matched, at)) {
         (Some(owner), Some(with)) => Some(
@@ -761,6 +798,17 @@ fn override_at(bindings: &[BindingSeen], probe: &Probe, number: usize) -> (findi
     }
     let mut at: usize = 1;
     while at < matched.len()
+        invariant
+            matched@ == probe.matched@,
+            1 <= at <= matched@.len(),
+            first == matched@[0].binding,
+            first < bindings@.len(),
+            spec_layer(bindings@, first) == Some(Layer::User),
+            spec_override_of(bindings@, matched@, at as int) == spec_override_of(
+                bindings@,
+                matched@,
+                1,
+            ),
         decreases matched.len() - at,
     {
         let other = matched[at].binding;
@@ -803,6 +851,9 @@ fn match_owned(bindings: &[BindingSeen], matched: &[Match], owner: Owner) -> (ow
     let mut at: usize = 0;
     let mut owned = false;
     while at < matched.len()
+        invariant
+            at <= matched@.len(),
+            owned == spec_match_owned(bindings@, matched@, owner, at as int),
         decreases matched.len() - at,
     {
         if owned_by(bindings, matched[at].binding, owner) {
@@ -821,6 +872,9 @@ fn longer_owned(bindings: &[BindingSeen], longer: &[usize], owner: Owner) -> (ow
     let mut at: usize = 0;
     let mut owned = false;
     while at < longer.len()
+        invariant
+            at <= longer@.len(),
+            owned == spec_longer_owned(bindings@, longer@, owner, at as int),
         decreases longer.len() - at,
     {
         if owned_by(bindings, longer[at], owner) {
@@ -911,11 +965,23 @@ fn handled(probes: &[Probe], place: usize) -> (found: bool)
     let mut number: usize = 0;
     let mut found = false;
     while number < probes.len()
+        invariant
+            number <= probes@.len(),
+            found == spec_handled(probes@, place, number as int),
         decreases probes.len() - number,
     {
         let matched = probes[number].matched.as_slice();
         let mut at: usize = 0;
         while at < matched.len()
+            invariant
+                number < probes@.len(),
+                matched@ == probes@[number as int].matched@,
+                at <= matched@.len(),
+                found == (spec_handled(probes@, place, number as int) || spec_handled_in(
+                    matched@,
+                    place,
+                    at as int,
+                )),
             decreases matched.len() - at,
         {
             if matched[at].binding == place && matched[at].handled {
@@ -964,10 +1030,23 @@ fn probe_findings(
     ensures
         final(found)@ == old(found)@ + spec_probe_findings(bindings@, probes@, number as int),
 {
+    let ghost start = found@;
     let probe = &probes[number];
     let matches = probe.matched.len();
     let mut at: usize = 0;
     while at < matches
+        invariant
+            number < probes@.len(),
+            *probe == probes@[number as int],
+            matches == probe.matched@.len(),
+            at <= matches,
+            found@ == start + spec_site_findings(
+                bindings@,
+                probes@,
+                FindingKind::Clash,
+                number as int,
+                at as int,
+            ),
         decreases matches - at,
     {
         if let Some(finding) = clash_at(bindings, probe, number, at) {
@@ -975,14 +1054,53 @@ fn probe_findings(
         }
         at += 1;
     }
+    let ghost clashes = found@;
+    proof {
+        lemma_one_site(bindings@, probes@, FindingKind::Override, number as int);
+    }
     if let Some(finding) = override_at(bindings, probe, number) {
         found.push(finding);
+    }
+    proof {
+        assert(found@ =~= clashes + spec_site_findings(
+            bindings@,
+            probes@,
+            FindingKind::Override,
+            number as int,
+            1,
+        ));
+    }
+    let ghost overrides = found@;
+    proof {
+        lemma_one_site(bindings@, probes@, FindingKind::Ambiguous, number as int);
     }
     if let Some(finding) = ambiguous_at(bindings, probe, number) {
         found.push(finding);
     }
+    proof {
+        assert(found@ =~= overrides + spec_site_findings(
+            bindings@,
+            probes@,
+            FindingKind::Ambiguous,
+            number as int,
+            1,
+        ));
+    }
+    let ghost ambiguities = found@;
     let mut at: usize = 0;
     while at < matches
+        invariant
+            number < probes@.len(),
+            *probe == probes@[number as int],
+            matches == probe.matched@.len(),
+            at <= matches,
+            found@ == ambiguities + spec_site_findings(
+                bindings@,
+                probes@,
+                FindingKind::PrintableInText,
+                number as int,
+                at as int,
+            ),
         decreases matches - at,
     {
         if let Some(finding) = in_text_at(
@@ -996,8 +1114,33 @@ fn probe_findings(
         }
         at += 1;
     }
+    proof {
+        lemma_probe_findings_join(
+            bindings@,
+            probes@,
+            number as int,
+            start,
+            clashes,
+            overrides,
+            ambiguities,
+            found@,
+        );
+    }
     let mut at: usize = 0;
     while at < matches
+        invariant
+            number < probes@.len(),
+            *probe == probes@[number as int],
+            matches == probe.matched@.len(),
+            at <= matches,
+            found@ == start + (spec_probe_head(bindings@, probes@, number as int)
+                + spec_site_findings(
+                bindings@,
+                probes@,
+                FindingKind::SequenceInText,
+                number as int,
+                at as int,
+            )),
         decreases matches - at,
     {
         if let Some(finding) = in_text_at(
@@ -1042,13 +1185,29 @@ pub fn conflict_findings(bindings: &[BindingSeen], probes: &[Probe]) -> (found: 
     let mut found: Vec<Finding> = Vec::new();
     let mut number: usize = 0;
     while number < probes.len()
+        invariant
+            number <= probes@.len(),
+            found@ == spec_probes_findings(bindings@, probes@, number as int),
         decreases probes.len() - number,
     {
         probe_findings(bindings, probes, number, &mut found);
         number += 1;
     }
+    proof {
+        assert(found@ =~= found@ + spec_site_findings(
+            bindings@,
+            probes@,
+            FindingKind::Unhandled,
+            0,
+            0,
+        ));
+    }
     let mut place: usize = 0;
     while place < bindings.len()
+        invariant
+            place <= bindings@.len(),
+            found@ == spec_probes_findings(bindings@, probes@, probes@.len() as int)
+                + spec_site_findings(bindings@, probes@, FindingKind::Unhandled, 0, place as int),
         decreases bindings.len() - place,
     {
         if let Some(finding) = unhandled_at(bindings, probes, place) {
@@ -1146,6 +1305,7 @@ pub proof fn lemma_kt13_a_clash_is_two_bindings_of_one_owner_at_one_depth(
                 Some(Owner::Shipped)
             }),
 {
+    lemma_clash_with(bindings, probes[probe].matched@, at, 0);
 }
 
 /// KT-14. An override: a probe has one exactly when its first match is a
@@ -1188,6 +1348,7 @@ pub proof fn lemma_kt14_an_override_is_a_user_binding_that_wins(
                     != bindings[matched[0].binding as int].action
         }),
 {
+    lemma_override_of(bindings, probes[probe].matched@, 1);
 }
 
 /// KT-15. An ambiguity: a probe has one exactly when the matcher says its
@@ -1232,6 +1393,12 @@ pub proof fn lemma_kt15_an_ambiguity_is_a_complete_sequence_that_is_a_prefix(
             }
         }),
 {
+    let matched = probes[probe].matched@;
+    let longer = probes[probe].longer@;
+    lemma_match_owned(bindings, matched, Owner::User, matched.len() as int);
+    lemma_match_owned(bindings, matched, Owner::Shipped, matched.len() as int);
+    lemma_longer_owned(bindings, longer, Owner::User, longer.len() as int);
+    lemma_longer_owned(bindings, longer, Owner::Shipped, longer.len() as int);
 }
 
 /// KT-16. In a text input: the site of a match has a finding of the
@@ -1322,6 +1489,11 @@ pub proof fn lemma_kt17_a_binding_no_view_handles_is_found(
             })
         }),
 {
+    // A place is a `usize`: `spec_unhandled_at` reads the binding at
+    // `place as usize`, which is `place` only for a place a `usize` holds.
+    // Past `usize::MAX` the two readings differ: TODO.md, "A length bound
+    // for MB-1, MB-2 and KT-17".
+    lemma_handled(probes, place as usize, probes.len() as int);
 }
 
 /// KT-18. Exactly the findings of the sites: a finding is in the answer
@@ -1351,6 +1523,313 @@ pub proof fn lemma_kt18_the_findings_are_exactly_those_of_the_sites(
             &&& site.kind is Override || site.kind is Ambiguous ==> site.at == 0
         },
 {
+    broadcast use vstd::seq_lib::lemma_seq_concat_contains_all_elements;
+
+    lemma_probes_have(bindings, probes, probes.len() as int, finding);
+    lemma_site_findings(
+        bindings,
+        probes,
+        FindingKind::Unhandled,
+        0,
+        bindings.len() as int,
+        finding,
+    );
+    if exists|somewhere: Site| #[trigger]
+        spec_finding_at(bindings, probes, somewhere) == Some(finding) {
+        let somewhere = choose|somewhere: Site| #[trigger]
+            spec_finding_at(bindings, probes, somewhere) == Some(finding);
+        if somewhere.kind is Unhandled {
+            assert(somewhere == Site { kind: FindingKind::Unhandled, probe: 0, at: somewhere.at });
+        }
+    }
+}
+
+/// Where the first clash with the match at `at` from place `from` on is:
+/// before `at`, with a match that clashes and no clash before it from
+/// `from` on; and when there is none, no match from `from` on before `at`
+/// clashes.
+proof fn lemma_clash_with(bindings: Seq<BindingSeen>, matched: Seq<Match>, at: int, from: int)
+    requires
+        0 <= from,
+        0 <= at < matched.len(),
+    ensures
+        spec_clash_with(bindings, matched, at, from) matches Some(with) ==> from <= with < at
+            && spec_clashes(bindings, matched[with], matched[at]) && forall|earlier: int|
+            from <= earlier < with ==> !spec_clashes(
+                bindings,
+                #[trigger] matched[earlier],
+                matched[at],
+            ),
+        spec_clash_with(bindings, matched, at, from) is None ==> forall|with: int|
+            from <= with < at ==> !spec_clashes(bindings, #[trigger] matched[with], matched[at]),
+    decreases at - from,
+{
+    if from < at {
+        lemma_clash_with(bindings, matched, at, from + 1);
+    }
+}
+
+/// Where the first override from place `from` on is: a place whose match
+/// is overridden, with none overridden before it from `from` on; and when
+/// there is none, no match from `from` on is overridden.
+proof fn lemma_override_of(bindings: Seq<BindingSeen>, matched: Seq<Match>, from: int)
+    requires
+        1 <= from,
+    ensures
+        spec_override_of(bindings, matched, from) matches Some(at) ==> from <= at < matched.len()
+            && spec_overridden(bindings, matched, at) && forall|earlier: int|
+            from <= earlier < at ==> !#[trigger] spec_overridden(bindings, matched, earlier),
+        spec_override_of(bindings, matched, from) is None ==> forall|at: int|
+            from <= at ==> !#[trigger] spec_overridden(bindings, matched, at),
+    decreases matched.len() - from,
+{
+    if from < matched.len() {
+        lemma_override_of(bindings, matched, from + 1);
+    }
+}
+
+/// One of the first `upto` matches is a binding of `owner` exactly when
+/// some match before `upto` is.
+proof fn lemma_match_owned(bindings: Seq<BindingSeen>, matched: Seq<Match>, owner: Owner, upto: int)
+    requires
+        0 <= upto <= matched.len(),
+    ensures
+        spec_match_owned(bindings, matched, owner, upto) <==> exists|at: int|
+            0 <= at < upto && spec_owner(bindings, (#[trigger] matched[at]).binding) == Some(owner),
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_match_owned(bindings, matched, owner, upto - 1);
+    }
+}
+
+/// One of the first `upto` longer bindings is a binding of `owner` exactly
+/// when some longer binding before `upto` is.
+proof fn lemma_longer_owned(bindings: Seq<BindingSeen>, longer: Seq<usize>, owner: Owner, upto: int)
+    requires
+        0 <= upto <= longer.len(),
+    ensures
+        spec_longer_owned(bindings, longer, owner, upto) <==> exists|at: int|
+            0 <= at < upto && spec_owner(bindings, #[trigger] longer[at]) == Some(owner),
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_longer_owned(bindings, longer, owner, upto - 1);
+    }
+}
+
+/// The binding at `place` is among the first `upto` matches with a view
+/// that handles its action exactly when some match before `upto` is it.
+proof fn lemma_handled_in(matched: Seq<Match>, place: usize, upto: int)
+    requires
+        0 <= upto <= matched.len(),
+    ensures
+        spec_handled_in(matched, place, upto) <==> exists|at: int|
+            0 <= at < upto && (#[trigger] matched[at]).binding == place && matched[at].handled,
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_handled_in(matched, place, upto - 1);
+    }
+}
+
+/// The binding at `place` matches in one of the first `upto` probes with a
+/// view that handles its action exactly when some match of such a probe is
+/// it, with a view that handles it.
+proof fn lemma_handled(probes: Seq<Probe>, place: usize, upto: int)
+    requires
+        0 <= upto <= probes.len(),
+    ensures
+        spec_handled(probes, place, upto) <==> exists|probe: int, at: int|
+            0 <= probe < upto && 0 <= at < probes[probe].matched@.len() && (
+            #[trigger] probes[probe].matched@[at]).binding == place
+                && probes[probe].matched@[at].handled,
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_handled(probes, place, upto - 1);
+        lemma_handled_in(probes[upto - 1].matched@, place, probes[upto - 1].matched@.len() as int);
+    }
+}
+
+/// The findings at the sites of one kind and probe below place 1: the
+/// finding at place 0, if there is one.
+proof fn lemma_one_site(
+    bindings: Seq<BindingSeen>,
+    probes: Seq<Probe>,
+    kind: FindingKind,
+    probe: int,
+)
+    ensures
+        spec_site_findings(bindings, probes, kind, probe, 1) == match spec_finding_at(
+            bindings,
+            probes,
+            Site { kind, probe, at: 0 },
+        ) {
+            Some(finding) => Seq::<Finding>::empty().push(finding),
+            None => Seq::<Finding>::empty(),
+        },
+{
+    assert(spec_site_findings(bindings, probes, kind, probe, 0) == Seq::<Finding>::empty());
+}
+
+/// The findings of one probe up to its printable kind, as `probe_findings`
+/// adds them part by part, before any of the sequence kind.
+proof fn lemma_probe_findings_join(
+    bindings: Seq<BindingSeen>,
+    probes: Seq<Probe>,
+    number: int,
+    start: Seq<Finding>,
+    clashes: Seq<Finding>,
+    overrides: Seq<Finding>,
+    ambiguities: Seq<Finding>,
+    printable: Seq<Finding>,
+)
+    requires
+        0 <= number < probes.len(),
+        clashes == start + spec_site_findings(
+            bindings,
+            probes,
+            FindingKind::Clash,
+            number,
+            probes[number].matched@.len() as int,
+        ),
+        overrides == clashes + spec_site_findings(
+            bindings,
+            probes,
+            FindingKind::Override,
+            number,
+            1,
+        ),
+        ambiguities == overrides + spec_site_findings(
+            bindings,
+            probes,
+            FindingKind::Ambiguous,
+            number,
+            1,
+        ),
+        printable == ambiguities + spec_site_findings(
+            bindings,
+            probes,
+            FindingKind::PrintableInText,
+            number,
+            probes[number].matched@.len() as int,
+        ),
+    ensures
+        printable == start + (spec_probe_head(bindings, probes, number) + spec_site_findings(
+            bindings,
+            probes,
+            FindingKind::SequenceInText,
+            number,
+            0,
+        )),
+{
+    let n = probes[number].matched@.len() as int;
+    let a = spec_site_findings(bindings, probes, FindingKind::Clash, number, n);
+    let b = spec_site_findings(bindings, probes, FindingKind::Override, number, 1);
+    let c = spec_site_findings(bindings, probes, FindingKind::Ambiguous, number, 1);
+    let d = spec_site_findings(bindings, probes, FindingKind::PrintableInText, number, n);
+    let none = spec_site_findings(bindings, probes, FindingKind::SequenceInText, number, 0);
+    vstd::seq_lib::lemma_concat_associative(start, a, b);
+    vstd::seq_lib::lemma_concat_associative(start, a + b, c);
+    vstd::seq_lib::lemma_concat_associative(start, a + b + c, d);
+    assert(none =~= Seq::<Finding>::empty());
+    assert(a + b + c + d + none =~= a + b + c + d);
+}
+
+/// The findings at the sites of one kind and probe below `upto` are
+/// exactly the findings at those sites.
+proof fn lemma_site_findings(
+    bindings: Seq<BindingSeen>,
+    probes: Seq<Probe>,
+    kind: FindingKind,
+    probe: int,
+    upto: int,
+    finding: Finding,
+)
+    requires
+        0 <= upto,
+    ensures
+        spec_site_findings(bindings, probes, kind, probe, upto).contains(finding) <==> exists|
+            at: int,
+        |
+            0 <= at < upto && #[trigger] spec_finding_at(bindings, probes, Site { kind, probe, at })
+                == Some(finding),
+    decreases upto,
+{
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+    if upto > 0 {
+        lemma_site_findings(bindings, probes, kind, probe, upto - 1, finding);
+    }
+}
+
+/// The findings of one probe are exactly the findings at its sites.
+proof fn lemma_probe_has(
+    bindings: Seq<BindingSeen>,
+    probes: Seq<Probe>,
+    probe: int,
+    finding: Finding,
+)
+    requires
+        0 <= probe < probes.len(),
+    ensures
+        spec_probe_findings(bindings, probes, probe).contains(finding) <==> exists|site: Site|
+            site.probe == probe && !(site.kind is Unhandled) && #[trigger] spec_finding_at(
+                bindings,
+                probes,
+                site,
+            ) == Some(finding),
+{
+    broadcast use vstd::seq_lib::lemma_seq_concat_contains_all_elements;
+
+    let n = probes[probe].matched@.len() as int;
+    lemma_site_findings(bindings, probes, FindingKind::Clash, probe, n, finding);
+    lemma_site_findings(bindings, probes, FindingKind::Override, probe, 1, finding);
+    lemma_site_findings(bindings, probes, FindingKind::Ambiguous, probe, 1, finding);
+    lemma_site_findings(bindings, probes, FindingKind::PrintableInText, probe, n, finding);
+    lemma_site_findings(bindings, probes, FindingKind::SequenceInText, probe, n, finding);
+    if exists|site: Site|
+        site.probe == probe && !(site.kind is Unhandled) && #[trigger] spec_finding_at(
+            bindings,
+            probes,
+            site,
+        ) == Some(finding) {
+        let site = choose|site: Site|
+            site.probe == probe && !(site.kind is Unhandled) && #[trigger] spec_finding_at(
+                bindings,
+                probes,
+                site,
+            ) == Some(finding);
+        assert(site == Site { kind: site.kind, probe, at: site.at });
+    }
+}
+
+/// The findings of the first `upto` probes are exactly the findings at the
+/// sites of those probes.
+proof fn lemma_probes_have(
+    bindings: Seq<BindingSeen>,
+    probes: Seq<Probe>,
+    upto: int,
+    finding: Finding,
+)
+    requires
+        0 <= upto <= probes.len(),
+    ensures
+        spec_probes_findings(bindings, probes, upto).contains(finding) <==> exists|site: Site|
+            0 <= site.probe < upto && !(site.kind is Unhandled) && #[trigger] spec_finding_at(
+                bindings,
+                probes,
+                site,
+            ) == Some(finding),
+    decreases upto,
+{
+    broadcast use vstd::seq_lib::lemma_seq_concat_contains_all_elements;
+
+    if upto > 0 {
+        lemma_probes_have(bindings, probes, upto - 1, finding);
+        lemma_probe_has(bindings, probes, upto - 1, finding);
+    }
 }
 
 } // verus!

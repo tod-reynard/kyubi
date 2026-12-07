@@ -466,6 +466,13 @@ pub proof fn lemma_pl21_a_failure_waits_longer_each_time(
         BACKFILL_FIRST_WAIT_SECS == 30,
         BACKFILL_RETRIES == 5,
 {
+    let base = spec_backfill_base(spec_backfill_ended(watch, run, ok).failures as int);
+    crate::timing::lemma_tm1_delay_is_within_its_bounds(seed, base as u32, (2 * base) as u32);
+    crate::timing::lemma_tm9_delay_is_the_seed_modulo_the_span(
+        seed,
+        base as u32,
+        (2 * base) as u32,
+    );
 }
 
 /// PL-22. A wait that was overtaken asks for nothing: a wait asks only at
@@ -522,6 +529,30 @@ pub proof fn lemma_pl24_at_most_five_retries_by_itself(events: Seq<BackfillEvent
             run: 0,
         }),
 {
+    lemma_retries_follow_failures(events, events.len() as int);
+}
+
+/// Over the first `upto` steps of a run, the back-fills a wait asked for
+/// are at most the failures and at most the retries, fewer than the
+/// failures while the poll stands failed, and the failures are at most one
+/// past the retries.
+proof fn lemma_retries_follow_failures(events: Seq<BackfillEvent>, upto: int)
+    requires
+        0 <= upto <= events.len(),
+    ensures
+        ({
+            let watch = spec_backfill_run(events, upto);
+            let retried = spec_backfill_retried(events, upto);
+            &&& retried <= watch.failures
+            &&& retried <= BACKFILL_RETRIES
+            &&& watch.standing is Failed ==> retried < watch.failures
+            &&& watch.failures <= BACKFILL_RETRIES + 1
+        }),
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_retries_follow_failures(events, upto - 1);
+    }
 }
 
 } // verus!
