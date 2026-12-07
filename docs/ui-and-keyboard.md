@@ -1944,7 +1944,10 @@ dialog. Key context `Navigation Members`; accessibility IDs
 model is `members`: the account, the room, `state`, the members (`ref`
 `user:<k>`, the display name, `own`), `selected` and the report dialog.
 The SDK's order stands until the core decides one
-([TODO.md](../TODO.md), the members view).
+([TODO.md](../TODO.md), the members view). The order and the filter are
+specified since 2026-12-07 as component 38 of
+[verification.md](verification.md#38-member-order-and-filter), for the
+owner to confirm ([Q178](open-questions.md#for-the-user)).
 
 *Built (2026-12-07):* the event panel
 ([D68](architecture.md#decision-records)). `timeline::GoToPinned` on a
@@ -2383,6 +2386,13 @@ bindings against the context stacks it actually produces instead:
 A unit test runs the checker over the defaults plus every feature module
 and fails on any error. The keymap editor runs it on every user edit.
 
+The classification is specified since 2026-12-07 as KT-12 to KT-18 of
+[verification.md](verification.md#15-keyboard-tools). What it takes two
+bindings to be "from the same layer", whether a deeper binding over a
+shallower one is a finding, and what the component library's own
+bindings count as, are readings made there:
+[Q175](open-questions.md#for-the-user).
+
 ## The timeline
 
 ### Rendering with ListState
@@ -2673,10 +2683,13 @@ handling, and stable accessibility IDs.
   seen by the panel's account; `#` completes rooms. A chosen mention is
   an atomic range in the draft model (deleted as a unit, kept in place
   by edits around it). How an edit moves or removes the ranges is a
-  `kyubi-core` function over the edit and the range list (D15). On send
-  it becomes a `https://matrix.to/#/@user:server` link in
-  `formatted_body`, the display name in `body`, and an entry in
-  `m.mentions`
+  `kyubi-core` function over the edit and the range list (D15),
+  specified since 2026-12-07 as SL-6 to SL-9 of
+  [verification.md](verification.md#32-the-composers-draft); what an
+  edit that reaches into a mention does is
+  [Q176](open-questions.md#for-the-user). On send it becomes a
+  `https://matrix.to/#/@user:server` link in `formatted_body`, the
+  display name in `body`, and an entry in `m.mentions`
   ([spec, user and room mentions](https://spec.matrix.org/v1.19/client-server-api/#user-and-room-mentions)).
   Room-wide `@room` requires an explicit completion and sets
   `m.mentions.room`.
@@ -2690,7 +2703,11 @@ handling, and stable accessibility IDs.
   bar. Sending calls `Timeline::edit`, which sends an `m.replace` with
   `m.new_content`
   ([spec, event replacements](https://spec.matrix.org/v1.19/client-server-api/#event-replacements)).
-  `escape` cancels and restores the previous draft.
+  `escape` cancels and restores the previous draft. The order `escape`
+  unwinds in is SL-10 and SL-11 of
+  [verification.md](verification.md#32-the-composers-draft) since
+  2026-12-07, where an edit is cancelled before a reply
+  ([Q176](open-questions.md#for-the-user)).
 - **Typing notices** follow D11 (focused panel only) and the user's
   typing-notice setting.
 - **Slash commands** come from feature modules' composer commands and
@@ -2822,7 +2839,10 @@ checks text tokens against their surfaces for 4.5:1 contrast and
 2.2 SC 1.4.3 and 1.4.11). Failures are diagnostics; the theme still
 loads. The contrast check is a `kyubi-core` function over 8-bit colour
 channels (D15). It uses an integer table for sRGB linearization, so it
-needs no floating point.
+needs no floating point. It is specified since 2026-12-07 as component
+37 of [verification.md](verification.md#37-theme-contrast); which pairs
+of tokens it holds to which ratio, where the sentence above leaves that
+open, is [Q177](open-questions.md#for-the-user).
 
 ### High contrast
 

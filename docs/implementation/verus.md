@@ -761,15 +761,17 @@ to KT-18; each is in its ledger entry.
   function that returns a `Result` takes an `# Errors` section that
   names its property.
 - **Clippy's `collapsible_if` asks for a `let` chain**, which Verus
-  refuses, also where an `if` holds only an `if let`, and where an
-  `if let` holds only an `if`. Give the test a private function that
-  answers `bool` or `Option` and use one `if`
-  (`keys::conflicts::owned_by`, `unhandled_at`).
-- **A `let ... else` verifies and passes the API-safety check**, but
-  clippy's `question_mark` asks for `?` in its place (gotcha 14). An
-  early `return Some(..)` inside an `if let`, with `None` after it,
-  satisfies clippy's `manual_map` where a `match` with a `Some` arm and
-  a `None` arm does not (`keys::conflicts::in_text_at`).
+  refuses (the finding of 2026-12-05, not tried again), also where an
+  `if` holds only an `if let`, and where an `if let` holds only an `if`.
+  Give the test a private function that answers `bool` or `Option` and
+  use one `if` (`keys::conflicts::owned_by`, `unhandled_at`).
+- **A `let ... else` verifies and passes the API-safety check.** It was
+  not put before clippy: gotcha 14 says `question_mark` then asks for
+  `?`, so the draft's one became a `match` on a pair of options before
+  any lint run. An early `return Some(..)` inside an `if let`, with
+  `None` after it, passes clippy (`keys::conflicts::in_text_at`); the
+  `match` with a `Some` arm and a `None` arm that it replaced was not
+  tried, on the finding of 2026-12-06 that `manual_map` refuses it.
 - **A closed specification function of another module cannot be
   unfolded.** A lemma here that needs a fact about it takes a lemma of
   that module: `theme` reads `rich_text`'s luminance through two lemmas
@@ -786,8 +788,6 @@ to KT-18; each is in its ledger entry.
   findings in the places' order, lets each property be a lemma about one
   place, with a single lemma that ties the list to the places
   (`keys::conflicts::spec_finding_at`, KT-18).
-- **`matches` with `&&` needs parentheses inside `||`** as it does after
-  `==>`.
 
 ## Limits and attributes
 

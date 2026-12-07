@@ -6438,8 +6438,10 @@ library, and a place the keymap does not hold, is nobody's.
 - KT-13. A clash. A match of a probe has a clash exactly when it is
   somebody's and a match before it in the matcher's order is of the same
   owner, at the same depth, with another action. The finding is of that
-  owner, is shown on the later binding and names the first match it
-  clashes with.
+  owner, is shown on the match that loses, the later of the two in the
+  matcher's order, and names the first match it clashes with. At one
+  depth the matcher lists the binding that was bound later first, so the
+  finding lands on the one bound earlier.
 - KT-14. An override. A probe has one exactly when its first match is a
   binding of the user's and a later match is a binding of the keymap
   that is not the user's, with another action. The finding is the
