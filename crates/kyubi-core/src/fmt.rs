@@ -466,6 +466,15 @@ impl fmt::Debug for crate::storage::SecretStoreChoice {
     }
 }
 
+impl fmt::Debug for crate::storage::ModeRefusals {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ModeRefusals")
+            .field("group", &self.group)
+            .field("world", &self.world)
+            .finish()
+    }
+}
+
 debug_variants!(crate::logs::FilterSource {
     Flag,
     Environment,

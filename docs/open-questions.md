@@ -952,6 +952,23 @@ document in brackets at the end of an entry is the one that raised it.
   0.20.0 and the shell, 2026-12-07; not observed in a live session.
   [verification.md, ui-and-keyboard.md]
 
+- **Q159. Does the Unix directory check read the owner?**
+  [privacy-and-security.md](privacy-and-security.md#file-permissions)
+  has kyubi refuse to open a store whose directory is group- or
+  world-accessible, by "a `kyubi-core` predicate over the integer", and
+  the core's `mode_acceptable`
+  ([verification.md §20](verification.md#20-storage-decisions), ST-11,
+  specified 2026-12-07) reads the mode alone. A directory with mode
+  `0700` that another user owns passes it, although that user reads and
+  replaces everything in it. The Windows check names its trustees (ST-1:
+  the current user, SYSTEM and Administrators), and arti's `fs-mistrust`
+  refuses on Unix an owner who is neither root nor the user it trusts
+  (`check_one` in `src/imp.rs` of fs-mistrust 0.16.1, read in the
+  registry on 2026-12-07). Should the Unix check also take the
+  directory's owner and the user kyubi runs as, and refuse when they
+  differ, with root as the one exception or with none?
+  [privacy-and-security.md, verification.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

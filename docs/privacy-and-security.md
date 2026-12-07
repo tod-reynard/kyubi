@@ -2845,7 +2845,14 @@ Config files never contain tokens or keys.
   `0700` and files with `0600`. At startup kyubi refuses to open a store
   whose directory is group- or world-accessible, and says why
   (**proposed**). The shell reads the mode bits; whether they are
-  acceptable is a `kyubi-core` predicate over the integer.
+  acceptable is a `kyubi-core` predicate over the integer:
+  `kyubi_core::storage::mode_acceptable`, which refuses a mode with any
+  permission bit of the group or of everyone else, and `mode_refusals`,
+  which says which of the two
+  ([ST-11 and ST-12](verification.md#20-storage-decisions), specified
+  2026-12-07). The startup check that asks it is not built. Whether the
+  check also reads the directory's owner is
+  [Q159](open-questions.md#for-the-user).
 - On Windows, arti's `fs-mistrust` accepts all permissions and owners
   ([research/tor-privacy.md](research/tor-privacy.md#27-storage-windows-size)),
   so it checks nothing. kyubi sets an ACL on its directories that grants

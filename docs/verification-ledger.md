@@ -12035,3 +12035,99 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   screen only while the rows are as they were at the scroll event that
   gave it. No specification function, `requires` or `ensures` changed,
   and the gate's counts are the same.
+
+### 2026-12-07, Storage decisions (the Unix mode), partly verified
+
+- **Component and properties**:
+  [20. Storage decisions](verification.md#20-storage-decisions), in
+  `kyubi-core::storage`. This entry continues
+  [the first one on storage](#2026-11-30-storage-decisions-verified).
+  Attempted, both new: ST-11 and ST-12, the Unix counterpart of ST-1's
+  ACL check, which verification.md listed since 2026-11-29 among the
+  decisions without a section ("the Unix mode-bit predicate").
+  - ST-11 is `mode_refusals` and `mode_acceptable` over the mode as the
+    operating system reports it; `lemma_st11_only_the_owner_gets_in`.
+  - ST-12 is `lemma_st12_only_six_bits_are_read`: the answer for a mode
+    is the answer for its six group and world permission bits.
+
+  No existing specification changed. Proved at the frozen-spec commit,
+  without a hint: `mode_refusals`. Not proved, left to the verus-prover,
+  each failing on a postcondition that needs a fact about `&` on 32-bit
+  numbers: `mode_acceptable` (its clause `r <==> mode & 0o077 == 0`),
+  `lemma_st11_only_the_owner_gets_in` and
+  `lemma_st12_only_six_bits_are_read`. So neither property is proved
+  yet.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)), in a T3 Code child task
+    (Claude Code harness) in a git worktree of its own: milestone M6,
+    task R2-B, the privacy-and-security batch of decisions. The session
+    was a delegated task told to read the agent definition and follow
+    it, not one started from that definition, so the definition's effort
+    (xhigh) did not apply: the harness ran it with a reasoning-effort
+    setting of 80. No switch of model. The harness's advisor tool was
+    called once, after the reading and before any code, and timed out
+    without an answer.
+  - Proof: none yet.
+
+- **Size**: 14 exec lines and 34 proof lines added (6 spec, 28 proof, of
+  which 21 are the two lemmas' statements), ratio 2.4, in `storage.rs`;
+  `fmt.rs` gained one `Debug` impl. Counted by hand from the diff, by
+  the definition the first entry of 2026-11-29 gives; the exec lines
+  include the type definition.
+
+- **Effort**: one session for the batch's specifications. After the
+  reading for all of them, this one took about 25 minutes with its
+  documents. It was drafted outside the repository against the release's
+  `verus` binary (7 s a run): 2 verified, 3 errors. In the crate the
+  focused run on the module gave 36 verified and 3 errors, the three
+  items above, in 3 minutes 56 seconds.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. Octal literals (`0o077`) are
+  accepted in specifications and in exec code. A statement that relates
+  two masks of one number is not proved without a `bit_vector` hint,
+  which is why three items are open.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the specifier checked
+  the specification against:
+  - the design's sentence, "refuses to open a store whose directory is
+    group- or world-accessible" with directories created `0700` and
+    files `0600`
+    ([File permissions](privacy-and-security.md#file-permissions)): any
+    of the six bits refuses, and both modes pass;
+  - that the three open statements are true: each was proved once in a
+    copy outside the repository, with one `bit_vector` assertion for
+    each fact about the masks (15 verified, 0 errors), and the proof was
+    discarded. The prover does not get it;
+  - a rule written apart from it, in `kyubi-matrix`'s
+    `tests/storage.rs`: `st11_` takes every mode of twelve bits under
+    four kinds of file and compares both functions with the digits of
+    the group and of everyone else worked out by division, with the
+    modes a default umask leaves and the largest number beside them. It
+    passed against the core in a scratch crate that depends on
+    `kyubi-core` alone; CI is the first to run it in its own crate
+    ([D72](architecture.md#decision-records)).
+
+  The readings are in section 20 for the owner. One is a question:
+  whether the check should also read the directory's owner
+  ([Q159](open-questions.md#for-the-user)).
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the startup check that is to ask, which is not
+  built: reading the mode, refusing the store and showing why. Creating
+  the directories with `0700` and the files with `0600`.
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose, with
+  the three items above: the gate on `kyubi-core` gave 3,099 verified
+  and 3 errors (it was 3,097 and 0 before), and `kyubi-socks` verifies.
