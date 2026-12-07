@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The CodeQL configuration .github/workflows/codeql.yml passes to every
+# language. `paths-ignore` takes effect for interpreted languages and for
+# Rust without a build ("Specifying directories to scan" in GitHub's
+# "Workflow configuration options for code scanning", read 2026-12-07).
+# Left out: test code, the end-to-end harness, and the fuzz targets, whose
+# findings are about code that never ships.
+name: kyubi
+
+paths-ignore:
+  - "crates/*/tests/**"
+  - "tor/*/tests/**"
+  - "crates/kyubi-e2e/**"
+  - "fuzz/**"

@@ -3031,6 +3031,7 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | leak in-process | yes | yes | yes | every PR |
 | leak OS-level | admin runner (unconfirmed) | sudo netns | | every PR touching `kyubi-net`, `kyubi-matrix` or `kyubi`; nightly |
 | fuzz smoke, then long runs | | yes | | PRs touching a parser; nightly |
+| CodeQL code scanning (Actions, Python, Rust; no build) | | yes | | every push to master and `ci/**`; weekly |
 | Kani (if adopted) | | yes | | nightly |
 | a11y smoke over AT-SPI | | NixOS VM; built as the GitHub Actions variant in `a11y-linux.yml` (2026-12-03) | | nightly |
 | a11y smoke over UIA | interactive or self-hosted; the `a11y` tier of `just e2e` by hand (2026-12-03) | | | manual until a runner exists |
@@ -3066,6 +3067,35 @@ job of `ci.yml`. Its control builds the automation binary after the
 release build, and whether both fit a hosted runner's disk is untested:
 the workflow had not run when it was committed.
 
+*Built, 2026-12-07:* CodeQL code scanning moved from GitHub's default
+setup to advanced setup, `.github/workflows/codeql.yml`, because default
+setup scanned the tests, the end-to-end harness and the fuzz targets
+too, and its repository-level settings offer no way to leave paths out.
+(GitHub's documentation, read 2026-12-07, also lets default setup take a
+configuration file through the `github-codeql-config-file` repository
+property, which it describes as an organization's custom property; that
+route was not tried for this repository.) The workflow runs one job per
+language (Actions, Python, Rust) on Linux, each with `build-mode: none`:
+Rust supports no other mode, and CodeQL runs rust-analyzer over the
+sources and build scripts without a build
+([CodeQL build options and steps for compiled languages](https://docs.github.com/en/code-security/reference/code-scanning/codeql/codeql-build-options-and-steps-for-compiled-languages#building-rust),
+read 2026-12-07). `.github/codeql/codeql-config.yml` leaves out
+`crates/*/tests/**`, `tor/*/tests/**`, `crates/kyubi-e2e/**` and
+`fuzz/**`; `paths-ignore` applies to interpreted languages and to Rust
+analysed without a build
+([Workflow configuration options for code scanning](https://docs.github.com/en/code-security/code-scanning/creating-an-advanced-setup-for-code-scanning/customizing-your-advanced-setup-for-code-scanning#specifying-directories-to-scan),
+read 2026-12-07). Unit tests inside a crate's `src/` are still scanned.
+It runs on every push to master and `ci/**`, on Mondays and by hand, and
+gives each analysis default setup's category, `/language:<language>`, so
+it carries on default setup's alerts rather than opening new ones beside
+them. Default setup has to be switched off before the workflow's first
+run: while it is on it blocks every other CodeQL upload
+([Two CodeQL workflows](https://docs.github.com/en/code-security/code-scanning/troubleshooting-code-scanning/two-codeql-workflows),
+read 2026-12-07), and the analyze step would fail. The owner approved
+the switch on 2026-12-07; the command is
+`gh api -X PATCH repos/{owner}/{repo}/code-scanning/default-setup -f state=not-configured`.
+The workflow had not run when it was committed.
+
 GitHub's Windows runners allow `auditpol` and firewall changes, and
 Filtering Platform event 5156 records loopback connections; a firewall
 rule does not filter loopback
@@ -3087,20 +3117,23 @@ commit and repeats. [AGENTS.md](../AGENTS.md#committing) has the
 commands.
 
 *Built, 2026-12-06:* ci.yml, release-check.yml, fuzz.yml and
-a11y-linux.yml run on pushes to `ci/**` as well as master. ci.yml has a
-job `gate` that needs every other job of the run except the trial
-`gui-windows` (`gui-linux` was a trial too until it joined on
-2026-12-07), and passes only when each of them succeeded; a job skipped
-or cancelled fails it. Master's ruleset is meant to require that one
-name, which a new job or a renamed matrix entry leaves unchanged (the
-verify jobs' names carry the Verus checksum). ci.yml has no path filter,
-so `gate` reports on every commit, documentation-only ones included: a
-required check that a path filter skipped would never report, and the
-push would wait for it for ever. A documentation change can fail a test
-anyway, since kyubi-e2e's inventory test reads
-`docs/implementation/rust.md` and `docs/privacy-and-security.md`.
-rust-cache saves caches only on master runs: a run restores only its own
-branch's caches and the default branch's (GitHub's
+a11y-linux.yml run on pushes to `ci/**` as well as master. Since
+2026-12-07 codeql.yml does too, on every push, so a landing waits for
+its run as well. It is not part of `gate`, and a finding does not fail
+it; a failed analysis or upload does. ci.yml has a job `gate` that needs
+every other job of the run except the trial `gui-windows` (`gui-linux`
+was a trial too until it joined on 2026-12-07), and passes only when
+each of them succeeded; a job skipped or cancelled fails it. Master's
+ruleset is meant to require that one name, which a new job or a renamed
+matrix entry leaves unchanged (the verify jobs' names carry the Verus
+checksum). ci.yml has no path filter, so `gate` reports on every commit,
+documentation-only ones included: a required check that a path filter
+skipped would never report, and the push would wait for it for ever. A
+documentation change can fail a test anyway, since kyubi-e2e's inventory
+test reads `docs/implementation/rust.md` and
+`docs/privacy-and-security.md`. rust-cache saves caches only on master
+runs: a run restores only its own branch's caches and the default
+branch's (GitHub's
 [dependency caching reference](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache),
 read 2026-12-06), so a `ci/*` run reads master's caches, and caches it
 saved would serve nobody and evict master's from the repository's 10 GB.

@@ -954,6 +954,20 @@ What M6 built is under Done. What is left of the rules in
 
 ## Testing and automation
 
+- [ ] CodeQL advanced setup's first runs
+      ([testing-and-automation.md](docs/testing-and-automation.md#ci-matrix)).
+      `.github/workflows/codeql.yml` and
+      `.github/codeql/codeql-config.yml` were committed on 2026-12-07
+      without having run. Before the first push that carries them,
+      default setup must be switched off, or the analyze step's upload
+      is refused. Done when a run on master has passed for all three
+      languages; the scanned-file list on the code scanning tool status
+      page (or the uploaded SARIF) holds no file under the ignored
+      paths; the alerts in those paths have closed; and alert 1
+      (`rust/access-invalid-pointer` in `kyubi-platform`'s ACL reader,
+      whose entry reads were bounds-checked on 2026-12-07) is closed, or
+      the reason it stays open is recorded here.
+
 - [ ] `e2ee::a_second_device_recovers_and_reads_old_messages_from_the_backup`
       timed out once (reported 2026-12-04, in a `just e2e --tier real`
       run) waiting for the second device to be cross-signed. Not

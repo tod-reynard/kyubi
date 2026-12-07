@@ -1,0 +1,55 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# CodeQL code scanning, advanced setup (docs/testing-and-automation.md, CI
+# matrix): GitHub Actions workflows, Python and Rust, each in its own job
+# and without a build. It replaces GitHub's default setup, which scanned
+# the same three languages but cannot ignore paths; the two cannot run at
+# once, since default setup refuses every other CodeQL upload. The paths
+# left out are in .github/codeql/codeql-config.yml.
+# The category of each analysis is `/language:<language>`, the one default
+# setup used, so these analyses continue its alerts rather than start new
+# ones beside them.
+# Actions are pinned by commit SHA; each comment names the tag the SHA was
+# read from.
+name: codeql
+
+on:
+  push:
+    branches: [main, master, "ci/**"]
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same ref cancels the run still going for an older one.
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: analyze (${{ matrix.language }})
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # `none` for all three: Actions and Python are interpreted, and Rust
+        # supports no other mode (GitHub's "CodeQL build options and steps
+        # for compiled languages", Building Rust, read 2026-12-07).
+        language: [actions, python, rust]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          config-file: ./.github/codeql/codeql-config.yml
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}
