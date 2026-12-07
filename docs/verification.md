@@ -103,7 +103,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 6 | Log redactor span finder | `kyubi-core::redact` | LR-1 to LR-7 | In every log value, every identifier or secret the grammar matches is replaced by its kind and a caller-supplied tag; bounded output per value ([D22](architecture.md#decision-records)) |
 | 7 | SOCKS5 subset parser and credential map | `kyubi-socks` | SX-1 to SX-11 | Reads no more than declared lengths; only authorised credentials map to an account ([D6](architecture.md#decision-records)) |
 | 8 | Gate evaluation | `kyubi-core::gate` | GT-1 to GT-13 | A feature module is active only when all four checks pass, never with a transport beyond HTTP on a Tor account, and sends the identifiers of its server tier ([D10](architecture.md#decision-records)) |
-| 9 | Sending-account checks | `kyubi-core::send` | SA-1 to SA-15 | Receipts and typing notices come only from the focused panel's account, and a read receipt names the thread on screen; a message is sent only by the account bound to its context, and never without a confirmation that is due; a privacy setting that cannot be read gives the private receipt and no typing notice, and an unread `composer.confirm_send` sends nothing; one send waits behind a panel's confirmation, and a send it replaces is cancelled, never sent ([D11](architecture.md#decision-records), [D61](architecture.md#decision-records)) |
+| 9 | Sending-account checks | `kyubi-core::send` | SA-1 to SA-15 | Receipts and typing notices come only from the focused panel's account, and a read receipt names the thread on screen; a message is sent only by the account bound to its context, and never without a confirmation that is due; a privacy setting that cannot be read gives the private receipt and no typing notice, and an unread `composer.confirm_send` sends nothing; one send waits behind a panel's confirmation, and a send that arrives while it waits is refused and never takes its place ([D11](architecture.md#decision-records), [D61](architecture.md#decision-records), [D70](architecture.md#decision-records)) |
 | 10 | Notification decision | `kyubi-core::notify` | NT-1 to NT-20 | Nothing an account's first sync of a session delivers is reported, nothing more than five minutes older than the session's start ([D65](architecture.md#decision-records), [D69](architecture.md#decision-records)), and nothing under a setting that could not be read; a timed "do not disturb" holds exactly until its end; only a process that chose to post hands a notification to the operating system ([D64](architecture.md#decision-records)); a notification is shown only when the push rules and the resolved settings allow it, reveals no more than the content level of every account it names allows, and is shown once for an event several accounts receive; a thread reply is put to the thread rules first |
 | 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-10 | Every delay stays within its bounds and is fixed by its seed, and an explicit multi-account action never puts two accounts in the same instant ([D11](architecture.md#decision-records)) |
 | 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-2 | The theme mode follows the setting, and the OS when the setting is `system` |
@@ -4008,8 +4008,11 @@ asks: `workspace/receipts.rs` reports the focus to `ReceiptWatch::step`
 and does what it answers. SA-15 was added on 2026-12-06 (ledger entry
 "Space hierarchy paging (a browser's rows) and the send that waits") for
 which send a panel holds behind its confirmation, a choice the M6 shell
-work had made in `kyubi-ui`; no shell code asks `hold_send` yet
-([TODO.md](../TODO.md)).
+work had made in `kyubi-ui`. It changed on 2026-12-07 for the owner's
+[D70](architecture.md#decision-records): a send that arrives while one
+waits is refused, where it took the waiting send's place before (ledger
+entry "Sending-account checks (a send that arrives while one waits is
+refused)"). No shell code asks `hold_send` yet ([TODO.md](../TODO.md)).
 
 *Sketch (as verified):*
 
@@ -4072,10 +4075,12 @@ impl ReceiptWatch {
     pub fn typing_not_taken(&mut self);
 }
 
-// Added 2026-12-06 (SA-15).
-pub struct Held<T> { pub waits: T, pub cancelled: Option<T> }
+// Added 2026-12-06 (SA-15); changed 2026-12-07 (D70), as specified.
+pub struct Held<T> { pub waits: T, pub refused: Option<T> }
 pub fn hold_send<T>(waiting: Option<T>, arriving: T) -> (held: Held<T>)
-    ensures held.waits == arriving, held.cancelled == waiting;
+    ensures held == spec_hold_send(waiting, arriving),
+            waiting matches Some(first) ==> held.waits == first && held.refused == Some(arriving),
+            waiting is None ==> held.waits == arriving && held.refused is None;
 ```
 
 Each function takes the names its caller holds. `kyubi-ui` asks
@@ -4200,16 +4205,24 @@ carries one. `ConfirmSend` is the resolved `composer.confirm_send`.
   as on, if any, is one a typing permit is issued for, and at most one
   is on in a window. `read_not_taken` and `typing_not_taken` drop what a
   step noted when the account's actor did not take the permit.
-- SA-15. One send waits (added 2026-12-06). A panel holds at most one
-  send behind the confirmation `composer.confirm_send` asks for (SA-6).
-  `hold_send` takes the send that waits there already, if one does, and
-  a send that arrives and has to wait. The send that arrives is the one
-  that waits from then on. The one that waited is handed back as
-  cancelled, once: the panel treats it as it treats the user's own
-  cancel, so it is never sent, and a confirmation given afterwards
-  confirms the send that arrived and no other. With none waiting nothing
-  is cancelled. The sends are the shell's own values, which the function
-  does not read.
+- SA-15. One send waits, and it stays (added 2026-12-06; changed
+  2026-12-07, [D70](architecture.md#decision-records)). A panel holds at
+  most one send behind the confirmation `composer.confirm_send` asks for
+  (SA-6). `hold_send` takes the send that waits there already, if one
+  does, and a send that arrives and has to wait. While one waits, it
+  stays the one that waits, and the send that arrives is handed back as
+  refused: the panel does not hold it and never sends it, and says why
+  in its status line. So the confirmation the user is reading never
+  changes under them, and answering it confirms or cancels the send it
+  names and no other. With none waiting, the send that arrives waits and
+  nothing is refused. A send is refused exactly while another waits, and
+  every send given comes back, as the one that waits or as the one
+  refused. Over any run of sends that arrive with none answered, the
+  send that waited at the beginning still waits at the end (the first of
+  the run, when none waited), and every later one was refused when it
+  arrived. The sends are the shell's own values, which the function does
+  not read. Until 2026-12-07 the send that arrived took the place and
+  the one that waited was handed back as cancelled.
 
 Readings fixed by proof (2026-12-05, ledger entry "Sending-account
 checks and the room list (the shell's decisions)"), each for the owner
@@ -4239,14 +4252,25 @@ to confirm. The first three were the M6 shell task's, written in
   reports, from the panel whose composer changed and the panel that has
   focus.
 
-A reading of 2026-12-06 (run F8), for the owner to confirm (SA-15). The
-shell let a send that arrived take the place of the one that waited and
-dropped that one without a word, so a reply that waited lost its target.
-The core keeps the replacement and hands the replaced send back as
-cancelled, for the panel to treat as `send_as::Cancel` does (a reply's
-target is set again). Whether a send that arrives while another waits
-should be refused instead is
-[Q154](open-questions.md#for-the-user).
+A reading of 2026-12-06 (run F8), which the owner has since replaced
+(SA-15). The shell let a send that arrived take the place of the one
+that waited and dropped that one without a word, so a reply that waited
+lost its target. The core kept the replacement and handed the replaced
+send back as cancelled. The owner answered
+[Q154](open-questions.md#for-the-user) the same day: the send that
+arrives is refused ([D70](architecture.md#decision-records)), which is
+SA-15 as specified on 2026-12-07.
+
+Readings made on 2026-12-07 with D70's change of SA-15, for the owner to
+confirm. The refused send is handed back and not dropped, so the panel
+can leave it as it was before the user tried to send it: its draft stays
+in the composer and a reply keeps its target, as after a send that
+failed. D70 says only that it is refused with a reason in the status
+line. The function says nothing of who sent which send: a second send
+from the same composer and a module's send (a poll vote) that arrives
+while a reply waits are refused alike. A send that arrives after the
+waiting one was answered is held, since the panel then passes none as
+waiting.
 
 **Not proved.** That `kyubi-ui` reports the focus, draft and tail state
 truthfully, and hands a receipt permit to the actor of the account it
@@ -4262,15 +4286,16 @@ names the account; that `kyubi-ui` runs `ReceiptWatch::step` after every
 change of focus, rows, activation or draft, with one watch a window, and
 carries its answer out in order, telling the watch when an actor did not
 take a permit. For SA-15 (no shell code calls it yet): that a panel asks
-before it holds a send, keeps the one answered as waiting, and treats
-the one handed back as its cancel does. The read receipt that
-`threads::MarkRead` sends is public or private as `kyubi-ui` reads
-`privacy.receipts.public` for itself; it does not ask `receipt_public`
-yet ([TODO.md](../TODO.md)). Whether a receipt the user asks for by a
-command (`threads::MarkRead`, the room list's mark-read) also needs a
-permit is [Q135](open-questions.md#for-the-user): SA-2's conditions are
-those of automatic sending, and such a command is sent today without
-one.
+before it holds a send, passes the send it holds as waiting and none
+once the user has answered, keeps the one answered as waiting, shows the
+reason for the one handed back as refused, and never sends that one. The
+read receipt that `threads::MarkRead` sends is public or private as
+`kyubi-ui` reads `privacy.receipts.public` for itself; it does not ask
+`receipt_public` yet ([TODO.md](../TODO.md)). Whether a receipt the user
+asks for by a command (`threads::MarkRead`, the room list's mark-read)
+also needs a permit is [Q135](open-questions.md#for-the-user): SA-2's
+conditions are those of automatic sending, and such a command is sent
+today without one.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -8564,7 +8589,7 @@ island lands.
 | Log redactor | `kyubi` (the binary's log setup) | A corpus of realistic log values with seeded identifiers and tokens; a recording sink showing that every value of every JSON Lines record (fields, span fields, message) passed through the redactor and every name came out unchanged; nothing seeded survives in any value; placeholders stay readable; no event or field name in the registry matches component 4's grammars |
 | kyubi-socks | `kyubi-tor` | Handshake bytes recorded from reqwest's SOCKS5 client as fixtures; random and truncated inputs; a fuzz target on `feed` |
 | Gate evaluation | `kyubi-feature-api` | Server fact tables (spec version only, stable flag only, unstable flag only, a flag advertised `false`, a Tor account) against the flowchart in features-and-mscs.md |
-| Sending-account checks | `kyubi-matrix`; `kyubi-ui` and the actor once the wiring exists | Built: every focus state and every send command of a small universe against references written from the prose of ui-and-keyboard.md's focus rules and accounts-and-crypto.md's send rules, with the thread of D61; for SA-9 to SA-12 (2026-12-05), every command under every outcome of reading `composer.confirm_send` in a session that has and has not confirmed a send, the run of a `first-in-session` session, and every outcome of reading a privacy setting under both kinds of permit with a notice on nowhere, in the room and in another; for SA-13 and SA-14, in `kyubi-ui` (`receipts::tests`), a watch stepped through new rows, a refocus, a reactivation, a draft typed, emptied and left for another account's room, and permits not taken; for SA-15 (2026-12-06), a run of sends each held in turn, where the last one waits and every earlier one was handed back once. With the wiring ([TODO.md](../TODO.md)): the focus scenarios as a `kyubi-ui` view test, and an actor test that a mismatched or relation-crossing send is refused |
+| Sending-account checks | `kyubi-matrix`; `kyubi-ui` and the actor once the wiring exists | Built: every focus state and every send command of a small universe against references written from the prose of ui-and-keyboard.md's focus rules and accounts-and-crypto.md's send rules, with the thread of D61; for SA-9 to SA-12 (2026-12-05), every command under every outcome of reading `composer.confirm_send` in a session that has and has not confirmed a send, the run of a `first-in-session` session, and every outcome of reading a privacy setting under both kinds of permit with a notice on nowhere, in the room and in another; for SA-13 and SA-14, in `kyubi-ui` (`receipts::tests`), a watch stepped through new rows, a refocus, a reactivation, a draft typed, emptied and left for another account's room, and permits not taken; for SA-15 (2026-12-06, changed 2026-12-07 for D70), a run of sends that arrive in turn with none answered, where the first one waits throughout and every later one was refused once, and a send after the answer is held. With the wiring ([TODO.md](../TODO.md)): the focus scenarios as a `kyubi-ui` view test, and an actor test that a mismatched or relation-crossing send is refused |
 | Notification decision | `kyubi-matrix` | Scenario tables from accounts-and-crypto.md: muted accounts, own-account senders, a shared event seen by two accounts, encrypted rooms under each content level; thread replies under each `threads.notify` and subscription; the badge total with a muted account and at the largest count. For NT-16 to NT-20 (2026-12-06; NT-16 again on 2026-12-07 for D69, against the rule written over 128-bit numbers, with the edges at exactly five minutes and at both ends of the clock): every pair of a session's start and an event's time from a table of the edges, with the same answer after further steps; a timed "do not disturb" over a grid of times and lengths against 128-bit arithmetic; an account's count and the badge total against 128-bit sums over lists that reach the largest count; both delivery functions on every input; the mute under each outcome of a read, for the notification and for the badge; and an actor test that an event dated more than five minutes before the session's start is not reported, and one dated exactly five minutes before it is |
 | Timing schedule | `kyubi`, `kyubi-net` (the gate delay) | Many seeds: every delay in bounds, every account once, gaps respected; every second of the gate delay's bounds reached. Built for the schedules and the phase (2026-12-05, `kyubi-net`'s `tests/timing.rs`), against a reference written from the timing table |
 | Appearance resolution | `kyubi-ui` | All six combinations of setting and OS appearance |

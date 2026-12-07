@@ -11046,3 +11046,115 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   risk shrinks: the harness homeserver's clock would have to run more
   than five minutes behind this machine's for a fresh message to be held
   back.
+
+### 2026-12-07, Sending-account checks (a send that arrives while one waits is refused), partly verified
+
+- **Component and properties**:
+  [9. Sending-account checks](verification.md#9-sending-account-checks),
+  in `kyubi-core::send`. This entry continues
+  [the one on the send that waits](#2026-12-06-space-hierarchy-paging-a-browsers-rows-and-the-send-that-waits-verified).
+  Attempted: SA-15, changed. **This changes a specification that was
+  proved, on the owner's decision.** The owner answered
+  [Q154](open-questions.md#for-the-user) on 2026-12-06 with
+  [D70](architecture.md#decision-records): while a panel holds a send
+  behind a confirmation, a second send that would also have to wait is
+  refused, with a reason in the status line, and the held send and its
+  dialog stay as they are. The function proved on 2026-12-06 let the
+  send that arrived take the place and handed the one that waited back
+  as cancelled, a reading that run had marked as a question. No proof
+  had failed and nothing was weakened to make one pass.
+
+  Spec diff, all of it SA-15's:
+  - `spec_hold_send(waiting, arriving)`, which was
+    `Held { waits: arriving, cancelled: waiting }`, keeps the send that
+    waits and gives `refused: Some(arriving)`; with none waiting it
+    gives `Held { waits: arriving, refused: None }`.
+  - `Held<T>`'s field `cancelled` is `refused`, with the other meaning.
+  - `hold_send`'s clauses `held.waits == arriving` and
+    `held.cancelled == waiting` are replaced by three: while one waits
+    it stays and the arriving send is refused; with none waiting the
+    arriving send waits and nothing is refused; and a send is refused
+    exactly while another waits.
+  - `lemma_sa15_one_send_waits` is replaced by
+    `lemma_sa15_the_send_that_waits_stays`.
+  - New: `spec_waits_after`, the send that waits after a run of
+    arrivals, and `lemma_sa15_the_first_send_waits_through_any_run` over
+    it.
+
+  Proved at the frozen-spec commit, without a hint: `hold_send` against
+  its `ensures`, and `lemma_sa15_the_send_that_waits_stays`. Not proved,
+  left to the verus-prover:
+  `lemma_sa15_the_first_send_waits_through_any_run`, whose body is empty
+  and whose first two postconditions Verus reports as not satisfied. It
+  is the only failure the commit leaves in the crate.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)); harness, effort and
+    advisor as in the first entry of this date. The advisor said of this
+    one: to commit it apart from NT-16, as its own component and
+    D-record, and to use the obvious body and no stub, since clippy
+    denies warnings and the test file calls the function.
+  - Proof: not yet written. The verus-prover adds its line here and sets
+    the entry's outcome.
+
+- **Size**: 5 exec lines and 47 proof lines added or changed (15 spec,
+  32 proof), ratio 9.4, all in `send.rs`; `fmt.rs` changed one field
+  name. Counted by hand from the diff, by the definition the first entry
+  of 2026-11-29 gives.
+
+- **Effort**: about 40 minutes in the session of the first entry of this
+  date, with its documents. The focused run on the module gave 49
+  verified, 1 error (the lemma left open).
+
+- **Human help**: none. The decision is the owner's; the specification
+  is the agent's.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the specifier checked
+  the specification against:
+  - D70's sentences one by one. "A second send that would also have to
+    wait is refused": `refused == Some(arriving)` while one waits. "The
+    held send and its dialog stay as they are": `waits` is the send that
+    waited, in one call and, by the run lemma, over any number of
+    arrivals. "With a reason in the status line" is the panel's, listed
+    under "Not proved";
+  - that nothing is lost: the function hands back both sends it was
+    given whenever it was given two, so a refused reply can keep its
+    target, which the change of 2026-12-06 was made for;
+  - that the open lemma is true. The specifier proved it once in a
+    working copy, by induction over the run with one assertion about the
+    first arrival and an `assert forall` for the refusals (50 verified,
+    0 errors on the module), and discarded that proof. The prover does
+    not get it: how far the prover reaches is the experiment's result;
+  - a rule written apart from it:
+    `send::sa15_a_send_that_arrives_while_one_waits_is_refused` in
+    `kyubi-matrix` holds five sends in turn, checks that the first waits
+    throughout and the other four were refused in order, and that a send
+    after the answer is held. It passed against the changed core in a
+    scratch crate that depends on `kyubi-core` alone; CI is the first to
+    run it in its own crate ([D72](architecture.md#decision-records)).
+
+  The readings are in section 9 for the owner: the refused send is
+  handed back and not dropped, a module's send is refused like a
+  composer's, and a send after the answer is held.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: `hold_send` still has no caller: `kyubi-ui`
+  replaces a waiting send itself in four places, and TODO.md says what
+  each is to do with the answer.
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose, with
+  this one lemma. `spec_waits_after` reads the run as the panel makes
+  it: every arrival passes what the call before left waiting. A panel
+  that passed none while a send waited would not be refused, which is
+  why "passes the send it holds" is listed under "Not proved".
