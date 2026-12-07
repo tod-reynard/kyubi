@@ -207,10 +207,26 @@ impl Workspace {
         let Some((panel, account, room)) = self.focused_timeline() else {
             return;
         };
-        // The rows the panel draws, a module's and the fallback's included
-        // (D55): the same choice the panel's rows are drawn by.
+        let keys = self.listed_keys(account, room, cx);
+        let ui = self.timeline_ui.entry(panel).or_default();
+        let at = ui.selected.and_then(|s| keys.iter().position(|k| *k == s));
+        ui.selected = move_in(at, keys.len(), step).and_then(|i| keys.get(i).copied());
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// The keys of the rows the timeline of (`account`, `room`) lists, a
+    /// module's and the fallback's included (D55): the same choice the
+    /// panel's rows are drawn by, which the core's selection rests on
+    /// (KS-35).
+    fn listed_keys(
+        &self,
+        account: usize,
+        room: RoomKey,
+        cx: &mut Context<'_, Self>,
+    ) -> Vec<RowKey> {
         let modules = modules_or_none(cx);
-        let keys: Vec<RowKey> = self.accounts.get(account).map_or_else(Vec::new, |model| {
+        self.accounts.get(account).map_or_else(Vec::new, |model| {
             let dispatched = Dispatched::Chosen {
                 modules: &modules,
                 resolutions: self.features.resolutions(account, Some(room)),
@@ -224,11 +240,26 @@ impl Workspace {
             model.timelines.get(&room).map_or_else(Vec::new, |rows| {
                 listed(rows, dispatched).iter().map(|r| r.key).collect()
             })
-        });
-        let ui = self.timeline_ui.entry(panel).or_default();
-        let at = ui.selected.and_then(|s| keys.iter().position(|k| *k == s));
-        ui.selected = move_in(at, keys.len(), step).and_then(|i| keys.get(i).copied());
-        self.data_revision += 1;
+        })
+    }
+
+    /// `timeline::SelectRow`: selects the focused timeline's row `row`, by
+    /// its interned key, where the timeline lists it, as `j` and `k` move
+    /// the selection.
+    pub(super) fn select_row(&mut self, row: u64, cx: &mut Context<'_, Self>) {
+        let Some((panel, account, room)) = self.focused_timeline() else {
+            self.status = Some("Refused: the focused panel is no timeline".into());
+            cx.notify();
+            return;
+        };
+        let row = RowKey(row);
+        if self.listed_keys(account, room, cx).contains(&row) {
+            self.timeline_ui.entry(panel).or_default().selected = Some(row);
+            self.status = None;
+            self.data_revision += 1;
+        } else {
+            self.status = Some("Refused: the timeline lists no such row".into());
+        }
         cx.notify();
     }
 
@@ -670,6 +701,10 @@ impl Workspace {
                         .role(Role::Button)
                         .aria_label("Copy source")
                         .accessibility_id(format!("kyubi.panel.timeline.{p}.source.copy"))
+                        .when_some(
+                            self.frame_keys.copy_source(p),
+                            gpui::StatefulInteractiveElement::aria_keyshortcuts,
+                        )
                         .cursor_pointer()
                         .text_color(t.accent)
                         .on_click(|_, window, cx| {

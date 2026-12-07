@@ -150,6 +150,15 @@ pub enum RegionArg {
     Bottom,
 }
 
+/// Bring a panel forward: focus its group and make it the active tab. What
+/// selecting a tab through the accessibility tree does.
+#[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = tab_group)]
+pub struct ActivatePanel {
+    /// The panel's number, as in its `kyubi.panel.<view>.<p>` ID.
+    pub panel: u64,
+}
+
 /// Focus a dock, showing it if hidden.
 #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
 #[action(namespace = workspace)]

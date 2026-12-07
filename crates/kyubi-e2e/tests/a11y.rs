@@ -191,21 +191,53 @@ fn whence(node: &Value) -> String {
 }
 
 /// The contract's violations in one dump of GPUI's tree, read
-/// unredacted: nodes with an announced role and no label. Synthetic nodes
-/// are the inputs' own text runs.
+/// unredacted. Synthetic nodes are the inputs' own text runs.
+///
+/// - Every node with a role a reader announces has a label.
+/// - Every node with a selected state has a Click action: AccessKit sends
+///   UIA `SelectionItem.Select` and AT-SPI's `click` as Click, and the
+///   element's handler dispatches the named action its keys reach (D25).
+/// - A keyboard shortcut is a binding, never an action's name, which is
+///   what `Window::keystroke_text_for` answers for an unbound action.
 pub(super) fn contract(dump: &Value) -> Vec<String> {
     let Some(nodes) = nodes(dump) else {
         return vec!["the dump has no nodes".to_owned()];
     };
-    nodes
+    let mut problems = Vec::new();
+    for node in nodes
         .values()
         .filter(|node| node.get("synthetic").and_then(Value::as_bool) != Some(true))
         .filter(|node| node.pointer("/aria/role").is_some())
-        .filter_map(|node| {
-            let announced = !UNNAMED_ROLES.contains(&role(node));
-            (announced && label(node).is_empty()).then(|| format!("no label: {}", whence(node)))
-        })
-        .collect()
+    {
+        if !UNNAMED_ROLES.contains(&role(node)) && label(node).is_empty() {
+            problems.push(format!("no label: {}", whence(node)));
+        }
+        if node.pointer("/aria/selected").is_some() && !actions(node).contains(&"Click") {
+            problems.push(format!("a selected state and no Click: {}", whence(node)));
+        }
+        if let Some(keys) = shortcut(node)
+            && (keys.trim().is_empty() || keys.contains("::"))
+        {
+            problems.push(format!(
+                "the shortcut {keys:?} is no binding: {}",
+                whence(node)
+            ));
+        }
+    }
+    problems
+}
+
+/// The accessibility actions a node takes (`"Click"`, `"Focus"`, ...).
+pub(super) fn actions(node: &Value) -> Vec<&str> {
+    node.pointer("/aria/on_action")
+        .and_then(Value::as_array)
+        .map_or_else(Vec::new, |a| a.iter().filter_map(Value::as_str).collect())
+}
+
+/// A node's keyboard shortcut, its `aria_keyshortcuts`.
+pub(super) fn shortcut(node: &Value) -> Option<&str> {
+    node.pointer("/aria/keyboard_shortcut")
+        .and_then(Value::as_str)
 }
 
 /// On Windows, the problems with the `accessibility_id`s of the OS tree's
@@ -385,6 +417,85 @@ fn find_settings_rows(snapshot: &Value) -> Vec<Value> {
     find(snapshot).cloned().unwrap_or_default()
 }
 
+/// Each palette entry carries a shortcut exactly when `kyubi-ctl actions`,
+/// asked before the palette opened, reports a binding for its action
+/// where the palette dispatches it. Fails when no entry shown is bound, so
+/// it cannot pass over shortcuts that are all missing.
+fn palette_shortcuts_are_the_bindings(ctl: &Ctl) -> Vec<String> {
+    let listed = ctl.run(&["actions"]);
+    let bound: BTreeMap<String, bool> = listed["actions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|a| Some((a["name"].as_str()?.to_owned(), a["binding"].is_string())))
+        .collect();
+    ctl.act("palette::Open");
+    let dump = ctl.run(&["a11y", "dump", "--unredacted"]);
+    ctl.act("palette::Close");
+    let Some(nodes) = nodes(&dump) else {
+        return vec!["palette: the dump has no nodes".to_owned()];
+    };
+    let mut problems = Vec::new();
+    let mut with_keys = 0;
+    for node in nodes
+        .values()
+        .filter(|n| element_name(n).is_some_and(|e| e.starts_with("palette-entry-")))
+    {
+        let name = label(node);
+        let wanted = bound.get(name).copied().unwrap_or(false);
+        let has = shortcut(node).is_some();
+        with_keys += usize::from(has);
+        if wanted != has {
+            problems.push(format!(
+                "palette: {name} has shortcut {:?}, and `actions` says bound: {wanted}",
+                shortcut(node)
+            ));
+        }
+    }
+    if with_keys == 0 {
+        problems.push("palette: no entry shown carries a shortcut".to_owned());
+    }
+    problems
+}
+
+/// On Windows, UIA Select on a setting that is not selected (its row's
+/// `kyubi.panel.settings.<p>.setting.<key>`) selects it, through the row's
+/// Click handler and `settings_editor::Select`.
+fn pressing_a_setting_selects_it(ctl: &Ctl) -> Vec<String> {
+    if !cfg!(windows) {
+        return Vec::new();
+    }
+    let p = panel_of(ctl, "settings");
+    let rows = find_settings_rows(&ctl.run(&["snapshot"]));
+    let Some(key) = rows
+        .iter()
+        .find(|r| r.get("selected").and_then(Value::as_bool) == Some(false))
+        .and_then(|r| r.get("key").and_then(Value::as_str))
+        .map(str::to_owned)
+    else {
+        return vec!["settings: no unselected setting to press".to_owned()];
+    };
+    ctl.run(&[
+        "a11y",
+        "press",
+        &format!("kyubi.panel.settings.{p}.setting.{key}"),
+    ]);
+    let started = Instant::now();
+    loop {
+        let rows = find_settings_rows(&ctl.run(&["snapshot"]));
+        let selected = rows
+            .iter()
+            .any(|r| r.get("key") == Some(&json!(key)) && r.get("selected") == Some(&json!(true)));
+        if selected {
+            return Vec::new();
+        }
+        if started.elapsed() > Duration::from_secs(10) {
+            return vec![format!("settings: pressing {key} did not select it")];
+        }
+        pause(Duration::from_millis(250));
+    }
+}
+
 #[test]
 #[ignore = "needs a desktop and the automation build; run it through `just e2e --tier a11y`"]
 fn every_view_meets_the_accessibility_contract() {
@@ -415,12 +526,14 @@ fn every_view_meets_the_accessibility_contract() {
     let (found, report) = active_descendant_is_the_selected_setting(&ctl);
     println!("a11y-contract: {report}");
     problems.extend(found);
+    problems.extend(pressing_a_setting_selects_it(&ctl));
     problems.extend(which_key_in_the_tree(&ctl));
-    for action in [
-        "tab_group::SplitRight",
-        "tab_group::Collapse",
-        "palette::Open",
-    ] {
+    ctl.act("tab_group::SplitRight");
+    problems.extend(check("tab_group::SplitRight"));
+    // While the focused panel is drawn: a collapsed group's is not, and
+    // no binding is found from an element the last frame did not draw.
+    problems.extend(palette_shortcuts_are_the_bindings(&ctl));
+    for action in ["tab_group::Collapse", "palette::Open"] {
         ctl.act(action);
         problems.extend(check(action));
     }

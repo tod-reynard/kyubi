@@ -7,6 +7,7 @@
 //! light and dark themes. Milestone M1 adds them; the room list, timeline
 //! and composer come with accounts ([milestones.md](../../docs/milestones.md)).
 
+pub mod a11y;
 pub mod accounts;
 pub mod actions;
 #[cfg(test)]

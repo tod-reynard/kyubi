@@ -184,8 +184,11 @@ Setters on `StatefulInteractiveElement` (`src/elements/div.rs`):
   GPUI's `Action`. `on_click` registers `Click` automatically.
 - Split dividers can be `Role::Splitter` with `aria_numeric_value` and
   `Increment`/`Decrement` handlers that issue resize edits.
-- `aria_keyshortcuts(window.keystroke_text_for(&action, cx))` advertises
-  a binding.
+- `aria_keyshortcuts` advertises a binding. Take it from
+  `window.highest_precedence_binding_for_action_in(&action, &focus)`
+  with the focus the action will run from, and set nothing when that is
+  `None`: `keystroke_text_for` returns the action's name for an action
+  no binding reaches (`src/window.rs`).
 - A custom element exposes its role through `Element::a11y_role`, its
   properties through
   `write_a11y_info(&self, node: &mut accesskit::Node)`, and extra nodes

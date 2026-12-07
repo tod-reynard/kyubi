@@ -333,6 +333,30 @@ fn accessibility_contract(ctl: &Ctl, what: &str) {
     );
     assert!(entries >= 1, "{what}: the navigator's entries in the tree");
     let mut problems = a11y::contract(&dump);
+    // Sync state is a `Status` per timeline panel ("Account 1: syncing"),
+    // and the navigator's for the account it browses.
+    for account in ["Account 1", "Account 2"] {
+        let prefix = format!("{account}: ");
+        if count(&|n| a11y::role(n) == "Status" && a11y::label(n).starts_with(&prefix)) == 0 {
+            problems.push(format!("no sync Status for {account}"));
+        }
+    }
+    // The rail markers are bound to `1` to `9` (`navigator::BrowseAccount`)
+    // and carry that binding.
+    let navigator = model_panel(&ctl.snapshot(), "navigator").expect("the navigator panel");
+    for n in 1..=2 {
+        let name = format!("rail-{navigator}-{n}");
+        let marker = nodes
+            .values()
+            .find(|node| a11y::element_name(node) == Some(name.as_str()));
+        match marker.map(a11y::shortcut) {
+            None => problems.push(format!("no rail marker {name}")),
+            Some(keys) if keys.map(str::trim) != Some(n.to_string().as_str()) => {
+                problems.push(format!("rail marker {n} has the shortcut {keys:?}"));
+            }
+            Some(_) => {}
+        }
+    }
     if cfg!(windows) {
         let all = ctl.run(&["a11y", "find", "*"]);
         problems.extend(a11y::id_problems(
@@ -343,6 +367,96 @@ fn accessibility_contract(ctl: &Ctl, what: &str) {
         problems.is_empty(),
         "{what}: the accessibility contract is broken:\n{}",
         problems.join("\n")
+    );
+}
+
+/// The number of the first panel of `view` in the snapshot.
+fn model_panel(snapshot: &Value, view: &str) -> Option<u64> {
+    panels(snapshot)
+        .into_iter()
+        .find(|p| p["view"] == view)
+        .and_then(|p| p["id"].as_u64())
+}
+
+/// UIA Select through the OS tree (Windows; xa11y reads no AT-SPI
+/// `AccessibleId`), from account 1's focused timeline: on the rail marker
+/// of account 1 while account 2 is browsed, it focuses the navigator
+/// and browses that account; on the `team` space tab, it shows that tab.
+/// Each element's Click handler dispatches `tab_group::ActivatePanel` and
+/// then the action its keys reach (D25). A timeline row's handler is not
+/// pressed: a row is an `Article`, on which UIA offers no `SelectionItem`
+/// (`accesskit_windows` 0.34), so only AT-SPI's `click` reaches it
+/// ([Q165](../../../docs/open-questions.md#for-the-user)). The browsed
+/// account, its tab and the focus are put back afterwards.
+fn selecting_through_the_os_tree(ctl: &Ctl) {
+    if !cfg!(windows) {
+        return;
+    }
+    let snapshot = ctl.snapshot();
+    let back = snapshot["focus_panel"].as_u64().expect("a focused panel");
+    let navigator = model_panel(&snapshot, "navigator").expect("the navigator panel");
+    assert_ne!(back, navigator, "the navigator is not the focused panel");
+    let browsed = model(&snapshot, "navigator").expect("the navigator")["account"]
+        .as_str()
+        .expect("the browsed account")
+        .to_owned();
+    // Account 2 browsed, so account 1's marker, whose `team` tab the test
+    // read above, is the one not selected.
+    ctl.act("navigator::BrowseAccount", Some(json!({ "account": 2 })));
+    ctl.until("account 2 browsed", Duration::from_secs(10), |s| {
+        (model(s, "navigator")?["account"] == "acct:2").then_some(())
+    });
+    let (other, n) = ("acct:1", 1);
+    ctl.run(&[
+        "a11y",
+        "press",
+        &format!("kyubi.panel.navigator.{navigator}.account.{n}"),
+    ]);
+    ctl.until(
+        "the pressed account browsed in the focused navigator",
+        Duration::from_secs(10),
+        |s| {
+            (s["focus_panel"].as_u64() == Some(navigator)
+                && model(s, "navigator")?["account"] == other)
+                .then_some(())
+        },
+    );
+
+    let team = ctl.until("the team tab", Duration::from_secs(30), |s| {
+        model(s, "navigator")?["tabs"]
+            .as_array()?
+            .iter()
+            .find(|t| t["name"] == "team" && t["selected"] == false)?["ref"]
+            .as_str()
+            .map(str::to_owned)
+    });
+    let key = team.trim_start_matches("space:");
+    ctl.run(&[
+        "a11y",
+        "press",
+        &format!("kyubi.panel.navigator.{navigator}.tab.{key}"),
+    ]);
+    ctl.until("the team tab shown", Duration::from_secs(10), |s| {
+        model(s, "navigator")?["tabs"]
+            .as_array()?
+            .iter()
+            .any(|t| t["ref"] == team.as_str() && t["selected"] == true)
+            .then_some(())
+    });
+
+    ctl.act("navigator::ShowTab", Some(json!({ "tab": "outside" })));
+    let k = browsed.trim_start_matches("acct:");
+    let k: usize = k.parse().expect("an account number");
+    ctl.act("navigator::BrowseAccount", Some(json!({ "account": k })));
+    ctl.act("tab_group::ActivatePanel", Some(json!({ "panel": back })));
+    ctl.until(
+        "focus and the browsed account back",
+        Duration::from_secs(10),
+        |s| {
+            (s["focus_panel"].as_u64() == Some(back)
+                && model(s, "navigator")?["account"] == browsed.as_str())
+            .then_some(())
+        },
     );
 }
 
@@ -832,6 +946,7 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
     send_from(&ctl, "acct:1", &text_a);
     composer_and_rows_in_the_os_tree(&ctl, "acct:1");
     accessibility_contract(&ctl, "two timelines and the navigator");
+    selecting_through_the_os_tree(&ctl);
 
     // A scripted peer reads each message with its own sender.
     let read_a = ctl.run(&[

@@ -198,15 +198,49 @@ What M6 built is under Done. What is left of the rules in
       model does not carry. Done when both are in the labels and the GUI
       tier reads them.
 - [ ] The rest of "one a11y action per user-facing action" and "truthful
-      state": `Status` nodes for sync and send state (today an account's
-      state is in its rail marker's label and a row's send state in its
-      label); `aria_keyshortcuts` on every bound element, not only
-      palette entries; and handlers behind the UIA `Select` that
-      AccessKit offers on tabs, rail markers, space tabs, room entries,
-      timeline rows and settings rows (it does nothing today). Each
-      handler dispatches the named action the key does (D25). Done when
-      the contract test checks that every node with a selected state has
-      a Click handler and every bound element has its key shortcut.
+      state" (ui-and-keyboard.md, Accessibility). Built 2026-12-07 (M6
+      R2-C), not yet run:
+      - `Status` nodes for sync and send state: a timeline panel's
+      `.sync` ("Account 1: syncing") in its heading line, the
+      navigator's `.sync` for the browsed account, and a pending or
+      failed row's `.row.<k>.send`; the labels keep the state too. -
+      `aria_keyshortcuts` from the binding in force
+      (`kyubi_ui::a11y::shortcut`, read from the element's panel):
+      rail markers (`1` to `9`), the copy-source button and palette
+      entries, which had shown action names through
+      `keystroke_text_for`. - Accessibility Click handlers (UIA
+      `Select`) on tabs, rail markers, space tabs, room entries,
+      timeline rows, settings rows and scope tabs. Each dispatches
+      `tab_group::ActivatePanel`, then `navigator::BrowseAccount`,
+      `navigator::ShowTab`, `navigator::Select`,
+      `timeline::SelectRow`, `settings_editor::Select` or
+      `settings_editor::SetTarget`. The new actions take arguments and
+      have no default binding, as `settings_editor::Select` has none.
+      View tests: `kyubi-ui` `workspace/select_tests.rs` (compiled,
+      not run here). - The contract test (`a11y::contract`, both
+      tiers) checks that every node with a selected state has Click
+      and that no shortcut is an action's name; the `a11y` tier checks
+      palette shortcuts against `kyubi-ctl actions` and presses a
+      setting; the GUI tier checks the sync `Status` nodes and the
+      rail markers' shortcuts, and presses a rail marker and a space
+      tab of the unfocused navigator. A row's handler is reached by
+      AT-SPI's `click` only: UIA gives an `Article` no SelectionItem
+      or Invoke ([Q165](docs/open-questions.md#for-the-user)). Left:
+      green runs of the `a11y` tier and of `gui-linux` and
+      `gui-windows`, and of `just test-ui` for the view tests. Which
+      bound elements carry a shortcut is listed by hand in
+      `select.rs`'s `FrameKeys`; the contract test cannot tell an
+      unbound action from a missing shortcut on an element other than
+      a palette entry or a rail marker.
+- [ ] Accessibility Click handlers on the other elements with a selected
+      state: member list items, pinned-list entries, the space browser's
+      rows and leave list, thread panel rows, thread list entries and
+      event panel rows; and a send-state `Status` on thread panel rows.
+      Each needs an absolute select action like `timeline::SelectRow`.
+      None of these views is open when the contract test runs, so its
+      selected-state rule does not reach them yet. Done when each has a
+      handler and the GUI tier runs the contract check with each view
+      open.
 - [ ] Widen the contract test. The 2026-12-03 patch was never run and
       was lost; it was rewritten on 2026-12-07 (M6 R2-C), not yet run.
       The `a11y` tier's contract test (`kyubi-e2e/tests/a11y.rs`) now

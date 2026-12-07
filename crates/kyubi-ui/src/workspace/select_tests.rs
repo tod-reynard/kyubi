@@ -1,0 +1,219 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! View tests of the absolute selection actions behind the accessibility
+//! Click (`select.rs`; D25): `tab_group::ActivatePanel` brings a panel of
+//! an unfocused group forward, `navigator::ShowTab` and `navigator::Select`
+//! choose a tab and an entry by the keys their accessibility IDs carry,
+//! and `timeline::SelectRow` selects a listed row of the focused timeline.
+//! Each refuses a key it cannot find and leaves the selection as it was.
+//! The accessibility tree itself is not built under GPUI's test platform;
+//! the GUI tier presses the elements through UI Automation.
+
+use std::sync::Arc;
+
+use gpui::{Entity, TestAppContext, VisualTestContext};
+use kyubi_core::layout::{OpenKind, PanelId};
+use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, Tab};
+use kyubi_matrix::account::rows::{RoomEntry, RoomKey, RowContent, RowKey, SendState, TimelineRow};
+use kyubi_matrix::storage::AcctId;
+
+use super::Workspace;
+use crate::accounts::{AccountModel, Marker, navigator};
+use crate::actions::{self, ActivatePanel};
+
+/// An actor that takes every command and answers none.
+struct Quiet {
+    acct: AcctId,
+}
+
+impl AccountHandle for Quiet {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, _command: Command) -> Result<(), ActorGone> {
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// A workspace in a test window with one account, `Account 1`, whose
+/// pinned tab lists rooms 1 and 2.
+fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext) {
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        crate::keymap::bind_defaults(cx);
+    });
+    let (workspace, cx) = cx.add_window_view(Workspace::new);
+    workspace.update(cx, |ws, _| {
+        let handle: Arc<dyn AccountHandle> = Arc::new(Quiet {
+            acct: AcctId::new_random(),
+        });
+        let mut model = AccountModel {
+            acct: handle.acct(),
+            handle,
+            label: "Account 1".to_owned(),
+            order: 0,
+            profile: "default".to_owned(),
+            marker: Marker::new(0, &kyubi_settings::groups::AccountMarkers::default()),
+            muted: false,
+            homeserver: "https://hs.invalid".to_owned(),
+            state: kyubi_matrix::account::actor::AccountState::Syncing,
+            rooms: eyeball_im::Vector::new(),
+            timelines: std::collections::HashMap::new(),
+            spaces: eyeball_im::Vector::new(),
+            tab_rooms: eyeball_im::Vector::new(),
+            tab_rooms_for: Some(Tab::Outside),
+        };
+        for (key, name) in [(1, "general"), (2, "random")] {
+            let entry = RoomEntry {
+                room: RoomKey(key),
+                name: name.to_owned(),
+                direct: false,
+                highlights: 0,
+            };
+            model.rooms.push_back(entry.clone());
+            model.tab_rooms.push_back(entry);
+        }
+        ws.accounts.push(model);
+    });
+    cx.run_until_parked();
+    (workspace, cx)
+}
+
+fn message(key: u64) -> TimelineRow {
+    TimelineRow {
+        key: RowKey(key),
+        sender: None,
+        sender_name: "Carol".to_owned(),
+        own: false,
+        send_state: SendState::Remote,
+        content: RowContent::Message {
+            body: format!("message {key}"),
+        },
+        pool: None,
+        source: None,
+        fallback: None,
+        poll: None,
+        thread: None,
+        pinned: false,
+    }
+}
+
+/// The focused panel.
+fn focus(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> PanelId {
+    cx.update(|_, cx| workspace.read(cx).layout.focused_panel())
+}
+
+/// `tab_group::ActivatePanel` focuses an unfocused group and makes the
+/// panel its active tab; a panel number no panel has is refused and moves
+/// nothing.
+#[gpui::test]
+fn activate_panel_brings_a_panel_of_another_group_forward(cx: &mut TestAppContext) {
+    let (workspace, cx) = workspace(cx);
+    // A timeline to split: the core refuses to split a start panel.
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    let first = focus(&workspace, cx);
+    cx.dispatch_action(actions::SplitRight);
+    cx.run_until_parked();
+    let second = focus(&workspace, cx);
+    assert_ne!(first, second, "the split focuses its copy");
+
+    cx.dispatch_action(ActivatePanel { panel: first.raw() });
+    cx.run_until_parked();
+    assert_eq!(focus(&workspace, cx), first, "the first group's panel");
+
+    cx.dispatch_action(ActivatePanel { panel: u64::MAX });
+    cx.run_until_parked();
+    assert_eq!(focus(&workspace, cx), first, "nothing moved");
+    let status = cx.update(|_, cx| workspace.read(cx).status.clone());
+    assert!(
+        status.is_some_and(|s| s.starts_with("Refused")),
+        "the refusal is in the status line"
+    );
+}
+
+/// `navigator::Select` selects the entry its interned key names, and
+/// `navigator::ShowTab` shows the tab its key names; unknown keys are
+/// refused and leave the selection.
+#[gpui::test]
+fn the_navigator_selects_an_entry_and_a_tab_by_key(cx: &mut TestAppContext) {
+    let (workspace, cx) = workspace(cx);
+    let random = workspace.update_in(cx, |ws, window, cx| {
+        ws.open_view(crate::views::ViewKind::Navigator, window, cx);
+        ws.timeline_context(0, RoomKey(2)).raw()
+    });
+    cx.run_until_parked();
+    let selection =
+        |cx: &mut VisualTestContext| cx.update(|_, cx| workspace.read(cx).nav.selection);
+    assert_eq!(selection(cx), 0);
+
+    cx.dispatch_action(navigator::Select { entry: random });
+    cx.run_until_parked();
+    assert_eq!(selection(cx), 1, "random, the second entry");
+
+    cx.dispatch_action(navigator::Select { entry: u64::MAX });
+    cx.run_until_parked();
+    assert_eq!(selection(cx), 1, "an unknown entry moves nothing");
+
+    cx.dispatch_action(navigator::ShowTab {
+        tab: "outside".to_owned(),
+    });
+    cx.run_until_parked();
+    let tab = cx.update(|_, cx| workspace.read(cx).nav.tab);
+    assert_eq!(tab, Tab::Outside);
+    assert_eq!(selection(cx), 0, "a shown tab starts at its first entry");
+
+    cx.dispatch_action(navigator::ShowTab {
+        tab: "no-such-tab".to_owned(),
+    });
+    cx.run_until_parked();
+    let status = cx.update(|_, cx| workspace.read(cx).status.clone());
+    assert!(status.is_some_and(|s| s.starts_with("Refused")));
+}
+
+/// `timeline::SelectRow` selects a row the focused timeline lists, by its
+/// interned key, and refuses one it does not list.
+#[gpui::test]
+fn select_row_selects_a_listed_row_of_the_focused_timeline(cx: &mut TestAppContext) {
+    let (workspace, cx) = workspace(cx);
+    let panel = workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+        let mut rows = eyeball_im::Vector::new();
+        rows.push_back(message(6));
+        rows.push_back(message(7));
+        if let Some(model) = ws.accounts.get_mut(0) {
+            model.timelines.insert(RoomKey(1), rows);
+        }
+        ws.layout.focused_panel().raw()
+    });
+    cx.run_until_parked();
+    let selected = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            workspace
+                .read(cx)
+                .timeline_ui
+                .get(&panel)
+                .and_then(|u| u.selected)
+        })
+    };
+
+    cx.dispatch_action(crate::accounts::SelectRow { row: 6 });
+    cx.run_until_parked();
+    assert_eq!(selected(cx), Some(RowKey(6)));
+
+    cx.dispatch_action(crate::accounts::SelectRow { row: 99 });
+    cx.run_until_parked();
+    assert_eq!(
+        selected(cx),
+        Some(RowKey(6)),
+        "an unlisted row moves nothing"
+    );
+}
