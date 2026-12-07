@@ -268,6 +268,18 @@ impl Manager {
         self
     }
 
+    /// The `order` of every account the registry lists, in no particular
+    /// order: what an `auto` marker colour's position is counted among
+    /// (MK-2). `None` when the registry cannot be read.
+    #[must_use]
+    pub fn orders(&self) -> Option<Vec<u32>> {
+        self.shared
+            .book
+            .registry()
+            .ok()
+            .map(|r| r.accounts.iter().map(|e| e.order).collect())
+    }
+
     fn removals(&self) -> MutexGuard<'_, Removals> {
         // A panic elsewhere cannot leave the run half changed: `Removals`
         // changes only inside its own verified functions.

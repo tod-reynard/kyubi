@@ -145,7 +145,11 @@ fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel {
         label: format!("Account {}", order + 1),
         order,
         profile: "default".to_owned(),
-        marker: Marker::new(order, &kyubi_settings::groups::AccountMarkers::default()),
+        marker: Marker::new(
+            &(0..=order).collect::<Vec<_>>(),
+            order,
+            &kyubi_settings::groups::AccountMarkers::default(),
+        ),
         muted: false,
         homeserver: "https://hs.invalid".to_owned(),
         state: kyubi_matrix::account::actor::AccountState::Syncing,

@@ -62,7 +62,7 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
             label: "Account 1".to_owned(),
             order: 0,
             profile: "default".to_owned(),
-            marker: Marker::new(0, &kyubi_settings::groups::AccountMarkers::default()),
+            marker: Marker::new(&[0], 0, &kyubi_settings::groups::AccountMarkers::default()),
             muted: false,
             homeserver: "https://hs.invalid".to_owned(),
             state: kyubi_matrix::account::actor::AccountState::Syncing,

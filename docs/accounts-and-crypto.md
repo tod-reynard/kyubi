@@ -686,6 +686,10 @@ accounts. The first is specified, in a commit of its own, as
 MK-2 and MK-3, 2026-12-07, proved the same day), and waits on the owner.
 Under both, the accounts after a removed one move up one colour, as the
 paragraph above says.
+*Built, 2026-12-07 (M6 R6-A), under the first reading:* `kyubi-ui`
+passes the registry's orders, read when the markers are refreshed, to
+`auto_marker_colour`, and removal leaves the other entries' `order` as
+it was; an answer for renumbering replaces that commit.
 
 A marker appears on every room-list entry, every panel's tab and header,
 every composer, every notification (by default), every verification
@@ -693,8 +697,9 @@ prompt, every invite, and every command-palette entry whose action
 applies to one account.
 
 Built (M3, 2026-12-01): the `auto` colour is the verified
-`kyubi_core::markers::marker_colour` (MK-1), and the navigator, timeline
-headers and composers draw colour, tag and label as
+`kyubi_core::markers::marker_colour` (MK-1), since 2026-12-07
+`auto_marker_colour` (MK-3), and the navigator, timeline headers and
+composers draw colour, tag and label as
 [ui-and-keyboard.md](ui-and-keyboard.md#account-identity-markers)
 describes. Panel tabs, notifications and the rest come with their views.
 

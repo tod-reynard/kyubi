@@ -2980,13 +2980,16 @@ or written into a device name
 and `accounts.marker_tag` through the settings store for each account's
 own context, after the account starts and after every settings write.
 `auto` takes its palette position from the core's `marker_colour` over
-the account's registry `order` (MK-1); a palette name pins its position.
-A marker is a swatch of the theme's `account_1` … `account_8` token at
-that position beside its text: the tag or the label on the rail and on
-entries, the label in timeline and composer headers. The built-in
-themes' eight values are provisional until a design language is chosen
-([Q117](open-questions.md#for-the-user)). The avatar waits on Q73. The
-semantic snapshot's rail carries each account's `colour` and `tag`.
+the account's registry `order` (MK-1), since 2026-12-07 from
+`auto_marker_colour` over its position among the registry's orders
+(MK-2, MK-3), which differs only once an account was removed; a palette
+name pins its position. A marker is a swatch of the theme's `account_1`
+… `account_8` token at that position beside its text: the tag or the
+label on the rail and on entries, the label in timeline and composer
+headers. The built-in themes' eight values are provisional until a
+design language is chosen ([Q117](open-questions.md#for-the-user)). The
+avatar waits on Q73. The semantic snapshot's rail carries each account's
+`colour` and `tag`.
 
 ## Accessibility
 
