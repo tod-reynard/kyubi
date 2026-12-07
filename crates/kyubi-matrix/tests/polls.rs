@@ -11,7 +11,10 @@
 //! generated text (AT-5 of verification.md, component 17) as the fallback
 //! of a start and of an end; a vote toggles one answer and sends the
 //! core's next ballot (PL-13 to PL-16), and nothing before the poll's
-//! relations are loaded.
+//! relations are loaded. A failed back-fill is asked for again after the
+//! core's wait or on a vote (PL-20 to PL-25), a dropped poll's wait asks
+//! nothing of the next watch, and a response the send queue held before
+//! the actor watched it is noted (PL-19).
 
 use std::fmt::Write as _;
 use std::sync::Arc;
@@ -24,20 +27,23 @@ use kyubi_matrix::account::actor::SendError;
 use kyubi_matrix::account::filter::{self, TimelineClaims};
 use kyubi_matrix::account::poll_start::AnswerRef;
 use kyubi_matrix::account::polls::{
-    NewPollKind, PollCommand, PollError, PollNames, PollRelations, Polls,
+    NewPollKind, PollCommand, PollError, PollNames, PollRelations, Polls, Waits,
 };
 use kyubi_matrix::account::rows::{self, ContentKind, Keys, RoomKey, RowContent, TimelineRow};
 use kyubi_matrix::account::send_as::{SendAs, SendChecks, SendRefusal, Target};
 use kyubi_matrix::storage::AcctId;
 use matrix_sdk::Client;
-use matrix_sdk::ruma::events::{AnySyncStateEvent, AnySyncTimelineEvent};
+use matrix_sdk::ruma::events::poll::unstable_response::UnstablePollResponseEventContent;
+use matrix_sdk::ruma::events::{
+    AnyMessageLikeEventContent, AnySyncStateEvent, AnySyncTimelineEvent,
+};
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{RoomId, event_id, room_id};
 use matrix_sdk::test_utils::mocks::{MatrixMockServer, RoomRelationsResponseTemplate};
 use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_ui::timeline::{Timeline, TimelineBuilder, TimelineItem};
 use serde_json::{Value, json};
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot};
 
 const ROOM: &str = "!polls:hs.test";
 const POLL: &str = "$poll:hs.test";
@@ -161,6 +167,23 @@ struct Account {
     timeline: Arc<Timeline>,
     /// The account's `acct-id`, which its sends carry.
     acct: AcctId,
+    /// The waits the actor armed after a failed back-fill: the seconds
+    /// the core gave, and the sender that ends the wait. A wait whose
+    /// sender is held never ends.
+    waits: mpsc::UnboundedReceiver<(u32, oneshot::Sender<()>)>,
+}
+
+/// Waits the test ends itself, so that no test waits the core's seconds.
+fn held_waits() -> (Waits, mpsc::UnboundedReceiver<(u32, oneshot::Sender<()>)>) {
+    let (armed, waits) = mpsc::unbounded_channel();
+    let held: Waits = Arc::new(move |secs| {
+        let (end, ended) = oneshot::channel();
+        let _armed = armed.send((secs, end));
+        Box::pin(async move {
+            let _over = ended.await;
+        })
+    });
+    (held, waits)
 }
 
 async fn account() -> Account {
@@ -198,7 +221,8 @@ async fn account_with(own_level: i64, start: &Value) -> Account {
     );
     let keys = Keys::default();
     let room = keys.room(room_id);
-    let polls = Polls::new(client.clone(), keys.clone());
+    let (held, waits) = held_waits();
+    let polls = Polls::with_waits(client.clone(), keys.clone(), held);
     Account {
         server,
         client,
@@ -207,6 +231,7 @@ async fn account_with(own_level: i64, start: &Value) -> Account {
         room,
         timeline,
         acct: AcctId::new_random(),
+        waits,
     }
 }
 
@@ -249,6 +274,14 @@ impl Account {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         panic!("timed out waiting for {what}");
+    }
+
+    /// The next wait the actor armed.
+    async fn next_wait(&mut self) -> (u32, oneshot::Sender<()>) {
+        tokio::time::timeout(Duration::from_secs(5), self.waits.recv())
+            .await
+            .expect("a wait is armed in time")
+            .expect("the actor's waits are open")
     }
 
     async fn activate(&mut self) {
@@ -1148,4 +1181,176 @@ async fn a_vote_waits_for_the_relations() {
     ));
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(a.sent().await.is_empty(), "nothing was sent");
+}
+
+/// Mounts a `/relations` answer that fails once and then holds the
+/// account's own earlier response, which selects `a`.
+async fn fails_once(a: &Account) {
+    let user = a.client.user_id().expect("logged in").to_string();
+    a.server
+        .mock_room_relations()
+        .error500()
+        .up_to_n_times(1)
+        .mount()
+        .await;
+    a.server
+        .mock_room_relations()
+        .ok(RoomRelationsResponseTemplate::default().events(vec![
+            serde_json::from_value::<Raw<_>>(response("$own:hs.test", &user, 2_000, false, &["a"]))
+                .expect("raw"),
+        ]))
+        .mount()
+        .await;
+}
+
+async fn sends_answered(a: &Account) {
+    a.server.mock_room_state_encryption().plain().mount().await;
+    a.server
+        .mock_room_send()
+        .ok(event_id!("$sent:hs.test"))
+        .mount()
+        .await;
+}
+
+/// PL-20 to PL-22 in the actor: a back-fill that fails gives the core's
+/// wait, 30 to 60 seconds after the first failure, and nothing is asked
+/// before the wait is over; once it is, the actor asks `/relations`
+/// again, the poll completes, and a vote goes through from the account's
+/// earlier response.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_backfill_is_asked_again_after_the_cores_wait() {
+    let mut a = account_with(0, &poll_of_two()).await;
+    fails_once(&a).await;
+    a.activate().await;
+    let failed = a.until("the failed back-fill", |_| true).await;
+    assert!(!failed.complete);
+    let (secs, release) = a.next_wait().await;
+    assert!(
+        (30..=60).contains(&secs),
+        "the first wait is {secs} seconds"
+    );
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(a.relation_requests().await, 1, "nothing before the wait");
+    release.send(()).expect("the wait is armed");
+    let _complete = a.until("the retried back-fill", |p| p.complete).await;
+    assert_eq!(a.relation_requests().await, 2);
+    sends_answered(&a).await;
+    toggle(&mut a, AnswerRef::Id("b".to_owned()))
+        .await
+        .expect("the vote goes through");
+    assert_eq!(sent_ballots(&a, 1).await, [json!(["a", "b"])]);
+}
+
+/// PL-23 in the actor: a vote on a poll whose back-fill failed is refused,
+/// and asks `/relations` again at once, while the core's wait is still
+/// out; once that back-fill completed, the next vote goes through.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_vote_on_a_failed_poll_asks_again_and_the_next_vote_goes_through() {
+    let mut a = account_with(0, &poll_of_two()).await;
+    fails_once(&a).await;
+    a.activate().await;
+    let _failed = a.until("the failed back-fill", |p| !p.complete).await;
+    let (_secs, _held) = a.next_wait().await;
+    sends_answered(&a).await;
+    assert!(matches!(
+        toggle(&mut a, AnswerRef::Id("b".to_owned())).await,
+        Err(PollError::Incomplete)
+    ));
+    let _complete = a
+        .until("the back-fill the vote asked for", |p| p.complete)
+        .await;
+    assert_eq!(a.relation_requests().await, 2);
+    toggle(&mut a, AnswerRef::Id("b".to_owned()))
+        .await
+        .expect("the vote goes through");
+    assert_eq!(
+        sent_ballots(&a, 1).await,
+        [json!(["a", "b"])],
+        "only the second vote was sent, from the back-filled response"
+    );
+}
+
+/// A room's polls are dropped and kept again while a wait of the old
+/// watch is out: the new watch's first back-fill fails too, at failure 1
+/// as the old one did, and the old wait's end asks nothing of it. The new
+/// watch's own wait does.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dropped_polls_wait_asks_nothing_of_the_new_watch() {
+    let mut a = account_with(0, &poll_of_two()).await;
+    a.server.mock_room_relations().error500().mount().await;
+    a.activate().await;
+    let _failed = a.until("the failed back-fill", |p| !p.complete).await;
+    let (_secs, old) = a.next_wait().await;
+    let room = a.room;
+    a.polls
+        .command(
+            PollCommand::Room {
+                room,
+                active: false,
+            },
+            None,
+            None,
+        )
+        .await;
+    a.activate().await;
+    let _failed = a.until("the new watch's failure", |p| !p.complete).await;
+    let (_secs, new) = a.next_wait().await;
+    assert_eq!(a.relation_requests().await, 2);
+    // The old wait's task was stopped with the room's polls; were it not,
+    // its end would find another watch's tag.
+    let _gone = old.send(());
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(a.relation_requests().await, 2, "the old wait asked nothing");
+    new.send(()).expect("the new wait is armed");
+    for _ in 0..200 {
+        if a.relation_requests().await == 3 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(a.relation_requests().await, 3, "the new watch's wait asked");
+}
+
+/// A response of the account's own that the room's send queue still holds
+/// when the actor starts to watch the queue (here held back by a disabled
+/// queue, as one from an earlier run of kyubi is) is noted, so the next
+/// vote starts from it: toggling `a` over the held ballot of `a` and `b`
+/// sends `b` alone, where the tally (`a`) would have sent nothing (PL-19).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_response_the_queue_held_before_is_noted() {
+    let mut a = account_with(0, &poll_of_two()).await;
+    let user = a.client.user_id().expect("logged in").to_string();
+    a.server
+        .mock_room_relations()
+        .ok(RoomRelationsResponseTemplate::default().events(vec![
+            serde_json::from_value::<Raw<_>>(response("$own:hs.test", &user, 2_000, false, &["a"]))
+                .expect("raw"),
+        ]))
+        .mount()
+        .await;
+    sends_answered(&a).await;
+    let queue = a.client.get_room(room()).expect("the room").send_queue();
+    queue.set_enabled(false);
+    let _held = queue
+        .send(AnyMessageLikeEventContent::UnstablePollResponse(
+            UnstablePollResponseEventContent::new(
+                vec!["a".to_owned(), "b".to_owned()],
+                event_id!("$poll:hs.test").to_owned(),
+            ),
+        ))
+        .await
+        .expect("the response is held");
+    a.activate().await;
+    let _complete = a.until("the back-fill", |p| p.complete).await;
+    // The queue's watcher hands what it held over when it starts.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    toggle(&mut a, AnswerRef::Id("a".to_owned()))
+        .await
+        .expect("queued");
+    queue.set_enabled(true);
+    assert_eq!(
+        sent_ballots(&a, 2).await,
+        [json!(["a", "b"]), json!(["b"])],
+        "the vote started from the response the queue held"
+    );
 }
