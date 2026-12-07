@@ -3603,6 +3603,64 @@ impl fmt::Debug for crate::composer::Draft {
     }
 }
 
+// The draft's mentions and edits (SL-6 to SL-9): offsets and lengths, never
+// the draft's text.
+impl fmt::Debug for crate::composer::Mention {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Mention")
+            .field("start", &self.start)
+            .field("end", &self.end)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::composer::DraftEdit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DraftEdit")
+            .field("start", &self.start)
+            .field("end", &self.end)
+            .field("inserted", &self.inserted)
+            .field("mention", &self.mention)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::composer::Edited {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Edited")
+            .field("start", &self.start)
+            .field("end", &self.end)
+            .field("len", &self.len)
+            .field("mentions", &self.mentions)
+            .finish()
+    }
+}
+
+debug_variants!(crate::composer::EditFault {
+    Mentions,
+    Range,
+    EmptyMention,
+    TooLong,
+});
+
+// What `escape` in the composer finds and does (SL-10, SL-11).
+impl fmt::Debug for crate::composer::ComposerState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ComposerState")
+            .field("completing", &self.completing)
+            .field("editing", &self.editing)
+            .field("replying", &self.replying)
+            .finish()
+    }
+}
+
+debug_variants!(crate::composer::EscapeStep {
+    CloseMenu,
+    CancelEdit,
+    CancelReply,
+    Leave,
+});
+
 // A module's own declaration (RG-9, RG-10): classes, kinds and flags.
 debug_variants!(crate::registry::DeclaredClass {
     Homeserver,

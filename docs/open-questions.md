@@ -1057,6 +1057,23 @@ document in brackets at the end of an entry is the one that raised it.
   enough for the review panel? [privacy-and-security.md,
   verification.md]
 
+- **Q176. In the composer, does `escape` cancel an edit before a reply,
+  and where does text typed inside a mention go?** The Composer table
+  says `escape` acts "in order: close the completion menu, cancel the
+  pending reply or edit, leave the composer". The specification of
+  2026-12-07 (SL-10) makes "the pending reply or edit" two steps when
+  both are there, the edit first: cancelling an edit puts the earlier
+  draft back, and that draft may have a reply target, which the next
+  press clears. Should one press cancel both instead, or can the two
+  never be pending together? For mentions (SL-7), the design says a
+  mention is "deleted as a unit, kept in place by edits around it" and
+  does not say what an edit that reaches into one does. As specified, a
+  deletion or a replacement that reaches into a mention takes the whole
+  mention with its text, and an insertion inside one is made directly
+  behind it, which is what gpui-base 0.11.0's textarea does to its
+  inline tokens. Confirm both, or name other rules. [verification.md,
+  ui-and-keyboard.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

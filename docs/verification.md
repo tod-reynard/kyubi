@@ -128,7 +128,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 29 | Registry duplicates | `kyubi-core::registry` | RG-1 to RG-12 | Of the feature modules' registrations the first of each key is kept and no two kept ones share a key; every other registration is reported with the one it lost to; a debug build refuses to start on any duplicate, and every build on two renderers for one key; a slash command is a key by its name and a default binding by its keystrokes and context ([D10](architecture.md#decision-records)) |
 | 30 | Timeline filter | `kyubi-core::timeline` | EF-1 to EF-11 | Beside what the SDK shows, a timeline admits an event exactly when an active module claims its type as an item, or it is message-like and its type is neither on the protocol deny table nor declared an aggregation by a compiled module; an inactive module claims nothing; an open timeline is built again exactly when those two terms would answer differently for some event under the new gates ([D10](architecture.md#decision-records)) |
 | 31 | Renderer choice and fallback row | `kyubi-core::renderer` | RN-1 to RN-11 | A row is looked up by the key its content's shape gives; an inactive module's renderer never draws, and a row no renderer draws goes to the generic fallback, where one row of its table applies and `timeline.unsupported_events` governs only the rows the design gives it ([D10](architecture.md#decision-records)) |
-| 32 | The composer's draft | `kyubi-core::composer` | SL-1 to SL-5 | A draft is a message, an escaped message or a slash command, exactly one of them, and a command's name and arguments are found at fixed offsets ([features-and-mscs.md](features-and-mscs.md#composer-slash-commands)) |
+| 32 | The composer's draft | `kyubi-core::composer` | SL-1 to SL-11 | A draft is a message, an escaped message or a slash command, exactly one of them, and a command's name and arguments are found at fixed offsets ([features-and-mscs.md](features-and-mscs.md#composer-slash-commands)); no edit cuts a mention, a mention an edit does not take keeps its text, and `escape` closes the menu, cancels the edit and the reply and leaves the composer in that order, within four presses ([ui-and-keyboard.md](ui-and-keyboard.md#the-composer)) |
 | 33 | The idle settle rule | `kyubi-core::settle` | IS-1 to IS-6 | `kyubi-ctl` takes the app as settled only when nothing was busy and neither revision moved between two observations at least the quiet period apart, and with a clock that never goes back whenever that holds ([D25](architecture.md#decision-records)) |
 | 34 | Announcements | `kyubi-core::announce` | AN-1 to AN-9 | The live region announces new messages for the focused panel's room alone, as one announcement and at most once every two seconds; a failed send and a lost Tor connection of the focused panel's account are said at once, assertively; typing is never announced ([ui-and-keyboard.md](ui-and-keyboard.md#accessibility)) |
 | 35 | kyubi-ctl's decisions | `kyubi-core::ctl` | CT-1 to CT-12 | A `kyubi-ctl` call takes its data root from a flag before the environment and from the environment before the scan, uses the newest instance of a root (of `--pid`'s process when one is given), and uses a scanned root only when it is the one whose instance answered, never one of several; a `wait` condition holds exactly when the app's answer says so; a snapshot blocks exactly when a panel holds a dialog open; a panel's ref finds the panel of its number, and only when the view it names is that panel's ([D25](architecture.md#decision-records), [D26](architecture.md#decision-records)) |
@@ -394,6 +394,7 @@ existing one:
 | Terms 2 and 3 of the timeline filter: the claim set of a timeline, the deny list, whether an event is admitted, and whether an open timeline is built again after a gate change | [30. Timeline filter](#30-timeline-filter) | [features-and-mscs.md](features-and-mscs.md#timeline-filter-composition), [D10](architecture.md#decision-records) |
 | Which renderer key a row is looked up by, whether the key's holder or the generic fallback draws it, and which row of the fallback's table applies | [31. Renderer choice and fallback row](#31-renderer-choice-and-fallback-row) | [features-and-mscs.md](features-and-mscs.md#renderer-registry), [D10](architecture.md#decision-records) |
 | Whether the composer's draft is a message, an escaped message or a slash command, and where the command's name and arguments are | [32. The composer's draft](#32-the-composers-draft) | [features-and-mscs.md](features-and-mscs.md#composer-slash-commands) |
+| What an edit of the draft does to its mentions and which edit is carried out on the text; what one press of `escape` in the composer does | [32. The composer's draft](#32-the-composers-draft), SL-6 to SL-11 | [ui-and-keyboard.md](ui-and-keyboard.md#the-composer) |
 | Whether the automation endpoint may show a snapshot's text, a named log value, the window's pixels or the OS accessibility tree in clear, and the `RevealPermit` | [19. Data root and the automation gate](#19-data-root-and-the-automation-gate), AG-5 to AG-8 | [testing-and-automation.md](testing-and-automation.md#redaction-and-the-d16-review), [D25](architecture.md#decision-records) |
 | Whether the app has settled, from the answers to `kyubi-ctl`'s idle polls | [33. The idle settle rule](#33-the-idle-settle-rule) | [testing-and-automation.md](testing-and-automation.md#waiting-for-idle) |
 | Where a `kyubi-ctl` call's data root comes from, which instance of a root it uses and what a scan of the roots chooses; whether a `wait` condition holds of the app's answer; which dialogs the panels hold open and whether one blocks | [35. kyubi-ctl's decisions](#35-kyubi-ctls-decisions) | [testing-and-automation.md](testing-and-automation.md#shape), [D25](architecture.md#decision-records) |
@@ -407,13 +408,13 @@ a component section with properties here before its code lands, and none
 may be written in a shell crate meanwhile:
 
 - from [ui-and-keyboard.md](ui-and-keyboard.md#what-kyubi-core-decides):
-  keymap conflict findings; mention ranges in the draft and the order in
-  which `escape` unwinds composer state (announcements landed as
-  component 34 on 2026-12-05; timeline selection, the `VectorDiff`
-  splices and the back-pagination trigger as component 36 on 2026-12-07,
-  with which rows the selection may rest on as KS-35 of the key-pool
-  policy since 2026-12-02); account badge shapes and theme contrast
-  checks;
+  keymap conflict findings (announcements landed as component 34 on
+  2026-12-05; timeline selection, the `VectorDiff` splices and the
+  back-pagination trigger as component 36 on 2026-12-07, with which rows
+  the selection may rest on as KS-35 of the key-pool policy since
+  2026-12-02; mention ranges in the draft and the order in which
+  `escape` unwinds composer state as SL-6 to SL-11 of component 32 on
+  2026-12-07); account badge shapes and theme contrast checks;
 - from [accounts-and-crypto.md](accounts-and-crypto.md): the
   cross-verify key comparison and its permission to sign; the
   account-state transitions the actor does not take yet (unlocking, the
@@ -9009,13 +9010,135 @@ command's `parse` sees any further spaces. A draft that is a slash and
 then a separator is a command with an empty name, which no command has:
 the composer says so and sends nothing.
 
+**Mentions and `escape`** (specified 2026-12-07 by the verus-specifier,
+frozen for the verus-prover; ledger entry "The composer's draft (mention
+ranges and the order of `escape`)"). Two more decisions of the composer
+are over plain data
+([ui-and-keyboard.md](ui-and-keyboard.md#what-kyubi-core-decides)): "A
+chosen mention is an atomic range in the draft model (deleted as a unit,
+kept in place by edits around it). How an edit moves or removes the
+ranges is a `kyubi-core` function over the edit and the range list", and
+`escape` acts "in order: close the completion menu, cancel the pending
+reply or edit, leave the composer"
+([The composer](ui-and-keyboard.md#the-composer),
+[Composer](ui-and-keyboard.md#composer)). No shell code calls either
+yet: the composer has no mentions and no completion menu, and
+`kyubi-ui`'s handler of `composer::Leave` decides the order of `escape`
+itself.
+
+*Sketch (as frozen):*
+
+```rust
+pub struct Mention { pub start: usize, pub end: usize }
+pub struct DraftEdit { pub start: usize, pub end: usize, pub inserted: usize, pub mention: bool }
+pub enum EditFault { Mentions, Range, EmptyMention, TooLong }
+pub struct Edited { pub start: usize, pub end: usize, pub len: usize, pub mentions: Vec<Mention> }
+pub fn edit_mentions(len: usize, mentions: &[Mention], edit: DraftEdit) -> (r: Result<Edited, EditFault>);
+
+pub struct ComposerState { pub completing: bool, pub editing: bool, pub replying: bool }
+pub enum EscapeStep { CloseMenu, CancelEdit, CancelReply, Leave }
+pub fn escape_step(state: ComposerState) -> (step: EscapeStep);
+```
+
+Every offset and length is in UTF-8 bytes of the draft, the unit of
+gpui-base 0.11.0's inline tokens (`src/input/base/inline_tokens.rs`:
+"Coordinates are always source bytes", read 2026-12-07). `len` is the
+draft's length before the edit and `mentions` its mention list. A
+`DraftEdit` replaces the bytes from `start` up to `end` by `inserted`
+bytes of new text; `mention` says that the new text is one mention, as
+when a completion is chosen. The answer gives the edit to carry out on
+the text, the draft's length after it and the mentions after it. The
+*carried edit* is that edit: the given one with its ends moved out of
+any mention.
+
+- SL-6. A mention list in, a mention list out. `mentions` is the mention
+  list of a draft of `len` bytes when no mention is empty, none ends
+  past the draft's end, and each ends where the next starts or before
+  it. `edit_mentions` answers `Ok` exactly when `mentions` is one, the
+  edit lies in the draft (`start <= end <= len`), new text said to be a
+  mention is not empty, and the draft after the edit is no longer than a
+  `usize` counts; otherwise it answers the first of those that fails, in
+  the order of `EditFault`'s variants. The carried edit lies in the
+  draft, the length after it is `len` less the bytes it takes out plus
+  the bytes put in, and the mentions after it are the mention list of
+  that draft.
+- SL-7. A mention is atomic. Of an edit that is carried out, every
+  mention lies wholly before it, wholly behind it or wholly within it,
+  so none is cut. A replacement or a deletion is carried out over the
+  bytes it was given and over the whole of each mention an end of it
+  lies inside: its start moves to that mention's start and its end to
+  that mention's end. An insertion stays an insertion and takes no
+  mention: inside a mention it is made at the mention's end.
+- SL-8. Kept in place. A mention before the carried edit keeps its
+  range. A mention behind it is moved by the bytes put in less the bytes
+  taken out, which is how far its text moved. A mention within it is
+  gone. New text that is a mention is one, over exactly that text. The
+  list after the edit holds these and nothing else, in the draft's
+  order.
+- SL-9. Around a mention, an edit is what it was. An edit neither of
+  whose ends lies strictly inside a mention is carried out as given. An
+  end at a mention's bound is not inside it: typing directly before a
+  mention moves it, and typing directly after it leaves it.
+- SL-10. One thing a press, in the design's order. `escape_step` answers
+  the first of four that there is something for: close the completion
+  menu while one is open, cancel the edit while the draft is in edit
+  mode, clear the reply target while there is one, leave the composer.
+  The composer is left only when no menu is open and neither an edit nor
+  a reply is pending.
+- SL-11. Never a trap. When each step is carried out, the fourth press
+  at the latest leaves the composer, whatever was open at the first. A
+  step is carried out when what it names is closed or cancelled and
+  nothing that the order puts before it is open afterwards.
+- SL-5 covers both functions: no precondition, no panic, and the answer
+  depends only on the arguments.
+
+Readings chosen on 2026-12-07 where the design does not decide, for the
+owner ([Q176](open-questions.md#for-the-user) asks about the first two):
+
+- "Cancel the pending reply or edit" is two steps when both are there,
+  the edit first. An edit puts the earlier draft aside and cancelling it
+  "restores the previous draft", which may have a reply target, so the
+  edit is on top. `replying` is about the draft the composer shows.
+- An insertion inside a mention is made behind the mention, and a
+  replacement that reaches into a mention takes all of it. This is what
+  gpui-base 0.11.0's textarea does to its inline tokens
+  (`normalize_token_range` and `InlineTokenStore::replace`, read
+  2026-12-07), the first candidate for mention pills, so the draft model
+  and the text field agree. The caret cannot rest inside a token there,
+  so the insertion case arises only for an edit that comes from another
+  composer of the same draft.
+- A deletion that reaches into a mention deletes the whole mention, text
+  included: "deleted as a unit". The core does not turn the rest of the
+  mention into plain text.
+- The mention list is judged before the edit's range, and both before
+  the length: a list that is no mention list is `Mentions` whatever the
+  edit is.
+- The function is stateless: the shell holds the draft's mentions and
+  hands them in. A list out of order, or with two mentions that share a
+  byte, is refused, never repaired.
+
 **Not proved.** That the offsets fall between characters: a slash and
 the four separators are single bytes below `0x80`, which never occur
 inside a longer UTF-8 character, but the core has no model of UTF-8
 here; that the composer asks `split_draft` before it sends anything and
 never sends a `Command` as a message; the lookup of the name among the
 registered commands, the command's `parse`, the dispatch of its action,
-and the hint for a command of an inactive module.
+and the hint for a command of an inactive module. For `edit_mentions`:
+that the draft model asks it for every edit of the draft, with the
+length and the mentions as they stand, carries out the edit it answers
+and keeps the mentions it answers; that the offsets are UTF-8 bytes on
+grapheme boundaries, which gpui-base checks for its tokens and the core
+does not; that a mention's range holds the mention's text, on which
+"covers the same text" rests; and that the answer agrees with what
+gpui-base's textarea does to its own tokens, which was read from its
+source and is not tested against it ([TODO.md](../TODO.md)). For
+`escape_step`: that the composer asks on every press of `escape` with
+the state as it is then, carries out the one step answered, and that
+carrying a step out leaves what SL-11 assumes; that typing may open a
+menu again, after which a press closes it again; GPUI's own handling of
+`escape` during IME composition and pending input
+([Q44](open-questions.md#settled-by-a-test-or-prototype),
+[Q43](open-questions.md#settled-by-a-test-or-prototype)).
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -10005,6 +10128,7 @@ island lands.
 | Renderer choice and fallback row | `kyubi-feature-api`, `kyubi-ui` | Every shape and holder against the matching order in features-and-mscs.md; every row of the fallback's table under each value of `timeline.unsupported_events`, with mixed lists of representations |
 | Data root and the automation gate (the reveal decision) | `kyubi-automation` | A permit only when every held homeserver is on the allowlist, none for one account outside it, an empty allowlist or the platform's own directories; text shown only under a permit for text and a log value only under one for log fields, with a permit for another thing showing neither |
 | The idle settle rule | `kyubi-ctl` | Fixed runs of observations: one observation never settles; a revision bump and a busy observation restart the quiet period; a quiet period of zero still takes two observations that agree; a clock set back counts as no time |
+| The composer's draft (mentions and `escape`) | `kyubi-ui` | In `composer_tests`: every edit of up to two new bytes, as text and as a mention, on every mention list of every draft of up to six bytes, against a draft written as cells marked with their mention, where the rule is a splice of the cells; that no mention is cut and an edit around mentions is carried out as given; the design's cases; each fault, the first first; every composer state against the Composer table's order; and over every state a step can leave, that the fourth press of `escape` at the latest leaves the composer |
 | Announcements | `kyubi-ui` | Random runs of steps on a clock that never goes back against a model that keeps the waiting senders as a list: what each step says, a wake time exactly while messages wait, polite announcements two seconds apart; the same run without its typing notices says the same; what waits is said at the wake time; the design's example, three messages from one sender |
 | kyubi-ctl's decisions | `kyubi-ctl` | In `tests/decisions.rs`, each against a rule written apart from its specification: every combination of the root flags and the three states of `KYUBI_DATA_ROOT`; every list of up to four discovery files of two processes and three start times, under no `--pid`, each process's and a third's; every list of up to five scanned roots; whole strings against parts and other case for `wait text` and `gone`; the focus cases over two panels and three views; account arguments with and without `acct:`; revisions at both ends of the range; every text of up to five bytes against every pattern of up to three by a search over the text's windows; the action list; and every list of up to three nodes of six roles, under a panel and not; for CT-12 (`ct12_`), every list of up to three panels of two numbers and three views against every ref, by the standard library's search, and its tie to `wait focus` |
 | Timeline list | `kyubi-matrix` | In `tests/timeline_list.rs`: every run of up to three `VectorDiff`s, places past the end included, on lists of up to three rows, where the core's call carried out on a plain list must leave what eyeball-im's own `apply` leaves in the mirror, and the core refuses exactly the diffs `apply` panics on; the design's table row by row; the selected row's place and every move on every list of up to five rows against a rule over the places the selection may rest on; the selection after a change, for every list of up to three rows over five keys against a rule written with the standard library's searches, and through eyeball-im's diffs for the cases the panel meets; and every run of up to five events of the back-pagination watch against a history of the run kept apart from the watch |
