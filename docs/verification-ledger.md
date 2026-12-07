@@ -11182,9 +11182,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Upgrade breakage**: none yet.
 
-- **Left unverified**: `hold_send` still has no caller: `kyubi-ui`
-  replaces a waiting send itself in four places, and TODO.md says what
-  each is to do with the answer.
+- **Left unverified**: the callers, since the prover's shell commit of
+  2026-12-07: `kyubi-ui` asks `hold_send` in the four places that hold a
+  send and carries out its answer, tested by two view tests that run
+  first in CI.
 
 - **Notes**: the frozen-spec commit fails `just verify` on purpose, with
   this one lemma; the prover's commit makes it pass. `spec_waits_after`

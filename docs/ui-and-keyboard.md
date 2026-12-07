@@ -1738,9 +1738,15 @@ module send it again with the confirmation, and the snapshot's `send_as`
 names `poll_response`, `poll_end` or `poll`. From a thread panel, such
 as a vote on a poll in the thread, it waits behind the thread panel's
 own dialog (2026-12-06), whose snapshot's `send_as` names the module's
-kind. *Built (2026-12-03):* `g s` (`timeline::ViewSource`) shows the
-selected row's source below the rows, in a `Group` labelled with how the
-event was encrypted (`kyubi.panel.timeline.<p>.source`), and `g c`
+kind. One send waits a panel ([D70](architecture.md#decision-records),
+built 2026-12-07): while one waits, another that would also have to wait
+is refused, with "Refused: another send waits for confirmation in this
+panel" in the status line, and the waiting send and its dialog stay. A
+refused message keeps its draft, a refused reply its target, and a
+module's refused send is answered with `HostError::SendWaits`.
+*Built (2026-12-03):* `g s` (`timeline::ViewSource`) shows the selected
+row's source below the rows, in a `Group` labelled with how the event
+was encrypted (`kyubi.panel.timeline.<p>.source`), and `g c`
 (`timeline::CopySource`) or its button
 (`kyubi.panel.timeline.<p>.source.copy`) copies it; the JSON itself
 carries no role or label

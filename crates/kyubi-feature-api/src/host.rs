@@ -167,6 +167,10 @@ pub enum HostError {
     /// The request waits on a decision not built yet.
     #[error("this is not built yet")]
     NotBuilt,
+    /// Another send waits behind the panel's confirmation, so the send
+    /// handed to it is refused and not held (D70).
+    #[error("another send waits for confirmation in this panel")]
+    SendWaits,
 }
 
 /// A module's send that `composer.confirm_send` asks the user about
@@ -227,7 +231,9 @@ pub trait ViewHost {
     /// # Errors
     ///
     /// [`HostError::NotHere`] when the panel shows no such confirmation,
-    /// which is what a host without one answers.
+    /// which is what a host without one answers, and
+    /// [`HostError::SendWaits`] when another send waits there already: the
+    /// host refuses `held` and does not keep it (D70).
     fn hold_send(
         &self,
         held: HeldSend,

@@ -10,8 +10,9 @@
 //! sent as `polls::Create` once the core's draft check lets it go; and
 //! the pinned mark on a row and `timeline::GoToPinned` (`pins.rs`); the
 //! report dialog (`reporting.rs`), sent and cancelled through its
-//! actions; and what `spaces::Open` and `spaces::Join` do on a browser's
-//! row (SH-15).
+//! actions; a send refused while another waits behind a panel's
+//! confirmation (SA-15, D70); and what `spaces::Open` and `spaces::Join`
+//! do on a browser's row (SH-15).
 
 use std::sync::{Arc, Mutex};
 
@@ -22,9 +23,10 @@ use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey};
 use kyubi_matrix::account::spaces::{
     JoinRule, JoinedRoom, Membership, Paging, SpaceChild, SpaceRef,
 };
+use kyubi_matrix::account::threads::{ThreadCommand, ThreadError};
 use kyubi_matrix::storage::AcctId;
 
-use super::send_as::PendingSend;
+use super::send_as::{PendingSend, SEND_WAITS};
 use super::space_browser::BrowserUi;
 use super::{PanelKind, Workspace};
 use crate::accounts::{AccountModel, Marker, send_as};
@@ -35,7 +37,8 @@ use crate::snapshot::ModelSnap;
 type Sent = Arc<Mutex<Vec<(String, Option<AcctId>)>>>;
 
 /// An actor whose `composer.confirm_send` is `always` (SA-6): it answers an
-/// unconfirmed send `ConfirmSend`, and queues one confirmed for itself.
+/// unconfirmed message, reply or thread reply `ConfirmSend`, and queues one
+/// confirmed for itself.
 struct Asking {
     acct: AcctId,
     sent: Sent,
@@ -47,20 +50,44 @@ impl AccountHandle for Asking {
     }
 
     fn command(&self, command: Command) -> Result<(), ActorGone> {
-        if let Command::SendText {
-            send_as,
-            body,
-            done,
-            ..
-        } = command
-        {
-            if let Ok(mut sent) = self.sent.lock() {
-                sent.push((body, send_as.confirmed_for));
+        let (send_as, body, thread_done, done) = match command {
+            Command::SendText {
+                send_as,
+                body,
+                done,
+                ..
             }
-            let answer = if send_as.confirmed_for == Some(self.acct) {
+            | Command::SendReply {
+                send_as,
+                body,
+                done,
+                ..
+            } => (send_as, body, None, Some(done)),
+            Command::Threads(ThreadCommand::Send {
+                send_as,
+                body,
+                done,
+                ..
+            }) => (send_as, body, Some(done), None),
+            _ => return Ok(()),
+        };
+        if let Ok(mut sent) = self.sent.lock() {
+            sent.push((body, send_as.confirmed_for));
+        }
+        let confirmed = send_as.confirmed_for == Some(self.acct);
+        if let Some(done) = done {
+            let answer = if confirmed {
                 Ok(())
             } else {
                 Err(SendError::ConfirmSend)
+            };
+            let _answered = done.send(answer);
+        }
+        if let Some(done) = thread_done {
+            let answer = if confirmed {
+                Ok(())
+            } else {
+                Err(ThreadError::SendAs(SendError::ConfirmSend))
             };
             let _answered = done.send(answer);
         }
@@ -1170,6 +1197,187 @@ fn the_members_view_lists_the_room_and_reports_a_member(cx: &mut TestAppContext)
             RoomKey(1)
         )],
         "the selected member, by key, through the panel's account"
+    );
+}
+
+/// The `send_as` confirmation of the focused thread panel in the snapshot:
+/// what is waiting and the text that names the account; `None` while
+/// nothing waits.
+fn thread_waiting(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> Option<(String, String)> {
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        match ws.panel_model(ws.layout.focused_panel(), cx) {
+            Some(ModelSnap::Thread {
+                send_as: Some(s), ..
+            }) => Some((s.send.to_owned(), s.text)),
+            _ => None,
+        }
+    })
+}
+
+/// While a reply waits behind a timeline panel's confirmation, a second
+/// send that has to wait is refused (SA-15, D70): the status line says
+/// why, the reply and its target stay behind the dialog, and the refused
+/// reply's own target is set again. `send_as::Confirm` then sends the reply
+/// that waited.
+#[gpui::test]
+fn a_send_while_a_reply_waits_is_refused_and_the_reply_stays(cx: &mut TestAppContext) {
+    use kyubi_matrix::account::rows::RowKey;
+    use kyubi_matrix::account::send_as::Target;
+
+    let acct = AcctId::new_random();
+    let sent = Sent::default();
+    let handle: Arc<dyn AccountHandle> = Arc::new(Asking {
+        acct,
+        sent: Arc::clone(&sent),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
+    let target = Target {
+        acct,
+        room: RoomKey(1),
+    };
+    let reply = |body: &str, row: u64| PendingSend::Text {
+        body: body.to_owned(),
+        reply: Some((RowKey(row), false, target)),
+    };
+    let send = |cx: &mut VisualTestContext, pending: PendingSend| {
+        workspace.update_in(cx, |ws, window, cx| {
+            ws.dispatch_send(panel, 0, RoomKey(1), pending, false, window, cx);
+        });
+        cx.run_until_parked();
+    };
+
+    send(cx, reply("first", 5));
+    let (what, _) = waiting(&workspace, cx).expect("the reply waits");
+    assert_eq!(what, "reply");
+
+    send(cx, reply("second", 6));
+    let (status, waits, reply_to) = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        let ui = ws.timeline_ui.get(&panel);
+        let waits = match ui.and_then(|u| u.send_confirm.as_ref()) {
+            Some(PendingSend::Text {
+                body,
+                reply: Some((row, ..)),
+            }) => Some((body.clone(), *row)),
+            _ => None,
+        };
+        let reply_to = ui.and_then(|u| u.reply_to.as_ref()).map(|(row, ..)| *row);
+        (ws.status.clone(), waits, reply_to)
+    });
+    assert_eq!(status.as_deref(), Some(SEND_WAITS), "the reason");
+    assert_eq!(
+        waits,
+        Some(("first".to_owned(), RowKey(5))),
+        "the reply that waited stays, with its target"
+    );
+    assert_eq!(
+        reply_to,
+        Some(RowKey(6)),
+        "the refused reply's target is set again"
+    );
+    assert!(waiting(&workspace, cx).is_some(), "the dialog stays");
+
+    cx.dispatch_action(send_as::Confirm);
+    cx.run_until_parked();
+    assert_eq!(waiting(&workspace, cx), None, "answered");
+    let sends = sent.lock().map_or_else(|_| Vec::new(), |s| s.clone());
+    assert_eq!(
+        sends,
+        [
+            ("first".to_owned(), None),
+            ("second".to_owned(), None),
+            ("first".to_owned(), Some(acct)),
+        ],
+        "the confirmation sends the reply that waited, and the refused one is not sent again"
+    );
+}
+
+/// While a thread reply waits behind a thread panel's confirmation, a
+/// second thread reply that has to wait is refused with the reason in the
+/// status line, and so is a module's send, which the host answers with
+/// `HostError::SendWaits` and does not keep (SA-15, D70). `send_as::Confirm`
+/// then sends the reply that waited.
+#[gpui::test]
+fn a_send_while_a_thread_reply_waits_is_refused(cx: &mut TestAppContext) {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use kyubi_feature_api::host::{HeldSend, HostError};
+    use kyubi_matrix::account::threads::ThreadKey;
+
+    let acct = AcctId::new_random();
+    let sent = Sent::default();
+    let handle: Arc<dyn AccountHandle> = Arc::new(Asking {
+        acct,
+        sent: Arc::clone(&sent),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+        let from = ws.layout.focused_panel();
+        ws.open_thread(from, 0, RoomKey(1), ThreadKey(7), window, cx);
+    });
+    cx.run_until_parked();
+    let thread = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
+    let send = |cx: &mut VisualTestContext, body: &str| {
+        let body = body.to_owned();
+        workspace.update_in(cx, |ws, window, cx| {
+            ws.dispatch_thread_send(thread, body, false, window, cx);
+        });
+        cx.run_until_parked();
+    };
+
+    send(cx, "first");
+    let (what, text) = thread_waiting(&workspace, cx).expect("the reply waits");
+    assert_eq!(what, "thread_reply");
+    assert!(text.contains("Account 1"), "{text}");
+
+    send(cx, "second");
+    let status = cx.update(|_, cx| workspace.read(cx).status.clone());
+    assert_eq!(status.as_deref(), Some(SEND_WAITS), "the reason");
+    assert!(thread_waiting(&workspace, cx).is_some(), "the dialog stays");
+
+    let resent = Rc::new(Cell::new(0_u32));
+    let module = Rc::clone(&resent);
+    let held = workspace.update_in(cx, |ws, window, cx| {
+        let held = HeldSend {
+            kind: "poll_response",
+            resend: Box::new(move |_, _| module.set(module.get() + 1)),
+        };
+        ws.status = None;
+        let answer = ws.hold_module_send(thread.raw(), held, window, cx);
+        (answer, ws.status.clone())
+    });
+    assert_eq!(
+        held,
+        (Err(HostError::SendWaits), Some(SEND_WAITS.into())),
+        "the module's send is refused, with the reason"
+    );
+    let (what, _) = thread_waiting(&workspace, cx).expect("still waits");
+    assert_eq!(what, "thread_reply", "the reply still waits");
+
+    cx.dispatch_action(send_as::Confirm);
+    cx.run_until_parked();
+    assert_eq!(thread_waiting(&workspace, cx), None, "answered");
+    assert_eq!(resent.get(), 0, "the refused module's send is never sent");
+    let sends = sent.lock().map_or_else(|_| Vec::new(), |s| s.clone());
+    assert_eq!(
+        sends,
+        [
+            ("first".to_owned(), None),
+            ("second".to_owned(), None),
+            ("first".to_owned(), Some(acct)),
+        ],
+        "the confirmation sends the reply that waited"
     );
 }
 
