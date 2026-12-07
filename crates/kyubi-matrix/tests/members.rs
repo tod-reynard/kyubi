@@ -15,7 +15,6 @@
 use std::time::Duration;
 
 use kyubi_matrix::account::actor::{AccountEvent, Busy};
-use kyubi_matrix::account::links::LinkError;
 use kyubi_matrix::account::members::{
     self, ChatError, Member, Members, MembersCommand, MembersError, MembersEvent, Membership,
     Power, Role, chat_reply,
@@ -373,7 +372,7 @@ async fn a_members_direct_room_is_found_and_none_is_refused() {
 
     let none = ask(keys.user(bob)).await.expect("answered");
     assert!(
-        matches!(none, Err(ChatError::Link(LinkError::NoChat))),
+        matches!(none, Err(ChatError::NoChat)),
         "no direct room with this member"
     );
 

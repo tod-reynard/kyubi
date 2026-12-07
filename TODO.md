@@ -2529,6 +2529,8 @@ What is left:
   reads the list again; key context `Navigation Members`. Tests:
   `kyubi-matrix`'s
   `members::the_joined_members_arrive_by_key_with_their_display_names`
+  (since 2026-12-07, M6 R7-C,
+  `members::the_members_arrive_by_key_with_membership_power_and_role`)
   and `members::an_unknown_room_is_refused_without_a_request` (mock
   server), and the view test named in the reporting item. Left:
   - how the view orders and filters members (by power, by name, creators

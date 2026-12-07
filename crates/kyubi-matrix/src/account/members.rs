@@ -41,7 +41,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 
-use super::actor::{AccountEvent, Busy};
+use super::actor::{AccountEvent, Busy, BusyGuard};
 use super::links::{self, LinkError, LinkTarget};
 use super::rows::{Keys, RoomKey, UserKey};
 use crate::log_events;
@@ -162,10 +162,22 @@ pub enum ChatError {
     /// The actor made no such member key.
     #[error("no such member")]
     NoSuchMember,
-    /// What the link to the member opens: the core's answer
-    /// (`link_opens`), refused.
-    #[error(transparent)]
-    Link(#[from] LinkError),
+    /// The account has no joined direct room with the member: the core
+    /// answered `AskChat`. Nothing was created.
+    #[error("this account has no direct chat with this member")]
+    NoChat,
+    /// The core's parser, or ruma's, refused the member's identifier.
+    #[error("the member's identifier is not valid")]
+    Identifier,
+}
+
+impl From<LinkError> for ChatError {
+    fn from(e: LinkError) -> Self {
+        match e {
+            LinkError::NoChat | LinkError::NotJoined => Self::NoChat,
+            LinkError::NotMatrix | LinkError::Identifier => Self::Identifier,
+        }
+    }
 }
 
 impl ChatError {
@@ -173,7 +185,8 @@ impl ChatError {
     fn reason(&self) -> &'static str {
         match self {
             Self::NoSuchMember => "no_such_member",
-            Self::Link(e) => e.reason(),
+            Self::NoChat => "no_chat",
+            Self::Identifier => "identifier",
         }
     }
 }
@@ -212,7 +225,7 @@ pub enum MembersCommand {
     /// members view to open: the core's `link_opens` over the client's
     /// direct rooms with the member (LA-8, LA-9), as a link to the member
     /// would open. Nothing is created: with no joined direct room the
-    /// answer is [`LinkError::NoChat`].
+    /// answer is [`ChatError::NoChat`].
     OpenChat {
         /// The member.
         member: UserKey,
@@ -234,6 +247,10 @@ pub enum MembersEvent {
     },
 }
 
+/// A read wanted of a followed list, and the busy count a command raised
+/// for it, held until the list is sent so the idle signal waits for it.
+type Wanted = (Read, Option<BusyGuard>);
+
 /// What makes a followed list be read again.
 #[derive(Clone, Copy, Debug)]
 enum Read {
@@ -247,7 +264,7 @@ enum Read {
 /// A followed member list: the room's event handlers and the task that
 /// reads the list.
 struct Followed {
-    reads: mpsc::UnboundedSender<Read>,
+    reads: mpsc::UnboundedSender<Wanted>,
     handlers: Vec<EventHandlerHandle>,
     task: JoinHandle<()>,
 }
@@ -307,7 +324,10 @@ impl Members {
     /// with [`MembersError::UnknownRoom`] and not followed.
     fn follow(&mut self, room: RoomKey) {
         if let Some(followed) = self.open.get(&room)
-            && followed.reads.send(Read::Full).is_ok()
+            && followed
+                .reads
+                .send((Read::Full, Some(self.busy.raise())))
+                .is_ok()
         {
             return;
         }
@@ -326,38 +346,41 @@ impl Members {
                 .send(AccountEvent::Members(MembersEvent::List { room, outcome }));
             return;
         };
-        let (reads, mut wanted) = mpsc::unbounded_channel();
+        let (reads, mut wanted) = mpsc::unbounded_channel::<Wanted>();
         let on_member = reads.clone();
         let on_power = reads.clone();
         let handlers = vec![
             sdk_room.add_event_handler(move |_: SyncRoomMemberEvent| {
                 let on_member = on_member.clone();
                 async move {
-                    let _gone = on_member.send(Read::Store);
+                    let _gone = on_member.send((Read::Store, None));
                 }
             }),
             sdk_room.add_event_handler(move |_: SyncRoomPowerLevelsEvent| {
                 let on_power = on_power.clone();
                 async move {
-                    let _gone = on_power.send(Read::Store);
+                    let _gone = on_power.send((Read::Store, None));
                 }
             }),
         ];
-        let _queued = reads.send(Read::Full);
+        let _queued = reads.send((Read::Full, Some(self.busy.raise())));
         let client = self.client.clone();
         let keys = self.keys.clone();
         let events = self.events.clone();
         let busy = self.busy.clone();
         let task = tokio::spawn(
             async move {
-                while let Some(first) = wanted.recv().await {
+                while let Some((first, guard)) = wanted.recv().await {
                     // A burst of changes is read once; a full read wanted
-                    // anywhere in it makes the read full.
+                    // anywhere in it makes the read full. The commands'
+                    // busy counts are held until the list is sent.
                     let mut how = first;
-                    while let Ok(next) = wanted.try_recv() {
+                    let mut held = vec![guard];
+                    while let Ok((next, guard)) = wanted.try_recv() {
                         if matches!(next, Read::Full) {
                             how = Read::Full;
                         }
+                        held.push(guard);
                     }
                     let _busy = busy.raise();
                     let outcome = read_members(&client, &keys, &sdk_room, how).await;
@@ -368,6 +391,7 @@ impl Members {
                     {
                         break;
                     }
+                    drop(held);
                 }
             }
             .in_current_span(),

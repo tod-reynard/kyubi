@@ -16,7 +16,6 @@ use std::sync::{Arc, Mutex};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
-use kyubi_matrix::account::links::LinkError;
 use kyubi_matrix::account::members::{
     ChatError, Member, MembersCommand, MembersEvent, Membership, Power, Role,
 };
@@ -53,7 +52,7 @@ impl AccountHandle for Following {
                     let answer = if member == UserKey(42) {
                         Ok(RoomKey(7))
                     } else {
-                        Err(ChatError::Link(LinkError::NoChat))
+                        Err(ChatError::NoChat)
                     };
                     let _answered = done.send(answer);
                     format!("chat {}", member.0)

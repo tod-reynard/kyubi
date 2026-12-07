@@ -190,13 +190,17 @@ impl MembersUi {
 }
 
 /// What a member is called in the view: the display name, or that there is
-/// none.
+/// none. A display name is the member's own text, so its line breaks become
+/// spaces: every row of the `uniform_list` is one line high.
 fn member_name(member: &Member) -> String {
-    let name = member.display_name.as_deref().unwrap_or(UNNAMED);
+    let name = member
+        .display_name
+        .as_deref()
+        .map_or_else(|| UNNAMED.to_owned(), |n| n.replace(['\n', '\r'], " "));
     if member.own {
         format!("{name} (this account)")
     } else {
-        name.to_owned()
+        name
     }
 }
 
@@ -640,15 +644,22 @@ impl Workspace {
         range: Range<usize>,
     ) -> Vec<AnyElement> {
         let t = &self.tokens;
-        let selected = self.members.panels.get(&panel).and_then(|s| s.selected);
-        let listed = self.listed_members(panel, account, room);
-        let len = listed.len();
-        listed
-            .into_iter()
+        let Some(state) = self.members.panels.get(&panel) else {
+            return Vec::new();
+        };
+        let members = self.member_list(account, room);
+        let len = state.shown.len();
+        // Only the rows on screen: the places in `range` of the core's
+        // answer.
+        state
+            .shown
+            .get(range.start..range.end.min(len))
+            .unwrap_or_default()
+            .iter()
             .enumerate()
-            .skip(range.start)
-            .take(range.len())
+            .filter_map(|(at, place)| Some((range.start + at, members.get(*place)?)))
             .map(|(i, member)| {
+                let selected = state.selected;
                 let key = member.user.0;
                 let is_selected = selected == Some(member.user);
                 let name = member_name(member);
@@ -671,10 +682,20 @@ impl Workspace {
                     .when(is_selected, |d| d.bg(t.accent_bg).text_color(t.fg))
                     .child(
                         div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
                             .when(member.display_name.is_none(), |d| d.text_color(t.muted))
                             .child(name),
                     )
-                    .child(div().text_sm().text_color(t.muted).child(power))
+                    .child(
+                        div()
+                            .flex_none()
+                            .whitespace_nowrap()
+                            .text_sm()
+                            .text_color(t.muted)
+                            .child(power),
+                    )
                     .into_any_element()
             })
             .collect()
