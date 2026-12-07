@@ -3071,13 +3071,14 @@ the workflow had not run when it was committed.
 setup to advanced setup, `.github/workflows/codeql.yml`, because default
 setup scanned the tests, the end-to-end harness and the fuzz targets
 too, and its repository-level settings offer no way to leave paths out.
-(GitHub's documentation, read 2026-12-07, also lets default setup take a
-configuration file through the `github-codeql-config-file` repository
-property, which it describes as an organization's custom property; that
-route was not tried for this repository.) The workflow runs one job per
-language (Actions, Python, Rust) on Linux, each with `build-mode: none`:
-Rust supports no other mode, and CodeQL runs rust-analyzer over the
-sources and build scripts without a build
+(GitHub's documentation also lets default setup take a configuration
+file through the `github-codeql-config-file` repository property, but
+such properties are created by an organization, and this repository
+belongs to a user account: read from the documentation's search excerpts
+and from `gh api repos/{owner}/{repo}` on 2026-12-07; not tried.) The
+workflow runs one job per language (Actions, Python, Rust) on Linux,
+each with `build-mode: none`: Rust supports no other mode, and CodeQL
+runs rust-analyzer over the sources and build scripts without a build
 ([CodeQL build options and steps for compiled languages](https://docs.github.com/en/code-security/reference/code-scanning/codeql/codeql-build-options-and-steps-for-compiled-languages#building-rust),
 read 2026-12-07). `.github/codeql/codeql-config.yml` leaves out
 `crates/*/tests/**`, `tor/*/tests/**`, `crates/kyubi-e2e/**` and
@@ -3086,10 +3087,23 @@ analysed without a build
 ([Workflow configuration options for code scanning](https://docs.github.com/en/code-security/code-scanning/creating-an-advanced-setup-for-code-scanning/customizing-your-advanced-setup-for-code-scanning#specifying-directories-to-scan),
 read 2026-12-07). Unit tests inside a crate's `src/` are still scanned.
 It runs on every push to master and `ci/**`, on Mondays and by hand, and
-gives each analysis default setup's category, `/language:<language>`, so
-it carries on default setup's alerts rather than opening new ones beside
-them. Default setup has to be switched off before the workflow's first
-run: while it is on it blocks every other CodeQL upload
+names each analysis `/language:<language>`, the category default setup
+used. Its analyses still form a new configuration beside default
+setup's: an analysis carries an `analysis_key` naming its workflow and
+job, which is `dynamic/github-code-scanning/codeql:analyze` for default
+setup's (read from the code scanning analyses endpoint on 2026-12-07)
+and, by the same pattern (inferred, not yet seen), will be
+`.github/workflows/codeql.yml:analyze` for these. Default setup's
+configuration stops running once it is off, and a configuration that no
+longer runs keeps its alerts open indefinitely
+([Results are different than expected](https://docs.github.com/en/code-security/reference/code-scanning/troubleshoot-analysis-errors/results-different-than-expected),
+read from a search excerpt 2026-12-07), the alerts in the ignored paths
+included, until it is deleted from master. The deletion is made in the
+Security tab, on an alert's "Affected branches" ("Removing stale
+configurations and alerts from a branch" in GitHub's "Resolving code
+scanning alerts", read in its Enterprise Server 3.11 copy). Default
+setup has to be switched off before the workflow's first run: while it
+is on it blocks every other CodeQL upload
 ([Two CodeQL workflows](https://docs.github.com/en/code-security/code-scanning/troubleshooting-code-scanning/two-codeql-workflows),
 read 2026-12-07), and the analyze step would fail. The owner approved
 the switch on 2026-12-07; the command is

@@ -963,7 +963,9 @@ What M6 built is under Done. What is left of the rules in
       is refused. Done when a run on master has passed for all three
       languages; the scanned-file list on the code scanning tool status
       page (or the uploaded SARIF) holds no file under the ignored
-      paths; the alerts in those paths have closed; and alert 1
+      paths; default setup's configuration, which stops running and
+      keeps its alerts open, has been deleted from master, so the alerts
+      in the ignored paths have closed; and alert 1
       (`rust/access-invalid-pointer` in `kyubi-platform`'s ACL reader,
       whose entry reads were bounds-checked on 2026-12-07) is closed, or
       the reason it stays open is recorded here.

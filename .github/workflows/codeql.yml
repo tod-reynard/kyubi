@@ -7,9 +7,11 @@
 # the same three languages but cannot ignore paths; the two cannot run at
 # once, since default setup refuses every other CodeQL upload. The paths
 # left out are in .github/codeql/codeql-config.yml.
-# The category of each analysis is `/language:<language>`, the one default
-# setup used, so these analyses continue its alerts rather than start new
-# ones beside them.
+# Each analysis is named `/language:<language>`, as default setup's were,
+# but these analyses still form a configuration of their own (it is keyed
+# by workflow and job too): default setup's alerts stay open until its
+# stale configuration is deleted (docs/testing-and-automation.md, CI
+# matrix).
 # Actions are pinned by commit SHA; each comment names the tag the SHA was
 # read from.
 name: codeql
