@@ -140,6 +140,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
             pinned: None,
             report: None,
             poll: None,
+            attachment: None,
         }),
     };
     Snapshot {

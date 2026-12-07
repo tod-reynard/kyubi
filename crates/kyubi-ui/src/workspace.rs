@@ -54,6 +54,8 @@ use crate::which_key::WhichKey;
 mod account_manager;
 pub use account_manager::{ManagerSnap, RenameSnap};
 mod announcer;
+mod attachment_review;
+pub use attachment_review::ReviewSnap;
 mod focused;
 mod hints;
 mod members;
@@ -86,6 +88,7 @@ mod view_tests;
 
 pub use account_manager::manager_actions as account_manager_actions;
 pub use account_manager::rename_actions as device_rename_actions;
+pub use attachment_review::actions as attachment_review_actions;
 pub use hints::actions as hint_actions;
 pub use members::actions as members_actions;
 pub use pins::actions as pins_actions;
@@ -233,6 +236,9 @@ pub struct Workspace {
     reports: reporting::ReportsUi,
     /// The poll dialogs of timeline panels (`poll_dialog.rs`).
     poll_dialogs: poll_dialog::PollDialogs,
+    /// The attachment review dialogs of timeline panels
+    /// (`attachment_review.rs`).
+    review_dialogs: attachment_review::ReviewDialogs,
     /// The account manager panels' selections and rename dialogs
     /// (`account_manager.rs`).
     manager: account_manager::ManagerUi,
@@ -304,6 +310,7 @@ impl Workspace {
             announcer: announcer::AnnouncerUi::default(),
             reports: reporting::ReportsUi::default(),
             poll_dialogs: poll_dialog::PollDialogs::default(),
+            review_dialogs: attachment_review::ReviewDialogs::default(),
             manager: account_manager::ManagerUi::default(),
             receipts: receipts::ReceiptsUi::default(),
             notifier: notifier::Notifier::default(),
@@ -1065,6 +1072,7 @@ impl Workspace {
         self.keep_pinned(&live);
         self.keep_reports(&live);
         self.keep_poll_dialogs(&live);
+        self.keep_review_dialogs(&live);
         self.keep_manager(&live);
         for panel in panels {
             match self.panel_kind(panel) {
@@ -1532,6 +1540,7 @@ impl Workspace {
                             text: send_as::confirm_text(&model.label),
                         }),
                     poll: self.poll_draft_snap(panel.raw(), cx),
+                    attachment: self.review_snap(panel.raw(), cx),
                 })
             }
             PanelKind::Settings(account) => {
@@ -1860,6 +1869,9 @@ impl Workspace {
                         return;
                     }
                     this.sync_focus(w, cx);
+                }))
+                .on_action(cx.listener(move |this, a: &composer::Attach, w, cx| {
+                    this.attach(panel, a.path.clone(), w, cx);
                 }));
             // The handlers of the modules active for a timeline's (account,
             // room): an inactive module's actions have none here, so they
@@ -2412,6 +2424,7 @@ impl Workspace {
             .children(send_confirm)
             .children(self.render_report(p, &room_name))
             .children(self.render_poll_dialog(p))
+            .children(self.render_review(p, &model.label, cx))
             .children(composer)
             .into_any_element()
     }
@@ -3212,6 +3225,31 @@ impl Render for Workspace {
                     this.poll_dialog_step(poll_dialog::PollStep::Cancel, w, cx);
                 }),
             )
+            .on_action(
+                cx.listener(|this, _: &attachment_review::actions::Send, w, cx| {
+                    this.review_step(attachment_review::ReviewStep::Send, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &attachment_review::actions::Cancel, w, cx| {
+                    this.review_step(attachment_review::ReviewStep::Cancel, w, cx);
+                }),
+            )
+            .on_action(cx.listener(
+                |this, _: &attachment_review::actions::ToggleKeepName, w, cx| {
+                    this.review_step(attachment_review::ReviewStep::ToggleKeepName, w, cx);
+                },
+            ))
+            .on_action(cx.listener(
+                |this, _: &attachment_review::actions::ToggleOriginalQuality, w, cx| {
+                    this.review_step(attachment_review::ReviewStep::ToggleOriginalQuality, w, cx);
+                },
+            ))
+            .on_action(cx.listener(
+                |this, _: &attachment_review::actions::ConfirmFindings, w, cx| {
+                    this.review_step(attachment_review::ReviewStep::ConfirmFindings, w, cx);
+                },
+            ))
             .child(
                 div()
                     .flex()

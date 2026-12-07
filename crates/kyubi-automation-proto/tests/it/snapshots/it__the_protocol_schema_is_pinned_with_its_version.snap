@@ -897,6 +897,18 @@ expression: schema
                   }
                 ],
                 "default": null
+              },
+              "attachment": {
+                "description": "The attachment review dialog, while it is open.",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/AttachmentReviewSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
               }
             },
             "required": [
@@ -1849,6 +1861,89 @@ expression: schema
           "answers",
           "undisclosed",
           "max_selections"
+        ]
+      },
+      "AttachmentReviewSnapshot": {
+        "description": "A timeline's open attachment review dialog, without the file's name\nor the caption.",
+        "type": "object",
+        "properties": {
+          "stage": {
+            "description": "`preparing`, `ready` or `failed`.",
+            "type": "string"
+          },
+          "done": {
+            "description": "What the processing step did: `stripped`, `as_is`, `ask` or\n`refused`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "findings": {
+            "description": "The kinds of thing found, in order.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "parse_ok": {
+            "description": "Whether the parse of what would be uploaded succeeded.",
+            "type": "boolean"
+          },
+          "confirmed": {
+            "description": "Whether the user confirmed every finding.",
+            "type": "boolean"
+          },
+          "keep_name": {
+            "description": "Whether the original name is kept.",
+            "type": "boolean"
+          },
+          "original_quality": {
+            "description": "Whether original quality is asked for.",
+            "type": "boolean"
+          },
+          "sending": {
+            "description": "Whether a send waits for the actor's answer.",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "The name the item is sent under, while it is the neutral one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mime_type": {
+            "description": "The MIME type the upload declares.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "len": {
+            "description": "The size of what would be uploaded, in bytes.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0
+          },
+          "caption_chars": {
+            "description": "How many characters the caption holds.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "stage",
+          "findings",
+          "parse_ok",
+          "confirmed",
+          "keep_name",
+          "original_quality",
+          "sending",
+          "caption_chars"
         ]
       },
       "SettingsTargetSnapshot": {

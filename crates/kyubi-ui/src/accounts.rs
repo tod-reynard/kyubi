@@ -176,6 +176,10 @@ pub mod send_as {
 
 /// The composer's actions. A module of their own, beside `timeline`.
 pub mod composer {
+    use gpui::Action;
+    use schemars::JsonSchema;
+    use serde::Deserialize;
+
     gpui::actions!(
         composer,
         [
@@ -185,6 +189,17 @@ pub mod composer {
             Leave,
         ]
     );
+
+    /// Attach a file in a timeline panel: the platform's file dialog asks
+    /// for it, or `path` names it (how `kyubi-ctl` attaches one). The file
+    /// is processed and reviewed before anything is sent.
+    #[derive(Clone, PartialEq, Debug, Default, Deserialize, JsonSchema, Action)]
+    #[action(namespace = composer)]
+    pub struct Attach {
+        /// The file to attach; none asks the platform's file dialog.
+        #[serde(default)]
+        pub path: Option<String>,
+    }
 }
 
 /// The navigator's actions (D38;

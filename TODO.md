@@ -910,6 +910,50 @@ What M6 built is under Done. What is left of the rules in
   arrives as a `clear` and an `append` (the item "The navigator's lists
   from the core").
 
+- [ ] Attachments: what is left (M6 R5-A, 2026-12-07). Built: the upload
+  path, the review dialog and the corpus test (Done, "Attachment names
+  and the permit"). Left:
+  - **Q141** ([open-questions.md](docs/open-questions.md#for-the-user)):
+    a failed re-parse is read fail closed. The core refuses it
+    (`NotClean::ParseFailed`), the review dialog offers no confirmation
+    and says nothing will be sent, and the actor sends nothing. If the
+    owner answers that a failed re-parse may be confirmed, AT-6 changes
+    in `kyubi-core` (verus-specifier), and in the shell only
+    `attachment_review.rs`'s `review_status` and `send_review` (which
+    stop at `parse_ok`) and the corpus test's `ParseFailed` assertions
+    change. **Q186**: a WebM clip or a file without an allow-list entry
+    is reported as unparsable, so it cannot be sent at all; the other
+    answer changes `kyubi-media`'s `inventory` (one `Unknown` finding)
+    and the corpus test's `Parse::Fails` rows. **Q187**: every part a
+    keep list drops is a finding, so ffmpeg's plain JPEG and PNG
+    (`photo-encoder.jpg`, `plain.png` in the corpus) need a confirmation
+    when sent as they are; the other answer changes `kyubi-media`'s
+    `inventory::image` and those corpus rows.
+  - The settings `privacy.attachments.strip`, `.original_quality`,
+    `.keep_filenames` and `.review` do not exist
+    ([privacy-and-security.md](docs/privacy-and-security.md#the-pre-send-review-panel)):
+    `kyubi_matrix::account::attachments::settings` passes the strip on
+    and no ffmpeg, and the dialog's toggles start off. Done when each is
+    a registered setting read for the room, as `unstrippable` is.
+  - With the strip on and original quality off, a still JPEG, PNG, WebP
+    or GIF cannot be sent: the re-encode stops with
+    `MediaError::Undecided` until the scaled size and the output format
+    have core decisions (the verus-specifier item under the processing
+    step). The dialog says why.
+  - The dialog does not show whether the room is encrypted, dimensions
+    and duration, a thumbnail and blurhash, or what was removed beside
+    what remains; `alt-c` confirms every finding at once, not one by
+    one.
+  - A dialog whose panel closes is dropped without telling the actor,
+    which keeps the prepared item until it stops. Done when closing the
+    panel discards it.
+  - Live checks, once CI has built the commit: attach a file through
+    `kyubi-ctl do composer::Attach '{"path": ...}'` on a seeded harness,
+    review, send, and read the event on the peer; and whether the
+    platform's file dialog records the file in the OS's recent-files
+    list (row 46's review, item 15). `just leak-test` did not run for
+    this change. A GUI-tier test of the dialog is not written.
+
 - [ ] Callers for the components verified without one (M6 F4c, 2026-12-04).
   Each is verified in `kyubi-core` and tested against tables, and no
   shell code calls it:
@@ -939,23 +983,9 @@ What M6 built is under Done. What is left of the rules in
     `kyubi-matrix`'s `device_rename::` against a mock server (no request
     for a flagged or an empty name, one for a confirmed one). What is
     left is the item "The device rename: what is left" below;
-  - attachment names and the permit
-    ([verification.md §17](docs/verification.md#17-attachment-decisions)):
-    the upload path is built (M6 R5-A, 2026-12-07):
-    `kyubi_matrix::account::attachments::upload` takes the core's
-    `AttachmentPermit`, the send-as permit and `kyubi_media::Prepared`
-    by value, refuses a permit for another account, room or item, and
-    sends the name, `body` and `filename` the permit carries (inventory
-    row 46, with its D16 review). The actor runs the processing step
-    (`Command::PrepareAttachment`) and asks `attachment_permit` before
-    it (`Command::SendAttachment`). Clippy's `disallowed-methods`
-    refuses every SDK upload and attachment method elsewhere, and
-    `kyubi-e2e`'s `no_upload_path_lacks_the_attachment_permit` checks
-    the one site, its signature and that no path source exists. The
-    corpus test is `kyubi-media`'s `tests/corpus.rs`. Tests first run by
-    CI: `kyubi-matrix`'s `attachments::` against a mock server. Left:
-    the review panel, which has to show the values of `outbound_name`
-    and `body_and_filename`;
+  - attachment names and the permit: built (M6 R5-A, 2026-12-07); see
+    "Attachment names and the permit" under Done and the item
+    "Attachments: what is left";
   - the rich-text sanitizer
     ([verification.md §16](docs/verification.md#16-rich-text-sanitizer)):
     built on 2026-12-05: html5ever 0.39.0 parses a row's HTML
@@ -4778,3 +4808,27 @@ What is left:
       and `kyubi`'s `features::tests::the_linked_modules_pass_the_startup_check`,
       now over both presets. Compiled under `just quick`; CI's test job
       is their first run.
+
+- [x] Attachment names and the permit (M6 R5-A, 2026-12-07;
+      [verification.md §17](docs/verification.md#17-attachment-decisions)).
+      Built: `kyubi_media::Prepared`, the processed item whose handle
+      the permit names; the actor's `Command::PrepareAttachment` and
+      `Command::SendAttachment`; the one upload,
+      `kyubi_matrix::account::attachments::upload`, which takes the
+      send-as permit, the `AttachmentPermit` and the item by value and
+      sends the name, `body` and `filename` the permit carries
+      (inventory row 46, with its D16 review); and `kyubi-ui`'s review
+      dialog (`workspace/attachment_review.rs`), opened by
+      `composer::Attach` (`secondary-u`), which shows the values of
+      `outbound_name` and `body_and_filename`, with its actions, key
+      bindings, accessibility IDs and snapshot (protocol 13). Evidence,
+      each first run by CI: `kyubi-e2e`'s
+      `no_upload_path_lacks_the_attachment_permit` with clippy's
+      `disallowed-methods` on every SDK upload and attachment method (no
+      upload path lacks the permit); `kyubi-media`'s `tests/corpus.rs`,
+      20 files written by ffmpeg, ExifTool and Python's zipfile, through
+      the real parsers; `kyubi-matrix`'s `attachments::` against a mock
+      server; `kyubi-ui`'s
+      `view_tests::the_review_dialog_shows_the_cores_names_and_sends_the_choice`
+      and `a_failed_parse_is_not_sent`. What is left is the item
+      "Attachments: what is left".
