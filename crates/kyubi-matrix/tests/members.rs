@@ -105,6 +105,7 @@ async fn the_members_arrive_by_key_with_membership_power_and_role() {
             JoinedRoomBuilder::new(room_id).add_state_event(
                 factory
                     .power_levels()
+                    .sender(user_id!("@alice:hs.test"))
                     .set_users([
                         (user_id!("@alice:hs.test").to_owned(), int!(100)),
                         (own.clone(), int!(50)),
@@ -207,7 +208,12 @@ async fn a_creator_of_a_version_12_room_has_the_creators_power() {
                         .create(own.clone(), RoomVersionId::V12)
                         .event_id(event_id!("$create:hs.test")),
                 )
-                .add_state_event(factory.power_levels().event_id(event_id!("$pl:hs.test"))),
+                .add_state_event(
+                    factory
+                        .power_levels()
+                        .sender(own.clone())
+                        .event_id(event_id!("$pl:hs.test")),
+                ),
         )
         .await;
     let keys = Keys::default();
