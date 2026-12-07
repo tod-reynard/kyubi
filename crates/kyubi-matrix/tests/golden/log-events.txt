@@ -54,3 +54,4 @@ key_pool.settled info shown:boolean
 key_pool.unanswered info asked:number
 key_pool.keys_received info keys:number,retried:number
 features.duplicate warn dropped:string,kept:string
+account.attachment_prepared info outcome:string,findings:number

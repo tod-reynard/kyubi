@@ -60,6 +60,21 @@ disallowed-methods = [
   # Pooled decryption only under the core's KeyPoolPermit (D46).
   { path = "matrix_sdk::Room::decrypt_event", reason = "only kyubi-matrix's key_pool module, under a KeyPoolPermit (D46)" },
 
+  # Every upload goes out under the core's AttachmentPermit (verification.md section 17, AT-7).
+  # Sanctioned site: kyubi_matrix::account::attachments::upload.
+  { path = "matrix_sdk_ui::timeline::Timeline::send_attachment", reason = "only kyubi_matrix::account::attachments::upload, under an AttachmentPermit (AT-7)" },
+  { path = "matrix_sdk_ui::timeline::Timeline::edit_with_attachment", reason = "only kyubi_matrix::account::attachments::upload, under an AttachmentPermit (AT-7)" },
+  { path = "matrix_sdk_ui::timeline::Timeline::send_gallery", reason = "only kyubi_matrix::account::attachments::upload, under an AttachmentPermit (AT-7)", allow-invalid = true },  # behind unstable-msc4274
+  { path = "matrix_sdk::Room::send_attachment", reason = "only kyubi_matrix::account::attachments::upload, under an AttachmentPermit (AT-7)" },
+  { path = "matrix_sdk::Room::upload_avatar", reason = "an avatar is an upload: only under an AttachmentPermit (AT-7)" },
+  { path = "matrix_sdk::send_queue::RoomSendQueue::send_attachment", reason = "only kyubi_matrix::account::attachments::upload, under an AttachmentPermit (AT-7)" },
+  { path = "matrix_sdk::send_queue::RoomSendQueue::edit_with_attachment", reason = "only kyubi_matrix::account::attachments::upload, under an AttachmentPermit (AT-7)" },
+  { path = "matrix_sdk::send_queue::RoomSendQueue::send_gallery", reason = "only kyubi_matrix::account::attachments::upload, under an AttachmentPermit (AT-7)", allow-invalid = true },  # behind unstable-msc4274
+  { path = "matrix_sdk::Media::upload", reason = "only kyubi_matrix::account::attachments::upload, under an AttachmentPermit (AT-7)" },
+  { path = "matrix_sdk::Media::upload_preallocated", reason = "only kyubi_matrix::account::attachments::upload, under an AttachmentPermit (AT-7)" },
+  { path = "matrix_sdk::Account::upload_avatar", reason = "an avatar is an upload: only under an AttachmentPermit (AT-7)" },
+  { path = "matrix_sdk::Client::upload_encrypted_file", reason = "only kyubi_matrix::account::attachments::upload, under an AttachmentPermit (AT-7)" },
+
   # GPUI: no fetching, no unchecked hand-off to the system browser.
   { path = "gpui::Application::with_http_client", reason = "GPUI's HTTP client stays NullHttpClient" },
   { path = "gpui::App::set_http_client", reason = "GPUI's HTTP client stays NullHttpClient" },

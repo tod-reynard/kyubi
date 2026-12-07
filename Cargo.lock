@@ -5349,6 +5349,7 @@ dependencies = [
  "getrandom 0.4.3",
  "keyring-core",
  "kyubi-core",
+ "kyubi-media",
  "kyubi-net",
  "matrix-sdk",
  "matrix-sdk-base",

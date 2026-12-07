@@ -16,6 +16,7 @@
 //! apply (D23).
 
 pub mod actor;
+pub mod attachments;
 pub mod crypto;
 pub mod device;
 pub mod facts;

@@ -174,6 +174,10 @@ pub const KEY_POOL_KEYS_RECEIVED: &str = "key_pool.keys_received";
 /// module ID and the name kyubi's code declares, never a Matrix
 /// identifier. `kyubi` emits it; it is declared here with the others.
 pub const FEATURES_DUPLICATE: &str = "features.duplicate";
+/// An attachment went through the processing step, or could not:
+/// `outcome` is what the step did or why it stopped, `findings` how many
+/// kinds of thing the parse of what would be uploaded found.
+pub const ACCOUNT_ATTACHMENT_PREPARED: &str = "account.attachment_prepared";
 
 /// Every event `kyubi-matrix` emits.
 pub const EVENTS: &[EventDecl] = &[
@@ -469,5 +473,10 @@ pub const EVENTS: &[EventDecl] = &[
         name: FEATURES_DUPLICATE,
         level: "warn",
         fields: &[("dropped", "string"), ("kept", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_ATTACHMENT_PREPARED,
+        level: "info",
+        fields: &[("outcome", "string"), ("findings", "number")],
     },
 ];

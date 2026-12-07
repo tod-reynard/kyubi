@@ -1,0 +1,266 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! T0 tests of the one attachment upload
+//! (`kyubi_matrix::account::attachments::upload`) against matrix-sdk's
+//! `MatrixMockServer`
+//! ([verification.md §17](../../../docs/verification.md#17-attachment-decisions),
+//! AT-4 and AT-7): the media event carries exactly the name, `body` and
+//! `filename` of the core's `AttachmentPermit`, the upload carries the
+//! processed bytes and no file name, and a permit for another item, room or
+//! account uploads nothing. That no other path uploads is
+//! `kyubi-e2e`'s inventory test and clippy's `disallowed-methods`. Every
+//! identifier and file is synthetic.
+
+use std::time::Duration;
+
+use kyubi_core::attachment::{
+    AttachmentPermit, Unstrippable, Upload, UploadDest, attachment_permit,
+};
+use kyubi_core::egress::NetworkPolicy;
+use kyubi_matrix::account::actor::SendError;
+use kyubi_matrix::account::attachments::{settings, upload};
+use kyubi_matrix::account::rows::{Keys, RoomKey};
+use kyubi_matrix::account::send_as::{SendAs, SendChecks};
+use kyubi_matrix::storage::AcctId;
+use kyubi_media::{Done, Prepared};
+use matrix_sdk::Client;
+use matrix_sdk::ruma::{event_id, mxc_uri, room_id};
+use matrix_sdk::test_utils::mocks::MatrixMockServer;
+use matrix_sdk_test::JoinedRoomBuilder;
+use matrix_sdk_ui::timeline::{Timeline, TimelineBuilder};
+use serde_json::Value;
+
+/// A plain text file: the step leaves it as it is, and finds nothing.
+const NOTE: &[u8] = b"A note with no metadata.\n";
+
+/// A client that has joined one unencrypted room, with its timeline.
+struct Room {
+    server: MatrixMockServer,
+    client: Client,
+    keys: Keys,
+    room: RoomKey,
+    timeline: Timeline,
+    acct: AcctId,
+}
+
+async fn room() -> Room {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let id = room_id!("!attach:hs.test");
+    let sdk_room = server.sync_room(&client, JoinedRoomBuilder::new(id)).await;
+    server.mock_room_state_encryption().plain().mount().await;
+    let timeline = TimelineBuilder::new(&sdk_room)
+        .build()
+        .await
+        .expect("a timeline");
+    let keys = Keys::default();
+    Room {
+        room: keys.room(id),
+        server,
+        client,
+        keys,
+        timeline,
+        acct: AcctId::new_random(),
+    }
+}
+
+fn core_acct(acct: AcctId) -> kyubi_core::key_pool::AcctId {
+    kyubi_core::key_pool::AcctId::new(acct.as_u128())
+}
+
+fn prepared() -> Prepared {
+    let step = settings(false, Unstrippable::Refuse, NetworkPolicy::Direct);
+    let prepared = Prepared::new(NOTE.to_vec(), step).expect("a text file needs no step");
+    assert_eq!(prepared.done(), Done::AsIs);
+    prepared
+}
+
+/// The core's permit for `item` in `dest`, as the actor asks for it.
+fn permit(
+    r: &Room,
+    item: &Prepared,
+    dest: UploadDest,
+    caption: Option<&str>,
+    keep_name: bool,
+) -> AttachmentPermit {
+    let upload = Upload {
+        acct: core_acct(r.acct),
+        dest,
+        item: item.item(),
+        sniffed: item.sniffed(),
+        caption,
+        keep_name,
+        original: "notes 2001-02-03.txt",
+    };
+    attachment_permit(&upload, item.inventory(), &[], Unstrippable::Refuse)
+        .expect("a clean item gets the permit")
+}
+
+impl Room {
+    async fn send_permit(&self) -> kyubi_core::send::SendPermit {
+        SendChecks::new(self.acct, None)
+            .check(
+                &self.client,
+                &self.keys,
+                SendAs::new(self.acct),
+                self.room,
+                None,
+            )
+            .await
+            .expect("the account's own joined room")
+    }
+
+    /// The media events sent, as JSON.
+    async fn until_sent(&self) -> Vec<Value> {
+        for _ in 0..200 {
+            let sent = self.requests("PUT", "/send/m.room.message/").await;
+            if !sent.is_empty() {
+                return sent.into_iter().map(|(_, body)| body).collect();
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        Vec::new()
+    }
+
+    /// The requests of `method` whose path contains `part`: their query and
+    /// body.
+    async fn requests(&self, method: &str, part: &str) -> Vec<(Option<String>, Value)> {
+        self.server
+            .server()
+            .received_requests()
+            .await
+            .unwrap_or_default()
+            .iter()
+            .filter(|r| r.method.as_str() == method && r.url.path().contains(part))
+            .map(|r| {
+                (
+                    r.url.query().map(str::to_owned),
+                    serde_json::from_slice(&r.body).unwrap_or(Value::Null),
+                )
+            })
+            .collect()
+    }
+
+    async fn uploads(&self) -> Vec<Vec<u8>> {
+        self.server
+            .server()
+            .received_requests()
+            .await
+            .unwrap_or_default()
+            .iter()
+            .filter(|r| r.method.as_str() == "POST" && r.url.path().contains("/upload"))
+            .map(|r| r.body.clone())
+            .collect()
+    }
+}
+
+/// Without a caption the event's `body` is the neutral name and it has no
+/// `filename`; the upload carries the file's bytes, its MIME type, and no
+/// name.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_event_carries_the_permits_name_and_no_original_name() {
+    let r = room().await;
+    r.server
+        .mock_upload()
+        .expect_mime_type("text/plain")
+        .ok(mxc_uri!("mxc://hs.test/note"))
+        .mount()
+        .await;
+    r.server
+        .mock_room_send()
+        .ok(event_id!("$sent:hs.test"))
+        .mount()
+        .await;
+    let item = prepared();
+    let permit = permit(&r, &item, UploadDest::Room(r.room.0), None, false);
+    assert_eq!(permit.name(), "file.txt");
+    upload(&r.timeline, r.send_permit().await, permit, item)
+        .await
+        .expect("queued");
+    let sent = r.until_sent().await;
+    let event = sent.first().expect("the media event was sent");
+    assert_eq!(event["msgtype"], "m.file");
+    assert_eq!(event["body"], "file.txt");
+    assert!(event.get("filename").is_none(), "{event}");
+    assert_eq!(event["info"]["mimetype"], "text/plain");
+    assert!(!event.to_string().contains("notes"), "{event}");
+    assert_eq!(r.uploads().await, vec![NOTE.to_vec()]);
+    for (query, _) in r.requests("POST", "/upload").await {
+        assert!(
+            !query.unwrap_or_default().contains("filename"),
+            "the upload names no file"
+        );
+    }
+}
+
+/// With a caption the caption is the `body` and the name the `filename`;
+/// a kept original name is sent as the user chose.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_caption_is_the_body_and_a_kept_name_the_filename() {
+    let r = room().await;
+    r.server
+        .mock_upload()
+        .ok(mxc_uri!("mxc://hs.test/note"))
+        .mount()
+        .await;
+    r.server
+        .mock_room_send()
+        .ok(event_id!("$sent:hs.test"))
+        .mount()
+        .await;
+    let item = prepared();
+    let permit = permit(&r, &item, UploadDest::Room(r.room.0), Some("Minutes"), true);
+    upload(&r.timeline, r.send_permit().await, permit, item)
+        .await
+        .expect("queued");
+    let sent = r.until_sent().await;
+    let event = sent.first().expect("the media event was sent");
+    assert_eq!(event["body"], "Minutes");
+    assert_eq!(event["filename"], "notes 2001-02-03.txt");
+}
+
+/// A permit for another item, another room or another account uploads
+/// nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_permit_for_something_else_uploads_nothing() {
+    let r = room().await;
+    // Another item than the one uploaded.
+    let other = prepared();
+    let for_other = permit(&r, &other, UploadDest::Room(r.room.0), None, false);
+    let refused = upload(&r.timeline, r.send_permit().await, for_other, prepared()).await;
+    assert!(
+        matches!(refused, Err(SendError::PermitMismatch)),
+        "{refused:?}"
+    );
+    // The item uploaded, for another room or another destination.
+    for dest in [UploadDest::Room(r.room.0 + 1), UploadDest::ProfileAvatar] {
+        let item = prepared();
+        let elsewhere = permit(&r, &item, dest, None, false);
+        let refused = upload(&r.timeline, r.send_permit().await, elsewhere, item).await;
+        assert!(
+            matches!(refused, Err(SendError::PermitMismatch)),
+            "{refused:?}"
+        );
+    }
+    // The item uploaded, for another account.
+    let item = prepared();
+    let wrong_acct = {
+        let upload = Upload {
+            acct: core_acct(AcctId::new_random()),
+            dest: UploadDest::Room(r.room.0),
+            item: item.item(),
+            sniffed: item.sniffed(),
+            caption: None,
+            keep_name: false,
+            original: "",
+        };
+        attachment_permit(&upload, item.inventory(), &[], Unstrippable::Refuse).expect("clean")
+    };
+    let refused = upload(&r.timeline, r.send_permit().await, wrong_acct, item).await;
+    assert!(
+        matches!(refused, Err(SendError::PermitMismatch)),
+        "{refused:?}"
+    );
+    assert!(r.uploads().await.is_empty(), "nothing was uploaded");
+}

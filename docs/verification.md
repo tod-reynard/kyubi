@@ -6852,10 +6852,12 @@ image-pack images and stickers. Every rule here is **proposed**.
 **Status (2026-12-04).** Written and verified in
 `kyubi-core::attachment`: AT-1 to AT-8 (ledger entry "Attachment
 decisions"). The account actor's poll sends call `generated_text` for
-the fallback of a poll start and of a poll end. Nothing calls
-`neutral_name`, `body_and_filename` or `attachment_permit` yet: the
-upload path is not built, and `kyubi-media`, built on 2026-12-07, hands
-the permit's inventory to no caller yet ([TODO.md](../TODO.md)).
+the fallback of a poll start and of a poll end. Since 2026-12-07 (M6
+R5-A) the account actor calls `attachment_permit` over the inventory of
+`kyubi-media`'s processed item (`kyubi_media::Prepared`) before the one
+upload path, `kyubi_matrix::account::attachments::upload`, which takes
+the permit by value and sends the name, `body` and `filename` it
+carries.
 
 *Sketch, as the code has it:*
 
