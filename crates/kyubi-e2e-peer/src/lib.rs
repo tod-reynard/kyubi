@@ -57,6 +57,7 @@ use tokio::sync::mpsc;
 mod fixture;
 pub mod leak;
 pub mod relay;
+pub mod verify;
 
 pub use fixture::{
     Fixture, FixtureError, FixtureRoom, FixtureUser, live_port, workspace_root, worktree_hash,
@@ -101,6 +102,10 @@ pub enum PeerError {
     /// Setting up recovery (secret storage and a key backup) failed.
     #[error("setting up recovery failed")]
     Recovery(#[source] Box<matrix_sdk::encryption::recovery::RecoveryError>),
+    /// A verification step failed or the flow was cancelled: what went
+    /// wrong, a static description.
+    #[error("the verification failed: {0}")]
+    Verification(&'static str),
 }
 
 impl PeerError {

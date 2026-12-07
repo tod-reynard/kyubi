@@ -2039,9 +2039,11 @@ What M6 built is under Done. What is left of the rules in
       exists, and the registration token it would need is in the
       fixture file `just e2e-up` writes, so the check it is now covers
       the one scenario); `fixture remove` against the live window (built
-      2026-12-07 and tested against a fake endpoint, `tests/ctl.rs`); `peer verify`,
-      which nothing could drive yet: no action starts or answers a
-      verification from kyubi's side ("Encryption in the UI"); the
+      2026-12-07 and tested against a fake endpoint, `tests/ctl.rs`); a
+      live run of `peer verify` (built 2026-12-07, R8-A, as
+      `peer <role> verify <room> [<other role>]`, through
+      `kyubi_e2e_peer::verify`) against the verification panel, which
+      waits for CI's automation build of the commit (R18-A); the
       release-artifact check's local binary scan, which needs
       `cargo build --release -p kyubi`, not run in M6 for want of disk
       beside the other builds. Its CI run passed on 2026-12-07
