@@ -1730,7 +1730,10 @@ What M6 built is under Done. What is left of the rules in
       repository that was not kept, with one clause assumed (a group
       holds no more places than there are reactions); the lemmas of
       CE-11 and CE-12, `lemma_ce9_a_later_reaction_moves_nothing` and
-      every exec body were not tried.
+      every exec body were not tried. In the gate each open lemma fails
+      on postconditions and none spends the rlimit; `--expand-errors` on
+      the empty lemma of CE-11 does, after about 50 s, so read that
+      lemma's clauses from the source.
 
       Left for the shell, once the proofs have landed: the service of
       [Module-side
