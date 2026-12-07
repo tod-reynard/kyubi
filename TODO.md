@@ -104,6 +104,46 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
   Done when each is confirmed or changed in the code and its document.
 
+- [ ] Review what the M6 R4-C specifications read where the design was
+  silent (2026-12-07). Each reading is listed in its section of
+  [verification.md](docs/verification.md) "for the owner to confirm",
+  and nothing calls the functions yet, so a change costs a specification
+  and no behaviour:
+  - **first**, because a specification waits on it:
+    [Q191](docs/open-questions.md#for-the-user) (the plan's U11),
+    whether the marker colour after a removal follows a counted position
+    or `order` is renumbered. MK-2 and MK-3 specify the first, in a
+    commit of their own, and their proofs wait;
+  - four more questions in
+    [open-questions.md](docs/open-questions.md#for-the-user): Q192 (the
+    account state's other edges: a soft sign-out answered with another
+    device, a restart by pause and resume, `Starting` before `Syncing`,
+    and what a waiting Tor account shows), Q193 (removal: the secrets
+    before the directories, one removal at a time, and what a start
+    makes of a removal the process died in), Q194 (cross-verification:
+    an unordered pair, `tor-external` as a Tor account, one user ID
+    logged in twice, a pair of two profiles) and Q195 (profiles in the
+    layout: the profile as an argument, a panel that spans all accounts,
+    and the edits not behind the check);
+  - [§18](docs/verification.md#18-account-state), AS-9 to AS-15: an
+    entry that is not enabled starts `Paused` without its keys being
+    read; only the `tor` policy waits for the bridge; a pause is taken
+    from every state but the signed-out two; a hard sign-out and a
+    locked account always replace the store;
+  - [§20](docs/verification.md#20-storage-decisions), ST-13 to ST-17:
+    the question about the settings is asked in the dialog; a failed
+    step ends the run and keeps the registry entry; "Forget locally" is
+    not held back by the key-loss check;
+  - [§25](docs/verification.md#25-verification-actions), KV-9 to KV-12:
+    a master key is the first Ed25519 key of the identity, 32 bytes; a
+    refused comparison spends the query permit;
+  - [§1](docs/verification.md#1-workspace-and-layout-tree), LT-44 to
+    LT-46: an account listed under two profiles, or not at all, is at
+    home nowhere; the profile is asked before `open`'s own refusals.
+
+  Done when each is confirmed or changed, with the change recorded in
+  its document and, where a specification changes, in a ledger entry.
+
 ## Workspace
 
 - [ ] CI as the gate before master
@@ -1157,6 +1197,35 @@ What M6 built is under Done. What is left of the rules in
       findings (KT-12 to KT-18); with them nothing of
       ui-and-keyboard.md's table is left on the list. Done when the list
       is empty.
+
+- [ ] The accounts batch (M6 R4-C), specified on 2026-12-07 by the
+  verus-specifier, one frozen-spec commit for each part: the account
+  state's other edges (AS-9 to AS-15), account removal (ST-13 to ST-17),
+  cross-verifying own accounts (KV-9 to KV-12), profiles in the layout
+  (LT-44 to LT-46) and the marker position (MK-2 and MK-3). What the
+  verus-prover is to prove, and what the shell is to call, is in the
+  item of each part: "The account actor's next steps", "Removing an
+  account, and the marker colour after it", "Cross-verifying own
+  accounts, off by default" and "Profiles hold accounts". Done when the
+  gate passes on every part, each ledger entry has its prover's line and
+  outcome, and each function has its caller or an open item of its own.
+
+  State at the tip of the five commits (2026-12-07): the gate on
+  `kyubi-core` gives 3,328 verified and 20 errors, where it gave 3,259
+  and 0 before the batch. The errors are the body obligations of 19
+  items (Verus counts one loop apart from its function): two of AS-15,
+  one of ST-14, two of KV-9 and KV-10, nine of LT-44 to LT-46 and five
+  of MK-2 and MK-3. None is a well-formedness, trigger or API-safety
+  error. `kyubi-socks` verifies, and clippy and the erasure builds pass.
+  Two parts stand apart. The nine of LT-44 to LT-46 are used by nothing
+  else in the crate, so the rest can be proved and landed without them.
+  The five of MK-2 and MK-3 wait on the owner's answer to
+  [Q191](docs/open-questions.md#for-the-user). The batch added no
+  `AccountState` variant and changed no signature a shell crate calls,
+  so it builds without a shell change; `Layout::transfer`, which no
+  shell crate called, is private to the crate now. The readings the
+  owner is to confirm are gathered in the item "Review what the M6 R4-C
+  specifications read" under "Decisions waiting on the user".
 
 - [ ] The privacy-and-security batch of that list (M6 R2-B), specified on
   2026-12-07 by the verus-specifier, one frozen-spec commit for each

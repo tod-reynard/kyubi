@@ -891,6 +891,72 @@ conflict findings.
   past the range open: `((usize::MAX + 1) as usize) == 0` does not
   verify, so a witness must hold whatever the cast gives.
 
+Found by the fourth run of the verus-specifier the same day (M6 R4-C:
+the frozen specs of AS-9 to AS-15, ST-13 to ST-17, KV-9 to KV-12, LT-44
+to LT-46 and MK-2 and MK-3); each is in its ledger entry.
+
+- **`just quick` stops at the core's gate on a frozen spec**, so the
+  `kyubi-socks` gate and `just erasure` never run in it. Run both after
+  it with `CARGO_TARGET_DIR` set to what `scripts/quick-target.sh`
+  prints, the first with `just verify`'s own command line. In the same
+  directory `cargo clippy -p kyubi-core --all-targets --locked`, with
+  `CARGO_BUILD_WARNINGS=deny`, lints the core alone in seconds, before a
+  full run finds the same lint minutes later.
+- **A `ghost enum` stays a type in the plain build.** Its `use` is not
+  under `cfg(verus_only)`; the `use` of a specification function is
+  (`account_state::edges` with the parent's `StepModel`).
+- **A second machine beside a proved one.** New events that contradict a
+  proved "no step ..." lemma get a ghost model of their own that holds
+  the old one as a variant (`EdgeModel::Step(StepModel)`), with one
+  lemma that the old steps are unchanged in it. The old model, its step
+  function and its lemmas stay as they are, and the property's wording
+  in verification.md is narrowed to what its lemma always quantified
+  over.
+- **A copy of a function's inline `ensures` as an open specification
+  function is proved from the function unaided**, quantifiers included
+  (`layout::profile::transfer_contract` from `transfer`). It gives
+  lemmas over a contract something to name without changing the proved
+  function, and Verus tells when the copy drifts.
+- **A hard property goes into lemmas over contracts, in a file of its
+  own.** The edits promise only what holds at their call; what holds
+  over runs is stated in lemmas that require the contract, and nothing
+  else imports the file, so a lemma that does not close holds up no
+  other proof.
+- **State with an `Option` of a private struct verifies as written**: a
+  `View` to an `Option` of a ghost struct, a type invariant over it and
+  `&mut self` steps that assign the field (`storage::Removals`). A
+  concatenation of `seq!` literals is unfolded for one index without a
+  hint, and not for a quantifier over two.
+- **A token that is taken back** makes "reported once" a matter of types
+  (`RemovalTicket` into `Removals::done`, `CrossQueryPermit` into
+  `cross_sign_permit`). Clippy's `needless_pass_by_value` is expected
+  there with that reason.
+- **`final(self)@` does not take a comma.** Broken over lines the way
+  verusfmt breaks other calls, with a comma after `self`, it is a syntax
+  error; put the clause in a `&&&` block.
+- **More of clippy on exec code.** `let ... else` verifies and is what
+  `manual_let_else` asks for where the function returns neither an
+  `Option` nor a `Result`; an `if let ... else` satisfies
+  `single_match_else`; `Option::unwrap_or(false)` satisfies
+  `manual_unwrap_or_default`; `manual_map` fires on a `match` and on an
+  `if let` with an `else` alike, and an `if let` that assigns a variable
+  set to `None` before it passes; `cast_possible_truncation` fires on
+  `usize % 8` cast to a byte and not on `u32 % 8`.
+- **More of clippy on the tests.** `panic!` is refused in a helper
+  outside a `#[test]` function, and the scratch crate does not show it;
+  `assert!(r.is_ok())` is refused (`assertions_on_result_states`), and
+  so is `matches!(r, Ok(_))` in its place; compare `r.err()` with
+  `None`. A deliberate discard of a `Result` is a named binding, since
+  `let _ =`, `drop` and `.ok()` are each refused.
+- **`AcctId::new` is not a `const fn`**, as nothing declared in `verus!`
+  is, so a test builds its accounts at run time.
+- **A script that inserts text after an anchor is run twice safely only
+  if it first looks for its own text.** One of this run's edit scripts
+  stopped at a later anchor and was run again; every passage whose
+  anchor was still there went in a second time, into a commit. The check
+  is one line (`if new in text: return`), and a count of each inserted
+  heading after the run shows what it missed.
+
 ## Limits and attributes
 
 From [Proof maintenance](../verification.md#proof-maintenance)
