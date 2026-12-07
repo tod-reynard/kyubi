@@ -249,7 +249,7 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       Left: `secondary-shift-o` and `secondary-shift-s` have no action
       to bind (named layouts, below); the palette builds no action that
       takes arguments, so `ToggleDock`, `ToggleDockAutoHide`,
-      `MoveToRegion`, `MoveGroupToRegion`, `timeline::React` and
+      `MoveToRegion`, `MoveGroupToRegion` and
       `navigator::BrowseAccount` cannot be reached in `standard` (the
       palette's preset entries, below); module fragments are bound
       whatever the preset, `space` and bare keys included
@@ -275,8 +275,9 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       ([Command palette](docs/ui-and-keyboard.md#command-palette)). The
       palette lists only actions that build without arguments
       (2026-12-07), so `workspace::ToggleDock`, `ToggleDockAutoHide`,
-      `MoveToRegion`, `MoveGroupToRegion`, `timeline::React` and
-      `navigator::BrowseAccount` have no palette route; in the
+      `MoveToRegion`, `MoveGroupToRegion` and `navigator::BrowseAccount`
+      have no palette route (`timeline::React` builds with its default
+      key, so the palette lists it, reacting with a thumbs-up); in the
       `standard` preset they have no binding either. `kyubi-ui`'s
       `workspace::preset_tests` names them. Done when each is offered
       with its preset arguments ("Toggle the left dock") and that test's
