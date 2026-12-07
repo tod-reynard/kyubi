@@ -889,7 +889,7 @@ fn launch(
         Some(stderr),
     )
     .map_err(|e| Failure::new(3, "CannotDetach", format!("could not start the app: {e}")))?;
-    session::note_launch(root, profile, fixture, instance);
+    session::note_launch(root, profile, fixture, instance, window);
 
     let deadline = Instant::now() + Duration::from_secs(timeout);
     loop {

@@ -33,7 +33,7 @@ yet. What exists:
 | `lint-canary/` | A crate outside both workspaces that clippy must reject (Q54) |
 | `fuzz/` | The fuzz targets, a third workspace on the nightly toolchain (`just fuzz`) |
 | `scripts/sweep.py` | Deletes build output cargo no longer uses (`just sweep`) |
-| `scripts/ctl-fetch.sh` | Installs CI's Windows automation build of a pushed commit for a live session (`just ctl-fetch`) |
+| `scripts/ctl-fetch.sh` | Installs CI's Windows automation build of a pushed commit for a live session (`just ctl-fetch`; its download untested as of 2026-12-06) |
 | `REUSE.toml`, [LICENSES/](LICENSES/) | REUSE licence metadata and texts |
 | `.github/workflows/ci.yml` | CI for Windows and Linux (macOS nightly, in `ci-macos.yml`), run by GitHub Actions on every push to `master` and to a `ci/*` branch; its `gate` job decides whether a commit may reach master (see *Committing*) |
 | `justfile` | The recipes below (see *Committing*) |
@@ -352,10 +352,13 @@ details, and how a docs-only commit fares, are in
 - `just check` only to reproduce a CI failure whose log does not explain
   it. CI runs its lint, test and verify jobs on Linux and Windows.
 - `just e2e` and its tiers when the work is on the harness itself, or on
-  what CI cannot run: the `a11y` tier over UIA on Windows, the OS-level
-  leak tier, and `--tier tor-live` (only with the user's go-ahead for
-  that run, D44). CI runs mock, real, gui (on Linux under Xvfb), leak
-  and tor.
+  what CI does not run: the `tor` tier (CI finds no tor runtime and
+  skips it, as of 2026-12-06), so a change that touches Tor runs
+  `just e2e --tier tor` here; the `a11y` tier over UIA on Windows; the
+  OS-level leak tier; and `--tier tor-live` (only with the user's
+  go-ahead for that run, D44). CI's gate runs mock, real and leak; the
+  gui tier runs in CI as a trial (`gui-linux` under Xvfb, `gui-windows`
+  in WSL2) that does not gate yet.
 - A live session with `kyubi-ctl` for a change visible in the UI (see
   below), from the binaries CI built for the pushed commit.
 - `just leak-test` after a change to `kyubi-net`, `kyubi-matrix`'s
@@ -409,6 +412,9 @@ What the recipes do:
   starts the harness with that seeder, so a live session needs no local
   build
   ([docs/implementation/kyubi-ctl.md](docs/implementation/kyubi-ctl.md)).
+  Status, 2026-12-06: installing from a local directory
+  (`scripts/ctl-fetch.sh --from <dir>`) was tested end to end; the
+  download has not run, since no CI run has made the artifact yet.
 - `just leak-test` runs the network-leak harness: kyubi's account path
   in a child process under hostile proxy variables, watched by a fake
   SOCKS recorder and listeners that must see nothing. It prints each

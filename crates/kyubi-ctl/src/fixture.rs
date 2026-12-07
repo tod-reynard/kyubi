@@ -41,14 +41,23 @@ pub(crate) fn load(fixture_file: Option<&Path>, scenario: &str) -> Result<Value,
 /// `fixture reset`: stops this instance's kyubi, deletes its isolated root
 /// (never another instance's: the root is the one `--fixture` and
 /// `--instance` name, under the fixture parent) and launches it again with
-/// the profile it last ran. Peer stores live in the root too, so peers log
-/// in again as new devices afterwards.
+/// the profile and window mode it last ran with. Peer stores live in the
+/// root too, so peers log in again as new devices afterwards.
 pub(crate) fn reset(cli: &Cli, root: &Path, timeout: Duration) -> Result<Value, Failure> {
-    let profile = std::fs::read_to_string(root.join("launched.json"))
+    let noted = std::fs::read_to_string(root.join("launched.json"))
         .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .and_then(|v| v.get("profile").and_then(Value::as_str).map(str::to_owned))
-        .unwrap_or_else(|| "dev".to_owned());
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok());
+    let noted_str = |key: &str| {
+        noted
+            .as_ref()
+            .and_then(|v| v.get(key).and_then(Value::as_str).map(str::to_owned))
+    };
+    let profile = noted_str("profile").unwrap_or_else(|| "dev".to_owned());
+    // Only a mode `launch` accepts; a root noted before modes were noted
+    // gets the default.
+    let window = noted_str("window")
+        .filter(|w| matches!(w.as_str(), "minimized" | "background" | "shown"))
+        .unwrap_or_else(|| "minimized".to_owned());
     let stopped = crate::discover(root).ok().map(|d| {
         if crate::request_within(&d, &Request::Shutdown, Duration::from_secs(10)).is_ok() {
             crate::wait_gone(root, d.pid, Duration::from_secs(10));
@@ -72,7 +81,7 @@ pub(crate) fn reset(cli: &Cli, root: &Path, timeout: Duration) -> Result<Value, 
         crate::instance_name(cli),
         &profile,
         timeout.as_secs().max(1),
-        "minimized",
+        &window,
     )?;
     out["reset"] = true.into();
     out["stopped"] = stopped.into();

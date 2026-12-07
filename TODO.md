@@ -76,15 +76,20 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       [testing-and-automation.md](docs/testing-and-automation.md#ci-as-the-gate)).
       Built locally on 2026-12-06 and not yet run: ci.yml and the
       path-filtered workflows on `ci/**`, the `gate` job, the gui tier
-      under Xvfb in the Linux `e2e` job, the `gui-windows` job (the
+      under Xvfb in the `gui-linux` job, the `gui-windows` job (the
       Windows automation build as an artifact, then the gui tier in
       WSL2), `just quick` (measured), `just ctl-fetch` and
       `just e2e-up --fetched` (tested from a local directory only), and
       AGENTS.md's landing steps. The session that built them could not
-      push. Left: the first `ci/*` run and its fixes; Q100 from the
-      Linux gui tier's first run; the Windows gui trial's result (keep
-      it and add it to `gate`'s `needs`, or drop the tier and keep the
-      build); `just ctl-fetch` end to end against a real artifact; the
+      push. The changes to `gui.rs` (window mode, screenshots by
+      platform) and to `fixture reset` (relaunching in the noted window
+      mode) are compiled but have not run on any platform. Left: the
+      first `ci/*` run and its fixes; Q100 from `gui-linux`'s first run,
+      then `gui-linux` in `gate`'s `needs`; the Windows gui trial's
+      result (keep it and add it to `gate`'s `needs`, or drop the tier
+      and keep the build); CI's `e2e` job skips the tor tier for want of
+      a tor runtime (`no-tor-runtime`), so install it there or say why
+      not; `just ctl-fetch` end to end against a real artifact; the
       four-push probe of a ruleset on a throwaway branch, then the
       master ruleset turned on or the reason it stays off recorded. Done
       when a commit has landed through a `ci/*` branch with every run
