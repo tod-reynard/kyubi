@@ -12,10 +12,10 @@
 //! orientation transform and the block kyubi writes, and the send permit.
 //! This crate does the byte work they direct:
 //!
-//! - [`sniff`] reads an item's type from its bytes;
-//! - [`inventory`] converts what the parsers find into the plain
+//! - [`sniff()`] reads an item's type from its bytes;
+//! - [`inventory()`] converts what the parsers find into the plain
 //!   `Inventory` the core reads;
-//! - [`process`] asks `attachment_action` and carries out its answer;
+//! - [`process()`] asks `attachment_action` and carries out its answer;
 //! - [`decode`] decodes the four image formats kyubi accepts, each through
 //!   the decoder kyubi names, and encodes to a target the caller gives.
 //!

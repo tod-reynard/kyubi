@@ -7,8 +7,8 @@
 //!
 //! Each format goes to its own parser:
 //!
-//! - a JPEG, PNG, WebP or GIF image: its parts, listed and judged by the
-//!   core's keep lists ([`crate::parts`]), where every part a strip would
+//! - a JPEG, PNG, WebP or GIF image: its parts, listed and judged by the core's
+//!   keep lists (the private `parts` module), where every part a strip would
 //!   leave out is a finding, and its EXIF block read by `kamadak-exif`, whose
 //!   fields give the kinds of what it says;
 //! - a HEIC or AVIF image: its EXIF block, read by `kamadak-exif`;
