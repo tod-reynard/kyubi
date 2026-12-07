@@ -498,18 +498,18 @@ fn rows() -> Vec<Row> {
     // inside `AttachmentCaption`.
     {
         use crate::workspace::attachment_review_actions as review;
-        const CAPTION: Option<&str> = Some("AttachmentCaption > Input");
-        cx.bind_keys([
-            KeyBinding::new(
+        const CAPTION: &str = "AttachmentCaption > Input";
+        rows.extend([
+            both(
                 "secondary-u",
                 accounts::composer::Attach::default(),
-                Some("Composer"),
+                "Composer",
             ),
-            KeyBinding::new("ctrl-enter", review::Send, CAPTION),
-            KeyBinding::new("escape", review::Cancel, CAPTION),
-            KeyBinding::new("alt-n", review::ToggleKeepName, CAPTION),
-            KeyBinding::new("alt-q", review::ToggleOriginalQuality, CAPTION),
-            KeyBinding::new("alt-c", review::ConfirmFindings, CAPTION),
+            both("ctrl-enter", review::Send, CAPTION),
+            both("escape", review::Cancel, CAPTION),
+            both("alt-n", review::ToggleKeepName, CAPTION),
+            both("alt-q", review::ToggleOriginalQuality, CAPTION),
+            both("alt-c", review::ConfirmFindings, CAPTION),
         ]);
     }
     // The account manager: its list, and its device-rename dialog, whose
