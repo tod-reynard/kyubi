@@ -44,6 +44,42 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   Done when each is confirmed or changed, with the change recorded in
   its document.
 
+- [ ] Review what the M6 R2-B specifications read where the design was
+  silent (2026-12-07). Each reading is listed in its section of
+  [verification.md](docs/verification.md) "for the owner to confirm",
+  and nothing calls the functions yet, so a change costs a specification
+  and no behaviour:
+  - four questions in
+    [open-questions.md](docs/open-questions.md#for-the-user): Q159
+    (whether the Unix directory check also reads the owner), Q160
+    (whether media of other servers, and items of no room, load without
+    a click), Q161 (the attachment action's fifth answer, a video in
+    which nothing was found, and what `privacy.attachments.strip` off
+    means) and Q162 (which further file names the save dialog treats as
+    shell-interpreted, and whether the core cleans the rest of a name);
+  - [§20](docs/verification.md#20-storage-decisions), ST-11: any
+    permission bit of the group or of everyone else refuses a mode, and
+    the owner's bits are not judged;
+  - [§13](docs/verification.md#account-policy-and-accepted-urls), NP-9:
+    with `network.tor.detect_environment` off a `tor` account may start
+    on Tails;
+  - [§13](docs/verification.md#isolated-slots), EG-21 to EG-24: an
+    isolated slot is for an account and a host, whatever the port; a
+    `turns` URI over UDP is dropped; a room whose encryption is not
+    known gets no URL preview; a click loads media under `never` too;
+  - [§4](docs/verification.md#4-matrix-identifier-and-uri-parsers),
+    ID-15: a `%` in an identifier is written as `%25` in a `matrix:`
+    URI, where ruma leaves it;
+  - [§17](docs/verification.md#17-attachment-decisions), AT-9 to AT-19:
+    which JPEG markers count as coding segments, that a PNG and a GIF
+    end at their end marker as a JPEG does, that an upright image gets
+    no orientation block, that the block is big-endian, and that the
+    saved name appends the sniffed type's extension and never replaces
+    the offered one.
+
+  Done when each is confirmed or changed, with the change recorded in
+  its document and, where a specification changes, in a ledger entry.
+
 ## Workspace
 
 - [ ] CI as the gate before master
@@ -963,6 +999,17 @@ What M6 built is under Done. What is left of the rules in
   change none), and what the shell is to call. Done when the gate passes
   on every part, each ledger entry has its prover's line and outcome,
   and each function has its caller or an open item of its own.
+
+  State at the tip of the six commits (2026-12-07): the gate on
+  `kyubi-core` gives 3,136 verified and 27 errors, where it gave 3,097
+  and 0 before the batch. The errors are the body obligations of the 22
+  items the parts below name (Verus counts a loop apart from its
+  function), none of them a well-formedness, trigger or API-safety
+  error. `kyubi-socks` verifies, and clippy and the erasure builds pass.
+  The readings the owner is to confirm are gathered in the item "Review
+  what the M6 R2-B specifications read" under "Decisions waiting on the
+  user".
+
   - The Unix mode
     ([verification.md §20](docs/verification.md#20-storage-decisions),
     ST-11 and ST-12; ledger entry "Storage decisions (the Unix mode)";
