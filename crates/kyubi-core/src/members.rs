@@ -1,0 +1,421 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The members view's list: which of a room's members it shows under a
+//! filter, and in which order.
+//!
+//! Component 38 of [verification.md](../../../docs/verification.md),
+//! properties MB-1 to MB-7
+//! ([ui-and-keyboard.md](../../../docs/ui-and-keyboard.md#views)). The shell
+//! reads a room's members through the panel's account, converts each to a
+//! [`MemberSeen`] and calls [`member_order`] with the filter's text. The
+//! answer is the places of the members to list, in the order to list them:
+//!
+//! - creators first, as a room of version 12 gives them power above every
+//!   number (MSC4289);
+//! - then by power level, the highest first;
+//! - then by display name, a member without one last;
+//! - two members the rule does not tell apart stand as they were given.
+//!
+//! A filter keeps the members whose name contains its text. The shell folds
+//! the case of each name and of the filter's text and passes them as code
+//! points (EX-3). A name is a user's text: nothing here is written to a log.
+use vstd::prelude::*;
+
+verus! {
+
+/// MB-3. Whether the name `a` comes before the name `b` from place `at` on,
+/// the code points before `at` being the same in both: at the first place
+/// where they differ `a` has the lower code point, or `a` ends there and `b`
+/// goes on.
+pub closed spec fn spec_name_before(a: Seq<u32>, b: Seq<u32>, at: int) -> bool
+    decreases a.len() - at,
+{
+    if at < 0 || at >= b.len() {
+        false
+    } else if at >= a.len() {
+        true
+    } else if a[at] != b[at] {
+        a[at] < b[at]
+    } else {
+        spec_name_before(a, b, at + 1)
+    }
+}
+
+/// MB-3. Whether a member named `a` comes before one named `b` by name: a
+/// member with a name before one without, and two with names in the order
+/// of their code points. The empty name is no name.
+pub closed spec fn spec_named_before(a: Seq<u32>, b: Seq<u32>) -> bool {
+    if a.len() == 0 {
+        false
+    } else if b.len() == 0 {
+        true
+    } else {
+        spec_name_before(a, b, 0)
+    }
+}
+
+/// MB-3. Whether the rule puts member `a` before member `b`: a creator
+/// before a member who is none; of two who are no creators the one with the
+/// higher power level; and otherwise the one whose name comes first. The
+/// power level of a creator is not read.
+pub closed spec fn spec_ranks_before(a: MemberSeen, b: MemberSeen) -> bool {
+    if a.creator != b.creator {
+        a.creator
+    } else if !a.creator && a.power != b.power {
+        a.power > b.power
+    } else {
+        spec_named_before(a.name@, b.name@)
+    }
+}
+
+/// MB-3. Whether the member at place `p` is listed before the member at
+/// place `q`: the rule puts it first, or the rule does not tell the two
+/// apart and it was given first.
+pub closed spec fn spec_stands_before(members: Seq<MemberSeen>, p: int, q: int) -> bool {
+    spec_ranks_before(members[p], members[q]) || (!spec_ranks_before(members[q], members[p]) && p
+        < q)
+}
+
+/// MB-1. Whether the filter's text stands in a name at place `at`.
+pub closed spec fn spec_occurs_at(name: Seq<u32>, filter: Seq<u32>, at: int) -> bool {
+    0 <= at && at + filter.len() <= name.len() && name.subrange(at, at + filter.len()) == filter
+}
+
+/// MB-1. Whether a filter matches a name: its text stands in the name at
+/// some place. The empty filter matches every name, the empty one included.
+pub closed spec fn spec_matches(name: Seq<u32>, filter: Seq<u32>) -> bool {
+    exists|at: int| spec_occurs_at(name, filter, at)
+}
+
+/// MB-1 and MB-3. Whether `shown` is the list of the members under a
+/// filter: it holds places of members the filter matches and no other, it
+/// holds every such place, and each place it holds is listed before every
+/// place after it.
+pub closed spec fn spec_shown(
+    members: Seq<MemberSeen>,
+    filter: Seq<u32>,
+    shown: Seq<usize>,
+) -> bool {
+    &&& forall|k: int|
+        0 <= k < shown.len() ==> (#[trigger] shown[k]) < members.len() && spec_matches(
+            members[shown[k] as int].name@,
+            filter,
+        )
+    &&& forall|i: int|
+        0 <= i < members.len() && spec_matches((#[trigger] members[i]).name@, filter)
+            ==> shown.contains(i as usize)
+    &&& forall|j: int, k: int|
+        0 <= j < k < shown.len() ==> spec_stands_before(
+            members,
+            #[trigger] shown[j] as int,
+            #[trigger] shown[k] as int,
+        )
+}
+
+/// A member of a room, as the members view reads it.
+pub struct MemberSeen {
+    /// Whether the member is a creator of the room in a room version that
+    /// gives creators power above every number (MSC4289).
+    pub creator: bool,
+    /// The member's power level. It is not read for a creator.
+    pub power: i64,
+    /// The member's display name with its case folded, as code points, and
+    /// empty for a member who has none.
+    pub name: Vec<u32>,
+}
+
+/// Whether the name `a` comes before the name `b`, a name before none.
+fn named_before(a: &[u32], b: &[u32]) -> (before: bool)
+    ensures
+        before == spec_named_before(a@, b@),
+{
+    if a.is_empty() {
+        return false;
+    }
+    if b.is_empty() {
+        return true;
+    }
+    let mut at: usize = 0;
+    while at < a.len() && at < b.len()
+        decreases a.len() - at,
+    {
+        if a[at] != b[at] {
+            return a[at] < b[at];
+        }
+        at += 1;
+    }
+    at < b.len()
+}
+
+/// Whether the rule puts member `a` before member `b`.
+fn ranks_before(a: &MemberSeen, b: &MemberSeen) -> (before: bool)
+    ensures
+        before == spec_ranks_before(*a, *b),
+{
+    if a.creator != b.creator {
+        a.creator
+    } else if !a.creator && a.power != b.power {
+        a.power > b.power
+    } else {
+        named_before(a.name.as_slice(), b.name.as_slice())
+    }
+}
+
+/// Whether the filter's text stands in the name at place `at`.
+fn occurs_at(name: &[u32], filter: &[u32], at: usize) -> (occurs: bool)
+    requires
+        at + filter@.len() <= name@.len(),
+    ensures
+        occurs == spec_occurs_at(name@, filter@, at as int),
+{
+    let mut k: usize = 0;
+    while k < filter.len()
+        decreases filter.len() - k,
+    {
+        if name[at + k] != filter[k] {
+            return false;
+        }
+        k += 1;
+    }
+    true
+}
+
+/// Whether a filter matches a name.
+fn matches(name: &[u32], filter: &[u32]) -> (found: bool)
+    ensures
+        found == spec_matches(name@, filter@),
+{
+    if filter.len() > name.len() {
+        return false;
+    }
+    let last = name.len() - filter.len();
+    let mut at: usize = 0;
+    while at <= last
+        decreases last + 1 - at,
+    {
+        if occurs_at(name, filter, at) {
+            return true;
+        }
+        if at == last {
+            return false;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// The list with the place `place` put in before the first place it is
+/// listed before.
+fn placed(members: &[MemberSeen], shown: &[usize], place: usize) -> (next: Vec<usize>)
+    requires
+        place < members@.len(),
+        forall|k: int| 0 <= k < shown@.len() ==> (#[trigger] shown@[k]) < place,
+        forall|j: int, k: int|
+            0 <= j < k < shown@.len() ==> spec_stands_before(
+                members@,
+                #[trigger] shown@[j] as int,
+                #[trigger] shown@[k] as int,
+            ),
+    ensures
+        next@.len() == shown@.len() + 1,
+        next@.contains(place),
+        forall|k: int| 0 <= k < shown@.len() ==> next@.contains(#[trigger] shown@[k]),
+        forall|k: int|
+            0 <= k < next@.len() ==> (#[trigger] next@[k]) == place || shown@.contains(next@[k]),
+        forall|j: int, k: int|
+            0 <= j < k < next@.len() ==> spec_stands_before(
+                members@,
+                #[trigger] next@[j] as int,
+                #[trigger] next@[k] as int,
+            ),
+{
+    let mut next: Vec<usize> = Vec::new();
+    let mut k: usize = 0;
+    let mut put = false;
+    while k < shown.len()
+        decreases shown.len() - k,
+    {
+        if !put && ranks_before(&members[place], &members[shown[k]]) {
+            next.push(place);
+            put = true;
+        }
+        next.push(shown[k]);
+        k += 1;
+    }
+    if !put {
+        next.push(place);
+    }
+    next
+}
+
+/// Decides which members the members view lists and in which order, from
+/// the room's members and the filter's text. The answer holds places into
+/// `members`, the first to list first.
+///
+/// - MB-1: a member is listed exactly when the filter matches its name:
+///   the filter's text stands in the name. The empty filter matches every
+///   member, and a member without a name matches it alone.
+/// - MB-2: no member is listed twice, so without a filter the answer is a
+///   permutation of the members.
+/// - MB-3: creators come first, then the members by power level from the
+///   highest, then by name with a member without a name last; two members
+///   the rule does not tell apart stand in the order given.
+/// - MB-7: the function has no precondition and never panics.
+pub fn member_order(members: &[MemberSeen], filter: &[u32]) -> (shown: Vec<usize>)
+    ensures
+        spec_shown(members@, filter@, shown@),
+        // MB-2. No place twice, and none that is no member's.
+        shown@.no_duplicates(),
+        shown@.len() <= members@.len(),
+        filter@.len() == 0 ==> shown@.len() == members@.len(),
+{
+    let mut shown: Vec<usize> = Vec::new();
+    let mut place: usize = 0;
+    while place < members.len()
+        decreases members.len() - place,
+    {
+        if matches(members[place].name.as_slice(), filter) {
+            shown = placed(members, shown.as_slice(), place);
+        }
+        place += 1;
+    }
+    shown
+}
+
+/// MB-1. The filter keeps exactly the members it matches: a member's place
+/// is in the list exactly when the filter's text stands somewhere in the
+/// member's name. The empty filter matches every name, and the empty name,
+/// which is a member without a name, matches the empty filter alone.
+pub proof fn lemma_mb1_the_filter_keeps_exactly_its_matches(
+    members: Seq<MemberSeen>,
+    filter: Seq<u32>,
+    shown: Seq<usize>,
+    i: int,
+)
+    requires
+        spec_shown(members, filter, shown),
+        0 <= i < members.len(),
+    ensures
+        shown.contains(i as usize) <==> spec_matches(members[i].name@, filter),
+        spec_matches(members[i].name@, filter) <==> exists|at: int|
+            0 <= at && at + filter.len() <= members[i].name@.len()
+                && #[trigger] members[i].name@.subrange(at, at + filter.len()) == filter,
+        filter.len() == 0 ==> spec_matches(members[i].name@, filter),
+        members[i].name@.len() == 0 ==> (spec_matches(members[i].name@, filter) <==> filter.len()
+            == 0),
+        filter.len() > members[i].name@.len() ==> !spec_matches(members[i].name@, filter),
+{
+}
+
+/// MB-2. A permutation: the list holds no place twice and none that is no
+/// member's, and without a filter it holds every member's place, so it is
+/// the members in another order, as many as were given.
+pub proof fn lemma_mb2_the_list_is_a_permutation_of_what_the_filter_keeps(
+    members: Seq<MemberSeen>,
+    filter: Seq<u32>,
+    shown: Seq<usize>,
+)
+    requires
+        spec_shown(members, filter, shown),
+    ensures
+        shown.no_duplicates(),
+        forall|k: int| 0 <= k < shown.len() ==> (#[trigger] shown[k]) < members.len(),
+        shown.len() <= members.len(),
+        filter.len() == 0 ==> shown.len() == members.len() && forall|i: int|
+            0 <= i < members.len() ==> #[trigger] shown.contains(i as usize),
+{
+}
+
+/// MB-3. The order: of two listed members the later one is never put
+/// before the earlier one by the rule. So no member who is no creator
+/// stands before a creator, of two who are no creators the one listed first
+/// has the power level that is at least as high, and two members the rule
+/// does not tell apart stand in the order they were given.
+pub proof fn lemma_mb3_creators_then_power_then_name(
+    members: Seq<MemberSeen>,
+    filter: Seq<u32>,
+    shown: Seq<usize>,
+    j: int,
+    k: int,
+)
+    requires
+        spec_shown(members, filter, shown),
+        0 <= j < k < shown.len(),
+    ensures
+        ({
+            let first = members[shown[j] as int];
+            let second = members[shown[k] as int];
+            &&& !spec_ranks_before(second, first)
+            &&& second.creator ==> first.creator
+            &&& !first.creator && !second.creator ==> first.power >= second.power
+            &&& first.creator == second.creator && (first.creator || first.power == second.power)
+                ==> !spec_named_before(second.name@, first.name@)
+            &&& !spec_ranks_before(first, second) ==> shown[j] < shown[k]
+        }),
+{
+}
+
+/// MB-4. The rule is a total order of the members up to those it does not
+/// tell apart: no member comes before itself, of two members at most one
+/// comes before the other, the rule carries over a member in between, and
+/// it tells two members apart unless both are creators or both are none
+/// with one power level, and both have the same name or both have none.
+pub proof fn lemma_mb4_the_rule_orders_every_two_members(
+    a: MemberSeen,
+    b: MemberSeen,
+    c: MemberSeen,
+)
+    ensures
+        !spec_ranks_before(a, a),
+        spec_ranks_before(a, b) ==> !spec_ranks_before(b, a),
+        spec_ranks_before(a, b) && spec_ranks_before(b, c) ==> spec_ranks_before(a, c),
+        !spec_ranks_before(a, b) && !spec_ranks_before(b, a) <==> a.creator == b.creator && (
+        a.creator || a.power == b.power) && a.name@ == b.name@,
+        // What the rule reads.
+        a.creator && !b.creator ==> spec_ranks_before(a, b),
+        !a.creator && !b.creator && a.power > b.power ==> spec_ranks_before(a, b),
+        a.creator == b.creator && (a.creator || a.power == b.power) ==> (spec_ranks_before(a, b)
+            <==> spec_named_before(a.name@, b.name@)),
+        a.name@.len() > 0 && b.name@.len() == 0 ==> spec_named_before(a.name@, b.name@),
+        a.name@.len() == 0 ==> !spec_named_before(a.name@, b.name@),
+{
+}
+
+/// MB-5. One order: two lists of the same members under the same filter are
+/// the same list. So the answer does not depend on how it is sorted, and
+/// reading the members again in the same order gives the same list.
+pub proof fn lemma_mb5_the_list_is_the_only_one(
+    members: Seq<MemberSeen>,
+    filter: Seq<u32>,
+    one: Seq<usize>,
+    other: Seq<usize>,
+)
+    requires
+        spec_shown(members, filter, one),
+        spec_shown(members, filter, other),
+    ensures
+        one == other,
+{
+}
+
+/// MB-6. A filter does not reorder: two members a filter keeps stand under
+/// it in the order they stand in without it.
+pub proof fn lemma_mb6_a_filter_keeps_the_order(
+    members: Seq<MemberSeen>,
+    filter: Seq<u32>,
+    all: Seq<usize>,
+    kept: Seq<usize>,
+    j: int,
+    k: int,
+)
+    requires
+        spec_shown(members, Seq::<u32>::empty(), all),
+        spec_shown(members, filter, kept),
+        0 <= j < k < kept.len(),
+    ensures
+        exists|a: int, b: int|
+            0 <= a < b < all.len() && #[trigger] all[a] == kept[j] && #[trigger] all[b] == kept[k],
+{
+}
+
+} // verus!

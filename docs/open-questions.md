@@ -1074,6 +1074,22 @@ document in brackets at the end of an entry is the one that raised it.
   inline tokens. Confirm both, or name other rules. [verification.md,
   ui-and-keyboard.md]
 
+- **Q178. How does the members view order and filter a room's members?**
+  The design says only that the view lists them and that creators are
+  shown as "creator" (MSC4289). The specification of 2026-12-07 (MB-1 to
+  MB-7) lists creators first, then the other members by power level from
+  the highest, then by display name, with a member who has none last;
+  members it does not tell apart keep the SDK's order. A creator's power
+  level is not read, so creators stand by name among themselves. Names
+  are compared by code point after case folding, with no collation by
+  language. The filter keeps the members whose folded name contains its
+  folded text; it reads no user ID, since none reaches the view, so a
+  member without a display name is found only with no filter. Confirm,
+  or name another order (by name alone, by role groups, by recent
+  activity) or another match (a subsequence as in the palette, the user
+  ID's local part matched in the actor). [verification.md,
+  ui-and-keyboard.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

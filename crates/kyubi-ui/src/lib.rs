@@ -21,6 +21,8 @@ mod hint_tests;
 pub mod html;
 pub mod keymap;
 pub mod logs;
+#[cfg(test)]
+mod member_order_tests;
 mod module_rows;
 pub mod notify;
 pub mod palette;

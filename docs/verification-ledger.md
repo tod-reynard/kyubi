@@ -13097,11 +13097,14 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   by the definition the first entry of 2026-11-29 gives. `fmt.rs` gained
   the types' `Debug` impls.
 
-- **Effort**: about an hour of one session for this component, its
-  documents and its tests, after about an hour of reading for the five
-  specifications. The addition was drafted outside the crate, with the
-  release's `verus` binary and the API-safety check on a root file that
-  holds `composer` alone (about 3 s a run): one run, 19 verified and 15
+- **Effort**: about 22 minutes of one session for this component, its
+  documents and its tests (from 11:40 to the commit at 12:02 UTC), after
+  the reading for the five specifications, which took about half an hour
+  (the time the session began is not on record; the entry first said "an
+  hour" for each, which the commit after it corrected from the files'
+  times). The addition was drafted outside the crate, with the release's
+  `verus` binary and the API-safety check on a root file that holds
+  `composer` alone (about 3 s a run): one run, 19 verified and 15
   errors, all postconditions and arithmetic and none a well-formedness,
   trigger or API-safety error. In the crate, the gate in this worktree's
   own build directory gave 3,181 verified and 15 errors (3,168 and none
@@ -13168,3 +13171,132 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   send), which ui-and-keyboard.md also gives the core, has no section
   and is not on verification.md's list of decisions without one; it was
   not part of this task and is noted in TODO.md.
+
+### 2026-12-07, Member order and filter, not verified
+
+- **Component and properties**:
+  [38. Member order and filter](verification.md#38-member-order-and-filter),
+  in the new `kyubi-core::members`. Attempted: MB-1 to MB-7, the
+  decision the shell agent that built the members view left for the
+  specifier (TODO.md, "The members view").
+  - `member_order` takes the room's members as `MemberSeen` (creator
+    flag, power level, folded display name as code points) and the
+    folded filter text, and answers places into the members. Its
+    `ensures` is `spec_shown`: every place answered is a member's that
+    the filter matches, every such place is answered, and each place
+    answered is listed before every place after it
+    (`spec_stands_before`: the rule puts it first, or does not tell the
+    two apart and it was given first). It also states that no place
+    comes twice and that the answer without a filter is as long as the
+    members.
+  - The rule is `spec_ranks_before`: a creator before a member who is
+    none, of two who are none the higher power level, and otherwise the
+    name (`spec_named_before`: a name before none, and two names by code
+    point, `spec_name_before`). A filter matches a name when its text
+    stands in it (`spec_matches`, written as `ctl`'s `spec_contains`
+    is).
+  - Six lemmas state MB-1 to MB-6 over the specification functions: the
+    filter keeps exactly its matches; the list is a permutation of what
+    the filter keeps; creators, then power, then name, and stable; the
+    rule orders every two members up to those it does not tell apart;
+    two lists for the same members and filter are the same list; and a
+    filter keeps the order the members have without it.
+
+  Proved at the frozen-spec commit, without a hint: the private
+  `ranks_before`. Not proved, left to the verus-prover, each failing on
+  body obligations alone: the private `named_before`, `occurs_at`,
+  `matches` and `placed`, `member_order`, and the six lemmas. So none of
+  MB-1 to MB-7 is proved yet.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)) in a T3 Code child task
+    (Claude Code harness) in a git worktree of its own, the session of
+    the entry before this one: delegated, so the definition's effort
+    (xhigh) did not apply, and run by the harness with a
+    reasoning-effort setting of 80. No switch of model. The harness's
+    advisor tool reviewed the plan for the five specifications once,
+    before any was written; of this one it said only to allot one
+    question to the component's readings.
+  - Proof: not written yet.
+
+- **Size**: 98 exec lines and 210 proof lines (61 spec, 149 proof, of
+  which 108 are the six lemmas' statements), ratio 2.1, in the new
+  `members.rs`. No proof body is written. Counted by a script over the
+  formatted source, by the definition the first entry of 2026-11-29
+  gives. `fmt.rs` gained `MemberSeen`'s `Debug` impl, which prints the
+  name's length and never the name.
+
+- **Effort**: about a quarter of an hour of one session for this
+  component, its documents and its tests, part of it while the gate of
+  the entry before this one ran. The module was drafted outside the
+  crate, with the release's `verus` binary and the API-safety check on a
+  root file that holds it alone (about 3 s a run): one run, 2 verified
+  and 16 errors, none a well-formedness, trigger or API-safety error. In
+  the crate, the gate in this worktree's own build directory gave 3,183
+  verified and 31 errors: the 15 of the entry before this one and 16
+  here, which are 18 postconditions, 3 index bounds, 1 overflow and the
+  2 calls of private functions with a `requires`, in the five functions
+  (each with one loop, counted apart) and the six lemmas above.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none new. `Vec::insert` fails the
+  API-safety check (the companion's gotcha 9), so the frozen body places
+  a member by building the list again with `push`.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the specifier checked
+  the specification against:
+  - TODO.md's statement of the inputs and the wanted property, and
+    features-and-mscs.md's rule for creators under MSC4289;
+  - `kyubi-ui`'s members view (`workspace/members.rs`) and the actor's
+    `Member`, for what the shell holds: an interned key, a display name
+    or none, and whether it is the account itself. The power level and
+    the creator flag are not sent yet;
+  - that each failing obligation is the body's: Verus reported
+    postconditions, index bounds, an overflow and two preconditions of
+    private calls inside loops, and nothing about a specification;
+  - a rule written apart, in `kyubi-ui`'s `member_order_tests`: a stable
+    sort by the key (creator, power level with a creator's not read,
+    unnamed, name) and a search over the name's windows, against every
+    list of up to two members of forty-eight kinds and a sample of the
+    lists of three, under six filters; the filter's exactness and the
+    permutation; the rule's cases at the smallest and largest power
+    level; and that a filter keeps the order. The four tests passed
+    against the module's bodies in a scratch crate that depends on
+    `kyubi-core` alone. CI is the first to run them in `kyubi-ui`
+    ([D72](architecture.md#decision-records)).
+
+  None of the open statements was proved outside the repository. That
+  the six lemmas hold rests on the specifier's reading:
+  `spec_ranks_before` is a lexicographic order over (creator, power
+  level, named, name), so it is a strict weak order whose ties are equal
+  keys, and `spec_stands_before` breaks its ties by place, so it is a
+  strict total order of the places, from which MB-5 and MB-6 follow.
+
+  The readings are in section 38, and
+  [Q178](open-questions.md#for-the-user) puts them to the owner: how
+  power and name combine, that a creator's power level is not read, that
+  a member without a name stands last, code-point order without
+  collation, a substring match on the name alone, and ties in the SDK's
+  order.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing calls `member_order` yet (TODO.md).
+  Staying in the shell: reading the members, their power levels and the
+  creator set through the account's actor, the case folding of names and
+  filter (EX-3), and drawing the places answered.
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose, with
+  the functions above and those of the entry before this one. The module
+  is new and nothing else in the core changed. Section 38 comes before
+  section 37 exists: the task numbered the theme contrast check 37 and
+  it is frozen in the next commit.

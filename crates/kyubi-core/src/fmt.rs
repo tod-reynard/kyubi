@@ -494,6 +494,17 @@ impl fmt::Debug for crate::navigator::Step {
     }
 }
 
+// A member's name is a user's text: its length is printed, never the name.
+impl fmt::Debug for crate::members::MemberSeen {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MemberSeen")
+            .field("creator", &self.creator)
+            .field("power", &self.power)
+            .field("name_len", &self.name.len())
+            .finish()
+    }
+}
+
 impl fmt::Debug for crate::keys::EntryLabel {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
