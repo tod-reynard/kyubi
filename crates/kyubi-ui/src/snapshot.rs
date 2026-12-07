@@ -259,6 +259,26 @@ pub enum ModelSnap {
         /// waits for it.
         send_as: Option<SendAsSnap>,
     },
+    /// A members view of (account, room): the joined members, by the
+    /// actor's interned key, and the report dialog while it is open.
+    Members {
+        /// The account's position, from 1.
+        account: usize,
+        /// The account's label.
+        account_label: String,
+        /// The room's interned key.
+        room: u64,
+        /// The room's display name.
+        room_name: String,
+        /// `loading`, `shown` or `failed`.
+        state: &'static str,
+        /// The members, in the SDK's order.
+        members: Vec<MemberSnap>,
+        /// The selected member's key.
+        selected: Option<u64>,
+        /// The report dialog, while it is open (`reporting::ReportUser`).
+        report: Option<ReportSnap>,
+    },
     /// An event panel (D68): an event a timeline had not loaded, with its
     /// context, seen through one account.
     Event {
@@ -305,6 +325,18 @@ pub enum ModelSnap {
         /// The room badge's mentions (TH-6).
         room_mentions: u64,
     },
+}
+
+/// One member of a members view. No user ID: the member is named by the
+/// actor's interned key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MemberSnap {
+    /// The member's interned key.
+    pub user: u64,
+    /// The display name they set in the room, if any.
+    pub display_name: Option<String>,
+    /// Whether the member is the panel's account.
+    pub own: bool,
 }
 
 /// One thread of a thread list.

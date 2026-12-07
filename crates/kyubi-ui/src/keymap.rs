@@ -249,11 +249,20 @@ pub fn bind_defaults(cx: &mut App) {
     // pushes `Input` inside `ReportDialog` (features-and-mscs.md, Pinned
     // events and Reporting).
     {
+        use crate::workspace::members_actions as members;
         use crate::workspace::pins_actions as pins;
         use crate::workspace::report_dialog_actions as report;
         const REPORT: Option<&str> = Some("ReportDialog > Input");
+        const MEMBERS: Option<&str> = Some("Members && !Input");
+
         cx.bind_keys([
             KeyBinding::new("space o p", pins::ShowPinned, TL),
+            KeyBinding::new("space o m", members::OpenMembers, TL),
+            KeyBinding::new("j", members::SelectNext, MEMBERS),
+            KeyBinding::new("down", members::SelectNext, MEMBERS),
+            KeyBinding::new("k", members::SelectPrev, MEMBERS),
+            KeyBinding::new("up", members::SelectPrev, MEMBERS),
+            KeyBinding::new("r", members::Refresh, MEMBERS),
             KeyBinding::new("]", pins::NextPinned, TL),
             KeyBinding::new("[", pins::PrevPinned, TL),
             KeyBinding::new("g p", pins::GoToPinned, TL),

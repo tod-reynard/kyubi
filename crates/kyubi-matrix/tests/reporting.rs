@@ -283,3 +283,30 @@ fn the_reason_is_not_in_debug_output() {
     assert!(!shown.contains("private"), "{shown}");
     assert!(shown.contains("reason_chars: 16"), "{shown}");
 }
+
+/// A member of the members view is reported by the actor's interned key:
+/// the user ID comes from the interner, the request goes to the user
+/// report path with the reason as typed, and a key the actor never made is
+/// refused without a request.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_member_is_reported_by_key() {
+    let a = account(&["v1.11", "v1.13", "v1.14"], 200, json!({})).await;
+    let member = a.keys.user(matrix_sdk::ruma::user_id!("@member:hs.test"));
+    assert!(matches!(
+        a.report(Subject::Member(member), "abuse").await.0,
+        Ok(())
+    ));
+    assert!(matches!(
+        a.report(Subject::Member(rows::UserKey(u64::MAX)), "never sent")
+            .await
+            .0,
+        Err(ReportError::NoSuchMember)
+    ));
+    let sent = a.reports().await;
+    assert_eq!(sent.len(), 1, "the unknown key sent nothing");
+    let (path, body) = &sent[0];
+    assert!(path.starts_with("/_matrix/client/v3/users/"), "{path}");
+    assert!(path.contains("member"), "the member's user: {path}");
+    assert!(path.ends_with("/report"), "{path}");
+    assert_eq!(body, &json!({ "reason": "abuse" }));
+}

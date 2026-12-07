@@ -1129,7 +1129,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Timeline | `Timeline` | (account, room) | `Timeline` with `TimelineFocus::Live` | `kyubi-ui` | |
 | Thread | `ThreadPanel` around `Timeline` | (account, room) plus the thread root event | `TimelineFocus::Thread { thread_id }` | `kyubi-ui`, enabled by `kyubi-feature-threads` | |
 | Thread list | `ThreadList` | (account, room) | `ThreadListService` | `kyubi-ui`, enabled by `kyubi-feature-threads` | yes |
-| Members | `Members` | (account, room) | room membership, as a `uniform_list` | `kyubi-ui` | yes; opens the DM with a member |
+| Members | `Members` | (account, room) | room membership, as a `uniform_list`; built 2026-12-07 as a plain list of the joined members, read once through the panel's account ([below](#views)) | `kyubi-ui` | yes; opens the DM with a member (not built) |
 | Space browser | `SpaceBrowser` | (account, space), or all accounts merged by space ID; as built (2026-12-03), (account, space) only | `SpaceRoomList` per browser, paged under the core's `HierarchyPermit` ([Space browser](#spacebrowser)) | `kyubi-ui`, enabled by `kyubi-feature-spaces` (built 2026-12-03) | yes; opens joined rooms |
 | Room info | `RoomInfo` | (account, room) | room state; a link to the room's settings scope | `kyubi-ui` | |
 | Search | `Search` | (account, room), one account, or all accounts | matrix-sdk-ui `SearchService` (behind `experimental-search`) | `kyubi-ui` | yes |
@@ -1884,6 +1884,25 @@ off) a `Link` with the same ID, labelled "in thread", runs
 `timeline::SelectThreadRoot`, bound to `g r` in `Timeline && !Input`,
 which selects the thread's root when it is loaded. The row's label ends
 with the same text.
+
+*Built (2026-12-07):* the members view. `timeline::OpenMembers`
+(`space o m` in `Timeline && !Input`) opens the focused room's members
+from its timeline, through the timeline's account, where the layout
+core's open rules place it; the actor reads the joined members once.
+Each member is named by the actor's interned key and shown by its
+display name, or as "A member without a display name": no user ID
+reaches the view, its accessibility IDs or its snapshot. `j`/`k` and
+`down`/`up` (`members::SelectNext`/`SelectPrev`) select, `r`
+(`members::Refresh`) reads again, and `space r u`
+(`reporting::ReportUser`, the reporting module's binding in
+`Members && !Input`) reports the selected member through the report
+dialog. Key context `Navigation Members`; accessibility IDs
+`kyubi.panel.members.<p>`, its `.state`, `.list`, `.member.<k>` (each a
+`ListItem`, the selection `aria-selected`) and `.report`. Its snapshot
+model is `members`: the account, the room, `state`, the members (`ref`
+`user:<k>`, the display name, `own`), `selected` and the report dialog.
+The SDK's order stands until the core decides one
+([TODO.md](../TODO.md), the members view).
 
 *Built (2026-12-07):* the event panel
 ([D68](architecture.md#decision-records)). `timeline::GoToPinned` on a

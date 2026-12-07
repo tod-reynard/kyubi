@@ -49,6 +49,7 @@ use crate::which_key::WhichKey;
 mod announcer;
 mod focused;
 mod hints;
+mod members;
 /// One resize keystroke moves 5 % of the parent (ui-and-keyboard.md,
 /// Weights and integer geometry).
 mod nav_tab;
@@ -71,6 +72,7 @@ mod threads;
 mod view_tests;
 
 pub use hints::actions as hint_actions;
+pub use members::actions as members_actions;
 pub use pins::actions as pins_actions;
 pub use poll_dialog::actions as poll_dialog_actions;
 pub use reporting::actions as report_dialog_actions;
@@ -124,6 +126,8 @@ enum PanelKind {
     /// loaded, with its context (D68), by its context key, which is also
     /// the actor's number for it (`focused.rs`).
     Event(usize, RoomKey, u64),
+    /// The members view of (account, room) (`members.rs`).
+    Members(usize, RoomKey),
 }
 
 /// What the navigator browses (D38): an account of the rail, by its index
@@ -203,6 +207,8 @@ pub struct Workspace {
     pins: pins::PinsUi,
     /// The event panels (`focused.rs`, D68).
     focused: focused::FocusedUi,
+    /// The members views (`members.rs`).
+    members: members::MembersUi,
     /// Hint mode (`hints.rs`).
     hints: hints::HintUi,
     /// The live-region announcer (`announcer.rs`).
@@ -272,6 +278,7 @@ impl Workspace {
             joined: space_edit::JoinedSets::default(),
             pins: pins::PinsUi::default(),
             focused: focused::FocusedUi::default(),
+            members: members::MembersUi::default(),
             hints: hints::HintUi::default(),
             announcer: announcer::AnnouncerUi::default(),
             reports: reporting::ReportsUi::default(),
@@ -916,6 +923,9 @@ impl Workspace {
         if let Some(kind) = self.focused.kind(facts.context.raw()) {
             return kind;
         }
+        if let Some(kind) = self.members.kind(facts.context.raw()) {
+            return kind;
+        }
         if facts.context == ViewKind::Settings.key() {
             return PanelKind::Settings(None);
         }
@@ -932,6 +942,7 @@ impl Workspace {
             PanelKind::Thread(..) => threads::THREAD_VIEW,
             PanelKind::ThreadList(..) => threads::THREAD_LIST_VIEW,
             PanelKind::Event(..) => focused::EVENT_VIEW,
+            PanelKind::Members(..) => members::MEMBERS_VIEW,
         }
     }
 
@@ -949,6 +960,7 @@ impl Workspace {
             PanelKind::Thread(account, room, _) => self.thread_title(account, room),
             PanelKind::ThreadList(account, room) => self.thread_list_title(account, room),
             PanelKind::Event(account, room, _) => self.focused_title(account, room),
+            PanelKind::Members(account, room) => self.members_title(account, room),
             // An account's editor names its account (D11).
             PanelKind::Settings(account) => match account.and_then(|a| self.accounts.get(a)) {
                 Some(a) => format!("{} - {}", ViewKind::Settings.title(), a.label),
@@ -1517,6 +1529,7 @@ impl Workspace {
             PanelKind::SpaceBrowser(context) => self.browser_model(context),
             PanelKind::Thread(..) | PanelKind::ThreadList(..) => self.thread_model(panel, cx),
             PanelKind::Event(_, _, focus) => self.focused_model(focus),
+            PanelKind::Members(..) => self.members_model(panel, cx),
             PanelKind::View(_) => None,
         }
     }
@@ -1731,6 +1744,7 @@ impl Workspace {
                 PanelKind::Thread(..) => "ThreadPanel",
                 PanelKind::ThreadList(..) => "Navigation ThreadList",
                 PanelKind::Event(..) => "EventPanel",
+                PanelKind::Members(..) => "Navigation Members",
             };
             let handle = self.handle_for(panel, cx);
             let body = div()
@@ -1779,6 +1793,9 @@ impl Workspace {
                     let body = self.install_space_actions(body, kind, panel.raw(), cx);
                     self.install_navigator_reports(body, panel.raw(), cx)
                 }
+                PanelKind::Members(account, _) => {
+                    self.install_member_reports(body, account, panel.raw(), cx)
+                }
                 _ => self.install_space_actions(body, kind, panel.raw(), cx),
             };
             let body = match kind {
@@ -1804,6 +1821,9 @@ impl Workspace {
                     body.child(self.render_thread_list(panel, account, room))
                 }
                 PanelKind::Event(_, _, focus) => body.child(self.render_focused(panel, focus)),
+                PanelKind::Members(account, room) => {
+                    body.child(self.render_members(panel, account, room))
+                }
                 PanelKind::View(kind) => {
                     let p = panel.raw();
                     body.children(kind.empty_state().iter().enumerate().map(|(i, line)| {
@@ -2466,6 +2486,7 @@ impl Render for Workspace {
         self.reconcile_composers(window, cx);
         self.reconcile_threads(window, cx);
         self.reconcile_focused();
+        self.reconcile_members();
         self.reconcile_browsers();
         self.update_receipts(window, cx);
         self.update_title(window);
@@ -2805,6 +2826,24 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &pins::actions::GoToPinned, w, cx| {
                 this.go_to_pinned(w, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &members::actions::OpenMembers, w, cx| {
+                    this.open_members(w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &members::actions::SelectNext, _, cx| {
+                    this.step_member(Step::Next, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &members::actions::SelectPrev, _, cx| {
+                    this.step_member(Step::Prev, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, _: &members::actions::Refresh, _, cx| {
+                this.refresh_members(cx);
             }))
             .on_action(cx.listener(|this, _: &reporting::actions::Send, w, cx| {
                 this.send_report(w, cx);

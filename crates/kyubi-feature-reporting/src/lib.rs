@@ -135,8 +135,8 @@ const ACTIONS: [(PaletteEntry, HostRequest); 3] = [
     (
         palette(
             "Report user",
-            "Report the selected event's sender to your homeserver",
-            "Timeline",
+            "Report the selected event's sender, or the members view's selected member, to your homeserver",
+            "Timeline || Members",
         ),
         HostRequest::ReportSelectedSender,
     ),
@@ -171,14 +171,16 @@ fn register<A: Action>(reg: &mut ActionRegistry, index: usize) {
     );
 }
 
-/// The default bindings (ui-and-keyboard.md, `TimelineEvent` and
-/// `Navigator`): `space r` then `r` (room), `e` (event) or `u` (user) in a
-/// timeline, and `space r r` for the selected room in the navigator.
-static BINDINGS: [KeyBindingSpec; 4] = [
+/// The default bindings (ui-and-keyboard.md, `TimelineEvent`, `Navigator`
+/// and `Members`): `space r` then `r` (room), `e` (event) or `u` (user) in
+/// a timeline, `space r r` for the selected room in the navigator, and
+/// `space r u` for the selected member in a members view.
+static BINDINGS: [KeyBindingSpec; 5] = [
     bind("Timeline && !Input", "space r r", "reporting::ReportRoom"),
     bind("Timeline && !Input", "space r e", "reporting::ReportEvent"),
     bind("Timeline && !Input", "space r u", "reporting::ReportUser"),
     bind("Navigator && !Input", "space r r", "reporting::ReportRoom"),
+    bind("Members && !Input", "space r u", "reporting::ReportUser"),
 ];
 
 const fn bind(

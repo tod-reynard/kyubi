@@ -726,6 +726,9 @@ impl Workspace {
             (HostRequest::ReportRoom, PanelKind::View(crate::views::ViewKind::Navigator)) => {
                 self.open_navigator_report(panel.raw(), window, cx)
             }
+            (HostRequest::ReportSelectedSender, PanelKind::Members(account, room)) => {
+                self.open_member_report(panel.raw(), account, room, window, cx)
+            }
             // The polls module's dialog (`poll_dialog.rs`).
             (HostRequest::OpenPollDialog, PanelKind::Timeline(..)) => {
                 self.open_poll_dialog(panel.raw(), window, cx);

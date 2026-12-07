@@ -1756,6 +1756,47 @@ What is left:
     close its room's timeline in the actor when no other panel shows it,
     and drop the subscription with it.
 
+- [ ] The members view
+  ([ui-and-keyboard.md, Views](docs/ui-and-keyboard.md#views); the owner
+  decided on 2026-12-06 that M6 builds one). Built 2026-12-07 (M6 S6a):
+  `timeline::OpenMembers` (`space o m` in `Timeline && !Input`) opens
+  the focused timeline's room's members view, a navigation panel of
+  (account, room) placed by the layout core's
+  `open(from, facts, OpenKind::Target)`, and asks the panel's account's
+  actor, and no other (D11), for the joined members once
+  (`Command::Members`, `kyubi_matrix::account::members`:
+  `Room::members(RoomMemberships::JOIN)`, which asks the account's own
+  homeserver for `/members` when the store does not hold them all,
+  egress row 1). Each member comes as the actor's interned `UserKey`,
+  its display name if set and whether it is the account itself; no user
+  ID reaches the view, its accessibility IDs (`kyubi.panel.members.<p>`,
+  `.state`, `.list`, `.member.<k>`) or its snapshot model `members`
+  (automation protocol 11, `kyubi-ctl`'s aria arm). `j`/`k` and
+  `down`/`up` (`members::SelectNext`, `SelectPrev`) move the selection
+  through the core's `move_selection`, and `r` (`members::Refresh`)
+  reads the list again; key context `Navigation Members`. Tests:
+  `kyubi-matrix`'s
+  `members::the_joined_members_arrive_by_key_with_their_display_names`
+  and `members::an_unknown_room_is_refused_without_a_request` (mock
+  server), and the view test named in the reporting item. Left:
+  - how the view orders and filters members (by power, by name, creators
+    first as MSC4289 asks, a filter field) is a decision over plain data
+    with no core function: for the verus-specifier, inputs each member's
+    key, display name, power level and creator flag, and the filter
+    text; wanted property: the order is a permutation of the members,
+    total and stable, and a filter keeps exactly the members it matches.
+    Until then the view shows the SDK's order;
+  - members who are invited, left or banned are not listed, and no power
+    level or role is shown;
+  - "opens the DM with a member" (the views table) is not built;
+  - the list is read once and on `r`; it does not follow membership
+    changes, and is not drawn as a `uniform_list`;
+  - a member without a display name shows as "A member without a display
+    name", since the user ID stays in the actor; whether the view may
+    show user IDs to the user (pixels only, never in the snapshot) is
+    the owner's to say;
+  - a T1b step through `kyubi-ctl` (open, select, report).
+
 - [ ] Reporting: the rest of the module
   ([Reporting](docs/features-and-mscs.md#reporting)). Built 2026-12-03:
   `kyubi-feature-reporting` (gate `Tiered` on v1.1, flag,
@@ -1773,18 +1814,28 @@ What is left:
     the panel asks before it opens the report dialog, and the actor asks
     the core's `needs_confirmation` (KS-24) again. Left: a test that
     drives the panel's confirmation, as for pins.
-  - Reporting from a member list, which waits for a member list view
-    (none exists yet; the owner decided on 2026-12-06 that M6 builds
-    one: a member list view of a room, with its actions, bindings,
-    accessibility ids and Snapshot, from which reporting a user works),
-    and reporting a room the account has not joined from a room
-    directory entry. Built 2026-12-06 (M6 S5c): `reporting::ReportRoom`
-    in the navigator, which is the room list in this build (`space r r`
-    in `Navigator && !Input`), reports the selected room through the
-    browsed account, an invited room included since the navigator lists
-    invites (Q137); the dialog is the navigator's
-    (`kyubi.panel.navigator.<p>.report`, the snapshot's `report`).
-    Tests: `kyubi-ui`'s
+  - Reporting from a member list, and reporting a room the account has
+    not joined from a room directory entry. Built 2026-12-07 (M6 S6a,
+    the owner's decision of 2026-12-06 that M6 builds a member list
+    view): `reporting::ReportUser` in the members view (`space r u` in
+    `Members && !Input`, palette `Timeline || Members`) opens the report
+    dialog in the members panel for its selected member
+    (`kyubi.panel.members.<p>.report`, the model's `report`), and the
+    actor reports the member by its interned key
+    (`reporting::Subject::Member`, the user ID from the interner;
+    `ReportError::NoSuchMember` for a key it never made). Tests:
+    `kyubi-matrix`'s `reporting::a_member_is_reported_by_key`,
+    `kyubi-ui`'s
+    `workspace::view_tests::the_members_view_lists_the_room_and_reports_a_member`
+    and `kyubi-feature-reporting`'s module test (the binding); the
+    members view itself is the item "The members view" below. Left: a
+    T1b step that reports a member through `kyubi-ctl`. Built 2026-12-06
+    (M6 S5c): `reporting::ReportRoom` in the navigator, which is the
+    room list in this build (`space r r` in `Navigator && !Input`),
+    reports the selected room through the browsed account, an invited
+    room included since the navigator lists invites (Q137); the dialog
+    is the navigator's (`kyubi.panel.navigator.<p>.report`, the
+    snapshot's `report`). Tests: `kyubi-ui`'s
     `workspace::view_tests::the_navigator_reports_its_selected_room`,
     `kyubi-feature-reporting`'s module test (the binding), and the T1b
     step `report_from_navigator` in

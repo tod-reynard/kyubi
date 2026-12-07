@@ -93,6 +93,11 @@ pub const ACCOUNT_PIN_CHANGED: &str = "account.pin_changed";
 pub const ACCOUNT_PIN_FAILED: &str = "account.pin_failed";
 /// A room's pinned-events list was sent to the UI; `rows` counts it.
 pub const ACCOUNT_PINS_LISTED: &str = "account.pins_listed";
+/// A room's member list was read for the members view; `members` counts
+/// it.
+pub const ACCOUNT_MEMBERS_LISTED: &str = "account.members_listed";
+/// A room's member list could not be read; `reason` says why.
+pub const ACCOUNT_MEMBERS_FAILED: &str = "account.members_failed";
 /// An event-focused timeline opened (D68); `context` is how many events
 /// of context were asked for around the event.
 pub const ACCOUNT_FOCUS_OPENED: &str = "account.focus_opened";
@@ -308,6 +313,16 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_PINS_LISTED,
         level: "info",
         fields: &[("rows", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_MEMBERS_LISTED,
+        level: "info",
+        fields: &[("members", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_MEMBERS_FAILED,
+        level: "warn",
+        fields: &[("reason", "string")],
     },
     EventDecl {
         name: ACCOUNT_FOCUS_OPENED,

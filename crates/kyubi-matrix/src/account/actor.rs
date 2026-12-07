@@ -433,6 +433,15 @@ pub enum Command {
     Pins(PinCommand),
     /// Open or close an event-focused timeline (D68, `super::focused`).
     Focus(FocusCommand),
+    /// Read a room's joined members, for the members view
+    /// (`super::members`): from the store, or from the account's own
+    /// homeserver when the store does not hold them all.
+    Members {
+        /// The room.
+        room: RoomKey,
+        /// Answered with the members, in the SDK's order.
+        done: oneshot::Sender<super::members::MembersOutcome>,
+    },
     /// Send a report to the account's homeserver (features-and-mscs.md,
     /// Reporting).
     Report(ReportCommand),
@@ -1601,6 +1610,11 @@ async fn serve(mut actor: Actor) {
                 actor.focused.open(room, focus, event).await;
             }
             Command::Focus(FocusCommand::Close { focus }) => actor.focused.close(focus),
+            Command::Members { room, done } => {
+                let _busy = actor.busy.raise();
+                let listed = super::members::list(&actor.client, &actor.keys, room).await;
+                let _answered = done.send(listed);
+            }
             Command::Report(command) => {
                 let _busy = actor.busy.raise();
                 let timelines = &actor.timelines;
