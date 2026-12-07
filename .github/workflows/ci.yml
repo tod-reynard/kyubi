@@ -162,8 +162,8 @@ jobs:
   # T1b, the gui tier: the automation build in a live window, driven by
   # kyubi-ctl, under Xvfb with Mesa lavapipe (docs/testing-and-automation.md,
   # Tiers), started as a11y-linux.yml starts its window. It fails if the tier
-  # fails or did not run (a skipped tier exits 0). A trial until its first
-  # green run settles Q100: `gate` does not need it yet.
+  # fails or did not run (a skipped tier exits 0). Its green runs from
+  # 2026-12-07 answered Q100, and `gate` needs it since.
   gui-linux:
     runs-on: ubuntu-26.04
     steps:
@@ -260,11 +260,12 @@ jobs:
   # CI as the gate): it passes only when every job it needs passed. A job
   # skipped or cancelled fails it, so a run cut short never counts as green.
   # Requiring this one name keeps the ruleset unchanged when a job is added
-  # or a matrix entry renamed (the verify jobs' names carry a checksum). The
-  # trials gui-linux and gui-windows join `needs` once they have passed.
+  # or a matrix entry renamed (the verify jobs' names carry a checksum).
+  # gui-linux joined `needs` on 2026-12-07; the trial gui-windows joins once
+  # the owner agrees.
   gate:
     if: always()
-    needs: [fmt, lint, test, verify, e2e]
+    needs: [fmt, lint, test, verify, e2e, gui-linux]
     runs-on: ubuntu-26.04
     steps:
       - name: Every job this run needs passed

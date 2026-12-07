@@ -330,7 +330,7 @@ slug (`a-z`, `0-9`, `-`). Then:
    always runs; release-check.yml, fuzz.yml and a11y-linux.yml run when
    the commit touches their paths. Every run must conclude `success`;
    ci.yml's `gate` job is the check a ruleset on master is to require
-   once a test push has confirmed it (not on as of 2026-12-06).
+   once a test push has confirmed it (not on as of 2026-12-07).
 3. If a run fails, read `gh run view <id> --log-failed`, fix the cause
    in a new commit, push to the same `ci/<task>` and wait again. A
    failure in a test the change cannot reach may be a flake: rerun the
@@ -360,9 +360,10 @@ details, and how a docs-only commit fares, are in
   skips it, as of 2026-12-06), so a change that touches Tor runs
   `just e2e --tier tor` here; the `a11y` tier over UIA on Windows; the
   OS-level leak tier; and `--tier tor-live` (only with the user's
-  go-ahead for that run, D44). CI's gate runs mock, real and leak; the
-  gui tier runs in CI as a trial (`gui-linux` under Xvfb, `gui-windows`
-  in WSL2) that does not gate yet.
+  go-ahead for that run, D44). CI's gate runs mock, real and leak, and
+  the gui tier under Xvfb (`gui-linux`, since 2026-12-07); the gui tier
+  in WSL2 on Windows (`gui-windows`) runs as a trial that does not gate
+  yet.
 - A live session with `kyubi-ctl` for a change visible in the UI (see
   below), from the binaries CI built for the pushed commit.
 - `just leak-test` after a change to `kyubi-net`, `kyubi-matrix`'s
