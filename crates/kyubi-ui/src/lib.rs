@@ -54,12 +54,18 @@ use thiserror as _;
 use tracing as _;
 
 /// Initializes the components, then binds kyubi's keymap after theirs, so
-/// kyubi's bindings win at equal depth. `delivery` says whether desktop
-/// notifications reach the operating system: [`notify::Delivery::Withheld`]
-/// for an automation session, [`notify::Delivery::System`] otherwise.
-pub fn init(cx: &mut App, delivery: notify::Delivery) {
+/// kyubi's bindings win at equal depth: the default keymap of `preset`,
+/// the resolved `keymap.preset`, which takes effect at startup. `delivery`
+/// says whether desktop notifications reach the operating system:
+/// [`notify::Delivery::Withheld`] for an automation session,
+/// [`notify::Delivery::System`] otherwise.
+pub fn init(
+    cx: &mut App,
+    delivery: notify::Delivery,
+    preset: kyubi_settings::groups::KeymapPreset,
+) {
     gpui_component::init(cx);
-    keymap::bind_defaults(cx);
+    keymap::bind_preset(cx, preset);
     notify::init(cx, delivery);
 }
 

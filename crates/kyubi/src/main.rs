@@ -36,6 +36,7 @@ use kyubi_core::network::UrlParts;
 use kyubi_matrix::account::manager::Manager;
 use kyubi_matrix::account::{BackupDownload, Threading};
 use kyubi_matrix::storage::{AccountBook, SecretStore};
+use kyubi_settings::groups::KeymapPreset;
 use kyubi_settings::store::{AccountInfo, Context, Settings};
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
@@ -61,6 +62,9 @@ const BACKUP_DOWNLOAD: &str = "encryption.backup_download";
 /// new account's client's threading support (features-and-mscs.md, Threads).
 const THREADS_FLAG: &str = "features.threads";
 const THREADS_SUBSCRIPTIONS: &str = "threads.subscriptions";
+
+/// The default keymap's preset (D28), read once at startup.
+const KEYMAP_PRESET: &str = "keymap.preset";
 
 /// The command line.
 #[derive(Debug, Default)]
@@ -343,6 +347,22 @@ fn resolved_threading(settings: &Settings) -> Threading {
         }
     } else {
         Threading::Off
+    }
+}
+
+/// `keymap.preset` as the store resolves it, an application-scope setting
+/// (D28) read once: the default keymap of a session is bound at its start.
+/// The vim-like preset, the default, when the value does not resolve or is
+/// not `standard`: a keymap decides nothing the user's privacy rests on.
+fn resolved_keymap_preset(settings: &Settings) -> KeymapPreset {
+    let resolved = settings
+        .stack(&Context::Window {
+            profile: kyubi_core::settings::DEFAULT_PROFILE,
+        })
+        .and_then(|stack| stack.get(KEYMAP_PRESET));
+    match resolved {
+        Ok(resolved) if resolved.value.as_str() == Some("standard") => KeymapPreset::Standard,
+        _ => KeymapPreset::VimLike,
     }
 }
 
@@ -641,6 +661,8 @@ fn main() -> ExitCode {
     );
     // The linked feature modules, frozen and checked for duplicates
     // before the window opens: a refusal names every clash.
+    // The default keymap's preset, which takes effect at startup.
+    let preset = resolved_keymap_preset(&settings);
     let modules = match features::modules(cfg!(debug_assertions)) {
         Ok(modules) => modules,
         Err(reason) => return refuse(&reason),
@@ -656,7 +678,7 @@ fn main() -> ExitCode {
     // delivery a session gets is the core's answer (NT-19, D64).
     let delivery = kyubi_ui::notify::Delivery::for_session(automation.is_some());
     gpui_platform::application().run(move |cx: &mut gpui::App| {
-        kyubi_ui::init(cx, delivery);
+        kyubi_ui::init(cx, delivery, preset);
         gpui_tokio::init_from_handle(cx, handle.clone());
         cx.set_global(kyubi_ui::accounts::AccountsGlobal(Arc::clone(&manager)));
         cx.set_global(kyubi_ui::logs::LogRingGlobal(ring.clone()));

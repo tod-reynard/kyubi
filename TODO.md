@@ -227,13 +227,60 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 - [ ] The chord-only `standard` keymap preset
       ([D28](docs/architecture.md#decision-records),
-      [D50](docs/architecture.md#decision-records)). Only the vim-like
-      preset is built (`kyubi-ui`'s `keymap.rs`), and
-      `keymap.preset = standard` has nothing behind it. Done when
+      [D50](docs/architecture.md#decision-records)). Built 2026-12-07
+      (M6 R6-B): `kyubi-ui`'s `keymap.rs` holds both presets in one
+      table, each row marked with the presets that have it. `standard`
+      leaves out every row whose first keystroke is a bare printable key
+      or `space`, and `ctrl-,`, and adds D50's `secondary-shift-h`, `-l`
+      and `-j` (`workspace::FocusDock`), `secondary-shift-e`
+      (`OpenNavigator`) and `secondary-,` (`OpenSettings`), bound in
+      `Workspace` so that they work in text. `kyubi` reads
+      `keymap.preset` once at startup and binds that preset. Tests:
+      `kyubi-ui`'s `keymap::tests` (every row of each preset loads,
+      binding a preset adds exactly its rows, no `standard` binding
+      starts with a bare printable key or `space` as GPUI parses it,
+      D50's chords are in `standard` alone) and
+      `workspace::preset_tests` (each chord, typed in the composer, runs
+      its action; the palette lists every action the vim-like preset
+      binds and `standard` leaves unbound, except six that take
+      arguments, which the test names). Compiled under `just quick`;
+      CI's test job is their first run.
+
+      Left: `secondary-shift-o` and `secondary-shift-s` have no action
+      to bind (named layouts, below); the palette builds no action that
+      takes arguments, so `ToggleDock`, `ToggleDockAutoHide`,
+      `MoveToRegion`, `MoveGroupToRegion`, `timeline::React` and
+      `navigator::BrowseAccount` cannot be reached in `standard` (the
+      palette's preset entries, below); module fragments are bound
+      whatever the preset, `space` and bare keys included
+      ([Q202](docs/open-questions.md#for-the-user)); the `ctrl-w`
+      sequences stay in both presets
+      ([Q203](docs/open-questions.md#for-the-user)); and a preset changed
+      in a running session takes effect at the next start. Done when
       `standard` loads the chords of
       [The standard preset](docs/ui-and-keyboard.md#the-standard-preset)
       with no bare-key or `space` binding, and a test shows each listed
       chord dispatching its action and the palette reaching the rest.
+
+- [ ] Named layouts: open a preset or named layout, save the workspace
+      as one, and reset to `classic`
+      ([Layout presets and saved layouts](docs/ui-and-keyboard.md#layout-presets-and-saved-layouts)).
+      No action exists for them (2026-12-07), so the vim-like preset
+      binds no `space w o`, `space w s` or `space w r`, and the
+      `standard` preset's `secondary-shift-o` and `secondary-shift-s`
+      (D50) wait on them. Done when the three actions exist, each bound
+      in both presets as the tables give it, with a test that runs each.
+
+- [ ] The palette's preset entries for actions with arguments
+      ([Command palette](docs/ui-and-keyboard.md#command-palette)). The
+      palette lists only actions that build without arguments
+      (2026-12-07), so `workspace::ToggleDock`, `ToggleDockAutoHide`,
+      `MoveToRegion`, `MoveGroupToRegion`, `timeline::React` and
+      `navigator::BrowseAccount` have no palette route; in the
+      `standard` preset they have no binding either. `kyubi-ui`'s
+      `workspace::preset_tests` names them. Done when each is offered
+      with its preset arguments ("Toggle the left dock") and that test's
+      list of unreachable actions is empty.
 
 - [ ] The feature-unification audits as a recipe and a CI job
       ([dependencies.md](docs/dependencies.md#feature-unification-audits)).
