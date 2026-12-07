@@ -70,9 +70,9 @@ pub mod removal_actions {
 }
 
 /// The warning the dialog shows when the keys are at stake (ST-16).
-pub(super) const KEY_LOSS_WARNING: &str = "This is the account's last device and recovery is \
-     not set up: once it is removed, its encrypted history becomes unreadable everywhere. Set up \
-     recovery first, or go on with ctrl-enter.";
+pub(super) const KEY_LOSS_WARNING: &str = "This may be the account's last device without \
+     recovery set up (or that could not be checked): once it is removed, its encrypted history \
+     can become unreadable everywhere. Set up recovery first, or go on with ctrl-enter.";
 
 /// Where a removal dialog is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -383,6 +383,7 @@ impl Workspace {
         panel: u64,
         acct: kyubi_matrix::storage::AcctId,
         next: &RemovalNext,
+        window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
         self.removal.pending = self.removal.pending.saturating_sub(1);
@@ -391,6 +392,15 @@ impl Workspace {
                 self.removal.dialogs.remove(&panel);
                 if let Some(index) = self.accounts.iter().position(|a| a.acct == acct) {
                     self.account_removed(index, cx);
+                    // A panel of the account opened after `ClosePanels`,
+                    // while the run went on, closes now; the slot refuses
+                    // any further open.
+                    if let Ok(raw) = u32::try_from(index + 1)
+                        && self.layout.close_account(AcctRef::new(raw)).is_ok()
+                    {
+                        self.revision += 1;
+                    }
+                    self.sync_focus(window, cx);
                 }
                 self.notice = Some("Account removed".into());
             }
@@ -428,7 +438,10 @@ impl Workspace {
     /// The account at `index` is removed: its slot stays, marked removed
     /// and emptied, so no other account's index moves; every module hears
     /// of it once; the navigator browses a live account; nothing of the
-    /// account is selected any more.
+    /// account is selected any more. Its gate state goes back to none, so
+    /// a settings write resolves nothing for it: `resolve_account` waits
+    /// for server facts the stopped actor never sends, and no hook or
+    /// service follows `on_removed`.
     pub(super) fn account_removed(&mut self, index: usize, cx: &mut Context<'_, Self>) {
         let Some(model) = self.accounts.get_mut(index) else {
             return;
@@ -624,8 +637,9 @@ async fn run(
                 });
             }
             end => {
-                let _updated =
-                    this.update(cx, |this, cx| this.removal_ended(panel, acct, &end, cx));
+                let _updated = this.update_in(cx, |this, window, cx| {
+                    this.removal_ended(panel, acct, &end, window, cx);
+                });
                 return;
             }
         }

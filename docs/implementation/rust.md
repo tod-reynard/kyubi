@@ -681,7 +681,11 @@ Each sanctioned function carries
   (M5, 2026-12-02), which opens one only to the loopback harness
   homeserver.
 - **Blocking waits with no executor**: `std::thread::sleep` in
-  `kyubi-ctl` and in the T1b test's `pause`. Not network sites.
+  `kyubi-ctl` and in the T1b test's `pause`, and (2026-12-07) between
+  two tries of a removal's directory deletion in
+  `kyubi_matrix::account::removal`, which runs on a blocking thread of
+  the runtime while the stopped account's SQLite connections close. Not
+  network sites.
 - **The Tor helper** (M4, 2026-12-01; D5): no lint exception, because
   neither call is on the list, but two designed sites. `kyubi-net`'s
   supervisor (`kyubi_net::tor`) starts the helper process, only the

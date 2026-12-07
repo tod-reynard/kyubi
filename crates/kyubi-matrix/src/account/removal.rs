@@ -196,13 +196,33 @@ impl std::fmt::Debug for RemovalPlaces {
     }
 }
 
+/// How many times a directory deletion is tried, and the pause between two
+/// tries: about five seconds in all.
+const DELETE_TRIES: u32 = 25;
+const DELETE_PAUSE: std::time::Duration = std::time::Duration::from_millis(200);
+
 /// Deletes `<root>/accounts/<acct-id>/` and everything under it; a
-/// directory that is not there is deleted already.
+/// directory that is not there is deleted already. A failed deletion is
+/// tried again for a few seconds: the stopped account's SQLite connections
+/// close on a background thread (deadpool-sync 0.2.0), and Windows refuses
+/// to delete a file that is still open. Blocking.
 fn delete_account_dir(root: &Path, acct: AcctId, place: &'static str) -> Result<(), StepError> {
-    match std::fs::remove_dir_all(root.join("accounts").join(acct.to_string())) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(StepError::Directory(place, e)),
+    let dir = root.join("accounts").join(acct.to_string());
+    let mut tries = 1;
+    loop {
+        match std::fs::remove_dir_all(&dir) {
+            Ok(()) => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(_) if tries < DELETE_TRIES => {
+                tries += 1;
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "a removal's deletions run on a blocking thread, never on an executor"
+                )]
+                std::thread::sleep(DELETE_PAUSE);
+            }
+            Err(e) => return Err(StepError::Directory(place, e)),
+        }
     }
 }
 
