@@ -1333,6 +1333,39 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 text: shown(&s.text, clear),
             }),
         },
+        ModelSnap::Event {
+            account,
+            account_label,
+            room,
+            room_name,
+            opened_from,
+            state,
+            rows,
+            target,
+        } => PanelModel::Event {
+            account: format!("acct:{account}"),
+            account_label: shown(account_label, clear),
+            room: format!("room:{room}"),
+            room_name: shown(room_name, clear),
+            opened_from: (*opened_from).to_owned(),
+            state: (*state).to_owned(),
+            rows: rows
+                .iter()
+                .map(|r| RowSnapshot {
+                    reference: format!("msg:{}", r.key),
+                    from: r.sender.map(|s| format!("user:{s}")),
+                    own: r.own,
+                    state: r.state.to_owned(),
+                    failure: r.failure.map(str::to_owned),
+                    text: r.text.as_deref().map(|t| shown(t, clear)),
+                    undecryptable: r.undecryptable,
+                    pinned: r.pinned,
+                    pool: None,
+                    thread: None,
+                })
+                .collect(),
+            target: target.map(|k| format!("msg:{k}")),
+        },
         ModelSnap::ThreadList {
             account,
             account_label,

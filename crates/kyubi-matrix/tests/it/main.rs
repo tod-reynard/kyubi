@@ -17,6 +17,8 @@ mod device_name;
 mod facts;
 #[path = "../filter.rs"]
 mod filter;
+#[path = "../focused.rs"]
+mod focused;
 #[path = "../log_events.rs"]
 mod log_events;
 #[path = "../matrix_to.rs"]

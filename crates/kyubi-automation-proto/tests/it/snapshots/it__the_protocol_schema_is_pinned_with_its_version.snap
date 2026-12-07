@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 9,
+  "protocol_version": 10,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1181,6 +1181,64 @@ expression: schema
               "mark",
               "count",
               "mentions"
+            ]
+          },
+          {
+            "description": "An event panel (D68): an event a timeline had not loaded, with its\ncontext, seen through one account. Read-only.",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "event"
+              },
+              "account": {
+                "description": "`acct:<n>`: the account the panel is bound to.",
+                "type": "string"
+              },
+              "account_label": {
+                "description": "That account's label, or a length marker.",
+                "type": "string"
+              },
+              "room": {
+                "description": "`room:<k>`.",
+                "type": "string"
+              },
+              "room_name": {
+                "description": "The room's name, or a length marker.",
+                "type": "string"
+              },
+              "opened_from": {
+                "description": "`pinned` or `thread`: what the timeline opened it from.",
+                "type": "string"
+              },
+              "state": {
+                "description": "`loading`, `shown` or `failed`.",
+                "type": "string"
+              },
+              "rows": {
+                "description": "The rows, oldest first.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/RowSnapshot"
+                }
+              },
+              "target": {
+                "description": "`msg:<k>`: the focused event's row, once loaded.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "account",
+              "account_label",
+              "room",
+              "room_name",
+              "opened_from",
+              "state",
+              "rows"
             ]
           },
           {

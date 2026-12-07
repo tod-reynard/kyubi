@@ -18,10 +18,12 @@ use std::fmt::Write as _;
 
 use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 use kyubi_core::thread_rules::{ThreadBadge, ThreadMark, thread_badge};
+use kyubi_matrix::account::focused::FocusTarget;
 use kyubi_matrix::account::rows::{RootSummary, RowKey, RowThread, TimelineRow};
+use kyubi_matrix::account::threads::ThreadKey;
 
 use super::threads::{badge_text, mark_name};
 use super::{PanelKind, Workspace};
@@ -98,17 +100,16 @@ pub(super) fn snap(thread: &RowThread) -> RowThreadSnap {
 pub(super) enum RootRefusal {
     /// The row is not a thread reply.
     NotInThread,
-    /// The thread's root is not among the loaded rows. Jumping to an event
-    /// that is not loaded needs an event-focused timeline (TODO.md, the
-    /// threads module).
-    NotLoaded,
+    /// The thread's root is not among the loaded rows: it opens in an
+    /// event panel (D68, `focused.rs`).
+    NotLoaded(ThreadKey),
 }
 
 impl RootRefusal {
     fn text(self) -> &'static str {
         match self {
             Self::NotInThread => "Refused: that row is not in a thread",
-            Self::NotLoaded => "Refused: the thread's root is not loaded",
+            Self::NotLoaded(_) => "Refused: the thread's root is not loaded",
         }
     }
 }
@@ -130,7 +131,7 @@ pub(super) fn root_of<'a>(
     rows.into_iter()
         .find(|r| matches!(&r.thread, Some(RowThread::Root(s)) if s.thread == thread))
         .map(|r| r.key)
-        .ok_or(RootRefusal::NotLoaded)
+        .ok_or(RootRefusal::NotLoaded(thread))
 }
 
 impl Workspace {
@@ -181,7 +182,16 @@ impl Workspace {
     /// `timeline::SelectThreadRoot`: selects, in the focused timeline, the
     /// root of the thread that row `row`, or else the selected row, replies
     /// in. Says in the status line why it refuses.
-    pub(super) fn select_thread_root(&mut self, row: Option<u64>, cx: &mut Context<'_, Self>) {
+    /// `timeline::SelectThreadRoot`: selects the root of the thread `row`
+    /// (else the selected row) replies in, among the timeline's loaded
+    /// rows; a root the timeline has not loaded opens in an event panel
+    /// from the timeline (D68), and the timeline's selection stays.
+    pub(super) fn select_thread_root(
+        &mut self,
+        row: Option<u64>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let panel = self.layout.focused_panel();
         let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
             return;
@@ -199,13 +209,17 @@ impl Workspace {
             .accounts
             .get(account)
             .and_then(|m| m.timelines.get(&room))
-            .map_or(Err(RootRefusal::NotLoaded), |rows| {
+            .map_or(Err(RootRefusal::NotInThread), |rows| {
                 root_of(rows.iter(), row)
             });
         match found {
             Ok(root) => {
                 self.timeline_ui.entry(p).or_default().selected = Some(root);
                 self.data_revision += 1;
+            }
+            Err(RootRefusal::NotLoaded(thread)) => {
+                let target = FocusTarget::Thread(thread);
+                self.open_focused(panel, account, room, target, window, cx);
             }
             Err(refusal) => self.status = Some(refusal.text().into()),
         }
@@ -219,7 +233,7 @@ mod tests {
 
     use kyubi_core::thread_rules::{Subscription, UnreadCounts};
     use kyubi_matrix::account::rows::{RowContent, SendState};
-    use kyubi_matrix::account::threads::{ThreadInfo, ThreadKey};
+    use kyubi_matrix::account::threads::ThreadInfo;
 
     use super::*;
 
@@ -347,6 +361,9 @@ mod tests {
             root_of(rows.iter(), RowKey(9)),
             Err(RootRefusal::NotInThread)
         );
-        assert_eq!(root_of(rows.iter(), RowKey(4)), Err(RootRefusal::NotLoaded));
+        assert_eq!(
+            root_of(rows.iter(), RowKey(4)),
+            Err(RootRefusal::NotLoaded(ThreadKey(8)))
+        );
     }
 }

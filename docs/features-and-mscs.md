@@ -1779,8 +1779,10 @@ room-info updates; the timeline panel asks the core's `thread_badge` for
 the mark it draws under the row. With threads off, the "in thread" link
 under an inline reply is `timeline::SelectThreadRoot` (`g r`), a core
 timeline action because the module's actions are not installed there; it
-selects the root when the root is loaded. What is not built is in
-[TODO.md](../TODO.md), the threads module item.
+selects the root when the root is loaded, and opens a root that is not
+in an event panel beside the timeline
+([D68](architecture.md#decision-records), built 2026-12-07). What is not
+built is in [TODO.md](../TODO.md), the threads module item.
 
 ## Spaces
 
@@ -2084,12 +2086,16 @@ list arrives as rows keyed apart from the live timeline's and unpins);
 and the T1a test `pins::kyubi_pins_lists_and_unpins_against_tuwunel`.
 Built 2026-12-06: a pinned event's row is marked "pinned" from the
 room's pinned events, and `timeline::GoToPinned` (`g p`) selects the
-list's selected entry in the timeline where it is loaded. Not built:
-jumping to an event the timeline has not loaded, which needs an
-event-focused timeline and a decision on where it opens
-([Q152](open-questions.md#for-the-user)), and the MSC4238 pinned read
-marker, which is not planned for the first release
-([TODO.md](../TODO.md), Pinned events).
+list's selected entry in the timeline where it is loaded. Built
+2026-12-07: an event the timeline has not loaded opens in an event panel
+beside it ([D68](architecture.md#decision-records), answering
+[Q152](open-questions.md#for-the-user)): the actor's
+`kyubi_matrix::account::focused` opens an event-focused timeline
+(`TimelineFocus::Event`) on the entry's event, whose rows the panel
+draws read-only with the event selected
+([ui-and-keyboard.md](ui-and-keyboard.md)). Not planned for the first
+release: the MSC4238 pinned read marker ([TODO.md](../TODO.md), Pinned
+events).
 
 ## Reporting
 

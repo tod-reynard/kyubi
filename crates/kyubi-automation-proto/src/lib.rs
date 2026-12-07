@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 9;
+pub const PROTOCOL_VERSION: u32 = 10;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -531,6 +531,26 @@ pub enum PanelModel {
         /// waits for it.
         #[serde(default)]
         send_as: Option<SendAsSnapshot>,
+    },
+    /// An event panel (D68): an event a timeline had not loaded, with its
+    /// context, seen through one account. Read-only.
+    Event {
+        /// `acct:<n>`: the account the panel is bound to.
+        account: String,
+        /// That account's label, or a length marker.
+        account_label: String,
+        /// `room:<k>`.
+        room: String,
+        /// The room's name, or a length marker.
+        room_name: String,
+        /// `pinned` or `thread`: what the timeline opened it from.
+        opened_from: String,
+        /// `loading`, `shown` or `failed`.
+        state: String,
+        /// The rows, oldest first.
+        rows: Vec<RowSnapshot>,
+        /// `msg:<k>`: the focused event's row, once loaded.
+        target: Option<String>,
     },
     /// A room's thread list, seen through one account.
     ThreadList {

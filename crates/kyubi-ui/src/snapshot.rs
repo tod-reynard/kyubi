@@ -259,6 +259,27 @@ pub enum ModelSnap {
         /// waits for it.
         send_as: Option<SendAsSnap>,
     },
+    /// An event panel (D68): an event a timeline had not loaded, with its
+    /// context, seen through one account.
+    Event {
+        /// The account's position, from 1.
+        account: usize,
+        /// The account's label.
+        account_label: String,
+        /// The room's interned key.
+        room: u64,
+        /// The room's display name.
+        room_name: String,
+        /// What it was opened from: `pinned` (a pinned-events entry) or
+        /// `thread` (an "in thread" link, on the thread's root).
+        opened_from: &'static str,
+        /// `loading`, `shown` or `failed`.
+        state: &'static str,
+        /// The rows, oldest first.
+        rows: Vec<RowSnap>,
+        /// The focused event's row key, once loaded; it is the selected row.
+        target: Option<u64>,
+    },
     /// A room's thread list, seen through one account.
     ThreadList {
         /// The account's position, from 1.

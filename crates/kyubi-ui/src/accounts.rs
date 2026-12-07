@@ -300,6 +300,9 @@ impl AccountModel {
             | AccountEvent::Threads(_)
             // And a pinned-events list to the panels that show it.
             | AccountEvent::Pins(_)
+            // And an event-focused timeline to its event panel.
+            | AccountEvent::Focused(_)
+
             // And a notification's facts to the window's notifier.
             | AccountEvent::Notification(_)
             | AccountEvent::ServiceStatus { .. } => {}
