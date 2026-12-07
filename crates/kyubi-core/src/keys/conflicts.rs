@@ -1475,10 +1475,6 @@ pub proof fn lemma_kt17_a_binding_no_view_handles_is_found(
             })
         }),
 {
-    // A place is a `usize`: `spec_unhandled_at` reads the binding at
-    // `place as usize`, which is `place` only for a place a `usize` holds.
-    // Past `usize::MAX` the two readings differ: TODO.md, "A length bound
-    // for MB-1, MB-2 and KT-17".
     lemma_handled(probes, place as usize, probes.len() as int);
 }
 

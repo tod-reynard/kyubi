@@ -4378,4 +4378,6 @@ What is left:
       [verification-ledger.md](docs/verification-ledger.md), both now
       verified, whose Spec review fields give the reason and the
       wordings not taken; and the statements of MB-1, MB-2 and KT-17 in
-      [verification.md](docs/verification.md).
+      [verification.md](docs/verification.md). The `i <= usize::MAX`
+      test and the three comments went in the commit after the
+      amendment's, and the gate gave the same figures.
