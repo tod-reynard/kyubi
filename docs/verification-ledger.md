@@ -13362,13 +13362,18 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     findings together. The session was delegated, so the definition's
     effort (xhigh) did not apply: the harness ran it with a
     reasoning-effort setting of 80. No switch of model. The harness's
-    advisor tool was called once before anything was changed, with the
-    specifier's reading that the bound should be taken as proposed. It
-    agreed, and asked that the other wordings be weighed in this entry,
-    that the gate run in the crate before the records were written, that
-    the headings' anchors be checked before the outcome changed, and
-    that the same cast in KT-13 to KT-16 get a sentence. It changed no
-    line of the amendment.
+    advisor tool was called twice. The first call came before anything
+    was changed, with the specifier's reading that the bound should be
+    taken as proposed. It agreed, and asked that the other wordings be
+    weighed in this entry, that the gate run in the crate before the
+    records were written, that the headings' anchors be checked before
+    the outcome changed, and that the same cast in KT-13 to KT-16 get a
+    sentence. The second came after the commit of the amendment and the
+    one that took out the dead test. It found nothing that blocks them
+    and asked for three corrections to this entry, which a third commit
+    made: this count, the number of lemmas that take `spec_shown` (five,
+    where the entry said six), and the third run outside the crate.
+    Neither call changed a line of the amendment.
 
 - **Size**: 98 exec lines and 210 proof lines (61 spec, 149 proof, of
   which 108 are the six lemmas' statements), ratio 2.1, in the new
@@ -13409,15 +13414,19 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
   The review of the escalation: one session for this component and the
   keymap conflict findings, from about 15:02 UTC to the commit of the
-  amendment. Two runs of the release's `verus` binary outside the crate,
-  on the two modules alone. One, on the sources of the frozen-spec
-  commit (67 s; 37 verified and 31 errors, the 16 and 15 the entries
-  give), to read what that run said of the casts. One, on the sources of
-  the prover's tip with a lemma for each counterexample added (59 s; 91
-  verified and 3 errors): the three lemmas of the counterexamples and a
-  fourth about any list verified on the first run, and the 3 errors are
-  the three frozen lemmas. The gate with the amendment is in the entry
-  of the keymap conflict findings.
+  amendment. Three runs of the release's `verus` binary outside the
+  crate. One, on a file of five small lemmas about the cast (not timed;
+  4 verified and 1 error): `i as usize` is `i` in range, is a `usize`
+  and so not `i` past it, and the one error is the lemma that the cast
+  wraps, `((usize::MAX + 1) as usize) == 0`. The other two took the two
+  modules alone. One, on the sources of the frozen-spec commit (67 s; 37
+  verified and 31 errors, the 16 and 15 the entries give), to read what
+  that run said of the casts. One, on the sources of the prover's tip
+  with a lemma for each counterexample added (59 s; 91 verified and 3
+  errors): the three lemmas of the counterexamples and a fourth about
+  any list verified on the first run, and the 3 errors are the three
+  frozen lemmas. The gate with the amendment is in the entry of the
+  keymap conflict findings.
 
 - **Human help**: none.
 
@@ -13499,7 +13508,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     MB-2) covers more lists, but only ones no slice gives, and says less
     plainly which lists the lemma is about. The bound inside
     `spec_shown`, as `settings::stack::ordered_indices` carries its own,
-    would state it once for the six lemmas; but it changes the
+    would state it once for the five lemmas that take that function (all
+    but MB-4's, which is about three members); but it changes the
     postcondition of `member_order`, which is right for every slice as
     it stands, puts the bound out of a reader's sight in a closed
     function, and adds it to what the lemmas of MB-3, MB-5 and MB-6
@@ -14110,9 +14120,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - Review of the escalation: claude-fable-5-2, as the verus-specifier
     ([D71](architecture.md#decision-records)), in the session that
     reviewed the escalation of the member order (that entry's line gives
-    the harness, the worktree and the advisor's call): delegated, so the
-    definition's effort (xhigh) did not apply, and run by the harness
-    with a reasoning-effort setting of 80. No switch of model.
+    the harness, the worktree and the advisor's calls): delegated, so
+    the definition's effort (xhigh) did not apply, and run by the
+    harness with a reasoning-effort setting of 80. No switch of model.
 
 - **Size**: 368 exec lines and 692 proof lines (393 spec, 299 proof, of
   which 246 are the seven lemmas' statements), ratio 1.9, in the new
