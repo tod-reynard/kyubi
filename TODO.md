@@ -71,6 +71,25 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       gpui-component's CI. Done when a run passes everywhere it is meant
       to.
 
+- [ ] CI as the gate before master
+      ([D72](docs/architecture.md#decision-records),
+      [testing-and-automation.md](docs/testing-and-automation.md#ci-as-the-gate)).
+      Built locally on 2026-12-06 and not yet run: ci.yml and the
+      path-filtered workflows on `ci/**`, the `gate` job, the gui tier
+      under Xvfb in the Linux `e2e` job, the `gui-windows` job (the
+      Windows automation build as an artifact, then the gui tier in
+      WSL2), `just quick` (measured), `just ctl-fetch` and
+      `just e2e-up --fetched` (tested from a local directory only), and
+      AGENTS.md's landing steps. The session that built them could not
+      push. Left: the first `ci/*` run and its fixes; Q100 from the
+      Linux gui tier's first run; the Windows gui trial's result (keep
+      it and add it to `gate`'s `needs`, or drop the tier and keep the
+      build); `just ctl-fetch` end to end against a real artifact; the
+      four-push probe of a ruleset on a throwaway branch, then the
+      master ruleset turned on or the reason it stays off recorded. Done
+      when a commit has landed through a `ci/*` branch with every run
+      green and the ruleset's state is recorded with its evidence.
+
 - [ ] GitHub's Dependabot security update for `rsa` fails on every push
       to `master` (runs 47499688773, 47544222174 and 47627560085, from
       2026-12-05). Alert 1 (GHSA-c38w-74pg-36hr, RUSTSEC-2023-0071) is

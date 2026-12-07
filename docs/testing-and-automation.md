@@ -89,6 +89,8 @@ inference or a search snippet say so.
 - [Commands, CI and the pre-commit gate](#commands-ci-and-the-pre-commit-gate)
   - [Planned just recipes](#planned-just-recipes)
   - [CI matrix](#ci-matrix)
+  - [CI as the gate](#ci-as-the-gate)
+  - [CI-built binaries for live sessions](#ci-built-binaries-for-live-sessions)
   - [What an agent runs before committing](#what-an-agent-runs-before-committing)
 - [Open items](#open-items)
 - [Decision records](#decision-records)
@@ -1129,21 +1131,29 @@ skipped.
 |---|---|---|---|---|
 | T0 mock | `MatrixMockServer` and GPUI `TestAppContext`, all in-process | yes, nothing to install | yes | yes |
 | T1a real server, headless | a throwaway homeserver (tuwunel by default, continuwuity second), seeded; scripted matrix-sdk peers; kyubi's account actors through its real constructors, no window | tuwunel in a WSL2 distribution dedicated to the harness ([Q81](open-questions.md#for-the-user)) | no (see below) | every PR, tuwunel's binary run natively |
-| T1b real server, GUI | as T1a, plus the `kyubi` binary under automation in a live window | as T1a | no | nightly, pending [Q100](open-questions.md#settled-by-a-test-or-prototype) |
+| T1b real server, GUI | as T1a, plus the `kyubi` binary under automation in a live window | as T1a | a trial on every push since 2026-12-06: the `gui-windows` job, tuwunel in a WSL2 distribution setup-wsl installs; not yet run | every push since 2026-12-06, under Xvfb (the `e2e` job); its first run settles [Q100](open-questions.md#settled-by-a-test-or-prototype) |
 | T2 OAuth | tuwunel's built-in OAuth 2.0 server; then Synapse with Matrix Authentication Service and PostgreSQL for the tests that need MAS, such as [Q12](open-questions.md#settled-by-a-test-or-prototype). How the test drives MAS's login page is [Q97](open-questions.md#settled-by-a-test-or-prototype) | tuwunel as T1a; the MAS tests are skipped | no | nightly |
 | T3 leak | the [network-leak harness](#11-the-network-leak-harness) | in-process yes; OS-level with admin | yes | yes |
 
 GitHub-hosted Windows runners cannot run Linux containers or service
-containers (search snippet only, 2026-11-28), and a WSL2 distribution on
-them is untried, so T1a, T1b and T2 run in CI only on Linux. T1b needs
-GPUI's wgpu renderer to present a live window under Xvfb with Mesa
-lavapipe on a GitHub runner. The research leaves that open
-([research](research/testing-a11y-automation.md#open-questions)), so it
-is inferred, and T1b stays nightly until a first run settles
-[Q100](open-questions.md#settled-by-a-test-or-prototype). With no flags,
-`just e2e` runs T0, then probes for a homeserver runtime: the tuwunel
-binary on Linux, or the harness's WSL2 distribution with that binary on
-Windows. If none is found it writes
+containers (search snippet only, 2026-11-28), so T1a and T2 run in CI
+only on Linux. WSL2 is available on the hosted Windows runners from a
+later `windows-2022` image on, with no distribution installed (the
+[setup-wsl README](https://github.com/Vampire/setup-wsl), read
+2026-12-06), and ci.yml's `gui-windows` job tries T1b there in the
+distribution that action installs (`KYUBI_HARNESS_DISTRO`). T1b on Linux
+needs GPUI's wgpu renderer to present a live window under Xvfb with Mesa
+lavapipe on a GitHub runner. The a11y tier already does that
+([Q89](open-questions.md#settled-by-a-test-or-prototype), answered
+2026-12-03), with the window shown, since Xvfb has no window manager to
+draw a minimized one; ci.yml's `e2e` job runs T1b the same way
+(`KYUBI_E2E_WINDOW=shown`), and its first run settles
+[Q100](open-questions.md#settled-by-a-test-or-prototype). Screenshots
+are asserted only on Windows and macOS, where `screenshot` is built; on
+Linux the test logs what the call returned. With no flags, `just e2e`
+runs T0, then probes for a homeserver runtime: the tuwunel binary on
+Linux, or the harness's WSL2 distribution with that binary on Windows.
+If none is found it writes
 `SKIPPED tier=real reason=no-homeserver-runtime` to the console and to
 `target/e2e/summary.json`.
 
@@ -2941,9 +2951,11 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | `just test-ui` | the GPUI view tests alone, passing `SEED` and `ITERATIONS` through | toolchain |
 | `just snapshots` | `cargo insta pending-snapshots` | cargo-insta |
 | `just verify` | `cargo verus verify` with `--no-cheating` ([verification.md](verification.md#ci)) | Verus release |
-| `just check` | `md-check`, `skills-check`, format check, `lint`, `test`, `verify` | all of the above |
+| `just check` | `sweep`, `md-check`, `skills-check`, `reuse`, format check, `lint`, `deny`, `test`, `verify`, `erasure`: every job of `ci.yml` but `e2e`, here; since 2026-12-06 for reproducing a CI failure, not before each commit | all of the above |
+| `just quick` | the local checks before a commit goes to CI ([What an agent runs before committing](#what-an-agent-runs-before-committing)): `md-check`, `skills-check`, `reuse`, format check, clippy on both workspaces with warnings denied, `verify`, `erasure`, all built into `<checkout>/target/quick`, which every worktree shares (`KYUBI_QUICK_TARGET` names another); exists since 2026-12-06 | toolchain, Verus |
+| `just ctl-fetch [<commit>]` | downloads ci.yml's Windows automation build of a pushed commit and installs it in `target/kyubi-ctl/bin/dev/` ([CI-built binaries for live sessions](#ci-built-binaries-for-live-sessions)); exists since 2026-12-06 | `gh`, logged in; Windows |
 | `just e2e [--tier ..] [--server ..] [--scenario ..] [--keep]` | the [tiers](#tiers); writes `target/e2e/summary.json` with `SKIPPED` entries | for T1a, T1b and T2: the tuwunel binary on Linux, or the dedicated WSL2 distribution on Windows ([Q81](open-questions.md#for-the-user)); Docker on Linux for the Synapse and MAS tests |
-| `just e2e-up`, `just e2e-down` | the local homeserver stack alone | as above |
+| `just e2e-up`, `just e2e-down` | the local homeserver stack alone; with `--fetched`, using the seeder `just ctl-fetch` installed, so nothing is built | as above |
 | `just leak-test [--os]` | the [leak harness](#11-the-network-leak-harness) | sudo or admin for `--os` |
 | `just fuzz <target> [seconds]` | `cargo +<pinned nightly> fuzz run` in `fuzz/` | nightly and cargo-fuzz; on Windows, MSVC's AddressSanitizer runtime ([Q94](open-questions.md#settled-by-a-test-or-prototype)) |
 | `just kani` | Kani harnesses, if Kani is adopted | Linux or WSL |
@@ -2969,7 +2981,8 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | e2e T0 | yes | yes | yes | every PR |
 | wire identity ([layer 12](#12-what-kyubi-presents-on-the-wire)): User-Agent, header set, ClientHello, login body | yes | yes | yes | every PR |
 | e2e T1a (tuwunel, native binary) | | yes | | every PR |
-| e2e T1a (continuwuity), T1b (tuwunel, live window under Xvfb), T2 (tuwunel's OAuth server; MAS with Synapse) | | yes | | nightly |
+| e2e T1b (tuwunel, live window; under Xvfb on Linux, in WSL2 on Windows) | trial, every push | yes | | every push |
+| e2e T1a (continuwuity), T2 (tuwunel's OAuth server; MAS with Synapse) | | yes | | nightly |
 | leak in-process | yes | yes | yes | every PR |
 | leak OS-level | admin runner (unconfirmed) | sudo netns | | every PR touching `kyubi-net`, `kyubi-matrix` or `kyubi`; nightly |
 | fuzz smoke, then long runs | | yes | | PRs touching a parser; nightly |
@@ -2989,7 +3002,11 @@ turned every per-push macOS job away for capacity on 2026-12-02. A
 failed nightly run opens an issue labelled `ci-macos`, or comments on
 the open one; a run cancelled for want of a runner does not. The rows
 above marked for every PR are the plan; what `ci.yml` runs is the list
-in this paragraph.
+in this paragraph. Since 2026-12-06 it also runs on every push to a
+`ci/*` branch, its `e2e` job runs the gui tier under Xvfb, a
+`gui-windows` job builds the Windows automation binaries and tries the
+gui tier in WSL2, and a `gate` job sums the run up
+([CI as the gate](#ci-as-the-gate)).
 
 *Built, 2026-12-03:* the release-artifact row is
 `.github/workflows/release-check.yml`, which runs `just release-check`
@@ -3007,25 +3024,175 @@ rule does not filter loopback
 ([Q90](open-questions.md#settled-by-a-test-or-prototype), answered
 2026-12-02 by the `probe-q90` workflow).
 
+### CI as the gate
+
+**Decided** ([D72](architecture.md#decision-records), 2026-12-06). CI on
+GitHub, not the local machine, decides whether a commit may reach
+master. An agent commits locally, runs the cheap checks
+([below](#what-an-agent-runs-before-committing)), pushes the commit to a
+scratch branch `ci/<task>`, and waits for every workflow run that push
+started. If every run passed and master has not moved, it pushes the
+same commit to master, a fast-forward, and deletes the scratch branch;
+if master moved, it rebases its own commits onto it and pushes to the
+scratch branch again; if a run failed, it fixes the cause in a new
+commit and repeats. [AGENTS.md](../AGENTS.md#committing) has the
+commands.
+
+*Built, 2026-12-06:* ci.yml, release-check.yml, fuzz.yml and
+a11y-linux.yml run on pushes to `ci/**` as well as master. ci.yml has a
+job `gate` that needs every other job of the run except the
+`gui-windows` trial, and passes only when each of them succeeded; a job
+skipped or cancelled fails it. Master's ruleset is meant to require that
+one name, which a new job or a renamed matrix entry leaves unchanged
+(the verify jobs' names carry the Verus checksum). ci.yml has no path
+filter, so `gate` reports on every commit, documentation-only ones
+included: a required check that a path filter skipped would never
+report, and the push would wait for it for ever. A documentation change
+can fail a test anyway, since kyubi-e2e's inventory test reads
+`docs/implementation/rust.md` and `docs/privacy-and-security.md`.
+rust-cache saves caches only on master runs: a run restores only its own
+branch's caches and the default branch's (GitHub's
+[dependency caching reference](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache),
+read 2026-12-06), so a `ci/*` run reads master's caches, and caches it
+saved would serve nobody and evict master's from the repository's 10 GB.
+
+**Enforcement on GitHub.** GitHub's documentation says a
+required-status-check rule allows a direct push of a commit whose checks
+passed elsewhere: "After all required status checks pass, any commits
+must either be pushed to another branch and then merged or pushed
+directly to the protected branch"
+([About protected branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#require-status-checks-before-merging)),
+and for rulesets "Choose which status checks must pass before the ref is
+updated. When enabled, commits must first be pushed to another ref where
+the checks pass"
+([REST API endpoints for rules](https://docs.github.com/en/rest/repos/rules#create-a-repository-ruleset);
+both read 2026-12-06). A check is matched by its name on the commit,
+from any run, and a rule can pin its source to the GitHub Actions app
+(`integration_id` 15368, read from a check run's `app.id` on
+2026-12-06), so no one can set it by hand. The bypass list cannot tell
+agents from the owner, since agents push with the owner's credentials,
+so the ruleset would have none: the owner pushes through `ci/*` like
+everyone else, and keeps the escape hatch of an administrator, who can
+switch the ruleset off.
+
+*Status, 2026-12-06: not turned on.* The probe that should confirm the
+documented behaviour for this repository was not run: the agent session
+that built the flow had its pushes refused by its own permission
+settings, so no `ci/*` run and no test push happened. The probe, on a
+throwaway branch protected the same way (create the branch first, then
+the ruleset, so updates rather than creation are tested):
+
+1. push a commit with no checks: expected refused;
+2. push a commit whose `gate` passed on a `ci/*` branch: expected
+   accepted;
+3. push a tip whose `gate` passed but whose parent never ran CI: tells
+   whether the rule reads only the tip;
+4. push a documentation-only commit whose `gate` passed: expected
+   accepted.
+
+If it behaves as documented, the ruleset for master is created with
+`gh api repos/{owner}/{repo}/rulesets --method POST --input <file>`,
+from this body:
+
+```json
+{
+  "name": "master: CI gate",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": { "ref_name": { "include": ["refs/heads/master"], "exclude": [] } },
+  "bypass_actors": [],
+  "rules": [
+    { "type": "deletion" },
+    { "type": "non_fast_forward" },
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "strict_required_status_checks_policy": false,
+        "do_not_enforce_on_create": false,
+        "required_status_checks": [{ "context": "gate", "integration_id": 15368 }]
+      }
+    }
+  ]
+}
+```
+
+and switched off, should CI itself break, with
+`gh api repos/{owner}/{repo}/rulesets/<id> --method PUT -f enforcement=disabled`
+(`gh api repos/{owner}/{repo}/rulesets` lists the ID). Until then the
+gate is the agents' discipline alone.
+
+### CI-built binaries for live sessions
+
+*Built, 2026-12-06; not yet run in CI.* ci.yml's `gui-windows` job
+builds what `just automation-build` builds on Windows (`kyubi` with the
+automation feature under the dev profile, its build-ID sidecar, and
+`kyubi-ctl`) and the seeder `kyubi-e2e-seed`, and uploads them as the
+artifact `automation-windows-<sha>`, kept 14 days, before it tries the
+gui tier. `just ctl-fetch [<commit>]` (`scripts/ctl-fetch.sh`) finds a
+completed ci.yml run of that commit from a push (never a pull
+request's), downloads the artifact with `gh run download`, checks the
+binary against its sidecar, and installs the files in
+`target/kyubi-ctl/bin/dev/`, with a file `fetched` naming the commit.
+`just automation-build` removes that file when it replaces the binary.
+Then:
+
+```sh
+just ctl-fetch                   # the build of HEAD, once CI has run on it
+just e2e-up --fetched            # the harness, seeded by the fetched seeder
+target/kyubi-ctl/bin/dev/kyubi-ctl.exe --instance <yours> launch --fixture default
+```
+
+The binaries find their worktree at run time: `kyubi-ctl` and the seeder
+take the nearest directory above their own executable that holds this
+workspace (`kyubi_e2e_peer::workspace_root`), and fall back to the one
+they were built in only outside any worktree. So a binary built on a CI
+runner uses the local worktree's `target/`, harness port and fixture
+file. The fetched build is the pushed commit's, so a change visible in
+the UI is pushed to its `ci/<task>` branch first, fetched and checked
+live, and moved to master after.
+
 ### What an agent runs before committing
 
-**Proposed**, consistent with [AGENTS.md](../AGENTS.md#committing):
-`just fmt`, then the gate for the change, and commit only when it
-passes. A documentation-only commit runs `just md-check`,
-`just skills-check` and `just reuse`; every other commit runs
-`just check`, which includes the format check, `lint`, `test` (with the
-view tests) and `verify`. AGENTS.md says which files count as
-documentation. In addition:
+**Decided** with [D72](architecture.md#decision-records), consistent
+with [AGENTS.md](../AGENTS.md#committing): `just fmt`, then the local
+checks for the change, and commit only when they pass; CI then runs
+everything else before the commit may reach master
+([CI as the gate](#ci-as-the-gate)). A documentation-only commit runs
+`just md-check`, `just skills-check` and `just reuse`; every other
+commit runs `just quick`, which adds the format check, clippy on both
+workspaces with warnings denied, `verify` and `erasure`. AGENTS.md says
+which files count as documentation. `just check`, which links and runs
+the tests, is for reproducing a CI failure locally, no longer for every
+commit.
+
+*Measured 2026-12-06*, one run on the Windows development machine (a
+laptop-class machine) while another project's builds shared it: a cold
+`just quick`, with `target/quick` empty and the cargo registry already
+downloaded, took 25 min 27 s of wall time and left `target/quick` at 3.2
+GB. Of that, the Markdown, REUSE and format checks took about 3.5
+minutes, clippy 10 min 48 s on the root workspace and 6 min 3 s on
+`tor/`, Verus 3 min 8 s on `kyubi-core` and 1 min 3 s on `kyubi-socks`,
+and the erasure builds under a minute. A warm run after edits to three
+crates took 4 min 18 s, of which Verus, which proves everything again,
+took about 2.5 minutes. A cold `just check` builds GPUI, matrix-sdk and
+arti, takes several tens of minutes, and needs about 10 GB a worktree.
+
+In addition:
 
 - a change to `kyubi-net`, `kyubi-matrix`, the Tor helper or any egress
   path runs `just leak-test`, and `just leak-test --os` where the
-  machine allows it; otherwise the commit message says it was not run;
+  machine allows it; otherwise the commit message says it was not run
+  (CI runs the in-process leak tier on every push);
 - a change to a parser runs `just fuzz <target> 60` for the targets it
-  touches, where nightly is available;
+  touches, where nightly is available (fuzz.yml runs every target for 60
+  seconds on a push that touches a fuzzed parser);
 - a change visible in the UI is checked once in a live automation
-  session with `kyubi-ctl` (`just dev-run`, then the subcommands of
-  [the agent loop](#the-agent-loop)), and the commit message says which
-  subcommands were driven and against which scenario;
+  session with `kyubi-ctl` before it reaches master: from the build CI
+  made of its `ci/<task>` push
+  ([CI-built binaries](#ci-built-binaries-for-live-sessions)), or from
+  `just dev-run`, then the subcommands of
+  [the agent loop](#the-agent-loop), and the commit message or the
+  report says which subcommands were driven and against which scenario;
 - a change that verifies a component or a verified island, or tries to
   and fails, adds its entry to
   [verification-ledger.md](verification-ledger.md) in the same commit

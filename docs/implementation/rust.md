@@ -1214,8 +1214,10 @@ the skill.
   [Formatting](#formatting). Every recipe runs for both workspaces;
   `cargo deny` runs as `cargo deny check` and
   `cargo deny --manifest-path tor/Cargo.toml check`.
-- **Edit loop.** `cargo check`, then `just check` before a commit. For a
-  build or test you repeat, select by filter, not by `-p`:
+- **Edit loop.** `cargo check`, then `just quick` before a commit, which
+  CI checks in full before it reaches master
+  ([AGENTS.md, Committing](../../AGENTS.md#committing)). For a build or
+  test you repeat, select by filter, not by `-p`:
   `cargo nextest run --workspace -E 'package(kyubi-net)'` and
   `cargo build --workspace --bin <name>` reuse what `just check` built,
   while `-p` resolves features over that package alone and builds a
@@ -1240,9 +1242,10 @@ the skill.
 **Writing.** Apply the placement test before each new function. Rust
 work is done when, for every workspace it touched, the format check,
 clippy and rustdoc with `CARGO_BUILD_WARNINGS=deny`, nextest plus
-`cargo test --doc`, and `cargo deny check` pass, on Windows, through
-`just check`. The commit rules and the extra checks for network, parser,
-UI, verification and logging changes are in
+`cargo test --doc`, and `cargo deny check` pass, on Linux and Windows,
+in CI's run on the commit (`just check` runs the same locally). The
+commit rules and the extra checks for network, parser, UI, verification
+and logging changes are in
 [testing-and-automation.md, What an agent runs before committing](../testing-and-automation.md#what-an-agent-runs-before-committing)
 and [AGENTS.md, Committing](../../AGENTS.md#committing).
 
