@@ -2602,7 +2602,11 @@ session:
   and `join <room>`, after which the peer's device logs out; since
   2026-12-03 `react <room> <text> --key <key>`, and each peer keeps its
   device in a peer store between calls (below), where before each call
-  logged in a new device;
+  logged in a new device; since 2026-12-07
+  `verify <room> [<other role>]`, the peer's whole side of an emoji
+  verification in one call
+  ([kyubi-ctl.md](implementation/kyubi-ctl.md)), not yet run against a
+  live instance;
 - `kyubi-ctl fixture reset` stops this instance's kyubi, deletes its
   isolated data root (never another instance's) and starts it again. The
   peer stores live in that root too, so after a reset the peers log in
@@ -2655,11 +2659,11 @@ peer therefore keeps one device and its keys across calls, as a fixture
 account keeps its own through the fixture credential store. A flow with
 several steps on the peer's side, such as SAS verification, runs as one
 invocation that plays the peer's whole side
-(`kyubi-ctl peer peer-a verify --accept --timeout 60s`); the agent
-starts it in the background, drives kyubi's side with `do` and
-`snapshot`, and reads the peer's result when it exits. Whether
-matrix-sdk's in-memory verification state would survive across separate
-peer processes is not relied on.
+(`kyubi-ctl peer peer-a verify <room> kyubi-a --timeout 300s`, built
+2026-12-07 with that shape); the agent starts it in the background,
+drives kyubi's side with `do` and `snapshot`, and reads the peer's
+result when it exits. Whether matrix-sdk's in-memory verification state
+would survive across separate peer processes is not relied on.
 
 Each `peer` invocation holds a lock file in the peer's directory for its
 whole run. Without it, a background `verify` and a foreground `send` for

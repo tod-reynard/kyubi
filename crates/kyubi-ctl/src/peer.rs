@@ -12,6 +12,11 @@
 //! call and a foreground one for the same peer never open one crypto store
 //! from two processes; a call that cannot take the lock within its timeout
 //! fails with `Busy`.
+//!
+//! `verify` plays the peer's whole side of an emoji verification in one
+//! call, which an agent starts in the background (with a `--timeout` of a
+//! few minutes: an in-room step has needed up to 150 seconds, Q125) while
+//! it drives the app's side with `do` and `snapshot`.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -27,6 +32,74 @@ pub(crate) struct Call<'a> {
     pub(crate) room: &'a str,
     pub(crate) text: Option<&'a str>,
     pub(crate) key: &'a str,
+}
+
+/// `peer <role> verify <room> [<other role>]`: the peer's whole side of an
+/// emoji verification with another user in `<room>`
+/// (`kyubi_e2e_peer::verify`). With `<other role>` the peer asks that user
+/// to verify and starts SAS once they accept; without, it accepts the first
+/// request in the room and the SAS the other side starts. The emoji are
+/// printed to stderr as one JSON line the moment the peer sees them, before
+/// it confirms, so a driver reading the background call's output can
+/// compare them with the app's snapshot; the answer gives them again.
+async fn verify(
+    peer: &kyubi_e2e_peer::Peer,
+    seeded: &kyubi_e2e_peer::Fixture,
+    password: &str,
+    call: &Call<'_>,
+    target: &kyubi_e2e_peer::FixtureRoom,
+    timeout: Duration,
+) -> Result<Value, Failure> {
+    use kyubi_e2e_peer::verify::{Emoji, Side, Verify};
+    use std::io::Write as _;
+
+    let side = match call.text {
+        Some(other) => Side::Request(
+            seeded
+                .user(other)
+                .ok_or_else(|| Failure::new(2, "Usage", "the fixture has no user with that role"))?
+                .user_id
+                .clone(),
+        ),
+        None => Side::Answer,
+    };
+    let emoji_json = |emoji: &[Emoji]| {
+        emoji
+            .iter()
+            .map(|e| json!({ "symbol": e.symbol, "description": e.description }))
+            .collect::<Vec<_>>()
+    };
+    let role = call.role;
+    let done = Verify {
+        peer,
+        room: &target.room_id,
+        side,
+        password,
+        timeout,
+    }
+    .run(|emoji| {
+        let line = json!({ "peer": role, "emoji": emoji_json(emoji) });
+        let mut err = std::io::stderr().lock();
+        let _written = writeln!(err, "{line}");
+        let _flushed = err.flush();
+    })
+    .await
+    .map_err(|e| match e {
+        kyubi_e2e_peer::PeerError::Timeout(what) => Failure::new(
+            1,
+            "Timeout",
+            format!("the verification stopped waiting for {what}"),
+        ),
+        other => Failure::new(1, "Failed", other.to_string()),
+    })?;
+    Ok(json!({
+        "peer": call.role,
+        "verified": done.done,
+        "identity_verified": done.identity_verified,
+        "emoji": emoji_json(&done.emoji),
+        // What the call leaves behind for the rest of the seed.
+        "set_up": ["cross_signing", "direct_room"],
+    }))
 }
 
 /// The peer's directory, owner-only, and the lock held on it.
@@ -73,12 +146,12 @@ pub(crate) fn run(
     };
     if !matches!(
         call.verb,
-        "send" | "wait" | "react" | "pin" | "invite" | "join" | "link"
+        "send" | "wait" | "react" | "pin" | "invite" | "join" | "link" | "verify"
     ) {
         return Err(Failure::new(
             2,
             "Usage",
-            "peer takes `send`, `wait`, `react`, `pin`, `invite`, `join` or `link`",
+            "peer takes `send`, `wait`, `react`, `pin`, `invite`, `join`, `link` or `verify`",
         ));
     }
     let seeded = crate::load_fixture(fixture_file, fixture)?;
@@ -184,6 +257,12 @@ pub(crate) fn run(
                     .map_err(failed)?;
                 Ok(json!({ "peer": call.role, "room": room, "linked": true }))
             }
+            "verify" => verify(&peer, &seeded, &user.password, call, target, timeout)
+                .await
+                .map(|mut out| {
+                    out["room"] = json!(room);
+                    out
+                }),
             "invite" => {
                 let other = seeded.user(needs_text()?).ok_or_else(|| {
                     Failure::new(2, "Usage", "the fixture has no user with that role")

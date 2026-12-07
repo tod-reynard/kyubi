@@ -261,18 +261,21 @@ enum Command {
     Peer {
         /// The peer's role in the fixture, such as `peer-a`.
         role: String,
-        /// `send`, `wait`, `react`, `pin`, `invite`, `join` or `link`.
+        /// `send`, `wait`, `react`, `pin`, `invite`, `join`, `link` or
+        /// `verify`.
         verb: String,
         /// The room's name in the fixture, such as `general`.
         room: String,
         /// The text for `send` and `wait`; the text of the message to react
         /// to, for `react`, or to pin, for `pin`; the invited role for
-        /// `invite`; the linked room's name for `link`.
+        /// `invite`; the linked room's name for `link`; for `verify`, the
+        /// role the peer asks to verify, or none to answer a request.
         text: Option<String>,
         /// The reaction's key, for `react`.
         #[arg(long, default_value = "\u{1f44d}")]
         key: String,
-        /// How long to wait, for the text and for a busy peer, with a unit.
+        /// How long to wait, for the text and for a busy peer, with a unit;
+        /// for `verify`, for the whole flow (give minutes: Q125).
         #[arg(long, default_value = "30s")]
         timeout: String,
     },
