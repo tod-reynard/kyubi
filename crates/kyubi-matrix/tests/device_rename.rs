@@ -29,7 +29,7 @@ fn local() -> [String; 2] {
 async fn account(expected: u64) -> (MatrixMockServer, Client) {
     let server = MatrixMockServer::new().await;
     Mock::given(method("PUT"))
-        .and(path_regex(r"/_matrix/client/v3/devices/"))
+        .and(path_regex(r"/devices/"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
         .expect(expected)
         .mount(server.server())

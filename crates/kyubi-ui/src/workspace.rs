@@ -2198,6 +2198,13 @@ impl Workspace {
                     .flex_row()
                     .gap_2()
                     .when(chosen, |d| d.bg(t.accent_bg))
+                    .on_a11y_action(
+                        gpui::AccessibleAction::Click,
+                        a11y::select_handler(
+                            Some(p),
+                            Box::new(account_manager::manager_actions::Select { account: i + 1 }),
+                        ),
+                    )
                     .child(a.label.clone())
                     .child(div().text_color(t.muted).child(state))
             }));
@@ -3092,6 +3099,14 @@ impl Render for Workspace {
             .on_action(cx.listener(
                 |this, _: &account_manager::manager_actions::SelectPrev, _, cx| {
                     this.step_manager(Step::Prev, cx);
+                },
+            ))
+            .on_action(cx.listener(
+                |this, a: &account_manager::manager_actions::Select, _, cx| {
+                    let at = a.account.checked_sub(1).and_then(|i| u32::try_from(i).ok());
+                    if let Some(at) = at {
+                        this.step_manager(Step::To(at), cx);
+                    }
                 },
             ))
             .on_action(cx.listener(
