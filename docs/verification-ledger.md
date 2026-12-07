@@ -13394,8 +13394,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Unsupported features met**: none new. A closed specification
   function of another module (`rich_text`'s `spec_luminance` and
   `spec_contrast_ok`) cannot be unfolded here, so what this module needs
-  to know of them is stated by lemmas of that module. `matches` with
-  `&&` inside `||` needs its parentheses, as after `==>`.
+  to know of them is stated by lemmas of that module.
 
 - **Trusted assumptions added**: none.
 
@@ -13674,29 +13673,38 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   source, by the definition the first entry of 2026-11-29 gives.
   `fmt.rs` gained the types' `Debug` impls.
 
-- **Effort**: about fifty minutes of one session for this component, its
-  documents and its tests, spread over the gates of the entries before
-  this one. The module was drafted outside the crate, with the release's
+- **Effort**: about twenty-five minutes of one session for this
+  component, its documents and its tests (from the draft at about 12:35
+  to the commit at 13:02 UTC), part of it while the gate of the entry
+  before this one ran; the entry first said fifty minutes and four runs,
+  which the commit after the frozen spec corrected from the files'
+  times. The module was drafted outside the crate, with the release's
   `verus` binary and the API-safety check on a root file that holds it
-  alone (about 4 s a run). Four runs: the first gave 33 verified and 14
+  alone (about 4 s a run). Three runs: the first gave 33 verified and 14
   errors, none a well-formedness, trigger or API-safety error; the other
-  three followed changes of the exec helpers that clippy asks for (a
-  `let ... else`, two `if let` with one `if` inside, and an `if` with
-  one `if let` inside). In the crate, the gate in this worktree's own
-  build directory gave 3,243 verified and 53 errors: the 38 of the four
+  two followed two rounds of changes to the exec helpers and ended at 35
+  verified and 15 errors. The first round took a `let ... else` out
+  before clippy saw it; the second followed clippy's `collapsible_if`,
+  which refused two `if let` with one `if` inside and an `if` with one
+  `if let` inside. In the crate, the gate in this worktree's own build
+  directory gave 3,243 verified and 53 errors: the 38 of the four
   entries before this one and 15 here, which are 14 postconditions and 4
-  index bounds in the eight functions (seven of them with a loop,
-  counted apart) and five lemmas above.
+  index bounds in the eight functions and five lemmas above, Verus
+  counting two loops apart (`first_clash`'s and `override_at`'s, each
+  with an index bound of its own). This sentence first said "seven of
+  them with a loop, counted apart", which the commit after the frozen
+  spec corrected from the gate's log.
 
 - **Human help**: none.
 
 - **Unsupported features met**: clippy's `collapsible_if` asks for a
   `let` chain where an `if let` holds one `if`, and where an `if` holds
-  one `if let`; Verus refuses a `let` chain. Each test went into a
+  one `if let`; that Verus refuses a `let` chain is the companion's
+  finding of 2026-12-05 and was not tried again. Each test went into a
   private function (`owned_by`, `unhandled_at`). A `let ... else`
-  verifies and passes the API-safety check, and was written as a `match`
-  on a pair of options, the form the companion gives for clippy's
-  `manual_map`.
+  verified and passed the API-safety check in the draft; it was taken
+  out before clippy ran, on the companion's gotcha 14, and is written as
+  a `match` on a pair of options.
 
 - **Trusted assumptions added**: none.
 

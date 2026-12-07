@@ -1118,7 +1118,7 @@ document in brackets at the end of an entry is the one that raised it.
   `code_background` or a token a design language adds (text on
   `accent`): should any of them be? The answer goes with
   [Q117](#for-the-user), since the built-in themes must pass the check.
-  [verification.md, ui-and-keyboard.md, design-language.md]
+  [verification.md, ui-and-keyboard.md]
 
 - **Q178. How does the members view order and filter a room's members?**
   The design says only that the view lists them and that creators are
