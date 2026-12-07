@@ -11549,21 +11549,27 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - Proof: claude-opus-5-5, as the verus-prover
     ([D71](architecture.md#decision-records)), in a T3 Code child task
     (Claude Code harness) in a git worktree of its own, made from master
-    and brought to the frozen specs by a fast-forward. The brief and the
-    agent definition name the effort xhigh, but the session was a
-    delegated task told to read the definition, not one started from it,
-    and it does not show the reasoning-effort setting the harness gave
-    it. No switch of model and no escalation to the specifier. The proof
-    is a loop invariant for `panel_numbered` (no panel before the loop's
-    place has the number); a private helper lemma,
-    `lemma_ct12_numbered_among_the_first`, that states the pass's
-    clauses for the first `n` panels by induction over `n`, which
-    `panel_numbered` calls at both of its returns and the public lemma
-    calls on the whole list; and a call of the public lemma ahead of
-    `find_panel`'s `match`. The harness's advisor tool reviewed the plan
-    for this run's three components (this one, RL-20 and the timeline
-    list) once, before any proof was written, and named the shapes the
-    proofs took.
+    and brought to the frozen specs by a fast-forward. The session was a
+    delegated task told to read the agent definition and follow it, not
+    one started from that definition, so the definition's effort
+    (xhigh), which the brief also named, did not apply: the harness ran
+    it with a reasoning-effort setting of 40. No switch of model and no
+    escalation to the specifier. The proof is a loop invariant for
+    `panel_numbered` (no panel before the loop's place has the number);
+    a private helper lemma, `lemma_ct12_numbered_among_the_first`, that
+    states the pass's clauses for the first `n` panels by induction over
+    `n`, which `panel_numbered` calls at both of its returns and the
+    public lemma calls on the whole list; and a call of the public lemma
+    ahead of `find_panel`'s `match`. The harness's advisor tool reviewed
+    the plan for this run's three components (this one, RL-20 and the
+    timeline list) once, before any proof was written, and named the
+    shapes the proofs took. Corrected later on 2026-12-07, in the commit
+    after the proofs: as first committed, this line said that the
+    session did not show its reasoning-effort setting. The advisor,
+    reviewing the commit once more, found the setting (40) in the
+    session's system turns. It is the mistake the prover's earlier run
+    of this date made and corrected in its own entries, and the
+    experiment reads this line.
 
 - **Size**: 31 exec lines and 90 proof lines (33 spec, 57 proof, of
   which 36 are the two lemmas' statements), ratio 2.9, all added to

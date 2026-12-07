@@ -637,7 +637,11 @@ day:
   vstd's `axiom_spec_len` is triggered by that term (inferred, not
   isolated by a run); `selection_after`, which never calls
   `before.len()`, needed `assert(before@.len() == before.len())` for
-  `was + 1`.
+  `was + 1`. The frozen-spec gate reported the overflow in
+  `move_selection` with the same call in place, beside that function's
+  failing postconditions, so it was most likely a report that follows a
+  failure in the same function (the finding of 2026-12-06), not an open
+  obligation.
 - **A proof function that returns a value gives an `exists` its
   witness.** `timeline_list`'s TL-10 clause (`exists` an old row with
   the key) was proved through private lemmas that return the old row's
