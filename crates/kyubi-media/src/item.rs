@@ -11,7 +11,7 @@
 //! core holding them". [`Prepared`] is that item. Its fields are private
 //! and only [`Prepared::new`] builds one, from the bytes the user gave and
 //! the processing step's answer, so the inventory the permit reads and the
-//! bytes the upload sends come from the same run of [`crate::process`]:
+//! bytes the upload sends come from the same run of [`crate::process()`]:
 //! the processed bytes and their re-parse after a strip, the item's own
 //! bytes and inventory when it was left as it is. Nothing outside this
 //! crate can pair one item's inventory with another's bytes. The handle is
@@ -66,7 +66,7 @@ impl Prepared {
     ///
     /// # Errors
     ///
-    /// What [`crate::process`] returns: the step could not do what the core's
+    /// What [`crate::process()`] returns: the step could not do what the core's
     /// action answered, so there is nothing to upload.
     pub fn new(bytes: Vec<u8>, settings: Settings) -> Result<Self, MediaError> {
         let (sniffed, outcome) = process(&bytes, settings)?;
