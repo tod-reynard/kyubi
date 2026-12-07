@@ -2487,7 +2487,7 @@ What is left:
     `host::tell`, since 2026-12-06), tested 2026-12-07 (M6 R1-C) by
     `confirm::a_poll_send_that_fails_after_the_confirmation_is_told`;
   - edits are not built; when they are, they take a permit too (the open
-    item "Message edits take the send-as permit" below);
+    item "Message edits take the send-as permit" under Verified core);
   - a `kyubi-ui` view test of the confirmation dialogs (the draft kept,
     `send_as::Confirm` resending with the confirmation, `Cancel`
     dropping it and keeping a reply's target), for the timeline and the
