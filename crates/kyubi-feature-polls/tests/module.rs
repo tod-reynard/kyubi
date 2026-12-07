@@ -125,7 +125,8 @@ fn the_module_claims_the_start_and_aggregates_the_rest() {
     let mut actions: Vec<_> = claims.actions.iter().map(|(_, n)| *n).collect();
     actions.sort_unstable();
     assert_eq!(actions, ["polls::Create", "polls::End", "polls::Vote"]);
-    assert_eq!(claims.commands, []);
+    let commands: Vec<_> = claims.commands.iter().map(|(_, n)| *n).collect();
+    assert_eq!(commands, ["poll"], "the module registers /poll");
     let bindings: Vec<_> = claims.bindings.iter().map(|(_, (_, keys))| *keys).collect();
     assert_eq!(
         bindings,
