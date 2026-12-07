@@ -11483,3 +11483,133 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   throughout, so the module needs neither `str::chars` nor a comparison
   of two `String`s, both of which panic the API-safety check
   (docs/implementation/verus.md).
+
+### 2026-12-07, kyubi-ctl's decisions (the panel a ref names), not verified
+
+- **Component and properties**:
+  [35. kyubi-ctl's decisions](verification.md#35-kyubi-ctls-decisions),
+  in `kyubi-core::ctl`. This entry continues
+  [the one that specified and proved CT-1 to CT-11](#2026-12-07-kyubi-ctls-decisions-verified).
+  Attempted, new: CT-12, `find_panel`. The shell agent that wired
+  `kyubi-ctl` to the core found that its own `find_panel` still compares
+  a full ref's view with the view of the panel of its number, for
+  `do --panel` and `snapshot --panel`, and listed it in TODO.md for the
+  specifier.
+  - `find_panel` takes the layout's panels as `PanelSeen` (number and
+    view) and a ref's number and named view as parsed. Its `ensures`
+    gives the answer as `spec_find_panel`, a pass over the panels for
+    the first of the number and then a check of the view
+    (`spec_panel_numbered`, `spec_view_allows`), and spells it out: the
+    panel found has the number, none before it has, and its view is the
+    one the ref names, if it names one; and a ref that names no view
+    finds a panel exactly when one has its number.
+  - `lemma_ct12_a_ref_finds_the_panel_of_its_number_and_view` states the
+    same of the specification function, and that a ref with a view finds
+    the panel its bare number finds, when that panel has the view, and
+    nothing otherwise.
+  - `lemma_ct12_the_focus_matches_a_ref_that_finds_the_focused_panel`
+    ties it to CT-5: where the focus carries the view of the panel of
+    the focused number, `spec_focus_matches` of a panel's ref holds
+    exactly when the ref gives the focused number and finds a panel.
+
+  Proved at the frozen-spec commit, without a hint: the private
+  `view_allows` and the lemma that ties CT-12 to CT-5. Not proved, left
+  to the verus-prover, each failing on postconditions alone: the private
+  `panel_numbered` (its loop has a `decreases` and no invariant),
+  `find_panel` and
+  `lemma_ct12_a_ref_finds_the_panel_of_its_number_and_view`. So CT-12 is
+  not proved yet.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)) in a T3 Code child task
+    (Claude Code harness) in a git worktree of its own. The session was
+    a delegated task told to read the agent definition and follow it,
+    not one started from that definition, so the definition's effort
+    (xhigh) did not apply: the harness ran it with a reasoning-effort
+    setting of 80. No switch of model. An API overload stopped the
+    session once, after the checks below had run and before the commit;
+    it went on from the worktree as it was. The harness's advisor tool,
+    a reviewer model whose ID the session does not show, reviewed the
+    plan for this task's three specifications (this one, RL-20 and
+    component 36) once, before any of them was written. Of this one it
+    said only to add no field to `FocusSeen` and no variant to
+    `FocusRef`, which the shell matches on, so that the specification
+    lands without a change to `kyubi-ctl`; the function takes its own
+    `PanelSeen`.
+  - Proof: not written yet.
+
+- **Size**: 31 exec lines and 90 proof lines (33 spec, 57 proof, of
+  which 36 are the two lemmas' statements), ratio 2.9, all added to
+  `ctl.rs`. Counted by hand from the diff, by the definition the first
+  entry of 2026-11-29 gives. `fmt.rs` gained `PanelSeen`'s `Debug` impl.
+
+- **Effort**: about half an hour of one session, after the reading for
+  the three specifications. The addition was checked outside the crate
+  first, with the release's `verus` binary and the API-safety check on a
+  root file that holds `ctl` and a copy of `bytes_eq` (about 10 s a
+  run): one run, 59 verified and 4 errors, all postconditions and none a
+  well-formedness, trigger or API-safety error. In the crate, the gate
+  in a build directory of this worktree's own gave 3,101 verified and 4
+  errors: the three functions above, `panel_numbered` counted twice,
+  once for its loop.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none new. A `match` arm with a guard
+  that calls a private exec function and indexes a slice
+  (`Some(at) if view_allows(view, panels[at]) => ..`) verifies its
+  bounds from the callee's `ensures` and passes the API-safety check and
+  clippy; it is the form the companion gives for clippy's
+  `manual_filter`.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the specifier checked
+  the specification against:
+  - `kyubi-ctl`'s `find_panel`, `panel_ref_parts` and `panel_by_id`
+    (`view.rs`): the first panel of the number in the order the regions
+    are walked, then the view compared when the ref names one;
+  - CT-5, by the lemma that ties the two, which Verus accepts as
+    committed;
+  - that each failing obligation is the body's: Verus reported six
+    postconditions in the three functions above and nothing else;
+  - that the statements left open are true: all three were proved once
+    in a copy of the module outside the repository, with a loop
+    invariant and a private helper lemma that states the pass's clauses
+    for the first `n` panels by induction over `n` (64 verified, 0
+    errors). The proof was discarded and the prover does not get it;
+  - a rule written apart from it, in `kyubi-ctl`'s `tests/decisions.rs`
+    (`ct12_`): every list of up to three panels of two numbers and three
+    views against every ref of three numbers and four views, by the
+    standard library's `position` and a comparison of the view; and for
+    a focus on each number, that `focus_matches` of the ref holds
+    exactly when the ref gives the focused number and finds a panel. It
+    passed with the other ten tests of that file against the module's
+    bodies in a scratch crate that depends on `kyubi-core` alone, which
+    tests the obvious bodies and the rule against each other, not the
+    proofs. CI is the first to run it in its own crate
+    ([D72](architecture.md#decision-records)).
+
+  The readings are in section 35 for the owner: of two panels with one
+  number the first decides, and a ref that names the empty view names
+  that view. Neither arises from a layout `kyubi-ctl` reads or a ref it
+  parses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: `kyubi-ctl` does not call `find_panel` yet; its
+  own function keeps the comparison until the proof has landed
+  (TODO.md). Staying in `kyubi-ctl`: the parse of the ref (EX-5,
+  [Q155](open-questions.md#for-the-user)) and the walk of the snapshot's
+  regions that lists the panels.
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose, with
+  the three functions above. The addition is a new function and a new
+  type beside the proved ones: no signature, specification function or
+  lemma of CT-1 to CT-11 changed.

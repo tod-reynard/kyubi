@@ -3,15 +3,16 @@
 
 //! Tests of `kyubi-core::ctl` from the shell
 //! ([verification.md](../../../docs/verification.md#property-tests-in-the-shell)):
-//! which instance a call uses, the `wait` conditions and the open dialogs,
-//! CT-1 to CT-10, each against a rule written here apart from its
-//! specification, over every input of a small universe.
+//! which instance a call uses, the `wait` conditions, the open dialogs and
+//! the panel a ref names, CT-1 to CT-10 and CT-12, each against a rule
+//! written here apart from its specification, over every input of a small
+//! universe.
 
 use kyubi_core::ctl::{
-    AccountSeen, ActionSeen, DiscoveryFile, EnvRoot, FocusRef, FocusSeen, NodeSeen, RootGiven,
-    RootRefusal, RootSeen, RootSource, ScanChoice, account_in_state, action_available,
-    discovery_choice, focus_matches, open_dialogs, revision_reached, root_source, scan_choice,
-    text_contains, text_gone, text_present,
+    AccountSeen, ActionSeen, DiscoveryFile, EnvRoot, FocusRef, FocusSeen, NodeSeen, PanelSeen,
+    RootGiven, RootRefusal, RootSeen, RootSource, ScanChoice, account_in_state, action_available,
+    discovery_choice, find_panel, focus_matches, open_dialogs, revision_reached, root_source,
+    scan_choice, text_contains, text_gone, text_present,
 };
 
 const BOOLS: [bool; 2] = [false, true];
@@ -467,4 +468,63 @@ fn ct10_a_dialog_under_a_panel_blocks() {
         in_panel: false,
     }];
     assert!(!open_dialogs(&outside).blocking);
+}
+
+/// CT-12: a panel's ref finds the first panel of its number, when it names
+/// no view or that panel's view, and nothing otherwise. Every list of up to
+/// three panels of two numbers and three views, against every ref, by the
+/// standard library's search; and CT-5 is the same rule with the focus.
+#[test]
+fn ct12_a_ref_finds_the_panel_of_its_number_and_view() {
+    let views: [&[u8]; 3] = [b"timeline", b"navigator", b""];
+    let mut alphabet = Vec::new();
+    for id in [1_u64, 2] {
+        for view in views {
+            alphabet.push(PanelSeen { id, view });
+        }
+    }
+    let named: [Option<&[u8]>; 4] = [None, Some(b"timeline"), Some(b"navigator"), Some(b"")];
+    for panels in lists(&alphabet, 3) {
+        for id in [1_u64, 2, 3] {
+            for view in named {
+                let numbered = panels.iter().position(|panel| panel.id == id);
+                let expected =
+                    numbered.filter(|place| view.is_none_or(|named| named == panels[*place].view));
+                assert_eq!(find_panel(&panels, id, view), expected, "{id} {view:?}");
+                // `wait focus` on the same ref, for a focus on each number.
+                for focused in [1_u64, 2, 3] {
+                    let seen = FocusSeen {
+                        group: b"g",
+                        panel: focused,
+                        view: panels
+                            .iter()
+                            .find(|panel| panel.id == focused)
+                            .map(|panel| panel.view),
+                    };
+                    assert_eq!(
+                        focus_matches(seen, FocusRef::Panel { id, view }),
+                        id == focused && expected.is_some(),
+                        "{focused} {id} {view:?}"
+                    );
+                }
+            }
+        }
+    }
+    // A bare number finds its panel whatever the view; a full ref with the
+    // wrong view finds nothing, also when a later panel has that view.
+    let layout = [
+        PanelSeen {
+            id: 1,
+            view: b"navigator",
+        },
+        PanelSeen {
+            id: 2,
+            view: b"timeline",
+        },
+    ];
+    assert_eq!(find_panel(&layout, 2, None), Some(1));
+    assert_eq!(find_panel(&layout, 2, Some(b"timeline")), Some(1));
+    assert_eq!(find_panel(&layout, 1, Some(b"timeline")), None);
+    assert_eq!(find_panel(&layout, 3, None), None);
+    assert_eq!(find_panel(&[], 1, None), None);
 }

@@ -4,7 +4,7 @@
 //! to, whether a `wait` condition holds, and whether a dialog blocks.
 //!
 //! Component 35 of [verification.md](../../../docs/verification.md),
-//! properties CT-1 to CT-11. `kyubi-ctl` is the development tool agents
+//! properties CT-1 to CT-12. `kyubi-ctl` is the development tool agents
 //! drive kyubi with
 //! ([testing-and-automation.md](../../../docs/testing-and-automation.md#subcommands)).
 //! It reads flags, the environment, discovery files and the app's answers,
@@ -23,6 +23,9 @@
 //!   app answered (CT-4 to CT-9).
 //! - [`open_dialogs`] names the dialogs the panels hold open and says
 //!   whether one blocks, for `snapshot --only focus` (CT-10).
+//! - [`find_panel`] finds the panel a ref names in a snapshot's layout, for
+//!   `do --panel` and `snapshot --panel`: the panel of the ref's number,
+//!   when the ref names no view or that panel's view (CT-12).
 //!
 //! Text is given as its UTF-8 bytes and compared byte for byte. Nothing
 //! here holds a Matrix identifier: the refs are the automation aliases the
@@ -214,6 +217,50 @@ pub closed spec fn spec_open_dialogs(nodes: Seq<NodeSeen<'_>>, n: nat) -> Seq<in
     }
 }
 
+/// CT-12. The place of the first panel with the number `id` among the first
+/// `n` panels of a layout, or none when none of them has it.
+pub closed spec fn spec_panel_numbered(panels: Seq<PanelSeen<'_>>, id: u64, n: nat) -> Option<int>
+    decreases n,
+{
+    if n == 0 || n > panels.len() {
+        None
+    } else {
+        let before = spec_panel_numbered(panels, id, (n - 1) as nat);
+        if before is Some {
+            before
+        } else if panels[n - 1].id == id {
+            Some(n - 1)
+        } else {
+            None
+        }
+    }
+}
+
+/// CT-12. Whether a ref's view allows a panel: the ref names no view, or it
+/// names the panel's view, byte for byte.
+pub closed spec fn spec_view_allows(view: Option<&[u8]>, panel: PanelSeen<'_>) -> bool {
+    view matches Some(named) ==> named@ == panel.view@
+}
+
+/// CT-12. The panel a ref names in a layout, by its place: the first panel
+/// with the ref's number, when the ref names no view or names that panel's
+/// view. None when no panel has the number, and none when the ref names
+/// another view than that panel's.
+pub closed spec fn spec_find_panel(
+    panels: Seq<PanelSeen<'_>>,
+    id: u64,
+    view: Option<&[u8]>,
+) -> Option<int> {
+    match spec_panel_numbered(panels, id, panels.len()) {
+        Some(at) => if spec_view_allows(view, panels[at]) {
+            Some(at)
+        } else {
+            None
+        },
+        None => None,
+    }
+}
+
 /// What `KYUBI_DATA_ROOT` holds in the call's environment.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum EnvRoot {
@@ -358,6 +405,15 @@ pub struct NodeSeen<'a> {
     pub role: &'a [u8],
     /// Whether it stands under a panel's node.
     pub in_panel: bool,
+}
+
+/// One panel of a snapshot's layout.
+#[derive(Clone, Copy)]
+pub struct PanelSeen<'a> {
+    /// The panel's number.
+    pub id: u64,
+    /// Its view, by the name the snapshot writes.
+    pub view: &'a [u8],
 }
 
 /// The dialogs of a tree.
@@ -838,6 +894,73 @@ pub fn open_dialogs(nodes: &[NodeSeen<'_>]) -> (dialogs: Dialogs)
     Dialogs { open, blocking }
 }
 
+/// The place of the first panel with the number `id` (CT-12).
+fn panel_numbered(panels: &[PanelSeen<'_>], id: u64) -> (place: Option<usize>)
+    ensures
+        place matches Some(at) ==> at < panels@.len() && spec_panel_numbered(
+            panels@,
+            id,
+            panels@.len(),
+        ) == Some(at as int),
+        place is None ==> spec_panel_numbered(panels@, id, panels@.len()) is None,
+{
+    let mut at: usize = 0;
+    while at < panels.len()
+        decreases panels.len() - at,
+    {
+        if panels[at].id == id {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// Whether a ref's view allows a panel (CT-12).
+fn view_allows(view: Option<&[u8]>, panel: PanelSeen<'_>) -> (allows: bool)
+    ensures
+        allows == spec_view_allows(view, panel),
+{
+    match view {
+        None => true,
+        Some(named) => bytes_eq(named, panel.view),
+    }
+}
+
+/// Finds the panel a ref names in a snapshot's layout, for `do --panel` and
+/// `snapshot --panel`. `panels` holds the layout's panels in the order the
+/// snapshot lists them, each with its number and its view; `id` and `view`
+/// are the ref's number and the view it names, as `kyubi-ctl` parsed them.
+///
+/// CT-12: the answer is the place of the first panel with the ref's number,
+/// when the ref names no view or names that panel's view, byte for byte. It
+/// is none when no panel has the number, and none when the ref names another
+/// view, so a full ref with the wrong view finds nothing. It is CT-5's rule
+/// for a panel's ref, without the focus. The function has no precondition
+/// and never panics.
+pub fn find_panel(panels: &[PanelSeen<'_>], id: u64, view: Option<&[u8]>) -> (found: Option<usize>)
+    ensures
+        found matches Some(at) ==> spec_find_panel(panels@, id, view) == Some(at as int),
+        found is None ==> spec_find_panel(panels@, id, view) is None,
+        // The panel found has the ref's number, no panel listed before it
+        // has, and its view is the one the ref names, if it names one.
+        found matches Some(at) ==> {
+            &&& at < panels@.len()
+            &&& panels@[at as int].id == id
+            &&& forall|j: int| 0 <= j < at ==> (#[trigger] panels@[j]).id != id
+            &&& view matches Some(named) ==> named@ == panels@[at as int].view@
+        },
+        // A ref that names no view finds a panel exactly when one has its
+        // number.
+        view is None ==> (found is Some <==> exists|j: int|
+            0 <= j < panels@.len() && (#[trigger] panels@[j]).id == id),
+{
+    match panel_numbered(panels, id) {
+        Some(at) if view_allows(view, panels[at]) => Some(at),
+        _ => None,
+    }
+}
+
 /// CT-1. The order of the sources: `--data-root` alone names its
 /// directory; any name, or `launch`, takes the named root whatever the
 /// environment holds; a `KYUBI_DATA_ROOT` with a value is read only by a
@@ -1150,6 +1273,55 @@ pub proof fn lemma_ct10_the_open_dialogs_are_those_a_panel_holds(nodes: Seq<Node
         let i = choose|i: int| 0 <= i < nodes.len() && spec_open_dialog(#[trigger] nodes[i]);
         assert(open.contains(i));
     }
+}
+
+/// CT-12. What a panel's ref finds. The panel found has the ref's number
+/// and is the first that has it, and its view is the one the ref names, if
+/// it names one. A ref that names no view finds a panel exactly when one
+/// has its number. A ref that names a view finds the panel its bare number
+/// finds, when that panel has the view, and nothing otherwise, so it never
+/// finds another panel than its number's.
+pub proof fn lemma_ct12_a_ref_finds_the_panel_of_its_number_and_view(
+    panels: Seq<PanelSeen<'_>>,
+    id: u64,
+    view: Option<&[u8]>,
+)
+    ensures
+        spec_find_panel(panels, id, view) matches Some(at) ==> {
+            &&& 0 <= at < panels.len()
+            &&& panels[at].id == id
+            &&& forall|j: int| 0 <= j < at ==> (#[trigger] panels[j]).id != id
+            &&& view matches Some(named) ==> named@ == panels[at].view@
+        },
+        spec_find_panel(panels, id, None) is Some <==> exists|j: int|
+            0 <= j < panels.len() && (#[trigger] panels[j]).id == id,
+        spec_find_panel(panels, id, view) is Some ==> spec_find_panel(panels, id, view)
+            == spec_find_panel(panels, id, None),
+        view matches Some(named) ==> (spec_find_panel(panels, id, view) is Some <==> (
+        spec_find_panel(panels, id, None) matches Some(at) && panels[at].view@ == named@)),
+{
+}
+
+/// CT-12 and CT-5. `wait focus` on a panel's ref is this rule with the
+/// focus. Where a snapshot's focus carries the view of the panel of the
+/// focused number, and none when the layout holds no such panel, a panel's
+/// ref matches the focus exactly when it gives the focused number and
+/// finds a panel.
+pub proof fn lemma_ct12_the_focus_matches_a_ref_that_finds_the_focused_panel(
+    panels: Seq<PanelSeen<'_>>,
+    seen: FocusSeen<'_>,
+    id: u64,
+    view: Option<&[u8]>,
+)
+    requires
+        seen.view matches Some(shown) ==> (spec_find_panel(panels, seen.panel, None) matches Some(
+            at,
+        ) && panels[at].view@ == shown@),
+        seen.view is None ==> spec_find_panel(panels, seen.panel, None) is None,
+    ensures
+        spec_focus_matches(seen, FocusRef::Panel { id, view }) <==> id == seen.panel
+            && spec_find_panel(panels, id, view) is Some,
+{
 }
 
 /// CT-10, by induction over the first `n` nodes: the open dialogs among

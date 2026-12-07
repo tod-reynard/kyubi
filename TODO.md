@@ -1111,16 +1111,37 @@ What M6 built is under Done. What is left of the rules in
       Left: no test of `tests/ctl.rs` shows a dialog, so none changes
       with `blocking`.
 
-      Left for the verus-specifier, found 2026-12-07 while wiring the
-      above: `find_panel` (`view.rs`) still decides whether a full ref's
-      view is the view of the panel of its number, when `do --panel` and
-      `snapshot --panel` resolve a ref (the tree and the focus part look
-      the focused panel up by its bare number, which names no view). It
-      is CT-5's view rule without the focus. Inputs: the ref's number and named view as parsed (EX-5,
-      [Q155](docs/open-questions.md#for-the-user)) and the views of the
-      layout's panels; wanted: the panel of that number, when the ref
-      names no view or names that panel's view, and otherwise none. Until
-      the core has it, `find_panel` keeps the comparison.
+      Found 2026-12-07 while wiring the above: `find_panel` (`view.rs`)
+      still decides whether a full ref's view is the view of the panel
+      of its number, when `do --panel` and `snapshot --panel` resolve a
+      ref (the tree and the focus part look the focused panel up by its
+      bare number, which names no view). It is CT-5's view rule without
+      the focus. Specified 2026-12-07 by the verus-specifier as
+      `kyubi_core::ctl::find_panel`
+      ([verification.md §35](docs/verification.md#35-kyubi-ctls-decisions),
+      CT-12), in the frozen-spec commit "Freeze the spec of find_panel
+      (CT-12)": it takes the layout's panels as `PanelSeen` (number and
+      view) in the snapshot's order and the ref's number and named view
+      as parsed (EX-5, [Q155](docs/open-questions.md#for-the-user)), and
+      answers the place of the first panel of that number when the ref
+      names no view or names that panel's view, and otherwise none.
+
+      Left for the verus-prover, each failing on body obligations alone:
+      the private `panel_numbered` (a loop with a `decreases` and no
+      invariant), `find_panel`, and
+      `lemma_ct12_a_ref_finds_the_panel_of_its_number_and_view`. The
+      private `view_allows` and
+      `lemma_ct12_the_focus_matches_a_ref_that_finds_the_focused_panel`
+      verify as committed. The gate (`just verify`) fails on those three
+      until they are proved.
+
+      Left for the shell, once the proof has landed: `kyubi-ctl`'s
+      `find_panel` flattens the snapshot's regions to `PanelSeen`s in
+      the order `panel_by_id` walks them, passes them with the parts
+      `panel_ref_parts` gives, takes the panel at the place answered and
+      keeps no comparison of its own. `tests/decisions.rs` has the
+      test of the rule (`ct12_`), first run by CI. Until then
+      `find_panel` keeps the comparison.
 
       Left in `kyubi-ctl` and not specified: the parse of a ref (EX-5),
       the lower-casing before `wait layout` (EX-3), the names `empty`
