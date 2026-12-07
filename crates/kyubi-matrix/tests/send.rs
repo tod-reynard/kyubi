@@ -498,27 +498,38 @@ fn sa5_a_relation_to_another_context_is_refused() {
     }
 }
 
-/// SA-15: one send waits a panel. A send that has to wait takes the place
-/// of the one that waited, which is handed back as cancelled, once; with
-/// none waiting nothing is cancelled. Over a run of sends, the last one
-/// waits and every earlier one was handed back in the order it arrived.
+/// SA-15 (D70): one send waits a panel, and a send that arrives never
+/// takes its place. While one waits, the send that arrives is refused and
+/// handed back, and the one that waited stays; with none waiting the send
+/// that arrives waits and nothing is refused. Over a run of sends with
+/// none answered, the first one waits throughout and every later one was
+/// refused, in the order it arrived. Once the waiting send is answered,
+/// the next send that has to wait is held.
 #[test]
-fn sa15_a_send_that_arrives_replaces_the_one_that_waited() {
+fn sa15_a_send_that_arrives_while_one_waits_is_refused() {
     let first = hold_send(None, "a reply");
     assert_eq!(first.waits, "a reply");
-    assert_eq!(first.cancelled, None);
+    assert_eq!(first.refused, None);
     let second = hold_send(Some(first.waits), "a poll vote");
-    assert_eq!(second.waits, "a poll vote");
-    assert_eq!(second.cancelled, Some("a reply"));
+    assert_eq!(second.waits, "a reply");
+    assert_eq!(second.refused, Some("a poll vote"));
     let mut waiting: Option<u32> = None;
-    let mut cancelled: Vec<u32> = Vec::new();
+    let mut refused: Vec<u32> = Vec::new();
     for arriving in 1..=5 {
         let held = hold_send(waiting, arriving);
-        cancelled.extend(held.cancelled);
+        refused.extend(held.refused);
+        // The send that waited before the call still waits after it.
+        if let Some(before) = waiting {
+            assert_eq!(held.waits, before);
+        }
         waiting = Some(held.waits);
     }
-    assert_eq!(waiting, Some(5));
-    assert_eq!(cancelled, [1, 2, 3, 4]);
+    assert_eq!(waiting, Some(1));
+    assert_eq!(refused, [2, 3, 4, 5]);
+    // The user answered the confirmation, so nothing waits any more.
+    let after = hold_send(None, 6_u32);
+    assert_eq!(after.waits, 6);
+    assert_eq!(after.refused, None);
 }
 
 #[test]

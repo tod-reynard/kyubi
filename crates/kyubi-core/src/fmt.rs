@@ -2986,13 +2986,13 @@ impl fmt::Debug for crate::send::SendAnswer {
     }
 }
 
-// What waits behind a panel's confirmation (SA-15): the sends are the
-// shell's own values, written as the shell writes them.
+// What waits behind a panel's confirmation, and what was refused (SA-15):
+// the sends are the shell's own values, written as the shell writes them.
 impl<T: fmt::Debug> fmt::Debug for crate::send::Held<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Held")
             .field("waits", &self.waits)
-            .field("cancelled", &self.cancelled)
+            .field("refused", &self.refused)
             .finish()
     }
 }

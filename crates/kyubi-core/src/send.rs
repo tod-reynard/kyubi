@@ -42,8 +42,9 @@
 //! lost its permit and is to be ended.
 //!
 //! Which send waits behind a panel's confirmation is decided here too:
-//! [`hold_send`] keeps the send that arrives and hands back the one that
-//! waited, as cancelled (SA-15).
+//! [`hold_send`] keeps the send that waits there and hands back the one that
+//! arrives, as refused; with none waiting, the send that arrives waits
+//! (SA-15, D70).
 //!
 //! A panel's account is the layout's interned account, and an actor's
 //! account is its `acct-id`'s number, as the key pool names it. Rooms and
@@ -1193,10 +1194,27 @@ pub fn typing_step(on: Option<u64>, permit: &ReceiptPermit, read: PrivacyRead) -
 }
 
 /// SA-15. What a panel holds behind its confirmation once a send arrives
-/// that has to wait: the send that arrived, with the send that waited
-/// before it, if one did, handed back as cancelled.
+/// that has to wait (D70): the send that waits there already stays, and the
+/// one that arrived is refused; with none waiting, the one that arrived
+/// waits and nothing is refused.
 pub closed spec fn spec_hold_send<T>(waiting: Option<T>, arriving: T) -> Held<T> {
-    Held { waits: arriving, cancelled: waiting }
+    match waiting {
+        Some(first) => Held { waits: first, refused: Some(arriving) },
+        None => Held { waits: arriving, refused: None },
+    }
+}
+
+/// SA-15. The send that waits behind a panel's confirmation after a run of
+/// sends arrived there, each of which had to wait, and none was answered:
+/// what [`spec_hold_send`] leaves waiting, one arrival after another.
+pub closed spec fn spec_waits_after<T>(waiting: Option<T>, arrivals: Seq<T>) -> Option<T>
+    decreases arrivals.len(),
+{
+    if arrivals.len() == 0 {
+        waiting
+    } else {
+        Some(spec_hold_send(spec_waits_after(waiting, arrivals.drop_last()), arrivals.last()).waits)
+    }
 }
 
 /// What a panel holds behind its confirmation after a send arrived that has
@@ -1204,9 +1222,9 @@ pub closed spec fn spec_hold_send<T>(waiting: Option<T>, arriving: T) -> Held<T>
 pub struct Held<T> {
     /// The send that waits now.
     pub waits: T,
-    /// The send that waited before, which the user answered neither way.
-    /// The panel treats it as cancelled: it is never sent.
-    pub cancelled: Option<T>,
+    /// The send that arrived while another waited. It is refused: the panel
+    /// does not hold it, never sends it, and says why in the status line.
+    pub refused: Option<T>,
 }
 
 /// Decides which send waits behind a panel's confirmation when `arriving`
@@ -1214,34 +1232,70 @@ pub struct Held<T> {
 /// there already, if one does. The sends are the shell's own values and are
 /// not read.
 ///
-/// SA-15: one send waits a panel. The send that arrives takes the place,
-/// and the one that waited is handed back as cancelled, for the panel to
-/// treat as it treats the user's own cancel: it is not sent, and a
-/// confirmation given afterwards confirms the send that arrived and no
-/// other. With none waiting nothing is cancelled. The function has no
-/// precondition and never panics.
+/// SA-15 (D70): one send waits a panel, and a send that waits is never
+/// replaced. While one waits, the send that arrives is refused and handed
+/// back, for the panel to say so in its status line, and the one that
+/// waited stays: the confirmation the user is reading does not change, and
+/// answering it confirms or cancels that send and no other. With none
+/// waiting, the send that arrives waits and nothing is refused. The
+/// function has no precondition and never panics.
 pub fn hold_send<T>(waiting: Option<T>, arriving: T) -> (held: Held<T>)
     ensures
         held == spec_hold_send(waiting, arriving),
-        held.waits == arriving,
-        held.cancelled == waiting,
+        // The send that waits stays, and the one that arrives is refused.
+        waiting matches Some(first) ==> held.waits == first && held.refused == Some(arriving),
+        // With none waiting, the send that arrives waits.
+        waiting is None ==> held.waits == arriving && held.refused is None,
+        // A send is refused exactly while another waits.
+        held.refused is Some <==> waiting is Some,
 {
-    Held { waits: arriving, cancelled: waiting }
+    match waiting {
+        Some(first) => Held { waits: first, refused: Some(arriving) },
+        None => Held { waits: arriving, refused: None },
+    }
 }
 
-/// SA-15. One send waits: the send that arrives is the one that waits, the
-/// one that waited is handed back as cancelled, and with none waiting
-/// nothing is cancelled. Holding one send after another leaves the last
-/// one waiting and hands each earlier one back once.
-pub proof fn lemma_sa15_one_send_waits<T>(waiting: Option<T>, first: T, second: T)
+/// SA-15. One send waits, and a send that arrives never takes its place
+/// (D70): while one waits it stays and the arriving send is refused, and
+/// with none waiting the arriving send waits and nothing is refused. Every
+/// send given is handed back, as the one that waits or as the one refused,
+/// and none is made up.
+pub proof fn lemma_sa15_the_send_that_waits_stays<T>(waiting: Option<T>, first: T, second: T)
     ensures
-        spec_hold_send(waiting, first).waits == first,
-        spec_hold_send(waiting, first).cancelled == waiting,
-        spec_hold_send(None::<T>, first).cancelled is None,
-        spec_hold_send(Some(spec_hold_send(waiting, first).waits), second) == (Held {
-            waits: second,
-            cancelled: Some(first),
-        }),
+        spec_hold_send(Some(first), second) == (Held { waits: first, refused: Some(second) }),
+        spec_hold_send(None::<T>, first) == (Held { waits: first, refused: None::<T> }),
+        spec_hold_send(waiting, first).refused is Some <==> waiting is Some,
+        waiting matches Some(held) ==> spec_hold_send(waiting, first).waits == held,
+        spec_hold_send(waiting, first).waits == first || spec_hold_send(waiting, first).refused
+            == Some(first),
+        spec_hold_send(Some(spec_hold_send(waiting, first).waits), second).waits == spec_hold_send(
+            waiting,
+            first,
+        ).waits,
+        spec_hold_send(Some(spec_hold_send(waiting, first).waits), second).refused == Some(second),
+{
+}
+
+/// SA-15. Over any run of sends that arrive at a panel and have to wait,
+/// with none answered meanwhile: the send that waited at the beginning
+/// still waits at the end; with none waiting at the beginning, the first
+/// send of the run waits at the end; and every later send of the run was
+/// refused when it arrived, because one was waiting then.
+pub proof fn lemma_sa15_the_first_send_waits_through_any_run<T>(
+    waiting: Option<T>,
+    arrivals: Seq<T>,
+)
+    ensures
+        waiting matches Some(first) ==> spec_waits_after(waiting, arrivals) == Some(first),
+        waiting is None && arrivals.len() > 0 ==> spec_waits_after(waiting, arrivals) == Some(
+            arrivals[0],
+        ),
+        waiting is None && arrivals.len() == 0 ==> spec_waits_after(waiting, arrivals) is None,
+        forall|i: int|
+            0 <= i < arrivals.len() && (i > 0 || waiting is Some) ==> (#[trigger] spec_hold_send(
+                spec_waits_after(waiting, arrivals.take(i)),
+                arrivals[i],
+            )).refused == Some(arrivals[i]),
 {
 }
 

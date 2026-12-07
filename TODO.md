@@ -699,16 +699,35 @@ What M6 built is under Done. What is left of the rules in
   Left:
   - which send waits behind a panel's confirmation is the core's
     `hold_send` ([§9](docs/verification.md#9-sending-account-checks),
-    SA-15), and no shell code asks it. `kyubi-ui` still puts a send that
-    has to wait in the place of the one that waited
-    (`workspace/send_as.rs`: `sent` and `hold_module_send`;
+    SA-15), and no shell code asks it. Specified 2026-12-07
+    ([D70](docs/architecture.md#decision-records), the answer to
+    [Q154](docs/open-questions.md#for-the-user)): while a send waits it
+    stays, and the send that arrives is handed back as `refused`, in the
+    frozen-spec commit "Freeze the spec of SA-15 for D70". `kyubi-ui`
+    still puts a send that has to wait in the place of the one that
+    waited (`workspace/send_as.rs`: `sent` and `hold_module_send`;
     `workspace/threads.rs`: the thread panel's two), and a reply that
-    waited loses its target. Done when each of them passes the waiting
-    send and the arriving one to `hold_send`, keeps `waits`, and treats
-    `cancelled` as `send_as::Cancel` does, with a view test that a
-    replaced reply's target is set again. Whether the arriving send
-    should be refused instead is
-    [Q154](docs/open-questions.md#for-the-user);
+    waited loses its target.
+    - For the verus-prover: prove
+      `lemma_sa15_the_first_send_waits_through_any_run` in
+      `kyubi-core::send`, the one obligation the frozen spec leaves
+      failing (an induction over the run of arrivals, with
+      `spec_waits_after`), and confirm `hold_send` and
+      `lemma_sa15_the_send_that_waits_stays`, which Verus accepted as
+      committed. Then add its line to the ledger entry "Sending-account
+      checks (a send that arrives while one waits is refused)" and set
+      the entry's outcome.
+    - For the shell: each of the four places takes the panel's
+      `send_confirm` out, passes it as `waiting` with the arriving send
+      to `hold_send` and puts `waits` back. For a `refused` send it says
+      why in the status line and treats the send as one that failed: the
+      draft stays in the composer, a reply's target is set again, and a
+      module's `HeldSend` is answered with an error, so the module knows
+      it is not held. Done when a view test shows, for a timeline panel
+      and for a thread panel, that a second send while a reply waits
+      leaves the dialog and the reply's target as they were and puts a
+      reason in the status line, and that `send_as::Confirm` then sends
+      the reply;
   - a browser asks its own list for the next page when the selection
     reaches the last row shown (`browser_select`, since 2026-12-03),
     also when that row stands in a subspace's list. The rule is a
