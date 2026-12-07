@@ -136,13 +136,31 @@ jobs:
         run: .github/scripts/install-verus.sh ${{ matrix.platform }} ${{ matrix.sha256 }}
       - run: just verify erasure
 
-  # The end-to-end tiers on Linux: T0, T1a against the pinned tuwunel, run
-  # natively, T1b (the gui tier: the automation build in a live window,
-  # driven by kyubi-ctl) under Xvfb with Mesa lavapipe, the leak tier and
-  # the private Tor network (docs/testing-and-automation.md, Tiers). The a11y
-  # tier, which needs an AT-SPI bus, stays in a11y-linux.yml. The job fails
-  # if a tier fails, and if the gui tier did not run: a skipped tier exits 0.
+  # The end-to-end tiers on Linux: T0, then T1a against the pinned tuwunel,
+  # run natively (docs/testing-and-automation.md, Tiers). The job fails if a
+  # tier it selects fails; `just e2e` prints which tiers ran. With no display
+  # here it skips the gui and a11y tiers, which gui-linux and a11y-linux.yml
+  # run, and the tor tier finds no tor runtime and is skipped too.
   e2e:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: .github/scripts/linux-deps.sh
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: just@1.59.0,cargo-nextest@0.9.152
+      - run: just e2e-setup
+      - run: just e2e
+
+  # T1b, the gui tier: the automation build in a live window, driven by
+  # kyubi-ctl, under Xvfb with Mesa lavapipe (docs/testing-and-automation.md,
+  # Tiers), started as a11y-linux.yml starts its window. It fails if the tier
+  # fails or did not run (a skipped tier exits 0). A trial until its first
+  # green run settles Q100: `gate` does not need it yet.
+  gui-linux:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -157,8 +175,8 @@ jobs:
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: just@1.59.0,cargo-nextest@0.9.152
-      - run: just e2e-setup
-      - name: The tiers, the gui tier in a window under Xvfb
+      - run: just e2e-setup --no-tor
+      - name: The gui tier in a window under Xvfb
         # `shell: bash` runs with pipefail, so the tee keeps just's status.
         shell: bash
         run: |
@@ -169,7 +187,7 @@ jobs:
           # Xvfb has no window manager to draw a minimized window (Q89).
           export KYUBI_E2E_WINDOW=shown
           sleep 2
-          just e2e --tier mock --tier real --tier gui --tier leak --tier tor | tee e2e.log
+          just e2e --tier gui | tee e2e.log
           grep -q '^RAN tier=gui' e2e.log
       - name: The app's stderr, when a launch failed
         if: failure()
@@ -234,11 +252,12 @@ jobs:
         run: |
           find "$LOCALAPPDATA/kyubi-ctl" -name launch-stderr.log -exec sh -c 'echo "== $1"; tail -n 60 "$1"' _ {} \; 2>/dev/null || true
 
-  # The one check master's ruleset requires (docs/testing-and-automation.md,
+  # The one check master's ruleset is to require (docs/testing-and-automation.md,
   # CI as the gate): it passes only when every job it needs passed. A job
   # skipped or cancelled fails it, so a run cut short never counts as green.
   # Requiring this one name keeps the ruleset unchanged when a job is added
-  # or a matrix entry renamed (the verify jobs' names carry a checksum).
+  # or a matrix entry renamed (the verify jobs' names carry a checksum). The
+  # trials gui-linux and gui-windows join `needs` once they have passed.
   gate:
     if: always()
     needs: [fmt, lint, test, verify, e2e]

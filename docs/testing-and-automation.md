@@ -1131,7 +1131,7 @@ skipped.
 |---|---|---|---|---|
 | T0 mock | `MatrixMockServer` and GPUI `TestAppContext`, all in-process | yes, nothing to install | yes | yes |
 | T1a real server, headless | a throwaway homeserver (tuwunel by default, continuwuity second), seeded; scripted matrix-sdk peers; kyubi's account actors through its real constructors, no window | tuwunel in a WSL2 distribution dedicated to the harness ([Q81](open-questions.md#for-the-user)) | no (see below) | every PR, tuwunel's binary run natively |
-| T1b real server, GUI | as T1a, plus the `kyubi` binary under automation in a live window | as T1a | a trial on every push since 2026-12-06: the `gui-windows` job, tuwunel in a WSL2 distribution setup-wsl installs; not yet run | every push since 2026-12-06, under Xvfb (the `e2e` job); its first run settles [Q100](open-questions.md#settled-by-a-test-or-prototype) |
+| T1b real server, GUI | as T1a, plus the `kyubi` binary under automation in a live window | as T1a | a trial on every push since 2026-12-06: the `gui-windows` job, tuwunel in a WSL2 distribution setup-wsl installs; not yet run | a trial on every push since 2026-12-06, under Xvfb (the `gui-linux` job), outside `gate` until its first green run settles [Q100](open-questions.md#settled-by-a-test-or-prototype) |
 | T2 OAuth | tuwunel's built-in OAuth 2.0 server; then Synapse with Matrix Authentication Service and PostgreSQL for the tests that need MAS, such as [Q12](open-questions.md#settled-by-a-test-or-prototype). How the test drives MAS's login page is [Q97](open-questions.md#settled-by-a-test-or-prototype) | tuwunel as T1a; the MAS tests are skipped | no | nightly |
 | T3 leak | the [network-leak harness](#11-the-network-leak-harness) | in-process yes; OS-level with admin | yes | yes |
 
@@ -1146,7 +1146,7 @@ needs GPUI's wgpu renderer to present a live window under Xvfb with Mesa
 lavapipe on a GitHub runner. The a11y tier already does that
 ([Q89](open-questions.md#settled-by-a-test-or-prototype), answered
 2026-12-03), with the window shown, since Xvfb has no window manager to
-draw a minimized one; ci.yml's `e2e` job runs T1b the same way
+draw a minimized one; ci.yml's `gui-linux` job runs T1b the same way
 (`KYUBI_E2E_WINDOW=shown`), and its first run settles
 [Q100](open-questions.md#settled-by-a-test-or-prototype). Screenshots
 are asserted only on Windows and macOS, where `screenshot` is built; on
@@ -3003,9 +3003,12 @@ failed nightly run opens an issue labelled `ci-macos`, or comments on
 the open one; a run cancelled for want of a runner does not. The rows
 above marked for every PR are the plan; what `ci.yml` runs is the list
 in this paragraph. Since 2026-12-06 it also runs on every push to a
-`ci/*` branch, its `e2e` job runs the gui tier under Xvfb, a
+`ci/*` branch, a `gui-linux` job tries the gui tier under Xvfb, a
 `gui-windows` job builds the Windows automation binaries and tries the
-gui tier in WSL2, and a `gate` job sums the run up
+gui tier in WSL2, and a `gate` job sums the run up. Its `e2e` job skips
+the tor tier: `just e2e-setup` leaves no tor runtime the tier finds
+(`SKIPPED tier=tor reason=no-tor-runtime` in every run read on
+2026-12-06), so Tor changes run that tier locally
 ([CI as the gate](#ci-as-the-gate)).
 
 *Built, 2026-12-03:* the release-artifact row is
@@ -3040,18 +3043,19 @@ commands.
 
 *Built, 2026-12-06:* ci.yml, release-check.yml, fuzz.yml and
 a11y-linux.yml run on pushes to `ci/**` as well as master. ci.yml has a
-job `gate` that needs every other job of the run except the
-`gui-windows` trial, and passes only when each of them succeeded; a job
-skipped or cancelled fails it. Master's ruleset is meant to require that
-one name, which a new job or a renamed matrix entry leaves unchanged
-(the verify jobs' names carry the Verus checksum). ci.yml has no path
-filter, so `gate` reports on every commit, documentation-only ones
-included: a required check that a path filter skipped would never
-report, and the push would wait for it for ever. A documentation change
-can fail a test anyway, since kyubi-e2e's inventory test reads
-`docs/implementation/rust.md` and `docs/privacy-and-security.md`.
-rust-cache saves caches only on master runs: a run restores only its own
-branch's caches and the default branch's (GitHub's
+job `gate` that needs every other job of the run except the trials
+`gui-linux` and `gui-windows`, and passes only when each of them
+succeeded; a job skipped or cancelled fails it. Master's ruleset is
+meant to require that one name, which a new job or a renamed matrix
+entry leaves unchanged (the verify jobs' names carry the Verus
+checksum). ci.yml has no path filter, so `gate` reports on every commit,
+documentation-only ones included: a required check that a path filter
+skipped would never report, and the push would wait for it for ever. A
+documentation change can fail a test anyway, since kyubi-e2e's inventory
+test reads `docs/implementation/rust.md` and
+`docs/privacy-and-security.md`. rust-cache saves caches only on master
+runs: a run restores only its own branch's caches and the default
+branch's (GitHub's
 [dependency caching reference](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache),
 read 2026-12-06), so a `ci/*` run reads master's caches, and caches it
 saved would serve nobody and evict master's from the repository's 10 GB.
@@ -3118,23 +3122,28 @@ from this body:
 
 and switched off, should CI itself break, with
 `gh api repos/{owner}/{repo}/rulesets/<id> --method PUT -f enforcement=disabled`
-(`gh api repos/{owner}/{repo}/rulesets` lists the ID). Until then the
-gate is the agents' discipline alone.
+(`gh api repos/{owner}/{repo}/rulesets` lists the ID; the update
+endpoint takes `enforcement` alone, as its body parameters are all
+optional), or in the repository's Settings under Rules, Rulesets. Until
+then the gate is the agents' discipline alone.
 
 ### CI-built binaries for live sessions
 
-*Built, 2026-12-06; not yet run in CI.* ci.yml's `gui-windows` job
-builds what `just automation-build` builds on Windows (`kyubi` with the
-automation feature under the dev profile, its build-ID sidecar, and
-`kyubi-ctl`) and the seeder `kyubi-e2e-seed`, and uploads them as the
-artifact `automation-windows-<sha>`, kept 14 days, before it tries the
-gui tier. `just ctl-fetch [<commit>]` (`scripts/ctl-fetch.sh`) finds a
-completed ci.yml run of that commit from a push (never a pull
-request's), downloads the artifact with `gh run download`, checks the
-binary against its sidecar, and installs the files in
-`target/kyubi-ctl/bin/dev/`, with a file `fetched` naming the commit.
-`just automation-build` removes that file when it replaces the binary.
-Then:
+*Built, 2026-12-06; not yet run in CI.* Installing from a local
+directory (`scripts/ctl-fetch.sh --from <dir>`) into a throwaway
+worktree, then `just e2e-up --fetched` and a launch, was tested on
+2026-12-06 with no cargo on the path; the download from a run has not
+run. ci.yml's `gui-windows` job builds what `just automation-build`
+builds on Windows (`kyubi` with the automation feature under the dev
+profile, its build-ID sidecar, and `kyubi-ctl`) and the seeder
+`kyubi-e2e-seed`, and uploads them as the artifact
+`automation-windows-<sha>`, kept 14 days, before it tries the gui tier.
+`just ctl-fetch [<commit>]` (`scripts/ctl-fetch.sh`) finds a completed
+ci.yml run of that commit from a push (never a pull request's),
+downloads the artifact with `gh run download`, checks the binary against
+its sidecar, and installs the files in `target/kyubi-ctl/bin/dev/`, with
+a file `fetched` naming the commit. `just automation-build` removes that
+file when it replaces the binary. Then:
 
 ```sh
 just ctl-fetch                   # the build of HEAD, once CI has run on it
