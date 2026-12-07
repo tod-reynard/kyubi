@@ -502,8 +502,14 @@ start and the selected row's place to the panel's
 and keeps whether a request is in flight and whether the timeline's
 start is reached (TL-11 to TL-13). On "paginate" the panel sends one
 command through its `AccountHandle`, and reports the answer to the
-watch. The thresholds (within 10 items, `paginate_backwards(20)`, one
-request in flight) are in
+watch. It steps the watch after a scroll event, a move of the selection
+and a batch that changed the rows, never because an answer came, and
+passes the scroll event's start only while the rows are as they were at
+that event. `ListState::logical_scroll_top` is no substitute for it: at
+the tail of a bottom-aligned list it gives the item count (`gpui-pre`
+0.3.14, `StateInner::logical_scroll_top`, read 2026-12-07). The
+thresholds (within 10 items, `paginate_backwards(20)`, one request in
+flight) are in
 [Applying VectorDiffs](../ui-and-keyboard.md#applying-vectordiffs).
 
 Do not use gpui-component's `MessageScroller` for the timeline: it fixes
