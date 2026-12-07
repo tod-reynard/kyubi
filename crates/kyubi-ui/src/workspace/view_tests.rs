@@ -871,3 +871,78 @@ fn opening_a_thread_on_a_pooled_row_asks_first(cx: &mut TestAppContext) {
         "the reply carries the confirmation"
     );
 }
+
+/// A timed "do not disturb" (`notifications::DoNotDisturb { minutes }`)
+/// holds while the core's `dnd_holds` says so (NT-17) and ends by itself:
+/// after four of its five minutes it still holds; once they have passed
+/// it no longer does, and the process's timer ends the session toggle. One
+/// of no minutes is refused, and the untimed one stays until it is turned
+/// off.
+#[gpui::test]
+fn a_timed_do_not_disturb_ends_by_itself(cx: &mut TestAppContext) {
+    use std::time::Duration;
+
+    use kyubi_settings::schema::FileFormat;
+    use kyubi_settings::store::{Options, Settings};
+
+    use super::notifier::{do_not_disturb, end_if_over};
+    use crate::settings::SettingsGlobal;
+
+    let dir = std::env::temp_dir().join(format!("kyubi-dnd-timed-{}", std::process::id()));
+    let _clean = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("the config directory");
+    std::fs::write(dir.join("settings.jsonc"), "{}").expect("the user file");
+    let settings = Settings::load(Options {
+        config: dir.clone(),
+        machine_policy: None,
+        env: kyubi_core::network::EnvFindings {
+            whonix_workstation_file: false,
+            whonix_marker_file: false,
+            tails_version_file: false,
+            tor_socks_vars: false,
+        },
+        new_file_format: FileFormat::Jsonc,
+    })
+    .expect("the settings load");
+    let _clean = std::fs::remove_dir_all(&dir);
+    cx.update(|cx| cx.set_global(SettingsGlobal(settings)));
+    let handle: Arc<dyn AccountHandle> = Arc::new(Joined {
+        acct: AcctId::new_random(),
+        rooms: Vec::new(),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    let holds = |cx: &mut VisualTestContext| cx.update(|_, cx| do_not_disturb(cx));
+    let toggled = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            cx.global::<SettingsGlobal>()
+                .0
+                .session_toggle("notifications.enabled")
+                .is_some()
+        })
+    };
+
+    workspace.update(cx, |ws, cx| ws.toggle_do_not_disturb(Some(5), cx));
+    assert!(holds(cx) && toggled(cx), "on for five minutes");
+    cx.executor().advance_clock(Duration::from_mins(4));
+    assert!(holds(cx), "four minutes in, it holds");
+    assert!(!cx.update(|_, cx| end_if_over(cx)), "and is not ended");
+    cx.executor().advance_clock(Duration::from_secs(61));
+    assert!(!holds(cx), "past its five minutes it no longer holds");
+    cx.run_until_parked();
+    assert!(!toggled(cx), "the timer ended the session toggle");
+
+    workspace.update(cx, |ws, cx| ws.toggle_do_not_disturb(Some(0), cx));
+    assert!(!holds(cx) && !toggled(cx), "no minutes: nothing set");
+    let status = cx.update(|_, cx| workspace.read(cx).status.clone());
+    assert!(
+        status.is_some_and(|s| s.starts_with("Refused")),
+        "and refused"
+    );
+
+    workspace.update(cx, |ws, cx| ws.toggle_do_not_disturb(None, cx));
+    cx.executor().advance_clock(Duration::from_hours(24));
+    cx.run_until_parked();
+    assert!(holds(cx) && toggled(cx), "untimed, it holds a day later");
+    workspace.update(cx, |ws, cx| ws.toggle_do_not_disturb(None, cx));
+    assert!(!holds(cx) && !toggled(cx), "and ends when turned off");
+}

@@ -825,10 +825,12 @@ What M6 built is under Done. What is left of the rules in
     2026-12-06, the two clocks were within a second of each other. A
     check of the two clocks before the gui tier would say so in place of
     a failed step;
+
   - dropping a record when its notification is dismissed or expires:
     GPUI 0.3.14 reports neither (read again 2026-12-05 in
     `gpui-pre-windows` 0.3.14's `system_notifications.rs`, which handles
     `Activated` alone), so records are kept for the window's life;
+
   - what a `notifications.muted` that cannot be read means was decided
     in the shell (2026-12-06): the actor reports nothing for the event,
     as NT-12 does for the other settings, and the window counts the
@@ -837,21 +839,32 @@ What M6 built is under Done. What is left of the rules in
     actor passes what the read gave to `muted_as_read` and the window to
     `muted_for_badge`, so a failed read never shows a notification and
     never hides a highlight;
+
   - a timed "do not disturb" (`notifications::DoNotDisturb { minutes }`,
     configuration.md): whether it still holds at a given time is the
-    core's `dnd_holds` since 2026-12-06 (run F8, NT-17: a `DoNotDisturb`
-    that is off, runs until exit or was set at a time for a number of
-    minutes, and a time on a monotonic clock; a timed one holds exactly
-    until its end). No shell code calls it: the shell has no timer and
-    keeps no time for the toggle, so the caller is a shell task's. It
-    needs the action's `minutes` argument, the time the toggle was set
-    from a clock that never runs backwards (not the wall clock),
-    `dnd_holds` asked where the toggle is read (the notifier, the
-    snapshot, the toggle itself), and either the answer passed as the
-    decision's `do_not_disturb` or the session toggle of
-    `notifications.enabled` ended when it stops holding. If the shell
-    wants to wake at the end instead of asking, how long to wait is one
-    more decision for the core. Built 2026-12-05 (M6 S-wire4) is the
+    core's `dnd_holds` since 2026-12-06 (run F8, NT-17). Built
+    2026-12-07 (M6 S6a): the action takes an optional `minutes`; without
+    it, it toggles the untimed one as before (`space n d`), and with it
+    it sets the session toggle of `notifications.enabled` for that long
+    from now, replacing whatever was set. Its times are milliseconds on
+    GPUI's executor clock (`BackgroundExecutor::now`, monotonic, and
+    moved by tests), from an origin the process sets on first use; the
+    process-wide `DndState` keeps what was set beside the session layer.
+    `dnd_holds` is asked by the toggle (a timed one that would not hold
+    even now, of no minutes, is refused), by the snapshot's
+    `notifications.do_not_disturb`, and by a process-wide task that asks
+    again every 10 s while a timed one is set and ends the session
+    toggle once it no longer holds; the shell keeps no end time and
+    computes no wait. Test: `kyubi-ui`'s
+    `workspace::view_tests::a_timed_do_not_disturb_ends_by_itself` (four
+    of five minutes in it holds; past them the core says it does not and
+    the timer ends the toggle; no minutes refused; the untimed one holds
+    a day later and ends when turned off). Left: an event that arrives
+    in the last tick after the end (up to 10 s) is still silenced,
+    because the actors read the session toggle, not `dnd_holds`; the
+    status line says nothing when a timed one ends; and the T1b step
+    below. Built 2026-12-05 (M6 S-wire4) is the
+
     untimed toggle: `notifications::DoNotDisturb` (`space n d`) sets the
     session toggle of `notifications.enabled` to off, which every
     context then reads, or ends it (`Store::session_toggle` tells
@@ -863,6 +876,7 @@ What M6 built is under Done. What is left of the rules in
     (`Store::stack`, read 2026-12-05). Left: a T1b step that turns it
     on, has a peer send, and sees `notifications.withheld` stay where it
     was;
+
   - the taskbar badge: GPUI 0.3.14 has no badge or overlay-icon API (no
     match in the `gpui-pre` platform crates, 2026-12-05). Built
     2026-12-05 (M6 S-wire4): the window title shows the core's
@@ -877,12 +891,15 @@ What M6 built is under Done. What is left of the rules in
     Left: hovering a total, or the account manager, breaking it down by
     account; whether the room list re-sends a room when only its counts
     change was inferred from matrix-sdk-ui, not tested;
+
   - `ToastNotification.ExpiresOnReboot` stays unset (D62's recorded
     gap), and `notifications.images` has no path: `SystemNotification`
     has no image field;
+
   - an invite (stripped state) is not reported, which is the core's
     NT-14 since 2026-12-05; whether an invite should notify is the
     owner's to say;
+
   - the T1b tier seeing a notification's content through `kyubi-ctl`.
     Built 2026-12-06 (M6 S5c): the notifier keeps the latest decided
     notification's title and body (the core's `posted_text`), posted or

@@ -2684,8 +2684,8 @@ impl Render for Workspace {
                 }),
             )
             .on_action(
-                cx.listener(|this, _: &crate::notify::actions::DoNotDisturb, _, cx| {
-                    this.toggle_do_not_disturb(cx);
+                cx.listener(|this, a: &crate::notify::actions::DoNotDisturb, _, cx| {
+                    this.toggle_do_not_disturb(a.minutes, cx);
                 }),
             )
             .on_action(cx.listener(|this, _: &accounts::send_as::Confirm, w, cx| {

@@ -834,12 +834,14 @@ alike, and each window's notifier asks
 GPUI's system notifications. Mute, do-not-disturb and the totals are not
 built yet ([TODO.md](../TODO.md), desktop notifications).
 *Built (2026-12-05):* "do not disturb" as the session toggle of
-`notifications.enabled` (`notifications::DoNotDisturb`, untimed), and
-the window title showing the core's `badge_total` over each account's
-unread highlights. GPUI has no taskbar badge, and mute has no setting
-yet ([Q148](open-questions.md#for-the-user)). *Built (2026-12-05):*
-nothing that an account's first sync of a session delivers is reported,
-so the backlog of that sync does not notify (NT-10 of
+`notifications.enabled` (`notifications::DoNotDisturb`; with `minutes`,
+timed since 2026-12-07, ended by a process-wide timer when the core's
+`dnd_holds` says it no longer holds, NT-17), and the window title
+showing the core's `badge_total` over each account's unread highlights.
+GPUI has no taskbar badge, and mute has no setting yet
+([Q148](open-questions.md#for-the-user)). *Built (2026-12-05):* nothing
+that an account's first sync of a session delivers is reported, so the
+backlog of that sync does not notify (NT-10 of
 [verification.md](verification.md#10-notification-decision)). Later
 responses can still bring old events of rooms the session had not seen.
 *Built (2026-12-06, [D65][dr]):* an event whose `origin_server_ts` is
