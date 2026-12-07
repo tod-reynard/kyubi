@@ -99,7 +99,7 @@ are listed there. Every attempt, successful or not, is recorded in
 
 | # | Component | Crate and module | Property IDs | Main guarantee |
 |---|---|---|---|---|
-| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-43 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)) |
+| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-46 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)) |
 | 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-21 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)) |
 | 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-40 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does; under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit`; a row is taken up on its first sight in a run and never again; an account that starts, or whose key stream lagged, is asked for exactly the waiting rows it is a candidate for; a result stays exactly while a permit would still be issued to its decrypter; a row waits exactly while neither the account's own decryption nor the pool shows it, and the account's own decryption comes first; the pool is on only where `key_pool.enabled` was read as `true`; the selection rests on messages and undecryptable rows; an account whose access token the server rejected is never a candidate; one ask names the candidates in their order, each once, and ends when the row no longer waits or no candidate is left; when the pool turns on for a profile exactly the waiting rows of its accounts are asked again; a rejected token is forgotten only when the actor stops; a stopped requester loses exactly its own rows ([D46](architecture.md#decision-records)) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-15 | Accepted exactly when the spec grammar holds; round-trip; a Matrix link names only identifiers that their own parsers accept, and a link kyubi writes reads back as what it was written from; both writers write an identifier with the encoding ruma's writers use ([D23](architecture.md#decision-records)) |
@@ -371,6 +371,7 @@ existing one:
 | Decision | Where it is specified | Owner of the rule |
 |---|---|---|
 | Regions, links, previews, collapsed groups, what each group draws, where an opened panel lands, the closed-panel list, the jump list, layout undo and the layout loaders | [1. Workspace and layout tree](#1-workspace-and-layout-tree), LT-13 to LT-37 | [D17](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#the-layout-tree) |
+| Whether a panel may be in a window of a profile, from the registry's rows; the `open` and the `transfer` that ask first | [1. Workspace and layout tree](#1-workspace-and-layout-tree), LT-44 to LT-46 | [D37](architecture.md#decision-records) |
 | The directional focus target, its edge step into an adjacent region, and reading order | folded into the layout tree, LT-8 and LT-21 | [ui-and-keyboard.md](ui-and-keyboard.md#directional-focus) |
 | The window's profile, the profile chain, condition facts, the `m.media_preview_config` meet, the values expected after an edit, the settings-sync merge, `permits` and `nonempty_scopes` | [2. Settings resolver](#2-settings-resolver), SR-14 to SR-21 | [configuration.md](configuration.md#properties-verificationmd-proves) |
 | Which rows the key pool takes, which accounts it asks, whether a pooled result is shown, whether an action on a pooled row needs confirmation, how a backup is downloaded, and which waiting rows are asked again; the coordinator's choices: which sight of a row takes it up, which rows are asked again when an account starts, a key stream lags or the pool turns on, whether a result stays, how a row stands between the account's own decryption and the pool's, what an unread setting counts as, which rows the selection rests on, and which actor counts as signed in and unlocked; the coordinator's bookkeeping: which candidate one ask names next and when it ends, which rows are asked again when the pool turns on, what a seat taken, a rejected token and a stop do to what the pool knows of an actor, and which rows a stopped requester loses | [3. Key-pool policy](#3-key-pool-policy), KS-17 to KS-40 | [accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool), [D46](architecture.md#decision-records) |
@@ -1811,6 +1812,117 @@ source's own group and so `open(.., Thread)` never lands there:
   changes nothing; from a docked timeline it may also return `TooSmall`,
   `DepthLimit` or `Full`, as `open` does.
 
+**Profiles** (added 2026-12-07 for
+[D37](architecture.md#decision-records); ledger entry "Workspace and
+layout tree (profiles hold accounts)"). A window belongs to one profile
+and shows only that profile's accounts, and D37 asks that the edits that
+bring a panel into a window, `open` and `transfer`, never bring an
+account's panel into a window of another profile. The layout sees an
+account as an `AcctRef` and a profile as a `ProfileRef`, both interned
+by the shell, and the registry's answer to "which profile is this
+account in" as a list of rows. Specified by the verus-specifier in the
+submodule `layout::profile`, and frozen. `admits`, `open_within` and one
+lemma verify as committed; the rest is the verus-prover's, and is listed
+apart in [TODO.md](../TODO.md), so that a proof that does not close
+there holds up nothing else: nothing else in the crate uses these items.
+
+*Sketch (as specified):*
+
+```rust
+pub struct ProfileRef { raw: u32 }       // interned by kyubi-ui from a profile's name
+pub struct AccountHome { pub account: AcctRef, pub profile: ProfileRef }   // one registry row
+pub enum ProfileError { OtherProfile, Edit(EditError) }
+
+pub fn admits(homes: &[AccountHome], window: ProfileRef, accounts: PanelAccounts) -> (r: bool);
+impl Layout {
+    pub fn open_within(&mut self, from: PanelId, facts: PanelFacts, kind: OpenKind,
+                       homes: &[AccountHome], window: ProfileRef)
+        -> (r: Result<PanelId, ProfileError>);
+    pub fn transfer_within(&mut self, item: TransferItem, to: &mut Layout, dest: Dest,
+                           homes: &[AccountHome], window: ProfileRef)
+        -> (r: Result<Transferred, ProfileError>);
+}
+```
+
+`window` is the profile of the window the panel would be in: the
+workspace's own for `open_within`, the destination's for
+`transfer_within`. `transfer` itself (LT-25) is private to the crate
+since this date, so `transfer_within` is the one public edit that moves
+a panel between windows. Plain `open` stays public, because `kyubi-ui`
+calls it; until those calls go through `open_within` it is an unchecked
+door (TODO.md).
+
+- LT-44. The doors. An account is *at home* in a profile when the rows
+  list it and every row that lists it names that profile, so an account
+  listed under two profiles, or not at all, is at home nowhere, and no
+  account is at home in two. `admits` holds for a panel bound to one
+  account exactly when that account is at home in `window`, and for
+  every panel that names no account or all of them. `open_within`
+  answers `OtherProfile` and changes nothing exactly when the panel's
+  facts are not admitted, before any other refusal; otherwise it is
+  `open(from, facts, kind)`, with `open`'s result and refusals.
+  `transfer_within` answers `OtherProfile` and changes neither workspace
+  when the item can leave and one of its panels is not admitted in
+  `window`; otherwise it is the `transfer` of LT-25, with its result and
+  its refusals. So when it succeeds, every panel that arrived names no
+  account, all of them, or an account at home in the destination's
+  profile.
+- LT-45. No new account. A workspace *names* an account when one of its
+  panels is bound to it, or an entry of its closed-panel list or of its
+  jump list, or a panel of an arrangement that undo or redo holds. After
+  an `open` that succeeded, every account the workspace names it named
+  before, or it is the account the opened panel is bound to. After a
+  `transfer` that succeeded, the source names nothing it did not name
+  before, and the destination only what it named before and the accounts
+  the moved panels are bound to. So a workspace that named only accounts
+  at home in its window's profile (*confined*) is still confined after
+  an admitted `open`, and after a `transfer` both workspaces are: the
+  destination when the moved panels are admitted there, the source
+  whatever its profile.
+- LT-46. A moved account. After `close_account(a)` (LT-32) the workspace
+  does not name `a`, and names nothing it did not name before. So when
+  the registry moves `a` to another profile, changing the rows for `a`
+  alone, a window that was confined under the old rows is confined under
+  the new ones once `close_account(a)` ran in it: its panels in the old
+  profile's windows are closed, and nothing brings one back.
+
+The lemmas of LT-45 and LT-46 are stated over what `open`, `transfer`
+and `close_account` promise when they succeed, written as
+`open_contract`, `transfer_contract` and `close_account_contract`.
+`open_within` and `transfer_within` are proved to give the first two
+from `open` and `transfer` themselves.
+
+**When the shell asks** (LT-44 to LT-46). The rows are the registry's as
+they are at the call, read in the same turn of the main thread as the
+edit. A registry edit that moves an account runs `close_account` in
+every window of its old profile before any other edit of those windows.
+Walked by hand: with rows read before a move, an open is admitted into
+the old profile's window and the pass that follows the move closes it;
+with rows newer than a window, a panel of the moved account that is
+still there does not move to another window of the old profile, since
+its account is no longer at home there. A refusal changes nothing, and
+the shell says so in the status line.
+
+Where the design did not speak, these readings were made on 2026-12-07
+for LT-44 to LT-46, for the owner to confirm
+([Q195](open-questions.md#for-the-user)):
+
+- "An account's panel" is a panel whose context names one account. A
+  panel that spans all accounts moves between profiles: in a window "all
+  accounts" means all accounts of that window's profile.
+- The window's profile and the rows are arguments of each call, not
+  state of the `Layout`. A profile kept in the workspace would need
+  every edit to say that it keeps it, and would still need the rows.
+- The profile is asked before `open`'s own refusals, also when the
+  context is open already and `open` would only focus its panel.
+- An account the rows list twice, or not at all, is at home nowhere.
+- `insert`, `split`, `replace_context`, `open_thread_tab` and the
+  loaders take a panel's facts as given and are not behind the check.
+  D37 names `open` and `transfer`.
+- "Names" reaches into the closed-panel list, the jump list and the undo
+  and redo stacks, because `reopen_closed`, `jump`, `undo` and `redo`
+  make panels from them.
+
 Readings fixed by proof (2026-11-29 and 2026-11-30, the five layout
 entries of the [ledger](verification-ledger.md)). Where the properties
 above leave a choice or contradict each other, the proved code reads
@@ -1960,7 +2072,18 @@ file; and that the focus, opening and link-repair rules match what users
 expect (property tests with hand-drawn workspaces from
 ui-and-keyboard.md check them). A normal form, such as "no split has a
 child split on the same axis", is not part of `wf`; adding it later is a
-strengthening.
+strengthening. For LT-44 to LT-46: that `kyubi-ui` opens through
+`open_within`, which it does not yet (plain `open` is public and
+unchecked); that `insert`, `split`, `replace_context`, `open_thread_tab`
+and the loaders are handed only facts of the window's own profile; that
+the other edits keep a workspace confined (none of them takes facts from
+outside, and `reopen_closed`, `jump`, `undo` and `redo` make panels only
+from what the workspace named, but that is not stated or proved); that
+`kyubi-ui` interns one `AcctRef` for an account and one `ProfileRef` for
+a profile across every window, passes the registry's rows as they are at
+the call and the window's own profile, and runs `close_account` in every
+window of an account's old profile when it moves; and that the shell
+holds its `AccountHandle`s by profile, which is D37's other half.
 
 **Effort.** 1,400 to 2,100 exec lines; 4,800 to 9,500 proof lines; 9 to
 14 weeks (raised on 2026-11-29 from 1,000 to 1,500, 3,500 to 7,000 and 7
@@ -11028,6 +11151,7 @@ island lands.
 | Component | Test crate | What the tests check, written independently of the spec |
 |---|---|---|
 | Settings resolver | `kyubi-settings` | Random layer stacks against a naive reference resolver written from configuration.md's prose; the worked examples in configuration.md as fixed cases; "a room-scope change never alters an account-only setting" as an executable check |
+| Profiles in the layout (LT-44 to LT-46) | `kyubi-ui` | `admits` against the test's own table of homes, for every kind of panel; `open_within` and `transfer_within` refusing a panel of another profile's account, of an account listed twice and of one not listed, and changing nothing; a group with one such panel at each tab; `open`'s and `transfer`'s refusals passed on; random runs of opens, transfers, closes, undos, redos, reopens and jumps over two windows of one profile and one of another, after each of which no window holds a panel of another profile's account; `close_account` after a move, with nothing bringing a panel back (`tests/layout/profiles.rs`, 2026-12-07; `kyubi-ui` itself still calls plain `open`) |
 | Workspace and layout tree | `kyubi-ui` | Random edit sequences, across regions, conserve the panel set, tile each region, leave docks unchanged under centre-wide operations, leave no dangling, cyclic or self-targeting link, and keep the focused group drawn in full, checked against an independently written model; undo and redo after random edits restore the arrangement with no stale `NodeId` resolving; hand-drawn workspaces from ui-and-keyboard.md with expected `focus_move` (edge steps included) and `open` answers |
 | Key-pool policy | `kyubi-matrix` | Random profiles, account states and settings against a naive reference written from accounts-and-crypto.md's prose; integration tests with two `Client`s against a mock homeserver that the coordinator asks only the returned candidates, in order, calls `get_encryption_info` before `decrypt_event`, never asks an account of another profile, drops pooled rows when the setting turns off or the decrypting account locks, asks for confirmation on reply, quote and react and never on a receipt, that a row refused for sender trust is never pooled, and that a pooled attempt makes no backup request under `encryption.backup_download` `once`, nor under `once-and-per-message` with the proposed mapping |
 | Identifier parsers | `kyubi-matrix` | Differential testing against ruma's parsers on random and corpus inputs, with disagreements reviewed and recorded; the spec appendix's own examples. Built for Matrix links (2026-12-05, `tests/matrix_uri.rs`): the appendix's twelve examples, the reason each refusal gets, `format` read back, and percent-decoded bytes accepted exactly when the standard library calls them UTF-8. Built for the `matrix.to` writer (2026-12-05, `tests/matrix_to.rs`): links to users, aliases, rooms and events with every list of routing servers, each compared with the text ruma's `MatrixToUri` writes and read back by both parsers. Built for ID-15 (2026-12-07, the same file): the same identifiers and routing servers written by `format`, each compared with the text ruma's `MatrixUri` writes and read back by both parsers; an action written after the routing servers; `=`, `+` and `!` as themselves, an IPv6 routing server as it stands, and `%` as `%25` where ruma leaves it. The comparison of the parsers with ruma's is not built |

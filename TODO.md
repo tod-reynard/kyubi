@@ -1033,14 +1033,57 @@ What M6 built is under Done. What is left of the rules in
   entries, which `RoomEntry` does not carry. Done when the tab strip
   holds through a replacement and the live check passes.
 
-- [ ] Profiles hold accounts
-      ([D37](docs/architecture.md#decision-records)): a core property
-      that the layout's `transfer` and `open` never carry an account's
-      panel into a window of another profile. Built (M3, 2026-12-01):
-      the registry field naming each account's profile, `default` for
-      every account so far. Done when the property is in verification.md
-      §1 and proved, and moving an account between profiles closes its
-      panels in the old profile's windows.
+- [ ] Profiles hold accounts ([D37](docs/architecture.md#decision-records)):
+  a core property that the layout's `transfer` and `open` never carry an
+  account's panel into a window of another profile. Built (M3,
+  2026-12-01): the registry field naming each account's profile,
+  `default` for every account so far. Done when the property is in
+  verification.md §1 and proved, and moving an account between profiles
+  closes its panels in the old profile's windows.
+
+  The property was specified on 2026-12-07 by the verus-specifier as
+  `kyubi_core::layout`'s `admits`, `Layout::open_within` and
+  `Layout::transfer_within`
+  ([verification.md §1](docs/verification.md#1-workspace-and-layout-tree),
+  LT-44 to LT-46), in the frozen-spec commit "Freeze the spec of LT-44
+  to LT-46". `transfer` is private to the crate now, so the checked edit
+  is the only public one between windows. Left:
+  - for the verus-prover, **as a list of its own**: nothing else in the
+    crate uses these nine items, so one that does not close holds up no
+    other proof, and it is to be left failing with its full `ensures`
+    and reported. Without changing a specification function, a
+    `requires` or an `ensures`:
+    - the private `at_home` and `all_admitted`, loops with a `decreases`
+      and no invariant, and `transfer_within`, whose one open clause is
+      the `OtherProfile` exit (the facts it read are the item's);
+    - `lemma_lt45_an_open_names_no_new_account` and
+      `lemma_lt45_a_transfer_names_no_new_account`, the two hard ones,
+      over `open`'s and `transfer`'s contracts and the histories
+      (`pushed`, `replaced`, `transferred`, `jumps_after`);
+    - `lemma_lt45_an_open_keeps_a_window_to_its_profile` and
+      `lemma_lt45_a_transfer_keeps_both_windows_to_their_profiles`,
+      which follow from those two;
+    - `lemma_lt46_a_closed_account_is_named_nowhere` and
+      `lemma_lt46_moving_an_account_keeps_a_window_to_its_profile`, over
+      `close_account`'s contract.
+
+    `admits`, `open_within` and `lemma_lt44_an_account_has_one_home`
+    verify as committed;
+
+  - for the shell (`kyubi-ui`, none of it built): one `ProfileRef` for
+    each profile and one `AcctRef` for each account across every window;
+    each window's profile; every `open` call through `open_within` with
+    the registry's rows, after which plain `open` can become private to
+    the crate; `workspace::MoveToWindow` through `transfer_within`; an
+    action that moves an account between profiles and runs
+    `close_account` in every window of the old one; `AccountHandle`s
+    held by profile;
+
+  - for the verus-specifier, once the owner has answered
+    [Q195](docs/open-questions.md#for-the-user): the same check on the
+    other edits that take a panel's facts as given (`insert`, `split`,
+    `replace_context`, `open_thread_tab`, the loaders), and that every
+    edit keeps a workspace confined.
 
 - [ ] Removing an account, and the marker colour after it
   ([accounts-and-crypto.md](docs/accounts-and-crypto.md#account-markers)).

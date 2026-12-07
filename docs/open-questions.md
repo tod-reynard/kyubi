@@ -1214,6 +1214,25 @@ document in brackets at the end of an entry is the one that raised it.
   across profiles be refused, or need the second confirmation?
   [accounts-and-crypto.md, verification.md]
 
+- **Q195. Are the readings of "profiles hold accounts" in the layout
+  right?** D37 asks that `open` and `transfer` never carry an account's
+  panel into a window of another profile, and the core now has the two
+  edits behind a check
+  ([verification.md §1](verification.md#1-workspace-and-layout-tree),
+  LT-44 to LT-46, specified 2026-12-07; the section lists every
+  reading). (1) The window's profile and the registry's rows are
+  arguments of each call. Should a workspace hold its window's profile
+  itself, so that the shell cannot pass another? (2) A panel that spans
+  all accounts, such as the navigator's all-accounts view, may move to a
+  window of another profile, where it shows that profile's accounts.
+  Should it be refused, or closed, instead? (3) An `open` of a context
+  that is open already is refused too when its account is not at home,
+  where plain `open` would focus the panel. (4) D37 names `open` and
+  `transfer`. `insert`, `split`, `replace_context`, `open_thread_tab`
+  and the layout loaders also take a panel's facts from the shell:
+  should they get the same check, and should every edit be proved to
+  keep a window to its profile? [architecture.md, verification.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

@@ -42,6 +42,32 @@ impl fmt::Debug for AcctRef {
     }
 }
 
+// Profiles in the layout (LT-44 to LT-46): interned values, which name
+// nothing.
+impl fmt::Debug for crate::layout::ProfileRef {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("ProfileRef").field(&self.raw()).finish()
+    }
+}
+
+impl fmt::Debug for crate::layout::AccountHome {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AccountHome")
+            .field("account", &self.account)
+            .field("profile", &self.profile)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::layout::ProfileError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::OtherProfile => f.write_str("OtherProfile"),
+            Self::Edit(e) => f.debug_tuple("Edit").field(e).finish(),
+        }
+    }
+}
+
 impl fmt::Debug for Axis {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
