@@ -180,6 +180,7 @@ impl Account {
             socks: None,
             tor: None,
             ipv4_only: false,
+            detect_environment: true,
             backup_download: how.backup,
             receive_from: how.receive_from,
             threading: kyubi_matrix::account::Threading::Off,

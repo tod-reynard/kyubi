@@ -921,9 +921,9 @@ What M6 built is under Done. What is left of the rules in
     Specified 2026-12-07 as NP-9, in the frozen-spec commit "Freeze the
     spec of NP-9": `policy_check` takes the resolved setting and reads a
     plain system while it is off; the verus-prover's gate run confirmed
-    it the same day. What is left is in the item "The
-    privacy-and-security batch": the shell passing the resolved setting,
-    where it passes the default today;
+    it the same day. Since 2026-12-07 the account's client passes the
+    resolved setting; what is left is in the item "The
+    privacy-and-security batch": onboarding asking `env_in_force`;
   - the redirect hops that EG-16 to EG-20 leave followed
     ([Q119](docs/open-questions.md#for-the-user)); a non-web scheme is
     refused by reqwest itself;
@@ -1121,16 +1121,24 @@ What M6 built is under Done. What is left of the rules in
       committed; run the gate and add the prover's line. Done
       2026-12-07: the gate confirmed them, and the ledger entry has the
       prover's line.
-    - For the shell: `kyubi_matrix::account` passes
-      `DETECT_ENVIRONMENT_DEFAULT`, on, to `policy_check`. It is to pass
-      the resolved `network.tor.detect_environment` of the application
-      scope, as the settings store already does for `derived_policy`
-      (`kyubi-settings`, `store.rs`), and onboarding is to ask
+    - For the shell: built 2026-12-07 (M6 R4-A). The binary resolves
+      `network.tor.detect_environment` of the application scope at
+      startup (`resolved_detect_environment` in `kyubi`'s `main.rs`,
+      which refuses the start when it does not resolve, as for
+      `network.direct.ipv4_only`), the account manager takes it through
+      `with_detect_environment`, and `ClientSpec::detect_environment`
+      carries it to the one `policy_check` call in
+      `kyubi_matrix::account`. Tested, by CI's run of the commit:
+      `np9_build_client_reads_detection_from_its_setting` in
+      `kyubi-matrix`'s `tests/account.rs` (a `tor` account on Tails
+      refused as Tor over Tor with detection on, and admitted with it
+      off, failing only for want of its Tor lease) and
+      `the_detect_environment_setting_resolves` in `main.rs`; the tests
+      `np9_` in `tests/policy.rs` run first. Left: onboarding is to ask
       `env_in_force` before it prefills a new `tor-external` account's
-      endpoint or preselects a policy. Done when a test shows a `tor`
-      account refused on a system with a Tails marker while detection is
-      on and admitted once the setting is off. The tests `np9_` in
-      `kyubi-matrix`'s `tests/policy.rs` run first in CI.
+      endpoint or preselects a policy, and no onboarding form exists
+      yet. Done when it does and a view test shows the Tails
+      preselection made with detection on and not with it off.
   - Isolated slots, ICE servers, previews and media
     ([verification.md §13](docs/verification.md#isolated-slots), EG-21
     to EG-24; ledger entry "Network decisions (isolated slots, ICE

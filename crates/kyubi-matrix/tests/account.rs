@@ -79,6 +79,7 @@ impl Account {
             socks: None,
             tor: None,
             ipv4_only: false,
+            detect_environment: true,
             backup_download: kyubi_matrix::account::BackupDownload::Once,
             receive_from: kyubi_matrix::account::ReceiveFrom::CrossSignedOrLegacy,
             threading: kyubi_matrix::account::Threading::Off,
@@ -157,6 +158,36 @@ async fn build_client_refuses_a_tor_external_url_without_a_port() {
         .await
         .unwrap_or_default();
     assert!(requests.is_empty(), "nothing reached the server");
+}
+
+/// NP-9: on a system with a Tails marker a `tor` account is refused as Tor
+/// over Tor while `network.tor.detect_environment` is on, and admitted once
+/// it is off. Admitted, it gets as far as asking for its lease from the
+/// `kyubi-tor` supervisor, which this test gives it none of, so nothing
+/// opens a connection either way.
+#[tokio::test]
+async fn np9_build_client_reads_detection_from_its_setting() {
+    let account = Account::new("np9", "https://example.org", &[]);
+    let on = ClientSpec {
+        network: &NetworkPolicy::Tor,
+        env: Environment::Tails,
+        detect_environment: true,
+        ..account.spec()
+    };
+    let refused = build_client(&on).await;
+    assert!(
+        matches!(&refused, Err(BuildError::Refused(r)) if r.tor_over_tor),
+        "with detection on, Tails refuses a tor account as Tor over Tor"
+    );
+    let off = ClientSpec {
+        detect_environment: false,
+        ..on
+    };
+    let admitted = build_client(&off).await;
+    assert!(
+        matches!(&admitted, Err(BuildError::Tor(None))),
+        "with detection off the account is admitted and waits for its lease"
+    );
 }
 
 /// D13: a server without simplified sliding sync is the `Unsupported`

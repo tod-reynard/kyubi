@@ -111,6 +111,7 @@ struct Shared {
     book: Arc<AccountBook>,
     known_servers: Option<KnownServerHook>,
     ipv4_only: bool,
+    detect_environment: bool,
     backup_download: BackupDownload,
     receive_from: ReceiveFrom,
     threading: Threading,
@@ -150,6 +151,7 @@ impl Manager {
                 book,
                 known_servers: None,
                 ipv4_only: false,
+                detect_environment: true,
                 backup_download: BackupDownload::Once,
                 receive_from: ReceiveFrom::default(),
                 threading: Threading::Off,
@@ -166,6 +168,17 @@ impl Manager {
     #[must_use]
     pub fn with_ipv4_only(mut self, ipv4_only: bool) -> Self {
         self.shared.ipv4_only = ipv4_only;
+        self
+    }
+
+    /// Applies the resolved `network.tor.detect_environment` of the
+    /// application scope to the accounts this manager adds: the core reads
+    /// the system they run on as a plain one while it is off (NP-9). The
+    /// value is read once, when the manager is built; until then it has its
+    /// default, on.
+    #[must_use]
+    pub fn with_detect_environment(mut self, detect_environment: bool) -> Self {
+        self.shared.detect_environment = detect_environment;
         self
     }
 
@@ -252,6 +265,7 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         book,
         known_servers: known,
         ipv4_only,
+        detect_environment,
         backup_download,
         receive_from,
         threading,
@@ -280,6 +294,7 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         socks: None,
         tor: None,
         ipv4_only,
+        detect_environment,
         backup_download,
         receive_from,
         threading,

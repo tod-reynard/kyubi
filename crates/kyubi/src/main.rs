@@ -51,6 +51,9 @@ const LOG_FILTER: &str = "log.filter";
 /// The D43 setting the account manager passes to the egress decision.
 const IPV4_ONLY: &str = "network.direct.ipv4_only";
 
+/// The NP-9 setting the account manager passes to the core's account policy.
+const DETECT_ENVIRONMENT: &str = "network.tor.detect_environment";
+
 /// The setting the account manager builds each new account's client with.
 const BACKUP_DOWNLOAD: &str = "encryption.backup_download";
 
@@ -280,6 +283,24 @@ fn resolved_ipv4_only(settings: &Settings) -> Result<bool, String> {
         .value
         .as_bool()
         .ok_or_else(|| "network.direct.ipv4_only is not a boolean".to_owned())
+}
+
+/// `network.tor.detect_environment` as the store resolves it. Its widest
+/// scope is the application, so the window's stack gives the application's
+/// value. A value that does not resolve stops the start, as for
+/// `network.direct.ipv4_only`: it decides whether Tails or Whonix require
+/// Tor (NP-9).
+fn resolved_detect_environment(settings: &Settings) -> Result<bool, String> {
+    let resolved = settings
+        .stack(&Context::Window {
+            profile: kyubi_core::settings::DEFAULT_PROFILE,
+        })
+        .and_then(|stack| stack.get(DETECT_ENVIRONMENT))
+        .map_err(|e| format!("network.tor.detect_environment did not resolve: {e}"))?;
+    resolved
+        .value
+        .as_bool()
+        .ok_or_else(|| "network.tor.detect_environment is not a boolean".to_owned())
 }
 
 /// `encryption.backup_download` as the store resolves it for the window's
@@ -593,6 +614,10 @@ fn main() -> ExitCode {
         Ok(value) => value,
         Err(reason) => return refuse(&reason),
     };
+    let detect_environment = match resolved_detect_environment(&settings) {
+        Ok(value) => value,
+        Err(reason) => return refuse(&reason),
+    };
     let backup_download = match resolved_backup_download(&settings) {
         Ok(value) => value,
         Err(reason) => return refuse(&reason),
@@ -606,6 +631,7 @@ fn main() -> ExitCode {
     let manager = Arc::new(
         account_manager(accounts, &dirs, handle.clone(), &redactor)
             .with_ipv4_only(ipv4_only)
+            .with_detect_environment(detect_environment)
             .with_backup_download(backup_download)
             .with_threading(threading)
             .with_room_settings(lookups)
@@ -822,6 +848,21 @@ mod tests {
         apply_sets(&mut settings, &[(IPV4_ONLY.to_owned(), "true".to_owned())])
             .expect("the set applies");
         assert_eq!(resolved_ipv4_only(&settings), Ok(true));
+    }
+
+    /// NP-9: `network.tor.detect_environment` resolves to `true` by default,
+    /// and `--set` turns it off for the account manager.
+    #[test]
+    fn the_detect_environment_setting_resolves() {
+        let dir = std::env::temp_dir().join(format!("kyubi-detect-{}", std::process::id()));
+        let mut settings = load_settings(&dir).expect("an empty config loads");
+        assert_eq!(resolved_detect_environment(&settings), Ok(true));
+        apply_sets(
+            &mut settings,
+            &[(DETECT_ENVIRONMENT.to_owned(), "false".to_owned())],
+        )
+        .expect("the set applies");
+        assert_eq!(resolved_detect_environment(&settings), Ok(false));
     }
 
     /// `encryption.backup_download` resolves to `once` by default, and `--set`
