@@ -1992,9 +1992,9 @@ What is left:
     - `kyubi-matrix`'s `tests/timeline_list.rs` holds the rules, first
       run by CI; the view tests (a selection across a splice, a
       back-pagination request) are the shell's. Two readings wait on the
-      owner: [Q156](docs/open-questions.md#for-the-user) (whether a
+      owner: [Q157](docs/open-questions.md#for-the-user) (whether a
       focused timeline always has a selected row) and
-      [Q157](docs/open-questions.md#for-the-user) (`j` from no
+      [Q158](docs/open-questions.md#for-the-user) (`j` from no
       selection);
 
   - the navigator's lists (the §14 item above) and its selection moves:

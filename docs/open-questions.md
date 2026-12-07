@@ -889,6 +889,7 @@ document in brackets at the end of an entry is the one that raised it.
   would replay another worktree's build
   ([One target directory per worktree](testing-and-automation.md#one-target-directory-per-worktree),
   with the measurements).
+
 - **Q157. Does a timeline that has focus always have a selected row?**
   ui-and-keyboard.md proposes that "one event row is always selected and
   holds focus" while the timeline has focus. As built, a timeline panel

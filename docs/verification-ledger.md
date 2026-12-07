@@ -11894,10 +11894,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     ([D72](architecture.md#decision-records)).
 
   The thirteen readings are in section 36 for the owner. Two change what
-  a user sees and are questions: [Q156](open-questions.md#for-the-user)
+  a user sees and are questions: [Q157](open-questions.md#for-the-user)
   (a cleared list is left without a selection, where the design proposes
   that a focused timeline always has one) and
-  [Q157](open-questions.md#for-the-user) (`j` from no selection goes to
+  [Q158](open-questions.md#for-the-user) (`j` from no selection goes to
   the newest row, where the navigator's rule sent it to the oldest).
 
 - **Upgrade breakage**: none yet.

@@ -2440,8 +2440,8 @@ mirror nor the list; a row that is gone gives the selection to the
 nearest row left, the one after it first; the trigger also reads the
 selected row's place, and the core keeps the in-flight flag and whether
 the timeline's start is reached. Two readings are the owner's to confirm
-([Q156](open-questions.md#for-the-user),
-[Q157](open-questions.md#for-the-user)).
+([Q157](open-questions.md#for-the-user),
+[Q158](open-questions.md#for-the-user)).
 
 ### Late media and remeasuring
 
