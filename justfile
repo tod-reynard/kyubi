@@ -217,7 +217,9 @@ verify:
 # The same gate on the island crates whose graphs hold matrix-sdk and arti,
 # kyubi-matrix and kyubi-tor. CI's verify job runs it; `just quick` and
 # `just check` do not, since checking those graphs under the Verus driver is
-# what D72 keeps off this machine. Not run anywhere as of 2026-12-07.
+# what D72 keeps off this machine. CI runs it on Linux only: on Windows the
+# Verus driver stops in kyubi-matrix on its long command line (2026-12-07;
+# TODO.md, "verify-heavy on Windows").
 verify-heavy:
     #!/usr/bin/env sh
     set -eux
