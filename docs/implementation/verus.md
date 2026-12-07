@@ -972,9 +972,9 @@ same day; it is in that ledger entry.
   size is one induction that states the set of the list with one more
   item (`markers::lemma_position_counts_the_smaller`).
 
-Found by the same run on the other parts (the account state's edges, the
-removal, cross-verification and profiles in the layout); each is in its
-ledger entry.
+Found by the verus-prover's run of M6 R5-C on the other parts (the
+account state's edges, the removal, cross-verification and profiles in
+the layout); each is in its ledger entry.
 
 - **Draft on a copy while the gate runs.** `just quick` wants a still
   tree for its ten minutes. A copy of `kyubi-core`'s `src` in a scratch

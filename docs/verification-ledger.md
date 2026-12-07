@@ -14466,8 +14466,14 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     crate and before the trim pass: it agreed with the order of the
     work, asked for the trim, a lint of the core alone and the gate
     in the crate before the commit, and said what to read of the
-    layout's contracts first; it changed no proof. Both lemmas
-    recurse on the run without its last edge.
+    layout's contracts first; it changed no proof. A second call
+    came after the batch's three proof commits: it asked for the
+    rlimit figures of the trimmed proofs and for rustdoc on the
+    core, which passed, and found what a later commit corrected in
+    these entries (a count of assertions, a private lemma left out
+    of the layout's entry, and a sentence of accounts-and-crypto.md
+    that still called two proofs open); it changed no proof either.
+    Both lemmas recurse on the run without its last edge.
     `lemma_as15_a_run_without_the_user_never_starts` states that
     `edges + more` without its last edge is `edges` and `more`
     without its last, and applies
@@ -14516,6 +14522,20 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   with the markers' proofs of the same run in the tree; the nine errors
   are the items of the layout's profiles. `kyubi-socks` gave 124
   verified and 0 errors, and the erasure builds passed.
+
+  Over the whole session, from 15:06 to the last proof commit at 16:10
+  by the commit times (about an hour): four runs of `just quick`, none
+  refused by clippy (15:07 to 15:12 at the frozen specs, 15:33 to 15:40,
+  15:46 to 15:50 and 16:01 to 16:08, the last passing whole); 20 runs of
+  the release's `verus` binary on the crate's `lib.rs` or a copy of it,
+  14 of them trim runs; two lints of the core alone and one rustdoc run.
+  A run of the five modules with `--time-expanded --output-json` after
+  the last proof commit (16:14) gave 9.2 million rlimit units and 4.9 s
+  of solver time for them together. The costliest function the batch's
+  proofs touched is `lemma_st14_the_order`, 3.5 million units (1.7 s);
+  every other is under 0.6 million, against the 30 million near which a
+  function passes one run and fails the next (Verus companion, findings
+  of 2026-12-05).
 
 - **Human help**: none.
 
@@ -14664,8 +14684,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
   The proof went through on its first run, within the prover's session
   of the first entry of this task, which gives the runs; its first
-  version asserted all fourteen places of the plans and chose two
-  witnesses, and the trim pass removed those seven candidates.
+  version asserted all thirteen places of the plans and chose two
+  witnesses, and the trim pass removed those seven candidates. In its
+  final version the lemma takes 3.5 million rlimit units (1.7 s), the
+  most of the batch's proofs, by the run the first entry of this task
+  gives.
 
 - **Human help**: none.
 
@@ -14934,23 +14957,26 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     jump list after an edit takes a prefix of the list. It changed no
     proof. `at_home` and `all_admitted` got loop invariants;
     `transfer_within` one extensional assertion that the facts it read
-    are `facts_seq` of the item's panels. The six lemmas rest on four
+    are `facts_seq` of the item's panels. The six lemmas rest on five
     private lemmas: that the focused panel of a well-formed arrangement
     is one of its panels (`lemma_focused_panel_is_live`, a `reveal` of
     the trees' well-formedness); that an entry of the jump list after an
     edit is an entry before it or the focused panel's facts
     (`lemma_jumps_after_names`); that an entry of the closed list after
     `closed_all` is one before it or a recorded one
-    (`lemma_closed_all_names`, by recursion); and that `keep` over a
-    prefix keeps no more than over the whole (`lemma_keep_prefix_len`),
-    which bounds the position `account_closed` gives the jump list. The
-    lemmas of LT-45 and LT-46 then take a witness of the list that names
-    the account and call the lemma for that list; the crate's
-    `lemma_keep_contains` gives what `keep` keeps. That every panel
-    after an edit is a panel before it with its facts, the opened or
-    moved one, or a start panel needed no hint: the first version stated
-    it for each edit in a private lemma, and all five came out of the
-    trim with empty bodies and were dropped with their calls.
+    (`lemma_closed_all_names`, by recursion); that `keep` over a prefix
+    keeps no more than over the whole (`lemma_keep_prefix_len`), which
+    bounds the position `account_closed` gives the jump list; and, for
+    LT-46, that what `close_account(a)` leaves names an account only if
+    the workspace named it before, and never `a`
+    (`lemma_close_account_names`). The lemmas of LT-45 and LT-46 then
+    take a witness of the list that names the account and call the lemma
+    for that list; the crate's `lemma_keep_contains` gives what `keep`
+    keeps. That every panel after an edit is a panel before it with its
+    facts, the opened or moved one, or a start panel needed no hint: the
+    first version stated it for each edit in a private lemma, and all
+    five came out of the trim with empty bodies and were dropped with
+    their calls.
 
 - **Size**: 98 exec lines and 339 proof lines (112 spec, 227 proof,
   which are the functions' clauses and the lemmas' statements), ratio
@@ -14984,7 +15010,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   gave 25 verified and 0 errors (15:59). `just quick` then passed whole
   (16:01 to 16:08): the gate on `kyubi-core` gave 3,356 verified and 0
   errors, the one on `kyubi-socks` 124 and 0, and the erasure builds
-  passed.
+  passed. The module's costliest function is
+  `lemma_lt45_an_open_names_no_new_account`, 0.54 million rlimit units
+  (0.4 s), by the run the first entry of this task gives.
 
 - **Human help**: none.
 

@@ -307,8 +307,8 @@ signed-out account stays signed out through later sync reports and
 through a stop. The account actor publishes the core's answers since
 2026-12-05. The edges for unlocking, the Tor bridge, pausing and
 resuming, an unsupported server and signing in again are not built. The
-core decides them since 2026-12-07 (specified then, with two proofs
-open; [verification.md §18](verification.md#18-account-state), AS-9 to
+core decides them since 2026-12-07 (specified then, and proved the same
+day; [verification.md §18](verification.md#18-account-state), AS-9 to
 AS-15), with a start decision beside them: an entry that is not
 `enabled` starts `Paused`, and one whose keys cannot be read starts
 `Locked`. Where the diagram and that section differ, the section lists
