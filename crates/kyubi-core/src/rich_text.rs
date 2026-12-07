@@ -2599,8 +2599,9 @@ fn linear(c: u8) -> (value: u32)
     }
 }
 
-/// The relative luminance of a colour, in hundred-millionths.
-fn luminance(colour: Rgb) -> (value: u64)
+/// The relative luminance of a colour, in hundred-millionths. The theme
+/// contrast check reads it too (BC-1).
+pub(crate) fn luminance(colour: Rgb) -> (value: u64)
     ensures
         value == spec_luminance(colour),
         value <= 100_000_000,
@@ -3476,6 +3477,32 @@ proof fn lemma_hs7_the_last_step_reaches(colour: Rgb, against: Rgb)
         assert(last == Rgb { red: 0, green: 0, blue: 0 });
         assert(spec_luminance(last) == 0);
     }
+}
+
+/// HS-7. The relative luminance of every colour lies between black's, which
+/// is 0, and white's, which is 100,000,000 hundred-millionths.
+pub proof fn lemma_hs7_luminance_lies_between_black_and_white(colour: Rgb)
+    ensures
+        0 <= spec_luminance(colour) <= 100_000_000,
+        spec_luminance(Rgb { red: 0, green: 0, blue: 0 }) == 0,
+        spec_luminance(Rgb { red: 255, green: 255, blue: 255 }) == 100_000_000,
+{
+    lemma_linear_is_bounded(colour.red as int);
+    lemma_linear_is_bounded(colour.green as int);
+    lemma_linear_is_bounded(colour.blue as int);
+}
+
+/// HS-7. What the contrast check computes: two colours have a contrast of
+/// at least 4.5:1 exactly when twice the lighter luminance plus 0.05 is at
+/// least nine times the darker plus 0.05, in hundred-millionths.
+pub proof fn lemma_hs7_contrast_is_the_ratio_of_luminances(a: Rgb, b: Rgb)
+    ensures
+        spec_contrast_ok(a, b) <==> (if spec_luminance(a) >= spec_luminance(b) {
+            2 * (spec_luminance(a) + 5_000_000) >= 9 * (spec_luminance(b) + 5_000_000)
+        } else {
+            2 * (spec_luminance(b) + 5_000_000) >= 9 * (spec_luminance(a) + 5_000_000)
+        }),
+{
 }
 
 /// HS-7. Colour contrast: an adjusted colour has a contrast of at least

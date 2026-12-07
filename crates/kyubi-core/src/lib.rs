@@ -28,7 +28,9 @@
 //! For a timeline panel's list: the call that follows each diff of its
 //! rows, where its selection goes, and when it asks for older rows
 //! ([`timeline_list`]). For the members view: which members it lists under
-//! a filter, and in which order ([`members`]).
+//! a filter, and in which order ([`members`]). For the theme validator:
+//! which of a theme's colours lack the contrast the design asks of them
+//! ([`theme`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -120,6 +122,8 @@ pub mod settle;
 pub mod space;
 
 pub mod storage;
+
+pub mod theme;
 
 pub mod thread_rules;
 

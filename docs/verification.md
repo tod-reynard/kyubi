@@ -76,6 +76,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [34. Announcements](#34-announcements)
   - [35. kyubi-ctl's decisions](#35-kyubi-ctls-decisions)
   - [36. Timeline list](#36-timeline-list)
+  - [37. Theme contrast](#37-theme-contrast)
   - [38. Member order and filter](#38-member-order-and-filter)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
@@ -134,9 +135,10 @@ are listed there. Every attempt, successful or not, is recorded in
 | 34 | Announcements | `kyubi-core::announce` | AN-1 to AN-9 | The live region announces new messages for the focused panel's room alone, as one announcement and at most once every two seconds; a failed send and a lost Tor connection of the focused panel's account are said at once, assertively; typing is never announced ([ui-and-keyboard.md](ui-and-keyboard.md#accessibility)) |
 | 35 | kyubi-ctl's decisions | `kyubi-core::ctl` | CT-1 to CT-12 | A `kyubi-ctl` call takes its data root from a flag before the environment and from the environment before the scan, uses the newest instance of a root (of `--pid`'s process when one is given), and uses a scanned root only when it is the one whose instance answered, never one of several; a `wait` condition holds exactly when the app's answer says so; a snapshot blocks exactly when a panel holds a dialog open; a panel's ref finds the panel of its number, and only when the view it names is that panel's ([D25](architecture.md#decision-records), [D26](architecture.md#decision-records)) |
 | 36 | Timeline list | `kyubi-core::timeline_list` | TL-1 to TL-14 | After every diff of a timeline's rows the panel's list holds the rows eyeball-im leaves in the mirror, and only the rows the diff names are measured again; the selection rests only on a row KS-35 allows, moves to the nearest such row without wrapping, stays on its row wherever a batch moves it, and gives way to the nearest row that is left when its own is gone, never to a row that is new; older rows are asked for only near the start of the list, one request at a time, and never once the start of the timeline is reached ([ui-and-keyboard.md](ui-and-keyboard.md#the-timeline)) |
+| 37 | Theme contrast | `kyubi-core::theme` | BC-1 to BC-5 | A theme's findings are exactly the pairs the design names whose colours lack their contrast: each text token on each surface below 4.5:1, the focus ring, the border, the accent and each account colour beside each surface below 3:1, by WCAG's ratio over the sanitizer's luminance table; each once, in one order ([ui-and-keyboard.md](ui-and-keyboard.md#theme-files-and-tokens)) |
 | 38 | Member order and filter | `kyubi-core::members` | MB-1 to MB-7 | The members view lists exactly the members its filter matches, each once; creators first, then by power level and by name, members the rule does not tell apart in the order given; the rule orders every two members, the list is the only one it allows, and a filter never reorders ([ui-and-keyboard.md](ui-and-keyboard.md#views), MSC4289) |
 
-Components 8 to 36 and 38 are decisions that
+Components 8 to 38 are decisions that
 [D15](architecture.md#decision-records) moves into the core
 ([Placement under D15](#placement-under-d15)). Their module names are
 proposed.
@@ -402,6 +404,7 @@ existing one:
 | Where a `kyubi-ctl` call's data root comes from, which instance of a root it uses and what a scan of the roots chooses; whether a `wait` condition holds of the app's answer; which dialogs the panels hold open and whether one blocks | [35. kyubi-ctl's decisions](#35-kyubi-ctls-decisions) | [testing-and-automation.md](testing-and-automation.md#shape), [D25](architecture.md#decision-records) |
 | Which rows of a batch of timeline changes are new messages, which events the live region announces, how new messages are put together, how often, and at which politeness | [34. Announcements](#34-announcements) | [ui-and-keyboard.md](ui-and-keyboard.md#accessibility), [D25](architecture.md#decision-records) |
 | Which call on a timeline panel's list follows each diff of its rows; where the selection stands, where it goes on a move and where it stands once the rows have changed; and when the panel asks its account's actor for older rows | [36. Timeline list](#36-timeline-list) | [ui-and-keyboard.md](ui-and-keyboard.md#the-timeline) |
+| Which of a theme's colours lack the contrast the design asks of them, and whether two colours have a given contrast | [37. Theme contrast](#37-theme-contrast) | [ui-and-keyboard.md](ui-and-keyboard.md#theme-files-and-tokens) |
 | Which of a room's members the members view lists under a filter, and in which order | [38. Member order and filter](#38-member-order-and-filter) | [ui-and-keyboard.md](ui-and-keyboard.md#views), MSC4289 |
 
 #### Decisions without a section yet
@@ -417,7 +420,9 @@ may be written in a shell crate meanwhile:
   the selection may rest on as KS-35 of the key-pool policy since
   2026-12-02; mention ranges in the draft and the order in which
   `escape` unwinds composer state as SL-6 to SL-11 of component 32 on
-  2026-12-07); account badge shapes and theme contrast checks;
+  2026-12-07; theme contrast checks as component 37 the same day, where
+  "account badge shapes", which the design no longer has, is closed
+  too);
 - from [accounts-and-crypto.md](accounts-and-crypto.md): the
   cross-verify key comparison and its permission to sign; the
   account-state transitions the actor does not take yet (unlocking, the
@@ -9983,6 +9988,132 @@ say it.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 37. Theme contrast
+
+**Purpose.** "A theme validator, run on load and in CI for the
+built-ins, checks text tokens against their surfaces for 4.5:1 contrast
+and `focus_ring`, `border`, `accent` and the account colours for 3:1
+(WCAG 2.2 SC 1.4.3 and 1.4.11). Failures are diagnostics; the theme
+still loads. The contrast check is a `kyubi-core` function over 8-bit
+colour channels (D15). It uses an integer table for sRGB linearization,
+so it needs no floating point"
+([ui-and-keyboard.md](ui-and-keyboard.md#theme-files-and-tokens)). That
+function is `kyubi-core::theme::contrast_findings`, specified 2026-12-07
+by the verus-specifier and frozen for the verus-prover (ledger entry
+"Theme contrast"). No shell code calls it yet: `kyubi-ui`'s `theme.rs`
+still holds M1's placeholder colours under its own names, and the
+built-in themes' values wait on
+[Q117](open-questions.md#for-the-user).
+
+**Account badge shapes are not specified, because the design has none.**
+This document's list of decisions without a section named "account badge
+shapes and theme contrast checks" together. The badge shape was a part
+of the account marker in the first design ("a badge shape: circle,
+square, diamond, triangle, hexagon, … assigned in registry order"); the
+review pass of the design replaced it with the marker's colour and tag
+([accounts-and-crypto.md](accounts-and-crypto.md#account-markers),
+[ui-and-keyboard.md](ui-and-keyboard.md#account-identity-markers)), and
+ui-and-keyboard.md's table of what the core decides has read "an `auto`
+account marker colour" since then. That decision is MK-1 of
+[component 22](#22-account-markers-and-selection-moves), verified
+2026-12-01. So the entry was a leftover name, and nothing is left of it
+to specify.
+
+*Sketch (as frozen):*
+
+```rust
+pub enum Need { Text, NonText }                       // 4.5:1 and 3:1
+pub enum Token { Background, Surface, SurfaceRaised, Overlay, Text, TextMuted, TextDisabled, Link,
+                 FocusRing, Border, Accent, Account(usize), HintLabelText, HintLabelBackground }
+pub struct ThemeColours { /* one Rgb a token, and accounts: Vec<Rgb> */ }
+pub struct ContrastFinding { pub fore: Token, pub back: Token, pub need: Need }
+
+pub fn meets(fore: Rgb, back: Rgb, need: Need) -> (ok: bool)
+    ensures ok == spec_meets(fore, back, need);
+pub fn contrast_findings(theme: &ThemeColours) -> (found: Vec<ContrastFinding>)
+    ensures spec_findings(*theme, found@);
+```
+
+`Rgb` is the rich-text sanitizer's colour, three 8-bit sRGB channels,
+and the luminance of a colour is the sanitizer's too (`spec_luminance`,
+HS-7): WCAG's 0.2126 R + 0.7152 G + 0.0722 B over the channels' linear
+values, from a table of the sRGB transfer function rounded to
+ten-thousandths, in hundred-millionths. `ThemeColours` holds the colour
+of each token the validator reads and the account colours, `account_1`
+first. A finding names a pair of tokens whose colours do not reach the
+contrast asked of the pair. `Token::Account(i)` is the account colour at
+palette position `i`, from 0.
+
+**Properties.**
+
+- BC-1. The ratio. Two colours meet the need for text exactly when
+  WCAG's contrast ratio, (L1 + 0.05) / (L2 + 0.05) with L1 the luminance
+  of the lighter, is at least 4.5, and the need for what is not text
+  exactly when it is at least 3; in integers, 2 (L1 + 0.05) >= 9 (L2 +
+  0.05), and L1 + 0.05 >= 3 (L2 + 0.05). The answer is the same
+  whichever colour is drawn on the other. For text it is the sanitizer's
+  check (HS-7), so a message's colour and a theme's text are judged by
+  one rule. A pair that meets the need for text meets the other; black
+  and white meet both; no colour meets either against itself.
+- BC-2. The pairs. Checked are: each of `text`, `text_muted`,
+  `text_disabled` and `link` on each of `background`, `surface`,
+  `surface_raised` and `overlay`, as text; each of `focus_ring`,
+  `border`, `accent` and the account colours the theme gives beside each
+  of those four surfaces, as what is not text; and `hint_label_text` on
+  `hint_label_background`, as text. Nothing else is checked, and no pair
+  at both needs.
+- BC-3. Exactly the pairs that fail. A pair is in the answer exactly
+  when it is checked and its two colours do not meet its need. So a
+  theme without a finding meets every pair of BC-2.
+- BC-4. Once, in one order. The findings come surface by surface in the
+  order of BC-2, on each surface the text tokens, then the focus ring,
+  the border and the accent, then the account colours by position, and
+  the hint labels last. No finding comes twice, and two lists of one
+  theme's findings are the same list.
+- BC-5. Determinism and totality. `meets` and `contrast_findings` have
+  no precondition, never panic, and their answers depend only on their
+  arguments: every colour is taken, and every number of account colours.
+
+Readings chosen on 2026-12-07 where the design does not decide, for the
+owner ([Q177](open-questions.md#for-the-user)):
+
+- "Text tokens" are the four colours of text in the token table's Text
+  group. `text_disabled` is among them, as the sentence says, although
+  SC 1.4.3 itself asks no contrast of inactive components.
+  `code_background` is in that group and is a fill, not a colour of
+  text: it is not checked.
+- "Their surfaces" are the four fills of the Surfaces group, each
+  against each text token. `border` and `divider` are lines, not
+  surfaces.
+- The tokens asked 3:1 are checked beside the same four surfaces. These
+  are the "adjacent colours" of the two focus indicators
+  ([Focus rules](ui-and-keyboard.md#focus-rules)): the ring is drawn in
+  `focus_ring` and the focused group's frame in `accent`.
+- `hint_label_text` on `hint_label_background` is checked as text: the
+  two tokens are named as a pair.
+- Not checked, since the design names no pair for them: `divider`,
+  `selection`, `hover`, `danger`, `warning`, `success`, the Matrix
+  group's tokens, text on `code_background`, and any token a design
+  language adds, such as text on `accent`.
+- A theme has eight account colours. The check takes however many it is
+  given and checks each; that a theme gives eight is the loader's.
+- The luminance table rounds to ten-thousandths, as HS-7's does, so a
+  pair within about a hundredth of a ratio may be judged either way
+  against WCAG's formula in floating point. `#767676` on white (4.54:1)
+  passes as text and `#777777` (4.48:1) does not.
+
+**Not proved.** That the validator runs when a theme loads and in a test
+over the built-ins, converts each token's value to the colour drawn
+(opaque 8-bit sRGB: a token with alpha has to be flattened onto what is
+under it first, which is the shell's), and shows each finding as a
+diagnostic while the theme still loads; that the tokens are drawn where
+the pairs assume; that the integer table is the sRGB transfer function
+(HS-7's own gap, checked by a test against the formula in floating
+point); whether a high-contrast theme should be held to more than these
+ratios, which the design does not ask.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ### 38. Member order and filter
 
 **Purpose.** The members view lists a room's joined members through the
@@ -10242,6 +10373,7 @@ island lands.
 | Announcements | `kyubi-ui` | Random runs of steps on a clock that never goes back against a model that keeps the waiting senders as a list: what each step says, a wake time exactly while messages wait, polite announcements two seconds apart; the same run without its typing notices says the same; what waits is said at the wake time; the design's example, three messages from one sender |
 | kyubi-ctl's decisions | `kyubi-ctl` | In `tests/decisions.rs`, each against a rule written apart from its specification: every combination of the root flags and the three states of `KYUBI_DATA_ROOT`; every list of up to four discovery files of two processes and three start times, under no `--pid`, each process's and a third's; every list of up to five scanned roots; whole strings against parts and other case for `wait text` and `gone`; the focus cases over two panels and three views; account arguments with and without `acct:`; revisions at both ends of the range; every text of up to five bytes against every pattern of up to three by a search over the text's windows; the action list; and every list of up to three nodes of six roles, under a panel and not; for CT-12 (`ct12_`), every list of up to three panels of two numbers and three views against every ref, by the standard library's search, and its tie to `wait focus` |
 | Timeline list | `kyubi-matrix` | In `tests/timeline_list.rs`: every run of up to three `VectorDiff`s, places past the end included, on lists of up to three rows, where the core's call carried out on a plain list must leave what eyeball-im's own `apply` leaves in the mirror, and the core refuses exactly the diffs `apply` panics on; the design's table row by row; the selected row's place and every move on every list of up to five rows against a rule over the places the selection may rest on; the selection after a change, for every list of up to three rows over five keys against a rule written with the standard library's searches, and through eyeball-im's diffs for the cases the panel meets; and every run of up to five events of the back-pagination watch against a history of the run kept apart from the watch |
+| Theme contrast | `kyubi-ui` | In `contrast_tests`: the answer for both needs against WCAG 2.2's formula in floating point, over every pair of 270 colours and every pair of greys, a pair within a hundredth of a ratio left open; the usual examples at 4.5:1 and 3:1; the design's sentence written as a table, which a theme of one colour fails whole, in order, for 0, 1, 8 and 11 account colours, and a theme of black on white passes; and one foreground, one surface or the hint labels' background changed, which fails exactly the table's pairs for it |
 | Member order and filter | `kyubi-ui` | In `member_order_tests`, against a rule written apart with the standard library, a stable sort by a key and a search over the name's windows: every list of up to two members of forty-eight kinds (both creator flags, four power levels, six names, one empty) and a sample of the lists of three, under six filters; that a filter keeps each member it matches once and no other, and that the list without a filter is a permutation; the rule's cases, the smallest and largest power level included; and that the list under a filter is the list without one with the dropped places taken out |
 
 Each trusted library specification of a verified island is exercised the

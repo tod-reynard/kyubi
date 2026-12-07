@@ -2736,6 +2736,62 @@ impl fmt::Debug for crate::rich_text::Theme {
     }
 }
 
+// The theme contrast check (BC-1 to BC-5): token names and colours, which
+// come from a theme file and name nobody.
+debug_variants!(crate::theme::Need { Text, NonText });
+
+impl fmt::Debug for crate::theme::Token {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Background => f.write_str("Background"),
+            Self::Surface => f.write_str("Surface"),
+            Self::SurfaceRaised => f.write_str("SurfaceRaised"),
+            Self::Overlay => f.write_str("Overlay"),
+            Self::Text => f.write_str("Text"),
+            Self::TextMuted => f.write_str("TextMuted"),
+            Self::TextDisabled => f.write_str("TextDisabled"),
+            Self::Link => f.write_str("Link"),
+            Self::FocusRing => f.write_str("FocusRing"),
+            Self::Border => f.write_str("Border"),
+            Self::Accent => f.write_str("Accent"),
+            Self::Account(position) => f.debug_tuple("Account").field(position).finish(),
+            Self::HintLabelText => f.write_str("HintLabelText"),
+            Self::HintLabelBackground => f.write_str("HintLabelBackground"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::theme::ThemeColours {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ThemeColours")
+            .field("background", &self.background)
+            .field("surface", &self.surface)
+            .field("surface_raised", &self.surface_raised)
+            .field("overlay", &self.overlay)
+            .field("text", &self.text)
+            .field("text_muted", &self.text_muted)
+            .field("text_disabled", &self.text_disabled)
+            .field("link", &self.link)
+            .field("focus_ring", &self.focus_ring)
+            .field("border", &self.border)
+            .field("accent", &self.accent)
+            .field("accounts", &self.accounts)
+            .field("hint_label_text", &self.hint_label_text)
+            .field("hint_label_background", &self.hint_label_background)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::theme::ContrastFinding {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ContrastFinding")
+            .field("fore", &self.fore)
+            .field("back", &self.back)
+            .field("need", &self.need)
+            .finish()
+    }
+}
+
 impl fmt::Debug for crate::rich_text::Limits {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Limits")
