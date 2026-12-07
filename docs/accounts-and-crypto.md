@@ -666,6 +666,17 @@ follows the order, so it changes when the user reorders accounts or
 removes one earlier in the order. From a ninth `auto` account on,
 colours repeat, and the tag and label keep the markers apart.
 
+Once an account can be removed, the registry's `order` values have gaps
+and are positions no longer. Two readings are open
+([Q191](open-questions.md#for-the-user)): the position is counted from
+the orders and no `order` is renumbered, or removal renumbers the later
+accounts. The first is specified, in a commit of its own, as
+`marker_position` and `auto_marker_colour`
+([verification.md §22](verification.md#22-account-markers-and-selection-moves),
+MK-2 and MK-3, 2026-12-07), and waits on the owner. Under both, the
+accounts after a removed one move up one colour, as the paragraph above
+says.
+
 A marker appears on every room-list entry, every panel's tab and header,
 every composer, every notification (by default), every verification
 prompt, every invite, and every command-palette entry whose action

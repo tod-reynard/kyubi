@@ -14893,3 +14893,118 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   two hard lemmas not close, the rest of this task's specifications can
   be proved and landed without them, with this module's items left
   failing or the module held back.
+
+### 2026-12-07, Account markers (the position after a removal), partly verified
+
+- **Component and properties**:
+  [22. Account markers and selection moves](verification.md#22-account-markers-and-selection-moves),
+  in `kyubi-core::markers`. This entry continues
+  [the first one on markers](#2026-12-01-account-markers-and-selection-moves-verified).
+  Attempted, both new: MK-2 and MK-3.
+  **They specify one reading of a question the owner has not answered**
+  ([Q191](open-questions.md#for-the-user), the milestone plan's U11):
+  after a removal the colour follows the account's position among the
+  registry's orders, and `order` is not renumbered. The commit holds
+  nothing else, so the other answer replaces it alone.
+  - MK-2 is `marker_position` over the orders and the account's own,
+    with `spec_position` and `spec_without_gap`;
+    `lemma_mk2_without_a_gap_the_position_is_the_order`,
+    `lemma_mk2_positions_follow_the_orders` and
+    `lemma_mk2_a_removal_moves_the_later_accounts_up`.
+  - MK-3 is `auto_marker_colour`, with `spec_auto_colour`;
+    `lemma_mk3_neighbours_differ_across_a_gap`.
+
+  No existing specification changed: `marker_colour` and MK-1 are as
+  they were.
+
+  Proved at the frozen-spec commit, without a hint:
+  `auto_marker_colour`. Not proved, left to the verus-prover:
+  `marker_position` (a loop with a `decreases` and no invariant: its two
+  postconditions and the overflow of its count) and the four lemmas,
+  each on postconditions that need an induction over the list; the first
+  of them, that a list without a gap gives each account its order
+  whatever its arrangement, is a counting argument over a permutation
+  and the hardest. So neither property is proved yet. The prover is not
+  to start before the owner has answered.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)); harness and effort as in
+    the first entry of this task, "Account state (the user's and the
+    actor's own edges)". The advisor (the one call that entry describes)
+    said of this one: to work the orders 0, 1 and 2 without the middle
+    one under both readings before stating the property, since the
+    reason the brief gave for the position function, that renumbering
+    changes the remaining accounts' colours, holds of both; not to
+    freeze "the remaining accounts keep their colour", which the design
+    already contradicts; that the property which needs the position is
+    "neighbours differ across a gap", with "no gap means the position is
+    the order"; and to say in the question what really differs, the
+    registry's writes and `next_order`. Before the call the agent had
+    found that the two readings give the same colours, and had not
+    settled what the property was to be.
+  - Proof: not started.
+
+- **Size**: 16 exec lines and 67 proof lines (20 spec, 47 proof, which
+  are the functions' clauses and the lemmas' statements), ratio 4.2,
+  added to `markers.rs`. Counted by the script of the first entry of
+  this task, as the file's count less the count of the file before.
+
+- **Effort**: about 40 minutes of the session of the first entry of this
+  task, with its tests and documents. Two runs of the release's `verus`
+  binary on the crate's `lib.rs` with `--verify-module` for the module:
+  5 verified and 6 errors, the five items above (Verus counts the loop
+  apart from its function).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. Clippy bounds `u32 % 8` for a cast
+  to a byte and does not bound `usize % 8`, so `auto_marker_colour`
+  expects `cast_possible_truncation` with its reason where
+  `marker_colour` needs nothing.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the specifier checked
+  the specification against:
+  - the design's paragraph on the `auto` colour
+    ([Account markers](accounts-and-crypto.md#account-markers)): "the
+    account at position *i*, counting from 0, gets the palette colour at
+    position *i* mod 8", neighbours "always differ", and the colour
+    "changes when the user reorders accounts or removes one earlier in
+    the order";
+  - the two readings worked by hand on the orders 0, 1, 2 without 1 and
+    on 0 and 8: counting and renumbering give the same colours, and
+    differ in what is written to the registry;
+  - the four open lemmas by reading: the count of smaller orders in a
+    list that holds each number below its length once is the order; the
+    count is monotone in the order and counts a listed smaller order;
+    taking an entry out lowers the count exactly for the greater orders;
+    and two counts fewer than eight apart differ modulo 8;
+  - ranks written apart from it, in `kyubi-ui`'s
+    `tests/core/markers.rs`: all 4,096 registries of orders below 12,
+    each list out of order and again reversed, against the rank in a
+    sorted copy; registries without a gap up to 40 accounts against
+    `marker_colour`; every removal from every registry of orders below
+    10. They passed against the core in a scratch crate that depends on
+    `kyubi-core` alone, where they were also linted under the
+    workspace's lint tables; CI is the first to run them in their
+    own crate ([D72](architecture.md#decision-records)).
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the caller: `kyubi-ui` passes `order` to
+  `marker_colour`. Which orders the shell is to hand over (the
+  registry's or the window's profile's) is part of Q191.
+
+- **Notes**: awaiting the owner's answer to U11 (Q191). The frozen-spec
+  commit fails `just verify` on purpose, with the five items above
+  beside the fourteen the earlier commits of this task leave open: the
+  gate on `kyubi-core` gives 3,328 verified and 20 errors, where the
+  commit before left 3,326 and 14 (the loop counts as an error of its
+  own), and `kyubi-socks` verifies.

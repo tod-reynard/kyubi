@@ -1153,6 +1153,32 @@ document in brackets at the end of an entry is the one that raised it.
   settings in place of the constants. [verification.md,
   features-and-mscs.md]
 
+- **Q191. After a removal, does the marker colour follow a counted
+  position, or is `order` renumbered?** (The milestone plan's U11.)
+  While no account can be removed, an account's registry `order` is its
+  position, and the `auto` marker colour is `order` modulo 8 (MK-1). A
+  removal leaves a gap: orders 0 and 8 become neighbours with one
+  colour. Either the colour comes from a core function of the account's
+  position among the registry's orders and `order` is not renumbered, or
+  removal renumbers the `order` of every later account.
+  *Suggested: the position function*, which is what
+  [verification.md §22](verification.md#22-account-markers-and-selection-moves)
+  specifies as MK-2 and MK-3 (2026-12-07), in a commit of its own, so
+  that the other answer replaces that commit alone. The plan gave as its
+  reason that renumbering changes the remaining accounts' colours.
+  Worked through, it does not tell the two apart: with orders 0, 1 and 2
+  and the middle account removed, the last account goes from the third
+  colour to the second under both, as
+  [Account markers](accounts-and-crypto.md#account-markers) already says
+  of a removal. What differs is the registry: renumbering rewrites the
+  other accounts' entries at every removal and keeps the numbers dense;
+  counting leaves them alone, and `next_order` (ST-7) goes on from the
+  greatest number in use. A third reading would keep every remaining
+  account's colour, `order` modulo 8 of the old numbers, and accept
+  neighbours of one colour. And whose orders are counted: all of the
+  registry's, or those of the window's profile (D37)?
+  [accounts-and-crypto.md, verification.md]
+
 - **Q192. Are the readings of the account state's other edges right?**
   The States diagram of
   [accounts-and-crypto.md](accounts-and-crypto.md#states) draws the
