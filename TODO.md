@@ -1119,6 +1119,28 @@ What M6 built is under Done. What is left of the rules in
     [Q193](docs/open-questions.md#for-the-user), among them what the
     next start makes of a removal the process died in.
 
+  The marker position was specified on 2026-12-07 by the verus-specifier
+  as `kyubi_core::markers`' `marker_position` and `auto_marker_colour`
+  ([verification.md §22](docs/verification.md#22-account-markers-and-selection-moves),
+  MK-2 and MK-3), in the frozen-spec commit "Freeze the spec of MK-2 and
+  MK-3", which holds nothing else. **It awaits the owner's answer to
+  [Q191](docs/open-questions.md#for-the-user)** (the plan's U11): it
+  takes the reading that the position is counted and `order` is not
+  renumbered. Should the owner choose renumbering, that commit is
+  reverted, removal renumbers the later entries, and `marker_colour`
+  stays as it is. Left, under the reading specified:
+  - for the verus-prover, without changing a specification function, a
+    `requires` or an `ensures`: `marker_position` (a loop with a
+    `decreases` and no invariant) and the four lemmas,
+    `lemma_mk2_without_a_gap_the_position_is_the_order`,
+    `lemma_mk2_positions_follow_the_orders`,
+    `lemma_mk2_a_removal_moves_the_later_accounts_up` and
+    `lemma_mk3_neighbours_differ_across_a_gap`. `auto_marker_colour`
+    verifies as committed. Not before the owner has answered;
+  - for the shell: `Marker::new` (`kyubi-ui/src/accounts.rs`) to pass
+    the orders and call `auto_marker_colour`, and removal to leave the
+    other entries' `order` alone.
+
 - [ ] Write property sections for the decisions listed in
       [verification.md](docs/verification.md#decisions-without-a-section-yet),
       roughly 30 of them. Each needs its owning design document read

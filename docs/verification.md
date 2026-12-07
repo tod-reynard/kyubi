@@ -120,7 +120,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 19 | Data root and automation gate | `kyubi-core::dirs` | DR-1 to DR-4, AG-1 to AG-8 | An override always shows the portable indicator, the environment never redirects a release build, the automation endpoint never starts outside an isolated harness root, and it shows text, log values, pixels or the OS accessibility tree in clear only under a `RevealPermit`, issued only while every account the session holds is on the harness allowlist |
 | 20 | Storage decisions | `kyubi-core::storage` | ST-1 to ST-17 | ACLs are accepted only when owner-only, and a Unix mode only when neither the group nor everyone else has a permission bit; secrets go to the fixture store exactly under the harness and never beside the OS keyring; a fresh state key never silently drops a registry; one removal runs at a time, for one account, in a fixed order with the secrets first among the deletions and the registry entry last, a failed step ends it, and "Remove account" does not begin with the keys at stake unless the user confirmed ([D11](architecture.md#decision-records)) |
 | 21 | Log filter source | `kyubi-core::logs` | LF-1 to LF-4 | The launch flag wins in every build; `RUST_LOG` counts only in a development build; otherwise the setting |
-| 22 | Account markers and selection moves | `kyubi-core::markers`, `kyubi-core::navigator` | MK-1, NV-1 to NV-5 | An `auto` marker colour is the registry position mod 8; a navigator list's selection stays in the list, moves by one and clamps without wrapping |
+| 22 | Account markers and selection moves | `kyubi-core::markers`, `kyubi-core::navigator` | MK-1 to MK-3, NV-1 to NV-5 | An `auto` marker colour is the registry position mod 8; after a removal the position is the number of smaller orders, so neighbours differ across a gap and no `order` is renumbered (awaiting the owner, [Q191](open-questions.md#for-the-user)); a navigator list's selection stays in the list, moves by one and clamps without wrapping |
 | 23 | Screen-capture exclusion | `kyubi-core::capture` | SC-1 to SC-4 | A failed read of the setting hides the window from capture, and a value that was read decides ([D42](architecture.md#decision-records)) |
 | 24 | Pending invites | `kyubi-core::invite` | IV-1 to IV-10 | An invite goes out without its history share only by the user's choice for an invite that failed and was reported; nothing is sent again on its own; a failed invite keeps its room and user, and a key never names two invites ([D46](architecture.md#decision-records)) |
 | 25 | Verification actions | `kyubi-core::key_verification` | KV-1 to KV-12 | The emoji are confirmed only while they are shown; a flow that has ended on either side takes no action, and every step before that can be cancelled ([D25](architecture.md#decision-records)); one of the user's accounts asks for another's identity only for a pair listed in `accounts.cross_verify`, with a second confirmation when either is routed through Tor, and signs the other's master key only when the key its homeserver returned equals, byte for byte, the key the other account holds for itself |
@@ -390,7 +390,7 @@ existing one:
 | The account actor's state: where it starts, and what a report of the sync service, an `UnknownToken` error and the actor's shutdown make of it; where a restored account starts, and what an unlock, a report of the Tor bridge, a pause, a resume, the server's answer to the check of D13 and a login make of it; whether a login resumes the account or replaces its store | [18. Account state](#18-account-state) | [accounts-and-crypto.md](accounts-and-crypto.md#states), [Token refresh and server-side sign-out](accounts-and-crypto.md#token-refresh-and-server-side-sign-out) |
 | Where a run's log filter comes from | [21. Log filter source](#21-log-filter-source) | [architecture.md, D34](architecture.md#decision-records) |
 | Whether the removal of an account begins, which step it takes next and in which order, what a failed step does to it, and the `RemovalTicket` | [20. Storage decisions](#20-storage-decisions), ST-13 to ST-17 | [accounts-and-crypto.md](accounts-and-crypto.md#removing-an-account), [D11](architecture.md#decision-records) |
-| The `auto` account marker colour; moving a navigator list's selection | [22. Account markers and selection moves](#22-account-markers-and-selection-moves) | [accounts-and-crypto.md](accounts-and-crypto.md#account-markers), [D38](architecture.md#decision-records) |
+| The `auto` account marker colour, and an account's position among the registry's orders once removals have left gaps; moving a navigator list's selection | [22. Account markers and selection moves](#22-account-markers-and-selection-moves) | [accounts-and-crypto.md](accounts-and-crypto.md#account-markers), [D38](architecture.md#decision-records) |
 | Whether a window is hidden from screen capture, when the setting was read, when its read failed and when there are no settings | [23. Screen-capture exclusion](#23-screen-capture-exclusion) | [D42](architecture.md#decision-records), [privacy-and-security.md](privacy-and-security.md#screen-capture) |
 | Which invites are pending, what the user's invite, retry and invite-without-history and the outcome of a send do to them, and when an invite goes out without its history share | [24. Pending invites](#24-pending-invites) | [D46](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#when-the-history-share-fails-q70) |
 | Which of the verification panel's actions a flow takes at its step, and which of the request's and the SAS's states says where the flow stands | [25. Verification actions](#25-verification-actions) | [D25](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#verification) |
@@ -7966,10 +7966,25 @@ lists: the account rail, the space tabs or the room tree
 ([D38](architecture.md#decision-records)). Verified 2026-12-01 (ledger
 entry "Account markers and selection moves").
 
+The position of an account once removals have left gaps in the
+registry's orders was specified on 2026-12-07 by the verus-specifier as
+MK-2 and MK-3 (ledger entry "Account markers (the position after a
+removal)"), and frozen.
+**It is one reading of two, and waits on the owner's answer**
+([Q191](open-questions.md#for-the-user), the milestone plan's U11): the
+colour follows the account's position among the orders, and no `order`
+is renumbered. The other reading renumbers `order` on removal, keeps
+`marker_colour(order)` and needs none of MK-2 and MK-3; they are in a
+commit of their own, so that answer replaces that commit and nothing
+else. Nothing calls the two functions, and five proofs are the
+verus-prover's ([TODO.md](../TODO.md)).
+
 *Sketch (as verified):*
 
 ```rust
 pub fn marker_colour(order: u32) -> (r: u8);
+pub fn marker_position(orders: &[u32], order: u32) -> (r: usize);   // as specified, 2026-12-07
+pub fn auto_marker_colour(orders: &[u32], order: u32) -> (r: u8);   // as specified, 2026-12-07
 
 pub enum Step { Next, Prev, First, Last, To(u32) }
 pub fn move_selection(current: Option<u32>, len: u32, step: Step) -> (r: Option<u32>);
@@ -7984,6 +7999,27 @@ the list's length.
   below 8. Two different positions fewer than eight apart get different
   colours, so the first eight accounts get eight different colours and
   neighbours in the order always differ.
+- MK-2. The position among the orders (added 2026-12-07, as is MK-3;
+  awaiting Q191). `marker_position(orders, order)` is the number of
+  `orders` smaller than `order`, where `orders` are the `order` fields
+  of the accounts shown together. It depends on nothing else, so not on
+  how the list is arranged, and is below the list's length for a listed
+  account. In a registry no account was removed from (each number from 0
+  up to the count, once) it is the account's `order`. An account with a
+  smaller order than another's has a smaller position. When an entry is
+  taken out, an account with a greater order than the removed one moves
+  up by one and every other keeps its position, which is what
+  accounts-and-crypto.md says of an `auto` colour: it "changes when the
+  user reorders accounts or removes one earlier in the order".
+- MK-3. The colour from the position.
+  `auto_marker_colour(orders, order)` is that position modulo 8, and so
+  below 8. Two accounts whose positions are fewer than eight apart get
+  different colours, whatever numbers removals left between their
+  orders: orders 0 and 8, once the accounts between them are gone, are
+  neighbours with two colours, where `marker_colour` gives both the
+  first. Where the orders have no gap the answer is
+  `marker_colour(order)`, so nothing changes until an account is
+  removed.
 - NV-1. In the list. The result is `None` exactly when `len` is 0, and
   otherwise is below `len`, whatever `current` and `step` are.
 - NV-2. Next and previous. From an item of the list, `Next` gives the
@@ -7999,13 +8035,35 @@ the list's length.
 - NV-5. From no selection. With `len > 0`, `Next` gives 0 and `Prev`
   gives `len - 1`.
 
-Both functions have no precondition and never panic.
+Both functions have no precondition and never panic, and neither do the
+two of MK-2 and MK-3.
+
+Where the design did not speak, these readings were made on 2026-12-07
+for MK-2 and MK-3; the first is the question itself (Q191):
+
+- The position is counted, and `order` is not renumbered. Removing an
+  account then writes nothing to the other accounts' registry entries,
+  and `next_order` (ST-7) keeps answering one more than the greatest
+  order in use. Under either reading the accounts after a removed one
+  move up one colour, as the design says; a reading that kept every
+  remaining account's colour would be `order % 8` of the old numbers, at
+  the price of neighbours sharing a colour.
+- The orders counted are the ones the shell hands over. Whether those
+  are all of the registry's or the orders of the window's profile (D37),
+  where a rail shows that profile's accounts side by side, is not
+  decided here.
+- An order listed twice is counted twice. The registry gives each
+  account an order of its own (ST-7).
 
 **Not proved.** That the shell passes the account's true position in the
 registry order and the list's true length, and stores the answer; the
 conversion of `usize` lengths to `u32`; the theme token a palette
 position is drawn with; that a pinned colour never reaches
-`marker_colour`.
+`marker_colour`. For MK-2 and MK-3: that `kyubi-ui` calls
+`auto_marker_colour`, which it does not (it passes `order` to
+`marker_colour`, which is the same answer until a removal); that the
+orders it hands over are the registry's, read when the marker is drawn;
+and that removal leaves the other entries' `order` as it was.
 
 ### 23. Screen-capture exclusion
 
@@ -11169,6 +11227,7 @@ island lands.
 | Rich-text sanitizer | `kyubi-ui` | A corpus of real and hostile `formatted_body` HTML through the actual parser; the spec's examples; fuzzed node trees |
 | Attachment decisions | `kyubi-media` | Every sniffed type gives a name in the reviewed set; original names seeded with dates, languages and counters never appear in `body` or `filename` unless kept; generated text is identical under every UI language; a corpus of photos, videos and documents with known metadata, through the real parsers, where no permit is issued for an unclean or unparsable item without a confirmation. Built for AT-9 to AT-17 (2026-12-07, `tests/processing.rs`): every combination of the action's inputs against the design's sentences written as code, with an unprocessed item's action compared with what `attachment_permit` answers; every JPEG marker code against the markers by name; PNG and WebP types and GIF blocks kept, dropped and misspelt; the `VP8X` flags for every byte; every list of up to five verdicts against a walk that stops at the first end; every orientation value against the `image` crate's `Orientation::from_exif`; and the eight blocks read back by `image`'s `Orientation::from_exif_chunk` and recognised, and not once a byte changes. Built for the processing step (2026-12-07, `tests/pipeline.rs`): synthetic JPEG, PNG, GIF, WebP, WAV, PDF, ZIP, text, WebM and TIFF files through the real parsers and the step, among them a JPEG with EXIF, a comment and trailing bytes stripped under original quality whose re-parse is clean, whose orientation block `image` reads, and which gets the permit under `refuse`, and a TIFF that no decoder takes and the step refuses. The corpus of real photos, videos and documents is not built. Built for AT-18 and AT-19 (2026-12-07, `tests/saved.rs`): 347 offered names (plain, blank, each shell-interpreted extension in three spellings behind dots and spaces and after another extension) under every sniffed type and none, against the rule written with the standard library's string functions, with each answer checked not to be a name the shell interprets |
 | Cross-verifying own accounts (KV-9 to KV-12) | `kyubi-matrix` | The default and an unread setting permitting nothing; a pair listed in either order and at any place; all sixteen pairs of policies with and without the second confirmation; one account, one user, and the order of the reasons; equal keys, an absent key beside every other, keys of five other lengths, and a difference at each of the 32 bytes (`tests/cross_verify.rs`, 2026-12-07; nothing cross-verifies yet). Open: the key query and the signing call taking their permits |
+| The marker position (MK-2, MK-3) | `kyubi-ui` | Every registry of accounts with orders below 12 (4,096 of them, each list out of order): the position against the rank in a sorted copy, the same for the list reversed, colours of accounts fewer than eight positions apart differing; registries without a gap up to 40 accounts against `marker_colour`; every removal from every registry of orders below 10; the orders 0 and 8 as neighbours (`tests/core/markers.rs`, 2026-12-07; awaiting Q191, and `kyubi-ui` does not call the functions yet) |
 | Account removal (ST-13 to ST-17) | `kyubi-matrix` | Each of the four removals run to its end against the order of the design's numbered list; a second removal refused while one runs; a ticket of another run, account or step changing nothing; a failure at every step of every plan ending the run there; every combination of the key-loss facts (`tests/removal.rs`, 2026-12-07; nothing removes an account yet). Open: each effect path taking its ticket |
 | Account state | `kyubi-matrix` | Every state under every step against tables written from the prose; every run of four events from every state for AS-4 and AS-8; the states entered from `Starting`; the actor's `StateCell` driven through soft and hard rejections from every state the actor enters, publishing the core's answer each time (`tests/account_state.rs`, 2026-12-05); for AS-9 to AS-15, every state under every edge against tables written from the States diagram, and every run of four edges from every state: only an unlock, a resume or a login starts an account, a signed-out account leaves by a login alone, a paused one by a resume, a rejected token or a stop, and no account under another policy than `tor` waits for Tor (`tests/account_edges.rs`, 2026-12-07; no actor takes these edges yet). Open: a running actor against a mock server whose `UnknownToken`, soft and hard, stops sync and sending |
 | Pending invites | `kyubi-matrix` | Random runs of the four inputs against a naive model written from accounts-and-crypto.md's prose: no send without a user input, without history only after a reported failure, no key for two invites; an actor test with a share made to fail that nothing is sent until a choice, that each choice sends once, and that an unknown key and a second outcome do nothing |

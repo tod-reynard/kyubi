@@ -17,6 +17,8 @@ use kyubi_core::layout::{
 };
 use proptest::prelude::*;
 
+#[path = "core/markers.rs"]
+mod markers;
 #[path = "layout/profiles.rs"]
 mod profiles;
 
