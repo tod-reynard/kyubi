@@ -12098,16 +12098,21 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     (xhigh), which the brief also named, did not apply: the harness ran
     it with a reasoning-effort setting of 40. No switch of model and no
     escalation to the specifier. The harness's advisor tool reviewed the
-    run once, after every proof of the batch had verified outside the
-    crate and before the gate ran in it: it asked for the gate and
-    clippy in the crate before any trim, for the rlimit figures, and for
-    what the documents were to say; it changed no proof. The proof here
-    is a private lemma, `lemma_six_bits`, whose six `bit_vector`
-    assertions state what the clauses relate (the two masks of a mode
-    against `0o077`, each mask against its three bits, and a mode's
-    masks against those of `mode & 0o077` and of another mode with the
-    same six bits), called by `mode_acceptable` and both lemmas, and two
-    `bit_vector` assertions on the constants `0o700` and `0o600`.
+    run twice. Once after every proof of the batch had verified outside
+    the crate and before the gate ran in it: it asked for the gate and
+    clippy in the crate before any trim (clippy then refused the three
+    trailing `proof` blocks it named, which the trim removed), for the
+    rlimit figures, and for what the documents were to say. Once after
+    the proof commit: it found two status lines still saying the proofs
+    were to be written (privacy-and-security.md and TODO.md) and figures
+    in this field that did not match the run's logs, corrected in a
+    second commit. It changed no proof. The proof here is a private
+    lemma, `lemma_six_bits`, whose six `bit_vector` assertions state
+    what the clauses relate (the two masks of a mode against `0o077`,
+    each mask against its three bits, and a mode's masks against those
+    of `mode & 0o077` and of another mode with the same six bits),
+    called by `mode_acceptable` and both lemmas, and two `bit_vector`
+    assertions on the constants `0o700` and `0o600`.
 
 - **Size**: 14 exec lines and 34 proof lines added (6 spec, 28 proof, of
   which 21 are the two lemmas' statements), ratio 2.4, in `storage.rs`;
@@ -12126,20 +12131,21 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   items above, in 3 minutes 56 seconds.
 
   The prover's run for the whole batch was one session of about an hour
-  and a half, documents included. About ten minutes of reading came
-  first, while the gate ran at the frozen specs in the worktree's own
-  `target/quick` (seeded from the main checkout's in 43 s): 3,207
-  verified and 27 errors. Every open item of the batch was then proved
-  in about 16 minutes and 13 runs, outside the crate, on a copy of
-  `kyubi-core` that the release's `verus` binary verified with
-  `--verify-module` for the modules at hand (20 to 90 s a run). The gate
-  in the crate then gave 3,259 verified and 0 errors (about 3 minutes),
-  the trim pass took 16 runs over about 50 minutes (Verus companion,
-  findings of 2026-12-07), and the gate after it gave the same count.
-  This entry's proof went through on its first run (30 s for the
-  module). Its five functions take 43 ms and about 50,000 rlimit units
-  together in the final version, from a `--time-expanded` run of the
-  batch's modules outside the crate.
+  and a quarter, documents included. About five minutes of reading came
+  first, and more while the gate ran at the frozen specs in the
+  worktree's own `target/quick` (seeded from the main checkout's in 43
+  s): 3,207 verified and 27 errors. Every open item of the batch was
+  then proved in about 16 minutes and 15 runs (two of them the trims of
+  `ids::uri`), outside the crate, on a copy of `kyubi-core` that the
+  release's `verus` binary verified with `--verify-module` for the
+  modules at hand (20 to 90 s a run). The gate in the crate then gave
+  3,259 verified and 0 errors (about 3 minutes), the trim pass took 16
+  runs over about 25 minutes (Verus companion, findings of 2026-12-07),
+  and the gate after it gave the same count. This entry's proof went
+  through on its first run (30 s for the module). Its five functions
+  take 43 ms and about 50,000 rlimit units together in the final
+  version, from a `--time-expanded` run of the batch's modules outside
+  the crate.
 
 - **Human help**: none.
 

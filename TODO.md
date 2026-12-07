@@ -492,9 +492,10 @@ What M6 built is under Done. What is left of the rules in
     in the frozen-spec commit "Freeze the spec of ID-15": `format` takes
     the encoding of `format_matrix_to` and writes a routing server as it
     stands, so the URI is the one a plain matrix-rust-sdk client writes
-    (D23), and ID-11's round trip holds of the new text. What is left of
-    it is the verus-prover's, in the item "The privacy-and-security
-    batch" below; nothing sends a `matrix:` URI yet;
+    (D23), and ID-11's round trip holds of the new text. The
+    verus-prover proved it the same day (the item "The
+    privacy-and-security batch" below); nothing sends a `matrix:` URI
+    yet;
   - the differential test against ruma's `MatrixUri` and `MatrixToUri`
     that section 4's row of the test table asks for.
 
@@ -1054,9 +1055,10 @@ What M6 built is under Done. What is left of the rules in
       the specifier's renaming of the round trip's private helpers from
       the old encoder to `to_encode`; run the gate, and trim what the
       renaming left that the proofs do not need. Proved 2026-12-07: the
-      lemma, with one extensional assertion for each case it states.
-      Trimmed: the wrapper `lemma_encoded_has_no_stops` (its callers
-      call `lemma_to_encode_bytes`), an assertion that repeated
+      lemma, with one extensional assertion for each shape of the text
+      (the two actions share one). Trimmed: the wrapper
+      `lemma_encoded_has_no_stops` (its callers call
+      `lemma_to_encode_bytes`), an assertion that repeated
       `lemma_read_via_item`'s postcondition, and two unused bindings and
       a `match` in `lemma_format_shape`.
     - For the shell: nothing calls `format` yet. A `matrix:` URI kyubi
