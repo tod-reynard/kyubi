@@ -1439,33 +1439,34 @@ What M6 built is under Done. What is left of the rules in
       clash is. Done when the gate passes with these functions in it
       and the test over the shipped keymap runs the checker.
 
-- [ ] A length bound for MB-1, MB-2 and KT-17, for the
-      verus-specifier. Three lemmas of the round-3 specs take a `Seq`
-      without a bound on its length and turn a place `i: int` into a
-      `usize` (`i as usize`, which Verus encodes as
-      `clip(usize, i)`), so a clause of each cannot hold for a list
-      longer than `usize::MAX`, and the gate fails on them:
-      `lemma_mb1_the_filter_keeps_exactly_its_matches` (its first
-      clause, from `shown` to the filter),
+- [ ] A length bound for MB-1, MB-2 and KT-17, for the verus-specifier.
+      Three lemmas of the round-3 specs take a `Seq` without a bound on
+      its length and turn a place `i: int` into a `usize` (`i as usize`,
+      which Verus encodes as `clip(usize, i)`), so a clause of each
+      cannot hold for a list longer than `usize::MAX`, and the gate
+      fails on them: `lemma_mb1_the_filter_keeps_exactly_its_matches`
+      (its first clause, from `shown` to the filter),
       `lemma_mb2_the_list_is_a_permutation_of_what_the_filter_keeps`
       (the length under the empty filter), and
-      `lemma_kt17_a_binding_no_view_handles_is_found` (its first
-      clause: the site reads `place as usize`, the clause's `handled`
-      reads `place`). A counterexample of MB-1: 2^64 + 1 members whose
-      names all match but the last's; the list then holds every
-      `usize` place, so it holds `2^64 as usize` while the last member
-      does not match. The verus-prover found them on 2026-12-07 and
-      left them failing with their full `ensures`
+      `lemma_kt17_a_binding_no_view_handles_is_found` (its first clause:
+      the site reads `place as usize`, the clause's `handled` reads
+      `place`). A counterexample of MB-1: `usize::MAX + 2` members whose
+      names all match but the last's; the list then holds every `usize`
+      place, so it holds the last place `as usize` while the last member
+      does not match. The verus-prover found them on 2026-12-07 and left
+      them failing with their full `ensures`
       ([verification ledger](docs/verification-ledger.md), the entries
       "Member order and filter" and "Keyboard tools (keymap conflict
-      findings)"). Tested amendment: `members.len() <= usize::MAX` in
-      the `requires` of the two MB lemmas and `bindings.len() <=
-      usize::MAX` in that of KT-17's; with it `members` and
-      `keys::conflicts` verified with no error outside the crate, in a
-      run whose change was undone. The exec functions take slices,
+      findings)"). Tested amendment: in the `requires` of the two MB
+      lemmas `members.len() <= usize::MAX`, and in that of KT-17's
+      `bindings.len() <= usize::MAX`; with it `members` and
+      `keys::conflicts` verified with no error outside the crate, in
+      runs whose change was undone. The exec functions take slices,
       which a `usize` counts, so the bound costs their callers nothing.
-      Done when the specifier has decided the amendment and the gate
-      passes with the three lemmas.
+      Once it is in, the `i <= usize::MAX` test in the proof of MB-1 and
+      the three comments that name this item can go. Done when the
+      specifier has decided the amendment and the gate passes with the
+      three lemmas.
 
 - [ ] Verified islands in the shell crates (D18): timeline merging and
       local-echo reconciliation, the SOCKS handshake in `kyubi-tor` (the

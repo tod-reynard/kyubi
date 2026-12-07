@@ -1114,18 +1114,6 @@ fn probe_findings(
         }
         at += 1;
     }
-    proof {
-        lemma_probe_findings_join(
-            bindings@,
-            probes@,
-            number as int,
-            start,
-            clashes,
-            overrides,
-            ambiguities,
-            found@,
-        );
-    }
     let mut at: usize = 0;
     while at < matches
         invariant
@@ -1192,15 +1180,6 @@ pub fn conflict_findings(bindings: &[BindingSeen], probes: &[Probe]) -> (found: 
     {
         probe_findings(bindings, probes, number, &mut found);
         number += 1;
-    }
-    proof {
-        assert(found@ =~= found@ + spec_site_findings(
-            bindings@,
-            probes@,
-            FindingKind::Unhandled,
-            0,
-            0,
-        ));
     }
     let mut place: usize = 0;
     while place < bindings.len()
@@ -1538,9 +1517,6 @@ pub proof fn lemma_kt18_the_findings_are_exactly_those_of_the_sites(
         spec_finding_at(bindings, probes, somewhere) == Some(finding) {
         let somewhere = choose|somewhere: Site| #[trigger]
             spec_finding_at(bindings, probes, somewhere) == Some(finding);
-        if somewhere.kind is Unhandled {
-            assert(somewhere == Site { kind: FindingKind::Unhandled, probe: 0, at: somewhere.at });
-        }
     }
 }
 
@@ -1673,70 +1649,6 @@ proof fn lemma_one_site(
     assert(spec_site_findings(bindings, probes, kind, probe, 0) == Seq::<Finding>::empty());
 }
 
-/// The findings of one probe up to its printable kind, as `probe_findings`
-/// adds them part by part, before any of the sequence kind.
-proof fn lemma_probe_findings_join(
-    bindings: Seq<BindingSeen>,
-    probes: Seq<Probe>,
-    number: int,
-    start: Seq<Finding>,
-    clashes: Seq<Finding>,
-    overrides: Seq<Finding>,
-    ambiguities: Seq<Finding>,
-    printable: Seq<Finding>,
-)
-    requires
-        0 <= number < probes.len(),
-        clashes == start + spec_site_findings(
-            bindings,
-            probes,
-            FindingKind::Clash,
-            number,
-            probes[number].matched@.len() as int,
-        ),
-        overrides == clashes + spec_site_findings(
-            bindings,
-            probes,
-            FindingKind::Override,
-            number,
-            1,
-        ),
-        ambiguities == overrides + spec_site_findings(
-            bindings,
-            probes,
-            FindingKind::Ambiguous,
-            number,
-            1,
-        ),
-        printable == ambiguities + spec_site_findings(
-            bindings,
-            probes,
-            FindingKind::PrintableInText,
-            number,
-            probes[number].matched@.len() as int,
-        ),
-    ensures
-        printable == start + (spec_probe_head(bindings, probes, number) + spec_site_findings(
-            bindings,
-            probes,
-            FindingKind::SequenceInText,
-            number,
-            0,
-        )),
-{
-    let n = probes[number].matched@.len() as int;
-    let a = spec_site_findings(bindings, probes, FindingKind::Clash, number, n);
-    let b = spec_site_findings(bindings, probes, FindingKind::Override, number, 1);
-    let c = spec_site_findings(bindings, probes, FindingKind::Ambiguous, number, 1);
-    let d = spec_site_findings(bindings, probes, FindingKind::PrintableInText, number, n);
-    let none = spec_site_findings(bindings, probes, FindingKind::SequenceInText, number, 0);
-    vstd::seq_lib::lemma_concat_associative(start, a, b);
-    vstd::seq_lib::lemma_concat_associative(start, a + b, c);
-    vstd::seq_lib::lemma_concat_associative(start, a + b + c, d);
-    assert(none =~= Seq::<Finding>::empty());
-    assert(a + b + c + d + none =~= a + b + c + d);
-}
-
 /// The findings at the sites of one kind and probe below `upto` are
 /// exactly the findings at those sites.
 proof fn lemma_site_findings(
@@ -1801,7 +1713,6 @@ proof fn lemma_probe_has(
                 probes,
                 site,
             ) == Some(finding);
-        assert(site == Site { kind: site.kind, probe, at: site.at });
     }
 }
 
