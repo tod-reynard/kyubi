@@ -1917,16 +1917,82 @@ What is left:
     - the edges the actor cannot take yet have no core function:
       unlocking, the Tor bridge, pausing and resuming, an unsupported
       server and signing in again;
+
   - the send-as check and its `SendPermit`: the timeline panel's sends
     take it since 2026-12-05; the rest is the item "Wire the send-as
     check into every send path" (SA-4 to SA-7);
+
   - the timeline's `VectorDiff`-to-`ListState` mapping, selection and
     back-pagination trigger; the timeline panel draws its last 50 rows
-    in a plain column and paginates once, 30 events, on open;
+    in a plain column and paginates once, 30 events, on open. Specified
+    2026-12-07 by the verus-specifier as `kyubi_core::timeline_list`
+    ([verification.md §36](docs/verification.md#36-timeline-list), TL-1
+    to TL-14), in the frozen-spec commit "Freeze the spec of the
+    timeline list (TL-1 to TL-14)":
+    - `list_call(len, diff)`: the `ListState` call for one diff
+      (`Splice`, `Replace` for a set, `Reset`, `Nothing`, or `Unfit` for
+      a diff that names a place the list does not hold) and the row
+      count after it;
+    - `selection_place`, `move_selection` (`Next`, `Prev`, `Oldest`,
+      `Newest`) and `selection_after` (the old keys, the rows as they
+      are, the selected key), each answering a place and whether it is
+      the newest row the selection may rest on;
+    - `PageWatch` (`idle`, `step`, `answered`, `replaced`): whether to
+      ask for older rows, one request at a time, never past the
+      timeline's start.
+
+    Left for the verus-prover, each failing on body obligations alone
+    (postconditions, two index bounds and two overflows; every loop has
+    a `decreases` and no invariant): the private `place_of`,
+    `rest_from`, `rest_before`, `key_place`, `left_from` and
+    `left_before`; `selection_place`, `move_selection` and
+    `selection_after`; and the lemmas
+    `lemma_tl4_the_selected_row_is_the_first_of_its_key`,
+    `lemma_tl5_the_nearest_row_on_either_side`,
+    `lemma_tl5_a_move_goes_to_the_nearest_row`,
+    `lemma_tl8_the_selected_row_stays_selected` and
+    `lemma_tl9_a_vanished_row_gives_way_to_the_nearest_left`.
+    `list_call`, the private `rests_at`, `PageWatch`'s four functions
+    and the lemmas of TL-1, TL-2, TL-3, TL-11, TL-12 and TL-13 verify as
+    committed. The gate (`just verify`) fails on those fourteen until
+    they are proved.
+
+    Left for the shell, once the proof has landed (the `ListState`
+    timeline):
+    - convert each `VectorDiff` to a `ListDiff`, ask `list_call` before
+      applying it to the mirror, and make the call answered; on `Unfit`
+      apply the diff to neither, report it and open the timeline again
+      (the mirror is then out of step with the actor's list), with a
+      real error and no panic. No index is compared in the panel;
+    - keep the selection as a row key; take its place from
+      `selection_place`; on `j`, `k`, `g g` and `shift-g` ask
+      `move_selection`; keep the rows' keys before each batch and ask
+      `selection_after` after it, and also when a gate or a setting
+      changes what the rows show; reveal the row at the place answered
+      and pause or resume following the tail by `newest`;
+    - one `PageWatch` for each timeline shown, a new one for a timeline
+      built again: `step` after a scroll (with the scroll event's
+      `visible_range.start`), a move of the selection, a batch and an
+      answer; one paginate command for each step that asks, with its
+      outcome reported by `answered`, a failure included; `replaced` for
+      each batch `refills_first_screen` answers for. The actor has to
+      report the outcome of a paginate command, which it does not today;
+    - the tail state for read receipts (`FocusFacts::at_tail`) is a fact
+      read from the list (`ListState::is_following_tail`), not a rule of
+      §36;
+    - `kyubi-matrix`'s `tests/timeline_list.rs` holds the rules, first
+      run by CI; the view tests (a selection across a splice, a
+      back-pagination request) are the shell's. Two readings wait on the
+      owner: [Q156](docs/open-questions.md#for-the-user) (whether a
+      focused timeline always has a selected row) and
+      [Q157](docs/open-questions.md#for-the-user) (`j` from no
+      selection);
+
   - the navigator's lists (the §14 item above) and its selection moves:
     since M3 (2026-12-01) the room tree's selection, the account rail
     and the space tabs move with a clamp in `kyubi-ui`, and each tab
     lists its rooms in the SDK's order;
+
   - the reveal decision for `snapshot --unredacted` and `logs --show`.
 
   Also left: receipts (none are sent; tracking is off), the composer as

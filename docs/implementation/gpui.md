@@ -468,33 +468,42 @@ selection moves that skip virtual items
 ([Keyboard selection and focusable rows](../ui-and-keyboard.md#keyboard-selection-and-focusable-rows)).
 
 ```rust
-// Illustrative: kyubi_core::timeline and its plain-data types are not designed yet.
-// ListState calls from gpui-pre src/elements/list.rs. Unchecked against a compiler.
+// Illustrative. kyubi_core::timeline_list is specified (verification.md, 36. Timeline
+// list, 2026-12-07) and not called yet. ListState calls from gpui-pre
+// src/elements/list.rs. Unchecked against a compiler.
 fn apply_diff(&mut self, diff: VectorDiff<TimelineRow>) {
-    let shape = diff_shape(&diff, self.rows.len());          // conversion: variant, indices, row IDs and kinds
-    let call = kyubi_core::timeline::list_call(&shape);      // decision
-    self.update_mirror(diff);                                // on Set, keeps the row's focus handle
-    match call {
+    let shape = list_diff(&diff);                             // conversion: variant, place or count
+    let step = kyubi_core::timeline_list::list_call(self.rows.len(), shape);   // decision
+    if step.call == ListCall::Unfit {
+        return self.out_of_step();                            // neither the mirror nor the list changes
+    }
+    self.update_mirror(diff);                                 // on Set, keeps the row's focus handle
+    match step.call {
         ListCall::Splice { start, end, count } => self.list.splice(start..end, count),
-        ListCall::SpliceKeepingFocus { index } => {
+        ListCall::Replace { index } => {
             let handle = self.rows[index].focus_handle.clone();
             self.list.splice_focusable(index..index + 1, [handle]);
         }
         ListCall::Reset { count } => self.list.reset(count),
+        ListCall::Nothing | ListCall::Unfit => {}
     }
 }
-// After the batch: pass the row IDs and the selected stable ID to the core and take
-// the selection index it returns. Inserted rows have no focus handle yet, so the core
-// answers Splice for them.
+// Before the batch: keep the rows' keys as they are. After it: pass them, the rows as
+// they are now (key and kind) and the selected key to selection_after, and store the
+// key of the row at the place it answers. Inserted rows have no focus handle yet, so
+// the core answers Splice for them.
 ```
 
 **Back-pagination.** The scroll handler reads only the
 `ListScrollEvent`'s `visible_range` (the skill's gotcha "The scroll
-handler runs inside the `ListState` borrow"). It passes that range, the
-loaded count and the in-flight flag to the core, which answers paginate
-or not. On "paginate" the panel sends one command through its
-`AccountHandle`. The thresholds (within 10 items,
-`paginate_backwards(20)`, one request in flight) are in
+handler runs inside the `ListState` borrow"). It passes that range's
+start and the selected row's place to the panel's
+`kyubi_core::timeline_list::PageWatch`, which answers paginate or not
+and keeps whether a request is in flight and whether the timeline's
+start is reached (TL-11 to TL-13). On "paginate" the panel sends one
+command through its `AccountHandle`, and reports the answer to the
+watch. The thresholds (within 10 items, `paginate_backwards(20)`, one
+request in flight) are in
 [Applying VectorDiffs](../ui-and-keyboard.md#applying-vectordiffs).
 
 Do not use gpui-component's `MessageScroller` for the timeline: it fixes

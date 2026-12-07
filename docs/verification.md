@@ -75,6 +75,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [33. The idle settle rule](#33-the-idle-settle-rule)
   - [34. Announcements](#34-announcements)
   - [35. kyubi-ctl's decisions](#35-kyubi-ctls-decisions)
+  - [36. Timeline list](#36-timeline-list)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -131,8 +132,9 @@ are listed there. Every attempt, successful or not, is recorded in
 | 33 | The idle settle rule | `kyubi-core::settle` | IS-1 to IS-6 | `kyubi-ctl` takes the app as settled only when nothing was busy and neither revision moved between two observations at least the quiet period apart, and with a clock that never goes back whenever that holds ([D25](architecture.md#decision-records)) |
 | 34 | Announcements | `kyubi-core::announce` | AN-1 to AN-9 | The live region announces new messages for the focused panel's room alone, as one announcement and at most once every two seconds; a failed send and a lost Tor connection of the focused panel's account are said at once, assertively; typing is never announced ([ui-and-keyboard.md](ui-and-keyboard.md#accessibility)) |
 | 35 | kyubi-ctl's decisions | `kyubi-core::ctl` | CT-1 to CT-12 | A `kyubi-ctl` call takes its data root from a flag before the environment and from the environment before the scan, uses the newest instance of a root (of `--pid`'s process when one is given), and uses a scanned root only when it is the one whose instance answered, never one of several; a `wait` condition holds exactly when the app's answer says so; a snapshot blocks exactly when a panel holds a dialog open; a panel's ref finds the panel of its number, and only when the view it names is that panel's ([D25](architecture.md#decision-records), [D26](architecture.md#decision-records)) |
+| 36 | Timeline list | `kyubi-core::timeline_list` | TL-1 to TL-14 | After every diff of a timeline's rows the panel's list holds the rows eyeball-im leaves in the mirror, and only the rows the diff names are measured again; the selection rests only on a row KS-35 allows, moves to the nearest such row without wrapping, stays on its row wherever a batch moves it, and gives way to the nearest row that is left when its own is gone, never to a row that is new; older rows are asked for only near the start of the list, one request at a time, and never once the start of the timeline is reached ([ui-and-keyboard.md](ui-and-keyboard.md#the-timeline)) |
 
-Components 8 to 35 are decisions that
+Components 8 to 36 are decisions that
 [D15](architecture.md#decision-records) moves into the core
 ([Placement under D15](#placement-under-d15)). Their module names are
 proposed.
@@ -396,6 +398,7 @@ existing one:
 | Whether the app has settled, from the answers to `kyubi-ctl`'s idle polls | [33. The idle settle rule](#33-the-idle-settle-rule) | [testing-and-automation.md](testing-and-automation.md#waiting-for-idle) |
 | Where a `kyubi-ctl` call's data root comes from, which instance of a root it uses and what a scan of the roots chooses; whether a `wait` condition holds of the app's answer; which dialogs the panels hold open and whether one blocks | [35. kyubi-ctl's decisions](#35-kyubi-ctls-decisions) | [testing-and-automation.md](testing-and-automation.md#shape), [D25](architecture.md#decision-records) |
 | Which rows of a batch of timeline changes are new messages, which events the live region announces, how new messages are put together, how often, and at which politeness | [34. Announcements](#34-announcements) | [ui-and-keyboard.md](ui-and-keyboard.md#accessibility), [D25](architecture.md#decision-records) |
+| Which call on a timeline panel's list follows each diff of its rows; where the selection stands, where it goes on a move and where it stands once the rows have changed; and when the panel asks its account's actor for older rows | [36. Timeline list](#36-timeline-list) | [ui-and-keyboard.md](ui-and-keyboard.md#the-timeline) |
 
 #### Decisions without a section yet
 
@@ -404,13 +407,13 @@ a component section with properties here before its code lands, and none
 may be written in a shell crate meanwhile:
 
 - from [ui-and-keyboard.md](ui-and-keyboard.md#what-kyubi-core-decides):
-  keymap conflict findings; timeline selection, `VectorDiff` splices and
-  the back-pagination trigger (of timeline selection, only which rows
-  the selection may rest on has landed, as KS-35 of the key-pool policy,
-  2026-12-02; the moves and the re-resolution of the selected row have
-  not); mention ranges in the draft and the order in which `escape`
-  unwinds composer state (announcements landed as component 34 on
-  2026-12-05); account badge shapes and theme contrast checks;
+  keymap conflict findings; mention ranges in the draft and the order in
+  which `escape` unwinds composer state (announcements landed as
+  component 34 on 2026-12-05; timeline selection, the `VectorDiff`
+  splices and the back-pagination trigger as component 36 on 2026-12-07,
+  with which rows the selection may rest on as KS-35 of the key-pool
+  policy since 2026-12-02); account badge shapes and theme contrast
+  checks;
 - from [accounts-and-crypto.md](accounts-and-crypto.md): the
   cross-verify key comparison and its permission to sign; the
   account-state transitions the actor does not take yet (unlocking, the
@@ -8870,6 +8873,314 @@ answered and on no other.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 36. Timeline list
+
+**Purpose.** A timeline panel keeps a mirror of its timeline's rows and
+a GPUI `ListState` that draws them
+([ui-and-keyboard.md](ui-and-keyboard.md#the-timeline)). The account's
+actor sends the rows' changes as batches of `eyeball_im::VectorDiff`s.
+Three things the panel would otherwise work out with index arithmetic
+are decisions over plain data, and under D15 the core's, in
+`kyubi-core::timeline_list`: which call on the list follows each diff,
+where the selection goes on a key and where it stands once the rows have
+changed, and when the panel asks its account's actor for older rows.
+Which rows the selection may rest on is KS-35 of the
+[key-pool policy](#3-key-pool-policy), which this component reads.
+Specified on 2026-12-07 for milestone M6 by the verus-specifier, in the
+frozen-spec commit "Freeze the spec of the timeline list (TL-1 to
+TL-14)" (ledger entry "Timeline list"); the proofs of the selection's
+functions and lemmas are the verus-prover's and are not written yet, and
+nothing calls the module: the timeline panel still draws its last 50
+rows in a plain column ([TODO.md](../TODO.md)).
+
+*Sketch (as specified; the selection's proofs are open):*
+
+```rust
+pub enum ListDiff { Append { count: usize }, Clear, PushFront, PushBack, PopFront, PopBack,
+                    Insert { index: usize }, Set { index: usize }, Remove { index: usize },
+                    Truncate { length: usize }, Reset { count: usize } }
+pub enum ListCall { Splice { start: usize, end: usize, count: usize }, Replace { index: usize },
+                    Reset { count: usize }, Nothing, Unfit }
+pub struct ListStep { pub call: ListCall, pub len: usize }
+pub fn list_call(len: usize, diff: ListDiff) -> (step: ListStep)
+    ensures step.call == spec_list_call(len, diff), step.len == spec_len_after(len, diff),
+            step.call is Unfit <==> !spec_fits(len, diff),
+            step.call matches ListCall::Splice { start, end, count } ==> start <= end <= len
+                && step.len == len - (end - start) + count;
+
+pub struct ListRow { pub key: u64, pub kind: RowKind }
+pub enum Move { Next, Prev, Oldest, Newest }
+pub struct Selected { pub place: usize, pub newest: bool }
+pub fn selection_place(rows: &[ListRow], selected: Option<u64>) -> (at: Option<Selected>)
+    ensures at matches Some(s) ==> spec_selected_place(rows@, selected) == Some(s.place as int),
+            at is None ==> spec_selected_place(rows@, selected) is None;
+pub fn move_selection(rows: &[ListRow], selected: Option<u64>, step: Move) -> (to: Option<Selected>)
+    ensures to matches Some(s) ==> spec_move(rows@, selected, step) == Some(s.place as int),
+            to is None ==> spec_move(rows@, selected, step) is None,
+            to matches Some(s) ==> spec_rests(rows@, s.place as int),
+            to is None <==> forall|i: int| 0 <= i < rows@.len() ==> !spec_rests(rows@, i);
+pub fn selection_after(before: &[u64], after: &[ListRow], selected: Option<u64>) -> (to: Option<Selected>)
+    ensures to matches Some(s) ==> spec_selection_after(before@, after@, selected) == Some(s.place as int),
+            to is None ==> spec_selection_after(before@, after@, selected) is None,
+            to matches Some(s) ==> spec_rests(after@, s.place as int),
+            selected is None ==> to is None;
+
+pub const PAGE_THRESHOLD: usize = 10;
+pub struct PageSeen { pub first_visible: Option<usize>, pub selected: Option<usize> }
+pub enum PageOutcome { Loaded { reached_start: bool }, Failed }
+pub struct PageWatch { .. }   // private: outstanding, start_reached, stale
+impl PageWatch {
+    pub fn idle() -> (watch: PageWatch);
+    pub fn step(&mut self, seen: PageSeen) -> (ask: bool)
+        ensures ask == spec_page_due(old(self)@, seen),
+                final(self)@ == spec_page_step(old(self)@, seen);
+    pub fn answered(&mut self, outcome: PageOutcome)
+        ensures final(self)@ == spec_page_answered(old(self)@, outcome);
+    pub fn replaced(&mut self)
+        ensures final(self)@ == spec_page_replaced(old(self)@);
+}
+```
+
+The list has one item for each row of the mirror, in the mirror's order,
+oldest first, whether the row is drawn or not: the places of this
+section are places in the mirror. A `ListDiff` is one `VectorDiff` by
+its variant, with the place or the count it carries; the rows it carries
+stay in the shell. A `ListCall` is the call the shell makes on the
+`ListState`, by the names of GPUI's calls (`gpui-pre` 0.3.14,
+`src/elements/list.rs`): `splice(start..end, count)`,
+`splice_focusable(index..index + 1, [handle])` for `Replace`, and
+`reset(count)`. A `ListRow` is one row as the selection reads it: its
+stable key in its timeline, the shell's interned integer, and what it
+shows, as the shell already reports it for KS-35. The selection is kept
+as the key of the selected row. A `PageSeen` is what the panel shows:
+the place of the first row on screen, when the list has said so (its
+scroll event's `visible_range.start`), and the place of the selected
+row. A `PageOutcome` is the actor's answer to a request for older rows,
+with what matrix-sdk-ui's `paginate_backwards` returned ("whether we hit
+the start of the timeline", 0.20.0, `timeline/pagination.rs`, read
+2026-12-07).
+
+**Properties.**
+
+- TL-1. The call for a diff. `list_call` takes the number of rows the
+  list holds and one diff, and answers the call the design's table gives
+  ([Applying VectorDiffs](ui-and-keyboard.md#applying-vectordiffs)), and
+  the number of rows the list holds afterwards:
+
+  | Diff | Call (`len` rows before it) |
+  |---|---|
+  | `Append { count }` | `Splice { len, len, count }` |
+  | `PushBack`, `PushFront` | `Splice { len, len, 1 }`, `Splice { 0, 0, 1 }` |
+  | `Insert { index }` | `Splice { index, index, 1 }` |
+  | `Set { index }` | `Replace { index }` |
+  | `Remove { index }` | `Splice { index, index + 1, 0 }` |
+  | `PopBack`, `PopFront` | `Splice { len - 1, len, 0 }`, `Splice { 0, 1, 0 }`; `Nothing` on an empty list |
+  | `Truncate { length }` | `Splice { length, len, 0 }`; `Nothing` when `length` is `len` or more |
+  | `Clear` | `Reset { 0 }` |
+  | `Reset { count }` | `Reset { count }` |
+
+  A set is the one call that keeps a focus handle: the row at its place
+  is replaced by one row, which takes the handle the replaced row held.
+
+- TL-2. The call leaves the list the diff leaves. For every list of
+  rows, every diff that fits it and the rows the diff carries, the list
+  after the call is the list eyeball-im's `apply` leaves (0.9.1,
+  `vector.rs`), row for row, and its length is the length answered. A
+  splice lies inside the list and puts in exactly as many rows as the
+  diff carries. Every row before its range stays at its place and every
+  row after it moves by the difference, so no row the diff does not name
+  is measured again. So the list and the mirror hold the same rows after
+  every diff, and after every batch.
+
+- TL-3. A diff that does not fit. An insert past the end of the list, a
+  set or a remove of a place the list does not hold, and a diff that
+  would make the list longer than a `usize` counts are `Unfit`: no call,
+  and the same number of rows. eyeball-im panics on the first three. The
+  shell asks before it applies a diff to its mirror, and applies an
+  unfit diff to neither the mirror nor the list. Every clear, pop,
+  truncation and reset fits.
+
+- TL-4. Where the selection rests. The selection may rest on a row
+  exactly when the core's `selectable` takes what it shows (KS-35). The
+  selected row is the first row of the list with the selected key on
+  which the selection may rest, and `selection_place` answers its place:
+  none when nothing is selected, and none when the list holds no such
+  row, so a key whose row the selection may not rest on selects nothing.
+  Every answer of `selection_place`, `move_selection` and
+  `selection_after` is the place of a row on which the selection may
+  rest, and `move_selection` answers none exactly when the list holds no
+  such row.
+
+- TL-5. `Next` and `Prev` (`j`, `k`). From the selected row, `Next` goes
+  to the nearest row after it on which the selection may rest and `Prev`
+  to the nearest before it, passing over no such row. At the newest such
+  row `Next` stays, and at the oldest `Prev` stays: neither wraps.
+
+- TL-6. The ends, and no selection. `Oldest` (`g g`) goes to the first
+  row on which the selection may rest and `Newest` (`shift-g`) to the
+  last, whatever is selected. With nothing selected, or a selection that
+  names no row of the list, `Next` and `Prev` go where `Newest` goes.
+
+- TL-7. The newest row. Every answer says whether it is the newest row
+  on which the selection may rest: `newest` is true exactly when no such
+  row stands after it. The list follows its tail only while the
+  selection rests there
+  ([Keyboard selection](ui-and-keyboard.md#keyboard-selection-and-focusable-rows)).
+
+- TL-8. The selected row stays selected. `selection_after` takes the
+  keys of the list's rows as they were, the rows as they are, and the
+  selected key. Nothing selected stays nothing. When the list still
+  holds the selected row as a row the selection may rest on, the answer
+  is its place, wherever it stands now: rows added before it, removed
+  around it or reset under it do not move the selection off it, and a
+  row replaced by one of its own key keeps it.
+
+- TL-9. A row that is gone. When the list no longer holds the selected
+  row, or holds it as a row the selection may not rest on, the selection
+  goes to the nearest row that stood after it in the list as it was and
+  is left in the list as it is; when no such row is left, to the nearest
+  that stood before it. A row is left when the list as it is holds a row
+  of its key on which the selection may rest. So a removed message gives
+  the selection to the one below it, and the newest message, removed, to
+  the one above.
+
+- TL-10. Nothing new is selected. The answer of `selection_after` is the
+  selected row or a row the list held before the change: a row that is
+  new to the list is never selected by a change. When no row of the old
+  list is left, and when the old list did not hold the selected row, the
+  answer is none. So a list that is cleared selects nothing, and stays
+  without a selection when rows arrive again: matrix-sdk-ui gives the
+  rows of a refilled timeline new ids (below), so none of them is a row
+  the old list held.
+
+- TL-11. The trigger. `PageWatch::step` answers whether the panel asks
+  its account's actor for older rows now. It asks exactly when no
+  request is outstanding, the start of the timeline is not reached, and
+  the first row on screen or the selected row is among the first
+  `PAGE_THRESHOLD` (10) rows of the list: fewer than ten rows stand
+  before it. A panel that shows neither asks for nothing.
+
+- TL-12. One request at a time. A step that asks leaves a request
+  outstanding, and while one is outstanding no step asks, whatever the
+  panel shows. Only `answered` ends it, whatever the answer says. So of
+  any number of steps between two answers at most one asks, and a failed
+  request is asked for again only by a later step that finds the panel
+  near the start.
+
+- TL-13. The start of the timeline. Once an answer says the start is
+  reached, no step asks. `replaced`, which the shell calls when a batch
+  held a clear or a reset (EF-10), forgets the start: the list then
+  holds the room's newest rows alone. The start counts as reached only
+  by an answer that says so to a request asked for since the list was
+  last replaced. An answer nobody waits for changes nothing.
+
+- TL-14. Totality and determinism. Every function has no precondition,
+  never panics, and answers from its arguments and, for the watch, its
+  own state alone.
+
+Where the design did not speak, these readings were made on 2026-12-07,
+for the owner to confirm. Nothing of this component is built in the
+shell yet, so "as built" below is the plain column of rows the panel
+draws today.
+
+1. The list holds every row of the mirror, drawn or not, as the design's
+   table has it, so a row nothing draws is an item without height.
+   Places, and the ten rows of TL-11, count mirror rows. As built, the
+   panel draws only the rows the selection may rest on.
+2. TL-3's refusal. The design's table gives a call for every diff.
+   eyeball-im's `apply` panics on an insert past the end and on a set or
+   a remove out of range (imbl 7.0.2, `vector/mod.rs`, read 2026-12-07),
+   and the core never panics, so those diffs get an answer of their own.
+   What the panel does next is not decided here: its mirror is then out
+   of step with the actor's list until a reset replaces it
+   ([TODO.md](../TODO.md)).
+3. A pop of an empty list and a truncation that cuts nothing are
+   `Nothing`, as `apply` leaves the list alone. An append of no rows is
+   a splice of none.
+4. TL-6: from no selection, `Next` and `Prev` both go to the newest row.
+   As built, the navigator's rule (NV-5) sends `j` to the oldest loaded
+   row, which in a list that scrolls would jump to the top of the loaded
+   history and ask for more. [Q157](open-questions.md#for-the-user) asks
+   the owner.
+5. TL-9's order: the row after, then the row before. The design says the
+   selection is "re-resolved after every batch" and not what replaces a
+   row that is gone.
+6. TL-10: a change never selects a row that is new to the list, and a
+   cleared list is left without a selection. The design says a timeline
+   that has focus always has a selected row; as built, a panel has none
+   until `j` or `k` is pressed. Whether a panel that loses its selection
+   takes the newest row by itself is
+   [Q156](open-questions.md#for-the-user). Keeping the place across a
+   list that is cleared or built again needs the rows' events, not their
+   keys, and is TODO.md's item on a rebuilt timeline.
+7. Two rows of one key: the first on which the selection may rest is the
+   selected one. The actor interns a key for each of the SDK's unique
+   ids, so a mirror holds no key twice.
+8. TL-11's bound is "fewer than ten rows before it", for the first row
+   on screen and for the selected row alike. The design's sentence names
+   the first row on screen ("within 10 items of the oldest loaded
+   item"); `g g` is to "select the oldest loaded event and paginate
+   backwards", which the selected row's clause gives.
+9. TL-12 keeps "a request is in flight" in the core, as `ReceiptWatch`
+   keeps what it handed out (SA-13): the design passed the flag in. The
+   shell then cannot ask twice by losing track of its own flag.
+10. TL-12: a failed request is asked for again at the next step near the
+    start, with no delay of the core's. Steps follow a scroll, a move of
+    the selection, a batch and an answer, so a homeserver that fails is
+    asked once more for each of those and never twice at once.
+11. TL-13: an answer to a request the list was replaced under does not
+    mark the start reached, and an answer nobody waits for is ignored.
+12. The rows the actor loads by itself, the first screen when a timeline
+    opens and again after a clear or a reset (EF-10), are not the
+    watch's requests: it neither counts them as outstanding nor learns
+    from them that the start is reached.
+13. Only four moves are specified. The key table's half page and page
+    (`ctrl-d`, `ctrl-u`) and its first unread row (`g u`) have no action
+    yet and no rule here. An action that selects a row by its key
+    (`timeline::GoToPinned`, `timeline::SelectThreadRoot`) stores the
+    key, and the row's place is `selection_place`'s.
+
+**Not proved.** That `kyubi-ui` asks: nothing calls the module yet. That
+the panel converts each `VectorDiff` to its `ListDiff` faithfully, asks
+`list_call` before it applies the diff to its mirror, with the mirror's
+length or the length the last answer gave, makes the call answered and
+no other, and passes the replaced row's own focus handle on `Replace`.
+That GPUI's `splice`, `splice_focusable` and `reset` do what TL-2's
+model says of them. That an eyeball-im stream never carries an unfit
+diff, and what the panel does when one arrives. That the rows given to
+`move_selection` and `selection_after` are the mirror's, each with its
+key and with the kind the panel draws it by (KS-35's conversion); that
+`before` holds the keys as they were before the change, and that the
+panel asks `selection_after` after every batch and also when a gate or a
+setting changes what its rows show without a diff. That the panel stores
+the key of the row at the place answered, gives that row the focus
+handle, reveals it, and pauses or resumes following the tail by
+`newest`. That a row keeps its key through a `Set` and through a `Reset`
+of a lagging stream, which rests on matrix-sdk-ui (0.20.0, read
+2026-12-07): an item keeps its unique id while it is in the list; an
+event removed and added again in one batch of the event cache's diffs
+gets its id back (`controller/state_transaction.rs`); and a clear does
+not reset the counter the ids come from (`controller/metadata.rs`), so
+the rows of a refilled timeline have new ids. For the watch: that the
+panel keeps one watch for each timeline it shows and a new one for a
+timeline built again; that it steps the watch with the first row on
+screen as the list's last scroll event gave it and with the selected
+row's place; that it sends one request for each step that asks and
+reports that request's outcome with `answered`, a failure included, and
+no other request's; that it calls `replaced` for every batch
+`refills_first_screen` answers for; and that `paginate_backwards`
+reports the start truthfully. Whether the timeline is "at its tail" for
+a read receipt (SA-2) is not decided here: it is a fact the panel reads
+from the list (`ListState::is_following_tail`, or its scroll event's
+`is_following_tail`), and no rule of this section derives it from the
+visible range. By the arithmetic of `gpui-pre` 0.3.14's
+`StateInner::visible_range` (read 2026-12-07, not run), the range's end
+is one past the item its cursor stops at and can be one more than the
+number of rows, so a comparison of that end with the row count would not
+say it.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -9019,7 +9330,8 @@ island lands.
 | Data root and the automation gate (the reveal decision) | `kyubi-automation` | A permit only when every held homeserver is on the allowlist, none for one account outside it, an empty allowlist or the platform's own directories; text shown only under a permit for text and a log value only under one for log fields, with a permit for another thing showing neither |
 | The idle settle rule | `kyubi-ctl` | Fixed runs of observations: one observation never settles; a revision bump and a busy observation restart the quiet period; a quiet period of zero still takes two observations that agree; a clock set back counts as no time |
 | Announcements | `kyubi-ui` | Random runs of steps on a clock that never goes back against a model that keeps the waiting senders as a list: what each step says, a wake time exactly while messages wait, polite announcements two seconds apart; the same run without its typing notices says the same; what waits is said at the wake time; the design's example, three messages from one sender |
-| kyubi-ctl's decisions | `kyubi-ctl` | In `tests/decisions.rs`, each against a rule written apart from its specification: every combination of the root flags and the three states of `KYUBI_DATA_ROOT`; every list of up to four discovery files of two processes and three start times, under no `--pid`, each process's and a third's; every list of up to five scanned roots; whole strings against parts and other case for `wait text` and `gone`; the focus cases over two panels and three views; account arguments with and without `acct:`; revisions at both ends of the range; every text of up to five bytes against every pattern of up to three by a search over the text's windows; the action list; and every list of up to three nodes of six roles, under a panel and not |
+| kyubi-ctl's decisions | `kyubi-ctl` | In `tests/decisions.rs`, each against a rule written apart from its specification: every combination of the root flags and the three states of `KYUBI_DATA_ROOT`; every list of up to four discovery files of two processes and three start times, under no `--pid`, each process's and a third's; every list of up to five scanned roots; whole strings against parts and other case for `wait text` and `gone`; the focus cases over two panels and three views; account arguments with and without `acct:`; revisions at both ends of the range; every text of up to five bytes against every pattern of up to three by a search over the text's windows; the action list; and every list of up to three nodes of six roles, under a panel and not; for CT-12 (`ct12_`), every list of up to three panels of two numbers and three views against every ref, by the standard library's search, and its tie to `wait focus` |
+| Timeline list | `kyubi-matrix` | In `tests/timeline_list.rs`: every run of up to three `VectorDiff`s, places past the end included, on lists of up to three rows, where the core's call carried out on a plain list must leave what eyeball-im's own `apply` leaves in the mirror, and the core refuses exactly the diffs `apply` panics on; the design's table row by row; the selected row's place and every move on every list of up to five rows against a rule over the places the selection may rest on; the selection after a change, for every list of up to three rows over five keys against a rule written with the standard library's searches, and through eyeball-im's diffs for the cases the panel meets; and every run of up to five events of the back-pagination watch against a history of the run kept apart from the watch |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

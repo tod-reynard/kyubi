@@ -63,11 +63,11 @@ and time is never read.
 `timing`, `appearance`, `egress`, `network`, `room_list`, `keys`,
 `rich_text`, `attachment`, `account_state`, `invite`,
 `key_verification`, `poll`, `thread_rules`, `space`, `registry`,
-`timeline`, `renderer`, `composer`, `settle`, `announce`, `ctl`, plus
-`trusted`. The names for components 8 to 18 are **proposed**. A new
-decision gets its own module, or a fold into an existing one as
-verification.md proposes, never a helper in the shell crate that needed
-it.
+`timeline`, `renderer`, `composer`, `settle`, `announce`, `ctl`,
+`timeline_list`, plus `trusted`. The names for components 8 to 18 are
+**proposed**. A new decision gets its own module, or a fold into an
+existing one as verification.md proposes, never a helper in the shell
+crate that needed it.
 
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
@@ -191,7 +191,8 @@ From
   hierarchy paging), `RG-` (registry duplicates), `EF-` (timeline
   filter), `RN-` (renderer choice and fallback row), `SL-` (the
   composer's draft), `IS-` (the idle settle rule), `AN-`
-  (announcements), `CT-` (kyubi-ctl's decisions). The ranges are in the
+  (announcements), `CT-` (kyubi-ctl's decisions), `TL-` (the timeline's
+  list). The ranges are in the
   [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
@@ -585,6 +586,39 @@ Found by the verus-prover's run on those frozen specs, the same day:
 - **A trim pass in one run is cheap.** Commenting out every hint
   assertion at once and restoring those whose functions failed took
   three focused runs for 30 assertions, of which 11 went.
+
+Found by the second run of the verus-specifier, the same day: the frozen
+specs of CT-12, RL-20 and `kyubi-core::timeline_list`; each is in its
+ledger entry.
+
+- **`matches` with `&&` needs parentheses after `==>`.**
+  `a ==> b matches Some(x) && p(x)` is refused ("matches with && is
+  currently not allowed on the right-hand-side of most binary
+  operators"); write `a ==> (b matches Some(x) && p(x))`.
+- **`if e matches Some(x) { .. }` does not bind `x` in the block.** In a
+  proof, write `if let Some(x) = e { .. }`; `matches` binds only within
+  its own expression.
+- **A match-arm guard may call an exec function and index a slice.**
+  `Some(at) if view_allows(view, panels[at]) => ..` takes its bound from
+  the `ensures` of the call that gave `at`, passes the API-safety check
+  and satisfies clippy's `manual_filter` (`ctl::find_panel`,
+  `timeline_list::rests_at`).
+- **State with `&mut self` steps and a `ghost struct` view verifies as
+  written.** `timeline_list::PageWatch`, three booleans behind `View`,
+  with `final(self)@ == spec_step(old(self)@, ..)` on each step, needed
+  no hint, and neither did the lemmas over its three specification
+  functions.
+- **A `forall` over a specification function's arguments in an exec
+  `ensures`** verifies when its trigger is that function
+  (`room_list::strip_after` over every tab and list of spaces).
+- **A model of a library call belongs in specification functions and a
+  test.** `timeline_list` states what eyeball-im's `apply` leaves
+  (`spec_applied`) and what a `ListState` call leaves (`spec_called`) as
+  closed specification functions, proves them equal for the call it
+  answers, and a shell test runs the real `apply` against the same call:
+  no trusted assumption is involved.
+- **Verus counts each failing loop apart again**: fourteen functions of
+  `timeline_list` gave 20 errors in a harness run.
 
 ## Limits and attributes
 

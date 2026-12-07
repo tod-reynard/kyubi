@@ -25,6 +25,10 @@
 //! fallback row ([`renderer`]). The `fmt` module holds the `Debug` and
 //! `Display` impls of the core's types, outside `verus!` (D30).
 //!
+//! For a timeline panel's list: the call that follows each diff of its
+//! rows, where its selection goes, and when it asks for older rows
+//! ([`timeline_list`]).
+//!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
 //! ([`account_state`]), device names ([`device_name`]) and the rich-text
@@ -117,6 +121,8 @@ pub mod storage;
 pub mod thread_rules;
 
 pub mod timeline;
+
+pub mod timeline_list;
 
 pub mod timing;
 
