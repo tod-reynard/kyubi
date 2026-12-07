@@ -43,6 +43,8 @@ use super::ops::*;
 use super::transfer::*;
 use super::transfer::{TransferItem, Transferred};
 #[cfg(verus_only)]
+use super::util::*;
+#[cfg(verus_only)]
 use super::*;
 use super::{AcctRef, Dest, EditError, Layout, OpenKind, PanelAccounts, PanelFacts, PanelId};
 use vstd::prelude::*;
@@ -256,6 +258,12 @@ fn at_home(homes: &[AccountHome], a: AcctRef, window: ProfileRef) -> (r: bool)
     let mut listed = false;
     let mut at: usize = 0;
     while at < homes.len()
+        invariant
+            at <= homes.len(),
+            listed ==> exists|i: int| 0 <= i < at && (#[trigger] homes@[i]).account == a,
+            !listed ==> forall|i: int| 0 <= i < at ==> (#[trigger] homes@[i]).account != a,
+            forall|i: int|
+                0 <= i < at && (#[trigger] homes@[i]).account == a ==> homes@[i].profile == window,
         decreases homes.len() - at,
     {
         let home = homes[at];
@@ -277,6 +285,9 @@ fn all_admitted(homes: &[AccountHome], window: ProfileRef, facts: &[PanelFacts])
 {
     let mut at: usize = 0;
     while at < facts.len()
+        invariant
+            forall|i: int|
+                0 <= i < at ==> spec_admits(homes@, window, (#[trigger] facts@[i]).accounts),
         decreases facts.len() - at,
     {
         if !admits(homes, window, facts[at].accounts) {
@@ -442,6 +453,9 @@ impl Layout {
         let admitted = match self.arena.item_victims(item) {
             Ok((victims, _active)) => {
                 let facts = self.arena.facts_of(&victims);
+                proof {
+                    assert(facts@ =~= facts_seq(self@.now, item_panels(self@.now, item)));
+                }
                 all_admitted(homes, window, facts.as_slice())
             },
             Err(_) => true,
@@ -494,6 +508,26 @@ pub proof fn lemma_lt45_an_open_names_no_new_account(
     ensures
         forall|a: AcctRef| #[trigger] spec_names(w2, a) ==> spec_names(w, a) || bound_to(facts, a),
 {
+    let m = w.now;
+    let plan = open_plan(m, from, facts, kind);
+    assert forall|a: AcctRef| #[trigger] spec_names(w2, a) implies spec_names(w, a) || bound_to(
+        facts,
+        a,
+    ) by {
+        // A panel of the new arrangement is one of the old one's, with its
+        // facts, or the opened panel, with `facts` (`open_post`); an
+        // arrangement of the undo stack is one it held, or the old one.
+        if exists|i: int| 0 <= i < w2.closed.len() && bound_to((#[trigger] w2.closed[i]).facts, a) {
+            let i = choose|i: int|
+                0 <= i < w2.closed.len() && bound_to((#[trigger] w2.closed[i]).facts, a);
+            if creates(plan) {
+                lemma_closed_all_names(w.closed, entry_seq(open_closes(m, plan)), a, i);
+            }
+        } else if exists|i: int| 0 <= i < w2.jumps.len() && bound_to(#[trigger] w2.jumps[i], a) {
+            let i = choose|i: int| 0 <= i < w2.jumps.len() && bound_to(#[trigger] w2.jumps[i], a);
+            lemma_jumps_after_names(w.jumps, w.jump_at, w2.now, a, i);
+        }
+    }
 }
 
 /// LT-45. A transfer names no new account. The source names nothing it did
@@ -521,6 +555,26 @@ pub proof fn lemma_lt45_a_transfer_names_no_new_account(
         forall|a: AcctRef| #[trigger]
             spec_names(d2, a) ==> spec_names(d, a) || item_names(s.now, item, a),
 {
+    // A panel of the source is one it had, with its facts, or a start
+    // panel, which names no account (`closed_set_post`). A panel of the
+    // destination is one it had, or a moved one with the facts it had in
+    // the source (`arrived`). Neither keeps an undo or redo stack.
+    assert forall|a: AcctRef| #[trigger] spec_names(s2, a) implies spec_names(s, a) by {
+        if exists|i: int| 0 <= i < s2.jumps.len() && bound_to(#[trigger] s2.jumps[i], a) {
+            let i = choose|i: int| 0 <= i < s2.jumps.len() && bound_to(#[trigger] s2.jumps[i], a);
+            lemma_jumps_after_names(s.jumps, s.jump_at, s2.now, a, i);
+        }
+    }
+    assert forall|a: AcctRef| #[trigger] spec_names(d2, a) implies spec_names(d, a) || item_names(
+        s.now,
+        item,
+        a,
+    ) by {
+        if exists|i: int| 0 <= i < d2.jumps.len() && bound_to(#[trigger] d2.jumps[i], a) {
+            let i = choose|i: int| 0 <= i < d2.jumps.len() && bound_to(#[trigger] d2.jumps[i], a);
+            lemma_jumps_after_names(d.jumps, d.jump_at, d2.now, a, i);
+        }
+    }
 }
 
 /// LT-45. A window stays within its profile through an admitted open: a
@@ -545,6 +599,7 @@ pub proof fn lemma_lt45_an_open_keeps_a_window_to_its_profile(
     ensures
         spec_confined(w2, homes, window),
 {
+    lemma_lt45_an_open_names_no_new_account(w, w2, from, facts, kind, p);
 }
 
 /// LT-45. Both windows stay within their profiles through an admitted
@@ -575,6 +630,31 @@ pub proof fn lemma_lt45_a_transfer_keeps_both_windows_to_their_profiles(
         spec_confined(d, homes, window) ==> spec_confined(d2, homes, window),
         spec_confined(s, homes, source_window) ==> spec_confined(s2, homes, source_window),
 {
+    lemma_lt45_a_transfer_names_no_new_account(
+        s,
+        d,
+        s2,
+        d2,
+        item,
+        dest,
+        panels,
+        group,
+        lost_thread_place,
+    );
+    if spec_confined(d, homes, window) {
+        assert forall|a: AcctRef| #[trigger] spec_names(d2, a) implies spec_at_home(
+            homes,
+            a,
+            window,
+        ) by {
+            if !spec_names(d, a) {
+                let olds = item_panels(s.now, item);
+                let i = choose|i: int|
+                    0 <= i < olds.len() && bound_to(s.now.info[#[trigger] olds[i]].facts, a);
+                assert(facts_seq(s.now, olds)[i] == s.now.info[olds[i]].facts);
+            }
+        }
+    }
 }
 
 /// LT-46. A closed account is named nowhere: after `close_account(a)` the
@@ -593,6 +673,41 @@ pub proof fn lemma_lt46_a_closed_account_is_named_nowhere(
         !spec_names(w2, a),
         forall|b: AcctRef| #[trigger] spec_names(w2, b) ==> spec_names(w, b),
 {
+    assert forall|b: AcctRef| #[trigger] spec_names(w2, b) implies spec_names(w, b) && b != a by {
+        lemma_close_account_names(w, w2, a, b);
+    }
+}
+
+/// What `close_account(a)` leaves names account `b` only if the workspace
+/// named it before, and `b` is not `a`.
+proof fn lemma_close_account_names(w: WorkspaceModel, w2: WorkspaceModel, a: AcctRef, b: AcctRef)
+    requires
+        w.wf(),
+        w2.wf(),
+        close_account_contract(w, w2, a),
+        spec_names(w2, b),
+    ensures
+        spec_names(w, b),
+        b != a,
+{
+    // A panel that stays has its facts, which are not bound to `a`, and a
+    // panel that joins is a start panel, which names no account
+    // (`close_account_post`). The undo and redo stacks are empty.
+    let jumps = keep(w.jumps, facts_not_of(a));
+    let at = keep(w.jumps.take(w.jump_at as int), facts_not_of(a)).len();
+    if exists|i: int| 0 <= i < w2.closed.len() && bound_to((#[trigger] w2.closed[i]).facts, b) {
+        let i = choose|i: int|
+            0 <= i < w2.closed.len() && bound_to((#[trigger] w2.closed[i]).facts, b);
+        lemma_keep_contains(w.closed, entry_not_of(a), w2.closed[i]);
+    } else if exists|i: int| 0 <= i < w2.jumps.len() && bound_to(#[trigger] w2.jumps[i], b) {
+        let i = choose|i: int| 0 <= i < w2.jumps.len() && bound_to(#[trigger] w2.jumps[i], b);
+        lemma_keep_prefix_len(w.jumps, facts_not_of(a), w.jump_at as int);
+        lemma_jumps_after_names(jumps, at as nat, w2.now, b, i);
+        if exists|k: int| 0 <= k < jumps.len() && bound_to(#[trigger] jumps[k], b) {
+            let k = choose|k: int| 0 <= k < jumps.len() && bound_to(#[trigger] jumps[k], b);
+            lemma_keep_contains(w.jumps, facts_not_of(a), jumps[k]);
+        }
+    }
 }
 
 /// LT-46. Moving an account keeps a window to its profile: when the
@@ -622,6 +737,86 @@ pub proof fn lemma_lt46_moving_an_account_keeps_a_window_to_its_profile(
     ensures
         spec_confined(w2, after, window),
 {
+    assert forall|b: AcctRef| #[trigger] spec_names(w2, b) implies spec_at_home(
+        after,
+        b,
+        window,
+    ) by {
+        lemma_close_account_names(w, w2, a, b);
+    }
+}
+
+/// The focused panel of a well-formed arrangement is one of its panels.
+proof fn lemma_focused_panel_is_live(m: LayoutModel)
+    requires
+        m.wf(),
+    ensures
+        m.info.contains_key(m.focused_panel()),
+{
+    reveal(LayoutModel::tree_wf);
+}
+
+/// An entry of the jump list after an edit that left arrangement `now`
+/// names an account only when an entry of the list before did, or a panel
+/// of `now`.
+proof fn lemma_jumps_after_names(
+    jumps: Seq<PanelFacts>,
+    at: nat,
+    now: LayoutModel,
+    a: AcctRef,
+    i: int,
+)
+    requires
+        now.wf(),
+        at <= jumps.len(),
+        0 <= i < jumps_after(jumps, at, now).len(),
+        bound_to(jumps_after(jumps, at, now)[i], a),
+    ensures
+        (exists|k: int| 0 <= k < jumps.len() && bound_to(#[trigger] jumps[k], a))
+            || arrangement_names(now, a),
+{
+    lemma_focused_panel_is_live(now);
+}
+
+/// An entry of the closed list after `entries` were recorded names an
+/// account only when an entry before did, or one of `entries`.
+proof fn lemma_closed_all_names(
+    closed: Seq<ClosedPanel>,
+    entries: Seq<ClosedPanel>,
+    a: AcctRef,
+    i: int,
+)
+    requires
+        0 <= i < closed_all(closed, entries).len(),
+        bound_to(closed_all(closed, entries)[i].facts, a),
+    ensures
+        (exists|k: int| 0 <= k < closed.len() && bound_to((#[trigger] closed[k]).facts, a)) || (
+        exists|k: int| 0 <= k < entries.len() && bound_to((#[trigger] entries[k]).facts, a)),
+    decreases entries.len(),
+{
+    if entries.len() > 0 {
+        let rest = entries.drop_last();
+        if i > 0 {
+            lemma_closed_all_names(closed, rest, a, i - 1);
+        }
+    }
+}
+
+/// `keep` over a prefix keeps no more than over the whole sequence.
+proof fn lemma_keep_prefix_len<T>(s: Seq<T>, pred: spec_fn(T) -> bool, k: int)
+    requires
+        0 <= k <= s.len(),
+    ensures
+        keep(s.take(k), pred).len() <= keep(s, pred).len(),
+    decreases s.len(),
+{
+    if k == s.len() {
+        assert(s.take(k) =~= s);
+    } else {
+        let t = s.drop_last();
+        lemma_keep_prefix_len(t, pred, k);
+        assert(t.take(k) =~= s.take(k));
+    }
 }
 
 } // verus!

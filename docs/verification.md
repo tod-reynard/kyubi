@@ -1822,9 +1822,10 @@ account as an `AcctRef` and a profile as a `ProfileRef`, both interned
 by the shell, and the registry's answer to "which profile is this
 account in" as a list of rows. Specified by the verus-specifier in the
 submodule `layout::profile`, and frozen. `admits`, `open_within` and one
-lemma verify as committed; the rest is the verus-prover's, and is listed
-apart in [TODO.md](../TODO.md), so that a proof that does not close
-there holds up nothing else: nothing else in the crate uses these items.
+lemma verified as committed, and the verus-prover proved the other nine
+items the same day, so LT-44 to LT-46 are verified. Nothing else in the
+crate uses these items, and nothing calls the checked edits yet
+([TODO.md](../TODO.md)).
 
 *Sketch (as specified):*
 

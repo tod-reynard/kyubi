@@ -972,6 +972,34 @@ same day; it is in that ledger entry.
   size is one induction that states the set of the list with one more
   item (`markers::lemma_position_counts_the_smaller`).
 
+Found by the same run on the other parts (the account state's edges, the
+removal, cross-verification and profiles in the layout); each is in its
+ledger entry.
+
+- **Draft on a copy while the gate runs.** `just quick` wants a still
+  tree for its ten minutes. A copy of `kyubi-core`'s `src` in a scratch
+  directory, verified with the release's `verus` binary and
+  `--verify-module`, let the next part's proofs be drafted and trimmed
+  meanwhile; the finished file was copied back, formatted and gated.
+- **Lemmas over a copied contract need little.** The six lemmas of LT-45
+  and LT-46, stated over `open_contract`, `transfer_contract` and
+  `close_account_contract`, verified on their first run with a witness
+  `choose` for the list that names the account and one private lemma for
+  each history list. That every panel after the edit is an old one with
+  its facts, or the new one, was unfolded from `open_post`, `placed`,
+  `closed_set_post`, `arrived` and `close_account_post` without a hint;
+  five lemmas written to state it came out of the trim empty.
+- **A list built by `take` needs its bound in hand.** `jumps_push` keeps
+  `jumps.take(at)`, which says nothing past the list's end, so a lemma
+  about its entries requires `at <= jumps.len()`; for `account_closed`
+  that is a lemma that `keep` over a prefix keeps no more than over the
+  whole.
+- **A sequence written out as literals answers `contains` unaided.**
+  `lemma_st14_the_order` needed no witness for the steps a plan holds
+  and no assertion of the steps it lacks once `lemma_st14_the_plan` gave
+  the four plans; its two quantifiers over pairs of places needed a
+  lemma that gives the rank at any place as a function of the place.
+
 ## Limits and attributes
 
 From [Proof maintenance](../verification.md#proof-maintenance)

@@ -14852,7 +14852,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   section of the design asks for, is a decision of its own and stays an
   open TODO.md item.
 
-### 2026-12-07, Workspace and layout tree (profiles hold accounts), partly verified
+### 2026-12-07, Workspace and layout tree (profiles hold accounts), verified
 
 - **Component and properties**:
   [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
@@ -14898,6 +14898,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   proved for `open_within` up to `at_home`, and LT-45 and LT-46 are not
   proved.
 
+  Proved by the verus-prover on 2026-12-07, on top of the frozen spec
+  and without changing it: all nine items, so LT-44 to LT-46 are proved.
+  Not proved: none.
+
 - **Kind**: core (`kyubi-core`).
 
 - **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
@@ -14920,12 +14924,41 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     item of this property in its own file, ledger entry and TODO block.
     The agent had planned the two checked edits beside two public
     unchecked ones.
-  - Proof: not started.
+  - Proof: claude-opus-5-5, as the verus-prover, in the session of the
+    entry "Account state (the user's and the actor's own edges)", with
+    its harness and effort, and last in it, as the brief asked. The
+    advisor's call that entry describes said what to read first: that
+    `arrived` pins the destination's panel set, what `transferred` does
+    to the four lists, that `unpreviewed` keeps a panel's facts, and
+    that the workspace's well-formedness bounds `jump_at`, since the
+    jump list after an edit takes a prefix of the list. It changed no
+    proof. `at_home` and `all_admitted` got loop invariants;
+    `transfer_within` one extensional assertion that the facts it read
+    are `facts_seq` of the item's panels. The six lemmas rest on four
+    private lemmas: that the focused panel of a well-formed arrangement
+    is one of its panels (`lemma_focused_panel_is_live`, a `reveal` of
+    the trees' well-formedness); that an entry of the jump list after an
+    edit is an entry before it or the focused panel's facts
+    (`lemma_jumps_after_names`); that an entry of the closed list after
+    `closed_all` is one before it or a recorded one
+    (`lemma_closed_all_names`, by recursion); and that `keep` over a
+    prefix keeps no more than over the whole (`lemma_keep_prefix_len`),
+    which bounds the position `account_closed` gives the jump list. The
+    lemmas of LT-45 and LT-46 then take a witness of the list that names
+    the account and call the lemma for that list; the crate's
+    `lemma_keep_contains` gives what `keep` keeps. That every panel
+    after an edit is a panel before it with its facts, the opened or
+    moved one, or a start panel needed no hint: the first version stated
+    it for each edit in a private lemma, and all five came out of the
+    trim with empty bodies and were dropped with their calls.
 
 - **Size**: 98 exec lines and 339 proof lines (112 spec, 227 proof,
   which are the functions' clauses and the lemmas' statements), ratio
   3.5, in the new file. Counted by the script of the first entry of this
-  task. `fmt.rs` gained three `Debug` impls.
+  task. `fmt.rs` gained three `Debug` impls. The proof added 171 proof
+  lines and no exec line (non-blank lines that are not comments, counted
+  from the diff by a script, as in the batch's other entries), so the
+  ratio is now 5.2.
 
 - **Effort**: about 17 minutes of the session of the first entry of this
   task, with its tests and documents, by the times of the commits. The
@@ -14937,6 +14970,21 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `--verify-module` for the module (about 40 s each): a syntax error,
   then 11 verified and 9 errors, the nine items above, and a run with
   `--expand-errors` on `transfer_within`. One run of `just quick`.
+
+  The proof, in the prover's session (whose runs the entry "Account
+  state (the user's and the actor's own edges)" gives), was drafted on a
+  copy of the crate outside the repository while `just quick` ran on the
+  other parts in the worktree. The contracts were read in stretches
+  between about 15:16 and 15:37, around the other parts' trim pass and
+  documents; the draft's first run of the release's `verus` binary with
+  `--verify-module layout::profile` verified all nine items (30
+  verified, 0 errors, at 15:40). The trim pass took six runs from 15:50
+  to 15:57: it removed 26 of 31 candidate hints, then the bindings and
+  branches they left, then the five lemmas above; the module's last run
+  gave 25 verified and 0 errors (15:59). `just quick` then passed whole
+  (16:01 to 16:08): the gate on `kyubi-core` gave 3,356 verified and 0
+  errors, the one on `kyubi-socks` 124 and 0, and the erasure builds
+  passed.
 
 - **Human help**: none.
 
@@ -15007,7 +15055,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   verifies. The nine are used by nothing else in the crate: should the
   two hard lemmas not close, the rest of this task's specifications can
   be proved and landed without them, with this module's items left
-  failing or the module held back.
+  failing or the module held back. The prover's commit proves all nine,
+  and the gate on `kyubi-core` passes with the batch's proofs: 3,356
+  verified and 0 errors.
 
 ### 2026-12-07, Account markers (the position after a removal), verified
 
