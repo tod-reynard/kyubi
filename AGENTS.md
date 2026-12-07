@@ -327,10 +327,11 @@ slug (`a-z`, `0-9`, `-`). Then:
 2. Wait for every workflow run that push started:
    `gh run list --commit <sha> --branch ci/<task>`, then
    `gh run watch <id> --exit-status` for each, in the background. ci.yml
-   always runs; release-check.yml, fuzz.yml and a11y-linux.yml run when
-   the commit touches their paths. Every run must conclude `success`;
-   ci.yml's `gate` job is the check a ruleset on master is to require
-   once a test push has confirmed it (not on as of 2026-12-07).
+   and codeql.yml always run; release-check.yml, fuzz.yml and
+   a11y-linux.yml run when the commit touches their paths. Every run
+   must conclude `success`; ci.yml's `gate` job is the check a ruleset
+   on master is to require once a test push has confirmed it (not on as
+   of 2026-12-07).
 3. If a run fails, read `gh run view <id> --log-failed`, fix the cause
    in a new commit, push to the same `ci/<task>` and wait again. A
    failure in a test the change cannot reach may be a flake: rerun the
