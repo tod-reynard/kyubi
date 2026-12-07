@@ -95,48 +95,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       when a commit has landed through a `ci/*` branch with every run
       green and the ruleset's state is recorded with its evidence.
 
-- [ ] `just quick` in the shared `target/quick` can answer one
-      worktree's check from another worktree's build
-      ([D72](docs/architecture.md#decision-records),
-      [testing-and-automation.md](docs/testing-and-automation.md#what-an-agent-runs-before-committing)).
-      Seen three times on 2026-12-07 by the verus-specifier's run, in a
-      worktree beside another agent's, both building into the main
-      checkout's `target/quick`. First, `just quick` passed on a commit
-      whose `pub` constant clippy refuses (`unreachable_pub`): its
-      clippy stage waited for the build directory's lock and then
-      finished without a `Checking kyubi-core` line, and the lint showed
-      at the next change of the crate. Second, a gate run that followed
-      a clippy stage exited 0 and printed no `verification results` line
-      while a lemma of the tree failed; with a core source touched right
-      before the gate, the same tree gave the failure. Third, clippy
-      stopped in `crates/kyubi-ctl/tests/ctl.rs`, which the change did
-      not touch, on a field of `kyubi_automation_proto::AccountSnapshot`
-      that this worktree's source does not have and the other worktree's
-      does (E0063): the test was compiled against the other worktree's
-      build of the crate.
-
-      The cause is inferred from the third, not read in cargo's source:
-      in one target directory cargo does not tell the two worktrees'
-      crates apart, and takes a crate as fresh when the build there is
-      newer than this worktree's files, whoever built it. Two runs in
-      build directories of their own, with this worktree alone, agree
-      with that: the gate run right after clippy, without a touch,
-      verified and printed its result, and clippy over the whole root
-      workspace passed where the shared directory had given E0063. A
-      touch of a source right before a stage gets that crate built from
-      this worktree and does nothing for the crates a change leaves
-      alone. So
-      a green `just quick` in a worktree is no evidence while another
-      worktree builds into the same directory, and its gate can pass
-      without verifying. CI is not affected. Intended outcome: each
-      worktree's `just quick` reads only its own sources, for instance
-      through a build directory per worktree (`KYUBI_QUICK_TARGET` names
-      one today; a cold run was measured at 25 minutes and 3.2 GB), or
-      the checks say when they were answered from a build they did not
-      make. Done when two worktrees that differ in a crate only one of
-      them changed each get their own result, with a test that shows it,
-      and AGENTS.md and testing-and-automation.md say what was chosen.
-
 - [ ] GitHub's Dependabot security update for `rsa` fails on every push
       to `master` (runs 47499688773, 47544222174 and 47627560085, from
       2026-12-05). Alert 1 (GHSA-c38w-74pg-36hr, RUSTSEC-2023-0071) is
@@ -2387,6 +2345,66 @@ What is left:
 
 ## Done
 
+- [x] `just quick` in the shared `target/quick` can answer one
+      worktree's check from another worktree's build
+      ([D72](docs/architecture.md#decision-records),
+      [testing-and-automation.md](docs/testing-and-automation.md#what-an-agent-runs-before-committing)).
+      Seen three times on 2026-12-07 by the verus-specifier's run, in a
+      worktree beside another agent's, both building into the main
+      checkout's `target/quick`. First, `just quick` passed on a commit
+      whose `pub` constant clippy refuses (`unreachable_pub`): its
+      clippy stage waited for the build directory's lock and then
+      finished without a `Checking kyubi-core` line, and the lint showed
+      at the next change of the crate. Second, a gate run that followed
+      a clippy stage exited 0 and printed no `verification results` line
+      while a lemma of the tree failed; with a core source touched right
+      before the gate, the same tree gave the failure. Third, clippy
+      stopped in `crates/kyubi-ctl/tests/ctl.rs`, which the change did
+      not touch, on a field of `kyubi_automation_proto::AccountSnapshot`
+      that this worktree's source does not have and the other worktree's
+      does (E0063): the test was compiled against the other worktree's
+      build of the crate. The cause is inferred from the third, not read
+      in cargo's source: in one target directory cargo does not tell the
+      two worktrees' crates apart, and takes a crate as fresh when the
+      build there is newer than this worktree's files, whoever built it.
+      Two runs in build directories of their own, with this worktree
+      alone, agree with that: the gate run right after clippy, without a
+      touch, verified and printed its result, and clippy over the whole
+      root workspace passed where the shared directory had given E0063.
+      A touch of a source right before a stage gets that crate built
+      from this worktree and does nothing for the crates a change leaves
+      alone. So a green `just quick` in a worktree is no evidence while
+      another worktree builds into the same directory, and its gate can
+      pass without verifying. CI is not affected. Intended outcome: each
+      worktree's `just quick` reads only its own sources, for instance
+      through a build directory per worktree (`KYUBI_QUICK_TARGET` names
+      one today; a cold run was measured at 25 minutes and 3.2 GB), or
+      the checks say when they were answered from a build they did not
+      make. Done when two worktrees that differ in a crate only one of
+      them changed each get their own result, with a test that shows it,
+      and AGENTS.md and testing-and-automation.md say what was chosen.
+      Shipped 2026-12-07 (M6 R1-B): each worktree's `just quick` builds
+      into its own `target/quick`, which `scripts/quick-target.sh` names
+      (`KYUBI_QUICK_TARGET` still overrides), and sweeps it first once a
+      day; `just sweep` visits every worktree's `target/quick`. The test
+      is `just quick-target-test` (`scripts/quick-target-test.sh`), run
+      by CI's verify jobs on Linux and Windows: in a throwaway
+      repository with two worktrees, one of which adds a clippy warning
+      to the one crate, a shared directory gives the other worktree that
+      warning (the control, which confirms the inferred cause above),
+      and the resolver's directory per worktree gives each its own
+      result. The owner answered
+      [Q156](docs/open-questions.md#for-the-user) the same day: a
+      directory per worktree, seeded. A new worktree's first
+      `just quick` copies the main checkout's units of every crate that
+      is not a workspace member and none of the members'
+      (`scripts/quick-seed.py`); the test checks that a seeded directory
+      keeps a dependency fresh and still reports each worktree's own
+      warning. Run here on 2026-12-07: it passed; with the old resolver
+      (the main checkout's `target/quick`) it failed, and with a seed
+      that also copied the members' units it failed. Recorded, with the
+      measurements, in AGENTS.md and
+      [testing-and-automation.md](docs/testing-and-automation.md#one-target-directory-per-worktree).
 - [x] The poll dialog's state in the automation snapshot, and a T1b step
       that drafts and sends a poll through `kyubi-ctl` (M6 S5c,
       2026-12-06). A timeline panel's snapshot gives its open poll

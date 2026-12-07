@@ -92,6 +92,7 @@ inference or a search snippet say so.
   - [CI as the gate](#ci-as-the-gate)
   - [CI-built binaries for live sessions](#ci-built-binaries-for-live-sessions)
   - [What an agent runs before committing](#what-an-agent-runs-before-committing)
+  - [One target directory per worktree](#one-target-directory-per-worktree)
 - [Open items](#open-items)
 - [Decision records](#decision-records)
 
@@ -2975,7 +2976,8 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | `just snapshots` | `cargo insta pending-snapshots` | cargo-insta |
 | `just verify` | `cargo verus verify` with `--no-cheating` ([verification.md](verification.md#ci)) | Verus release |
 | `just check` | `sweep`, `md-check`, `skills-check`, `reuse`, format check, `lint`, `deny`, `test`, `verify`, `erasure`: every job of `ci.yml` but `e2e`, here; since 2026-12-06 for reproducing a CI failure, not before each commit | all of the above |
-| `just quick` | the local checks before a commit goes to CI ([What an agent runs before committing](#what-an-agent-runs-before-committing)): `md-check`, `skills-check`, `reuse`, format check, clippy on both workspaces with warnings denied, `verify`, `erasure`, all built into `<checkout>/target/quick`, which every worktree shares (`KYUBI_QUICK_TARGET` names another); exists since 2026-12-06 | toolchain, Verus |
+| `just quick` | the local checks before a commit goes to CI ([What an agent runs before committing](#what-an-agent-runs-before-committing)): `md-check`, `skills-check`, `reuse`, format check, clippy on both workspaces with warnings denied, `verify`, `erasure`, all built into the worktree's own `<worktree>/target/quick` (`scripts/quick-target.sh`; `KYUBI_QUICK_TARGET` names another; one directory per worktree since 2026-12-07), swept first once a day; exists since 2026-12-06 | toolchain, Verus |
+| `just quick-target-test` | shows in a throwaway repository with two worktrees that one shared target directory gives a worktree the other's clippy result, and that `just quick`'s directory per worktree gives each its own ([One target directory per worktree](#one-target-directory-per-worktree)); CI's verify jobs run it; exists since 2026-12-07 | toolchain, git |
 | `just ctl-fetch [<commit>]` | downloads ci.yml's Windows automation build of a pushed commit and installs it in `target/kyubi-ctl/bin/dev/` ([CI-built binaries for live sessions](#ci-built-binaries-for-live-sessions)); exists since 2026-12-06 | `gh`, logged in; Windows |
 | `just e2e [--tier ..] [--server ..] [--scenario ..] [--keep]` | the [tiers](#tiers); writes `target/e2e/summary.json` with `SKIPPED` entries | for T1a, T1b and T2: the tuwunel binary on Linux, or the dedicated WSL2 distribution on Windows ([Q81](open-questions.md#for-the-user)); Docker on Linux for the Synapse and MAS tests |
 | `just e2e-up`, `just e2e-down` | the local homeserver stack alone; with `--fetched`, using the seeder `just ctl-fetch` installed, so nothing is built | as above |
@@ -3244,6 +3246,78 @@ when it failed. A skipped layer exits 0 only if it printed
 tool not installed under [Q3](open-questions.md#for-the-user) (nightly,
 cargo-insta, cargo-fuzz), no homeserver runtime, a test that runs only
 in Linux CI (the Synapse and MAS tests on Windows), no elevation.
+
+### One target directory per worktree
+
+**Answered by the owner** on 2026-12-07
+([Q156](open-questions.md#for-the-user)): `just quick` builds into the
+worktree's own `target/quick`, which `scripts/quick-target.sh` names
+(`KYUBI_QUICK_TARGET` overrides), and a new worktree's directory is
+seeded from the main checkout's. Until then every git worktree of a
+checkout built into the main checkout's `target/quick`, and that gave
+wrong answers. On 2026-12-07 a worktree's `just quick` passed a commit
+clippy refuses, its Verus gate exited 0 without verifying, and clippy
+failed on a field that existed only in another worktree's source
+(TODO.md, Done, "`just quick` in the shared `target/quick`").
+
+The cause, inferred at the time, is shown by `just quick-target-test`.
+Cargo hashes a workspace member by its path relative to the workspace,
+so two worktrees' copies of a crate are one unit in one target
+directory. It takes the unit as fresh when the last build, whichever
+worktree made it, is newer than this worktree's sources, then replays
+that build's diagnostics and checks dependent crates against its code.
+
+**Seeding.** When the directory does not exist yet, `just quick` runs
+`scripts/quick-seed.py`, which copies the main checkout's units of every
+crate that is not a workspace member, keeping their files' times, while
+it holds cargo's locks on the source's profiles. It copies none of the
+members' units (both workspaces' members, from
+`cargo metadata --no-deps`): a copied member unit is exactly the
+replayed build above, since the copy is newer than the worktree's
+sources. Dependency units are keyed by their registry path, which every
+worktree shares, so cargo takes the copies as fresh. If a build holds a
+lock on the source, or the source is missing, the directory starts empty
+and the first run builds everything. The copy is a plain one (Python's
+`shutil.copy2`); hard links were not used, since a rebuild that writes a
+file in place would then change the main checkout's copy too (not
+tested).
+
+**The test.** `just quick-target-test` builds a toy crate, which uses a
+crate outside the workspace standing in for a registry dependency, in a
+throwaway repository with three worktrees, one of which adds a clippy
+warning and one another. In one shared directory a worktree's run
+reports the other's warning (the control). In each worktree's own
+directory each run reports only its own. In a directory seeded from the
+shared one, the dependency is not checked again, a worktree without a
+warning is clean, and the one with its own warning fails, with warnings
+denied, on that warning alone. It fails against the old resolver and
+against a seed that also copies the members' units (both tried on
+2026-12-07). CI's verify jobs run it on Linux and Windows.
+
+*Measured 2026-12-07*, on the Windows development machine with other
+agents' builds sharing it, at master `2e75c6e`:
+
+| First run in a new worktree | Wall time | Directory |
+|---|---|---|
+| unseeded (clippy, Verus and erasure run directly) | about 51 min: clippy 25 min 6 s and 10 min 33 s, Verus 8 min 28 s and 4 min 11 s, erasure 2 min 31 s | 3.2 GB, 14,024 files |
+| seeded, `just quick` whole | 11 min 16 s: the Markdown, REUSE and format checks about 5 min, the seed 87 s (2.5 GB copied, the units of 23 members left out), clippy 1 min 27 s and 25 s, Verus 2 min 43 s and 23 s, erasure 28 s | 3.3 GB, 14,031 files |
+
+In the seeded run cargo checked only kyubi's own crates and the vendored
+`gpui_tokio`; every registry crate was fresh, and both Verus runs
+verified (3,097 and 124). A second seeded first run, with an unused
+function added to `kyubi-platform` in that worktree alone, failed at
+clippy on that function's `dead_code` warning, as it must (the seed took
+55 s that time). Seeding saves time, not space: each worktree's
+directory is as large as an unseeded one.
+
+`just quick` sweeps its own directory at most once a day (a `.swept`
+stamp inside it, which the seed writes too, since the copies keep their
+old times), as the sweep reads every file: a dry run over six worktrees'
+directories took about two and a half minutes on 2026-12-07.
+`just sweep` with no arguments visits the `target/quick` of every
+worktree `git worktree list` names, so a finished worktree's directory
+goes once nothing has built in it for 72 hours. A worktree removed with
+`git worktree remove` takes its directory with it (tried 2026-12-07).
 
 ## Open items
 

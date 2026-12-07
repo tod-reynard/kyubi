@@ -37,18 +37,28 @@ check: sweep md-check skills-check reuse fmt-check lint deny test verify erasure
 
 # Markdown, the skill mirror, REUSE, the Rust format check, clippy on both
 # workspaces with warnings denied, Verus and the erasure build. Clippy and the
-# verified crates build into one check-only target directory,
-# <checkout>/target/quick, which every git worktree of this checkout shares
-# (KYUBI_QUICK_TARGET names another). Nothing links GPUI or matrix-sdk and no
-# test runs: CI does that. The cheap local checks before a commit goes to CI.
+# verified crates build into a check-only target directory of this worktree's
+# own, <worktree>/target/quick (KYUBI_QUICK_TARGET names another;
+# scripts/quick-target.sh). A new one is seeded with the main checkout's units
+# of the registry crates (scripts/quick-seed.py); it is swept first once a
+# day. Nothing links GPUI or matrix-sdk and no test runs: CI does that. The
+# cheap local checks before a commit goes to CI.
 quick: md-check skills-check reuse fmt-check
     #!/usr/bin/env sh
     set -eu
-    if [ -n "${KYUBI_QUICK_TARGET:-}" ]; then
-        dir=$KYUBI_QUICK_TARGET
-    else
+    dir=$(sh scripts/quick-target.sh)
+    # A new worktree's directory starts with the main checkout's units of
+    # the registry crates, never its units of kyubi's own crates.
+    if [ -z "${KYUBI_QUICK_TARGET:-}" ] && [ ! -e "$dir" ]; then
         common=$(git rev-parse --path-format=absolute --git-common-dir)
-        dir=$(dirname "$common")/target/quick
+        uv run --no-project python scripts/quick-seed.py "$dir" "$(dirname "$common")/target/quick"
+        # The copies keep their old times; the seed counts as today's sweep.
+        if [ -d "$dir" ]; then touch "$dir/.swept"; fi
+    fi
+    # The sweep walks every file of the directory, so it runs once a day.
+    if [ -z "$(find "$dir/.swept" -mmin -1440 2>/dev/null)" ]; then
+        uv run --no-project python scripts/sweep.py --hours 72 "$dir"
+        mkdir -p "$dir" && touch "$dir/.swept"
     fi
     export CARGO_TARGET_DIR="$dir"
     echo "quick: clippy, Verus and the erasure build in $dir"
@@ -57,12 +67,19 @@ quick: md-check skills-check reuse fmt-check
     cargo clippy --workspace --all-targets --all-features --locked --manifest-path tor/Cargo.toml
     just verify erasure
 
-# Delete build output unused for `hours` hours (default 72) from target/ and
-# tor/target/: older copies of a unit built with other features or
-# dependencies, and stale incremental caches. It takes cargo's lock on each
-# profile and skips one a build holds (scripts/sweep.py; Python 3.10 or later
-# through uv, standard library only). `just sweep 72 --dry-run` says what
-# it would free.
+# Test that `just quick` gives each git worktree its own target directory and
+# result, in a throwaway repository with two worktrees
+# (scripts/quick-target-test.sh). CI's verify jobs run it.
+quick-target-test:
+    sh scripts/quick-target-test.sh
+
+# Delete build output unused for `hours` hours (default 72) from target/,
+# tor/target/ and the target/quick of every worktree of this checkout: older
+# copies of a unit built with other features or dependencies, stale
+# incremental caches, and a profile nothing built within the window. It takes
+# cargo's lock on each profile and skips one a build holds (scripts/sweep.py;
+# Python 3.10 or later through uv, standard library only).
+# `just sweep 72 --dry-run` says what it would free.
 sweep hours="72" *args:
     uv run --no-project python scripts/sweep.py --hours {{ hours }} {{ args }}
 
