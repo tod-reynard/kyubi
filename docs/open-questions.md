@@ -1057,6 +1057,29 @@ document in brackets at the end of an entry is the one that raised it.
   enough for the review panel? [privacy-and-security.md,
   verification.md]
 
+- **Q175. What counts as a keymap conflict between two bindings?** The
+  table under Conflict detection calls "two bindings for the same keys
+  in the same stack from the same layer, different actions" an error in
+  defaults and modules and a warning in the user's file. The
+  specification of 2026-12-07 (KT-13) makes three choices in reading it.
+  "The same layer" is the same column of the table: the defaults and all
+  modules together, or the user's file. So a module that binds keys a
+  default binds, or another module binds, in a predicate that matches
+  the same panel, is an error, and the test of the shipped keymap fails
+  on it; read as "the same source layer" it would be no finding at all,
+  and the later binding would win unseen. Second, a clash holds only
+  between two bindings that match at one depth of the stack: a deeper
+  binding over a shallower one is the matcher's precedence, which the
+  design uses (a thread panel holds a timeline, and both bind `g r`),
+  and is no finding. Third, the component library's own bindings clash
+  with nothing, and a binding of kyubi's that wins over one is silent,
+  as the design's `Composer > Input` overrides are, while a binding of
+  the user's that wins over one is reported as an override. Confirm, or
+  name other rules. The design also names "a chord the OS reserves" by
+  examples only; which chords those are on each system is not decided,
+  and the specification leaves that table out. [verification.md,
+  ui-and-keyboard.md]
+
 - **Q176. In the composer, does `escape` cancel an edit before a reply,
   and where does text typed inside a mention go?** The Composer table
   says `escape` acts "in order: close the completion menu, cancel the
@@ -1097,6 +1120,22 @@ document in brackets at the end of an entry is the one that raised it.
   [Q117](#for-the-user), since the built-in themes must pass the check.
   [verification.md, ui-and-keyboard.md, design-language.md]
 
+- **Q178. How does the members view order and filter a room's members?**
+  The design says only that the view lists them and that creators are
+  shown as "creator" (MSC4289). The specification of 2026-12-07 (MB-1 to
+  MB-7) lists creators first, then the other members by power level from
+  the highest, then by display name, with a member who has none last;
+  members it does not tell apart keep the SDK's order. A creator's power
+  level is not read, so creators stand by name among themselves. Names
+  are compared by code point after case folding, with no collation by
+  language. The filter keeps the members whose folded name contains its
+  folded text; it reads no user ID, since none reaches the view, so a
+  member without a display name is found only with no filter. Confirm,
+  or name another order (by name alone, by role groups, by recent
+  activity) or another match (a subsequence as in the palette, the user
+  ID's local part matched in the actor). [verification.md,
+  ui-and-keyboard.md]
+
 - **Q179. When and how often is a poll's failed back-fill asked for
   again?** A vote is refused for a poll whose back-fill from
   `/relations` failed ([D67](architecture.md#decision-records)), and
@@ -1113,22 +1152,6 @@ document in brackets at the end of an entry is the one that raised it.
   online, a vote that is held and sent once the retry completes, or
   settings in place of the constants. [verification.md,
   features-and-mscs.md]
-
-- **Q178. How does the members view order and filter a room's members?**
-  The design says only that the view lists them and that creators are
-  shown as "creator" (MSC4289). The specification of 2026-12-07 (MB-1 to
-  MB-7) lists creators first, then the other members by power level from
-  the highest, then by display name, with a member who has none last;
-  members it does not tell apart keep the SDK's order. A creator's power
-  level is not read, so creators stand by name among themselves. Names
-  are compared by code point after case folding, with no collation by
-  language. The filter keeps the members whose folded name contains its
-  folded text; it reads no user ID, since none reaches the view, so a
-  member without a display name is found only with no filter. Confirm,
-  or name another order (by name alone, by role groups, by recent
-  activity) or another match (a subsequence as in the palette, the user
-  ID's local part matched in the actor). [verification.md,
-  ui-and-keyboard.md]
 
 ## Settled by a test or prototype
 

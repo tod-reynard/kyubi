@@ -16,6 +16,8 @@ pub mod capture;
 #[cfg(test)]
 mod composer_tests;
 #[cfg(test)]
+mod conflict_tests;
+#[cfg(test)]
 mod contrast_tests;
 pub mod features;
 #[cfg(test)]

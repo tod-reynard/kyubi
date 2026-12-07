@@ -13597,3 +13597,174 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   in `member_order_tests`, and a `vec!` in this entry's test before it
   was committed); the commit before this one fixes the first two and
   says so.
+
+### 2026-12-07, Keyboard tools (keymap conflict findings), not verified
+
+- **Component and properties**:
+  [15. Keyboard tools](verification.md#15-keyboard-tools), in
+  `kyubi-core::keys`, in a new private submodule `conflicts`. This entry
+  continues the entries of 2026-11-29 and 2026-12-05 for this component.
+  Attempted, new: KT-12 to KT-18, the classification of the keymap
+  conflict checker's findings, which ui-and-keyboard.md gives the core
+  and verification.md listed as without a section, with this component
+  as its proposed home.
+  - `finding_severity` takes a kind of finding and the keymap it is a
+    finding of, and answers the design's table
+    (`spec_finding_severity`).
+  - `conflict_findings` takes the keymap's bindings and one `Probe` for
+    each key-context stack and keystroke sequence. Its `ensures` is one
+    equation, `found@ == spec_conflict_findings(bindings@, probes@)`.
+    The specification is built from sites: `spec_finding_at` gives the
+    finding at a kind, a probe and a place, or none, and the list is the
+    findings of the sites in their order (`spec_site_findings`,
+    `spec_probe_findings`, `spec_probes_findings`).
+  - A site's finding is one of five functions: `spec_clash_at` (with
+    `spec_clashes` and the first earlier match that clashes,
+    `spec_clash_with`), `spec_override_at` (`spec_overridden`,
+    `spec_override_of`), `spec_ambiguous_at` (`spec_ambiguity_owner`
+    over `spec_match_owned` and `spec_longer_owned`), `spec_in_text_at`
+    and `spec_unhandled_at` (`spec_handled`). `spec_owner` says whose a
+    binding is: what kyubi ships, the user's, or nobody's.
+  - Seven lemmas: the severity table cell by cell (KT-12); for each of
+    KT-13 to KT-17 what a site's finding is and exactly when it has one,
+    over the bindings and the probe and without the list; and KT-18,
+    that a finding is in the answer exactly when some site has it, and
+    which sites can have one.
+
+  Proved at the frozen-spec commit, without a hint: `finding_severity`,
+  the private `layer_of`, `owner_of`, `owned_by`, `clashes`,
+  `owners_equal`, `ambiguous_at`, `in_text_at` and `unhandled_at`, and
+  the lemmas of KT-12 and KT-16. Not proved, left to the verus-prover,
+  each failing on body obligations alone: the private `first_clash`,
+  `clash_at`, `override_at`, `match_owned`, `longer_owned`, `handled`
+  and `probe_findings`, `conflict_findings`, and the lemmas of KT-13,
+  KT-14, KT-15, KT-17 and KT-18. So KT-12 is proved, KT-16 is proved as
+  a statement about a site, and KT-13 to KT-15, KT-17 and KT-18 are not
+  proved yet.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)) in a T3 Code child task
+    (Claude Code harness) in a git worktree of its own, the session of
+    the four entries before this one: delegated, so the definition's
+    effort (xhigh) did not apply, and run by the harness with a
+    reasoning-effort setting of 80. No switch of model. The harness's
+    advisor tool reviewed the plan for the five specifications once,
+    before any was written. Of this one it said to walk the shipped
+    keymap through the rule before freezing it: the plan had read a
+    clash as any two bindings of what kyubi ships for the same keys in
+    one stack, which would have made the design's own keymap an error
+    where a thread panel holds a timeline and both bind `g r`, and it
+    asked whether kyubi's `enter` over the component library's would be
+    one too. The rule now holds at one depth only and gives the
+    component library a layer of its own; both are readings in section
+    15 and in Q175. It also said to keep a module's binding against a
+    default's reported, which TODO.md asks for.
+  - Proof: not written yet.
+
+- **Size**: 368 exec lines and 692 proof lines (393 spec, 299 proof, of
+  which 246 are the seven lemmas' statements), ratio 1.9, in the new
+  `keys/conflicts.rs`. No proof body is written. The exec lines include
+  the eight type definitions. Counted by a script over the formatted
+  source, by the definition the first entry of 2026-11-29 gives.
+  `fmt.rs` gained the types' `Debug` impls.
+
+- **Effort**: about fifty minutes of one session for this component, its
+  documents and its tests, spread over the gates of the entries before
+  this one. The module was drafted outside the crate, with the release's
+  `verus` binary and the API-safety check on a root file that holds it
+  alone (about 4 s a run). Four runs: the first gave 33 verified and 14
+  errors, none a well-formedness, trigger or API-safety error; the other
+  three followed changes of the exec helpers that clippy asks for (a
+  `let ... else`, two `if let` with one `if` inside, and an `if` with
+  one `if let` inside). In the crate, the gate in this worktree's own
+  build directory gave 3,243 verified and 53 errors: the 38 of the four
+  entries before this one and 15 here, which are 14 postconditions and 4
+  index bounds in the eight functions (seven of them with a loop,
+  counted apart) and five lemmas above.
+
+- **Human help**: none.
+
+- **Unsupported features met**: clippy's `collapsible_if` asks for a
+  `let` chain where an `if let` holds one `if`, and where an `if` holds
+  one `if let`; Verus refuses a `let` chain. Each test went into a
+  private function (`owned_by`, `unhandled_at`). A `let ... else`
+  verifies and passes the API-safety check, and was written as a `match`
+  on a pair of options, the form the companion gives for clippy's
+  `manual_map`.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the specifier checked
+  the specification against:
+  - ui-and-keyboard.md's Conflict detection: its three steps, the nine
+    rows of its table and both columns; the Key contexts section's three
+    facts about the matcher and its two rules; the rules under
+    Multi-stroke sequences that the checker is said to report on;
+  - `gpui-pre` 0.3.14's `Keymap::bindings_for_input`,
+    `resolve_bindings_for_input`, `binding_enabled` and
+    `possible_next_bindings_for_input` (`src/keymap.rs`) and
+    `KeyBindingContextPredicate::depth_of` (`src/keymap/context.rs`),
+    read in the cargo registry: the matches come sorted by depth and
+    then by place in the keymap, `false` and `unbind` entries and what
+    they disable are taken out, the depth is not returned and can be
+    read from the predicate, and the pending flag is the matcher's own
+    reckoning of longer bindings;
+  - `kyubi-ui`'s default keymap (`keymap.rs`) and the threads module's
+    fragment, read against the rule by hand for the cases the advisor
+    named: kyubi's `Composer > Input` bindings stand over the component
+    library's `Input` bindings without a finding, and the thread panel's
+    `g r` over a nested timeline's would be two depths. This was not a
+    check of the whole shipped keymap: that is the checker's own test
+    over the defaults and every module, which the shell has yet to
+    build;
+  - the registry's RG-11, which this complements;
+  - that each failing obligation is the body's: Verus reported
+    postconditions and index bounds in the thirteen functions and
+    nothing else;
+  - the table's rows written apart, in `kyubi-ui`'s `conflict_tests`,
+    with the standard library's searches: one probe of every keymap of
+    up to two bindings from four layers and two actions, with every list
+    of up to two matches at two depths, handled and not, pending or not,
+    with and without a longer binding, under five facts of stack and
+    sequence; samples of keymaps of three bindings with three matches,
+    and of two probes together; the severities against the table's two
+    columns; and the design's situations. The five tests passed against
+    the module's bodies in a scratch crate that depends on `kyubi-core`
+    alone. CI is the first to run them in `kyubi-ui`
+    ([D72](architecture.md#decision-records)).
+
+  None of the thirteen open statements was proved outside the
+  repository. The five lemmas are statements about one site each, or
+  about the list as the sites' findings; that they hold rests on the
+  specifier's reading of them against the definitions and on the test
+  above, which checks the exec function's list against the rows.
+
+  The readings are in section 15, and
+  [Q175](open-questions.md#for-the-user) puts three to the owner: that
+  "the same layer" is the same column of the table, that a clash holds
+  at one depth only, and that the component library's bindings are a
+  layer of their own.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing calls the functions yet: `kyubi-ui` has
+  no keymap loader and no checker (TODO.md). Staying in the shell:
+  asking GPUI's matcher and predicates (library calls), registering the
+  stacks each view produces and the actions it handles, numbering
+  actions, and what the loader finds of one entry (an unknown action, a
+  deprecated name). Not specified at all: which chords an operating
+  system reserves, which the design gives by example.
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose, with
+  the thirteen functions above and those of the four entries before this
+  one. Nothing of KT-1 to KT-11 changed: `keys.rs` gained the
+  submodule's declaration and its re-exports. Writing the answer as the
+  findings of its sites kept every property but one free of the list: a
+  first draft that stated each property as "the list holds a finding
+  such that" needed a nested existential for every kind.
