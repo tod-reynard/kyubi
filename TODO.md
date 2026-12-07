@@ -1067,6 +1067,46 @@ What M6 built is under Done. What is left of the rules in
       and `eg23_` and `eg24_` in `kyubi-matrix`'s `tests/media.rs` run
       first in CI. Whether media of other servers, and items of no room,
       should load is [Q160](docs/open-questions.md#for-the-user).
+  - The attachment processing step
+    ([verification.md §17](docs/verification.md#17-attachment-decisions),
+    AT-9 to AT-17; ledger entry "Attachment decisions (the processing
+    step)"; commit "Freeze the spec of AT-9 to AT-17").
+    - For the verus-prover: seven items of `kyubi-core::attachment`
+      fail, each on body obligations alone:
+      `lemma_at10_an_unprocessed_item_gets_the_permits_answer` in
+      `attachment/action.rs`; `starts_with`, `kept_places`,
+      `lemma_at15_nothing_after_the_end_is_written` and
+      `lemma_at13_only_the_alpha_and_animation_flags_stay` in
+      `attachment/keep.rs`; `orientation_exif` and
+      `orientation_of_block` in `attachment/orient.rs`. The other
+      functions and lemmas of the three files verify as committed.
+    - For the shell (`kyubi-media`, which is empty): the processing step
+      sniffs an item, parses it into an `Inventory` and asks
+      `attachment_action`, then does what it answers and nothing else.
+      For `Strip` of an image it lists the file's parts in order, asks
+      `jpeg_verdict`, `png_verdict`, `webp_verdict` (also of the chunks
+      inside an animation frame) or `gif_verdict` for each, asks
+      `kept_places` which to write, and for a WebP file writes the
+      `VP8X` flags `webp_flags` gives. For `ReEncode` it applies the
+      transform `orientation_transform` names; for `Strip` it inserts
+      the block `orientation_block` gives, when it gives one. The
+      independent re-parse leaves an EXIF block that
+      `orientation_of_block` recognises out of the inventory it hands
+      `attachment_permit`, and lists every other as a finding. It
+      compares no marker, chunk type, flag or tag value itself. Done
+      when the corpus test of section 17's row runs through the real
+      parsers and a test shows a stripped JPEG with an orientation
+      passing the permit with no finding.
+    - For the verus-specifier, found while writing these: two decisions
+      of the image pipeline have no core function. The size an image is
+      scaled to, from its width and height,
+      `privacy.attachments.max_dimension` and whether original quality
+      was asked for, with the rounding; and whether the output is JPEG
+      or PNG, from whether the image has alpha. Until they are specified
+      `kyubi-media` does not decide them.
+    - The tests of `kyubi-media`'s `tests/processing.rs` run first in
+      CI. Three readings of the action are
+      [Q161](docs/open-questions.md#for-the-user).
 
 - [ ] Verified islands in the shell crates (D18): timeline merging and
       local-echo reconciliation, the SOCKS handshake in `kyubi-tor` (the

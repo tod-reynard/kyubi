@@ -4,7 +4,7 @@
 //! user wrote.
 //!
 //! Component 17 of [verification.md](../../../docs/verification.md),
-//! properties AT-1 to AT-8. What kyubi sends carries metadata too: a local
+//! properties AT-1 to AT-17. What kyubi sends carries metadata too: a local
 //! file name, fallback text in the UI's language, a time that shows the
 //! timezone (D16,
 //! [privacy-and-security.md](../../../docs/privacy-and-security.md#metadata-in-content)).
@@ -30,8 +30,32 @@
 //! `matrix-sdk-0.20.0`, read 2026-12-04). MSC3381's own example of a poll
 //! start has the same shape. Sending it keeps kyubi's polls like theirs
 //! (D23).
+//!
+//! The submodules hold the decisions of the processing step, which
+//! `kyubi-media` asks before an item reaches the permit. `action` says what
+//! is done with an item: re-encode it, strip it, leave it as it is, ask, or
+//! refuse ([`attachment_action`], AT-9 and AT-10). `keep` holds the keep
+//! lists for the parts of a JPEG, PNG, WebP and GIF file and the flags of a
+//! WebP file ([`jpeg_verdict`], [`png_verdict`], [`webp_verdict`],
+//! [`gif_verdict`], [`kept_places`], [`webp_flags`]; AT-11 to AT-15).
+//! `orient` holds the orientation transform and the one EXIF block kyubi
+//! writes itself ([`orientation_transform`], [`orientation_exif`],
+//! [`orientation_block`], [`orientation_of_block`]; AT-16 and AT-17).
 use crate::key_pool::AcctId;
 use vstd::prelude::*;
+
+mod action;
+mod keep;
+mod orient;
+
+pub use action::{Action, ActionFacts, Class, attachment_action};
+pub use keep::{
+    GifBlock, Verdict, gif_verdict, jpeg_verdict, kept_places, png_verdict, webp_flags,
+    webp_verdict,
+};
+pub use orient::{
+    Transform, orientation_block, orientation_exif, orientation_of_block, orientation_transform,
+};
 
 verus! {
 

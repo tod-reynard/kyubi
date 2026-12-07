@@ -113,7 +113,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-20 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the pinned tab and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it; a tab whose space is gone gives way to the pinned tab, and not while the list of spaces is only being replaced, through which the tab strip keeps the tabs it draws; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)) |
 | 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-11 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-8 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded |
-| 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-8 | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory |
+| 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-17 | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory; an item kyubi cannot clean is asked about or refused, never sent silently with what its parse found; a stripped image keeps only the parts on its format's keep list and nothing after its end; the one EXIF block kyubi writes holds the orientation alone |
 | 18 | Account state | `kyubi-core::account_state` | AS-1 to AS-8 | An `UnknownToken` error always ends in a state that neither syncs nor sends, soft only when the server said so; a signed-out account stays signed out, and no sync report starts an account that does not sync or send |
 | 19 | Data root and automation gate | `kyubi-core::dirs` | DR-1 to DR-4, AG-1 to AG-8 | An override always shows the portable indicator, the environment never redirects a release build, the automation endpoint never starts outside an isolated harness root, and it shows text, log values, pixels or the OS accessibility tree in clear only under a `RevealPermit`, issued only while every account the session holds is on the harness allowlist |
 | 20 | Storage decisions | `kyubi-core::storage` | ST-1 to ST-12 | ACLs are accepted only when owner-only, and a Unix mode only when neither the group nor everyone else has a permission bit; secrets go to the fixture store exactly under the harness and never beside the OS keyring; a fresh state key never silently drops a registry |
@@ -380,7 +380,7 @@ existing one:
 | The navigator's tabs for an account, which rooms a tab lists, which memberships count as having left a room, the tab kept when the account's spaces change, which accounts are offered for a space edit and which of them is shown, what a space without a level for `m.space.child` asks of them, and the `SpaceEditPermit` | [14. Room list](#14-room-list) | [D38](architecture.md#decision-records), [D59](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#spaces-across-accounts) |
 | Which-key entries and hint labels | [15. Keyboard tools](#15-keyboard-tools) | [ui-and-keyboard.md](ui-and-keyboard.md#keyboard-tools-which-key-palette-switcher-hints) |
 | The rich-text sanitizer's allowlist and limits | [16. Rich-text sanitizer](#16-rich-text-sanitizer) | [ui-and-keyboard.md](ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model) |
-| Neutral attachment names, `body` and `filename`, fixed-language generated text, the attachment send permit | [17. Attachment decisions](#17-attachment-decisions) | [privacy-and-security.md](privacy-and-security.md#core-and-shell) |
+| Neutral attachment names, `body` and `filename`, fixed-language generated text, the attachment send permit; what is done with an attachment (re-encode, strip, leave as it is, ask, refuse), which segments, chunks and blocks of a stripped image are kept, the flags of a stripped WebP file, the orientation transform and the orientation block kyubi writes | [17. Attachment decisions](#17-attachment-decisions) | [privacy-and-security.md](privacy-and-security.md#core-and-shell) |
 | The account actor's state: where it starts, and what a report of the sync service, an `UnknownToken` error and the actor's shutdown make of it | [18. Account state](#18-account-state) | [accounts-and-crypto.md](accounts-and-crypto.md#states), [Token refresh and server-side sign-out](accounts-and-crypto.md#token-refresh-and-server-side-sign-out) |
 | Where a run's log filter comes from | [21. Log filter source](#21-log-filter-source) | [architecture.md, D34](architecture.md#decision-records) |
 | The `auto` account marker colour; moving a navigator list's selection | [22. Account markers and selection moves](#22-account-markers-and-selection-moves) | [accounts-and-crypto.md](accounts-and-crypto.md#account-markers), [D38](architecture.md#decision-records) |
@@ -420,15 +420,14 @@ may be written in a shell crate meanwhile:
   Tor bridge, pausing and resuming, an unsupported server, signing in
   again), if that document places them in the core; the three it takes
   are component 18 since 2026-12-05;
-- from [privacy-and-security.md](privacy-and-security.md): what to do
-  with an attachment (strip, re-encode, ask, refuse), the keep
-  allow-lists for segments and chunks, the orientation transform and the
-  eight synthetic EXIF byte strings; the saved-file name and extension
-  rule (the Unix mode-bit predicate landed as ST-11 and ST-12 of
-  component 20 on 2026-12-07, and the isolated-slot mapping, the ICE
-  server filter, whether a homeserver URL preview is requested and
-  whether one media item autoloads as EG-21 to EG-24 of component 13 the
-  same day);
+- from [privacy-and-security.md](privacy-and-security.md): the
+  saved-file name and extension rule (the Unix mode-bit predicate landed
+  as ST-11 and ST-12 of component 20 on 2026-12-07; the isolated-slot
+  mapping, the ICE server filter, whether a homeserver URL preview is
+  requested and whether one media item autoloads as EG-21 to EG-24 of
+  component 13 the same day; and what to do with an attachment, the keep
+  allow-lists, the orientation transform and the eight synthetic EXIF
+  byte strings as AT-9 to AT-17 of component 17 the same day);
 - from [features-and-mscs.md](features-and-mscs.md): module-side
   aggregation (whether a gate change means an open timeline is built
   again landed as EF-11 of component 30 on 2026-12-05; the check of each
@@ -6534,9 +6533,10 @@ and `filename`, fixed-language generated text, and the attachment send
 permit. The rest of that table (strip, re-encode, ask or refuse; the
 keep allow-lists; the orientation transform) is listed under
 [Decisions without a section yet](#decisions-without-a-section-yet).
-`kyubi-media` sniffs, decodes, re-encodes and re-parses, and converts
-what the independent parser found into the plain inventory this
-component decides on (a candidate island,
+(Since 2026-12-07 it is specified here too, as AT-9 to AT-17: "The
+processing step" below.) `kyubi-media` sniffs, decodes, re-encodes and
+re-parses, and converts what the independent parser found into the plain
+inventory this component decides on (a candidate island,
 [Verified islands](#verified-islands)). The same rules cover every
 upload path: message attachments, profile, room and space avatars,
 image-pack images and stickers. Every rule here is **proposed**.
@@ -6671,6 +6671,192 @@ sent under.
 - AT-8. Determinism and totality. Every function never panics and
   depends only on its inputs.
 
+**The processing step (added 2026-12-07).** The rest of
+[privacy-and-security.md's table](privacy-and-security.md#core-and-shell)
+was specified on 2026-12-07 by the verus-specifier, in three submodules
+of `kyubi-core::attachment` (ledger entry "Attachment decisions (the
+processing step)"); the proofs are the verus-prover's, and nothing calls
+the functions yet, since `kyubi-media` is empty. They are what
+`kyubi-media` asks before an item reaches the permit: what to do with
+the item, which parts of an image survive a strip, and how its
+orientation is carried.
+
+*Sketch (as specified):*
+
+```rust
+pub enum Action { ReEncode, Strip, AsIs, Ask, Refuse }
+pub struct ActionFacts { pub mime: Option<MimeKey>, pub animated: bool, pub strip: bool,
+                         pub original_quality: bool, pub unstrippable: Unstrippable,
+                         pub ffmpeg: bool, pub policy: NetworkPolicy }
+pub fn attachment_action(facts: ActionFacts, inventory: &Inventory) -> (action: Action)
+    ensures action == spec_action(facts, inventory@);
+
+pub enum Verdict { Keep, Drop, End }
+pub fn jpeg_verdict(marker: u8, data: &[u8]) -> (verdict: Verdict)
+    ensures verdict == spec_jpeg_verdict(marker, data@);
+pub fn png_verdict(kind: &[u8]) -> (verdict: Verdict) ensures verdict == spec_png_verdict(kind@);
+pub fn webp_verdict(code: &[u8]) -> (verdict: Verdict) ensures verdict == spec_webp_verdict(code@);
+pub struct GifBlock<'a> { pub introducer: u8, pub label: u8, pub application: &'a [u8] }
+pub fn gif_verdict(block: GifBlock<'_>) -> (verdict: Verdict) ensures verdict == spec_gif_verdict(block);
+pub fn kept_places(verdicts: &[Verdict]) -> (kept: Vec<usize>)
+    ensures kept@.map_values(|i: usize| i as int) == spec_kept_places(verdicts@, verdicts@.len());
+pub fn webp_flags(flags: u8, orientation_block: bool) -> (kept: u8)
+    ensures kept == spec_webp_flags(flags, orientation_block);
+
+pub enum Transform { Upright, FlipHorizontal, Rotate180, FlipVertical,
+                     Rotate90FlipH, Rotate90, Rotate270FlipH, Rotate270 }
+pub fn orientation_transform(tag: u16) -> (transform: Transform)
+    ensures transform == spec_transform(tag);
+pub fn orientation_exif(transform: Transform) -> (block: Vec<u8>)
+    ensures block@ == spec_orientation_exif(transform);
+pub fn orientation_block(tag: u16) -> (block: Option<Vec<u8>>)
+    ensures block is Some <==> 2 <= tag <= 8;
+pub fn orientation_of_block(bytes: &[u8]) -> (transform: Option<Transform>)
+    ensures transform == spec_orientation_of_block(bytes@);
+```
+
+`inventory` is what `kyubi-media`'s parse of the item as the user gave
+it found, in the type AT-6 reads. `mime` is the sniffed type on AT-1's
+allow-list, or none. `ffmpeg` says whether there is an ffmpeg kyubi may
+run: the one `privacy.attachments.ffmpeg_path` names, or one on `PATH`
+that the user approved ([D51](architecture.md#decision-records)).
+
+- AT-9. The action. With `privacy.attachments.strip` on, a still JPEG,
+  PNG, WebP or GIF image is re-encoded, or stripped by the keep lists
+  when original quality is asked for and its parts could be read. An
+  animated one is stripped, since re-encoding would lose the animation.
+  A HEIC or AVIF image is re-encoded, and an MP4 or QuickTime video
+  stripped, through the user's ffmpeg, where there is one and the
+  account's policy is neither `tor` nor `tor-external`: ffmpeg is a
+  network client of its own, and
+  [Q107](open-questions.md#settled-by-a-test-or-prototype) is open.
+  Audio is stripped of its tags. Nothing is stripped by kyubi's own code
+  whose parse failed, since a strip works on the parts the parse found.
+  Every other item is left as it is: WebM video, documents, archives,
+  plain text, a type without an entry, an image or a video that would
+  need an ffmpeg that may not run, and every item while the setting is
+  off.
+- AT-10. An item left as it is gets the permit's answer. Its inventory
+  is the one the permit will read, so the action says now what AT-6 will
+  say: `Refuse` when the parse failed, or when it found something and
+  `privacy.attachments.unstrippable` is `refuse`, and then no
+  confirmation gets a permit; `AsIs` when the parse found nothing, and
+  then a permit needs no confirmation; `Ask` otherwise, and then a
+  permit is issued exactly when every finding is confirmed. An item that
+  is re-encoded or stripped is judged by AT-6 alone, over the re-parse
+  of what the step produced.
+- AT-11. The JPEG keep list. `jpeg_verdict` takes a segment's marker
+  code and its data. The end-of-image marker (`0xD9`) is kept and ends
+  the file. The coding segments are kept: the codes `0xC0` to `0xDF` but
+  for the reserved `0xC8`, which are the frame headers, the Huffman,
+  arithmetic and quantization tables, the restart interval and markers,
+  the start of image and of a scan, the number of lines and the
+  hierarchical mode's two. An APP14 segment (`0xEE`) is kept exactly
+  when its data begins with `Adobe`. Everything else is dropped: APP0 to
+  APP13, APP15, comments and every reserved code.
+- AT-12. The PNG keep list. `png_verdict` takes a chunk's type as the
+  four bytes the file holds. `IEND` is kept and ends the file. `IHDR`,
+  `PLTE`, `IDAT`, `tRNS`, `sRGB`, `gAMA`, `cHRM`, `cICP`, `acTL`, `fcTL`
+  and `fdAT` are kept. Every other chunk is dropped: the text chunks,
+  `eXIf`, `tIME`, `iCCP`, `pHYs` and any type the list does not name.
+- AT-13. The WebP keep list and flags. `webp_verdict` keeps `VP8 `,
+  `VP8L`, `VP8X`, `ALPH`, `ANIM` and `ANMF` and drops every other chunk,
+  `EXIF`, `XMP` and `ICCP` among them; no chunk ends the file.
+  `webp_flags` gives the flags byte of `VP8X` after the strip: the alpha
+  and the animation flag stay as the file had them, the ICC flag, the
+  XMP flag and the reserved bits are cleared, and the EXIF flag is set
+  exactly when kyubi puts its own orientation block in (AT-17).
+- AT-14. The GIF keep list. `gif_verdict` takes a block's introducer, an
+  extension's label and an application extension's eleven bytes. The
+  trailer is kept and ends the file. An image is kept, the graphic
+  control extension, and the application extension `NETSCAPE2.0`, which
+  holds the loop count. Everything else is dropped: comments, plain
+  text, every other application extension and a block of no known kind.
+- AT-15. Nothing after the end. `kept_places` takes the verdicts on a
+  file's parts in the file's order and names the parts that are written,
+  by their places: exactly those that are not dropped and that no ending
+  part stands before, each once and in order. So a dropped part is never
+  written, and nothing after a JPEG's first end-of-image marker, a PNG's
+  `IEND` or a GIF's trailer is: appended images, a motion photo's video
+  and any other trailing bytes go.
+- AT-16. The orientation transform. `orientation_transform` takes the
+  value of the EXIF `Orientation` tag. The values 1 to 8 name the eight
+  transforms of the EXIF table, 1 being none; any other value names no
+  transform either, as for an image without the tag. Each transform has
+  one value and each value one transform.
+- AT-17. The orientation block. `orientation_exif` writes one of eight
+  constant byte strings, one for each transform: 26 bytes, a big-endian
+  TIFF header and one directory whose one entry is `Orientation` (tag
+  `0x0112`, type SHORT, count 1) with the transform's value, with no
+  other tag, no thumbnail and no second directory. The eight strings
+  differ in one byte. `orientation_block` says which of them a stripped
+  image gets: none when its value names no transform, so an upright
+  image carries no EXIF at all, and the transform's block otherwise.
+  `orientation_of_block` answers a transform exactly when the bytes are
+  that transform's block, byte for byte, so the re-parse of what kyubi
+  wrote can tell its own block from a finding, and nothing else passes
+  as kyubi's.
+
+The bytes of a block, with `V` the value 1 to 8:
+
+```text
+4D 4D 00 2A  00 00 00 08    "MM", 42, the directory at offset 8
+00 01                       one entry
+01 12  00 03  00 00 00 01   Orientation, SHORT, count 1
+00 0V  00 00                the value, and padding
+00 00 00 00                 no next directory
+```
+
+It is the TIFF structure alone, which img-parts 0.4.2's `set_exif` takes
+for all three formats: it writes `Exif\0\0` before it in a JPEG's APP1
+segment (`JpegSegment::new_exif`) and nothing before it in a PNG's
+`eXIf` chunk and a WebP's `EXIF` chunk (read in the registry on
+2026-12-07).
+
+Where the design did not speak, these readings were made on 2026-12-07
+for AT-9 to AT-17, for the owner to confirm. The first three are
+[Q161](open-questions.md#for-the-user).
+
+- The design names four actions: strip, re-encode, ask, refuse. A fifth,
+  `AsIs`, is for an item kyubi does not process whose parse found
+  nothing: a clean PDF, a text file. AT-6 gives such an item a permit
+  without a question, so "ask" would ask about nothing.
+- A video in which the parse found nothing is such an item. The design
+  says kyubi "sends a video unmodified only after the user confirms it
+  in the review panel, which lists what was found"; that is read as
+  being about what was found, since AT-6, which stays as it is, issues a
+  permit for a clean inventory.
+- With `privacy.attachments.strip` off nothing is processed, and the
+  item's own inventory decides: a photo with EXIF is then asked about
+  finding by finding, or refused under `refuse`.
+- A still image whose parts could not be read is re-encoded also when
+  original quality was asked for: the default is the more private of the
+  two. An animated one cannot be re-encoded and is refused, as AT-6
+  refuses a failed parse.
+- A still GIF is a raster image like the others: re-encoded, or filtered
+  by AT-14 under original quality. The design gives the block filter for
+  animated GIFs alone.
+- WebM video is left as it is whether or not there is an ffmpeg: the
+  design's `-format_whitelist` names `mov` and `mp4`.
+- The JPEG list keeps the number-of-lines segment and the hierarchical
+  mode's two (`0xDC`, `0xDE`, `0xDF`), which the research record's list
+  does not name and the design's "coding segments" covers (ITU-T T.81's
+  marker table, recalled and not re-read). Each has a fixed size, and
+  dropping one breaks the image that uses it.
+- An APP14 segment is kept when its data begins with `Adobe`, whatever
+  follows those five bytes.
+- A PNG ends at `IEND` and a GIF at its trailer, as a JPEG ends at its
+  end-of-image marker; the design says so of the JPEG alone.
+- The GIF list drops the plain text extension, and keeps `NETSCAPE2.0`
+  alone of the loop extensions.
+- The design counts eight constant byte strings. All eight are in the
+  core's table; the one for an upright image is never inserted, since it
+  would add an EXIF block that says nothing.
+- A block is big-endian. Either byte order reads the same.
+- The eight blocks, and the tables an image re-encoded by kyubi carries,
+  mark an image as sent from kyubi, as the design accepts for the
+  encoder's tables.
+
 **Not proved.** That the sniffed type is right; that the independent
 parser finds everything the file holds (the reason it is independent of
 the writer); that the bytes `kyubi-media` uploads are the bytes it
@@ -6682,6 +6868,27 @@ the image pipeline, decoders and encoders (EX-3); that the English
 constants say what they should; that the allow-list's extensions are the
 right ones for their types; that the user understood what they
 confirmed; that a kept original name is one the user wants to publish.
+For AT-9 to AT-17, none of which has a caller yet: that `kyubi-media`
+asks `attachment_action` and does what it answers, re-encoding and
+stripping only then; that the inventory it passes is the parse of the
+item as the user gave it, and that a type it has no parser for is
+reported as one it could not parse or with a finding
+([Q141](open-questions.md#for-the-user)); that `animated` and `ffmpeg`
+are true facts, and that the ffmpeg kyubi runs is the one the user
+configured or approved, under the flags
+[privacy-and-security.md](privacy-and-security.md#video-audio-documents-and-archives)
+lists; that it lists every part of a file in the file's order, with the
+marker, type or block facts the file holds, asks the verdict for each
+and for the chunks inside a WebP animation frame, and writes exactly the
+parts `kept_places` names; that the bytes of a kept part hold what its
+name says (a kept APP14 segment's data after `Adobe`, an image block's
+data); that it writes the flags `webp_flags` gives; that it reads the
+orientation value from the item's EXIF, applies the transform named to
+the pixels with the `image` crate (EX-3), and inserts the block where
+the format's reader will find it; that the re-parse leaves out of the
+inventory only a block `orientation_of_block` recognises; and the size
+an image is scaled to and the format it is encoded in, which have no
+core function yet ([TODO.md](../TODO.md)).
 
 **Effort.** 150 to 300 exec lines; 450 to 1,000 proof lines; 1 to 2
 weeks.
@@ -9686,7 +9893,7 @@ island lands.
 | Room list | `kyubi-matrix`, `kyubi-ui` (the kept tab over batches) | One account's lists (two top-level spaces, a subspace, a room in two spaces, rooms the account left) against a naive reading of the actor's tab filter; the tab order and the kept tab; the candidates for a space edit under every combination of membership, power level and creator flags, and a permit only for an offered account; for RL-16, every kind of last change after nothing, a clear or an append, for three tabs and three lists of spaces, and in `kyubi-ui` (`nav_tab::tests`) the SDK's clear and append applied to the mirror of an account's spaces in one batch and in two, with the space kept, gone, and the last one gone; for RL-20 (`room_list::rl20_`), that the strip holds exactly when the navigator waits, and over every run of up to three batches from nine, applied to a plain list, that the strip is the list as it stood after the last batch that settled it and that the tab browsed is always one of the strip's tabs |
 | Keyboard tools | `kyubi-ui` | Recorded GPUI binding sets for which-key; random target counts and alphabets for hint labels, with every narrowing path. Built for hint mode (2026-12-05, `hint_tests`): fourteen target counts under five alphabets with the label length worked out apart, reading order against a sort, and every label typed letter by letter |
 | Rich-text sanitizer | `kyubi-ui` | A corpus of real and hostile `formatted_body` HTML through the actual parser; the spec's examples; fuzzed node trees |
-| Attachment decisions | `kyubi-media` | Every sniffed type gives a name in the reviewed set; original names seeded with dates, languages and counters never appear in `body` or `filename` unless kept; generated text is identical under every UI language; a corpus of photos, videos and documents with known metadata, through the real parsers, where no permit is issued for an unclean or unparsable item without a confirmation |
+| Attachment decisions | `kyubi-media` | Every sniffed type gives a name in the reviewed set; original names seeded with dates, languages and counters never appear in `body` or `filename` unless kept; generated text is identical under every UI language; a corpus of photos, videos and documents with known metadata, through the real parsers, where no permit is issued for an unclean or unparsable item without a confirmation. Built for AT-9 to AT-17 (2026-12-07, `tests/processing.rs`): every combination of the action's inputs against the design's sentences written as code, with an unprocessed item's action compared with what `attachment_permit` answers; every JPEG marker code against the markers by name; PNG and WebP types and GIF blocks kept, dropped and misspelt; the `VP8X` flags for every byte; every list of up to five verdicts against a walk that stops at the first end; every orientation value against the `image` crate's `Orientation::from_exif`; and the eight blocks read back by `image`'s `Orientation::from_exif_chunk` and recognised, and not once a byte changes. The corpus through the real parsers waits for `kyubi-media` |
 | Account state | `kyubi-matrix` | Every state under every step against tables written from the prose; every run of four events from every state for AS-4 and AS-8; the states entered from `Starting`; the actor's `StateCell` driven through soft and hard rejections from every state the actor enters, publishing the core's answer each time (`tests/account_state.rs`, 2026-12-05). Open: a running actor against a mock server whose `UnknownToken`, soft and hard, stops sync and sending |
 | Pending invites | `kyubi-matrix` | Random runs of the four inputs against a naive model written from accounts-and-crypto.md's prose: no send without a user input, without history only after a reported failure, no key for two invites; an actor test with a share made to fail that nothing is sent until a choice, that each choice sends once, and that an unknown key and a second outcome do nothing |
 | Verification actions | `kyubi-matrix`, `kyubi-ui` (the panel) | Every pair of a request state and a SAS state against the table; an actor test that a command its step does not take reaches no SDK call, `Cancel` after a finished SAS included; the SDK's own flow driven to each state, checking that every action the table allows there is one the SDK call acts on |

@@ -2654,7 +2654,23 @@ matrix-sdk's attachment types and calling the profile API fall to
 | The orientation transform, and the eight synthetic EXIF byte strings | Decoding, resizing, colour conversion and encoding (`image`, `moxcms`); blurhash (`blurhash`) |
 | The **send permit**: a capability token issued only when the independently re-parsed inventory is clean, or the user explicitly confirmed an item that is not | Running ffmpeg; reading the clipboard |
 
-The proofs belong in [verification.md](verification.md).
+The proofs belong in [verification.md](verification.md). Every row's
+decision has its functions in `kyubi_core::attachment`
+([verification.md §17](verification.md#17-attachment-decisions)): the
+names, `body` and `filename`, the generated text and the send permit
+since 2026-12-04 (AT-1 to AT-8), and the rest since 2026-12-07, as
+specifications whose proofs are still to be written (AT-9 to AT-17):
+`attachment_action` for what to do with an attachment; `jpeg_verdict`,
+`png_verdict`, `webp_verdict`, `gif_verdict`, `kept_places` and
+`webp_flags` for the allow-lists; and `orientation_transform`,
+`orientation_exif`, `orientation_block` and `orientation_of_block` for
+the orientation. Where this section left a choice open the specification
+made a reading, listed in verification.md for the owner: a fifth action
+for an item that needs nothing done, what a video with nothing found and
+`privacy.attachments.strip = false` mean
+([Q161](open-questions.md#for-the-user)), which JPEG markers count as
+coding segments, and that an upright image gets no orientation block.
+`kyubi-media` is still empty, so nothing calls them.
 
 ## Per-account isolation
 
