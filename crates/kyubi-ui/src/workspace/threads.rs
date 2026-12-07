@@ -49,7 +49,7 @@ use kyubi_matrix::account::threads::{
 };
 
 use super::row_actions::Act;
-use super::send_as::PendingSend;
+use super::send_as::{PendingSend, SEND_WAITS, hold_in};
 use super::{PanelKind, Workspace, move_in};
 use crate::settings::SettingsGlobal;
 use crate::snapshot::{ModelSnap, RowSnap, SendAsSnap, ThreadEntrySnap};
@@ -1294,7 +1294,9 @@ impl Workspace {
 
     /// Carries out the actor's answer to a thread reply: clears the draft
     /// once it is queued, keeps the reply for the confirmation
-    /// `composer.confirm_send` asks for, and otherwise says it failed.
+    /// `composer.confirm_send` asks for unless another send waits there
+    /// (the core's `hold_send`, D70), and otherwise says it failed. A reply
+    /// refused or failed keeps its draft.
     fn thread_sent(
         &mut self,
         panel: PanelId,
@@ -1313,11 +1315,16 @@ impl Workspace {
                 }
             }
             Err(ThreadError::SendAs(SendError::ConfirmSend)) => {
-                self.threads
+                let slot = &mut self
+                    .threads
                     .panels
                     .entry(panel.raw())
                     .or_default()
-                    .send_confirm = Some(PendingSend::Text { body, reply: None });
+                    .send_confirm;
+                let arriving = PendingSend::Text { body, reply: None };
+                if hold_in(slot, arriving).is_some() {
+                    self.status = Some(SEND_WAITS.into());
+                }
                 // The dialog takes the keys: focus leaves the composer for
                 // the panel.
                 self.sync_focus(window, cx);
@@ -1358,15 +1365,33 @@ impl Workspace {
 
     /// Keeps a module's send in thread panel `panel` behind the panel's
     /// confirmation, as a timeline panel keeps one (`send_as.rs`).
-    pub(super) fn hold_thread_send(&mut self, panel: PanelId, held: HeldSend) {
-        self.threads
+    ///
+    /// # Errors
+    ///
+    /// [`HostError::SendWaits`] when another send waits there: the
+    /// module's send is refused and not held (D70).
+    pub(super) fn hold_thread_send(
+        &mut self,
+        panel: PanelId,
+        held: HeldSend,
+    ) -> Result<(), HostError> {
+        let slot = &mut self
+            .threads
             .panels
             .entry(panel.raw())
             .or_default()
-            .send_confirm = Some(PendingSend::Module {
+            .send_confirm;
+        let arriving = PendingSend::Module {
             kind: held.kind,
             held: Rc::new(RefCell::new(Some(held))),
-        });
+        };
+        match hold_in(slot, arriving) {
+            None => Ok(()),
+            Some(_refused) => {
+                self.status = Some(SEND_WAITS.into());
+                Err(HostError::SendWaits)
+            }
+        }
     }
 
     /// `send_as::Confirm` in a thread panel: sends its waiting reply again

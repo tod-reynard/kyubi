@@ -20,11 +20,19 @@
 //! panel, such as a poll's: the module hands the host a `HeldSend`
 //! ([`Workspace::hold_module_send`]), which waits behind the same dialog,
 //! and `send_as::Confirm` lets the module send it again confirmed.
+//!
+//! One send waits a panel (SA-15, D70): which one is the core's
+//! `hold_send` ([`hold_in`]). While a send waits, a send that arrives and
+//! would also have to wait is refused with a reason in the status line,
+//! and treated as a send that failed: its draft stays in the composer, a
+//! reply's target is set again, and a module's `HeldSend` is answered with
+//! [`HostError::SendWaits`]. The send that waits and its dialog stay.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::{Context, Window};
+use kyubi_core::send::hold_send;
 use kyubi_feature_api::host::{HeldSend, HostError};
 use kyubi_matrix::account::actor::{Command, SendError};
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
@@ -78,6 +86,23 @@ impl PendingSend {
 /// The confirmation's text: it names the account the send goes out as.
 pub(super) fn confirm_text(label: &str) -> String {
     format!("Send as {label}? composer.confirm_send asks before this account sends.")
+}
+
+/// What the status line says of a send refused because another waits
+/// behind the panel's confirmation (D70).
+pub(super) const SEND_WAITS: &str = "Refused: another send waits for confirmation in this panel";
+
+/// Puts `arriving`, a send that has to wait for the user, behind the
+/// confirmation of a panel whose waiting send is `slot`, as the core's
+/// `hold_send` answers (SA-15): what waits goes back in the slot, and the
+/// send it refused, if any, is handed back.
+pub(super) fn hold_in(
+    slot: &mut Option<PendingSend>,
+    arriving: PendingSend,
+) -> Option<PendingSend> {
+    let held = hold_send(slot.take(), arriving);
+    *slot = Some(held.waits);
+    held.refused
 }
 
 impl Workspace {
@@ -171,8 +196,9 @@ impl Workspace {
     }
 
     /// Carries out the actor's answer to a send: clears the draft once the
-    /// message is queued, keeps the send for a confirmation, and otherwise
-    /// says why it failed, with the reply target set again.
+    /// message is queued, keeps the send for a confirmation unless another
+    /// waits there (D70), and otherwise says why it failed, with the reply
+    /// target set again.
     fn sent(
         &mut self,
         panel: u64,
@@ -194,26 +220,36 @@ impl Workspace {
                 }
             }
             Err(SendError::ConfirmSend) => {
-                self.timeline_ui.entry(panel).or_default().send_confirm = Some(pending);
+                let slot = &mut self.timeline_ui.entry(panel).or_default().send_confirm;
+                if let Some(refused) = hold_in(slot, pending) {
+                    self.give_reply_back(panel, &refused);
+                    self.status = Some(SEND_WAITS.into());
+                }
                 // The dialog takes the keys: focus leaves the composer for
                 // the panel.
                 self.sync_focus(window, cx);
             }
             Err(e) => {
-                if let PendingSend::Text {
-                    reply: Some(reply), ..
-                } = pending
-                {
-                    let ui = self.timeline_ui.entry(panel).or_default();
-                    if ui.reply_to.is_none() {
-                        ui.reply_to = Some(reply);
-                    }
-                }
+                self.give_reply_back(panel, &pending);
                 self.status = Some(format!("Send failed: {e}").into());
             }
         }
         self.data_revision += 1;
         cx.notify();
+    }
+
+    /// Sets timeline panel `panel`'s reply target again from a reply that
+    /// did not go out, unless the panel has a target again meanwhile.
+    fn give_reply_back(&mut self, panel: u64, pending: &PendingSend) {
+        if let PendingSend::Text {
+            reply: Some(reply), ..
+        } = pending
+        {
+            let ui = self.timeline_ui.entry(panel).or_default();
+            if ui.reply_to.is_none() {
+                ui.reply_to = Some(*reply);
+            }
+        }
     }
 
     /// `send_as::Confirm`: sends the focused panel's waiting send again,
@@ -246,6 +282,12 @@ impl Workspace {
 
     /// Keeps a module's send in timeline or thread panel `panel` behind the
     /// confirmation dialog, which names the panel's account.
+    ///
+    /// # Errors
+    ///
+    /// [`HostError::NotHere`] for a panel that shows no such confirmation,
+    /// and [`HostError::SendWaits`] when another send waits there: the
+    /// module's send is refused and not held (D70).
     pub(super) fn hold_module_send(
         &mut self,
         panel: u64,
@@ -259,23 +301,30 @@ impl Workspace {
             .into_iter()
             .find(|p| p.raw() == panel)
             .ok_or(HostError::NotHere)?;
-        match self.panel_kind(id) {
+        let answer = match self.panel_kind(id) {
             PanelKind::Timeline(..) => {
-                self.timeline_ui.entry(panel).or_default().send_confirm =
-                    Some(PendingSend::Module {
-                        kind: held.kind,
-                        held: Rc::new(RefCell::new(Some(held))),
-                    });
+                let slot = &mut self.timeline_ui.entry(panel).or_default().send_confirm;
+                let arriving = PendingSend::Module {
+                    kind: held.kind,
+                    held: Rc::new(RefCell::new(Some(held))),
+                };
+                match hold_in(slot, arriving) {
+                    None => Ok(()),
+                    Some(_refused) => {
+                        self.status = Some(SEND_WAITS.into());
+                        Err(HostError::SendWaits)
+                    }
+                }
             }
             // A thread panel's own confirmation holds it (`threads.rs`),
             // such as a poll vote from a poll in the thread.
             PanelKind::Thread(..) => self.hold_thread_send(id, held),
             _ => return Err(HostError::NotHere),
-        }
+        };
         self.sync_focus(window, cx);
         self.data_revision += 1;
         cx.notify();
-        Ok(())
+        answer
     }
 
     /// `send_as::Cancel`: drops the focused panel's waiting send; its draft

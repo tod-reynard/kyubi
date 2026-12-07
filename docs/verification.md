@@ -4288,17 +4288,17 @@ notice `typing_step` names, in that order; that the confirmation dialog
 names the account; that `kyubi-ui` runs `ReceiptWatch::step` after every
 change of focus, rows, activation or draft, with one watch a window, and
 carries its answer out in order, telling the watch when an actor did not
-take a permit. For SA-15 (no shell code calls it yet): that a panel asks
-before it holds a send, passes the send it holds as waiting and none
-once the user has answered, keeps the one answered as waiting, shows the
-reason for the one handed back as refused, and never sends that one. The
-read receipt that `threads::MarkRead` sends is public or private as
-`kyubi-ui` reads `privacy.receipts.public` for itself; it does not ask
-`receipt_public` yet ([TODO.md](../TODO.md)). Whether a receipt the user
-asks for by a command (`threads::MarkRead`, the room list's mark-read)
-also needs a permit is [Q135](open-questions.md#for-the-user): SA-2's
-conditions are those of automatic sending, and such a command is sent
-today without one.
+take a permit. For SA-15 (asked by `kyubi-ui` since 2026-12-07): that a
+panel asks before it holds a send, passes the send it holds as waiting
+and none once the user has answered, keeps the one answered as waiting,
+shows the reason for the one handed back as refused, and never sends
+that one. The read receipt that `threads::MarkRead` sends is public or
+private as `kyubi-ui` reads `privacy.receipts.public` for itself; it
+does not ask `receipt_public` yet ([TODO.md](../TODO.md)). Whether a
+receipt the user asks for by a command (`threads::MarkRead`, the room
+list's mark-read) also needs a permit is
+[Q135](open-questions.md#for-the-user): SA-2's conditions are those of
+automatic sending, and such a command is sent today without one.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
