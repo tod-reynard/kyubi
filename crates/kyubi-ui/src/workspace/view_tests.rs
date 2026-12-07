@@ -12,8 +12,10 @@
 //! report dialog (`reporting.rs`), sent and cancelled through its
 //! actions; a send refused while another waits behind a panel's
 //! confirmation (SA-15, D70); what `spaces::Open` and `spaces::Join`
-//! do on a browser's row (SH-15); and a slash command typed in a timeline
-//! panel's or a thread panel's composer (`slash.rs`).
+//! do on a browser's row (SH-15); a slash command typed in a timeline
+//! panel's or a thread panel's composer (`slash.rs`); the pooled-row
+//! confirmation for a pin, an unpin and a report (D56); and the draft and
+//! reply target a send waiting for its confirmation keeps.
 
 use std::sync::{Arc, Mutex};
 
@@ -1865,6 +1867,201 @@ fn a_slash_command_runs_from_either_composer(cx: &mut TestAppContext) {
     );
 }
 
+/// What a fake actor saw of each pin, unpin and report: what it was, the
+/// row or what the report named, and whether it carried the user's
+/// confirmation for a pooled row.
+#[derive(Clone, Debug, PartialEq)]
+enum RowCommand {
+    Pin(u64, bool),
+    Unpin(u64, bool),
+    Report(kyubi_matrix::account::reporting::Subject, bool),
+}
+
+/// An actor that takes every pin, unpin and report, recording each.
+struct RowActing {
+    acct: AcctId,
+    seen: Arc<Mutex<Vec<RowCommand>>>,
+}
+
+impl AccountHandle for RowActing {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        use kyubi_matrix::account::pins::{PinChange, PinCommand};
+        let seen = match command {
+            Command::Pins(PinCommand::Pin {
+                row,
+                confirmed,
+                done,
+                ..
+            }) => {
+                let _answered = done.send(Ok(PinChange::Changed));
+                RowCommand::Pin(row.0, confirmed)
+            }
+            Command::Pins(PinCommand::Unpin {
+                row,
+                confirmed,
+                done,
+                ..
+            }) => {
+                let _answered = done.send(Ok(PinChange::Changed));
+                RowCommand::Unpin(row.0, confirmed)
+            }
+            Command::Report(report) => {
+                let _answered = report.done.send(Ok(()));
+                RowCommand::Report(report.subject, report.confirmed)
+            }
+            _ => return Ok(()),
+        };
+        if let Ok(mut all) = self.seen.lock() {
+            all.push(seen);
+        }
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// `pins::Pin`, `pins::Unpin` and `reporting::ReportEvent` (the modules'
+/// `PinSelected`, `UnpinSelected` and `ReportSelectedEvent` requests) on a
+/// row the key pool shows from another account's keys ask first through
+/// the timeline panel's pooled-row confirmation (KS-24, D56): the actor is
+/// asked nothing until `pooled_row::Continue`, and then the pin, the unpin
+/// and the report each carry the confirmation, the report once its dialog
+/// is sent. The same actions on the account's own row go out at once
+/// without it, and an entry of the shown pinned-events list unpins without
+/// the question. Each pin and unpin is told as a notice.
+#[gpui::test]
+fn pin_unpin_and_report_on_a_pooled_row_ask_first(cx: &mut TestAppContext) {
+    use kyubi_feature_api::host::HostRequest;
+    use kyubi_matrix::account::reporting::Subject;
+    use kyubi_matrix::account::rows::{RowKey, RowPool};
+
+    use super::reporting::actions as report;
+    use crate::accounts::pooled_row;
+
+    let seen: Arc<Mutex<Vec<RowCommand>>> = Arc::default();
+    let handle: Arc<dyn AccountHandle> = Arc::new(RowActing {
+        acct: AcctId::new_random(),
+        seen: Arc::clone(&seen),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    let panel = workspace.update_in(cx, |ws, window, cx| {
+        let mut pooled = message_row(1, false);
+        pooled.pool = Some(RowPool::Shown {
+            by: AcctId::new_random(),
+            room: RoomKey(1),
+        });
+        if let Some(model) = ws.accounts.get_mut(0) {
+            model.timelines.insert(
+                RoomKey(1),
+                [pooled, message_row(2, false)].into_iter().collect(),
+            );
+        }
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+        ws.layout.focused_panel().raw()
+    });
+    cx.run_until_parked();
+    let taken = || {
+        seen.lock()
+            .map_or_else(|_| Vec::new(), |mut s| s.drain(..).collect::<Vec<_>>())
+    };
+    // `request` on row `row`: the panel's confirmation it shows, if any.
+    let ask = |cx: &mut VisualTestContext, request: HostRequest, row: u64| {
+        let answer = workspace.update_in(cx, |ws, window, cx| {
+            ws.notice = None;
+            ws.timeline_ui.entry(panel).or_default().selected = Some(RowKey(row));
+            ws.host_request(request, panel, window, cx)
+        });
+        answer.expect("the request is taken");
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            match ws.panel_model(ws.layout.focused_panel(), cx) {
+                Some(ModelSnap::Timeline { confirm, .. }) => confirm.map(|c| (c.action, c.row)),
+                _ => None,
+            }
+        })
+    };
+    let notice = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| workspace.read(cx).notice.as_deref().map(str::to_owned))
+    };
+
+    assert_eq!(
+        ask(cx, HostRequest::PinSelected, 1),
+        Some(("pin", 1)),
+        "a pin on a pooled row asks"
+    );
+    assert!(taken().is_empty(), "nothing pinned yet");
+    cx.dispatch_action(pooled_row::Continue);
+    cx.run_until_parked();
+    assert_eq!(taken(), [RowCommand::Pin(1, true)]);
+    assert_eq!(notice(cx).as_deref(), Some("Pinned"));
+
+    assert_eq!(
+        ask(cx, HostRequest::UnpinSelected, 1),
+        Some(("unpin", 1)),
+        "an unpin of a pooled row asks"
+    );
+    assert!(taken().is_empty(), "nothing unpinned yet");
+    cx.dispatch_action(pooled_row::Continue);
+    cx.run_until_parked();
+    assert_eq!(taken(), [RowCommand::Unpin(1, true)]);
+    assert_eq!(notice(cx).as_deref(), Some("Unpinned"));
+
+    assert_eq!(
+        ask(cx, HostRequest::PinSelected, 2),
+        None,
+        "the account's own row does not ask"
+    );
+    assert_eq!(taken(), [RowCommand::Pin(2, false)]);
+    assert_eq!(notice(cx).as_deref(), Some("Pinned"));
+
+    workspace.update(cx, |ws, _| {
+        ws.show_pinned_list(
+            panel,
+            0,
+            RoomKey(1),
+            vec![message_row(900, true)],
+            Some(RowKey(900)),
+        );
+    });
+    assert_eq!(
+        ask(cx, HostRequest::UnpinSelected, 1),
+        None,
+        "the list's selected entry is unpinned without the question"
+    );
+    assert_eq!(taken(), [RowCommand::Unpin(900, false)]);
+    assert_eq!(notice(cx).as_deref(), Some("Unpinned"));
+
+    assert_eq!(
+        ask(cx, HostRequest::ReportSelectedEvent, 1),
+        Some(("report", 1)),
+        "a report of a pooled row asks before its dialog opens"
+    );
+    let dialog =
+        |cx: &mut VisualTestContext| cx.update(|_, cx| workspace.read(cx).report_snap(panel, cx));
+    assert_eq!(dialog(cx), None, "no dialog yet");
+    cx.dispatch_action(pooled_row::Continue);
+    cx.run_until_parked();
+    assert!(dialog(cx).is_some(), "the dialog opened");
+    assert!(
+        taken().is_empty(),
+        "nothing reported before the dialog is sent"
+    );
+    cx.dispatch_action(report::Send);
+    cx.run_until_parked();
+    assert_eq!(
+        taken(),
+        [RowCommand::Report(Subject::Event(RowKey(1)), true)],
+        "the report carries the confirmation"
+    );
+}
+
 /// Types `text` into the composer of `panel`, a thread panel's when
 /// `thread`, focuses it and sends it with `composer::Send`.
 fn type_and_send(
@@ -1908,4 +2105,129 @@ fn draft(
         };
         composer.map_or_else(String::new, |c| c.read(cx).value().to_string())
     })
+}
+
+/// A reply typed in a timeline panel's composer that the actor asks about
+/// waits behind the dialog with its draft still in the composer;
+/// `send_as::Cancel` drops it and sets its reply target again, and the
+/// draft stays; sent again and confirmed, it goes out confirmed for the
+/// panel's account and the queued reply clears the draft. A thread panel's
+/// reply does the same behind the thread panel's own dialog.
+#[gpui::test]
+fn the_send_as_dialog_keeps_the_draft_and_the_reply_target(cx: &mut TestAppContext) {
+    use kyubi_matrix::account::rows::RowKey;
+    use kyubi_matrix::account::send_as::Target;
+    use kyubi_matrix::account::threads::ThreadKey;
+
+    let acct = AcctId::new_random();
+    let sent = Sent::default();
+    let handle: Arc<dyn AccountHandle> = Arc::new(Asking {
+        acct,
+        sent: Arc::clone(&sent),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    let timeline = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
+    let target = Target {
+        acct,
+        room: RoomKey(1),
+    };
+    let reply_to = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            workspace
+                .read(cx)
+                .timeline_ui
+                .get(&timeline.raw())
+                .and_then(|u| u.reply_to.as_ref())
+                .map(|(row, ..)| *row)
+        })
+    };
+    workspace.update(cx, |ws, _| {
+        ws.timeline_ui.entry(timeline.raw()).or_default().reply_to =
+            Some((RowKey(5), false, target));
+    });
+
+    type_and_send(&workspace, cx, timeline, false, "hello");
+    let (what, _) = waiting(&workspace, cx).expect("the reply waits");
+    assert_eq!(what, "reply");
+    assert_eq!(
+        draft(&workspace, cx, timeline, false),
+        "hello",
+        "the draft stays"
+    );
+    assert_eq!(reply_to(cx), None, "the target waits with the reply");
+
+    cx.dispatch_action(send_as::Cancel);
+    cx.run_until_parked();
+    assert_eq!(waiting(&workspace, cx), None, "dropped");
+    assert_eq!(
+        draft(&workspace, cx, timeline, false),
+        "hello",
+        "the draft stays"
+    );
+    assert_eq!(
+        reply_to(cx),
+        Some(RowKey(5)),
+        "the reply's target is set again"
+    );
+
+    type_and_send(&workspace, cx, timeline, false, "hello");
+    assert!(waiting(&workspace, cx).is_some(), "asked again");
+    cx.dispatch_action(send_as::Confirm);
+    cx.run_until_parked();
+    assert_eq!(waiting(&workspace, cx), None, "answered");
+    assert_eq!(
+        draft(&workspace, cx, timeline, false),
+        "",
+        "the queued reply clears the draft"
+    );
+    assert_eq!(reply_to(cx), None, "the target went with the reply");
+
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_thread(timeline, 0, RoomKey(1), ThreadKey(7), window, cx);
+    });
+    cx.run_until_parked();
+    let thread = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
+    type_and_send(&workspace, cx, thread, true, "in the thread");
+    let (what, text) = thread_waiting(&workspace, cx).expect("the thread reply waits");
+    assert_eq!(what, "thread_reply");
+    assert!(text.contains("Account 1"), "{text}");
+    assert_eq!(draft(&workspace, cx, thread, true), "in the thread");
+    cx.dispatch_action(send_as::Cancel);
+    cx.run_until_parked();
+    assert_eq!(thread_waiting(&workspace, cx), None, "dropped");
+    assert_eq!(
+        draft(&workspace, cx, thread, true),
+        "in the thread",
+        "the draft stays"
+    );
+
+    type_and_send(&workspace, cx, thread, true, "in the thread");
+    assert!(thread_waiting(&workspace, cx).is_some(), "asked again");
+    cx.dispatch_action(send_as::Confirm);
+    cx.run_until_parked();
+    assert_eq!(thread_waiting(&workspace, cx), None, "answered");
+    assert_eq!(
+        draft(&workspace, cx, thread, true),
+        "",
+        "the queued thread reply clears the draft"
+    );
+
+    let sends = sent.lock().map_or_else(|_| Vec::new(), |s| s.clone());
+    let unconfirmed = |body: &str| (body.to_owned(), None);
+    assert_eq!(
+        sends,
+        [
+            unconfirmed("hello"),
+            unconfirmed("hello"),
+            ("hello".to_owned(), Some(acct)),
+            unconfirmed("in the thread"),
+            unconfirmed("in the thread"),
+            ("in the thread".to_owned(), Some(acct)),
+        ],
+        "each confirmed send names the panel's account; the cancelled ones are not sent again"
+    );
 }
