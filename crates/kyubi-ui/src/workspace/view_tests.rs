@@ -983,7 +983,6 @@ fn a_timed_do_not_disturb_ends_by_itself(cx: &mut TestAppContext) {
         new_file_format: FileFormat::Jsonc,
     })
     .expect("the settings load");
-    let _clean = std::fs::remove_dir_all(&dir);
     cx.update(|cx| cx.set_global(SettingsGlobal(settings)));
     let handle: Arc<dyn AccountHandle> = Arc::new(Joined {
         acct: AcctId::new_random(),
@@ -1024,6 +1023,7 @@ fn a_timed_do_not_disturb_ends_by_itself(cx: &mut TestAppContext) {
     assert!(holds(cx) && toggled(cx), "untimed, it holds a day later");
     workspace.update(cx, |ws, cx| ws.toggle_do_not_disturb(None, cx));
     assert!(!holds(cx) && !toggled(cx), "and ends when turned off");
+    let _clean = std::fs::remove_dir_all(&dir);
 }
 
 /// An actor whose room has two joined members, this account and another

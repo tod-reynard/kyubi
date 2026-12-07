@@ -1137,8 +1137,11 @@ What M6 built is under Done. What is left of the rules in
       `account_manager::Recover` (the actor's `Command::Recover`; the
       snapshot's account `recovery`, automation protocol 9) and answers
       only once it has recovered. The kyubi-ctl gui test now sends
-      encrypted too, in the new seeded room `cellar` (`peer-b` and
-      `kyubi-b`), and both gui tests that log `kyubi-b` in assert that
+      encrypted too, in the new seeded room `cellar` (`peer-b` alone;
+      the test invites `kyubi-b`, as the key-pool test does with
+      `vault`, so no other test's room list changes), and both gui tests
+      that log `kyubi-b` in assert that
+
       `fixture login` recovered. Left: the gui tier runs its tests in
       name order, so CI runs the kyubi-ctl test second, the order that
       failed before; the other order needs a run with the key-pool test
@@ -1596,15 +1599,22 @@ What is left:
     `needs_confirmation(Reply, ..)` over the root's provenance from the
     seat (`row_provenance`, KS-33), with the root looked for in the
     thread's timeline and then the room's; an unconfirmed reply to a
-    pooled root is refused (`ThreadError::NeedsConfirmation`), and one
-    whose root is loaded in neither is refused as `RootNotLoaded`.
-    `threads::Open` on a pooled row no longer refuses: it asks through
-    the timeline panel's pooled-row confirmation (`Act::OpenThread`, the
-    snapshot's `confirm.action` `open_thread`), and
-    `pooled_row::Continue` opens the thread with its root marked
-    confirmed for the window, so the thread panel's replies carry the
-    confirmation. Tests: the T1a test above, extended (B's unconfirmed
-    reply refused, its confirmed one queued), and `kyubi-ui`'s
+    pooled root is refused (`ThreadError::NeedsConfirmation`). A root
+    loaded in neither (a thread timeline holds its root only once its
+    cache reaches the thread's start) counts as undecryptable for the
+    question, so it asks exactly when the pool shows a result for the
+    root and never holds back a reply to the account's own root; that
+    reading is the shell's, for the owner to confirm. `threads::Open` on
+    a pooled row no longer refuses: it asks through the timeline panel's
+    pooled-row confirmation (`Act::OpenThread`, the snapshot's
+    `confirm.action` `open_thread`), and `pooled_row::Continue` opens
+    the thread with its root marked confirmed while a panel shows the
+    thread, so that panel's replies carry the confirmation; once no
+    panel shows it the mark goes, and opening it again asks again. One
+    confirmation covering every reply of an open thread panel, where D46
+    says a reply asks "every time", is a reading for the owner to
+    confirm. Tests: the T1a test above, extended (B's unconfirmed reply
+    refused, its confirmed one queued), and `kyubi-ui`'s
     `workspace::view_tests::opening_a_thread_on_a_pooled_row_asks_first`
     (nothing resolved before `Continue`, the reply then confirmed).
     Left: a thread panel opened another way (the thread list, a move to
@@ -1660,9 +1670,13 @@ What is left:
   `workspace::view_tests::a_pinned_row_is_marked_and_the_list_goes_to_it`
   (the unloaded entry asked for as a focused timeline, the event panel
   focused, the timeline panel and its selection kept, the panel's rows
-  with the event selected). Left:
-  - a T1a or T1b step against tuwunel (the pinned entry's event out of
-    the live timeline's reach, then `g p`);
+  with the event selected), and the T1a test
+  `pins::kyubi_pins_lists_and_unpins_against_tuwunel`, which now opens
+  the pinned entry as a focused timeline through the actor's
+  `Command::Focus` (the entry resolved to its event, the event's row
+  named). Left:
+  - a T1b step through `kyubi-ctl` (the pinned entry's event out of the
+    live timeline's reach, then `g p`);
   - the key pool: the focused timeline's rows are not marked from the
     account's seat (D46), so a pooled event shows as undecryptable
     there;

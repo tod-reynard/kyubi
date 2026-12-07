@@ -1569,7 +1569,10 @@ fn with_kyubi_ctl_alone_a_room_is_opened_and_a_message_read_back() {
     // `fixture login` recovered its device with the seeded key, so the
     // identity signed it and `IdentityBasedStrategy` lets it encrypt
     // (TODO.md, a T1b instance of a seeded user after the first).
+    ctl.run(&["peer", "peer-b", "invite", "cellar", "kyubi-b"]);
+    ctl.run(&["peer", "kyubi-b", "join", "cellar"]);
     open_room(&ctl, 1, "cellar", "navigator::Open");
+
     ctl.until("the cellar's timeline", Duration::from_secs(60), |s| {
         timeline_in(s, "acct:1", "cellar").map(|_| ())
     });

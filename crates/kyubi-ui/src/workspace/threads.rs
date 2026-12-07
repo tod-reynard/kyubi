@@ -141,7 +141,8 @@ pub(super) struct ThreadsUi {
     composers: HashMap<u64, Entity<TextareaState>>,
     /// The threads, as (account, room, thread), whose root the user
     /// confirmed replying to when the timeline's pooled-row confirmation
-    /// asked (KS-24): their panels' replies carry the confirmation.
+    /// asked (KS-24): their panels' replies carry the confirmation, until
+    /// no panel shows the thread.
     confirmed_roots: HashSet<(usize, RoomKey, ThreadKey)>,
 }
 
@@ -473,6 +474,11 @@ impl Workspace {
                 _ => {}
             }
         }
+        // A confirmation for a pooled root lasts while a panel shows its
+        // thread: reopened later, the thread asks again (D46).
+        self.threads
+            .confirmed_roots
+            .retain(|key| shown_threads.contains(key));
         // What the actors keep open follows what the panels show.
         for (index, data) in &mut self.threads.data {
             let Some(model) = self.accounts.get(*index) else {

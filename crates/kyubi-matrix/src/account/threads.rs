@@ -246,11 +246,7 @@ pub enum ThreadError {
         "replying to this thread asks first: its root was decrypted with another account's keys"
     )]
     NeedsConfirmation,
-    /// The thread's root is in neither the thread's timeline nor the
-    /// room's, so whose keys decrypted it is not known and the reply is
-    /// not sent.
-    #[error("the thread's root is not loaded")]
-    RootNotLoaded,
+
     /// The actor has stopped.
     #[error("the account actor has stopped")]
     Gone,
@@ -267,7 +263,7 @@ impl ThreadError {
             Self::SendAs(_) => "send_as",
             Self::NoPermit => "no_permit",
             Self::NeedsConfirmation => "needs_confirmation",
-            Self::RootNotLoaded => "root_not_loaded",
+
             Self::Gone => "gone",
         }
     }
@@ -845,7 +841,7 @@ impl Threads {
         let (_, root) = self.ids.root(thread).ok_or(ThreadError::Unknown)?;
         let provenance = self
             .root_provenance(&open.timeline, main.map(|(t, _)| t), &root)
-            .await?;
+            .await;
         if kyubi_core::key_pool::needs_confirmation(
             kyubi_core::key_pool::RowAction::Reply,
             provenance,
@@ -878,29 +874,33 @@ impl Threads {
     /// Whose keys decrypted the thread's root: the core's `row_provenance`
     /// (KS-33) through the account's seat, given whether the account's own
     /// client holds the root as undecryptable. The root is looked for in
-    /// the thread's timeline, then in the room's; a root in neither is
-    /// [`ThreadError::RootNotLoaded`].
+    /// the thread's timeline, then in the room's. A thread timeline holds
+    /// its root only once its cache reaches the thread's start, so a root
+    /// in neither counts as undecryptable for this question: the core then
+    /// answers `Pooled` exactly when the pool shows a result for it, which
+    /// the account's own timeline reported as undecryptable, so a reply to
+    /// a root the account decrypted itself is never held back.
     async fn root_provenance(
         &self,
         thread: &Timeline,
         main: Option<Arc<Timeline>>,
         root: &EventId,
-    ) -> Result<kyubi_core::key_pool::Provenance, ThreadError> {
+    ) -> kyubi_core::key_pool::Provenance {
         let mut found = find_event(thread, root).await;
         if found.is_none()
             && let Some(main) = main
         {
             found = find_event(&main, root).await;
         }
-        let own_undecryptable = found.ok_or(ThreadError::RootNotLoaded)?;
-        Ok(match &self.seat {
+        let own_undecryptable = found.unwrap_or(true);
+        match &self.seat {
             Some(seat) => seat.provenance(root, own_undecryptable),
             // Outside a pool the pool holds nothing.
             None => kyubi_core::key_pool::row_provenance(
                 own_undecryptable,
                 kyubi_core::key_pool::PoolResult::Nothing,
             ),
-        })
+        }
     }
 
     async fn mark_read(&self, room: RoomKey, thread: ThreadKey, public: bool) -> ThreadOutcome {

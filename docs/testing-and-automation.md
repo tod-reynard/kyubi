@@ -1395,9 +1395,9 @@ fixture as above, with three differences from the plan:
   (`account_manager::Recover`), which signs the instance's device, so
   every instance of a seeded user can send encrypted under
   `IdentityBasedStrategy`, whichever logged in first. The scenario also
-  has the encrypted room `cellar`, of `peer-b` and `kyubi-b` alone,
-  where the kyubi-ctl gui test sends encrypted from its own instance of
-  `kyubi-b`.
+  has the encrypted room `cellar`, which only `peer-b` is in: the
+  kyubi-ctl gui test invites `kyubi-b` to it and sends encrypted from
+  its own instance of `kyubi-b`.
 - **The fixture carries the registration token,** so tests can register
   users of their own.
 
