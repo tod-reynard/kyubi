@@ -1315,9 +1315,16 @@ What M6 built is under Done. What is left of the rules in
     answer; the brief of M6 R5-C asked for them as frozen, in a commit
     of their own. Proved 2026-12-07 (M6 R5-C), the first MK-2 lemma by
     counting the orders below and above the account's as sets;
-  - for the shell: `Marker::new` (`kyubi-ui/src/accounts.rs`) to pass
-    the orders and call `auto_marker_colour`, and removal to leave the
-    other entries' `order` alone.
+  - for the shell: built 2026-12-07 (M6 R6-A), in a commit of its own
+    that an answer for renumbering reverts. `Marker::new`
+    (`kyubi-ui/src/accounts.rs`) takes the orders and calls
+    `auto_marker_colour`; `Workspace::refresh_markers` passes the
+    registry's (`Manager::orders`), read after an account starts or is
+    removed and after a settings write, or the window's own accounts'
+    when the registry cannot be read; `AccountBook::remove` leaves the
+    other entries' `order` alone. Tested: `marker_colour_and_tag` in
+    `kyubi-ui/src/accounts.rs` (the orders 0 and 8 get two colours), run
+    by CI. Left: the owner's answer to Q191.
 
 - [ ] Write property sections for the decisions listed in
       [verification.md](docs/verification.md#decisions-without-a-section-yet),

@@ -16,8 +16,8 @@
 //! below an account's own, and [`auto_marker_colour`] takes the colour from
 //! that position (MK-2, MK-3, specified 2026-12-07). No `order` is
 //! renumbered. That reading waits on the owner's answer
-//! ([Q191](../../../docs/open-questions.md#for-the-user)), and nothing calls
-//! the two functions yet.
+//! ([Q191](../../../docs/open-questions.md#for-the-user)); `kyubi-ui` calls
+//! [`auto_marker_colour`] with the registry's orders since 2026-12-07.
 use vstd::prelude::*;
 
 verus! {

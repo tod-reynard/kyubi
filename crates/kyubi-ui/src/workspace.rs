@@ -544,6 +544,7 @@ impl Workspace {
                             profile: started.profile,
                             // `auto` until the store is read just below.
                             marker: Marker::new(
+                                &[started.added.order],
                                 started.added.order,
                                 &kyubi_settings::groups::AccountMarkers::default(),
                             ),
@@ -770,7 +771,31 @@ impl Workspace {
         }
     }
 
+    /// The orders an `auto` marker's position is counted among (MK-2): the
+    /// registry's, read now, or, without an account manager or when the
+    /// registry cannot be read, those of the window's accounts that are not
+    /// removed.
+    fn marker_orders(&self, cx: &gpui::App) -> Vec<u32> {
+        cx.try_global::<AccountsGlobal>()
+            .and_then(|g| g.0.orders())
+            .unwrap_or_else(|| {
+                self.accounts
+                    .iter()
+                    .filter(|a| !a.removed)
+                    .map(|a| a.order)
+                    .collect()
+            })
+    }
+
+    /// Reads each account's marker colour and tag through the settings
+    /// store, after an account starts or is removed and after every
+    /// settings write. An `auto` colour is the core's, from the account's
+    /// position among the registry's orders, which a removal leaves with a
+    /// gap (MK-2, MK-3; Q191). A marker that cannot be read keeps its last
+    /// look, and the status line says so: a failed read is never replaced
+    /// by a default.
     pub(crate) fn refresh_markers(&mut self, cx: &mut Context<'_, Self>) {
+        let orders = self.marker_orders(cx);
         let Some(settings) = cx.try_global::<SettingsGlobal>() else {
             return;
         };
@@ -786,7 +811,7 @@ impl Workspace {
                 })
                 .and_then(|stack| stack.group::<kyubi_settings::groups::AccountMarkers>());
             match read {
-                Ok(markers) => account.marker = Marker::new(account.order, &markers),
+                Ok(markers) => account.marker = Marker::new(&orders, account.order, &markers),
                 Err(_) => failed = true,
             }
             // An account's mute (D66). What reading it gave counts as for

@@ -275,8 +275,8 @@ pub struct AccountModel {
     pub handle: Arc<dyn AccountHandle>,
     /// The label the registry gave it ("Account N"), shown in its marker.
     pub label: String,
-    /// Its position in the registry order, from 0: what its `auto` marker
-    /// colour is decided from (MK-1).
+    /// Its registry `order`: its `auto` marker colour is decided from its
+    /// position among the registry's orders (MK-2, MK-3).
     pub order: u32,
     /// The profile it belongs to (D37), whose layers its settings resolve
     /// with.
@@ -472,14 +472,21 @@ pub struct Marker {
 }
 
 impl Marker {
-    /// The marker of an account at `order` in the registry, from its
-    /// `accounts.marker_color` and `accounts.marker_tag`. `auto` is the
-    /// core's decision (MK-1); a palette name pins its position and never
-    /// reaches the core, as accounts-and-crypto.md says.
-    pub fn new(order: u32, markers: &kyubi_settings::groups::AccountMarkers) -> Self {
+    /// The marker of the account whose registry `order` is `order`, among
+    /// the registry's `orders`, from its `accounts.marker_color` and
+    /// `accounts.marker_tag`. `auto` is the core's decision: the account's
+    /// position among the orders, modulo the palette (MK-2, MK-3), which
+    /// is `order` itself until an account is removed; a palette name pins
+    /// its position and never reaches the core, as accounts-and-crypto.md
+    /// says.
+    pub fn new(
+        orders: &[u32],
+        order: u32,
+        markers: &kyubi_settings::groups::AccountMarkers,
+    ) -> Self {
         use kyubi_settings::groups::MarkerColor;
         let colour = match markers.marker_color {
-            MarkerColor::Auto => kyubi_core::markers::marker_colour(order),
+            MarkerColor::Auto => kyubi_core::markers::auto_marker_colour(orders, order),
             MarkerColor::Blue => 0,
             MarkerColor::Orange => 1,
             MarkerColor::Teal => 2,
@@ -505,21 +512,29 @@ mod tests {
 
     use super::Marker;
 
-    /// `auto` takes the core's palette position from the registry order
-    /// (MK-1); a palette name pins its own position; an empty tag is none.
+    /// `auto` takes the core's palette position from the account's
+    /// position among the registry's orders (MK-2, MK-3): its `order`
+    /// while no account was removed, and after a removal the count of the
+    /// smaller orders, so the orders 0 and 8 left side by side get two
+    /// colours; a palette name pins its own position; an empty tag is
+    /// none.
     #[test]
     fn marker_colour_and_tag() {
         let auto = AccountMarkers::default();
-        assert_eq!(Marker::new(0, &auto).colour, 0);
-        assert_eq!(Marker::new(1, &auto).colour, 1);
-        assert_eq!(Marker::new(9, &auto).colour, 1);
-        assert_eq!(Marker::new(0, &auto).tag, None);
+        let ten: Vec<u32> = (0..10).collect();
+        assert_eq!(Marker::new(&ten, 0, &auto).colour, 0);
+        assert_eq!(Marker::new(&ten, 1, &auto).colour, 1);
+        assert_eq!(Marker::new(&ten, 9, &auto).colour, 1);
+        assert_eq!(Marker::new(&ten, 0, &auto).tag, None);
+        // Orders 1 to 7 removed: 8 is the second account, not the ninth.
+        assert_eq!(Marker::new(&[0, 8], 0, &auto).colour, 0);
+        assert_eq!(Marker::new(&[8, 0], 8, &auto).colour, 1);
         let pinned = AccountMarkers {
             marker_color: MarkerColor::Slate,
             marker_tag: MarkerTag("W".to_owned()),
         };
         assert_eq!(
-            Marker::new(3, &pinned),
+            Marker::new(&ten, 3, &pinned),
             Marker {
                 colour: 7,
                 tag: Some("W".to_owned())
