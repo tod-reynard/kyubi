@@ -832,7 +832,12 @@ What M6 built is under Done. What is left of the rules in
   ([verification.md](docs/verification.md#account-policy-and-accepted-urls);
   the fail-open readings were closed on 2026-11-30, ledger entry
   "Network decisions (fail-open readings closed)"):
-  - `network.tor.detect_environment` is not an input of `policy_check`;
+  - `network.tor.detect_environment` was not an input of `policy_check`.
+    Specified 2026-12-07 as NP-9, in the frozen-spec commit "Freeze the
+    spec of NP-9": `policy_check` takes the resolved setting and reads a
+    plain system while it is off. What is left is in the item "The
+    privacy-and-security batch": the prover's gate run, and the shell
+    passing the resolved setting, where it passes the default today;
   - the redirect hops that EG-16 to EG-20 leave followed
     ([Q119](docs/open-questions.md#for-the-user)); a non-web scheme is
     refused by reqwest itself;
@@ -991,6 +996,24 @@ What M6 built is under Done. What is left of the rules in
       writes, when something does, comes from `format` alone. The tests
       `id15_` in `kyubi-matrix`'s `tests/matrix_to.rs` compare it with
       ruma's `MatrixUri` and run first in CI.
+  - Detection as an input of the account policy
+    ([verification.md §13](docs/verification.md#account-policy-and-accepted-urls),
+    NP-9; ledger entry "Network decisions (detection as an input of the
+    account policy)"; commit "Freeze the spec of NP-9").
+    - For the verus-prover: nothing fails. `policy_check`,
+      `env_in_force`, `lemma_np9_detection_off_is_a_plain_system` and
+      `lemma_sr15_tor_is_required_on_the_system_in_force` verify as
+      committed; run the gate and add the prover's line.
+    - For the shell: `kyubi_matrix::account` passes
+      `DETECT_ENVIRONMENT_DEFAULT`, on, to `policy_check`. It is to pass
+      the resolved `network.tor.detect_environment` of the application
+      scope, as the settings store already does for `derived_policy`
+      (`kyubi-settings`, `store.rs`), and onboarding is to ask
+      `env_in_force` before it prefills a new `tor-external` account's
+      endpoint or preselects a policy. Done when a test shows a `tor`
+      account refused on a system with a Tails marker while detection is
+      on and admitted once the setting is off. The tests `np9_` in
+      `kyubi-matrix`'s `tests/policy.rs` run first in CI.
 
 - [ ] Verified islands in the shell crates (D18): timeline merging and
       local-echo reconciliation, the SOCKS handshake in `kyubi-tor` (the

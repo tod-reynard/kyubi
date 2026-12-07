@@ -1322,7 +1322,13 @@ the visible endpoint field of a new `tor-external` account at
 onboarding. It never changes the route of an existing account.
 
 The shell checks the marker files and variables, which is I/O, and hands
-`kyubi-core` the result as an enum. When Tails or Whonix is detected:
+`kyubi-core` the result as an enum. Whether that result counts is the
+core's as well: `policy_check` takes the resolved
+`network.tor.detect_environment` beside it and reads a plain system
+while the setting is off
+([NP-9](verification.md#account-policy-and-accepted-urls), specified
+2026-12-07), as the derived policy value below already does. When Tails
+or Whonix is detected:
 
 - `network.require_tor = true` is added to the `policy` scope as a
   [derived policy value](configuration.md#derived-policy-values)

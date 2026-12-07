@@ -31,6 +31,8 @@ mod members;
 mod notify;
 #[path = "../pins.rs"]
 mod pins;
+#[path = "../policy.rs"]
+mod policy;
 #[path = "../polls.rs"]
 mod polls;
 #[path = "../receipts.rs"]

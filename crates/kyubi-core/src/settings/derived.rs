@@ -24,9 +24,9 @@ use super::value::Value;
 #[cfg(verus_only)]
 use super::value::{ValueModel, entries_model, has_key, index_of, lemma_index_of, lookup};
 use crate::egress::NetworkPolicy;
-#[cfg(verus_only)]
-use crate::network::spec_classify;
 use crate::network::{EnvFindings, Environment, classify_environment};
+#[cfg(verus_only)]
+use crate::network::{spec_classify, spec_env_in_force};
 use vstd::prelude::*;
 
 verus! {
@@ -126,6 +126,25 @@ pub fn derived_policy(
         settings_parent: None,
         entries,
     }
+}
+
+/// SR-15, NP-9. The derived policy and the account policy read one system.
+/// Tor is required exactly when the system in force is Tails or Whonix: the
+/// one the markers classify as while `network.tor.detect_environment` is on,
+/// and a plain system while it is off, which is the system `policy_check`
+/// reads (NP-9). So with detection off neither treats the system as Tails
+/// or Whonix, and with it on both do.
+pub proof fn lemma_sr15_tor_is_required_on_the_system_in_force(
+    env: EnvFindings,
+    detect_environment: bool,
+)
+    ensures
+        tor_is_required(env, detect_environment) <==> !(spec_env_in_force(
+            spec_classify(env),
+            detect_environment,
+        ) is Plain),
+        !detect_environment ==> !tor_is_required(env, detect_environment),
+{
 }
 
 /// SR-15. What the derived policy layer holds: `network.require_tor = true`
