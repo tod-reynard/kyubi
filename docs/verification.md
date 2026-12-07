@@ -5672,8 +5672,8 @@ the rest of the module"). RL-20 (`strip_after`, what the tab strip draws
 over the same batches) was specified on 2026-12-07 by the
 verus-specifier, in the frozen-spec commit "Freeze the spec of the tab
 strip over batches (RL-20)" (ledger entry "Room list (the tab strip over
-batches)"); one of its lemmas is the verus-prover's to prove, and
-`kyubi-ui` does not call it yet ([TODO.md](../TODO.md)).
+batches)"); the verus-prover proved its one open lemma the same day
+(verified), and `kyubi-ui` does not call it yet ([TODO.md](../TODO.md)).
 
 **Purpose.** The navigator browses one account at a time. Which tabs it
 shows for the browsed account, which rooms a tab lists, and which tab it
@@ -5703,7 +5703,7 @@ pub fn kept_tab(current: Tab, spaces: &[u64]) -> (tab: Tab)
 pub enum TabStep { Wait, Keep, Browse(Tab) }
 pub fn kept_tab_after(current: Tab, batch: &[DiffKind], spaces: &[u64]) -> (step: TabStep)
     ensures step == spec_kept_tab_after(current, batch@, spaces@);
-pub enum StripStep { Hold, Show }   // RL-20, as specified; one lemma not proved yet
+pub enum StripStep { Hold, Show }   // RL-20
 pub fn strip_after(batch: &[DiffKind]) -> (step: StripStep)
     ensures step == spec_strip_after(batch@),
             step is Hold <==> batch@.len() == 0 || batch@[batch@.len() - 1] is Clear,
@@ -8615,9 +8615,9 @@ A fourth decision was found while that was wired: which panel a ref
 names, when `do --panel` and `snapshot --panel` resolve one. It is CT-12
 (`find_panel`), specified on 2026-12-07 by the verus-specifier in the
 frozen-spec commit "Freeze the spec of find_panel (CT-12)" (ledger entry
-"kyubi-ctl's decisions (the panel a ref names)"). Its proof is the
-verus-prover's and is not written yet, and `kyubi-ctl`'s `find_panel`
-keeps its own comparison until it calls the core
+"kyubi-ctl's decisions (the panel a ref names)"). The verus-prover
+proved it the same day (verified), and `kyubi-ctl`'s `find_panel` keeps
+its own comparison until it calls the core
 ([TODO.md](../TODO.md)).
 
 *Sketch (as verified):*
@@ -8673,7 +8673,7 @@ pub fn open_dialogs(nodes: &[NodeSeen<'_>]) -> (dialogs: Dialogs)
             dialogs.blocking <==> dialogs.open@.len() > 0;
 ```
 
-*Sketch (CT-12, as specified; not proved yet):*
+*Sketch (CT-12, as verified):*
 
 ```rust
 pub struct PanelSeen<'a> { pub id: u64, pub view: &'a [u8] }
@@ -8888,12 +8888,12 @@ Which rows the selection may rest on is KS-35 of the
 [key-pool policy](#3-key-pool-policy), which this component reads.
 Specified on 2026-12-07 for milestone M6 by the verus-specifier, in the
 frozen-spec commit "Freeze the spec of the timeline list (TL-1 to
-TL-14)" (ledger entry "Timeline list"); the proofs of the selection's
-functions and lemmas are the verus-prover's and are not written yet, and
-nothing calls the module: the timeline panel still draws its last 50
-rows in a plain column ([TODO.md](../TODO.md)).
+TL-14)" (ledger entry "Timeline list"); the verus-prover proved the
+selection's functions and lemmas the same day (verified), and nothing
+calls the module: the timeline panel still draws its last 50 rows in a
+plain column ([TODO.md](../TODO.md)).
 
-*Sketch (as specified; the selection's proofs are open):*
+*Sketch (as verified):*
 
 ```rust
 pub enum ListDiff { Append { count: usize }, Clear, PushFront, PushBack, PopFront, PopBack,

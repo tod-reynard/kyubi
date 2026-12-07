@@ -2430,8 +2430,8 @@ with at most one request in flight. Anything that must touch the
 (visible range, loaded count and in-flight flag in, paginate or not out)
 is a `kyubi-core` decision.
 
-*Specified, 2026-12-07:* the mapping, the selection's moves and its
-place after a batch, and the trigger are
+*Specified and verified, 2026-12-07:* the mapping, the selection's moves
+and its place after a batch, and the trigger are
 [verification.md, Timeline list](verification.md#36-timeline-list) (TL-1
 to TL-14, `kyubi-core::timeline_list`); the panel does not call them
 yet. That section lists where it reads this one: a diff that names a

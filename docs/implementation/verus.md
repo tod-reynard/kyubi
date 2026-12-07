@@ -620,6 +620,31 @@ ledger entry.
 - **Verus counts each failing loop apart again**: fourteen functions of
   `timeline_list` gave 20 errors in a harness run.
 
+Found by the verus-prover's run on those three frozen specs, the same
+day:
+
+- **A loop that walks the way its specification recurs needs no lemma.**
+  For `spec_rest_from`, `spec_rest_before`, `spec_left_from` and
+  `spec_left_before` the invariant "the specification function at the
+  loop's place equals it where the loop began" proves the exec function
+  by one unfolding a step. A specification that recurs over a prefix
+  while the loop walks forward (`spec_place_of`, `spec_key_place`,
+  `ctl::spec_panel_numbered`) takes the invariant "no item before the
+  loop's place matches" and the pass's helper lemma at each return.
+- **The slice's length bound can come from a `len()` call elsewhere in
+  the function.** `move_selection`'s `at + 1` verified without a hint,
+  most likely because the function calls `rows.len()` in another arm and
+  vstd's `axiom_spec_len` is triggered by that term (inferred, not
+  isolated by a run); `selection_after`, which never calls
+  `before.len()`, needed `assert(before@.len() == before.len())` for
+  `was + 1`.
+- **A proof function that returns a value gives an `exists` its
+  witness.** `timeline_list`'s TL-10 clause (`exists` an old row with
+  the key) was proved through private lemmas that return the old row's
+  place, by the same recursion as the specification function, which puts
+  the witness's term in the proof. A lemma that states only the `exists`
+  was not tried.
+
 ## Limits and attributes
 
 From [Proof maintenance](../verification.md#proof-maintenance)
