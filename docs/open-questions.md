@@ -1327,6 +1327,51 @@ document in brackets at the end of an entry is the one that raised it.
   failed run that had passed the sign-out? [accounts-and-crypto.md,
   verification.md]
 
+- **Q223. Which edit of a custom event applies?** matrix-sdk applies no
+  edit to an event of a type it does not know, so a module's own
+  aggregation asks the core
+  ([verification.md §39](verification.md#39-custom-event-edits-and-reaction-rows),
+  CE-1 to CE-6, specified 2026-12-07; the section lists every reading).
+  (1) The core follows the Matrix specification (v1.19): of the valid
+  edits the one with the latest `origin_server_ts`, and of those with
+  one timestamp the larger event ID. matrix-sdk-ui 0.20.0 takes the edit
+  that stands last in the timeline for an `m.room.message`, and shows
+  the original when that one is invalid, where the core shows the valid
+  edit before it. So the two can differ in one timeline when edits
+  arrive out of the order of their timestamps. Follow the specification,
+  or the SDK? (2) An edit of an event that arrived encrypted counts only
+  if it arrived encrypted itself. The specification says "should";
+  without the rule a homeserver could replace what an encrypted message
+  shows. (3) An edit that could not be decrypted is passed over until it
+  can be, and nothing tells the user that a later edit is waiting.
+  Should the row say so? (4) An edit of the account's own that is still
+  on its way shows at once, the one queued last first, also over an edit
+  another of the user's devices sent meanwhile, as
+  [D67](architecture.md#decision-records) accepts for a poll response.
+  [verification.md, features-and-mscs.md]
+
+- **Q224. How is a reaction row ordered, and what does it count?** `1` …
+  `9` toggle the nth reaction of the selected event
+  ([ui-and-keyboard.md](ui-and-keyboard.md#timelineevent)), so the order
+  of a row decides what a key does. For the rows a module aggregates
+  itself the core now decides it
+  ([verification.md §39](verification.md#39-custom-event-edits-and-reaction-rows),
+  CE-7 to CE-12, specified 2026-12-07; the section lists every reading).
+  (1) The groups stand in the order of their earliest reactions, by
+  timestamp and then event ID, and so do the users within a group. A
+  reaction that is no earlier than those counted moves nothing, where an
+  order by count, which other clients use, would move a group between
+  the look and the key press. Is that the wanted order? (2)
+  matrix-sdk-ui keeps keys in the order it applied them and moves the
+  last key into the place of one that is removed; the rows of ordinary
+  messages, which kyubi does not draw yet, would get that order unless
+  they are put through the same rule. Should every reaction row use the
+  core's order? (3) The row counts `m.reaction` events alone and groups
+  by key alone; an event that is redacted has no row; a reaction of the
+  account's own that is still on its way is counted, last. (4) An emoji
+  with and without a variation selector are two keys, as the strings
+  differ. [verification.md, ui-and-keyboard.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

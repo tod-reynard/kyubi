@@ -1685,6 +1685,83 @@ What M6 built is under Done. What is left of the rules in
       the gate passes with these functions in it and the composer calls
       both.
 
+- [ ] Custom-event edits and reaction rows, for the verus-prover and
+      then a shell task. Specified 2026-12-07 by the verus-specifier as
+      the new `kyubi_core::custom_event`
+      ([verification.md §39](docs/verification.md#39-custom-event-edits-and-reaction-rows),
+      CE-1 to CE-13), in the frozen-spec commit "Freeze the spec of
+      custom-event edits and reaction rows (CE-1 to CE-13)".
+      `applied_edit` takes the item the edits name, the account's user
+      and the edits held, each with its room, sender, type and flags and
+      with where it stands in time (still on its way, or its timestamp
+      and its event ID's bytes), and answers the place of the edit that
+      applies, or none. `reaction_row` takes the item, the account's
+      user and the reactions held, and answers the row's groups: the
+      key, the places of the reactions counted, one for each user and
+      the earliest first, and the place of the account's own.
+
+      For the verus-prover, without changing a specification function, a
+      public signature or a lemma's statement (ledger entry
+      "Custom-event edits and reaction rows"), each failing on body
+      obligations alone: the private `id_before`, `stands`, `placed`,
+      `key_met` and `group_of`; `applied_edit` and `reaction_row`; and
+      the thirteen lemmas
+      `lemma_ce3_the_most_recent_valid_edit_applies`,
+      `lemma_ce4_ids_are_ordered_by_their_bytes`,
+      `lemma_ce4_the_order_of_events`, `lemma_ce5_one_edit_applies`,
+      `lemma_ce6_the_order_given_does_not_decide`,
+      `lemma_ce7_no_row_for_an_event_that_carries_none`,
+      `lemma_ce8_one_count_for_a_user_and_key`,
+      `lemma_ce8_every_counted_reaction_has_its_place`,
+      `lemma_ce9_the_earliest_first`,
+      `lemma_ce9_a_later_reaction_moves_nothing`,
+      `lemma_ce10_the_accounts_own_reaction`,
+      `lemma_ce11_the_row_is_the_only_one` and
+      `lemma_ce12_the_order_given_does_not_decide`. The private
+      `earlier`, `valid_edit`, `counted` and `reaction_before`, both
+      lemmas of CE-1, the lemma of CE-2 and
+      `lemma_ce7_only_counted_reactions_are_in_a_row` verify as
+      committed. The private functions and their contracts are the
+      specifier's proposal for the bodies and may be replaced: the
+      frozen bodies are quadratic in the number of reactions, and CE-11
+      fixes the row, so it may be built otherwise. The specifier proved
+      the lemmas of CE-1 to CE-8 and CE-10 and
+      `lemma_ce9_the_earliest_first` once, in a copy outside the
+      repository that was not kept, with one clause assumed (a group
+      holds no more places than there are reactions); the lemmas of
+      CE-11 and CE-12, `lemma_ce9_a_later_reaction_moves_nothing` and
+      every exec body were not tried.
+
+      Left for the shell, once the proofs have landed: the service of
+      [Module-side
+      aggregation](docs/features-and-mscs.md#limits-of-the-module-path),
+      which is not built, and no module needs it yet. For each item of a
+      module that asks for it, it keeps the events whose relation names
+      the item, one entry for each event ID with the facts §39 lists,
+      marks an entry when its event is redacted or decrypted, notes the
+      account's own edits and reactions when the room's send queue takes
+      them and drops a note once its echo is held or the queue reports
+      it cancelled, as the polls actor does for responses; it asks both
+      functions whenever what it holds for an item changes, with
+      everything it holds, and turns each place answered into the event
+      there at once. The renderer shows the `m.new_content` of the edit
+      answered and the groups in the order answered. Also left: tests
+      against a mock homeserver that an edit by another sender, of
+      another type and a clear edit of an encrypted event are not
+      applied, that the valid edit with the latest timestamp is whatever
+      order `/relations` and sync deliver, and that a row counts a user
+      once;
+      [Q49](docs/open-questions.md#settled-by-a-test-or-prototype)'s
+      test, which says whether matrix-sdk fills a custom item's
+      reactions and so whether the service keeps reactions at all; and
+      the owner's answers to [Q223](docs/open-questions.md#for-the-user)
+      and [Q224](docs/open-questions.md#for-the-user), which may change
+      the order of edits and of a row. What `1` … `9` do with a row's
+      `mine` (send a reaction or redact one) is not specified: the
+      toggle and `RowAction` are as they were. Done when the gate passes
+      with these functions in it and a module's renderer draws an edited
+      custom event and a reaction row through them.
+
 - [ ] Theme contrast, for the verus-prover and then a shell task.
       Specified 2026-12-07 by the verus-specifier as the new
       `kyubi_core::theme`
