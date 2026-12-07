@@ -2904,6 +2904,31 @@ What is left:
       T1a test shows a key backed up after recovery fetched for its row
       under `once-and-per-message` and not under `once`.
 
+- [ ] Cross-verifying own accounts, off by default
+  ([Cross-verifying own accounts](docs/accounts-and-crypto.md#cross-verifying-own-accounts-optional-off)).
+  Nothing is built. The two decisions were specified on 2026-12-07 by
+  the verus-specifier as `kyubi_core::key_verification`'s
+  `cross_query_permit` and `cross_sign_permit`
+  ([verification.md §25](docs/verification.md#25-verification-actions),
+  KV-9 to KV-12), in the frozen-spec commit "Freeze the spec of KV-9 to
+  KV-12". Left:
+  - for the verus-prover, without changing a specification function, a
+    `requires` or an `ensures`: the private `listed` and `key_copy`,
+    each a loop with a `decreases` and no invariant. Both public
+    functions and the three lemmas verify as committed;
+  - before anything is built: the key query and the signature upload, in
+    each direction, as rows of the egress inventory with what each
+    homeserver learns, and their review (D16);
+  - for the shell: the setting `accounts.cross_verify`; the action and
+    its dialog, with the second confirmation for a pair with a Tor
+    account; the key query taking the `CrossQueryPermit` and
+    `UserIdentity::verify` the `CrossSignPermit`, after comparing the
+    identity's master key with `permit.key()` once more; the mutual
+    direction after the core's delay; a test that neither request is
+    sent for a pair that is not listed;
+  - for the owner: the readings of
+    [Q194](docs/open-questions.md#for-the-user).
+
 - [ ] Refuse interactive verification between own accounts
       ([Cross-verifying own accounts](docs/accounts-and-crypto.md#cross-verifying-own-accounts-optional-off)).
       The design says kyubi never runs interactive verification between

@@ -14618,3 +14618,123 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the lemma above beside the two the first commit of this task leaves
   open: the gate on `kyubi-core` gives 3,298 verified and 3 errors,
   where that commit left 3,280 and 2, and `kyubi-socks` verifies.
+
+### 2026-12-07, Verification actions (cross-verifying own accounts), partly verified
+
+- **Component and properties**:
+  [25. Verification actions](verification.md#25-verification-actions),
+  in a new submodule of `kyubi-core::key_verification`, `cross`. This
+  entry continues
+  [the one on pending invites and verification actions](#2026-12-02-pending-invites-and-verification-actions-verified).
+  verification.md listed the decision since 2026-11-29 among those
+  without a section ("the cross-verify key comparison and its permission
+  to sign"). Attempted, all new: KV-9 to KV-12.
+  - KV-9 is `cross_query_permit` over `CrossFacts`, with
+    `spec_query_refusal`, `spec_listed` and `spec_over_tor`;
+    `lemma_kv9_a_query_needs_the_pairs_entry`.
+  - KV-10 is `cross_sign_permit` over the two keys' bytes, with
+    `spec_keys_refusal`; `lemma_kv10_only_equal_keys_sign`.
+  - KV-11 is the two permits: `CrossSignPermit` is made only by
+    `cross_sign_permit`, which takes a `CrossQueryPermit` by value, and
+    its type invariant keeps the compared key at 32 bytes.
+  - KV-12 is `lemma_kv12_reasons_in_order`, and the absence of a
+    precondition.
+
+  No existing specification changed.
+
+  Proved at the frozen-spec commit, without a hint: both public
+  functions, the permits' accessors, `over_tor`, and the three lemmas.
+  Not proved, left to the verus-prover, each a loop with a `decreases`
+  and no invariant that fails on its function's postcondition: the
+  private `listed` (whether the list holds the pair) and `key_copy` (the
+  copy of the compared key that the permit keeps). The two public
+  functions verify against those two contracts, so KV-9 to KV-12 are
+  proved up to them.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)); harness and effort as in
+    the first entry of this task, "Account state (the user's and the
+    actor's own edges)". The advisor (the one call that entry describes)
+    said of this one: that two absent or empty keys compare equal, so
+    "no key" must not be able to yield a permit; to read what
+    `master_key()` returns in the locked source before fixing the bytes
+    the shell hands over; and that an unread `accounts.cross_verify`
+    gives no permit. The agent had planned one function over the keys
+    and the entry; it became two, because the key query that fetches the
+    first key is itself the request the entry is to guard.
+  - Proof: not started.
+
+- **Size**: 119 exec lines and 159 proof lines (57 spec, 102 proof,
+  which are the functions' clauses and the lemmas' statements), ratio
+  1.3, in the new file. Counted by the script of the first entry of this
+  task. `fmt.rs` gained five `Debug` impls, which print a user ID and a
+  key as their lengths.
+
+- **Effort**: about 50 minutes of the session of the first entry of this
+  task, with its tests and documents. One run of the release's `verus`
+  binary on the crate's `lib.rs` with `--verify-module` for the module:
+  17 verified, 2 errors, the two loops above.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. A specification function takes a
+  struct with borrowed fields and an `Option` of a slice of structs and
+  matches on it; a specification function matches on a pair of
+  `Option<&[u8]>`; a `let ... else` over an `Option` of a slice
+  verifies. `AcctId::new` is not a `const fn` (it is declared in
+  `verus!`), so a test builds its accounts at run time.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the specifier checked
+  the specification against:
+  - the design's four steps and its settings sentence
+    ([Cross-verifying own accounts](accounts-and-crypto.md#cross-verifying-own-accounts-optional-off)):
+    step 1 is itself a request that links the accounts, so the entry is
+    asked before it, and step 2's comparison comes after;
+  - the locked source for what a master key is as bytes:
+    `UserIdentity::master_key` gives a `MasterPubkey`, whose
+    `get_first_key` gives the first Ed25519 key of the identity's key
+    map or none, and `Ed25519PublicKey::as_bytes` gives 32 bytes
+    (matrix-sdk 0.20.0, matrix-sdk-crypto 0.20.0, vodozemac 0.11.2, read
+    in the cargo registry); and `UserIdentity::verify`, which for an
+    identity of another user signs its master key with the own
+    user-signing key and uploads the signature, and for the own identity
+    does something else, which is why one user ID logged in twice is
+    refused;
+  - the two open loops, which are a linear search and a copy;
+  - answers written apart from it, in `kyubi-matrix`'s
+    `tests/cross_verify.rs`: the default and an unread setting, pairs
+    listed in either order, all sixteen pairs of policies with and
+    without the confirmation, the order of the reasons, and for the
+    comparison an absent key beside every other, keys of five other
+    lengths and a difference at each of the 32 bytes. They passed
+    against the core in a scratch crate that depends on `kyubi-core`
+    alone, where they were also linted under the workspace's lint
+    tables; CI is the first to run them in their own crate
+    ([D72](architecture.md#decision-records)).
+
+  The readings are in section 25 for the owner, and four of them are
+  [Q194](open-questions.md#for-the-user).
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: every caller: nothing cross-verifies. That the
+  key query and the signing call take their permits; that the keys
+  handed over are the two the design names; the egress review of the two
+  requests ([D16](architecture.md#decision-records)), which no proof
+  replaces.
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose, with
+  the two loops above beside the three items the earlier commits of this
+  task leave open: the gate on `kyubi-core` gives 3,315 verified and 5
+  errors, where the commit before left 3,298 and 3, and `kyubi-socks`
+  verifies. The refusal of interactive verification between two own
+  accounts, which the same section of the design asks for, is a decision
+  of its own and stays an open TODO.md item.

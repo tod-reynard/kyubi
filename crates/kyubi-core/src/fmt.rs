@@ -2203,6 +2203,61 @@ debug_variants!(crate::key_verification::FlowAction {
     Cancel
 });
 
+// Cross-verification (KV-9 to KV-12). A user ID and a key print their
+// lengths, and an account its `acct-id`'s number.
+debug_variants!(crate::key_verification::CrossRefusal {
+    Unread,
+    SameAccount,
+    SameUser,
+    NotListed,
+    Unconfirmed,
+    NoKey,
+    KeysDiffer,
+});
+
+impl fmt::Debug for crate::key_verification::CrossPair {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CrossPair")
+            .field("a", &self.a)
+            .field("b", &self.b)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::key_verification::CrossFacts<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CrossFacts")
+            .field("signer", &self.signer)
+            .field("signed", &self.signed)
+            .field("signer_user_len", &self.signer_user.len())
+            .field("signed_user_len", &self.signed_user.len())
+            .field("pairs", &self.pairs.map(<[_]>::len))
+            .field("signer_policy", &self.signer_policy)
+            .field("signed_policy", &self.signed_policy)
+            .field("linkage_confirmed", &self.linkage_confirmed)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::key_verification::CrossQueryPermit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CrossQueryPermit")
+            .field("signer", &self.signer())
+            .field("signed", &self.signed())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::key_verification::CrossSignPermit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CrossSignPermit")
+            .field("signer", &self.signer())
+            .field("signed", &self.signed())
+            .field("key_len", &self.key().len())
+            .finish()
+    }
+}
+
 impl fmt::Debug for crate::key_verification::ActionSet {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ActionSet")
