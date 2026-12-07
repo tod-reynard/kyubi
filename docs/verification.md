@@ -4078,7 +4078,7 @@ impl ReceiptWatch {
     pub fn typing_not_taken(&mut self);
 }
 
-// Added 2026-12-06 (SA-15); changed 2026-12-07 (D70), as specified.
+// Added 2026-12-06 (SA-15); changed 2026-12-07 (D70), as verified.
 pub struct Held<T> { pub waits: T, pub refused: Option<T> }
 pub fn hold_send<T>(waiting: Option<T>, arriving: T) -> (held: Held<T>)
     ensures held == spec_hold_send(waiting, arriving),
@@ -8547,7 +8547,7 @@ verus-specifier; the proofs are the verus-prover's (verified
 2026-12-07). `kyubi-ctl` calls these functions since 2026-12-07 and
 makes none of the decisions in its `main.rs` and `view.rs` itself.
 
-*Sketch (as specified):*
+*Sketch (as verified):*
 
 ```rust
 pub enum EnvRoot { Unset, Empty, Value }

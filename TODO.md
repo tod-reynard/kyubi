@@ -1369,11 +1369,22 @@ What M6 built is under Done. What is left of the rules in
       lower case; the action list); and `focus_part` passes the tree's
       nodes in document order, each with whether a panel's node stands
       above it, to `open_dialogs` and prints the dialogs it names and
-      its `blocking`. `main.rs` and `view.rs` hold none of these
-      comparisons. Left: CI's run of `tests/decisions.rs` and
+      its `blocking`. None of these arms and functions compares for
+      itself. Left: CI's run of `tests/decisions.rs` and
       `tests/ctl.rs`, neither of which has run here
       ([D72](docs/architecture.md#decision-records)); no test of
       `tests/ctl.rs` shows a dialog, so none changes with `blocking`.
+
+      Left for the verus-specifier, found 2026-12-07 while wiring the
+      above: `find_panel` (`view.rs`) still decides whether a full ref's
+      view is the view of the panel of its number, when `do --panel` and
+      `snapshot --panel` resolve a ref (the tree and the focus part look
+      the focused panel up by its bare number, which names no view). It
+      is CT-5's view rule without the focus. Inputs: the ref's number and named view as parsed (EX-5,
+      [Q155](docs/open-questions.md#for-the-user)) and the views of the
+      layout's panels; wanted: the panel of that number, when the ref
+      names no view or names that panel's view, and otherwise none. Until
+      the core has it, `find_panel` keeps the comparison.
 
       Left in `kyubi-ctl` and not specified: the parse of a ref (EX-5),
       the lower-casing before `wait layout` (EX-3), the names `empty`
