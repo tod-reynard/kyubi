@@ -388,6 +388,10 @@ pub proof fn lemma_at10_an_unprocessed_item_gets_the_permits_answer(
         spec_action(facts, inventory) is AsIs || spec_action(facts, inventory) is Ask
             || spec_action(facts, inventory) is Refuse,
 {
+    if inventory.findings.len() > 0 {
+        // The first finding is confirmed by no empty list.
+        assert(!super::spec_confirmed(Seq::<u64>::empty(), inventory.findings[0].id));
+    }
 }
 
 } // verus!

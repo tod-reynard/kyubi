@@ -704,6 +704,50 @@ AT-19); each is in its ledger entry.
   adds and removes, written beside the function and walked through a
   failed and a late input (verification.md §13, "When the shell asks").
 
+Found by the verus-prover's run on those frozen specs (M6 R3-B), the
+same day; each is in its ledger entry.
+
+- **A closed specification function of another module is uninterpreted
+  in a proof.** `egress::ice` could not prove
+  `!same_folded(turn(), turns())`, and Verus said "function is
+  uninterpreted": `same_folded` is closed in `network`. A public lemma
+  that states the body is the way in
+  (`network::lemma_np1_comparison_is_ascii_case_insensitive` gives
+  `same_folded` and `fold`). `ends_folded` had none, so `network` gained
+  a crate-private one, `lemma_ends_folded`, which `attachment::saved`
+  calls. A child module does see its parent's closed specification
+  functions: `attachment::saved` unfolds `spec_neutral` and
+  `spec_extension` of `attachment`.
+- **A pass that pushes places needs only its invariant.** For
+  `kept_places` and `ice_kept`, the invariant
+  `kept@.map_values(|i: usize| i as int) == spec(at)` proved each push
+  and the early return with no assertion; the extensional assertions
+  first written after each `push` were trimmed. The helper lemma over
+  the first `count` items needed the proof to name `before.contains(i)`
+  in the step that pushes: the induction hypothesis is triggered on
+  `contains`, and fired for the `i` at hand only once every case but the
+  pushed place reached a branch that tests `before.contains(i)` (and
+  takes the witness there). The first version tested it in an `else if`
+  after `now.contains(i)` and failed; the assertion of the term added
+  next was trimmed once the test stood on its own.
+- **One `bit_vector` assertion can cover a branch.**
+  `assert(P) by (bit_vector) requires kept == flags & 0x12;` over a
+  `let` of the masked byte proved all six clauses of AT-13's lemma for
+  one value of the flag; a constant mask of an octal literal
+  (`0o700u32 & 0o070u32`) takes one too.
+- **A trailing `proof` block was a sign of a hint not needed.** Clippy
+  refused three of them (`semicolon_if_nothing_returned`, as the finding
+  of 2026-12-05 says), and the trim pass found all three unneeded.
+- **A scripted trim pass takes few runs.** Each candidate hint is an
+  exact text the script removes from a scratch copy of the crate; with
+  every candidate removed, one run of the release's `verus` binary over
+  the eight modules (about 90 s) names the functions that fail, and
+  rounds that remove one candidate from each of those functions at a
+  time settle the rest. A last run with every removal together checks
+  that hints unneeded one by one are unneeded together. Here 76
+  candidates (assertions, lemma calls, and what their removal left
+  behind) took 16 runs, and 45 went.
+
 ## Limits and attributes
 
 From [Proof maintenance](../verification.md#proof-maintenance)

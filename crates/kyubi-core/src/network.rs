@@ -1047,6 +1047,19 @@ pub proof fn lemma_np1_comparison_is_an_equivalence(a: Seq<u8>, b: Seq<u8>, c: S
 {
 }
 
+/// What a suffix comparison reads: `a` ends in `suffix`, ASCII
+/// case-insensitively, exactly when it is at least as long and its last
+/// bytes compare equal to the suffix. For proofs in other modules, which do
+/// not see the body of `ends_folded`.
+pub(crate) proof fn lemma_ends_folded(a: Seq<u8>, suffix: Seq<u8>)
+    ensures
+        ends_folded(a, suffix) <==> a.len() >= suffix.len() && same_folded(
+            a.subrange(a.len() - suffix.len(), a.len() as int),
+            suffix,
+        ),
+{
+}
+
 /// NP-1, NP-3. The words the decision compares with, byte for byte: `https`,
 /// `http`, `socks5h`, `socks5`, `socks4` and `.onion`.
 pub proof fn lemma_np1_words_are_their_ascii_bytes()

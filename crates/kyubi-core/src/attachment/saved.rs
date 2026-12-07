@@ -21,7 +21,7 @@
 use super::{MimeKey, spec_extension, spec_neutral};
 use super::{Sniffed, extension, neutral_name};
 #[cfg(verus_only)]
-use crate::network::ends_folded;
+use crate::network::{ends_folded, fold};
 use crate::network::{ends_with_folded, utf8};
 use vstd::prelude::*;
 
@@ -142,9 +142,18 @@ fn trimmed_len(name: &[u8]) -> (end: usize)
         name@.subrange(0, end as int) == spec_trimmed(name@),
 {
     let mut end = name.len();
+    proof {
+        assert(name@.subrange(0, end as int) =~= name@);
+    }
     while end > 0 && (name[end - 1] == 0x2e || name[end - 1] == 0x20)
+        invariant
+            end <= name@.len(),
+            spec_trimmed(name@.subrange(0, end as int)) == spec_trimmed(name@),
         decreases end,
     {
+        proof {
+            assert(name@.subrange(0, end as int).drop_last() =~= name@.subrange(0, end - 1));
+        }
         end -= 1;
     }
     end
@@ -214,6 +223,9 @@ pub fn saved_name(sniffed: Sniffed, offered: &str) -> (name: String)
         !spec_shell_interpreted(vstd::utf8::encode_utf8(name@)),
         name@.len() > 0,
 {
+    proof {
+        lemma_at19_never_a_name_the_shell_interprets(sniffed, offered@);
+    }
     let bytes = utf8(offered);
     if trimmed_len(bytes) == 0 {
         return neutral_name(sniffed);
@@ -223,6 +235,11 @@ pub fn saved_name(sniffed: Sniffed, offered: &str) -> (name: String)
             let mut dotted = ".".to_owned();
             dotted.push_str(extension(mime));
             let suffix = utf8(dotted.as_str());
+            proof {
+                reveal_strlit(".");
+                assert(bytes@.subrange(0, bytes@.len() as int) =~= bytes@);
+                assert(dotted@ =~= seq!['.'] + spec_extension(mime));
+            }
             if ends_with_folded(bytes, bytes.len(), suffix) {
                 offered.to_owned()
             } else {
@@ -266,6 +283,19 @@ pub proof fn lemma_at18_the_extension_is_the_sniffed_types(sniffed: Sniffed, off
             ==> spec_saved_name(sniffed, offered) == offered || spec_saved_name(sniffed, offered)
             == offered + ".bin"@,
 {
+    let bytes = vstd::utf8::encode_utf8(offered);
+    let saved = spec_saved_name(sniffed, offered);
+    if spec_trimmed(bytes).len() > 0 {
+        match sniffed.mime {
+            Some(mime) => {
+                if !ends_folded(bytes, spec_dot_extension(mime)) {
+                    lemma_appended_extension(offered, mime);
+                    lemma_ends_in_itself(bytes, spec_dot_extension(mime));
+                }
+            },
+            None => {},
+        }
+    }
 }
 
 /// AT-19. No saved name is one the shell interprets, whatever was sniffed
@@ -310,6 +340,198 @@ pub proof fn lemma_at19_never_a_name_the_shell_interprets(sniffed: Sniffed, offe
                 dot_scf(),
             ) || ends_folded(spec_trimmed(name), dot_desktop()),
 {
+    let bytes = vstd::utf8::encode_utf8(offered);
+    if spec_trimmed(bytes).len() == 0 {
+        lemma_neutral_not_interpreted(sniffed);
+    } else {
+        match sniffed.mime {
+            Some(mime) => {
+                lemma_dot_extension_tail(mime);
+                if ends_folded(bytes, spec_dot_extension(mime)) {
+                    lemma_tail_not_interpreted(bytes, spec_dot_extension(mime));
+                } else {
+                    lemma_appended_extension(offered, mime);
+                    lemma_ends_in_itself(bytes, spec_dot_extension(mime));
+                    lemma_tail_not_interpreted(
+                        bytes + spec_dot_extension(mime),
+                        spec_dot_extension(mime),
+                    );
+                }
+            },
+            None => {
+                if spec_shell_interpreted(bytes) {
+                    let bin = vstd::utf8::encode_utf8(".bin"@);
+                    lemma_bin_tail();
+                    vstd::utf8::encode_utf8_concat(offered, ".bin"@);
+                    lemma_ends_in_itself(bytes, bin);
+                    lemma_tail_not_interpreted(bytes + bin, bin);
+                }
+            },
+        }
+    }
+}
+
+/// Whether a byte is a lowercase ASCII letter or a digit: one that folding
+/// leaves as it is, and neither a dot nor a space.
+spec fn plain_byte(b: u8) -> bool {
+    (0x61 <= b <= 0x7a) || (0x30 <= b <= 0x39)
+}
+
+/// Whether a name that ends in `tail` is safe by its last two bytes: both
+/// are plain, and together they end none of the six extensions the shell
+/// interprets (`nk`, `rl`, `ms`, `cf` and `op`).
+spec fn safe_tail(tail: Seq<u8>) -> bool {
+    &&& tail.len() >= 2
+    &&& plain_byte(tail[tail.len() - 1])
+    &&& plain_byte(tail[tail.len() - 2])
+    &&& !(tail[tail.len() - 2] == 0x6e && tail[tail.len() - 1] == 0x6b)
+    &&& !(tail[tail.len() - 2] == 0x72 && tail[tail.len() - 1] == 0x6c)
+    &&& !(tail[tail.len() - 2] == 0x6d && tail[tail.len() - 1] == 0x73)
+    &&& !(tail[tail.len() - 2] == 0x63 && tail[tail.len() - 1] == 0x66)
+    &&& !(tail[tail.len() - 2] == 0x6f && tail[tail.len() - 1] == 0x70)
+}
+
+/// A name does not end in a word when its last byte or the one before it,
+/// folded, differs from the word's.
+proof fn lemma_does_not_end_in(name: Seq<u8>, word: Seq<u8>)
+    requires
+        2 <= word.len(),
+        2 <= name.len(),
+        fold(name[name.len() - 1]) != fold(word[word.len() - 1]) || fold(name[name.len() - 2])
+            != fold(word[word.len() - 2]),
+    ensures
+        !ends_folded(name, word),
+{
+    crate::network::lemma_ends_folded(name, word);
+    if name.len() >= word.len() {
+        let sub = name.subrange(name.len() - word.len(), name.len() as int);
+        crate::network::lemma_np1_comparison_is_ascii_case_insensitive(sub, word);
+        assert(sub[word.len() - 1] == name[name.len() - 1]);
+        assert(sub[word.len() - 2] == name[name.len() - 2]);
+    }
+}
+
+/// A name that ends, in any ASCII case, in a safe tail is none the shell
+/// interprets: it ends in no dot or space, so it is its own trimmed form,
+/// and its last two bytes end none of the six extensions.
+proof fn lemma_tail_not_interpreted(name: Seq<u8>, tail: Seq<u8>)
+    requires
+        ends_folded(name, tail),
+        safe_tail(tail),
+    ensures
+        !spec_shell_interpreted(name),
+{
+    crate::network::lemma_ends_folded(name, tail);
+    let sub = name.subrange(name.len() - tail.len(), name.len() as int);
+    crate::network::lemma_np1_comparison_is_ascii_case_insensitive(sub, tail);
+    let last = name[name.len() - 1];
+    let before = name[name.len() - 2];
+    assert(sub[tail.len() - 1] == last);
+    assert(sub[tail.len() - 2] == before);
+    lemma_does_not_end_in(name, dot_lnk());
+    lemma_does_not_end_in(name, dot_url());
+    lemma_does_not_end_in(name, dot_scf());
+    lemma_does_not_end_in(name, dot_desktop());
+    lemma_does_not_end_in(name, dot_library_ms());
+    lemma_does_not_end_in(name, dot_searchconnector_ms());
+}
+
+/// Bytes followed by a tail end in that tail.
+proof fn lemma_ends_in_itself(head: Seq<u8>, tail: Seq<u8>)
+    ensures
+        ends_folded(head + tail, tail),
+{
+    crate::network::lemma_ends_folded(head + tail, tail);
+    crate::network::lemma_np1_comparison_is_an_equivalence(tail, tail, tail);
+    assert((head + tail).subrange(head.len() as int, (head + tail).len() as int) =~= tail);
+}
+
+/// The bytes of an offered name with a full stop and an extension appended
+/// are the offered name's bytes, then the full stop and the extension's.
+proof fn lemma_appended_extension(offered: Seq<char>, mime: MimeKey)
+    ensures
+        vstd::utf8::encode_utf8((offered + seq!['.']) + spec_extension(mime))
+            == vstd::utf8::encode_utf8(offered) + spec_dot_extension(mime),
+{
+    assert((offered + seq!['.']) + spec_extension(mime) =~= offered + (seq!['.'] + spec_extension(
+        mime,
+    )));
+    vstd::utf8::encode_utf8_concat(offered, seq!['.'] + spec_extension(mime));
+}
+
+/// A full stop and an extension of the allow-list are a safe tail.
+proof fn lemma_dot_extension_tail(mime: MimeKey)
+    ensures
+        safe_tail(spec_dot_extension(mime)),
+{
+    match mime {
+        MimeKey::Jpeg => reveal_strlit("jpg"),
+        MimeKey::Png => reveal_strlit("png"),
+        MimeKey::Gif => reveal_strlit("gif"),
+        MimeKey::Webp => reveal_strlit("webp"),
+        MimeKey::Heic => reveal_strlit("heic"),
+        MimeKey::Avif => reveal_strlit("avif"),
+        MimeKey::Mp4 => reveal_strlit("mp4"),
+        MimeKey::Webm => reveal_strlit("webm"),
+        MimeKey::QuickTime => reveal_strlit("mov"),
+        MimeKey::Ogg => reveal_strlit("ogg"),
+        MimeKey::Mp3 => reveal_strlit("mp3"),
+        MimeKey::M4a => reveal_strlit("m4a"),
+        MimeKey::Flac => reveal_strlit("flac"),
+        MimeKey::Wav => reveal_strlit("wav"),
+        MimeKey::Pdf => reveal_strlit("pdf"),
+        MimeKey::Zip => reveal_strlit("zip"),
+        MimeKey::Text => reveal_strlit("txt"),
+    }
+    let chars = seq!['.'] + spec_extension(mime);
+    vstd::utf8::is_ascii_chars_encode_utf8(chars);
+}
+
+/// `.bin` is a safe tail.
+proof fn lemma_bin_tail()
+    ensures
+        safe_tail(vstd::utf8::encode_utf8(".bin"@)),
+{
+    reveal_strlit(".bin");
+    let chars = ".bin"@;
+    vstd::utf8::is_ascii_chars_encode_utf8(chars);
+}
+
+/// No neutral name is one the shell interprets: each ends in a full stop
+/// and an extension of the allow-list, or in `.bin`.
+proof fn lemma_neutral_not_interpreted(sniffed: Sniffed)
+    ensures
+        !spec_shell_interpreted(vstd::utf8::encode_utf8(spec_neutral(sniffed))),
+{
+    match sniffed.mime {
+        Some(mime) => {
+            let stem = super::spec_stem(sniffed.stem);
+            assert(spec_neutral(sniffed) =~= stem + (seq!['.'] + spec_extension(mime)));
+            vstd::utf8::encode_utf8_concat(stem, seq!['.'] + spec_extension(mime));
+            lemma_dot_extension_tail(mime);
+            lemma_ends_in_itself(vstd::utf8::encode_utf8(stem), spec_dot_extension(mime));
+            lemma_tail_not_interpreted(
+                vstd::utf8::encode_utf8(spec_neutral(sniffed)),
+                spec_dot_extension(mime),
+            );
+        },
+        None => {
+            reveal_strlit("file.bin");
+            reveal_strlit("file");
+            reveal_strlit(".bin");
+            assert("file.bin"@ =~= "file"@ + ".bin"@);
+            vstd::utf8::encode_utf8_concat("file"@, ".bin"@);
+            lemma_bin_tail();
+            lemma_ends_in_itself(
+                vstd::utf8::encode_utf8("file"@),
+                vstd::utf8::encode_utf8(".bin"@),
+            );
+            lemma_tail_not_interpreted(
+                vstd::utf8::encode_utf8(spec_neutral(sniffed)),
+                vstd::utf8::encode_utf8(".bin"@),
+            );
+        },
+    }
 }
 
 } // verus!

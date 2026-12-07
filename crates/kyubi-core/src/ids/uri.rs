@@ -2143,27 +2143,8 @@ proof fn lemma_format_shape(m: UriModel)
             + format_query(m.via, m.action, true),
 {
     let query = format_query(m.via, m.action, true);
-    let encoded = to_encode(m.id.skip(1));
-    match m.event {
-        Some(event) => {
-            let event_encoded = to_encode(event.skip(1));
-            assert(format_rest(m) =~= event_of(m.event) + query);
-        },
-        None => {
-            assert(format_rest(m) =~= event_of(m.event) + query);
-        },
-    }
+    assert(format_rest(m) =~= event_of(m.event) + query);
     assert(spec_format(m) =~= matrix_scheme() + path_of(m.kind, m.id) + event_of(m.event) + query);
-}
-
-/// What `format` writes of an identifier holds no byte that ends a piece of
-/// the path of a `matrix:` URI.
-proof fn lemma_encoded_has_no_stops(s: Seq<u8>)
-    ensures
-        forall|k: int|
-            0 <= k < to_encode(s).len() ==> !is_stop(Stops::Path, #[trigger] to_encode(s)[k]),
-{
-    lemma_to_encode_bytes(s);
 }
 
 /// An identifier of a kind starts with the kind's sigil.
@@ -2241,7 +2222,6 @@ proof fn lemma_read_formatted_query(
         let end = from + item.len();
         let next = QueryModel { via: acc.via.push(name), action: acc.action };
         lemma_read_via_item(name, acc);
-        assert(read_item(item, acc) == Ok::<QueryModel, UriError>(next));
         if servers.len() == 1 && action is None {
             assert(rest.len() == 0);
             assert(acc.via.push(name) =~= acc.via + servers);
@@ -2306,7 +2286,7 @@ proof fn lemma_formatted_event(s: Seq<u8>, end: int, m: UriModel)
     assert(s.skip(type_end + 1) =~= encoded + query) by {
         assert(s.skip(type_end + 1) =~= s.skip(type_end).skip(1));
     }
-    lemma_encoded_has_no_stops(event.skip(1));
+    lemma_to_encode_bytes(event.skip(1));
     lemma_format_query_start(m.via, m.action, true);
     lemma_piece(s, type_end + 1, encoded, query, Stops::Path);
     let event_end: int = type_end + 1 + encoded.len();
@@ -2367,7 +2347,7 @@ proof fn lemma_formatted_entities(s: Seq<u8>, start: int, m: UriModel)
     assert(s.skip(type_end + 1) =~= encoded + rest) by {
         assert(s.skip(type_end + 1) =~= s.skip(type_end).skip(1));
     }
-    lemma_encoded_has_no_stops(m.id.skip(1));
+    lemma_to_encode_bytes(m.id.skip(1));
     lemma_format_query_start(m.via, m.action, true);
     lemma_piece(s, type_end + 1, encoded, rest, Stops::Path);
     let end: int = type_end + 1 + encoded.len();
@@ -2471,6 +2451,19 @@ pub proof fn lemma_id15_format_writes_what_ruma_writes(m: UriModel)
             ]
         }),
 {
+    let head = matrix_scheme() + type_word(m.kind) + seq![b'/'] + to_encode(m.id.skip(1));
+    if m.event is None && m.action is None {
+        if m.via.len() == 0 {
+            assert(spec_format(m) =~= head);
+        } else if m.via.len() == 1 {
+            assert(format_query(m.via.skip(1), m.action, false) =~= Seq::<u8>::empty());
+            assert(spec_format(m) =~= head + seq![b'?', b'v', b'i', b'a', b'='] + m.via[0]);
+        }
+    } else if m.via.len() == 0 && m.action is None {
+        assert(spec_format(m) =~= head + seq![b'/', b'e', b'/'] + to_encode(m.event->0.skip(1)));
+    } else if m.event is None && m.via.len() == 0 {
+        assert(spec_format(m) =~= head + seq![separator(true)] + action_item(m.action->0));
+    }
 }
 
 /// A server name holds no `%`, no `&` and no `#`, and is ASCII: it stands

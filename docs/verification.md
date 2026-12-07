@@ -3181,10 +3181,11 @@ either, `format()` and, since 2026-12-05, `format_matrix_to()` and the
 constructors `of_user`, `of_alias`, `of_room` and `of_event` from typed
 identifiers (ID-13, ID-14), for which each typed identifier gained
 `as_bytes()`. Since 2026-12-07 `format()` writes an identifier with
-`format_matrix_to()`'s encoding (ID-15, specified by the
-verus-specifier; ledger entry "Matrix identifier and URI parsers (the
-`matrix:` writer takes ruma's encoding)"). Its reasons are a `UriError`.
-It departs from the sketch this section had until 2026-12-05,
+`format_matrix_to()`'s encoding (ID-15, specified by the verus-specifier
+and proved by the verus-prover the same day; ledger entry "Matrix
+identifier and URI parsers (the `matrix:` writer takes ruma's
+encoding)"). Its reasons are a `UriError`. It departs from the sketch
+this section had until 2026-12-05,
 `MatrixUri { segments: Vec<Entity>, action: Option<Action>, via: Vec<ServerName> }`:
 its identifiers are UTF-8 bytes with their sigil, proved to be what the
 identifier parser of their kind accepts, and not the typed identifiers,
@@ -5412,9 +5413,9 @@ and a destination host
 [The egress decision](privacy-and-security.md#the-egress-decision)).
 Which slot a request takes is `kyubi-core::egress::isolated_slot`,
 specified on 2026-12-07 by the verus-specifier (ledger entry "Network
-decisions (isolated slots, ICE servers, previews and media)"); its
-proofs are the verus-prover's. Nothing calls it yet: `kyubi-net` refuses
-a `Tor(PerDestination)` route as not wired.
+decisions (isolated slots, ICE servers, previews and media)"), and
+proved by the verus-prover the same day. Nothing calls it yet:
+`kyubi-net` refuses a `Tor(PerDestination)` route as not wired.
 
 *Sketch (as specified):*
 
@@ -5493,7 +5494,7 @@ is written, its ICE is relay-only and the relay is reached over TLS or
 TCP alone (requirement 3 there): kyubi supplies the ICE server list
 itself, and which of the URIs the homeserver or the SFU named survive is
 `kyubi-core::egress::ice_kept`, specified on 2026-12-07 with the
-isolated slots.
+isolated slots and proved with them.
 
 *Sketch (as specified):*
 
@@ -6680,10 +6681,10 @@ sent under.
 [privacy-and-security.md's table](privacy-and-security.md#core-and-shell)
 was specified on 2026-12-07 by the verus-specifier, in three submodules
 of `kyubi-core::attachment` (ledger entry "Attachment decisions (the
-processing step)"); the proofs are the verus-prover's, and nothing calls
-the functions yet, since `kyubi-media` is empty. They are what
-`kyubi-media` asks before an item reaches the permit: what to do with
-the item, which parts of an image survive a strip, and how its
+processing step)"); the verus-prover proved them the same day, and
+nothing calls the functions yet, since `kyubi-media` is empty. They are
+what `kyubi-media` asks before an item reaches the permit: what to do
+with the item, which parts of an image survive a strip, and how its
 orientation is carried.
 
 *Sketch (as specified):*
@@ -6882,8 +6883,8 @@ given
 The name the save dialog pre-fills is
 `kyubi-core::attachment::saved_name`, specified on 2026-12-07 by the
 verus-specifier (ledger entry "Attachment decisions (the saved-file
-name)"); its proofs are the verus-prover's, and nothing calls it yet: no
-"Save as" exists.
+name)"); the verus-prover proved it the same day, and nothing calls it
+yet: no "Save as" exists.
 
 *Sketch (as specified):*
 
@@ -7244,8 +7245,9 @@ decisions"). The Unix counterpart of the ACL check, whether a mode keeps
 everyone but the owner out
 ([File permissions](privacy-and-security.md#file-permissions)), was
 specified on 2026-12-07 by the verus-specifier as ST-11 and ST-12
-(ledger entry "Storage decisions (the Unix mode)"); its proofs are the
-verus-prover's, and nothing calls it yet ([TODO.md](../TODO.md)).
+(ledger entry "Storage decisions (the Unix mode)"), and proved by the
+verus-prover the same day; nothing calls it yet
+([TODO.md](../TODO.md)).
 
 *Sketch of the mode check (as specified):*
 

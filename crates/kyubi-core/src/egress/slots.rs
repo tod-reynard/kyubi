@@ -31,7 +31,7 @@
 use super::{EgressPermit, Route, Slot};
 use crate::key_pool::AcctId;
 #[cfg(verus_only)]
-use crate::network::{dotless, same_host};
+use crate::network::{dotless, lemma_np1_same_host_is_an_equivalence, same_host};
 use crate::network::{dotless_len, is_same_host};
 use vstd::prelude::*;
 
@@ -159,9 +159,18 @@ pub fn isolated_slot(
     let count = held.len();
     let mut at: usize = 0;
     while at < count
+        invariant
+            count == held@.len(),
+            at <= count,
+            spec_isolated_route(permit@.route),
+            dotless(host@).len() > 0,
+            spec_first_serving(held@, acct, host@, at as nat) is None,
         decreases count - at,
     {
         if slot_serves(held[at], acct, host) {
+            proof {
+                lemma_first_serving_stays(held@, acct, host@, (at + 1) as nat, held@.len());
+            }
             return SlotChoice::Reuse(held[at].id);
         }
         at += 1;
@@ -189,6 +198,7 @@ pub proof fn lemma_eg21_the_slot_of_an_account_and_a_host(
                 host,
             ),
 {
+    lemma_first_serving_among(held, acct, host, held.len());
 }
 
 /// EG-21. A slot serves one account and one host. Two requests that are
@@ -214,6 +224,16 @@ pub proof fn lemma_eg21_a_slot_serves_one_account_and_one_host(
         same_host(host, other_host) ==> spec_first_serving(held, acct, host, held.len())
             == spec_first_serving(held, acct, other_host, held.len()),
 {
+    lemma_first_serving_among(held, acct, host, held.len());
+    lemma_first_serving_among(held, other_acct, other_host, held.len());
+    if let Some(place) = spec_first_serving(held, acct, host, held.len()) {
+        let found = held[place].host@;
+        lemma_np1_same_host_is_an_equivalence(found, host, other_host);
+        lemma_np1_same_host_is_an_equivalence(host, found, other_host);
+    }
+    if same_host(host, other_host) {
+        lemma_first_serving_same_host(held, acct, host, other_host, held.len());
+    }
 }
 
 /// EG-21. Opening a slot when told to keeps one slot for each pair: once the
@@ -246,6 +266,100 @@ pub proof fn lemma_eg21_an_opened_slot_is_reused(
             held.len() + 1,
         ) == spec_first_serving(held, acct, host, held.len()),
 {
+    lemma_first_serving_of_a_prefix(held, opened, acct, host, held.len());
+}
+
+/// Once one of the first `count` held slots serves an account and a host,
+/// the first serving slot among any longer prefix is the same one.
+proof fn lemma_first_serving_stays(
+    held: Seq<HeldSlot<'_>>,
+    acct: AcctId,
+    host: Seq<u8>,
+    count: nat,
+    longer: nat,
+)
+    requires
+        count <= longer <= held.len(),
+        spec_first_serving(held, acct, host, count) is Some,
+    ensures
+        spec_first_serving(held, acct, host, longer) == spec_first_serving(held, acct, host, count),
+    decreases longer - count,
+{
+    if longer > count {
+        lemma_first_serving_stays(held, acct, host, count, (longer - 1) as nat);
+    }
+}
+
+/// EG-21's clauses for the first `count` held slots: the first serving slot
+/// among them serves, and none before it does; and there is none exactly
+/// when none of them serves.
+proof fn lemma_first_serving_among(held: Seq<HeldSlot<'_>>, acct: AcctId, host: Seq<u8>, count: nat)
+    requires
+        count <= held.len(),
+    ensures
+        spec_first_serving(held, acct, host, count) matches Some(place) ==> 0 <= place < count
+            && spec_slot_serves(held[place], acct, host) && forall|j: int|
+            0 <= j < place ==> !spec_slot_serves(#[trigger] held[j], acct, host),
+        spec_first_serving(held, acct, host, count) is None <==> forall|j: int|
+            0 <= j < count ==> !spec_slot_serves(#[trigger] held[j], acct, host),
+    decreases count,
+{
+    if count > 0 {
+        lemma_first_serving_among(held, acct, host, (count - 1) as nat);
+    }
+}
+
+/// Two hosts that are the same host have the same first serving slot.
+proof fn lemma_first_serving_same_host(
+    held: Seq<HeldSlot<'_>>,
+    acct: AcctId,
+    host: Seq<u8>,
+    other_host: Seq<u8>,
+    count: nat,
+)
+    requires
+        same_host(host, other_host),
+    ensures
+        spec_first_serving(held, acct, host, count) == spec_first_serving(
+            held,
+            acct,
+            other_host,
+            count,
+        ),
+    decreases count,
+{
+    if count > 0 && count <= held.len() {
+        lemma_first_serving_same_host(held, acct, host, other_host, (count - 1) as nat);
+        let found = held[count - 1].host@;
+        lemma_np1_same_host_is_an_equivalence(host, other_host, found);
+        lemma_np1_same_host_is_an_equivalence(found, host, other_host);
+        lemma_np1_same_host_is_an_equivalence(found, other_host, host);
+    }
+}
+
+/// A slot added at the end of the list changes no first serving slot among
+/// the slots before it.
+proof fn lemma_first_serving_of_a_prefix(
+    held: Seq<HeldSlot<'_>>,
+    opened: HeldSlot<'_>,
+    acct: AcctId,
+    host: Seq<u8>,
+    count: nat,
+)
+    requires
+        count <= held.len(),
+    ensures
+        spec_first_serving(held.push(opened), acct, host, count) == spec_first_serving(
+            held,
+            acct,
+            host,
+            count,
+        ),
+    decreases count,
+{
+    if count > 0 {
+        lemma_first_serving_of_a_prefix(held, opened, acct, host, (count - 1) as nat);
+    }
 }
 
 } // verus!

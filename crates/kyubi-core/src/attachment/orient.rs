@@ -228,6 +228,10 @@ pub fn orientation_exif(transform: Transform) -> (block: Vec<u8>)
     let mut block: Vec<u8> = Vec::new();
     let mut at: usize = 0;
     while at < source.len()
+        invariant
+            source@ == spec_orientation_exif(transform),
+            at <= source@.len(),
+            block@ == source@.subrange(0, at as int),
         decreases source.len() - at,
     {
         block.push(source[at]);
@@ -279,12 +283,21 @@ pub fn orientation_of_block(bytes: &[u8]) -> (transform: Option<Transform>)
     let own = orientation_exif(transform);
     let mut at: usize = 0;
     while at < 26
+        invariant
+            bytes@.len() == 26,
+            own@ == spec_orientation_exif(transform),
+            transform == spec_transform(bytes@[19] as u16),
+            at <= 26,
+            forall|k: int| 0 <= k < at ==> bytes@[k] == own@[k],
         decreases 26 - at,
     {
         if bytes[at] != own.as_slice()[at] {
             return None;
         }
         at += 1;
+    }
+    proof {
+        assert(bytes@ =~= own@);
     }
     Some(transform)
 }
