@@ -14,6 +14,7 @@
 
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::log_events;
+use kyubi_settings::groups::KeymapPreset;
 
 /// Every linked module, frozen into the registries and checked for
 /// duplicates by `kyubi-core` (`check_registry` and `outcome`, RG-1 to
@@ -21,8 +22,11 @@ use kyubi_matrix::log_events;
 /// release build, exactly the registrations the core keeps (the first of
 /// each key), with a diagnostic
 /// for each one dropped; or a refusal to start, whose reason names every
-/// clash. `debug_build` is whether debug assertions are on.
-pub(crate) fn modules(debug_build: bool) -> Result<Modules, String> {
+/// clash. The core's own slash commands and the default bindings of
+/// `preset` go to the check first, so a module that registers one of them
+/// again is the one reported. `debug_build` is whether debug assertions
+/// are on.
+pub(crate) fn modules(debug_build: bool, preset: KeymapPreset) -> Result<Modules, String> {
     let modules = Modules::collect();
     // Each module's gate and flag agree with the rules (RG-9, RG-10), or
     // kyubi does not start.
@@ -30,7 +34,7 @@ pub(crate) fn modules(debug_build: bool) -> Result<Modules, String> {
         .check_declarations()
         .map_err(|undeclared| undeclared.to_string())?;
     let checked = modules
-        .check(debug_build)
+        .check(&kyubi_ui::features::core_defaults(preset), debug_build)
         .map_err(|refused| refused.to_string())?;
     for duplicate in &checked.duplicates {
         // The names are ones kyubi's modules declare, never a Matrix
@@ -66,14 +70,19 @@ use kyubi_feature_threads as _;
 
 #[cfg(test)]
 mod tests {
+    use kyubi_settings::groups::KeymapPreset;
+
     /// The modules this build links pass the startup duplicate check as a
-    /// debug build, which refuses on any duplicate (RG-6).
+    /// debug build, which refuses on any duplicate (RG-6), against the
+    /// core's own slash commands and default bindings of either preset.
     #[test]
     fn the_linked_modules_pass_the_startup_check() {
-        let modules = super::modules(true).expect("no registration clashes");
-        assert_eq!(
-            modules.modules().len(),
-            super::Modules::collect().modules().len()
-        );
+        for preset in [KeymapPreset::VimLike, KeymapPreset::Standard] {
+            let modules = super::modules(true, preset).expect("no registration clashes");
+            assert_eq!(
+                modules.modules().len(),
+                super::Modules::collect().modules().len()
+            );
+        }
     }
 }

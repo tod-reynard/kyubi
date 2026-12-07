@@ -661,9 +661,10 @@ fn main() -> ExitCode {
     );
     // The linked feature modules, frozen and checked for duplicates
     // before the window opens: a refusal names every clash.
-    // The default keymap's preset, which takes effect at startup.
+    // The default keymap's preset, which takes effect at startup; the
+    // check below compares the modules' bindings with its own.
     let preset = resolved_keymap_preset(&settings);
-    let modules = match features::modules(cfg!(debug_assertions)) {
+    let modules = match features::modules(cfg!(debug_assertions), preset) {
         Ok(modules) => modules,
         Err(reason) => return refuse(&reason),
     };

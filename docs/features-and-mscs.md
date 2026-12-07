@@ -222,10 +222,12 @@ that kept the ID. A type a module only reads (`EventRole::Hidden`) is
 not passed: two modules may read the same state. Slash command names and
 default bindings are passed too since 2026-12-05, a binding as its
 keystrokes with its key context, and a duplicate of either is reported
-like an action name (RG-11); the core's own commands and default
-bindings are not passed yet ([TODO.md](../TODO.md)). Registries are
-immutable after startup. The gate changes which entries are *active*; it
-does not add or remove entries.
+like an action name (RG-11). Since 2026-12-07 the core's own commands
+and the default bindings of the keymap preset in force go first
+(`CoreDefaults`, which `kyubi-ui` gives), so a module that registers one
+of them again is the registration reported. Registries are immutable
+after startup. The gate changes which entries are *active*; it does not
+add or remove entries.
 
 **Built (2026-12-03):** renderers draw with plain `gpui` elements plus a
 small widget kit that `kyubi-feature-api` defines as a trait and
@@ -575,8 +577,12 @@ fragment's predicate uses the key contexts that
 namespace. Status: **proposed**.
 
 Module fragments must not collide with each other or with core defaults
-in the same context. A test loads every compiled module's fragments into
-one keymap and fails on a duplicate (context, keystrokes) pair.
+in the same context. The startup check finds a duplicate (context,
+keystrokes) pair, with the core's defaults of the preset in force passed
+first (since 2026-12-07), and `kyubi`'s test runs it over every linked
+module against both presets' defaults. Two spellings of one keystroke,
+or two predicates that match one panel, are the conflict checker's
+([ui-and-keyboard.md](ui-and-keyboard.md#conflict-detection)).
 
 ### Settings contributions
 
@@ -648,10 +654,11 @@ boundary; any rule it applies to the arguments beyond splitting them is
 a core function it calls. A command name already taken by the core or
 another module is a startup error. Since 2026-12-05 the startup check
 finds a name two modules register (RG-11, reported like an action name:
-a debug build refuses, a release build keeps the first); a clash with a
-command of the core's is not found yet. Commands of inactive modules
-complete with a "not available in this room" hint instead of
-disappearing, so the user learns why. Status: **proposed**.
+a debug build refuses, a release build keeps the first), and since
+2026-12-07 one a module takes from the core, whose commands go to the
+check first; the composer has no command of its own yet. Commands of
+inactive modules complete with a "not available in this room" hint
+instead of disappearing, so the user learns why. Status: **proposed**.
 
 ### Account lifecycle hooks
 

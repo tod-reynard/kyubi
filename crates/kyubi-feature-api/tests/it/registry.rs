@@ -14,7 +14,7 @@ use kyubi_feature_api::gate::{
     DestinationClass, EgressNeed, Gate, Maturity, RoomPredicate, ServerRequirement, TransportNeeds,
 };
 use kyubi_feature_api::keys::KeyBindingSpec;
-use kyubi_feature_api::registry::Modules;
+use kyubi_feature_api::registry::{CoreDefaults, Modules};
 use kyubi_feature_api::render::{Rendered, RendererKey, RendererRegistry};
 use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, feature_flag};
 use kyubi_settings::{MergeKind, Scope, SettingGroup};
@@ -290,7 +290,8 @@ static GAMMA: Gamma = Gamma;
 #[test]
 fn clean_registries_pass_the_check() {
     for debug in [true, false] {
-        let Ok(checked) = Modules::freeze([&ALPHA as &dyn FeatureModule, &BETA]).check(debug)
+        let Ok(checked) = Modules::freeze([&ALPHA as &dyn FeatureModule, &BETA])
+            .check(&CoreDefaults::default(), debug)
         else {
             panic!("clean registries are not refused");
         };
@@ -303,7 +304,8 @@ fn clean_registries_pass_the_check() {
 /// registration in a release build, with a diagnostic (RG-6).
 #[test]
 fn a_duplicate_refuses_debug_and_keeps_the_first_in_release() {
-    let refused = Modules::freeze([&ALPHA as &dyn FeatureModule, &GAMMA]).check(true);
+    let refused = Modules::freeze([&ALPHA as &dyn FeatureModule, &GAMMA])
+        .check(&CoreDefaults::default(), true);
     let Err(refused) = refused else {
         panic!("a debug build refuses a duplicate");
     };
@@ -314,7 +316,9 @@ fn a_duplicate_refuses_debug_and_keeps_the_first_in_release() {
          `m.alpha.response` of `alpha`"
     );
 
-    let Ok(checked) = Modules::freeze([&GAMMA as &dyn FeatureModule, &ALPHA]).check(false) else {
+    let Ok(checked) = Modules::freeze([&GAMMA as &dyn FeatureModule, &ALPHA])
+        .check(&CoreDefaults::default(), false)
+    else {
         panic!("a release build keeps the first registration");
     };
     assert_eq!(checked.duplicates.len(), 1);
@@ -378,7 +382,8 @@ static BETA_TOO: BetaToo = BetaToo;
 /// build; the second's action is the second of its key and is dropped too.
 #[test]
 fn a_module_registered_twice_keeps_the_first() {
-    let Ok(checked) = Modules::freeze([&BETA as &dyn FeatureModule, &BETA, &GAMMA]).check(false)
+    let Ok(checked) = Modules::freeze([&BETA as &dyn FeatureModule, &BETA, &GAMMA])
+        .check(&CoreDefaults::default(), false)
     else {
         panic!("no renderer clashes");
     };
@@ -400,8 +405,8 @@ fn a_module_registered_twice_keeps_the_first() {
 /// its action and event type, each the first of its key, stay.
 #[test]
 fn a_release_build_keeps_exactly_the_cores_kept_list() {
-    let Ok(checked) =
-        Modules::freeze([&BETA as &dyn FeatureModule, &BETA_TOO, &GAMMA]).check(false)
+    let Ok(checked) = Modules::freeze([&BETA as &dyn FeatureModule, &BETA_TOO, &GAMMA])
+        .check(&CoreDefaults::default(), false)
     else {
         panic!("no renderer clashes");
     };
@@ -438,7 +443,7 @@ fn a_release_build_keeps_exactly_the_cores_kept_list() {
     assert_eq!(table.first().map(|e| e.module), Some(0));
     // A debug build refuses the same registries.
     let refused = Modules::freeze([&BETA as &dyn FeatureModule, &BETA_TOO, &GAMMA])
-        .check(true)
+        .check(&CoreDefaults::default(), true)
         .expect_err("a debug build refuses a duplicate");
     assert_eq!(refused.0.len(), 1);
 }
@@ -447,7 +452,8 @@ fn a_release_build_keeps_exactly_the_cores_kept_list() {
 #[test]
 fn a_renderer_clash_refuses_every_build() {
     for debug in [true, false] {
-        let refused = Modules::freeze([&ALPHA as &dyn FeatureModule, &ALPHA]).check(debug);
+        let refused = Modules::freeze([&ALPHA as &dyn FeatureModule, &ALPHA])
+            .check(&CoreDefaults::default(), debug);
         let Err(refused) = refused else {
             panic!("a renderer clash is refused");
         };
@@ -543,7 +549,7 @@ static EPSILON: Epsilon = Epsilon;
 #[test]
 fn a_command_or_binding_registered_twice_is_reported_like_an_action() {
     let refused = Modules::freeze([&DELTA as &dyn FeatureModule, &EPSILON])
-        .check(true)
+        .check(&CoreDefaults::default(), true)
         .expect_err("a debug build refuses a duplicate");
     let said: Vec<String> = refused.0.iter().map(ToString::to_string).collect();
     assert_eq!(
@@ -556,7 +562,9 @@ fn a_command_or_binding_registered_twice_is_reported_like_an_action() {
         ]
     );
 
-    let Ok(checked) = Modules::freeze([&EPSILON as &dyn FeatureModule, &DELTA]).check(false) else {
+    let Ok(checked) = Modules::freeze([&EPSILON as &dyn FeatureModule, &DELTA])
+        .check(&CoreDefaults::default(), false)
+    else {
         panic!("a release build keeps the first registration");
     };
     assert_eq!(checked.duplicates.len(), 2);
@@ -583,11 +591,105 @@ fn a_command_or_binding_registered_twice_is_reported_like_an_action() {
 /// command clashes with nothing of another kind.
 #[test]
 fn one_keystroke_in_two_contexts_is_no_clash() {
-    let Ok(checked) = Modules::freeze([&ALPHA as &dyn FeatureModule, &DELTA]).check(true) else {
+    let Ok(checked) = Modules::freeze([&ALPHA as &dyn FeatureModule, &DELTA])
+        .check(&CoreDefaults::default(), true)
+    else {
         panic!("`g a` in `Timeline` and in `Composer` do not clash");
     };
     assert_eq!(checked.duplicates, []);
     assert_eq!(checked.modules.bindings().len(), 3);
+}
+
+/// The core's own slash commands and default bindings go to the check
+/// first, so a module that registers one of them again is the one
+/// reported: a debug build refuses, and a release build drops the
+/// module's and keeps the core's, whatever order the modules link in.
+#[test]
+fn a_module_that_registers_a_core_default_again_is_reported() {
+    let core = CoreDefaults {
+        commands: vec!["poll"],
+        bindings: vec![("Workspace", "ctrl-q"), ("Timeline", "g d")],
+    };
+    let refused = Modules::freeze([&DELTA as &dyn FeatureModule])
+        .check(&core, true)
+        .expect_err("a debug build refuses a clash with the core");
+    let said: Vec<String> = refused.0.iter().map(ToString::to_string).collect();
+    assert_eq!(
+        said,
+        [
+            "slash command `/poll` of `delta` is already registered as slash command `/poll` \
+             of the core",
+            "binding `g d` in `Timeline` of `delta` is already registered as binding `g d` in \
+             `Timeline` of the core"
+        ]
+    );
+
+    for modules in [
+        Modules::freeze([&DELTA as &dyn FeatureModule, &ALPHA]),
+        Modules::freeze([&ALPHA as &dyn FeatureModule, &DELTA]),
+    ] {
+        let Ok(checked) = modules.check(&core, false) else {
+            panic!("a release build keeps the core's registration");
+        };
+        let kept: Vec<String> = checked
+            .duplicates
+            .iter()
+            .map(|d| d.kept.to_string())
+            .collect();
+        assert_eq!(
+            kept,
+            [
+                "slash command `/poll` of the core",
+                "binding `g d` in `Timeline` of the core"
+            ]
+        );
+        assert_eq!(
+            checked.modules.commands().len(),
+            0,
+            "the module's is dropped"
+        );
+        let bindings: Vec<(&str, &str, &str)> = checked
+            .modules
+            .bindings()
+            .iter()
+            .map(|(module, b)| (module.as_str(), b.context, b.keystrokes))
+            .collect();
+        assert_eq!(
+            bindings,
+            [("alpha", "Timeline", "g a"), ("delta", "Composer", "g a")],
+            "only the binding the core holds is dropped"
+        );
+    }
+}
+
+/// A key the core's own defaults hold twice is reported, and drops none
+/// of the modules' registrations, whose positions are in other lists.
+#[test]
+fn a_core_duplicate_drops_nothing_of_the_modules() {
+    let core = CoreDefaults {
+        commands: Vec::new(),
+        bindings: vec![("Timeline", "x"), ("Timeline", "x")],
+    };
+    let refused = Modules::freeze([&DELTA as &dyn FeatureModule])
+        .check(&core, true)
+        .expect_err("a debug build refuses any duplicate");
+    assert_eq!(
+        refused
+            .0
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>(),
+        [
+            "binding `x` in `Timeline` of the core is already registered as binding `x` in \
+          `Timeline` of the core"
+        ]
+    );
+    let Ok(checked) = Modules::freeze([&DELTA as &dyn FeatureModule]).check(&core, false) else {
+        panic!("a release build goes on");
+    };
+    assert_eq!(checked.duplicates.len(), 1);
+    assert_eq!(checked.modules.commands().len(), 1);
+    assert_eq!(checked.modules.bindings().len(), 2);
 }
 
 /// A module whose one item type is a state event, which only its claim

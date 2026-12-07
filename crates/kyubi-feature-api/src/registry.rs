@@ -17,8 +17,13 @@
 //! passes are module IDs, the names of item and aggregation event types,
 //! action names, renderer keys, slash command names and default bindings
 //! (keystrokes in a key context, RG-11), in [`Modules::registrations`]
-//! order. The core's own slash commands and default bindings are not
-//! passed: this crate does not see them (TODO.md).
+//! order. Ahead of them it passes the core's own slash commands and
+//! default bindings, which `kyubi-ui` gives as [`CoreDefaults`]: the
+//! core's are the first of their keys, so a module that registers one of
+//! them again is the one reported. Bindings are compared as text there;
+//! two spellings of one keystroke, or two predicates that match one panel,
+//! are the keymap conflict checker's to find (ui-and-keyboard.md, Conflict
+//! detection).
 
 use std::sync::Arc;
 
@@ -126,34 +131,69 @@ pub enum Registered {
     },
 }
 
-/// One registration, with the module that made it.
+/// Who made a registration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Owner {
+    /// The core: one of [`CoreDefaults`]. Its registrations are never
+    /// dropped from the registries, which do not hold them.
+    Core,
+    /// A feature module.
+    Module(ModuleId),
+}
+
+impl std::fmt::Display for Owner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Core => f.write_str("the core"),
+            Self::Module(id) => write!(f, "`{}`", id.as_str()),
+        }
+    }
+}
+
+/// The core's own slash commands and default bindings, as text: what
+/// [`Modules::check`] passes to the core's check ahead of every module's
+/// registrations. `kyubi-ui` gives them, for the keymap preset in force.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CoreDefaults {
+    /// Every slash command name of the composer's own, without the slash.
+    pub commands: Vec<&'static str>,
+    /// Every default binding, as (context, keystrokes), each as the
+    /// default keymap writes it.
+    pub bindings: Vec<(&'static str, &'static str)>,
+}
+
+/// One registration, with who made it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Registration {
-    /// The module.
-    pub module: ModuleId,
+    /// The core or the module.
+    pub owner: Owner,
     /// What it names.
     pub what: Registered,
     /// Its position in its own list: the module's in [`Modules::modules`],
     /// the name's in [`Modules::event_names`], the action's in
     /// [`Modules::actions`], the renderer's in [`Modules::renderers`], the
     /// command's in [`Modules::commands`], the binding's in
-    /// [`Modules::bindings`].
+    /// [`Modules::bindings`]; for the core's, the command's or binding's in
+    /// [`CoreDefaults`].
     at: usize,
 }
 
 impl std::fmt::Display for Registration {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let module = self.module.as_str();
+        let owner = self.owner;
         match self.what {
-            Registered::Module => write!(f, "module `{module}`"),
-            Registered::EventType { name, .. } => write!(f, "event type `{name}` of `{module}`"),
-            Registered::Action(name) => write!(f, "action `{name}` of `{module}`"),
-            Registered::Renderer(key) => write!(f, "renderer `{}` of `{module}`", key.name()),
-            Registered::Command(name) => write!(f, "slash command `/{name}` of `{module}`"),
+            Registered::Module => match owner {
+                Owner::Core => f.write_str("the core"),
+                Owner::Module(id) => write!(f, "module `{}`", id.as_str()),
+            },
+            Registered::EventType { name, .. } => write!(f, "event type `{name}` of {owner}"),
+            Registered::Action(name) => write!(f, "action `{name}` of {owner}"),
+            Registered::Renderer(key) => write!(f, "renderer `{}` of {owner}", key.name()),
+            Registered::Command(name) => write!(f, "slash command `/{name}` of {owner}"),
             Registered::Binding {
                 context,
                 keystrokes,
-            } => write!(f, "binding `{keystrokes}` in `{context}` of `{module}`"),
+            } => write!(f, "binding `{keystrokes}` in `{context}` of {owner}"),
         }
     }
 }
@@ -161,10 +201,14 @@ impl std::fmt::Display for Registration {
 impl Registration {
     /// The registration as the core's check takes it.
     fn key(&self) -> RegistryKey {
+        let module = match self.owner {
+            Owner::Core => "",
+            Owner::Module(id) => id.as_str(),
+        };
         // Only a binding has a context; the core reads it for no other
         // kind (RG-11).
         let (kind, name, context) = match self.what {
-            Registered::Module => (KeyKind::Module, self.module.as_str(), ""),
+            Registered::Module => (KeyKind::Module, module, ""),
             Registered::EventType { kind, name } => (KeyKind::Event(kind.to_core()), name, ""),
             Registered::Action(name) => (KeyKind::Action, name, ""),
             Registered::Renderer(key) => (KeyKind::Renderer(key.slot()), key.name(), ""),
@@ -333,7 +377,7 @@ impl Modules {
         let mut out = Vec::new();
         for (at, m) in self.modules.iter().enumerate() {
             out.push(Registration {
-                module: m.id,
+                owner: Owner::Module(m.id),
                 what: Registered::Module,
                 at,
             });
@@ -341,7 +385,7 @@ impl Modules {
         for (at, e) in self.event_names.iter().enumerate() {
             if e.role != EventRole::Hidden {
                 out.push(Registration {
-                    module: e.module,
+                    owner: Owner::Module(e.module),
                     what: Registered::EventType {
                         kind: e.kind,
                         name: e.name,
@@ -352,28 +396,28 @@ impl Modules {
         }
         for (at, a) in self.actions.iter().enumerate() {
             out.push(Registration {
-                module: a.module,
+                owner: Owner::Module(a.module),
                 what: Registered::Action(a.name),
                 at,
             });
         }
         for (at, r) in self.renderers.iter().enumerate() {
             out.push(Registration {
-                module: r.module,
+                owner: Owner::Module(r.module),
                 what: Registered::Renderer(r.key),
                 at,
             });
         }
         for (at, (module, command)) in self.commands.iter().enumerate() {
             out.push(Registration {
-                module: *module,
+                owner: Owner::Module(*module),
                 what: Registered::Command(command.name),
                 at,
             });
         }
         for (at, (module, binding)) in self.bindings.iter().enumerate() {
             out.push(Registration {
-                module: *module,
+                owner: Owner::Module(*module),
                 what: Registered::Binding {
                     context: binding.context,
                     keystrokes: binding.keystrokes,
@@ -384,10 +428,42 @@ impl Modules {
         out
     }
 
-    /// The core's report on the registrations: each dropped one with the
-    /// one it lost to, the registrations it keeps, and what startup does.
-    fn report(&self, debug_build: bool) -> Report {
-        let registrations = self.registrations();
+    /// The core's slash commands and default bindings, then every
+    /// registration of the modules ([`Self::registrations`]): the list the
+    /// startup check reads, with the core's first of their keys.
+    fn registrations_after(&self, core: &CoreDefaults) -> Vec<Registration> {
+        let commands = core
+            .commands
+            .iter()
+            .enumerate()
+            .map(|(at, name)| Registration {
+                owner: Owner::Core,
+                what: Registered::Command(name),
+                at,
+            });
+        let bindings = core
+            .bindings
+            .iter()
+            .enumerate()
+            .map(|(at, (context, keystrokes))| Registration {
+                owner: Owner::Core,
+                what: Registered::Binding {
+                    context,
+                    keystrokes,
+                },
+                at,
+            });
+        commands
+            .chain(bindings)
+            .chain(self.registrations())
+            .collect()
+    }
+
+    /// The core's report on the registrations, the core's own defaults
+    /// first: each dropped one with the one it lost to, the registrations
+    /// it keeps, and what startup does.
+    fn report(&self, core: &CoreDefaults, debug_build: bool) -> Report {
+        let registrations = self.registrations_after(core);
         let keys: Vec<RegistryKey> = registrations.iter().map(Registration::key).collect();
         let check = kyubi_core::registry::check_registry(&keys);
         // The core's positions are in the list it was given.
@@ -419,10 +495,18 @@ impl Modules {
     /// `outcome`, RG-1 to RG-8), and carries the answer out. `debug_build`
     /// is whether the build has debug assertions on.
     ///
+    /// `core` holds the core's own slash commands and default bindings,
+    /// which go to the check ahead of every module's: each is the first
+    /// of its key, so a module that registers one of them again is the
+    /// registration reported, refused in a debug build and dropped in a
+    /// release build. The core's own are never dropped: the registries do
+    /// not hold them, and a duplicate among them is reported like any
+    /// other.
+    ///
     /// When startup goes on with the first registration of each key, the
-    /// registries keep exactly the registrations the core lists as kept
-    /// and nothing else is dropped (RG-2, RG-6). A module whose ID was
-    /// registered twice loses only that registration: its event types,
+    /// registries keep exactly the modules' registrations the core lists
+    /// as kept and nothing else is dropped (RG-2, RG-6). A module whose ID
+    /// was registered twice loses only that registration: its event types,
     /// actions and renderers stay when each is the first of its key, and
     /// belong from then on to the module that kept the ID.
     ///
@@ -430,12 +514,12 @@ impl Modules {
     ///
     /// [`Refused`] when the core refuses to start: any duplicate in a debug
     /// build, and two renderers for one key in every build.
-    pub fn check(self, debug_build: bool) -> Result<Checked, Refused> {
+    pub fn check(self, core: &CoreDefaults, debug_build: bool) -> Result<Checked, Refused> {
         let Report {
             duplicates,
             kept,
             outcome,
-        } = self.report(debug_build);
+        } = self.report(core, debug_build);
         match outcome {
             RegistryOutcome::Clean => Ok(Checked {
                 modules: self,
@@ -451,10 +535,15 @@ impl Modules {
 
     /// The registries with only the `kept` registrations among those the
     /// check reads. What the check does not read (event-type tables and
-    /// settings) stays as it is.
+    /// settings) stays as it is. The core's registrations among `kept` are
+    /// not the registries' and change nothing: their positions are in
+    /// [`CoreDefaults`].
     fn keep_only(mut self, kept: &[Registration]) -> Self {
         let positions = |of: fn(&Registered) -> bool| -> Vec<usize> {
-            kept.iter().filter(|r| of(&r.what)).map(|r| r.at).collect()
+            kept.iter()
+                .filter(|r| matches!(r.owner, Owner::Module(_)) && of(&r.what))
+                .map(|r| r.at)
+                .collect()
         };
         let modules = positions(|w| matches!(w, Registered::Module));
         let names = positions(|w| matches!(w, Registered::EventType { .. }));

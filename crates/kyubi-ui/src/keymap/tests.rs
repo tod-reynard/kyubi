@@ -3,12 +3,15 @@
 
 //! Tests of the default keymap's two presets: every row loads, binding a
 //! preset adds exactly its rows, the `standard` preset has no bare-key or
-//! `space` binding and has D50's chords.
+//! `space` binding and has D50's chords, and each preset's rows are free
+//! of duplicates in the startup check.
 
 use gpui::TestAppContext;
+use kyubi_feature_api::FeatureModule;
+use kyubi_feature_api::registry::Modules;
 use kyubi_settings::groups::KeymapPreset;
 
-use super::{DefaultFailures, bind_preset, defaults};
+use super::{DefaultFailures, bind_preset, defaults, texts};
 
 const PRESETS: [KeymapPreset; 2] = [KeymapPreset::VimLike, KeymapPreset::Standard];
 
@@ -83,5 +86,21 @@ fn the_standard_preset_has_the_chords_of_d50() {
     for chord in chords {
         assert!(standard.contains(&chord), "{chord:?}");
         assert!(!vim.contains(&chord), "{chord:?}");
+    }
+}
+
+/// Each preset's rows, with the composer's own slash commands, pass the
+/// startup duplicate check alone as a debug build, which refuses on any
+/// duplicate (RG-6): the core's own registrations never clash with one
+/// another.
+#[test]
+fn each_presets_defaults_pass_the_startup_check() {
+    for preset in PRESETS {
+        let core = crate::features::core_defaults(preset);
+        assert_eq!(core.bindings, texts(preset));
+        let none: [&'static dyn FeatureModule; 0] = [];
+        if let Err(refused) = Modules::freeze(none).check(&core, true) {
+            panic!("{preset:?}: {refused}");
+        }
     }
 }

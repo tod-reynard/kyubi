@@ -9509,21 +9509,22 @@ kind; that two bindings which differ as text but mean the same (another
 spelling of a keystroke, `secondary-` against the modifier it resolves
 to, two predicates that both match one panel) are found, which this
 check does not try (keymap conflict findings are to fold into
-[15. Keyboard tools](#15-keyboard-tools)); and the core's own commands
-and default bindings, which `kyubi-feature-api` does not see and so does
-not pass, so a module's clash with one of them is not reported. For RG-9
-and RG-10 (asked at startup by `kyubi-feature-api`'s `declaration`
-module since 2026-12-05): that the startup check gives each module's
-`Gate::egress`, transport, maturity and flag metadata as the module
-declares them, with `ModuleFlag` exactly for a switch that is the
-module's own `features.<id>` key, and refuses to start on a declaration
-that is not `sound`; that a module asks for permits only for entries it
-declared, which no startup check can see. For RG-12: that the shell
-reports `Registered` exactly for a setting the module registers under
-its own `features.<id>` key, with the default its metadata gives and its
-merge kind by name. `DeepMerge` and `Union` have no meaning for a
-boolean flag and are read as `replace`, a reading for the owner to
-confirm.
+[15. Keyboard tools](#15-keyboard-tools)); and that the shell passes the
+core's own commands and default bindings, those of the keymap preset in
+force, ahead of every module's (since 2026-12-07, `CoreDefaults`), so a
+module's clash with one of them is reported against the core's, which
+are never dropped. For RG-9 and RG-10 (asked at startup by
+`kyubi-feature-api`'s `declaration` module since 2026-12-05): that the
+startup check gives each module's `Gate::egress`, transport, maturity
+and flag metadata as the module declares them, with `ModuleFlag` exactly
+for a switch that is the module's own `features.<id>` key, and refuses
+to start on a declaration that is not `sound`; that a module asks for
+permits only for entries it declared, which no startup check can see.
+For RG-12: that the shell reports `Registered` exactly for a setting the
+module registers under its own `features.<id>` key, with the default its
+metadata gives and its merge kind by name. `DeepMerge` and `Union` have
+no meaning for a boolean flag and are read as `replace`, a reading for
+the owner to confirm.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
