@@ -2999,12 +2999,24 @@ What is left:
       `unmatched_reports_are_bounded` (compiled under `just quick`; CI's
       test job is their first run);
 
-    - a T1a check of two toggles in quick succession against tuwunel.
+    - a T1a check of two toggles in quick succession against tuwunel:
+      built 2026-12-07 (M6 R9-B) in `kyubi-e2e`'s `polls::round`, run by
+      both rounds: over the account's own ballot of both answers it
+      toggles the first and then the second without waiting for an echo,
+      and the poll ends with no answer counted, which only a second
+      toggle that started from the first one's queued ballot gives. Not
+      run here (the disk allows no `just e2e` build); CI's `real` tier
+      is its first run.
   - A poll that roots a thread shows no thread part in the room timeline
     (the threads item).
-  - An a11y-tier step that reads a poll row's label from the live
-    window: the label is tested in `kyubi-feature-polls` and drawn by
-    `module_rows::prepare_in`, not read through `kyubi-ctl a11y`.
+  - An a11y step that reads a poll row's label from the live window:
+    built 2026-12-07 (M6 R9-B) in the GUI tier's `poll_dialog` step
+    (`kyubi-e2e`'s `gui.rs`, `poll_row_label`), since the `a11y` tier
+    runs the `empty` fixture, which has no poll: once the account's own
+    poll row shows, GPUI's tree (`kyubi-ctl a11y dump --unredacted`)
+    holds a node labelled `poll, open: Lunch?`, the polls module's label
+    as `module_rows::prepare_in` draws it. Not run here; CI's
+    `gui-linux` job is its first run.
 
 ## Spikes that settle open questions
 

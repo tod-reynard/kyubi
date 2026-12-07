@@ -1125,7 +1125,8 @@ fn pinned_mark(ctl: &Ctl, reply: &str) {
 /// The poll dialog in the automation snapshot (polls module): `polls::Create`
 /// with no question opens it in account 1's `general` panel, the snapshot
 /// follows the question and the answers as they are drafted, and sending
-/// closes it and puts the account's own poll in the timeline.
+/// closes it and puts the account's own poll in the timeline, whose row's
+/// accessible label GPUI's tree then holds.
 fn poll_dialog(ctl: &Ctl) {
     focus_room(ctl, 1, "general");
     let own_rows = |s: &Value| {
@@ -1167,6 +1168,43 @@ fn poll_dialog(ctl: &Ctl) {
     ctl.until("the account's own poll row", Duration::from_secs(60), |s| {
         (own_rows(s)? > before).then_some(())
     });
+    // The row's accessible label, read from the live window: the poll's
+    // own after its sender's name.
+    let label = poll_row_label(ctl, "Lunch?");
+    assert!(
+        !label.starts_with("poll"),
+        "the label names the row's sender first: {label:?}"
+    );
+}
+
+/// Waits until GPUI's accessibility tree (`kyubi-ctl a11y dump`) holds a
+/// node labelled as the polls module labels the row of an open poll that
+/// asks `question` (`render::label`, drawn by `module_rows::prepare_in`:
+/// "sender, poll, open: question, N voted"), and returns that label. The
+/// count of voters changes as the back-fill ends, so only the start is
+/// matched.
+fn poll_row_label(ctl: &Ctl, question: &str) -> String {
+    use super::a11y;
+    let wanted = format!("poll, open: {question}");
+    let started = Instant::now();
+    loop {
+        let dump = ctl.run(&["a11y", "dump", "--unredacted"]);
+        let labels: Vec<String> = a11y::nodes(&dump).map_or_else(Vec::new, |nodes| {
+            nodes
+                .values()
+                .map(|n| a11y::label(n).to_owned())
+                .filter(|l| l.contains("poll"))
+                .collect()
+        });
+        if let Some(label) = labels.iter().find(|l| l.contains(&wanted)) {
+            return label.clone();
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "no node labelled {wanted:?} in GPUI's tree; labels naming a poll: {labels:?}"
+        );
+        pause(Duration::from_millis(250));
+    }
 }
 
 /// The focused panel's model, if the focused panel is `account`'s timeline

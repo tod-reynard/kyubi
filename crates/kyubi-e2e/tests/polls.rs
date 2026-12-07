@@ -8,7 +8,8 @@
 //! ends the poll once the peer makes it a moderator, a vote after the end
 //! does not count, and a poll kyubi starts shows on its own row, where it
 //! votes for both answers of a poll of two selections, one toggle at a
-//! time. A poll started in a thread shows its tally in the thread's
+//! time, then takes both back with two toggles in quick succession, the
+//! second starting from the ballot the first queued. A poll started in a thread shows its tally in the thread's
 //! timeline and takes a vote there. The same round runs in an encrypted
 //! room, where the row's JSON is the decrypted event (Q48).
 
@@ -466,6 +467,31 @@ async fn round(kind: RoomKind) {
             })
             .await;
     }
+
+    // Two toggles in quick succession, the second sent before the
+    // first's echo is awaited: it starts from the ballot the first one
+    // queued (PL-19, D67). Over the ballot of both answers, toggling the
+    // first sends the second alone, and toggling the second then sends
+    // none, so the poll ends with nothing counted. A second toggle that
+    // started from the tally would send the first answer back, and the
+    // counts would never both be 0.
+    for number in [1, 2] {
+        let action = Vote {
+            row: Some(own_row.0),
+            answer: None,
+            number: Some(number),
+        };
+        let made =
+            vote_command(&action, kyubi.handle.acct(), Some(room), resolution).expect("a command");
+        command(&kyubi, |done| with_reply(made, done))
+            .await
+            .expect("the quick toggle is queued");
+    }
+    kyubi
+        .until("both quick toggles counted", |k| {
+            view(k, &own_question).is_some_and(|v| !v.voted && counts(&v) == [Some(0), Some(0)])
+        })
+        .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
