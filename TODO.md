@@ -1276,16 +1276,66 @@ What M6 built is under Done. What is left of the rules in
       the first push that touches a manifest or the lockfile; the insta
       commit of 2026-12-06 does). The bare scan's liveness asks the
       endpoint for `hello`, until the single-instance lock is designed.
-      Four small decisions `kyubi-ctl` makes over plain data are the
-      core's by D15 and wait for the verus-prover: the order in which a
-      call chooses its root (`--data-root`, `--fixture`/`--instance`,
-      `KYUBI_DATA_ROOT`, the bare scan; one live candidate, none or
-      several), which live roots the scan keeps (`--pid`), and the
-      `wait` conditions over a snapshot (`text`, `gone`, `focus`,
-      `account`, `revision`) and over the layout text and the action
-      list (`layout`, `action`). The two `kyubi-core`
-      decisions the shell held or borrowed, the reveal decision and the
-      settle rule, are in the core since 2026-12-05 (under Done).
+      The decisions `kyubi-ctl` makes over plain data are the core's by
+      D15. Specified 2026-12-07 as `kyubi-core::ctl`
+      ([verification.md §35](docs/verification.md#35-kyubi-ctls-decisions),
+      CT-1 to CT-11), in the frozen-spec commit "Freeze the spec of
+      kyubi-ctl's decisions": where a call's root comes from
+      (`root_source`), which discovery file of a root it uses under
+      `--pid` (`discovery_choice`), what the scan chooses
+      (`scan_choice`: one live root, `NoInstance` or
+      `AmbiguousInstance`), the `wait` conditions (`text_present`,
+      `text_gone`, `focus_matches`, `account_in_state`,
+      `revision_reached`, `text_contains`, `action_available`) and the
+      open dialogs with `blocking` (`open_dialogs`). `kyubi-ctl` calls
+      none of them yet.
+
+      For the verus-prover: the frozen spec leaves thirteen functions of
+      `kyubi-core::ctl` failing, each on body obligations alone (loops
+      without invariants, lemmas with empty bodies): `discovery_choice`,
+      `scan_choice`, `text_present`, `names_account`,
+      `account_in_state`, `occurs_at`, `text_contains`,
+      `action_available`, `open_dialogs`,
+      `lemma_ct2_the_newest_file_of_the_process`,
+      `lemma_ct3_the_live_roots_are_those_that_answered`,
+      `lemma_ct8_a_pattern_is_contained_where_it_stands` and
+      `lemma_ct10_the_open_dialogs_are_those_a_panel_holds`. Prove them
+      without changing a specification, and confirm the twelve Verus
+      accepted as committed (`root_source`, `of_process`, `text_gone`,
+      `focus_matches`, `has_acct_prefix`, `revision_reached`,
+      `dialog_role` and the lemmas of CT-1, CT-4, CT-5, CT-6 and CT-9).
+      Then complete the ledger entry "kyubi-ctl's decisions" and set its
+      outcome.
+
+      For the shell (`kyubi-ctl`): `resolve_root` reports the flags,
+      whether the subcommand is `launch` and the variable (unset, empty
+      or a value) to `root_source` and takes the path of the source it
+      answers, with the two refusals as usage errors; `discover` lists a
+      root's discovery files as (pid, started_at) and takes the one
+      `discovery_choice` names; `scan_roots` reports each root as
+      `NoDiscovery`, `Silent` or `Answered` to `scan_choice` and uses,
+      or names as candidates, the roots it answers; each arm of `wait`
+      passes what it read to its function (the strings of the unredacted
+      snapshot; the focus with the focused panel's view and the ref as
+      parsed; the accounts' refs and states with the argument as given;
+      the revision; the layout part's ARIA text and the pattern, both in
+      lower case; the action list); and `focus_part` passes the tree's
+      nodes, each with whether a panel stands above it, to
+      `open_dialogs` and prints the dialogs it names and its `blocking`.
+      Done when `main.rs` and `view.rs` hold none of these comparisons,
+      the tests of `tests/decisions.rs` pass in CI, and `tests/ctl.rs`
+      passes unchanged except where `blocking` now needs a panel.
+
+      Left in `kyubi-ctl` and not specified: the parse of a ref (EX-5),
+      the lower-casing before `wait layout` (EX-3), the names `empty`
+      and `default` for what a call does not give, which answer each
+      `wait` condition reads (the unredacted snapshot for `text` and
+      `gone`), and the polling loop's timeout. Whether the ref's parse
+      is the core's is [Q155](docs/open-questions.md#for-the-user).
+
+      The two `kyubi-core` decisions the shell held or borrowed, the
+      reveal decision and the settle rule, are in the core since
+      2026-12-05 (under Done).
       Done when an agent can launch a dev build against the harness,
       open a room, send a message and read it back with `kyubi-ctl`
       alone, and the release-artifact check proves the endpoint is

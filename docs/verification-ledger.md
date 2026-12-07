@@ -11246,3 +11246,148 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   is asked (the browser's own) is in its documentation and in section
   28, and whether that list is asked at all stays `may_ask_page`'s
   answer, which the browser's `page` already asks.
+
+### 2026-12-07, kyubi-ctl's decisions, partly verified
+
+- **Component and properties**:
+  [35. kyubi-ctl's decisions](verification.md#35-kyubi-ctls-decisions),
+  in the new module `kyubi-core::ctl`. A first entry: the decisions were
+  `kyubi-ctl`'s own code until now, and TODO.md listed them as the
+  core's since 2026-12-06. Attempted, all new: CT-1 to CT-11.
+  - CT-1 is `root_source` over a `RootGiven`;
+    `lemma_ct1_the_order_of_the_sources`.
+  - CT-2 is `discovery_choice` over a root's discovery files and the
+    call's `--pid`. Its `ensures` gives the answer as
+    `spec_discovery_choice`, a pass over the files in order, and spells
+    out what that means: none exactly when the call may use no file, and
+    otherwise a file it may use that no usable file is newer than and no
+    earlier usable file is as new as.
+    `lemma_ct2_the_newest_file_of_the_process` states the same of the
+    specification function.
+  - CT-3 is `scan_choice` over what the scan found at each root. It
+    returns the live roots and the choice, and the choice is tied to the
+    live roots' number.
+    `lemma_ct3_the_live_roots_are_those_that_answered`.
+  - CT-4 to CT-9 are the `wait` conditions: `text_present` and
+    `text_gone`, `focus_matches`, `account_in_state` (with
+    `spec_account_ref` for the `acct:` prefix), `revision_reached`,
+    `text_contains` and `action_available`, with a lemma each except
+    CT-7, whose `ensures` is the whole property.
+  - CT-10 is `open_dialogs` over the tree's nodes;
+    `lemma_ct10_the_open_dialogs_are_those_a_panel_holds`.
+  - CT-11, totality, has no clause of its own: every public function is
+    without a `requires`, and Verus checks the rest.
+
+  Proved at the frozen-spec commit, without a hint: `root_source`,
+  `text_gone`, `focus_matches`, `revision_reached`, the private
+  `of_process`, `has_acct_prefix` and `dialog_role`, and the lemmas of
+  CT-1, CT-4, CT-5, CT-6 and CT-9. Not proved, left to the verus-prover,
+  each failing on body obligations alone: `discovery_choice`,
+  `scan_choice`, `text_present`, `names_account`, `account_in_state`,
+  `occurs_at`, `text_contains`, `action_available`, `open_dialogs`, and
+  the lemmas of CT-2, CT-3, CT-8 and CT-10. So CT-1, CT-5 and CT-7 are
+  proved, and CT-2, CT-3, CT-4, CT-6, CT-8, CT-9 and CT-10 are not yet.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)); harness, effort and
+    advisor as in the first entry of this date. The advisor said of this
+    one: to pass raw facts and not flags the shell had worked out (the
+    environment variable as unset, empty or a value; `launch` as a fact,
+    with its refusal; discovery files as process and start time with a
+    stated tie; each scanned root with whether it answered); to specify
+    `blocking` over the nodes and not over a count, which would have
+    been a trivially true `ensures`; to say that `wait text` is
+    whole-string equality and that the empty pattern is contained; to
+    keep the view-match rule in the core if the ref's parse stays in the
+    shell under EX-5; to probe the slice-of-strings signature under the
+    API-safety check before building on it; and to give every loop a
+    `decreases` and no invariant. The agent had planned one flag for
+    "named or launch" and a boolean for a live root.
+  - Proof: not yet written. The verus-prover adds its line here and sets
+    the entry's outcome.
+
+- **Size**: 328 exec lines and 330 proof lines (128 spec, 202 proof),
+  ratio 1.0, in the new `ctl.rs`. The proof lines are the functions'
+  `ensures` and `decreases` clauses and the lemmas' statements: no proof
+  body is written yet. The exec lines include the fourteen type
+  definitions. `fmt.rs` gained their `Debug` impls, and `settings`
+  re-exports its proved `bytes_eq` to the crate. Counted by the script
+  of the entry before this one.
+
+- **Effort**: about two hours in the session of the first entry of this
+  date, reading `kyubi-ctl` included. The module was drafted outside the
+  repository against the release's `verus` binary with the API-safety
+  check, on a root file that holds the module and a copy of the one
+  function it imports (about 10 s a run): two runs, 34 verified and 17
+  errors each, none of them a well-formedness, trigger or API-safety
+  error. In the crate: the focused run on the module gave 32 verified
+  and 17 errors (Verus counts a loop apart from its function), in the
+  thirteen functions named above, and the gate gave 3,074 verified and
+  18 errors: those 17 and the lemma that SA-15's entry leaves open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none new. `&[&[u8]]` and structs with
+  borrowed byte slices (`AccountSeen<'_>`, `ActionSeen<'_>`,
+  `NodeSeen<'_>`) as arguments of public functions pass the API-safety
+  check, and a specification function takes `Seq<&[u8]>` and
+  `Seq<AccountSeen<'_>>`; the earlier entries had only
+  `&[Option<String>]`. `Vec::is_empty` is specified by vstd and clippy
+  asks for it.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the specifier checked
+  the specification against:
+  - `kyubi-ctl`'s code, function by function: `resolve_root` and the
+    `launch` arm of `run` for CT-1, `discover` for CT-2, `scan_roots`
+    for CT-3, the arms of `wait` and `contains_text` for CT-4 to CT-9,
+    and `focus_part` for CT-10; and
+    [testing-and-automation.md](testing-and-automation.md#shape) for the
+    order of the sources;
+  - that each failing obligation is the body's: Verus reported only
+    postconditions, index bounds, an overflow and one private
+    precondition, in the thirteen functions listed above;
+  - that the statements left open are true, by reading and not by proof:
+    none of the thirteen was proved, in a working copy or anywhere else.
+    The run lemmas over a list (`spec_live`, `spec_open_dialogs`,
+    `spec_discovery_choice`) are passes in the list's order, of the
+    shape `spec_dropped` has in `space`;
+  - rules written apart from it, in `kyubi-ctl`'s `tests/decisions.rs`,
+    over every input of a small universe each: every combination of the
+    flags and the variable; every list of up to four discovery files
+    under four `--pid`s; every list of up to five scanned roots; whole
+    strings against parts and other case; the focus cases; account
+    arguments with and without the prefix; revisions at both ends; every
+    text of up to five bytes against every pattern of up to three, by a
+    search over windows; the action list; and every list of up to three
+    nodes of six roles. They passed against the module's bodies in a
+    scratch crate that depends on `kyubi-core` alone, which tests the
+    obvious bodies and the rules against each other, not the proofs. CI
+    is the first to run them in their own crate
+    ([D72](architecture.md#decision-records)).
+
+  The readings are in section 35 for the owner. One changes behaviour: a
+  dialog outside every panel is not listed and does not block.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing calls the module: `kyubi-ctl` decides
+  each of these itself until its shell change lands (TODO.md). Staying
+  in `kyubi-ctl`: the parse of a ref (EX-5), the lower-casing of the
+  layout text and the pattern (EX-3), reading flags, the environment,
+  discovery files and the app's answers, the names taken for a fixture
+  or an instance that was not given, and the polling around a `wait`
+  with its timeout, which is a decision this entry does not cover.
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose, with
+  the thirteen functions above and the lemma SA-15's entry left open.
+  Text is compared as UTF-8 bytes throughout, so the module needs
+  neither `str::chars` nor a comparison of two `String`s, both of which
+  panic the API-safety check (docs/implementation/verus.md).

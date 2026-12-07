@@ -852,6 +852,24 @@ document in brackets at the end of an entry is the one that raised it.
   [D70](architecture.md#decision-records). SA-15 changes accordingly,
   for the verus-specifier.
 
+- **Q155. Is the parse of a `kyubi-ctl` ref the core's?**
+  `wait focus <ref>` takes `group:<id>`, `panel:<view>#<id>`,
+  `panel:#<id>` or a bare number. The core's `focus_matches` (CT-5,
+  specified 2026-12-07) takes the ref already parsed and decides whether
+  the view it names has to match; `kyubi-ctl` keeps the splitting and
+  the reading of the number, which that specification placed under EX-5.
+  EX-5 names file and wire formats that third-party parsers read. A ref
+  is kyubi's own text, and its parser is a few lines over bytes, which
+  the placement test would put in the core, as the Matrix identifier
+  parsers are. Should the ref's grammar be specified in
+  `kyubi-core::ctl`, or stay in the tool? Specifying it would also
+  settle what today's parse does at its edges: the number is read after
+  the last `#` and the view before the first, any text ending in
+  `#<number>` counts as a panel's ref, and the standard library's number
+  parser is the one that says what a number is. The same holds for the
+  refs `do --panel` and `snapshot --panel` take. [verification.md,
+  testing-and-automation.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
