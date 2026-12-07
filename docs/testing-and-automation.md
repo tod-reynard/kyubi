@@ -2604,7 +2604,7 @@ session:
   answer carries `recovery`. Since 2026-12-07 it records the account's
   `acct-id` for the user in the instance root, and a second
   `fixture login` of the same user, as after a relaunch that restored
-  the account, finds it by the snapshot's account `id` (protocol 16) and
+  the account, finds it by the snapshot's account `id` (protocol 17) and
   only waits until it syncs;
 - `kyubi-ctl peer <peer> send`, `react`, `invite`, `join` and `verify`
   act as a scripted peer, by automation alias; built so far, with the
