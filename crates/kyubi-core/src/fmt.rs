@@ -3790,7 +3790,7 @@ impl fmt::Debug for crate::announce::Stepped {
     }
 }
 
-// kyubi-ctl's decisions (CT-1 to CT-10): flags, process IDs, times and
+// kyubi-ctl's decisions (CT-1 to CT-12): flags, process IDs, times and
 // places in a list. The texts are automation refs, state names, action
 // names and roles, never a Matrix identifier or a message's text; they are
 // written by their length all the same, as the other texts of the core.
@@ -3905,6 +3905,15 @@ impl fmt::Debug for crate::ctl::NodeSeen<'_> {
         f.debug_struct("NodeSeen")
             .field("role_len", &self.role.len())
             .field("in_panel", &self.in_panel)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::ctl::PanelSeen<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PanelSeen")
+            .field("id", &self.id)
+            .field("view_len", &self.view.len())
             .finish()
     }
 }

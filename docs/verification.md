@@ -130,7 +130,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 32 | The composer's draft | `kyubi-core::composer` | SL-1 to SL-5 | A draft is a message, an escaped message or a slash command, exactly one of them, and a command's name and arguments are found at fixed offsets ([features-and-mscs.md](features-and-mscs.md#composer-slash-commands)) |
 | 33 | The idle settle rule | `kyubi-core::settle` | IS-1 to IS-6 | `kyubi-ctl` takes the app as settled only when nothing was busy and neither revision moved between two observations at least the quiet period apart, and with a clock that never goes back whenever that holds ([D25](architecture.md#decision-records)) |
 | 34 | Announcements | `kyubi-core::announce` | AN-1 to AN-9 | The live region announces new messages for the focused panel's room alone, as one announcement and at most once every two seconds; a failed send and a lost Tor connection of the focused panel's account are said at once, assertively; typing is never announced ([ui-and-keyboard.md](ui-and-keyboard.md#accessibility)) |
-| 35 | kyubi-ctl's decisions | `kyubi-core::ctl` | CT-1 to CT-11 | A `kyubi-ctl` call takes its data root from a flag before the environment and from the environment before the scan, uses the newest instance of a root (of `--pid`'s process when one is given), and uses a scanned root only when it is the one whose instance answered, never one of several; a `wait` condition holds exactly when the app's answer says so; a snapshot blocks exactly when a panel holds a dialog open ([D25](architecture.md#decision-records), [D26](architecture.md#decision-records)) |
+| 35 | kyubi-ctl's decisions | `kyubi-core::ctl` | CT-1 to CT-12 | A `kyubi-ctl` call takes its data root from a flag before the environment and from the environment before the scan, uses the newest instance of a root (of `--pid`'s process when one is given), and uses a scanned root only when it is the one whose instance answered, never one of several; a `wait` condition holds exactly when the app's answer says so; a snapshot blocks exactly when a panel holds a dialog open; a panel's ref finds the panel of its number, and only when the view it names is that panel's ([D25](architecture.md#decision-records), [D26](architecture.md#decision-records)) |
 
 Components 8 to 35 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -8547,6 +8547,15 @@ verus-specifier; the proofs are the verus-prover's (verified
 2026-12-07). `kyubi-ctl` calls these functions since 2026-12-07 and
 makes none of the decisions in its `main.rs` and `view.rs` itself.
 
+A fourth decision was found while that was wired: which panel a ref
+names, when `do --panel` and `snapshot --panel` resolve one. It is CT-12
+(`find_panel`), specified on 2026-12-07 by the verus-specifier in the
+frozen-spec commit "Freeze the spec of find_panel (CT-12)" (ledger entry
+"kyubi-ctl's decisions (the panel a ref names)"). Its proof is the
+verus-prover's and is not written yet, and `kyubi-ctl`'s `find_panel`
+keeps its own comparison until it calls the core
+([TODO.md](../TODO.md)).
+
 *Sketch (as verified):*
 
 ```rust
@@ -8600,6 +8609,20 @@ pub fn open_dialogs(nodes: &[NodeSeen<'_>]) -> (dialogs: Dialogs)
             dialogs.blocking <==> dialogs.open@.len() > 0;
 ```
 
+*Sketch (CT-12, as specified; not proved yet):*
+
+```rust
+pub struct PanelSeen<'a> { pub id: u64, pub view: &'a [u8] }
+pub fn find_panel(panels: &[PanelSeen<'_>], id: u64, view: Option<&[u8]>) -> (found: Option<usize>)
+    ensures found matches Some(at) ==> spec_find_panel(panels@, id, view) == Some(at as int),
+            found is None ==> spec_find_panel(panels@, id, view) is None,
+            found matches Some(at) ==> at < panels@.len() && panels@[at as int].id == id
+                && (forall|j: int| 0 <= j < at ==> panels@[j].id != id)
+                && (view matches Some(named) ==> named@ == panels@[at as int].view@),
+            view is None ==> (found is Some <==> exists|j: int|
+                0 <= j < panels@.len() && panels@[j].id == id);
+```
+
 Text is given as its UTF-8 bytes and compared byte for byte, which for
 two texts is the same as comparing them. A `RootGiven` holds what a call
 gives that bears on its root: which of the three flags were given,
@@ -8612,7 +8635,9 @@ the focused panel's number, and the view of the panel with that number
 in the snapshot's layout, or none when the layout holds no such panel. A
 `FocusRef` is the argument of `wait focus` as `kyubi-ctl` parsed it. A
 `NodeSeen` is one node of the semantic tree: its role, and whether it
-stands under a panel's node.
+stands under a panel's node. A `PanelSeen` is one panel of the
+snapshot's layout: its number and its view, by the name the snapshot
+writes.
 
 **Properties.**
 
@@ -8687,6 +8712,22 @@ stands under a panel's node.
   a dialog open.
 - CT-11. Totality and determinism. Every function has no precondition,
   never panics, and answers from its arguments alone.
+- CT-12. The panel a ref names (added 2026-12-07). `find_panel` takes
+  the panels of a snapshot's layout in the order the snapshot lists
+  them, each with its number and view, and a panel's ref as parsed: its
+  number and the view it names, if it names one. The answer is the place
+  of the panel with the ref's number, when the ref names no view or
+  names that panel's view, byte for byte. It is none when no panel has
+  the number, and none when the ref names another view. So a bare number
+  and `panel:#<id>` find the panel of that number whatever its view; a
+  full ref finds the panel its number finds or nothing, and never
+  another panel; and `do --panel` and `snapshot --panel` never act on a
+  panel whose view the ref gets wrong. Where a list holds two panels of
+  one number the first decides. This is CT-5's rule for a panel's ref
+  without the focus: where the focus a snapshot shows carries the view
+  of the panel of the focused number, a panel's ref matches the focus
+  (CT-5) exactly when it gives the focused number and finds a panel
+  here.
 
 Where the design did not speak, these readings were made on 2026-12-07,
 for the owner to confirm. Each is what `kyubi-ctl` did unless it says
@@ -8723,6 +8764,18 @@ otherwise.
   does not block. The tree `kyubi-ctl` builds has no such node today.
   The two roles are the ones its tree uses for a panel's confirmation
   and for a module's form.
+- CT-12 takes the ref already parsed, as CT-5 does: the split and the
+  number stay in `kyubi-ctl` under EX-5 until
+  [Q155](open-questions.md#for-the-user) is answered. It is what
+  `kyubi-ctl`'s `find_panel` did. Two cases the design does not speak
+  of:
+  - Two panels of one number. The first in the list decides, also when a
+    later one has the view the ref names, so the answer is then none. A
+    layout gives each panel its own number, and `kyubi-ctl` took the
+    first panel it met in the snapshot's regions.
+  - A ref that names the empty view. It names that view, and finds only
+    a panel whose view is the empty text. `kyubi-ctl`'s parse gives no
+    view for `panel:#<id>`, so no ref it reads names the empty view.
 
 **Not proved.** That `kyubi-ctl` asks: until it calls these functions
 its own code decides ([TODO.md](../TODO.md)). That it reports the flags,
@@ -8747,7 +8800,12 @@ That the action list is the one the app answered for the focused
 element. That the nodes passed for CT-10 are all of the tree's, in
 document order, each with whether a panel's node stands above it. The
 polling around a `wait`: its interval, its timeout and the order of the
-two, which are `kyubi-ctl`'s.
+two, which are `kyubi-ctl`'s. For CT-12: that `kyubi-ctl` asks, which it
+does not yet; that it passes every panel of the snapshot's layout, in
+the order the snapshot lists its regions and their trees, each with the
+number and view the snapshot gives; the parse of the ref (EX-5); and
+that `do --panel` and `snapshot --panel` act on the panel at the place
+answered and on no other.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
