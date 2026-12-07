@@ -469,8 +469,9 @@ selection moves that skip virtual items
 
 ```rust
 // Illustrative. kyubi_core::timeline_list is verified (verification.md, 36. Timeline
-// list, 2026-12-07) and not called yet. ListState calls from gpui-pre
-// src/elements/list.rs. Unchecked against a compiler.
+// list, 2026-12-07); kyubi-ui's workspace/timeline_list.rs and
+// AccountModel::apply_timeline are the built form. ListState calls from gpui-pre
+// src/elements/list.rs.
 fn apply_diff(&mut self, diff: VectorDiff<TimelineRow>) {
     let shape = list_diff(&diff);                             // conversion: variant, place or count
     let step = kyubi_core::timeline_list::list_call(self.rows.len(), shape);   // decision

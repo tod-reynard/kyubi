@@ -214,8 +214,13 @@ impl Workspace {
             let found = answer.await.ok().flatten();
             let _updated = this.update_in(cx, |this, window, cx| {
                 if let Some(row) = found {
-                    this.timeline_ui.entry(panel).or_default().selected = Some(row);
-                    this.status = None;
+                    // Selected where the core finds its row, and scrolled
+                    // into view wherever it stands in the list.
+                    this.status = if this.select_key(from, row, cx) {
+                        None
+                    } else {
+                        Some("Refused: the timeline lists no such row".into())
+                    };
                 } else {
                     let target = FocusTarget::Pinned(entry);
                     this.open_focused(from, account, room, target, window, cx);

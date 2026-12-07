@@ -102,6 +102,19 @@ pub enum Command {
         /// The claims of the modules active for the room.
         claims: TimelineClaims,
     },
+    /// Load older rows of a room's open timeline: [`PAGE`] events back
+    /// (`Timeline::paginate_backwards`), on a task of its own so the
+    /// commands after it are not held up. The rows arrive as ordinary
+    /// diffs. The answer says how the request ended, a room whose timeline
+    /// is not open included: the UI asks when the core's `PageWatch` says
+    /// so and reports every answer to it (verification.md §36, TL-11 to
+    /// TL-13).
+    Paginate {
+        /// The room.
+        room: RoomKey,
+        /// Answered when the page is loaded or the request failed.
+        done: oneshot::Sender<PageAnswer>,
+    },
     /// Send a plain-text message through the room's timeline and send
     /// queue, under the send-as check (`super::send_as`). The reply comes
     /// once the message is queued, with its local echo in the timeline.
@@ -469,6 +482,28 @@ pub struct Options {
     /// facts (D62, `super::notify`); none, and the account reports no
     /// [`AccountEvent::Notification`].
     pub notify: Option<ProfileIds>,
+}
+
+/// How a [`Command::Paginate`] ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PageAnswer {
+    /// The page loaded.
+    Loaded {
+        /// Whether it hit the start of the timeline, as
+        /// `paginate_backwards` reports it.
+        reached_start: bool,
+    },
+    /// The request failed, or the room's timeline is not open.
+    Failed,
+}
+
+/// How many events one request for older rows asks for
+/// (ui-and-keyboard.md, Back-pagination).
+pub const PAGE: u16 = 20;
+
+/// A reply channel for [`Command::Paginate`].
+pub fn page_reply() -> (oneshot::Sender<PageAnswer>, oneshot::Receiver<PageAnswer>) {
+    oneshot::channel()
 }
 
 /// A space tab of the navigator (D38).
@@ -1227,6 +1262,7 @@ async fn serve(mut actor: Actor) {
                 let _busy = actor.busy.raise();
                 actor.open_timeline(room, claims).await;
             }
+            Command::Paginate { room, done } => actor.paginate(room, done),
             Command::SendText {
                 send_as,
                 room,
@@ -2058,6 +2094,33 @@ impl Actor {
         if new_room {
             self.subscribe_rooms().await;
         }
+    }
+
+    /// Loads one page of older rows of `room`'s open timeline on a task of
+    /// its own, and answers how it went: a room whose timeline is not open,
+    /// and a failed request, answer [`PageAnswer::Failed`], logged by the
+    /// command's name alone.
+    fn paginate(&self, room: RoomKey, done: oneshot::Sender<PageAnswer>) {
+        let Some(open) = self.timelines.get(&room) else {
+            tracing::warn!(name: log_events::ACCOUNT_COMMAND_FAILED, command = "paginate");
+            let _answered = done.send(PageAnswer::Failed);
+            return;
+        };
+        let timeline = Arc::clone(&open.timeline);
+        let busy = self.busy.raise();
+        tokio::spawn(
+            async move {
+                let answer = if let Ok(reached_start) = timeline.paginate_backwards(PAGE).await {
+                    PageAnswer::Loaded { reached_start }
+                } else {
+                    tracing::warn!(name: log_events::ACCOUNT_COMMAND_FAILED, command = "paginate");
+                    PageAnswer::Failed
+                };
+                drop(busy);
+                let _answered = done.send(answer);
+            }
+            .in_current_span(),
+        );
     }
 
     /// Sends a message under `permit`, which names the room: one of the

@@ -1698,6 +1698,14 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `space v 1` … `space v 9` / `space v e` | toggle the nth answer of the selected poll / end it (`polls::Vote` with `number`, `polls::End`; polls module, also in a thread panel) | yes |
 | `.`, `shift-f10`, `menu` | the action menu for this event | yes for `.` |
 
+*Built (2026-12-07):* `g g`/`home` (`timeline::SelectOldestRow`) and
+`shift-g`/`end` (`timeline::SelectNewestRow`), and `j` and `k` move
+through the core's `move_selection` (TL-5, TL-6): from no selection both
+go to the newest row ([Q158](open-questions.md#for-the-user)). The panel
+draws its rows through a `ListState`, scrolls the selected row into
+view, and asks for older rows near the start
+([verification.md §36](verification.md#36-timeline-list)).
+
 *Built (2026-12-02):* `j`/`down` and `k`/`up` (`timeline::SelectNextRow`
 and `timeline::SelectPrevRow`, over the rows the panel draws: messages
 and undecryptable events), `r` (`timeline::Reply`), `>`
@@ -2433,8 +2441,10 @@ is a `kyubi-core` decision.
 *Specified and verified, 2026-12-07:* the mapping, the selection's moves
 and its place after a batch, and the trigger are
 [verification.md, Timeline list](verification.md#36-timeline-list) (TL-1
-to TL-14, `kyubi-core::timeline_list`); the panel does not call them
-yet. That section lists where it reads this one: a diff that names a
+to TL-14, `kyubi-core::timeline_list`); the panel calls them since
+2026-12-07 (`kyubi-ui`'s `workspace/timeline_list.rs`, through
+`Command::Paginate`, which loads 20 events back and answers how it
+went). That section lists where it reads this one: a diff that names a
 place the list does not hold is refused and applied to neither the
 mirror nor the list; a row that is gone gives the selection to the
 nearest row left, the one after it first; the trigger also reads the

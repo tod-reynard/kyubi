@@ -23,7 +23,6 @@ use kyubi_core::key_pool::{
     PoolResult, RowAction, RowKind, needs_confirmation, row_provenance, selectable,
 };
 use kyubi_core::layout::{AcctRef, OpenKind, PanelAccounts, PanelFacts, PanelRole};
-use kyubi_core::navigator::Step;
 use kyubi_core::renderer::{UnsupportedEvents, fallback_kind};
 use kyubi_feature_api::ModuleId;
 use kyubi_feature_api::dispatch::Choice;
@@ -36,7 +35,7 @@ use kyubi_matrix::account::send_as::Target;
 use kyubi_matrix::storage::AcctId;
 
 use super::send_as::PendingSend;
-use super::{PanelKind, Workspace, move_in};
+use super::{PanelKind, Workspace};
 
 /// A timeline panel's own state beside its composer.
 #[derive(Default)]
@@ -142,7 +141,7 @@ pub(crate) enum Dispatched<'a> {
 /// does not draw itself is a module's row when the core chose a renderer
 /// for it, and otherwise what the core's `fallback_kind` makes of the
 /// fallback's row (RN-10): a row nothing draws when the fallback hides it.
-fn row_kind(row: &TimelineRow, dispatched: Dispatched<'_>) -> RowKind {
+pub(super) fn row_kind(row: &TimelineRow, dispatched: Dispatched<'_>) -> RowKind {
     match &row.content {
         RowContent::Message { .. } => RowKind::Message,
         RowContent::Undecryptable => RowKind::Undecryptable,
@@ -201,62 +200,18 @@ impl Workspace {
         }
     }
 
-    /// Moves the focused timeline's row selection, where the core says
-    /// (NV-1 to NV-5).
-    pub(super) fn step_row(&mut self, step: Step, cx: &mut Context<'_, Self>) {
-        let Some((panel, account, room)) = self.focused_timeline() else {
-            return;
-        };
-        let keys = self.listed_keys(account, room, cx);
-        let ui = self.timeline_ui.entry(panel).or_default();
-        let at = ui.selected.and_then(|s| keys.iter().position(|k| *k == s));
-        ui.selected = move_in(at, keys.len(), step).and_then(|i| keys.get(i).copied());
-        self.data_revision += 1;
-        cx.notify();
-    }
-
-    /// The keys of the rows the timeline of (`account`, `room`) lists, a
-    /// module's and the fallback's included (D55): the same choice the
-    /// panel's rows are drawn by, which the core's selection rests on
-    /// (KS-35).
-    fn listed_keys(
-        &self,
-        account: usize,
-        room: RoomKey,
-        cx: &mut Context<'_, Self>,
-    ) -> Vec<RowKey> {
-        let modules = modules_or_none(cx);
-        self.accounts.get(account).map_or_else(Vec::new, |model| {
-            let dispatched = Dispatched::Chosen {
-                modules: &modules,
-                resolutions: self.features.resolutions(account, Some(room)),
-                setting: self.features.unsupported_events(
-                    account,
-                    room,
-                    &model.acct.to_string(),
-                    cx,
-                ),
-            };
-            model.timelines.get(&room).map_or_else(Vec::new, |rows| {
-                listed(rows, dispatched).iter().map(|r| r.key).collect()
-            })
-        })
-    }
-
     /// `timeline::SelectRow`: selects the focused timeline's row `row`, by
-    /// its interned key, where the timeline lists it, as `j` and `k` move
-    /// the selection.
+    /// its interned key, where the core finds a row of it the selection may
+    /// rest on (TL-4), as `j` and `k` move the selection.
     pub(super) fn select_row(&mut self, row: u64, cx: &mut Context<'_, Self>) {
-        let Some((panel, account, room)) = self.focused_timeline() else {
+        if self.focused_timeline().is_none() {
             self.status = Some("Refused: the focused panel is no timeline".into());
             cx.notify();
             return;
-        };
-        let row = RowKey(row);
-        if self.listed_keys(account, room, cx).contains(&row) {
-            self.timeline_ui.entry(panel).or_default().selected = Some(row);
+        }
+        let panel = self.layout.focused_panel();
+        if self.select_key(panel, RowKey(row), cx) {
             self.status = None;
-            self.data_revision += 1;
         } else {
             self.status = Some("Refused: the timeline lists no such row".into());
         }

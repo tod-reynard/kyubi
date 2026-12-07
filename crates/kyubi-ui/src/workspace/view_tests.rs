@@ -14,11 +14,14 @@
 //! confirmation (SA-15, D70); what `spaces::Open` and `spaces::Join`
 //! do on a browser's row (SH-15); a slash command typed in a timeline
 //! panel's or a thread panel's composer (`slash.rs`); the pooled-row
-//! confirmation for a pin, an unpin and a report (D56); and the draft and
-//! reply target a send waiting for its confirmation keeps.
+//! confirmation for a pin, an unpin and a report (D56); the draft and
+//! reply target a send waiting for its confirmation keeps; and the timeline
+//! panel's list (verification.md §36): the selection across a splice, and a
+//! request for older rows, one at a time, with its answer reported.
 
 use std::sync::{Arc, Mutex};
 
+use eyeball_im::VectorDiff;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::layout::{AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelRole};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, SendError};
@@ -534,13 +537,16 @@ fn a_pinned_row_is_marked_and_the_list_goes_to_it(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
+    feed(
+        &workspace,
+        cx,
+        vec![VectorDiff::Reset {
+            values: [message_row(6, false), message_row(7, true)]
+                .into_iter()
+                .collect(),
+        }],
+    );
     workspace.update(cx, |ws, _| {
-        let mut rows = eyeball_im::Vector::new();
-        rows.push_back(message_row(6, false));
-        rows.push_back(message_row(7, true));
-        if let Some(model) = ws.accounts.get_mut(0) {
-            model.timelines.insert(RoomKey(1), rows);
-        }
         ws.show_pinned_list(
             panel,
             0,
@@ -2230,4 +2236,271 @@ fn the_send_as_dialog_keeps_the_draft_and_the_reply_target(cx: &mut TestAppConte
         ],
         "each confirmed send names the panel's account; the cancelled ones are not sent again"
     );
+}
+
+/// Sends `diffs` of room 1's timeline through account 0's mirror and the
+/// lists of the panels that show it, as one batch from the actor would.
+fn feed(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    diffs: Vec<VectorDiff<kyubi_matrix::account::rows::TimelineRow>>,
+) {
+    workspace.update(cx, |ws, cx| {
+        let batch = ws
+            .accounts
+            .get_mut(0)
+            .map(|m| m.apply_timeline(RoomKey(1), diffs));
+        if let Some(batch) = batch {
+            ws.timeline_batch(0, RoomKey(1), &batch, cx);
+        }
+    });
+    cx.run_until_parked();
+}
+
+/// How a fake actor answers one request for older rows.
+type Answer = Box<dyn FnOnce(kyubi_matrix::account::actor::PageAnswer) + Send>;
+
+/// The requests for older rows a fake actor holds, unanswered, by room.
+type Pages = Arc<Mutex<Vec<(RoomKey, Answer)>>>;
+
+/// An actor that holds every request for older rows for the test to
+/// answer, and counts the timelines it is asked to open.
+struct PageHolding {
+    acct: AcctId,
+    pages: Pages,
+    opened: Arc<Mutex<usize>>,
+}
+
+impl AccountHandle for PageHolding {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        match command {
+            Command::Paginate { room, done } => {
+                let answer: Answer = Box::new(move |outcome| {
+                    let _answered = done.send(outcome);
+                });
+                if let Ok(mut pages) = self.pages.lock() {
+                    pages.push((room, answer));
+                }
+            }
+            Command::OpenTimeline { .. } => {
+                if let Ok(mut opened) = self.opened.lock() {
+                    *opened += 1;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// A workspace with one account of a [`PageHolding`] actor and room 1's
+/// timeline open and focused, with message rows `keys` from one reset.
+fn paging_timeline(
+    cx: &mut TestAppContext,
+    keys: std::ops::RangeInclusive<u64>,
+) -> (
+    Entity<Workspace>,
+    &mut VisualTestContext,
+    u64,
+    Pages,
+    Arc<Mutex<usize>>,
+) {
+    let pages = Pages::default();
+    let opened = Arc::new(Mutex::new(0));
+    let handle: Arc<dyn AccountHandle> = Arc::new(PageHolding {
+        acct: AcctId::new_random(),
+        pages: Arc::clone(&pages),
+        opened: Arc::clone(&opened),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
+    feed(
+        &workspace,
+        cx,
+        vec![VectorDiff::Reset {
+            values: keys.map(|k| message_row(k, false)).collect(),
+        }],
+    );
+    (workspace, cx, panel, pages, opened)
+}
+
+/// The selected key of timeline panel `panel`, and how many items its list
+/// holds.
+fn selected_and_items(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    panel: u64,
+) -> (Option<u64>, Option<usize>) {
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        (
+            ws.timeline_ui
+                .get(&panel)
+                .and_then(|u| u.selected)
+                .map(|k| k.0),
+            ws.lists.list(panel).map(gpui::ListState::item_count),
+        )
+    })
+}
+
+/// The panel's list follows its mirror through the core's calls, and the
+/// selection follows its row across a splice (TL-1, TL-2, TL-8 to TL-10):
+/// `j` from no selection goes to the newest row (TL-6, Q158); rows put in
+/// before the selected row and a set of it keep it selected; the selected
+/// row removed gives the selection to the row after it, and the newest row
+/// removed to the row before it. A diff that does not fit (TL-3) changes
+/// neither the mirror nor the list, is reported, and opens the timeline
+/// again.
+#[gpui::test]
+fn the_selection_follows_its_row_across_a_splice(cx: &mut TestAppContext) {
+    use kyubi_matrix::account::rows::RowKey;
+    let (workspace, cx, panel, _pages, opened) = paging_timeline(cx, 1..=5);
+    assert_eq!(selected_and_items(&workspace, cx, panel), (None, Some(5)));
+
+    cx.dispatch_action(crate::accounts::SelectNextRow);
+    cx.run_until_parked();
+    assert_eq!(
+        selected_and_items(&workspace, cx, panel).0,
+        Some(5),
+        "j from no selection goes to the newest row"
+    );
+
+    workspace.update(cx, |ws, cx| {
+        let focused = ws.layout.focused_panel();
+        assert!(ws.select_key(focused, RowKey(3), cx));
+    });
+    feed(
+        &workspace,
+        cx,
+        vec![
+            VectorDiff::Insert {
+                index: 0,
+                value: message_row(10, false),
+            },
+            VectorDiff::PushFront {
+                value: message_row(11, false),
+            },
+            VectorDiff::Set {
+                index: 4,
+                value: message_row(3, true),
+            },
+        ],
+    );
+    assert_eq!(
+        selected_and_items(&workspace, cx, panel),
+        (Some(3), Some(7)),
+        "rows put in before it and a set of it keep the row selected"
+    );
+
+    // The rows are 11, 10, 1, 2, 3, 4, 5: the selected row 3 is removed.
+    feed(&workspace, cx, vec![VectorDiff::Remove { index: 4 }]);
+    assert_eq!(
+        selected_and_items(&workspace, cx, panel),
+        (Some(4), Some(6)),
+        "the row after it takes the selection"
+    );
+
+    cx.dispatch_action(crate::accounts::SelectNewestRow);
+    cx.run_until_parked();
+    feed(&workspace, cx, vec![VectorDiff::PopBack]);
+    assert_eq!(
+        selected_and_items(&workspace, cx, panel),
+        (Some(4), Some(5)),
+        "the newest row removed gives the selection to the row before it"
+    );
+
+    let opened_before = opened.lock().map_or(0, |o| *o);
+    feed(&workspace, cx, vec![VectorDiff::Remove { index: 99 }]);
+    let (status, rows) = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        (
+            ws.status.clone(),
+            ws.accounts
+                .first()
+                .and_then(|m| m.timelines.get(&RoomKey(1)))
+                .map(eyeball_im::Vector::len),
+        )
+    });
+    assert_eq!(
+        selected_and_items(&workspace, cx, panel),
+        (Some(4), Some(5)),
+        "an unfit diff changes neither the list nor the selection"
+    );
+    assert_eq!(rows, Some(5), "nor the mirror");
+    assert!(status.is_some_and(|s| s.contains("did not fit")));
+    assert_eq!(
+        opened.lock().map_or(0, |o| *o),
+        opened_before + 1,
+        "the timeline is opened again"
+    );
+}
+
+/// The timeline asks its account's actor for older rows when the core's
+/// watch says so (TL-11 to TL-13): `g g` selects the oldest row and sends
+/// one request; while it is outstanding no move asks again; a failed
+/// answer asks nothing by itself, and the next move near the start asks
+/// again; once an answer says the start is reached, no move asks.
+#[gpui::test]
+fn the_timeline_asks_for_older_rows_one_request_at_a_time(cx: &mut TestAppContext) {
+    use kyubi_matrix::account::actor::PageAnswer;
+    let (workspace, cx, panel, pages, _opened) = paging_timeline(cx, 1..=30);
+    let asked = |pages: &Pages| pages.lock().map_or(0, |p| p.len());
+    let answer = |cx: &mut VisualTestContext, pages: &Pages, outcome: PageAnswer| {
+        let pending = pages.lock().ok().and_then(|mut p| p.pop());
+        let (room, reply) = pending.expect("a request waits");
+        assert_eq!(room, RoomKey(1));
+        reply(outcome);
+        cx.run_until_parked();
+    };
+
+    cx.dispatch_action(crate::accounts::SelectNewestRow);
+    cx.run_until_parked();
+    assert_eq!(asked(&pages), 0, "the newest row is far from the start");
+
+    cx.dispatch_action(crate::accounts::SelectOldestRow);
+    cx.run_until_parked();
+    assert_eq!(selected_and_items(&workspace, cx, panel).0, Some(1));
+    assert_eq!(asked(&pages), 1, "g g asks for older rows");
+
+    cx.dispatch_action(crate::accounts::SelectNextRow);
+    cx.run_until_parked();
+    assert_eq!(asked(&pages), 1, "one request at a time");
+
+    answer(cx, &pages, PageAnswer::Failed);
+    assert_eq!(asked(&pages), 0, "a failed answer asks nothing by itself");
+
+    cx.dispatch_action(crate::accounts::SelectPrevRow);
+    cx.run_until_parked();
+    assert_eq!(asked(&pages), 1, "the next move near the start asks again");
+
+    answer(
+        cx,
+        &pages,
+        PageAnswer::Loaded {
+            reached_start: true,
+        },
+    );
+    feed(
+        &workspace,
+        cx,
+        vec![VectorDiff::PushFront {
+            value: message_row(100, false),
+        }],
+    );
+    cx.dispatch_action(crate::accounts::SelectOldestRow);
+    cx.run_until_parked();
+    assert_eq!(selected_and_items(&workspace, cx, panel).0, Some(100));
+    assert_eq!(asked(&pages), 0, "nothing is asked past the start");
 }

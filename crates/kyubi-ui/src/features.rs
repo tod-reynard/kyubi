@@ -159,6 +159,9 @@ struct AccountGate {
 #[derive(Default)]
 pub struct FeatureState {
     accounts: Vec<AccountGate>,
+    /// The timelines asked to be built again since the workspace last took
+    /// them ([`Self::take_rebuilt`]), by (account index, room).
+    rebuilt: Vec<(usize, RoomKey)>,
 }
 
 fn modules(cx: &App) -> Option<Rc<Modules>> {
@@ -283,6 +286,13 @@ impl FeatureState {
             send: modules.send_types(),
             settings: room_setting_keys(&modules),
         });
+    }
+
+    /// The timelines asked to be built again since the last call, by
+    /// (account index, room): their rows come back with new keys, and their
+    /// panels page them with a new watch (verification.md §36).
+    pub fn take_rebuilt(&mut self) -> Vec<(usize, RoomKey)> {
+        std::mem::take(&mut self.rebuilt)
     }
 
     /// Stops watching the rooms no timeline panel shows any more: `shown`
@@ -579,6 +589,7 @@ impl FeatureState {
                 room,
                 claims: claims.clone(),
             });
+            self.rebuilt.push((index, room));
         }
         for (id, resolution) in &now {
             // A room's resolution starts and stops nothing; its hook hears

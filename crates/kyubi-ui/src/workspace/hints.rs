@@ -317,7 +317,7 @@ impl Workspace {
                 if let Some(group) = self.layout.group_of(panel) {
                     self.edit(window, cx, |l| l.focus_group(group));
                 }
-                self.timeline_ui.entry(panel.raw()).or_default().selected = Some(row);
+                let _selected = self.select_key(panel, row, cx);
             }
             (Mode::Target, HintAction::Group(group)) => {
                 let from = self.layout.focused_panel();
