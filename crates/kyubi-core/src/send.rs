@@ -1297,6 +1297,31 @@ pub proof fn lemma_sa15_the_first_send_waits_through_any_run<T>(
                 arrivals[i],
             )).refused == Some(arrivals[i]),
 {
+    lemma_sa15_what_waits_after_a_run(waiting, arrivals);
+    assert forall|i: int| 0 <= i < arrivals.len() && (i > 0 || waiting is Some) implies (
+    #[trigger] spec_hold_send(spec_waits_after(waiting, arrivals.take(i)), arrivals[i])).refused
+        == Some(arrivals[i]) by {
+        lemma_sa15_what_waits_after_a_run(waiting, arrivals.take(i));
+    }
+}
+
+/// SA-15, by induction over the run: what waits after it is the send that
+/// waited at its beginning, or with none the run's first send, or none for
+/// an empty run with none waiting.
+proof fn lemma_sa15_what_waits_after_a_run<T>(waiting: Option<T>, arrivals: Seq<T>)
+    ensures
+        spec_waits_after(waiting, arrivals) == (if waiting is Some {
+            waiting
+        } else if arrivals.len() == 0 {
+            None::<T>
+        } else {
+            Some(arrivals[0])
+        }),
+    decreases arrivals.len(),
+{
+    if arrivals.len() > 0 {
+        lemma_sa15_what_waits_after_a_run(waiting, arrivals.drop_last());
+    }
 }
 
 /// SA-1. Focused account only: a receipt or typing notice is allowed

@@ -750,19 +750,13 @@ What M6 built is under Done. What is left of the rules in
     waited (`workspace/send_as.rs`: `sent` and `hold_module_send`;
     `workspace/threads.rs`: the thread panel's two), and a reply that
     waited loses its target.
-    - For the verus-prover: prove
-      `lemma_sa15_the_first_send_waits_through_any_run` in
-      `kyubi-core::send`, the one obligation the frozen spec leaves
-      failing (an induction over the run of arrivals, with
-      `spec_waits_after`), and confirm `hold_send` and
-      `lemma_sa15_the_send_that_waits_stays`, which Verus accepted as
-      committed. Then add its line to the ledger entry "Sending-account
-      checks (a send that arrives while one waits is refused)" and set
-      the entry's outcome. A `decreases` clause on a lemma, a loop
-      invariant and a private helper lemma or specification function are
-      the proof's to add, here and for every frozen spec of 2026-12-07:
-      none changes a specification. What is frozen is each specification
-      function's body and each `requires` and `ensures`.
+    - Proved 2026-12-07 by the verus-prover:
+      `lemma_sa15_the_first_send_waits_through_any_run`, by a private
+      helper lemma over the run, with `hold_send` and
+      `lemma_sa15_the_send_that_waits_stays` confirmed as committed
+      (ledger entry "Sending-account checks (a send that arrives while
+      one waits is refused)", verified; the gate gave 3,097 verified, 0
+      errors).
     - For the shell: each of the four places takes the panel's
       `send_confirm` out, passes it as `waiting` with the arriving send
       to `hold_send` and puts `waits` back. For a `refused` send it says
@@ -781,9 +775,9 @@ What M6 built is under Done. What is left of the rules in
     ([§28](docs/verification.md#28-space-hierarchy-paging), SH-14), in
     the frozen-spec commit "Freeze the spec of SH-14 and SH-15"; no
     shell code asks it yet.
-    - For the verus-prover: Verus accepted `select_asks_page` and
-      `lemma_sh14_the_last_row_asks_for_a_page` as committed. Run the
-      gate and confirm them.
+    - Confirmed 2026-12-07 by the verus-prover's gate run (3,097
+      verified, 0 errors): `select_asks_page` and
+      `lemma_sh14_the_last_row_asks_for_a_page` verify as committed.
     - For the shell: `browser_select` passes the selection after the
       move and `ui.shown().len()` to `select_asks_page` in place of its
       own `ui.selection + 1 >= len`, and calls `page` when it answers
@@ -795,9 +789,9 @@ What M6 built is under Done. What is left of the rules in
     `browser_open` and `browser_join` since 2026-12-03. Specified
     2026-12-07 as the core's `open_answer` and `join_answer` (SH-15), in
     the same commit; no shell code asks them yet.
-    - For the verus-prover: Verus accepted both functions and
-      `lemma_sh15_what_open_and_join_do` as committed. Run the gate and
-      confirm them, add its line to the ledger entry "Space hierarchy
+    - Confirmed 2026-12-07 by the verus-prover's gate run: both
+      functions and `lemma_sh15_what_open_and_join_do` verify as
+      committed, with its line in the ledger entry "Space hierarchy
       paging (the page a selection asks for, and what Open and Join
       do)".
     - For the shell: `browser_open` and `browser_join` pass the selected
@@ -912,12 +906,12 @@ What M6 built is under Done. What is left of the rules in
     commit "Freeze the spec of NT-16 for D69". The actor's call is
     unchanged, so the shell has nothing to do. Verus accepted the
     changed rule with its body and both lemmas as committed, without a
-    hint. Left for the verus-prover: run the gate on that commit and
-    confirm `NotifySession::step`, `not_too_old`,
+    hint, and the verus-prover's gate run of 2026-12-07 confirmed
+    `NotifySession::step`, `not_too_old`,
     `lemma_nt16_nothing_more_than_five_minutes_older` and
-    `lemma_nt16_a_session_reports` in `notify/report.rs`, then add its
-    line to the ledger entry "Notification decision (the session-start
-    rule allows five minutes)". Left for CI: the two tests changed with
+    `lemma_nt16_a_session_reports` (3,097 verified, 0 errors; its line
+    is in the ledger entry "Notification decision (the session-start
+    rule allows five minutes)"). Left for CI: the two tests changed with
     the rule have not run with matrix-sdk built
     (`notify::nt16_only_an_event_more_than_five_minutes_older_is_held_back`,
     which passed against the core alone in a scratch crate, and the
@@ -1336,24 +1330,15 @@ What M6 built is under Done. What is left of the rules in
       open dialogs with `blocking` (`open_dialogs`). `kyubi-ctl` calls
       none of them yet.
 
-      For the verus-prover: the frozen spec leaves thirteen functions of
-      `kyubi-core::ctl` failing, each on body obligations alone (loops
-      without invariants, lemmas with empty bodies): `discovery_choice`,
-      `scan_choice`, `text_present`, `names_account`,
-      `account_in_state`, `occurs_at`, `text_contains`,
-      `action_available`, `open_dialogs`,
-      `lemma_ct2_the_newest_file_of_the_process`,
-      `lemma_ct3_the_live_roots_are_those_that_answered`,
-      `lemma_ct8_a_pattern_is_contained_where_it_stands` and
-      `lemma_ct10_the_open_dialogs_are_those_a_panel_holds`. Prove them
-      without changing a specification (loop invariants, `decreases`
-      clauses on the lemmas and private helper lemmas are the proof's to
-      add), and confirm the twelve Verus
-      accepted as committed (`root_source`, `of_process`, `text_gone`,
-      `focus_matches`, `has_acct_prefix`, `revision_reached`,
-      `dialog_role` and the lemmas of CT-1, CT-4, CT-5, CT-6 and CT-9).
-      Then complete the ledger entry "kyubi-ctl's decisions" and set its
-      outcome.
+      Proved 2026-12-07 by the verus-prover, without changing a
+      specification: the thirteen functions the frozen spec left
+      failing (`discovery_choice`, `scan_choice`, `text_present`,
+      `names_account`, `account_in_state`, `occurs_at`,
+      `text_contains`, `action_available`, `open_dialogs` and the
+      lemmas of CT-2, CT-3, CT-8 and CT-10), with the twelve Verus
+      accepted as committed confirmed by the same gate run (3,097
+      verified, 0 errors; ledger entry "kyubi-ctl's decisions",
+      verified).
 
       For the shell (`kyubi-ctl`): `resolve_root` reports the flags,
       whether the subcommand is `launch` and the variable (unset, empty

@@ -461,6 +461,11 @@ pub fn discovery_choice(files: &[DiscoveryFile], pid: Option<u32>) -> (chosen: O
     let mut chosen: Option<usize> = None;
     let mut at: usize = 0;
     while at < files.len()
+        invariant
+            at <= files@.len(),
+            chosen matches Some(i) ==> i < at && spec_discovery_choice(files@, pid, at as nat)
+                == Some(i as int),
+            chosen is None ==> spec_discovery_choice(files@, pid, at as nat) is None,
         decreases files.len() - at,
     {
         let file = files[at];
@@ -474,6 +479,9 @@ pub fn discovery_choice(files: &[DiscoveryFile], pid: Option<u32>) -> (chosen: O
             }
         }
         at += 1;
+    }
+    proof {
+        lemma_ct2_the_newest_file_of_the_process(files@, pid);
     }
     chosen
 }
@@ -497,6 +505,14 @@ pub fn scan_choice(roots: &[RootSeen]) -> (scan: Scan)
     let mut live: Vec<usize> = Vec::new();
     let mut at: usize = 0;
     while at < roots.len()
+        invariant
+            at <= roots@.len(),
+            live@.len() == spec_live(roots@, at as nat).len(),
+            forall|k: int|
+                0 <= k < live@.len() ==> #[trigger] live@[k] as int == spec_live(
+                    roots@,
+                    at as nat,
+                )[k],
         decreases roots.len() - at,
     {
         if matches!(roots[at], RootSeen::Answered) {
@@ -504,9 +520,17 @@ pub fn scan_choice(roots: &[RootSeen]) -> (scan: Scan)
         }
         at += 1;
     }
+    proof {
+        assert(live@.map_values(|i: usize| i as int) =~= spec_live(roots@, roots@.len()));
+    }
     let choice = match live.len() {
         0 => ScanChoice::NoInstance,
-        1 => ScanChoice::Use(live.as_slice()[0]),
+        1 => {
+            proof {
+                assert(live@ =~= seq![live@[0]]);
+            }
+            ScanChoice::Use(live.as_slice()[0])
+        },
         _ => ScanChoice::AmbiguousInstance,
     };
     Scan { live, choice }
@@ -524,6 +548,9 @@ pub fn text_present(strings: &[&[u8]], wanted: &[u8]) -> (present: bool)
 {
     let mut at: usize = 0;
     while at < strings.len()
+        invariant
+            at <= strings@.len(),
+            forall|k: int| 0 <= k < at ==> (#[trigger] strings@[k])@ != wanted@,
         decreases strings.len() - at,
     {
         if bytes_eq(strings[at], wanted) {
@@ -593,16 +620,27 @@ fn names_account(reference: &[u8], account: &[u8]) -> (names: bool)
     if has_acct_prefix(account) {
         bytes_eq(reference, account)
     } else if !has_acct_prefix(reference) || reference.len() - 5 != account.len() {
+        proof {
+            lemma_the_prefix_begins_a_ref(account@);
+        }
         false
     } else {
         let mut at: usize = 0;
         while at < account.len()
+            invariant
+                at <= account@.len(),
+                reference@.len() == account@.len() + 5,
+                spec_acct_prefix().is_prefix_of(reference@),
+                forall|k: int| 0 <= k < at ==> reference@[k + 5] == #[trigger] account@[k],
             decreases account.len() - at,
         {
             if reference[at + 5] != account[at] {
                 return false;
             }
             at += 1;
+        }
+        proof {
+            assert(reference@ =~= spec_acct_prefix() + account@);
         }
         true
     }
@@ -622,6 +660,11 @@ pub fn account_in_state(accounts: &[AccountSeen<'_>], account: &[u8], state: &[u
 {
     let mut at: usize = 0;
     while at < accounts.len()
+        invariant
+            at <= accounts@.len(),
+            forall|k: int|
+                0 <= k < at ==> !((#[trigger] accounts@[k]).reference@ == spec_account_ref(account@)
+                    && accounts@[k].state@ == state@),
         decreases accounts.len() - at,
     {
         let seen = accounts[at];
@@ -655,12 +698,19 @@ fn occurs_at(text: &[u8], pattern: &[u8], at: usize) -> (occurs: bool)
 {
     let mut i: usize = 0;
     while i < pattern.len()
+        invariant
+            i <= pattern@.len(),
+            at + pattern@.len() <= text.len(),
+            forall|k: int| 0 <= k < i ==> text@[at + k] == #[trigger] pattern@[k],
         decreases pattern.len() - i,
     {
         if text[at + i] != pattern[i] {
             return false;
         }
         i += 1;
+    }
+    proof {
+        assert(text@.subrange(at as int, at + pattern@.len()) =~= pattern@);
     }
     true
 }
@@ -684,10 +734,20 @@ pub fn text_contains(text: &[u8], pattern: &[u8]) -> (found: bool)
     let last = text.len() - pattern.len();
     let mut at: usize = 0;
     while at <= last
+        invariant
+            pattern@.len() <= text@.len(),
+            last == text@.len() - pattern@.len(),
+            at <= last,
+            forall|k: int| 0 <= k < at ==> !#[trigger] spec_occurs_at(text@, pattern@, k),
         decreases last - at,
     {
         if occurs_at(text, pattern, at) {
             return true;
+        }
+        proof {
+            if pattern@.len() == 0 {
+                assert(text@.subrange(at as int, at as int) =~= pattern@);
+            }
         }
         if at == last {
             return false;
@@ -710,6 +770,10 @@ pub fn action_available(actions: &[ActionSeen<'_>], name: &[u8]) -> (available: 
 {
     let mut at: usize = 0;
     while at < actions.len()
+        invariant
+            at <= actions@.len(),
+            forall|k: int|
+                0 <= k < at ==> !((#[trigger] actions@[k]).name@ == name@ && actions@[k].available),
         decreases actions.len() - at,
     {
         let action = actions[at];
@@ -750,6 +814,14 @@ pub fn open_dialogs(nodes: &[NodeSeen<'_>]) -> (dialogs: Dialogs)
     let mut open: Vec<usize> = Vec::new();
     let mut at: usize = 0;
     while at < nodes.len()
+        invariant
+            at <= nodes@.len(),
+            open@.len() == spec_open_dialogs(nodes@, at as nat).len(),
+            forall|k: int|
+                0 <= k < open@.len() ==> #[trigger] open@[k] as int == spec_open_dialogs(
+                    nodes@,
+                    at as nat,
+                )[k],
         decreases nodes.len() - at,
     {
         let node = nodes[at];
@@ -757,6 +829,10 @@ pub fn open_dialogs(nodes: &[NodeSeen<'_>]) -> (dialogs: Dialogs)
             open.push(at);
         }
         at += 1;
+    }
+    proof {
+        assert(open@.map_values(|i: usize| i as int) =~= spec_open_dialogs(nodes@, nodes@.len()));
+        lemma_ct10_the_open_dialogs_are_those_a_panel_holds(nodes@);
     }
     let blocking = !open.is_empty();
     Dialogs { open, blocking }
@@ -823,6 +899,74 @@ pub proof fn lemma_ct2_the_newest_file_of_the_process(files: Seq<DiscoveryFile>,
                     < files[i].started_at
         },
 {
+    lemma_ct2_choice_among_the_first(files, pid, files.len());
+}
+
+/// CT-2, by induction over the first `n` files: what
+/// [`lemma_ct2_the_newest_file_of_the_process`] states of the whole list.
+proof fn lemma_ct2_choice_among_the_first(files: Seq<DiscoveryFile>, pid: Option<u32>, n: nat)
+    requires
+        n <= files.len(),
+    ensures
+        spec_discovery_choice(files, pid, n) is None <==> forall|j: int|
+            0 <= j < n ==> !spec_of_process(#[trigger] files[j], pid),
+        spec_discovery_choice(files, pid, n) matches Some(i) ==> {
+            &&& 0 <= i < n
+            &&& spec_of_process(files[i], pid)
+            &&& forall|j: int|
+                0 <= j < n && spec_of_process(#[trigger] files[j], pid) ==> files[j].started_at
+                    <= files[i].started_at
+            &&& forall|j: int|
+                0 <= j < i && spec_of_process(#[trigger] files[j], pid) ==> files[j].started_at
+                    < files[i].started_at
+        },
+    decreases n,
+{
+    if n > 0 {
+        lemma_ct2_choice_among_the_first(files, pid, (n - 1) as nat);
+    }
+}
+
+/// CT-3, by induction over the first `n` roots: the live roots among them
+/// are in the list and answered, every one that answered is live, and they
+/// stand in increasing order.
+proof fn lemma_ct3_live_among_the_first(roots: Seq<RootSeen>, n: nat)
+    requires
+        n <= roots.len(),
+    ensures
+        spec_live(roots, n).len() <= n,
+        forall|k: int|
+            0 <= k < spec_live(roots, n).len() ==> 0 <= #[trigger] spec_live(roots, n)[k] < n
+                && roots[spec_live(roots, n)[k]] is Answered,
+        forall|i: int|
+            0 <= i < n && (#[trigger] roots[i]) is Answered ==> spec_live(roots, n).contains(i),
+        forall|a: int, b: int|
+            #![trigger spec_live(roots, n)[a], spec_live(roots, n)[b]]
+            0 <= a < b < spec_live(roots, n).len() ==> spec_live(roots, n)[a] < spec_live(
+                roots,
+                n,
+            )[b],
+    decreases n,
+{
+    if n > 0 {
+        let m = (n - 1) as nat;
+        lemma_ct3_live_among_the_first(roots, m);
+        let before = spec_live(roots, m);
+        if roots[n - 1] is Answered {
+            let after = before.push(n - 1);
+            assert(spec_live(roots, n) == after);
+            assert forall|i: int|
+                0 <= i < n && (#[trigger] roots[i]) is Answered implies after.contains(i) by {
+                if i < n - 1 {
+                    assert(before.contains(i));
+                    let k = choose|k: int| 0 <= k < before.len() && before[k] == i;
+                    assert(after[k] == i);
+                } else {
+                    assert(after[before.len() as int] == i);
+                }
+            }
+        }
+    }
 }
 
 /// CT-3. The live roots of a scan are exactly the roots whose instance
@@ -853,6 +997,12 @@ pub proof fn lemma_ct3_the_live_roots_are_those_that_answered(roots: Seq<RootSee
             0 <= a < b < roots.len() && (#[trigger] roots[a]) is Answered && (
             #[trigger] roots[b]) is Answered,
 {
+    lemma_ct3_live_among_the_first(roots, roots.len());
+    let live = spec_live(roots, roots.len());
+    if live.len() >= 2 {
+        assert(live[0] < live[1]);
+        assert(roots[live[0]] is Answered && roots[live[1]] is Answered);
+    }
 }
 
 /// CT-4. `wait text` is whole-string equality: a text is present in a list
@@ -929,6 +1079,29 @@ pub proof fn lemma_ct8_a_pattern_is_contained_where_it_stands(
         0 <= from <= to <= text.len() ==> spec_contains(text, text.subrange(from, to)),
         pattern.len() > text.len() ==> !spec_contains(text, pattern),
 {
+    if spec_contains(text, pattern) {
+        let at = choose|at: int| spec_occurs_at(text, pattern, at);
+        assert(text.subrange(at, at + pattern.len()) == pattern);
+    }
+    if exists|at: int|
+        0 <= at && at + pattern.len() <= text.len() && #[trigger] text.subrange(
+            at,
+            at + pattern.len(),
+        ) == pattern {
+        let at = choose|at: int|
+            0 <= at && at + pattern.len() <= text.len() && #[trigger] text.subrange(
+                at,
+                at + pattern.len(),
+            ) == pattern;
+        assert(spec_occurs_at(text, pattern, at));
+    }
+    assert(text.subrange(0, 0) =~= Seq::<u8>::empty());
+    assert(spec_occurs_at(text, Seq::<u8>::empty(), 0));
+    assert(text.subrange(0, text.len() as int) =~= text);
+    assert(spec_occurs_at(text, text, 0));
+    if 0 <= from <= to <= text.len() {
+        assert(spec_occurs_at(text, text.subrange(from, to), from));
+    }
 }
 
 /// CT-9. An action is available only when the list names it as available:
@@ -966,6 +1139,71 @@ pub proof fn lemma_ct10_the_open_dialogs_are_those_a_panel_holds(nodes: Seq<Node
         !spec_dialog_role(seq![b'p', b'a', b'n', b'e', b'l']),
         !spec_dialog_role(Seq::<u8>::empty()),
 {
+    lemma_ct10_open_among_the_first(nodes, nodes.len());
+    assert(seq![b'd', b'i', b'a', b'l', b'o', b'g'].len() == 6);
+    assert(seq![b'a', b'l', b'e', b'r', b't', b'd', b'i', b'a', b'l', b'o', b'g'].len() == 11);
+    let open = spec_open_dialogs(nodes, nodes.len());
+    if open.len() > 0 {
+        assert(spec_open_dialog(nodes[open[0]]));
+    }
+    if exists|i: int| 0 <= i < nodes.len() && spec_open_dialog(#[trigger] nodes[i]) {
+        let i = choose|i: int| 0 <= i < nodes.len() && spec_open_dialog(#[trigger] nodes[i]);
+        assert(open.contains(i));
+    }
+}
+
+/// CT-10, by induction over the first `n` nodes: the open dialogs among
+/// them are in the list and open, every open one is among them, and they
+/// stand in increasing order.
+proof fn lemma_ct10_open_among_the_first(nodes: Seq<NodeSeen<'_>>, n: nat)
+    requires
+        n <= nodes.len(),
+    ensures
+        spec_open_dialogs(nodes, n).len() <= n,
+        forall|k: int|
+            0 <= k < spec_open_dialogs(nodes, n).len() ==> 0 <= #[trigger] spec_open_dialogs(
+                nodes,
+                n,
+            )[k] < n && spec_open_dialog(nodes[spec_open_dialogs(nodes, n)[k]]),
+        forall|i: int|
+            0 <= i < n && spec_open_dialog(#[trigger] nodes[i]) ==> spec_open_dialogs(
+                nodes,
+                n,
+            ).contains(i),
+        forall|a: int, b: int|
+            #![trigger spec_open_dialogs(nodes, n)[a], spec_open_dialogs(nodes, n)[b]]
+            0 <= a < b < spec_open_dialogs(nodes, n).len() ==> spec_open_dialogs(nodes, n)[a]
+                < spec_open_dialogs(nodes, n)[b],
+    decreases n,
+{
+    if n > 0 {
+        let m = (n - 1) as nat;
+        lemma_ct10_open_among_the_first(nodes, m);
+        let before = spec_open_dialogs(nodes, m);
+        if spec_open_dialog(nodes[n - 1]) {
+            let after = before.push(n - 1);
+            assert(spec_open_dialogs(nodes, n) == after);
+            assert forall|i: int|
+                0 <= i < n && spec_open_dialog(#[trigger] nodes[i]) implies after.contains(i) by {
+                if i < n - 1 {
+                    assert(before.contains(i));
+                    let k = choose|k: int| 0 <= k < before.len() && before[k] == i;
+                    assert(after[k] == i);
+                } else {
+                    assert(after[before.len() as int] == i);
+                }
+            }
+        }
+    }
+}
+
+/// CT-6: `acct:` begins the ref `acct:` followed by any text.
+proof fn lemma_the_prefix_begins_a_ref(account: Seq<u8>)
+    ensures
+        spec_acct_prefix().is_prefix_of(spec_acct_prefix() + account),
+        (spec_acct_prefix() + account).len() == account.len() + 5,
+{
+    assert((spec_acct_prefix() + account).subrange(0, 5) =~= spec_acct_prefix());
 }
 
 } // verus!

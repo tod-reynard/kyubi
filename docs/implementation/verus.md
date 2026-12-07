@@ -563,6 +563,28 @@ SA-15, SH-14, SH-15 and `kyubi-core::ctl`; each is in its ledger entry.
 - **A run can be answered from another worktree's build** in the shared
   `target/quick` (gotcha 10 below, and TODO.md).
 
+Found by the verus-prover's run on those frozen specs, the same day:
+
+- **A slice's length bound reaches a loop through `slice.len()` in its
+  invariant.** vstd marks `<[T]>::len` `allow_in_spec`, and its axiom
+  `axiom_spec_len` bounds the length by `usize::MAX` only where
+  `spec_slice_len` appears. An invariant over `text@.len()` left
+  `at + i` in `ctl::occurs_at` open to overflow; the same invariant
+  written with `text.len()` closed it.
+- **A pass over a list proves through a helper over its first `n`
+  items.** `spec_discovery_choice`, `spec_live` and `spec_open_dialogs`
+  each got a private lemma stating the public lemma's clauses for the
+  first `n` items, by induction over `n`; the public lemma calls it on
+  the whole list, and the exec function's loop keeps its result equal to
+  the specification function at the loop's place and calls the lemma
+  after the loop.
+- **`seq!` literals need their lengths asserted** before Verus sees that
+  the empty sequence is neither of them; against a literal of another
+  length it saw it unaided.
+- **A trim pass in one run is cheap.** Commenting out every hint
+  assertion at once and restoring those whose functions failed took
+  three focused runs for 30 assertions, of which 11 went.
+
 ## Limits and attributes
 
 From [Proof maintenance](../verification.md#proof-maintenance)

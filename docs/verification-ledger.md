@@ -10986,9 +10986,15 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     underflow; and that the actor test's row for a session started at
     1,001 flips to reported, so it needs rows at 301,000 and 301,001.
   - Proof: none was written. The specifier committed the obvious body,
-    and Verus accepted it and both lemmas without a hint. The
-    verus-prover adds its line here when it has run the gate on the
-    frozen-spec commit.
+    and Verus accepted it and both lemmas without a hint. The gate was
+    run by the verus-prover, claude-opus-5-5, in a T3 Code child task
+    (Claude Code harness) in the specifier's worktree; the agent
+    definition sets the effort to xhigh, and the session does not show
+    its effort level by name. On the tip of this run's frozen specs with
+    the prover's proofs of SA-15 and `kyubi-core::ctl` on top, the gate
+    gave 3,097 verified and 0 errors: `NotifySession::step`,
+    `not_too_old` and both NT-16 lemmas verify as committed, and the
+    prover added nothing to them.
 
 - **Size**: 4 exec lines and 28 proof lines added or changed (2 spec, 26
   proof, of which 24 are the two lemmas' statements), ratio 7.0, all in
@@ -11055,7 +11061,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `kyubi-core` fresh and checked nothing (TODO.md, Workspace). The next
   commit exports the constant from `notify`; no specification changed.
 
-### 2026-12-07, Sending-account checks (a send that arrives while one waits is refused), partly verified
+### 2026-12-07, Sending-account checks (a send that arrives while one waits is refused), verified
 
 - **Component and properties**:
   [9. Sending-account checks](verification.md#9-sending-account-checks),
@@ -11096,6 +11102,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   and whose first two postconditions Verus reports as not satisfied. It
   is the only failure the commit leaves in the crate.
 
+  Proved by the verus-prover on 2026-12-07, on top of the frozen spec
+  and without changing it: that lemma. Not proved: none.
+
 - **Kind**: core (`kyubi-core`).
 
 - **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
@@ -11108,17 +11117,33 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     one: to commit it apart from NT-16, as its own component and
     D-record, and to use the obvious body and no stub, since clippy
     denies warnings and the test file calls the function.
-  - Proof: not yet written. The verus-prover adds its line here and sets
-    the entry's outcome.
+  - Proof: claude-opus-5-5, as the verus-prover
+    ([D71](architecture.md#decision-records)), in a T3 Code child task
+    (Claude Code harness) in the specifier's worktree. The agent
+    definition sets the effort to xhigh; the session does not show its
+    effort level by name. No switch of model and no escalation to the
+    specifier. The proof is a private helper,
+    `lemma_sa15_what_waits_after_a_run`, which states by induction over
+    the run what waits after it: the send that waited at its beginning,
+    or with none the run's first send, or none for an empty run. The
+    lemma's body calls it on the whole run and, inside an
+    `assert forall`, on each prefix `arrivals.take(i)`. The harness's
+    advisor tool reviewed the proofs once, after they verified, and
+    asked for no change to this one.
 
 - **Size**: 5 exec lines and 47 proof lines added or changed (15 spec,
   32 proof), ratio 9.4, all in `send.rs`; `fmt.rs` changed one field
   name. Counted by hand from the diff, by the definition the first entry
-  of 2026-11-29 gives.
+  of 2026-11-29 gives. The proof added 21 proof lines and no exec line
+  (non-blank lines that are not comments, counted from the diff).
 
 - **Effort**: about 40 minutes in the session of the first entry of this
   date, with its documents. The focused run on the module gave 49
-  verified, 1 error (the lemma left open).
+  verified, 1 error (the lemma left open). The proof verified on the
+  prover's first run with it, a focused run on `send` and `ctl`
+  together; a trim pass then showed its one assertion (that the run
+  without its last send begins with the run's first) unneeded, and it
+  was removed. The gate is in `kyubi-ctl`'s entry of this date.
 
 - **Human help**: none. The decision is the owner's; the specification
   is the agent's.
@@ -11162,10 +11187,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   each is to do with the answer.
 
 - **Notes**: the frozen-spec commit fails `just verify` on purpose, with
-  this one lemma. `spec_waits_after` reads the run as the panel makes
-  it: every arrival passes what the call before left waiting. A panel
-  that passed none while a send waited would not be refused, which is
-  why "passes the send it holds" is listed under "Not proved".
+  this one lemma; the prover's commit makes it pass. `spec_waits_after`
+  reads the run as the panel makes it: every arrival passes what the
+  call before left waiting. A panel that passed none while a send waited
+  would not be refused, which is why "passes the send it holds" is
+  listed under "Not proved".
 
 ### 2026-12-07, Space hierarchy paging (the page a selection asks for, and what Open and Join do), verified
 
@@ -11197,8 +11223,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     worked out, and to put the case of no selection in the core.
   - Proof: none was written. The three functions are straight-line, and
     Verus accepted them and both lemmas as committed, without a hint.
-    The verus-prover adds its line here when it has run the gate on the
-    frozen-spec commit.
+    The gate was run by the verus-prover (model, harness and effort as
+    in NT-16's entry of this date) on the tip of the frozen specs with
+    its proofs on top: 3,097 verified, 0 errors. `select_asks_page`,
+    `open_answer`, `join_answer` and both lemmas verify as committed,
+    and the prover added nothing to them.
 
 - **Size**: 67 exec lines and 66 proof lines added (25 spec, 41 proof),
   ratio 1.0, in `space.rs`; `fmt.rs` gained the three `Debug` impls.
@@ -11255,7 +11284,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   28, and whether that list is asked at all stays `may_ask_page`'s
   answer, which the browser's `page` already asks.
 
-### 2026-12-07, kyubi-ctl's decisions, partly verified
+### 2026-12-07, kyubi-ctl's decisions, verified
 
 - **Component and properties**:
   [35. kyubi-ctl's decisions](verification.md#35-kyubi-ctls-decisions),
@@ -11296,6 +11325,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the lemmas of CT-2, CT-3, CT-8 and CT-10. So CT-1, CT-5 and CT-7 are
   proved, and CT-2, CT-3, CT-4, CT-6, CT-8, CT-9 and CT-10 are not yet.
 
+  Proved by the verus-prover on 2026-12-07, on top of the frozen spec
+  and without changing it: all thirteen, so CT-1 to CT-11 are proved.
+  Not proved: none.
+
 - **Kind**: core (`kyubi-core`).
 
 - **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
@@ -11317,8 +11350,18 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     API-safety check before building on it; and to give every loop a
     `decreases` and no invariant. The agent had planned one flag for
     "named or launch" and a boolean for a live root.
-  - Proof: not yet written. The verus-prover adds its line here and sets
-    the entry's outcome.
+  - Proof: claude-opus-5-5, as the verus-prover; harness, worktree and
+    effort as in SA-15's entry of this date. No switch of model and no
+    escalation to the specifier. The proof is a loop invariant for each
+    of the seven loops; for each of the three passes over a list
+    (`spec_discovery_choice`, `spec_live`, `spec_open_dialogs`), a
+    private helper lemma that states the public lemma's clauses for the
+    first `n` items, by induction over `n`, which the public lemma calls
+    on the whole list and the exec function calls after its loop; and a
+    private lemma that `acct:` begins `acct:` followed by any text, for
+    `names_account`'s refusal. No `decreases` went on a public lemma.
+    The harness's advisor tool reviewed the proofs once, after they
+    verified, and asked for no change.
 
 - **Size**: 328 exec lines and 330 proof lines (128 spec, 202 proof),
   ratio 1.0, in the new `ctl.rs`. The proof lines are the functions'
@@ -11326,7 +11369,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   body is written yet. The exec lines include the fourteen type
   definitions. `fmt.rs` gained their `Debug` impls, and `settings`
   re-exports its proved `bytes_eq` to the crate. Counted by the script
-  of the entry before this one.
+  of the entry before this one. The proof added 223 proof lines and
+  changed 3 exec lines (non-blank lines that are not comments, counted
+  from the diff): `scan_choice`'s arm for one live root became a block,
+  to hold one assertion, and does what it did. The module's ratio is now
+  about 1.7.
 
 - **Effort**: about two hours in the session of the first entry of this
   date, reading `kyubi-ctl` included. The module was drafted outside the
@@ -11338,6 +11385,26 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   and 17 errors (Verus counts a loop apart from its function), in the
   thirteen functions named above, and the gate gave 3,074 verified and
   18 errors: those 17 and the lemma that SA-15's entry leaves open.
+
+  The prover's work took about half an hour of one session, from the
+  first reading to the gate's result. Its runs were focused on `ctl` and
+  `send`, in a build directory of its own, 2 to 4 minutes each. The
+  first run with the proofs gave 101 verified and 3 errors, all in
+  `ctl`: an overflow at `occurs_at`'s `at + i`, since inside the loop
+  nothing bounded the text's length by `usize::MAX` (the invariant now
+  states its bound with `text.len()`, which vstd lets a specification
+  use and whose axiom bounds it); `text_contains` returning false at the
+  last place for the empty pattern, since the loop did not know that the
+  empty pattern stands at every place (one assertion that the empty part
+  of the text is the pattern); and the CT-10 lemma's `!spec_dialog_role`
+  of the empty role (two assertions of the literals' lengths). The
+  second run verified, 104 and 0. A trim pass then took out 30 hint
+  assertions at once; 19 of them, all in the lemmas and their helpers,
+  were needed and went back over two runs, and the scaffolding the other
+  11 left empty went with them, three `assert forall`s included. The run
+  after that verified, 104 and 0. The gate, cold in that build
+  directory, gave 3,097 verified and 0 errors in about 7 minutes, with
+  `--no-cheating`, `-V check-api-safety` and `--check-toolchain`.
 
 - **Human help**: none.
 
@@ -11404,7 +11471,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   with its timeout, which is a decision this entry does not cover.
 
 - **Notes**: the frozen-spec commit fails `just verify` on purpose, with
-  the thirteen functions above and the lemma SA-15's entry left open.
-  Text is compared as UTF-8 bytes throughout, so the module needs
-  neither `str::chars` nor a comparison of two `String`s, both of which
-  panic the API-safety check (docs/implementation/verus.md).
+  the thirteen functions above and the lemma SA-15's entry left open;
+  the prover's commit makes it pass. Text is compared as UTF-8 bytes
+  throughout, so the module needs neither `str::chars` nor a comparison
+  of two `String`s, both of which panic the API-safety check
+  (docs/implementation/verus.md).
