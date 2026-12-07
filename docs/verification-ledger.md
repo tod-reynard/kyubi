@@ -12267,3 +12267,114 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: the gate's count falls with this commit, because seven
   proved items of the old encoder went: the frozen-spec commit's gate
   result is in its message.
+
+### 2026-12-07, Network decisions (detection as an input of the account policy), verified
+
+- **Component and properties**:
+  [13. Network decisions](verification.md#account-policy-and-accepted-urls),
+  in `kyubi-core::network`. This entry continues
+  [the one that closed the fail-open readings](#2026-11-30-network-decisions-fail-open-readings-closed-verified),
+  which left `network.tor.detect_environment` as an input open.
+  Attempted and proved at the frozen-spec commit: NP-9, new. **This
+  changes the signature and the specification of a proved function**,
+  `policy_check`, to add an input the design names; no proof had failed.
+
+  Spec diff:
+  - `policy_check` takes `detect_environment: bool` after `env`. Its
+    first clause was `r == spec_policy(.., env, ..)` and is
+    `r == spec_policy_check(.., env, detect_environment, ..)`, which is
+    `spec_policy` for `spec_env_in_force(env, detect_environment)`; a
+    second clause says so, and a third that with detection off the
+    answer is `spec_policy` for `Environment::Plain`.
+  - Its four clauses that named `env` (the `tor` entry of the allowed
+    policies, the three on the preselection, and the Tor-over-Tor
+    refusal) now say `env is Plain || !detect_environment` where they
+    said `env is Plain`, and
+    `detect_environment && (env is Tails || env is Whonix)` where they
+    said `env is Tails || env is Whonix`. No other clause changed.
+  - `spec_env_in_force` (open, since `settings::derived` unfolds it) and
+    `env_in_force` are new, as are
+    `lemma_np9_detection_off_is_a_plain_system` and, in
+    `settings::derived`,
+    `lemma_sr15_tor_is_required_on_the_system_in_force`, which ties
+    SR-15's rule to the same system.
+  - `spec_policy` and every lemma of NP-1 to NP-8 are unchanged: they
+    speak of the system in force.
+
+  Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)); harness and effort as in
+    the first entry of this task, "Storage decisions (the Unix mode)".
+    The harness's advisor tool, a reviewer model whose ID the session
+    does not show, answered on its second call, after the first two
+    specifications of the task were written. Of this one it said: to
+    search the fuzz workspace and the top-level `e2e` directory for
+    callers of `policy_check` too, since `just quick` builds neither
+    (there is none: `kyubi_matrix::account` is the one caller).
+  - Proof: none was written. The body's one changed line reads the
+    system through `env_in_force`, and Verus accepted the function and
+    both lemmas without a hint.
+
+- **Size**: 12 exec lines and about 120 proof lines added or changed (22
+  spec, the rest clauses of `policy_check` and the two lemmas'
+  statements), in `network.rs` and `settings/derived.rs`. Counted by
+  hand from the diff, by the definition the first entry of 2026-11-29
+  gives.
+
+- **Effort**: about 30 minutes in the session of the first entry of this
+  task, with its documents. Drafted in a copy of the crate outside the
+  repository against the release's `verus` binary: a root file with
+  `egress`, `ids` and `network` gave 396 verified and 0 errors on the
+  first run (54 s), and `network` with `settings::derived` gave 134 and
+  0.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none in Verus. Clippy's
+  `too_many_arguments` refuses the eighth argument (its limit is seven),
+  so `policy_check` expects the lint with its reason: each argument is
+  one fact the rules read, passed as the shell holds it.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the specifier checked
+  the specification against:
+  - [Tails and Whonix](privacy-and-security.md#tails-and-whonix):
+    detection is "controlled by `network.tor.detect_environment`", and
+    what follows detection there (`tor` refused, `tor-external`
+    preselected) is NP-5's, so with the setting off neither applies;
+  - [configuration.md](configuration.md#derived-policy-values): the
+    derived `network.require_tor` needs "Tails or Whonix found, and
+    `network.tor.detect_environment` resolves to `true`", which is
+    `tor_is_required` in the core; the new lemma in `settings::derived`
+    proves that it holds exactly when the system in force is not plain;
+  - a rule written apart from it, in `kyubi-matrix`'s `tests/policy.rs`:
+    `np9_` runs `policy_check` over every policy, default policy, value
+    of `network.require_tor`, system and value of the setting, for an
+    `https` and an onion homeserver, and compares the allowed policies,
+    the Tor-over-Tor refusal and the preselection with NP-5 read off
+    "the markers' system while detection is on, a plain one otherwise";
+    with detection off it also compares the whole answer with the one
+    for a plain system. It passed against a copy of the changed core in
+    a scratch crate; CI is the first to run it in its own crate
+    ([D72](architecture.md#decision-records)).
+
+  The readings are in section 13 for the owner. The one with a
+  consequence: with detection off a `tor` account may start on Tails.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the caller. `kyubi_matrix::account` passes the
+  setting's default, on, so nothing changes for a running kyubi until
+  the resolved setting is passed. Reading the marker files.
+
+- **Notes**: the one caller compiles against the new signature in this
+  commit; the mock-server tests that go through it (`tests/account.rs`)
+  are unchanged and run in CI.

@@ -62,6 +62,11 @@ pub const REQUIRE_TOR_DEFAULT: bool = false;
 pub const DEFAULT_POLICY_DEFAULT: kyubi_core::egress::NetworkPolicy =
     kyubi_core::egress::NetworkPolicy::Direct;
 
+/// `network.tor.detect_environment`, at its default, on, until the resolved
+/// setting reaches the account's client (TODO.md). The core's
+/// `policy_check` takes it and reads a plain system while it is off (NP-9).
+pub const DETECT_ENVIRONMENT_DEFAULT: bool = true;
+
 /// An account's directories: the state and crypto stores under
 /// `<data>/accounts/<acct-id>/sdk/`, the event-cache and media stores under
 /// `<cache>/accounts/<acct-id>/`. Named by `acct-id` only.
@@ -317,6 +322,7 @@ async fn admit(spec: &ClientSpec<'_>) -> Result<Admitted, BuildError> {
         proxy.as_ref(),
         REQUIRE_TOR_DEFAULT,
         spec.env,
+        DETECT_ENVIRONMENT_DEFAULT,
         DEFAULT_POLICY_DEFAULT,
         spec.harness,
     );

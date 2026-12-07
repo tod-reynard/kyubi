@@ -5,11 +5,17 @@
 //! and whether kyubi runs on Tails or Whonix.
 //!
 //! Component 13 of [verification.md](../../../docs/verification.md), "Account
-//! policy and accepted URLs", properties NP-1 to NP-8. The shell splits each
+//! policy and accepted URLs", properties NP-1 to NP-9. The shell splits each
 //! URL into scheme, host and port with a URL library (EX-5) and passes them as
 //! [`UrlParts`]; it reads the marker files and passes what it found as
 //! [`EnvFindings`]. It calls [`policy_check`] and [`classify_environment`] and
 //! carries out their answers.
+//!
+//! The system the markers name counts only while
+//! `network.tor.detect_environment` is on (NP-9). [`policy_check`] takes the
+//! resolved setting beside the classified system and reads a plain system
+//! while it is off; [`env_in_force`] gives the same answer to any other code
+//! that asks which system kyubi runs on.
 //!
 //! A port is the one the URL names. The shell passes what the URL library
 //! reports and supplies no default: `None` for a URL that names no port. A
@@ -298,6 +304,40 @@ pub closed spec fn spec_classify(found: EnvFindings) -> Environment {
     } else {
         Environment::Plain
     }
+}
+
+/// NP-9. The system the network rules read: the one the markers classify as
+/// while `network.tor.detect_environment` is on, and a plain system while it
+/// is off, whatever the markers say.
+pub open spec fn spec_env_in_force(env: Environment, detect_environment: bool) -> Environment {
+    if detect_environment {
+        env
+    } else {
+        Environment::Plain
+    }
+}
+
+/// NP-1 to NP-5, NP-7 to NP-9. The answer of [`policy_check`]: the answer of
+/// [`spec_policy`] for the system in force.
+pub closed spec fn spec_policy_check(
+    homeserver: UrlModel,
+    policy: NetworkPolicy,
+    proxy: Option<UrlModel>,
+    require_tor: bool,
+    env: Environment,
+    detect_environment: bool,
+    default_policy: NetworkPolicy,
+    harness: Seq<UrlModel>,
+) -> PolicyAnswer {
+    spec_policy(
+        homeserver,
+        policy,
+        proxy,
+        require_tor,
+        spec_env_in_force(env, detect_environment),
+        default_policy,
+        harness,
+    )
 }
 
 /// The proxy URL as the decision sees it.
@@ -698,10 +738,12 @@ fn is_on_harness(homeserver: &UrlParts, harness: &[UrlParts]) -> (r: bool)
 /// proxy URL are accepted and whether it may have its network policy. It also
 /// says which policies the account may have and what onboarding preselects.
 /// `proxy` is the proxy URL of a `tor-external` or `proxy` account,
-/// `require_tor` the resolved `network.require_tor`, `default_policy` the
-/// resolved `network.default_policy`, and `harness` the harness homeservers,
-/// empty outside a development build under a data-root override with a
-/// harness file.
+/// `require_tor` the resolved `network.require_tor`, `env` the system the
+/// markers classify as, `detect_environment` the resolved
+/// `network.tor.detect_environment`, `default_policy` the resolved
+/// `network.default_policy`, and `harness` the harness homeservers, empty
+/// outside a development build under a data-root override with a harness
+/// file.
 ///
 /// - NP-1: with an empty `harness` the homeserver is accepted exactly when
 ///   its scheme is `https`, or `http` with a host ending in `.onion`. With a
@@ -718,28 +760,58 @@ fn is_on_harness(homeserver: &UrlParts, harness: &[UrlParts]) -> (r: bool)
 ///   `tor-external`; elsewhere it preselects `default_policy` when that is
 ///   one of the allowed policies, and `tor` when it is not. So the
 ///   preselection is always an allowed policy.
+/// - NP-9: Tails and Whonix count only while `detect_environment` is on.
+///   While it is off the answer is the one for a plain system, whatever
+///   `env` says: `tor` is allowed, and onboarding preselects by
+///   `default_policy`.
 /// - NP-7: the function has no precondition and never panics, its answer
 ///   depends only on its arguments, the account may start exactly when no
 ///   refusal flag is set, and each flag is set exactly when its rule fails.
 /// - NP-8: a `tor-external` account whose SOCKS URL names no port is refused.
 ///   So a `tor-external` account that may start has a `socks5h` URL with a
 ///   port. No other policy's proxy URL is asked for one.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is one fact the rules NP-1 to NP-9 read, passed as the shell holds it"
+)]
 pub fn policy_check(
     homeserver: &UrlParts,
     policy: NetworkPolicy,
     proxy: Option<&UrlParts>,
     require_tor: bool,
     env: Environment,
+    detect_environment: bool,
     default_policy: NetworkPolicy,
     harness: &[UrlParts],
 ) -> (r: PolicyAnswer)
     ensures
-        r == spec_policy(
+        r == spec_policy_check(
             homeserver@,
             policy,
             proxy_model(proxy),
             require_tor,
             env,
+            detect_environment,
+            default_policy,
+            harness_model(harness@),
+        ),
+        // NP-9. The answer is the one for the system in force, and with
+        // detection off that is a plain system.
+        r == spec_policy(
+            homeserver@,
+            policy,
+            proxy_model(proxy),
+            require_tor,
+            spec_env_in_force(env, detect_environment),
+            default_policy,
+            harness_model(harness@),
+        ),
+        !detect_environment ==> r == spec_policy(
+            homeserver@,
+            policy,
+            proxy_model(proxy),
+            require_tor,
+            Environment::Plain,
             default_policy,
             harness_model(harness@),
         ),
@@ -754,19 +826,20 @@ pub fn policy_check(
         // NP-1. A harness list accepts only `http` and `https` homeservers.
         harness@.len() > 0 && r.homeserver_accepted ==> same_folded(homeserver@.scheme, http())
             || same_folded(homeserver@.scheme, https()),
-        // NP-2, NP-4, NP-5. The policies the account may have.
-        r.allowed.tor <==> env is Plain,
+        // NP-2, NP-4, NP-5, NP-9. The policies the account may have.
+        r.allowed.tor <==> env is Plain || !detect_environment,
         r.allowed.tor_external,
         r.allowed.proxy <==> !onion_host(homeserver@.host) && !require_tor,
         r.allowed.direct <==> !onion_host(homeserver@.host) && !require_tor,
-        // NP-5. The preselection, which is always one of the allowed policies.
-        env is Tails || env is Whonix ==> r.preselection is TorExternal,
-        env is Plain && (default_policy is Tor || default_policy is TorExternal || (!onion_host(
-            homeserver@.host,
-        ) && !require_tor)) ==> r.preselection == default_policy,
-        env is Plain && (default_policy is Proxy || default_policy is Direct) && (onion_host(
-            homeserver@.host,
-        ) || require_tor) ==> r.preselection is Tor,
+        // NP-5, NP-9. The preselection, which is always one of the allowed
+        // policies.
+        detect_environment && (env is Tails || env is Whonix) ==> r.preselection is TorExternal,
+        (env is Plain || !detect_environment) && (default_policy is Tor
+            || default_policy is TorExternal || (!onion_host(homeserver@.host) && !require_tor))
+            ==> r.preselection == default_policy,
+        (env is Plain || !detect_environment) && (default_policy is Proxy
+            || default_policy is Direct) && (onion_host(homeserver@.host) || require_tor)
+            ==> r.preselection is Tor,
         match r.preselection {
             NetworkPolicy::Tor => r.allowed.tor,
             NetworkPolicy::TorExternal => r.allowed.tor_external,
@@ -796,8 +869,9 @@ pub fn policy_check(
         },
         // NP-4.
         r.refusals.require_tor <==> require_tor && (policy is Direct || policy is Proxy),
-        // NP-5.
-        r.refusals.tor_over_tor <==> (env is Tails || env is Whonix) && policy is Tor,
+        // NP-5, NP-9.
+        r.refusals.tor_over_tor <==> detect_environment && (env is Tails || env is Whonix)
+            && policy is Tor,
         // NP-8. A `tor-external` SOCKS URL names its port.
         r.refusals.proxy_port <==> policy is TorExternal && proxy is Some && proxy->0@.port is None,
         r.may_start && policy is TorExternal ==> proxy is Some && proxy->0@.port is Some
@@ -819,7 +893,7 @@ pub fn policy_check(
         lemma_np1_harness_accepts_only_http_and_https(homeserver@, harness_model(harness@));
     }
     let over_tor = matches!(policy, NetworkPolicy::Tor | NetworkPolicy::TorExternal);
-    let plain = matches!(env, Environment::Plain);
+    let plain = matches!(env_in_force(env, detect_environment), Environment::Plain);
     let (proxy_missing, proxy_scheme, proxy_port) = match policy {
         NetworkPolicy::TorExternal => match proxy {
             Some(url) => (false, !is_socks5h(utf8(url.scheme.as_str())), url.port.is_none()),
@@ -891,6 +965,25 @@ pub fn classify_environment(found: EnvFindings) -> (e: Environment)
         Environment::Whonix
     } else if found.tails_version_file {
         Environment::Tails
+    } else {
+        Environment::Plain
+    }
+}
+
+/// Decides which system the network rules read, from the system the markers
+/// classify as and the resolved `network.tor.detect_environment`.
+///
+/// NP-9: the answer is `env` while detection is on and `Plain` while it is
+/// off, so with detection off no marker makes kyubi treat the system as
+/// Tails or Whonix. NP-7: the function has no precondition and never panics.
+pub fn env_in_force(env: Environment, detect_environment: bool) -> (r: Environment)
+    ensures
+        r == spec_env_in_force(env, detect_environment),
+        detect_environment ==> r == env,
+        !detect_environment ==> r is Plain,
+{
+    if detect_environment {
+        env
     } else {
         Environment::Plain
     }
@@ -1454,6 +1547,92 @@ pub proof fn lemma_np5_preselection_depends_on_four_facts(
             default_policy,
             other_harness,
         ).allowed,
+{
+}
+
+/// NP-9. Detection decides whether the markers count. With
+/// `network.tor.detect_environment` on, the answer of `policy_check` is the
+/// one for the system the markers classify as. With it off, the answer is
+/// the one for a plain system whatever the markers say: `tor` is among the
+/// allowed policies, no account is refused as Tor over Tor, and the
+/// preselection is the default policy when that is allowed and `tor` when
+/// it is not. Nothing else of the answer reads the setting.
+pub proof fn lemma_np9_detection_off_is_a_plain_system(
+    homeserver: UrlModel,
+    policy: NetworkPolicy,
+    proxy: Option<UrlModel>,
+    require_tor: bool,
+    env: Environment,
+    default_policy: NetworkPolicy,
+    harness: Seq<UrlModel>,
+)
+    ensures
+        spec_env_in_force(env, true) == env,
+        spec_env_in_force(env, false) is Plain,
+        spec_policy_check(
+            homeserver,
+            policy,
+            proxy,
+            require_tor,
+            env,
+            true,
+            default_policy,
+            harness,
+        ) == spec_policy(homeserver, policy, proxy, require_tor, env, default_policy, harness),
+        spec_policy_check(
+            homeserver,
+            policy,
+            proxy,
+            require_tor,
+            env,
+            false,
+            default_policy,
+            harness,
+        ) == spec_policy(
+            homeserver,
+            policy,
+            proxy,
+            require_tor,
+            Environment::Plain,
+            default_policy,
+            harness,
+        ),
+        ({
+            let off = spec_policy_check(
+                homeserver,
+                policy,
+                proxy,
+                require_tor,
+                env,
+                false,
+                default_policy,
+                harness,
+            );
+            &&& off.allowed.tor
+            &&& !off.refusals.tor_over_tor
+            &&& !(off.preselection is TorExternal) || default_policy is TorExternal
+            &&& policy_in(off.allowed, default_policy) ==> off.preselection == default_policy
+            &&& !policy_in(off.allowed, default_policy) ==> off.preselection is Tor
+        }),
+        env is Plain ==> spec_policy_check(
+            homeserver,
+            policy,
+            proxy,
+            require_tor,
+            env,
+            true,
+            default_policy,
+            harness,
+        ) == spec_policy_check(
+            homeserver,
+            policy,
+            proxy,
+            require_tor,
+            env,
+            false,
+            default_policy,
+            harness,
+        ),
 {
 }
 

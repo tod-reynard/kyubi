@@ -109,7 +109,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 10 | Notification decision | `kyubi-core::notify` | NT-1 to NT-20 | Nothing an account's first sync of a session delivers is reported, nothing more than five minutes older than the session's start ([D65](architecture.md#decision-records), [D69](architecture.md#decision-records)), and nothing under a setting that could not be read; a timed "do not disturb" holds exactly until its end; only a process that chose to post hands a notification to the operating system ([D64](architecture.md#decision-records)); a notification is shown only when the push rules and the resolved settings allow it, reveals no more than the content level of every account it names allows, and is shown once for an event several accounts receive; a thread reply is put to the thread rules first |
 | 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-10 | Every delay stays within its bounds and is fixed by its seed, and an explicit multi-account action never puts two accounts in the same instant ([D11](architecture.md#decision-records)) |
 | 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-2 | The theme mode follows the setting, and the OS when the setting is `system` |
-| 13 | Network decisions | `kyubi-core::egress` (the route, redirect hops and link actions), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-20, LA-1 to LA-11, NP-1 to NP-8, RS-1 to RS-9 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; no redirect hop from `https` to `http` outside `.onion`, none to another host on an isolated slot, and at most ten in a chain; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper is started, restarted and sent its leases by a fixed rule ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
+| 13 | Network decisions | `kyubi-core::egress` (the route, redirect hops and link actions), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-20, LA-1 to LA-11, NP-1 to NP-9, RS-1 to RS-9 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; no redirect hop from `https` to `http` outside `.onion`, none to another host on an isolated slot, and at most ten in a chain; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper is started, restarted and sent its leases by a fixed rule ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
 | 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-20 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the pinned tab and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it; a tab whose space is gone gives way to the pinned tab, and not while the list of spaces is only being replaced, through which the tab strip keeps the tabs it draws; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)) |
 | 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-11 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-8 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded |
@@ -5408,6 +5408,11 @@ pub fn classify_environment(found: &EnvFindings) -> (e: Environment)
     ensures e == spec_classify(found@);
 ```
 
+Since 2026-12-07 (NP-9) `policy_check` takes the resolved
+`network.tor.detect_environment` after `env`, and
+`env_in_force(env, detect_environment)` gives any other code the system
+the rules read.
+
 `PolicyAnswer` says whether the homeserver URL is accepted, which
 policies the account may have, whether it may start, the onboarding
 preselection, and every reason for a refusal. The rules are
@@ -5471,6 +5476,21 @@ preselection, and every reason for a refusal. The rules are
   registry on 2026-12-01). That second case touches only schemes NP-3
   already refuses for `tor-external`. A named port of 0 is not refused;
   a connection to it fails.
+- NP-9. Detection decides whether the markers count (added 2026-12-07,
+  specified by the verus-specifier; ledger entry "Network decisions
+  (detection as an input of the account policy)"). `policy_check` takes
+  the resolved `network.tor.detect_environment` beside the system the
+  markers classify as. While the setting is on, its answer is the one
+  NP-1 to NP-8 give for that system. While it is off, its answer is the
+  one for a plain system, whatever the markers say: `tor` is among the
+  allowed policies, no account is refused as Tor over Tor, and
+  onboarding preselects the default policy when that is allowed and
+  `tor` when it is not. No other part of the answer reads the setting.
+  `env_in_force` gives the same system to any other code that asks which
+  system kyubi runs on, and it is the system the derived policy values
+  read: `network.require_tor` becomes a derived policy value exactly
+  when the system in force is Tails or Whonix (SR-15), so the two
+  decisions cannot disagree on whether kyubi is on Tails.
 
 Readings fixed by proof (2026-11-30, the ledger entry "Network decisions
 (egress route and account policy)"). EG-1 to EG-13 and NP-1 to NP-7 are
@@ -5509,7 +5529,18 @@ safe only if the name that reaches Tor is classified as an onion address
 (TODO.md); and a harness entry matches a host that differs only in
 trailing dots. Still open: `network.tor.detect_environment` as an input,
 and onboarding asking for the policy before the server name, which
-`policy_check` needs together.
+`policy_check` needs together. (The setting became an input on
+2026-12-07, as NP-9; the onboarding order is still open.)
+
+Readings made on 2026-12-07 for NP-9, for the owner to confirm. With
+detection off kyubi takes the system for a plain one in every rule, so
+on Tails a `tor` account may then start, as Tor over Tor: the user
+turned detection off, and
+[configuration.md](configuration.md#derived-policy-values) already drops
+the derived `network.require_tor` in that case. The setting is passed
+resolved, as `derived_policy` takes it, which is possible because no
+rule sets it. The shell may still read the marker files while detection
+is off; what it found then changes no answer.
 
 #### Tor helper restart
 
@@ -5683,7 +5714,12 @@ in that root, which is tested
 ([testing-and-automation.md](testing-and-automation.md#harness-homeservers-and-the-https-rule));
 that the connect gate refuses connections while closed (EX-4); arti's
 isolation between tokens and handles; the URL library's split into
-scheme and host (EX-5); that the marker files say what they seem to.
+scheme and host (EX-5); that the marker files say what they seem to. For
+NP-9: that the shell passes the resolved
+`network.tor.detect_environment` of the application scope;
+`kyubi_matrix::account` passes its default, on, until the setting
+reaches the account's client ([TODO.md](../TODO.md)), and onboarding's
+prefill of the endpoint field does not ask `env_in_force` yet.
 
 **Effort.** 380 to 700 exec lines; 1,050 to 2,400 proof lines; 2 to 4
 weeks (raised on 2026-11-29 from 330 to 600 and 900 to 2,100 for EG-11
@@ -9427,7 +9463,7 @@ island lands.
 | Notification decision | `kyubi-matrix` | Scenario tables from accounts-and-crypto.md: muted accounts, own-account senders, a shared event seen by two accounts, encrypted rooms under each content level; thread replies under each `threads.notify` and subscription; the badge total with a muted account and at the largest count. For NT-16 to NT-20 (2026-12-06; NT-16 again on 2026-12-07 for D69, against the rule written over 128-bit numbers, with the edges at exactly five minutes and at both ends of the clock): every pair of a session's start and an event's time from a table of the edges, with the same answer after further steps; a timed "do not disturb" over a grid of times and lengths against 128-bit arithmetic; an account's count and the badge total against 128-bit sums over lists that reach the largest count; both delivery functions on every input; the mute under each outcome of a read, for the notification and for the badge; and an actor test that an event dated more than five minutes before the session's start is not reported, and one dated exactly five minutes before it is |
 | Timing schedule | `kyubi`, `kyubi-net` (the gate delay) | Many seeds: every delay in bounds, every account once, gaps respected; every second of the gate delay's bounds reached. Built for the schedules and the phase (2026-12-05, `kyubi-net`'s `tests/timing.rs`), against a reference written from the timing table |
 | Appearance resolution | `kyubi-ui` | All six combinations of setting and OS appearance |
-| Network decisions | `kyubi-net`, `kyubi-ui` (links) | Every row of the egress inventory under every network policy, transport and stage, with and without a user action; a client built only from the permit's route; homeserver and proxy URL tables, onion and loopback cases included; a link table (`matrix:`, `matrix.to`, `https`, `mailto`, `magnet`, `file:`, UNC, unknown schemes, mixed case) under every policy; recorded helper event sequences (crash, crash loop, port change, a helper that cannot be started) with the expected commands; leases taken in every phase, each sent before its gate opens; policy lists for `helper_needed` |
+| Network decisions | `kyubi-net`, `kyubi-ui` (links) | Every row of the egress inventory under every network policy, transport and stage, with and without a user action; a client built only from the permit's route; homeserver and proxy URL tables, onion and loopback cases included; a link table (`matrix:`, `matrix.to`, `https`, `mailto`, `magnet`, `file:`, UNC, unknown schemes, mixed case) under every policy; recorded helper event sequences (crash, crash loop, port change, a helper that cannot be started) with the expected commands; leases taken in every phase, each sent before its gate opens; policy lists for `helper_needed`. For NP-9 (2026-12-07, `kyubi-matrix`'s `tests/policy.rs`): every policy, default policy, value of `network.require_tor`, system and value of the detection setting, for an `https` and an onion homeserver, against NP-5 read off the system in force; with detection off, the same answer as on a plain system |
 | Room list | `kyubi-matrix`, `kyubi-ui` (the kept tab over batches) | One account's lists (two top-level spaces, a subspace, a room in two spaces, rooms the account left) against a naive reading of the actor's tab filter; the tab order and the kept tab; the candidates for a space edit under every combination of membership, power level and creator flags, and a permit only for an offered account; for RL-16, every kind of last change after nothing, a clear or an append, for three tabs and three lists of spaces, and in `kyubi-ui` (`nav_tab::tests`) the SDK's clear and append applied to the mirror of an account's spaces in one batch and in two, with the space kept, gone, and the last one gone; for RL-20 (`room_list::rl20_`), that the strip holds exactly when the navigator waits, and over every run of up to three batches from nine, applied to a plain list, that the strip is the list as it stood after the last batch that settled it and that the tab browsed is always one of the strip's tabs |
 | Keyboard tools | `kyubi-ui` | Recorded GPUI binding sets for which-key; random target counts and alphabets for hint labels, with every narrowing path. Built for hint mode (2026-12-05, `hint_tests`): fourteen target counts under five alphabets with the label length worked out apart, reading order against a sort, and every label typed letter by letter |
 | Rich-text sanitizer | `kyubi-ui` | A corpus of real and hostile `formatted_body` HTML through the actual parser; the spec's examples; fuzzed node trees |
