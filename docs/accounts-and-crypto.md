@@ -1060,9 +1060,27 @@ once with the recovery key, a `RecoveryKey` whose `Debug` prints
 nothing. `Recover` calls `recovery().recover(key)`; under `OneShot` the
 SDK downloads the whole backup before that call returns. The actor
 streams the recovery, backup and own-device states as
-`AccountEvent::Recovery`, `Backup` and `Device`. The key's display with
-the clipboard protections, the marker states and the `is_last_device()`
-check are not built.
+`AccountEvent::Recovery`, `Backup` and `Device`.
+
+*Built, 2026-12-07 (M6): the key's one-time display and its field.* In
+an account's verification panel, `shift-r`
+(`verification::SetUpRecovery`) sends `EnableRecovery`, and the panel
+holds the `RecoveryKey` it answers with and shows it once, in a dialog
+whose accessible label is fixed. The key itself is drawn as plain text,
+which has no accessibility node. `c` (`CopyRecoveryKey`) copies it only
+through `kyubi_ui::secret_clipboard`, marked as sensitive, and the
+clipboard is cleared 45 seconds later if it still holds the copy. Where
+the marking is not built (macOS, Linux) the copy is refused
+([privacy-and-security.md](privacy-and-security.md#clipboard)). `d`
+(`DismissRecoveryKey`) drops the key, and so do closing the panel and
+removing the account, which also drops its flows and an open field. `e`
+(`EnterRecoveryKey`) opens a masked field that publishes no value
+(`with_value_exposed(false)`). `enter` (`SubmitRecoveryKey`) sends what
+it holds as `Recover` and clears it, and `escape` closes it. Neither the
+key nor the field's text reaches the snapshot, a log line or an error.
+The view test `the_recovery_key_is_shown_once_and_never_snapshotted`
+checks the snapshot and GPUI's clipboard for the key. The marker states
+and the `is_last_device()` check are not built.
 
 ### Verification
 
@@ -1109,8 +1127,33 @@ nothing: `ConfirmSas` before the emoji are shown, for example, or any
 command once the flow has ended. A request that has moved to SAS gives
 its SAS even before the flow's watcher has handed it over. The T1a test
 covers own devices over to-device messages, with the refusals at the
-`Requested`, `SasStarted` and `SasDone` steps. The verification panel is
-not built.
+`Requested`, `SasStarted` and `SasDone` steps.
+
+*Built, 2026-12-07 (M6): the verification panel.* One panel per account,
+in that account's context (`kyubi_ui::workspace`'s `verification.rs`;
+view `verification`, key context `Verification`). `verification::Open`
+(`space o v`) opens it from any panel bound to the account, or for the
+account it names. It lists the account's flows by their `FlowKey`,
+oldest first, and shows the account's own-device, recovery and backup
+states from `AccountEvent::Device`, `Recovery` and `Backup`. `j` and `k`
+select a flow. `a` (`Accept`), `s` (`StartSas`), `shift-a`
+(`AcceptSas`), `y` (`Confirm`) and `x` (`Cancel`) act on the selected
+flow. The panel asks the core's `allowed` which actions to offer and
+draw, and `permits` before it sends a command, so an action the step
+does not take sends nothing, even before the actor's own check. The
+emoji are drawn and given in the snapshot in clear, as the user compares
+them. In a members view, `shift-v` (`members::RequestVerification`) asks
+the selected member to verify, through the panel's account
+(`RequestMemberVerification`), and opens that account's panel, where the
+flow appears once the actor answers. Not built: opening the panel when a
+request arrives. Focus moves only on the user's action, and the layout
+core has no open that leaves focus where it is, so an arriving request
+leaves a notice that names the account (TODO.md, Encryption in the UI).
+The view test `a_verification_is_accepted_and_its_emoji_confirmed`
+(`kyubi-ui`, `verification_tests.rs`) accepts a request, starts SAS,
+compares the emoji through the snapshot and confirms, all through the
+named actions, with refused actions sending nothing. The T1b half and
+the live `kyubi-ctl peer verify` run are not done yet.
 
 *Built, 2026-12-02 (M5): verifying another user.* `RequestVerification`
 fetches the user's identity from the account's homeserver

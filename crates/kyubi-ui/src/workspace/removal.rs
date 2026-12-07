@@ -455,6 +455,7 @@ impl Workspace {
         model.tab_rooms_for = None;
         let acct = model.acct;
         self.recoveries.remove(&index);
+        self.forget_verification_account(index);
         self.forget_manager_account(index);
         if self.nav.account == index
             && let Some(&next) = self.live_accounts().first()

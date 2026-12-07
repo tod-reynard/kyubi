@@ -342,9 +342,11 @@ impl AccountModel {
             AccountEvent::Timeline { room, diffs } => {
                 let _batch = self.apply_timeline(room, diffs);
             }
-            // The verification prompt, the recovery and backup marks and the
-            // failed-invite notice are not drawn yet (TODO.md, Encryption in
-            // the UI); the actor serves their commands already.
+            // The workspace hands the verifications and the device, recovery
+            // and backup states to the account's verification panel before
+            // the model sees them (`workspace/verification.rs`). The
+            // failed-invite notice is not drawn yet (TODO.md, Encryption in
+            // the UI).
             AccountEvent::Verification { .. }
             | AccountEvent::Recovery(_)
             | AccountEvent::Backup(_)

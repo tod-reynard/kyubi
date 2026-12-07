@@ -27,11 +27,11 @@ use interprocess::local_socket::tokio::prelude::*;
 use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOptions};
 use kyubi_automation_proto::{
     AccountSnapshot, ActionInfo, AttachmentReviewSnapshot, ConfirmSnapshot, DISCOVERY_DIR,
-    Discovery, EntrySnapshot, ErrorCode, FieldOutline, HintSnapshot, LogOutline, MemberSnapshot,
-    NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot,
-    PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot, RailSnapshot,
-    RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, Response,
-    RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, SettingRowSnapshot,
+    Discovery, EmojiSnapshot, EntrySnapshot, ErrorCode, FieldOutline, FlowSnapshot, HintSnapshot,
+    LogOutline, MemberSnapshot, NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION, PanelModel,
+    PanelSnapshot, PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
+    RailSnapshot, RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request,
+    Response, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, SettingRowSnapshot,
     SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, TabSnapshot, ThreadEntrySnapshot,
 };
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
@@ -1473,6 +1473,37 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 stage: r.stage.to_owned(),
                 step: r.step.map(str::to_owned),
             }),
+        },
+        ModelSnap::Verification(v) => PanelModel::Verification {
+            account: format!("acct:{}", v.account),
+            account_label: shown(&v.account_label, clear),
+            device: v.device.to_owned(),
+            recovery: v.recovery.to_owned(),
+            backup: v.backup.to_owned(),
+            flows: v
+                .flows
+                .iter()
+                .map(|f| FlowSnapshot {
+                    reference: format!("flow:{}", f.flow),
+                    step: f.step.to_owned(),
+                    outgoing: f.outgoing,
+                    own_user: f.own_user,
+                    emoji: f
+                        .emoji
+                        .iter()
+                        .map(|(symbol, description)| EmojiSnapshot {
+                            symbol: symbol.clone(),
+                            description: description.clone(),
+                        })
+                        .collect(),
+                    actions: f.actions.iter().map(|a| (*a).to_owned()).collect(),
+                })
+                .collect(),
+            selected: v.selected.map(|k| format!("flow:{k}")),
+            recovery_key_shown: v.recovery_key_shown,
+            recovery_entry_open: v.recovery_entry_open,
+            recovery_task: v.recovery_task.map(str::to_owned),
+            clipboard: v.clipboard.map(str::to_owned),
         },
     }
 }

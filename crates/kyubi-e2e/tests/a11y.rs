@@ -223,9 +223,32 @@ pub(super) fn contract(dump: &Value) -> Vec<String> {
                 whence(node)
             ));
         }
+        if SECRET_FIELDS.contains(&label(node)) && node.pointer("/aria/value").is_some() {
+            problems.push(format!(
+                "a secret field publishes a value: {}",
+                whence(node)
+            ));
+        }
+    }
+    // Nor do they write text runs beneath them.
+    for node in nodes.values().filter(|n| SECRET_FIELDS.contains(&label(n))) {
+        let runs = node
+            .get("children")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|key| nodes.get(key.as_str()?))
+            .any(|child| role(child) == "TextRun");
+        if runs {
+            problems.push(format!("a secret field writes text runs: {}", whence(node)));
+        }
     }
     problems
 }
+
+/// The labels of the masked fields, which publish no value
+/// (ui-and-keyboard.md, Accessibility, "Masked inputs publish no value").
+const SECRET_FIELDS: [&str; 1] = ["Recovery key"];
 
 /// The accessibility actions a node takes (`"Click"`, `"Focus"`, ...).
 pub(super) fn actions(node: &Value) -> Vec<&str> {

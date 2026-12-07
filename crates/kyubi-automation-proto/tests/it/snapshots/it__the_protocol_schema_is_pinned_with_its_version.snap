@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 15,
+  "protocol_version": 16,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1447,6 +1447,83 @@ expression: schema
             "required": [
               "kind"
             ]
+          },
+          {
+            "description": "An account's verification panel: its verifications, each with the\nemoji to compare and the actions the app offers at its step, and the\naccount's device, recovery and backup states. It never carries the\nrecovery key, or what the recovery-key field holds.",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "verification"
+              },
+              "account": {
+                "description": "`acct:<n>`: the account the panel is bound to.",
+                "type": "string"
+              },
+              "account_label": {
+                "description": "That account's label, or a length marker.",
+                "type": "string"
+              },
+              "device": {
+                "description": "This device: `unknown`, `verified` or `unverified`.",
+                "type": "string"
+              },
+              "recovery": {
+                "description": "Recovery: `unknown`, `enabled`, `disabled` or `incomplete`.",
+                "type": "string"
+              },
+              "backup": {
+                "description": "The key backup: `unknown`, `creating`, `enabling`, `resuming`,\n`enabled`, `downloading` or `disabling`.",
+                "type": "string"
+              },
+              "flows": {
+                "description": "The verifications, oldest first.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/FlowSnapshot"
+                }
+              },
+              "selected": {
+                "description": "`flow:<k>`: the selected verification.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "recovery_key_shown": {
+                "description": "Whether the recovery key is shown now (never the key).",
+                "type": "boolean"
+              },
+              "recovery_entry_open": {
+                "description": "Whether the recovery-key field is open (never its value).",
+                "type": "boolean"
+              },
+              "recovery_task": {
+                "description": "The latest recovery command: `setting_up`, `set_up`,\n`setup_failed`, `recovering`, `recovered` or `recovery_failed`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "clipboard": {
+                "description": "The latest copy of the recovery key: `copied`, `refused` (the\nplatform cannot mark it), `failed` or `cleared`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "account",
+              "account_label",
+              "device",
+              "recovery",
+              "backup",
+              "flows",
+              "recovery_key_shown",
+              "recovery_entry_open"
+            ]
           }
         ]
       },
@@ -2480,6 +2557,70 @@ expression: schema
           "kind",
           "keep_settings",
           "stage"
+        ]
+      },
+      "FlowSnapshot": {
+        "description": "One verification of a verification panel, named by the app's key: no\nflow ID, device or user ID.",
+        "type": "object",
+        "properties": {
+          "ref": {
+            "description": "`flow:<k>`.",
+            "type": "string"
+          },
+          "step": {
+            "description": "`created`, `requested`, `ready`, `sas_created`, `sas_started`,\n`sas_accepted`, `emoji`, `confirmed`, `sas_done`, `done` or\n`cancelled`.",
+            "type": "string"
+          },
+          "outgoing": {
+            "description": "Whether this side asked for it.",
+            "type": "boolean"
+          },
+          "own_user": {
+            "description": "Whether the other device is the account's own user's, when known.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "emoji": {
+            "description": "The emoji to compare, in order, while they are shown. In clear:\nthey are what the user compares, and say nothing once the flow has\nended.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/EmojiSnapshot"
+            }
+          },
+          "actions": {
+            "description": "The actions offered at the step: `accept`, `start_sas`,\n`accept_sas`, `confirm`, `cancel`.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ref",
+          "step",
+          "outgoing",
+          "emoji",
+          "actions"
+        ]
+      },
+      "EmojiSnapshot": {
+        "description": "One emoji of a SAS comparison.",
+        "type": "object",
+        "properties": {
+          "symbol": {
+            "description": "The emoji.",
+            "type": "string"
+          },
+          "description": {
+            "description": "Its English name from the specification's table.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "description"
         ]
       },
       "AccountSnapshot": {

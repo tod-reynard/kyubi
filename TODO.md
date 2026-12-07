@@ -433,10 +433,15 @@ What M6 built is under Done. What is left of the rules in
       default's 45 seconds, a constant in `kyubi-ui`, and copied message
       text is never marked. Done when both are registered with their
       scopes and the clear step reads the setting.
-- [ ] Masked inputs. No password, passphrase or recovery-key field
-      exists yet; login takes its password as action arguments. Done
-      when each such field sets `InputAccessibility::with_value_exposed
-      (false)` and the contract test checks that it has no value.
+- [ ] Masked inputs. The verification panel's recovery-key field
+      (2026-12-07) is masked and sets
+      `InputAccessibility::with_value_exposed(false)`, and the contract
+      test (`kyubi-e2e/tests/a11y.rs`) checks that a node labelled
+      "Recovery key" has no value and no text runs; no tier opens the
+      field in a live window yet. Login still takes its password as
+      action arguments, so no password field exists. Done when each such
+      field is masked and unexposed and the contract test has read each
+      one in a live window.
 - [ ] The live-region announcer: a `Status` element with `live` written
       from `write_a11y_info`. Which events are announced, how they are
       coalesced and rate-limited, and at which politeness is the core's
@@ -3303,23 +3308,47 @@ What is left:
       ([accounts-and-crypto.md](docs/accounts-and-crypto.md#encryption-per-account)).
       Built (M5, 2026-12-02): the actor's commands and events for
       verification, recovery, backup and device state, and invites with
-      the Q70 choices (Done below); `kyubi-ui` ignores those events.
-      Left: the verification panel in the account's context, with its
-      actions (accept, start and accept SAS, confirm, cancel) bound to
-      keys and readable in the semantic snapshot (D25); the action that
-      asks another user to verify (`RequestVerification`) from a context
-      that names the user, and the user's identity state from
-      `IdentityStatus`; the recovery key's one-time display with the
-      clipboard protections; the marker's "unverified device", "recovery
-      not set up" and "recovery incomplete" states; the invite dialog;
-      and the failed-invite notice with `invite::RetryWithHistory` and
+      the Q70 choices (Done below). Built (M6, 2026-12-07, R8-A): the
+      verification panel in the account's context, with its five flow
+      actions bound to keys, asked of the core (`allowed`, `permits`)
+      and readable in the snapshot (protocol 16); `shift-v`
+      (`members::RequestVerification`) in a members view; the recovery
+      key's one-time display, copied only marked
+      (`kyubi_ui::secret_clipboard`, Windows only), and the masked
+      recovery-key field; the view tests
+      `a_verification_is_accepted_and_its_emoji_confirmed`,
+      `a_member_is_asked_to_verify_from_the_members_view` and
+      `the_recovery_key_is_shown_once_and_never_snapshotted`
+      (`kyubi-ui/src/workspace/verification_tests.rs`), compiled by
+      clippy here and run by CI only. Left: opening the panel when a
+      request arrives, which needs an open from the layout core that
+      leaves focus where it is (now a notice names the account; item
+      below); the member's identity state from `MemberIdentityStatus` in
+      the members view; the marker's "unverified device", "recovery not
+      set up" and "recovery incomplete" states; the invite dialog; and
+      the failed-invite notice with `invite::RetryWithHistory` and
       `invite::SendWithoutHistory`
       ([When the history share fails](docs/accounts-and-crypto.md#when-the-history-share-fails-q70)).
       The notice cannot name the cause: matrix-sdk 0.20 returns one
       error for the share and the invite request. Done when a
       `TestAppContext` test accepts a verification and compares emoji
-      through named actions and the snapshot, and the T1b tier does the
-      same in the window.
+      through named actions and the snapshot (written, 2026-12-07; its
+      first CI run is pending), and the T1b tier does the same in the
+      window (R18-A).
+
+- [ ] An open that leaves focus where it is, for a panel the app opens
+      without the user's action
+      ([accounts-and-crypto.md, Verification](docs/accounts-and-crypto.md#verification)).
+      The design opens an account's verification panel, in the
+      background, when a request arrives; `kyubi_core::layout::open`
+      always focuses for `Target`, and focus moves only on the user's
+      action, so the panel leaves a notice instead. For the
+      verus-specifier: an `OpenKind` (or a separate edit) whose inputs
+      are the workspace, the context's facts and where the account's
+      panels are, and whose property is that the focused panel and group
+      are unchanged and the new panel is in a group of the centre. Done
+      when it verifies and the panel opens through it on an arriving
+      request.
 
 - [ ] The per-row backup fetch of `encryption.backup_download =
       once-and-per-message` (KS-25,

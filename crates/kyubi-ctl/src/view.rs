@@ -603,6 +603,53 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 ),
             }
         }
+        PanelModel::Verification {
+            account,
+            account_label: _,
+            device,
+            recovery,
+            backup,
+            flows,
+            selected,
+            recovery_key_shown,
+            recovery_entry_open,
+            recovery_task,
+            clipboard,
+        } => {
+            let mut panel = panel
+                .attr("account", account.clone())
+                .attr("device", device.clone())
+                .attr("recovery", recovery.clone())
+                .attr("backup", backup.clone())
+                .attr_opt("selected", selected.clone())
+                .attr_opt("recovery_task", recovery_task.clone())
+                .attr_opt("clipboard", clipboard.clone());
+            for flow in flows {
+                let mut item = Node::new("listitem", flow.reference.clone())
+                    .with_ref(flow.reference.clone())
+                    .attr("step", flow.step.clone())
+                    .attr("actions", flow.actions.join(" "))
+                    .flag("outgoing", flow.outgoing)
+                    .flag("selected", selected.as_ref() == Some(&flow.reference));
+                if let Some(own) = flow.own_user {
+                    item = item.flag("own_user", own);
+                }
+                for (i, emoji) in flow.emoji.iter().enumerate() {
+                    let mut e = Node::new("listitem", format!("emoji {}", i + 1));
+                    e.text = Some(format!("{} {}", emoji.symbol, emoji.description));
+                    item = item.child(e);
+                }
+                panel = panel.child(item);
+            }
+            // Never the key, nor what the field holds.
+            if *recovery_key_shown {
+                panel = panel.child(Node::new("dialog", "recovery key, shown once"));
+            }
+            if *recovery_entry_open {
+                panel = panel.child(Node::new("dialog", "enter the recovery key"));
+            }
+            panel
+        }
     }
 }
 
