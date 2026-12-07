@@ -320,9 +320,10 @@ What M6 built is under Done. What is left of the rules in
       and the timeline panel's pooled-row confirmation carries pin,
       unpin and report as it carries reply (`row_actions::Act`). Left:
       the actor's refusal of an unconfirmed pin, unpin or report of a
-      pooled row is tested only by cases added to the T1a test
+      pooled row is tested by cases added to the T1a test
       `e2ee::key_pool_decrypts_for_another_account_of_the_profile`,
-      which compile and have not been run (`just e2e --tier real`);
+      which passed in CI's real tier (master `2e75c6e`'s CI run
+      47752327392, 2026-12-07), so that half of the condition holds;
       nothing drives the panel's confirmation for a pin or a report (the
       pins and reporting items under Feature modules); `polls::Vote` and
       `polls::End` do not act on the selection yet; and the owner's
@@ -666,11 +667,12 @@ What M6 built is under Done. What is left of the rules in
   confirmed a send; that a banned room counts as left; and what a space
   without a level for `m.space.child` asks of an editor. Moved the same
   day (SA-13 and SA-14): when `kyubi-ui` asks for a receipt permit,
-  which is the core's `ReceiptWatch::step` now. Left:
-  - every typing permit costs a room-settings lookup even while
-    `privacy.typing.send` is off. That is a cost and no decision: the
-    lookup is the input `typing_step` reads. Keeping the last answer
-    would be a decision, with its own rule for when the answer is stale;
+  which is the core's `ReceiptWatch::step` now. Recorded 2026-12-07 as
+  no decision, so nothing is left of it: every typing permit costs a
+  room-settings lookup even while `privacy.typing.send` is off, because
+  the lookup is the input `typing_step` reads. That is a cost. Keeping
+  the last answer would be a decision, with its own rule for when the
+  answer is stale, and nothing asks for it. Left:
   - whether the threaded read receipt of `threads::MarkRead` needs a
     permit is [Q135](docs/open-questions.md#for-the-user);
   - the gate's answer for the threads module in an event's room does not
@@ -711,7 +713,8 @@ What M6 built is under Done. What is left of the rules in
   the notifications item below). That the window reads the client's own
   highlight count and not the server's is where the number comes from
   and no decision over it: it is listed under section 10's "Not proved".
-  Left:
+  Done since, each with its tests passed in CI on Linux and Windows
+  (master `2e75c6e`'s CI run 47752327392, 2026-12-07):
   - which send waits behind a panel's confirmation is the core's
     `hold_send` ([§9](docs/verification.md#9-sending-account-checks),
     SA-15). Specified 2026-12-07
@@ -744,8 +747,7 @@ What M6 built is under Done. What is left of the rules in
       reply waits leaves the dialog and the reply's target as they were
       and puts the reason in the status line, that a module's send is
       refused the same way, and that `send_as::Confirm` then sends the
-      reply. Left: their first run, in CI
-      ([D72](docs/architecture.md#decision-records));
+      reply. Both passed in CI;
   - a browser asks its own list for the next page when the selection
     reaches the last row shown (`browser_select`, since 2026-12-03),
     also when that row stands in a subspace's list. Specified 2026-12-07
@@ -759,8 +761,7 @@ What M6 built is under Done. What is left of the rules in
     - Wired 2026-12-07: `browser_select` passes the selection after the
       move and `ui.shown().len()` to `select_asks_page` and calls `page`
       when it answers yes; the shell holds no comparison of the two
-      numbers. Left: CI's run of the browser's tests, unchanged, which
-      have not run here ([D72](docs/architecture.md#decision-records));
+      numbers. The browser's tests, unchanged, passed in CI;
   - `spaces::Open` and `spaces::Join` read a child's membership
     themselves (a subspace opens a browser, a joined room its timeline,
     any other room asks to join; a joined room is not joined again), in
@@ -784,7 +785,7 @@ What M6 built is under Done. What is left of the rules in
       view test
       `workspace::view_tests::open_and_join_do_what_the_core_answers`
       covers each answer (`Browser` as `open_browser`'s refusal in a
-      test build without the spaces module). Left: its first run, in CI.
+      test build without the spaces module), and passed in CI.
 
   Both things this item also asked of the core are written since
   2026-12-05: the actor's state is the core's (the item "The account
@@ -833,200 +834,32 @@ What M6 built is under Done. What is left of the rules in
     `kyubi_core::attachment::generated_text` (`VoiceMessage`,
     `Location`, `LocationAttachment`) wait for their features.
 
-- [ ] Desktop notifications: what is left. Built 2026-12-05
-  ([D62](docs/architecture.md#decision-records)): each account's actor
-  registers matrix-sdk's notification handler before its sync starts
-  (`kyubi_matrix::account::notify`) and reports every event the push
-  rules flag as plain facts (`AccountEvent::Notification`): the room's
-  key, whether the room is encrypted (an unknown state counts as
-  encrypted), whether the actions notify and highlight, the sender's
-  name and the text, the event and the sender in a profile-wide interner
-  (`ProfileIds`, one per profile from the account manager, never
-  logged), the users of the profile's local accounts, the settings
-  resolved for the (account, room) through the room-scope lookups (D54;
-  a setting that cannot be read reports nothing,
-  `account.notification_skipped`), and for a reply in a thread, while
-  the threads module is active for the account, the room's
-  `threads.notify` and the thread's subscription from the local store.
-  `notifications.content`, `images`, `show_account` and
-  `from_own_accounts` are registered in `kyubi-settings`. Each window's
-  notifier (`kyubi-ui/src/workspace/notifier.rs`) asks
-  `kyubi_core::notify::decide_notification`, posts a `Show`, replaces
-  the event's notification on a `Merge` (one tag an event, named by
-  interned numbers) and keeps the record, through GPUI's
-  `show_system_notification`. `kyubi_ui::notify::init` sets the
-  process's identity, routes an activated notification to its window as
-  `notifications::Open` (also `space o n`, the latest), and clears
-  kyubi's toast history on Windows on exit and after a settings write
-  leaves `notifications.enabled` off. Tests: `kyubi-matrix`'s
-  `notify::facts::` (mock server: a flagged message's facts, the
-  settings from the route and none reported when one is unreadable, one
-  profile numbering an event once for two accounts) and `kyubi-ui`'s
-  `workspace::notifier::tests` against GPUI's recording platform
-  (nothing posted for a muted account, an own-account sender, a thread
-  reply `threads.notify` does not let through, notifications off or a
-  quiet push rule; an event two accounts receive posted once and then
-  merged naming both; no message text for an encrypted room at any
-  level). Left:
-  - the backlog beyond the first sync. Nothing an account's first sync
-    of a session delivers is reported since 2026-12-05: the task passes
-    each flagged event and each state of the room list to the core's
-    `NotifySession::step`
-    ([verification.md §10](docs/verification.md#10-notification-decision),
-    NT-10), tested by `kyubi-matrix`'s
-    `notify::facts::nothing_from_the_first_sync_is_reported`. With
-    sliding sync the room list fills over several responses, and an old
-    event of a room that first arrives later was still reported. Built
-    2026-12-06 (run F8, [D65](docs/architecture.md#decision-records),
-    NT-16): the session starts with the wall clock's time, the task
-    passes each flagged event's `origin_server_ts`, and the core's step
-    reports no event older than the start. Specified 2026-12-07
-    ([D69](docs/architecture.md#decision-records), the answer to
-    [Q153](docs/open-questions.md#for-the-user)): the step holds an
-    event back only when it is more than five minutes older than the
-    start (`spec_not_too_old`, `START_ALLOWANCE_MS`), in the frozen-spec
-    commit "Freeze the spec of NT-16 for D69". The actor's call is
-    unchanged, so the shell has nothing to do. Verus accepted the
-    changed rule with its body and both lemmas as committed, without a
-    hint, and the verus-prover's gate run of 2026-12-07 confirmed
-    `NotifySession::step`, `not_too_old`,
-    `lemma_nt16_nothing_more_than_five_minutes_older` and
-    `lemma_nt16_a_session_reports` (3,097 verified, 0 errors; its line
-    is in the ledger entry "Notification decision (the session-start
-    rule allows five minutes)"). Left for CI: the two tests changed with
-    the rule have not run with matrix-sdk built
-    (`notify::nt16_only_an_event_more_than_five_minutes_older_is_held_back`,
-    which passed against the core alone in a scratch crate, and the
-    mock-server test
-    `notify::facts::an_event_more_than_five_minutes_older_than_the_session_is_not_reported`,
-    which has not run at all). In `just e2e` the homeserver's clock is
-    the WSL distribution's: where it runs more than five minutes behind
-    Windows', a peer's fresh message is held back and the T1b step
-    `notifications_withheld` fails. Not seen: measured once on
-    2026-12-06, the two clocks were within a second of each other. A
-    check of the two clocks before the gui tier would say so in place of
-    a failed step;
+- [ ] Desktop notifications, what the closed item left (2026-12-07; its
+  history is the Done item "Desktop notifications: what is left"):
+  - a check of the two clocks before the gui tier: where the WSL
+    distribution's clock runs more than five minutes behind Windows',
+    NT-16 holds a peer's fresh message back and the T1b step
+    `notifications_withheld` fails, and the check would say why;
+  - dropping a record when its notification is dismissed or expires,
+    which GPUI 0.3.14 does not report (upstream);
+  - the timed do-not-disturb: an event in the last tick after its end
+    (up to 10 s) is still silenced, because the actors read the session
+    toggle, not `dnd_holds`; the status line says nothing when a timed
+    one ends; and a T1b step that turns do-not-disturb on, has a peer
+    send, and sees `notifications.withheld` stay where it was;
+  - the taskbar badge, for which GPUI 0.3.14 has no API (upstream); the
+    total broken down by account; and a test that the room list re-sends
+    a room when only its counts change (inferred from matrix-sdk-ui);
+  - `ToastNotification.ExpiresOnReboot` (D62's recorded gap), and a path
+    for `notifications.images` (`SystemNotification` has no image field;
+    upstream);
+  - whether an invite should notify, which is the owner's to say (the
+    core's NT-14 reports none);
+  - T1b steps at the `sender` and `full` levels, and every notification
+    rather than the latest.
 
-  - dropping a record when its notification is dismissed or expires:
-    GPUI 0.3.14 reports neither (read again 2026-12-05 in
-    `gpui-pre-windows` 0.3.14's `system_notifications.rs`, which handles
-    `Activated` alone), so records are kept for the window's life;
-
-  - what a `notifications.muted` that cannot be read means was decided
-    in the shell (2026-12-06): the actor reports nothing for the event,
-    as NT-12 does for the other settings, and the window counts the
-    account as not muted in the badge total and says so in the status
-    line. Both are the core's since 2026-12-06 (run F8, NT-20): the
-    actor passes what the read gave to `muted_as_read` and the window to
-    `muted_for_badge`, so a failed read never shows a notification and
-    never hides a highlight;
-
-  - a timed "do not disturb" (`notifications::DoNotDisturb { minutes }`,
-    configuration.md): whether it still holds at a given time is the
-    core's `dnd_holds` since 2026-12-06 (run F8, NT-17). Built
-    2026-12-07 (M6 S6a): the action takes an optional `minutes`; without
-    it, it toggles the untimed one as before (`space n d`), and with it
-    it sets the session toggle of `notifications.enabled` for that long
-    from now, replacing whatever was set. Its times are milliseconds on
-    GPUI's executor clock (`BackgroundExecutor::now`, monotonic, and
-    moved by tests), from an origin the process sets on first use; the
-    process-wide `DndState` keeps what was set beside the session layer.
-    `dnd_holds` is asked by the toggle (a timed one that would not hold
-    even now, of no minutes, is refused), by the snapshot's
-    `notifications.do_not_disturb`, and by a process-wide task that asks
-    again every 10 s while a timed one is set and ends the session
-    toggle once it no longer holds; the shell keeps no end time and
-    computes no wait. Test: `kyubi-ui`'s
-    `workspace::view_tests::a_timed_do_not_disturb_ends_by_itself` (four
-    of five minutes in it holds; past them the core says it does not and
-    the timer ends the toggle; no minutes refused; the untimed one holds
-    a day later and ends when turned off). Left: an event that arrives
-    in the last tick after the end (up to 10 s) is still silenced,
-    because the actors read the session toggle, not `dnd_holds`; the
-    status line says nothing when a timed one ends; and the T1b step
-    below. Built 2026-12-05 (M6 S-wire4) is the
-
-    untimed toggle: `notifications::DoNotDisturb` (`space n d`) sets the
-    session toggle of `notifications.enabled` to off, which every
-    context then reads, or ends it (`Store::session_toggle` tells
-    which); the snapshot's `notifications.do_not_disturb` says whether
-    it is on. The core's separate `do_not_disturb` input stays `false`.
-    That it silences is read from the code, not tested: the actor's
-    notify path asks the room-scope lookup for every event, and the
-    store puts the session layer in every context's stack
-    (`Store::stack`, read 2026-12-05). Left: a T1b step that turns it
-    on, has a peer send, and sees `notifications.withheld` stay where it
-    was;
-
-  - the taskbar badge: GPUI 0.3.14 has no badge or overlay-icon API (no
-    match in the `gpui-pre` platform crates, 2026-12-05). Built
-    2026-12-05 (M6 S-wire4): the window title shows the core's
-    `badge_total` as `(N) Kyubi`, over each account's rooms' unread
-    highlights (`RoomEntry::highlights`, the SDK's client-side
-    `num_unread_mentions`), and the snapshot's `notifications.badge`
-    gives it. Each account's sum over its rooms was a saturating sum in
-    the shell (`notifier.rs`, `account_counts`); it is the core's
-    `account_counts` since 2026-12-06 (run F8, NT-18), with the proof
-    that the total is the sum over every unmuted account's rooms. Test:
-    `workspace::notifier::tests::the_title_shows_the_unmuted_highlights`.
-    Left: hovering a total, or the account manager, breaking it down by
-    account; whether the room list re-sends a room when only its counts
-    change was inferred from matrix-sdk-ui, not tested;
-
-  - `ToastNotification.ExpiresOnReboot` stays unset (D62's recorded
-    gap), and `notifications.images` has no path: `SystemNotification`
-    has no image field;
-
-  - an invite (stripped state) is not reported, which is the core's
-    NT-14 since 2026-12-05; whether an invite should notify is the
-    owner's to say;
-
-  - the T1b tier seeing a notification's content through `kyubi-ctl`.
-    Built 2026-12-06 (M6 S5c): the notifier keeps the latest decided
-    notification's title and body (the core's `posted_text`), posted or
-    withheld, and the snapshot's `notifications.latest_title` and
-    `latest_body` give them, redacted like row text; the T1b step
-    `notifications_withheld` checks that the peer's reply notifies at
-    the default `generic` level naming the account and not the text.
-    Left: a step at the `sender` and `full` levels, and every
-    notification rather than the latest;
-
-  Built 2026-12-05 (M6 S-wire4,
-  [D64](docs/architecture.md#decision-records), proposed): an automation
-  session withholds every notification. `kyubi_ui::init` takes a
-  `notify::Delivery`; `kyubi` passes `Withheld` exactly when the
-  automation endpoint was admitted, so the process sets no identity
-  (nothing is written under `HKCU\Software\Classes\AppUserModelId`),
-  posts no toast and clears no history, while the notifier still asks
-  the core and keeps its records. The snapshot's `notifications` gives
-  the delivery and the counts posted and withheld. Tests: `kyubi-ui`'s
-  `workspace::notifier::tests::an_automation_session_posts_nothing`
-  (GPUI's recording platform sees nothing) and the T1b step
-  `notifications_withheld` in `kyubi-e2e/tests/gui.rs` (a peer's reply
-  counted as withheld, none posted). A registry entry an earlier
-  automation session wrote stays until someone removes it. Which
-  delivery a session chooses, and that a process which never chose one
-  withholds, are the core's since 2026-12-06 (run F8, NT-19): `kyubi`
-  asks `delivery_for` through `Delivery::for_session`, and
-  `kyubi_ui::notify` asks `delivery_of` before every post.
-
-  Built 2026-12-06 (M6 S5c,
-  [D66](docs/architecture.md#decision-records)): an account's mute is
-  the account-scope setting `notifications.muted` (`kyubi-settings`,
-  default `false`). The actor asks for it with the other notification
-  settings of each event's (account, room) and passes it to
-  `settings_as_read`, so a muted account's events are silent (NT-1); the
-  window reads it with each account's marker (`AccountModel::muted`) and
-  passes it to `badge_total` (NT-5). Tests: `kyubi-matrix`'s
-  `notify::facts::a_muted_account_posts_nothing` (mock server: the
-  setting through the room-scope route to the facts and the core's
-  `Silent(Muted)`; an unreadable or missing value reports nothing) and
-  `kyubi-ui`'s
-  `workspace::notifier::tests::a_muted_account_adds_nothing_to_the_badge`
-  (an account's own layer mutes it alone, and the total leaves it out).
-
-  Done when Q147 is answered (it is, 2026-12-06: D65, built), the badge
-  and title show `badge_total`, and the T1b tier sees a notification.
+  Done when each is built and tested, or recorded as waiting on upstream
+  or declined by the owner.
 
 - [ ] Network decisions not yet made
   ([verification.md](docs/verification.md#account-policy-and-accepted-urls);
@@ -1228,12 +1061,13 @@ What M6 built is under Done. What is left of the rules in
       `vault`, so no other test's room list changes), and both gui tests
       that log `kyubi-b` in assert that
 
-      `fixture login` recovered. Left: the gui tier runs its tests in
-      name order, so CI runs the kyubi-ctl test second, the order that
-      failed before; the other order needs a run with the key-pool test
-      alone after the kyubi-ctl test (`just e2e --tier gui` with a
-      filter, or a live session). Untested until a gui run passes: the
-      gui tier does not gate yet.
+      `fixture login` recovered. The gui tier runs its tests in name
+      order, so CI runs the kyubi-ctl test second, the order that
+      failed before, and in that order both passed on Linux and Windows
+      (master `2e75c6e`'s CI run 47752327392, 2026-12-07; `gui-linux` gates since). Left: the other
+      order, which needs a run with the key-pool test alone after the
+      kyubi-ctl test (`just e2e --tier gui` with a filter, or a live
+      session).
 
 - [ ] The automation endpoint and `kyubi-ctl` (D25, D26). Built (M1 to
       M3): `kyubi-automation` serves `hello`, `actions`, `do`, `keys`,
@@ -1298,10 +1132,12 @@ What M6 built is under Done. What is left of the rules in
       verification from kyubi's side ("Encryption in the UI"); the
       release-artifact check's local binary scan, which needs
       `cargo build --release -p kyubi`, not run in M6 for want of disk
-      beside the other builds, and its first CI run
-      (`.github/workflows/release-check.yml`, built 2026-12-03, runs on
-      the first push that touches a manifest or the lockfile; the insta
-      commit of 2026-12-06 does). The bare scan's liveness asks the
+      beside the other builds. Its CI run passed on 2026-12-07
+      (release-check.yml run 47748442497 on master `deeab56`, Linux
+      and Windows): the release graph holds no dev crate or feature,
+      the release binary lacks the sentinel, and the automation
+      binary, the positive control, has it. The bare scan's liveness
+      asks the
       endpoint for `hello`, until the single-instance lock is designed.
       The decisions `kyubi-ctl` makes over plain data are the core's by
       D15. Specified 2026-12-07 as `kyubi-core::ctl`
@@ -1348,10 +1184,10 @@ What M6 built is under Done. What is left of the rules in
       nodes in document order, each with whether a panel's node stands
       above it, to `open_dialogs` and prints the dialogs it names and
       its `blocking`. None of these arms and functions compares for
-      itself. Left: CI's run of `tests/decisions.rs` and
-      `tests/ctl.rs`, neither of which has run here
-      ([D72](docs/architecture.md#decision-records)); no test of
-      `tests/ctl.rs` shows a dialog, so none changes with `blocking`.
+      itself. `tests/decisions.rs` (ten tests) and `tests/ctl.rs`
+      (seventeen) passed in CI on Linux and Windows (master `2e75c6e`'s CI run 47752327392, 2026-12-07).
+      Left: no test of `tests/ctl.rs` shows a dialog, so none changes
+      with `blocking`.
 
       Left for the verus-specifier, found 2026-12-07 while wiring the
       above: `find_panel` (`view.rs`) still decides whether a full ref's
@@ -1377,7 +1213,12 @@ What M6 built is under Done. What is left of the rules in
       Done when an agent can launch a dev build against the harness,
       open a room, send a message and read it back with `kyubi-ctl`
       alone, and the release-artifact check proves the endpoint is
-      absent from release builds.
+      absent from release builds. Both halves hold in CI since
+      2026-12-07: the gui test
+      `gui::with_kyubi_ctl_alone_a_room_is_opened_and_a_message_read_back`
+      passed on Linux and Windows (master `2e75c6e`, run 47752327392)
+      and release-check.yml passed (run 47748442497). The item stays
+      open for what is left above, which later M6 tasks own.
 
 ## Feature modules
 
@@ -2001,10 +1842,11 @@ What is left:
     `kyubi-feature-reporting`'s module test (the binding), and the T1b
     step `report_from_navigator` in
     `gui::two_accounts_send_read_and_pool_keys_in_their_own_panels`.
-  - Whether `features.reporting` may be turned off at all is
-    [Q151](docs/open-questions.md#for-the-user) (2026-12-06): the design
-    does not say, and the flag is on by default with merge kind
-    `replace`, so a user or a space layer can turn it off.
+  - Whether `features.reporting` may be turned off at all was
+    [Q151](docs/open-questions.md#for-the-user) (2026-12-06), answered
+    by the owner the same day: the flag stays an ordinary module flag,
+    as built (on by default, merge kind `replace`, so a user or a space
+    layer can turn it off). Nothing is left of it.
   - A T1b test that reports from a timeline panel through `kyubi-ctl`
     (the navigator's is built, above). The dialog's view test is built
     (2026-12-06, M6 S5a):
@@ -2365,6 +2207,205 @@ What is left:
 
 ## Done
 
+- [x] Desktop notifications: what is left. Built 2026-12-05
+      ([D62](docs/architecture.md#decision-records)): each account's
+      actor registers matrix-sdk's notification handler before its sync
+      starts (`kyubi_matrix::account::notify`) and reports every event
+      the push rules flag as plain facts (`AccountEvent::Notification`):
+      the room's key, whether the room is encrypted (an unknown state
+      counts as encrypted), whether the actions notify and highlight,
+      the sender's name and the text, the event and the sender in a
+      profile-wide interner (`ProfileIds`, one per profile from the
+      account manager, never logged), the users of the profile's local
+      accounts, the settings resolved for the (account, room) through
+      the room-scope lookups (D54; a setting that cannot be read reports
+      nothing, `account.notification_skipped`), and for a reply in a
+      thread, while the threads module is active for the account, the
+      room's `threads.notify` and the thread's subscription from the
+      local store. `notifications.content`, `images`, `show_account` and
+      `from_own_accounts` are registered in `kyubi-settings`. Each
+      window's notifier (`kyubi-ui/src/workspace/notifier.rs`) asks
+      `kyubi_core::notify::decide_notification`, posts a `Show`,
+      replaces the event's notification on a `Merge` (one tag an event,
+      named by interned numbers) and keeps the record, through GPUI's
+      `show_system_notification`. `kyubi_ui::notify::init` sets the
+      process's identity, routes an activated notification to its window
+      as `notifications::Open` (also `space o n`, the latest), and
+      clears kyubi's toast history on Windows on exit and after a
+      settings write leaves `notifications.enabled` off. Tests:
+      `kyubi-matrix`'s `notify::facts::` (mock server: a flagged
+      message's facts, the settings from the route and none reported
+      when one is unreadable, one profile numbering an event once for
+      two accounts) and `kyubi-ui`'s `workspace::notifier::tests`
+      against GPUI's recording platform (nothing posted for a muted
+      account, an own-account sender, a thread reply `threads.notify`
+      does not let through, notifications off or a quiet push rule; an
+      event two accounts receive posted once and then merged naming
+      both; no message text for an encrypted room at any level). Left:
+      the backlog beyond the first sync. Nothing an account's first sync
+      of a session delivers is reported since 2026-12-05: the task
+      passes each flagged event and each state of the room list to the
+      core's `NotifySession::step`
+      ([verification.md §10](docs/verification.md#10-notification-decision),
+      NT-10), tested by `kyubi-matrix`'s
+      `notify::facts::nothing_from_the_first_sync_is_reported`. With
+      sliding sync the room list fills over several responses, and an
+      old event of a room that first arrives later was still reported.
+      Built 2026-12-06 (run F8,
+      [D65](docs/architecture.md#decision-records), NT-16): the session
+      starts with the wall clock's time, the task passes each flagged
+      event's `origin_server_ts`, and the core's step reports no event
+      older than the start. Specified 2026-12-07
+      ([D69](docs/architecture.md#decision-records), the answer to
+      [Q153](docs/open-questions.md#for-the-user)): the step holds an
+      event back only when it is more than five minutes older than the
+      start (`spec_not_too_old`, `START_ALLOWANCE_MS`), in the
+      frozen-spec commit "Freeze the spec of NT-16 for D69". The actor's
+      call is unchanged, so the shell has nothing to do. Verus accepted
+      the changed rule with its body and both lemmas as committed,
+      without a hint, and the verus-prover's gate run of 2026-12-07
+      confirmed `NotifySession::step`, `not_too_old`,
+      `lemma_nt16_nothing_more_than_five_minutes_older` and
+      `lemma_nt16_a_session_reports` (3,097 verified, 0 errors; its line
+      is in the ledger entry "Notification decision (the session-start
+      rule allows five minutes)"). Left for CI: the two tests changed
+      with the rule have not run with matrix-sdk built
+      (`notify::nt16_only_an_event_more_than_five_minutes_older_is_held_back`,
+      which passed against the core alone in a scratch crate, and the
+      mock-server test
+      `notify::facts::an_event_more_than_five_minutes_older_than_the_session_is_not_reported`,
+      which has not run at all). In `just e2e` the homeserver's clock is
+      the WSL distribution's: where it runs more than five minutes
+      behind Windows', a peer's fresh message is held back and the T1b
+      step `notifications_withheld` fails. Not seen: measured once on
+      2026-12-06, the two clocks were within a second of each other. A
+      check of the two clocks before the gui tier would say so in place
+      of a failed step; dropping a record when its notification is
+      dismissed or expires: GPUI 0.3.14 reports neither (read again
+      2026-12-05 in `gpui-pre-windows` 0.3.14's
+      `system_notifications.rs`, which handles `Activated` alone), so
+      records are kept for the window's life; what a
+      `notifications.muted` that cannot be read means was decided in the
+      shell (2026-12-06): the actor reports nothing for the event, as
+      NT-12 does for the other settings, and the window counts the
+      account as not muted in the badge total and says so in the status
+      line. Both are the core's since 2026-12-06 (run F8, NT-20): the
+      actor passes what the read gave to `muted_as_read` and the window
+      to `muted_for_badge`, so a failed read never shows a notification
+      and never hides a highlight; a timed "do not disturb"
+      (`notifications::DoNotDisturb { minutes }`, configuration.md):
+      whether it still holds at a given time is the core's `dnd_holds`
+      since 2026-12-06 (run F8, NT-17). Built 2026-12-07 (M6 S6a): the
+      action takes an optional `minutes`; without it, it toggles the
+      untimed one as before (`space n d`), and with it it sets the
+      session toggle of `notifications.enabled` for that long from now,
+      replacing whatever was set. Its times are milliseconds on GPUI's
+      executor clock (`BackgroundExecutor::now`, monotonic, and moved by
+      tests), from an origin the process sets on first use; the
+      process-wide `DndState` keeps what was set beside the session
+      layer. `dnd_holds` is asked by the toggle (a timed one that would
+      not hold even now, of no minutes, is refused), by the snapshot's
+      `notifications.do_not_disturb`, and by a process-wide task that
+      asks again every 10 s while a timed one is set and ends the
+      session toggle once it no longer holds; the shell keeps no end
+      time and computes no wait. Test: `kyubi-ui`'s
+      `workspace::view_tests::a_timed_do_not_disturb_ends_by_itself`
+      (four of five minutes in it holds; past them the core says it does
+      not and the timer ends the toggle; no minutes refused; the untimed
+      one holds a day later and ends when turned off). Left: an event
+      that arrives in the last tick after the end (up to 10 s) is still
+      silenced, because the actors read the session toggle, not
+      `dnd_holds`; the status line says nothing when a timed one ends;
+      and the T1b step below. Built 2026-12-05 (M6 S-wire4) is the
+      untimed toggle: `notifications::DoNotDisturb` (`space n d`) sets
+      the session toggle of `notifications.enabled` to off, which every
+      context then reads, or ends it (`Store::session_toggle` tells
+      which); the snapshot's `notifications.do_not_disturb` says whether
+      it is on. The core's separate `do_not_disturb` input stays
+      `false`. That it silences is read from the code, not tested: the
+      actor's notify path asks the room-scope lookup for every event,
+      and the store puts the session layer in every context's stack
+      (`Store::stack`, read 2026-12-05). Left: a T1b step that turns it
+      on, has a peer send, and sees `notifications.withheld` stay where
+      it was; the taskbar badge: GPUI 0.3.14 has no badge or
+      overlay-icon API (no match in the `gpui-pre` platform crates,
+      2026-12-05). Built 2026-12-05 (M6 S-wire4): the window title shows
+      the core's `badge_total` as `(N) Kyubi`, over each account's
+      rooms' unread highlights (`RoomEntry::highlights`, the SDK's
+      client-side `num_unread_mentions`), and the snapshot's
+      `notifications.badge` gives it. Each account's sum over its rooms
+      was a saturating sum in the shell (`notifier.rs`,
+      `account_counts`); it is the core's `account_counts` since
+      2026-12-06 (run F8, NT-18), with the proof that the total is the
+      sum over every unmuted account's rooms. Test:
+      `workspace::notifier::tests::the_title_shows_the_unmuted_highlights`.
+      Left: hovering a total, or the account manager, breaking it down
+      by account; whether the room list re-sends a room when only its
+      counts change was inferred from matrix-sdk-ui, not tested;
+      `ToastNotification.ExpiresOnReboot` stays unset (D62's recorded
+      gap), and `notifications.images` has no path: `SystemNotification`
+      has no image field; an invite (stripped state) is not reported,
+      which is the core's NT-14 since 2026-12-05; whether an invite
+      should notify is the owner's to say; the T1b tier seeing a
+      notification's content through `kyubi-ctl`. Built 2026-12-06 (M6
+      S5c): the notifier keeps the latest decided notification's title
+      and body (the core's `posted_text`), posted or withheld, and the
+      snapshot's `notifications.latest_title` and `latest_body` give
+      them, redacted like row text; the T1b step
+      `notifications_withheld` checks that the peer's reply notifies at
+      the default `generic` level naming the account and not the text.
+      Left: a step at the `sender` and `full` levels, and every
+      notification rather than the latest; Built 2026-12-05 (M6 S-wire4,
+      [D64](docs/architecture.md#decision-records), proposed): an
+      automation session withholds every notification. `kyubi_ui::init`
+      takes a `notify::Delivery`; `kyubi` passes `Withheld` exactly when
+      the automation endpoint was admitted, so the process sets no
+      identity (nothing is written under
+      `HKCU\Software\Classes\AppUserModelId`), posts no toast and clears
+      no history, while the notifier still asks the core and keeps its
+      records. The snapshot's `notifications` gives the delivery and the
+      counts posted and withheld. Tests: `kyubi-ui`'s
+      `workspace::notifier::tests::an_automation_session_posts_nothing`
+      (GPUI's recording platform sees nothing) and the T1b step
+      `notifications_withheld` in `kyubi-e2e/tests/gui.rs` (a peer's
+      reply counted as withheld, none posted). A registry entry an
+      earlier automation session wrote stays until someone removes it.
+      Which delivery a session chooses, and that a process which never
+      chose one withholds, are the core's since 2026-12-06 (run F8,
+      NT-19): `kyubi` asks `delivery_for` through
+      `Delivery::for_session`, and `kyubi_ui::notify` asks `delivery_of`
+      before every post. Built 2026-12-06 (M6 S5c,
+      [D66](docs/architecture.md#decision-records)): an account's mute
+      is the account-scope setting `notifications.muted`
+      (`kyubi-settings`, default `false`). The actor asks for it with
+      the other notification settings of each event's (account, room)
+      and passes it to `settings_as_read`, so a muted account's events
+      are silent (NT-1); the window reads it with each account's marker
+      (`AccountModel::muted`) and passes it to `badge_total` (NT-5).
+      Tests: `kyubi-matrix`'s
+      `notify::facts::a_muted_account_posts_nothing` (mock server: the
+      setting through the room-scope route to the facts and the core's
+      `Silent(Muted)`; an unreadable or missing value reports nothing)
+      and `kyubi-ui`'s
+      `workspace::notifier::tests::a_muted_account_adds_nothing_to_the_badge`
+      (an account's own layer mutes it alone, and the total leaves it
+      out). Done when Q147 is answered (it is, 2026-12-06: D65, built),
+      the badge and title show `badge_total`, and the T1b tier sees a
+      notification. Closed 2026-12-07 (M6 R1-B), its condition met in CI
+      on master `2e75c6e` (run 47752327392, read with `gh run view` that
+      day):
+      `workspace::notifier::tests::the_title_shows_the_unmuted_highlights`,
+      `a_muted_account_adds_nothing_to_the_badge` and
+      `an_automation_session_posts_nothing` passed on Linux and Windows,
+      and the T1b step `notifications_withheld`, which
+      `gui::two_accounts_send_read_and_pool_keys_in_their_own_panels`
+      runs on every platform, passed in `gui-linux` and `gui-windows`.
+      The two NT-16 tests left for CI
+      (`notify::nt16_only_an_event_more_than_five_minutes_older_is_held_back`
+      and
+      `notify::facts::an_event_more_than_five_minutes_older_than_the_session_is_not_reported`)
+      passed there on both too. What is left is the open item "Desktop
+      notifications, what the closed item left".
 - [x] `just quick` in the shared `target/quick` can answer one
       worktree's check from another worktree's build
       ([D72](docs/architecture.md#decision-records),
