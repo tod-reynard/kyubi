@@ -1097,6 +1097,23 @@ document in brackets at the end of an entry is the one that raised it.
   [Q117](#for-the-user), since the built-in themes must pass the check.
   [verification.md, ui-and-keyboard.md, design-language.md]
 
+- **Q179. When and how often is a poll's failed back-fill asked for
+  again?** A vote is refused for a poll whose back-fill from
+  `/relations` failed ([D67](architecture.md#decision-records)), and
+  nothing asked again. The design names no rule. The specification of
+  2026-12-07 (PL-20 to PL-24) has the account's actor ask again by
+  itself at most five times, after waits of at least 30, 60, 120, 240
+  and 480 seconds, each lengthened by up to as much again by a random
+  seed so that two accounts in one room do not retry together (D11);
+  after the fifth, or at any time before, a vote of the user's on the
+  poll asks again at once, and that vote itself is still refused.
+  Nothing else asks: not the account's sync coming back, and not the
+  poll being drawn again. Confirm the rule and its numbers, or name
+  others: no retry without the user, a retry when the account comes back
+  online, a vote that is held and sent once the retry completes, or
+  settings in place of the constants. [verification.md,
+  features-and-mscs.md]
+
 - **Q178. How does the members view order and filter a room's members?**
   The design says only that the view lists them and that creators are
   shown as "creator" (MSC4289). The specification of 2026-12-07 (MB-1 to

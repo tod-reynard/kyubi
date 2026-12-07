@@ -13445,3 +13445,155 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `theme` is the second module to read HS-7's luminance table; the table
   itself stays in `rich_text`, and that it is the sRGB transfer function
   is still tested, not proved.
+
+### 2026-12-07, Poll tally (when a failed back-fill is asked for again), not verified
+
+- **Component and properties**:
+  [26. Poll tally](verification.md#26-poll-tally), in
+  `kyubi-core::poll`, in a new private submodule `retry`. This entry
+  continues the entry of 2026-12-06 that added PL-18 and PL-19.
+  Attempted, new: PL-20 to PL-25, the rule TODO.md asked the core for:
+  when the account's actor asks `/relations` again for a poll whose
+  back-fill failed, and how often.
+  - `BackfillWatch` is core state with private fields, as `PageWatch`
+    and `ReceiptWatch` are: where the back-fill stands (the existing
+    `Backfill`, so `vote_ballot` reads the same state), the failures so
+    far, and the number of the back-fill asked for last. Its model is
+    the ghost `BackfillModel`.
+  - `ended` takes the number a back-fill was started under, whether it
+    brought every page, and a seed. Its `ensures` gives the watch
+    afterwards as `spec_backfill_ended` and the wait as
+    `spec_backfill_wait`, and spells both out: an end counts only for
+    the running back-fill; a failure gives a wait exactly while the
+    failures are at most five; the wait names the failure and lies
+    between the failure's least wait (`spec_backfill_base`: 30, 60, 120,
+    240, 480 seconds) and twice it, by the timing module's `delay_in`.
+  - `due` and `voted` answer whether a back-fill is asked for
+    (`spec_backfill_due`: failed, at the failure the wait named, with a
+    retry still to follow; `spec_backfill_voted`: failed) and leave the
+    watch as `spec_backfill_asked` gives it or as it was.
+  - Five lemmas: one back-fill at a time and none for a complete poll;
+    when a failure waits and how long; that an overtaken wait asks
+    nothing; that a vote asks at once; and, over `spec_backfill_run` and
+    `spec_backfill_retried`, that any run of steps from a poll's first
+    back-fill asks by a wait at most five times.
+
+  Proved at the frozen-spec commit, without a hint: the watch's six
+  functions (`begun`, `standing`, `run`, `ended`, `due`, `voted`), the
+  private `backfill_base`, and the lemmas of PL-20, PL-22 and PL-23. So
+  PL-20, PL-22, PL-23 and PL-25 hold as committed. Not proved, left to
+  the verus-prover, each failing on postconditions alone:
+  `lemma_pl21_a_failure_waits_longer_each_time` and
+  `lemma_pl24_at_most_five_retries_by_itself`. So PL-21 holds of the
+  exec function and not yet as the lemma states it, and PL-24 is not
+  proved yet.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)) in a T3 Code child task
+    (Claude Code harness) in a git worktree of its own, the session of
+    the three entries before this one: delegated, so the definition's
+    effort (xhigh) did not apply, and run by the harness with a
+    reasoning-effort setting of 80. No switch of model. The harness's
+    advisor tool reviewed the plan for the five specifications once,
+    before any was written. Of this one it said to write the stepping
+    rule into the section and to walk three runs through it before
+    freezing (a failure whose wait a vote overtakes, a wait that finds
+    the poll complete, and an answer that arrives after the room's polls
+    were dropped and kept again), to say who draws each seed, and to
+    make the watch yield `Backfill` so that PL-18 reads the same state.
+    The third run showed what the core cannot see, a dropped watch's
+    reports reaching a later watch, which section 26 lists as not
+    proved; the first is why a wait carries its failure and an end its
+    back-fill's number.
+  - Proof: not written yet.
+
+- **Size**: 86 exec lines and 260 proof lines (128 spec, 132 proof, of
+  which 85 are the five lemmas' statements), ratio 3.0, in the new
+  `poll/retry.rs`. No proof body is written. Counted by a script over
+  the formatted source, by the definition the first entry of 2026-11-29
+  gives; the script first missed the clauses of functions inside an
+  `impl`, which this entry's count includes. `fmt.rs` gained the types'
+  `Debug` impls.
+
+- **Effort**: about twenty-five minutes of one session for this
+  component, its documents and its tests, part of it while the gate of
+  the entry before this one ran. The module was drafted outside the
+  crate, with the release's `verus` binary and the API-safety check on a
+  root file that holds it beside a stand-in for `delay_in` and
+  `Backfill` (about 3 s a run). Two runs: the first stopped on a
+  `matches` with `&&` after `==>` that needed parentheses; the second
+  gave 17 verified and 2 errors, three postconditions in the two lemmas
+  above. In the crate, the gate in this worktree's own build directory
+  gave 3,208 verified and 38 errors: the 36 of the three entries before
+  this one and the two lemmas here.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none new. A specification function of
+  another module that is closed (`timing`'s `spec_delay_in`) cannot be
+  unfolded here, so the lemma of PL-21 needs that module's lemmas of
+  TM-1 and TM-9; the exec function gets the same facts from `delay_in`'s
+  `ensures` and verifies without them.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the specifier checked
+  the specification against:
+  - TODO.md's statement of what is wanted ("the actor asks `/relations`
+    again, by a rule the core gives (when, how often), and a vote goes
+    through afterwards"), PL-18, and D11 with the timing table of
+    accounts-and-crypto.md, for the seeded wait;
+  - the actor's aggregator (`kyubi_matrix::account::polls`): one task a
+    back-fill, which writes `finished` and `complete` into the poll's
+    entry when it ends, and the vote path that reads them;
+  - the rule for when the actor steps the watch, written into section 26
+    and the module, with the three runs above walked through it by hand
+    and then run as tests;
+  - that each failing obligation is the body's: Verus reported three
+    postconditions in the two lemmas and nothing else;
+  - that the two open statements are true: both were proved once in a
+    copy of the module outside the repository (21 verified, 0 errors),
+    the lemma of PL-21 by one call of a lemma with the statement of TM-1
+    and TM-9 against the stand-in for `delay_in`, and the lemma of PL-24
+    by an induction over the run with the invariant that the retries so
+    far are at most the failures, and one fewer while the back-fill
+    stands failed. The proofs were discarded and the prover does not get
+    them;
+  - a record of the run kept apart from the watch, in `kyubi-matrix`'s
+    `tests/poll_backfill.rs`: every run of up to six steps from ten, and
+    4,000 runs of sixty steps from a fixed generator, each step compared
+    with the record and checked for one back-fill at a time, the wait's
+    bounds and at most five retries; five retries and then only a vote;
+    every second of the first wait's bounds; and the three runs. The
+    five tests passed against the module's bodies in a scratch crate
+    that depends on `kyubi-core` alone. CI is the first to run them in
+    `kyubi-matrix` ([D72](architecture.md#decision-records)).
+
+  The design names no rule, so every part of this one is a reading:
+  section 26 lists them and [Q179](open-questions.md#for-the-user) puts
+  them to the owner.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the actor does not keep a watch yet (TODO.md).
+  Staying in the shell under EX-4: running the back-fill, drawing the
+  seed, waiting the seconds, and stopping a dropped watch's back-fills
+  and timers so that their reports reach no later watch of the same
+  poll.
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose, with
+  the two lemmas above and the functions of the three entries before
+  this one. Nothing of PL-1 to PL-19 changed: `poll.rs` gained the
+  submodule's declaration and its re-exports. The specifier's own stage
+  script had run clippy without the recipes' `CARGO_BUILD_WARNINGS=deny`
+  for the three entries before this one, so three lints went unseen
+  there (a missing `# Errors` section on `edit_mentions`, a range loop
+  in `member_order_tests`, and a `vec!` in this entry's test before it
+  was committed); the commit before this one fixes the first two and
+  says so.
