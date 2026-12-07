@@ -1205,7 +1205,10 @@ the Tor policies. Its two mechanisms and requirements 2 to 7 are
    `transport=tcp` from `/voip/turnServer` or the SFU. That no UDP relay
    allocation is then made is inferred, not tested. Which URIs survive
    is a `kyubi-core::egress` function over the parsed URI list (D15);
-   the shell parses the URIs and hands the result to libwebrtc.
+   the shell parses the URIs and hands the result to libwebrtc. The
+   function is `ice_kept` ([EG-22](verification.md#ice-servers),
+   specified 2026-12-07). It reads `turns` over UDP, which is DTLS, as
+   ruled out by this requirement's heading and drops it too.
 
 4. **No IPv6 or link-local gathering, and no adapter enumeration.**
    libwebrtc's port allocator enumerates every interface unless
@@ -1407,7 +1410,10 @@ endpoint for URLs posted in encrypted rooms".
   `/_matrix/client/v1/media/preview_url`. In encrypted rooms they are
   never requested, whatever the setting says (fixed). The decision to
   request one is a `kyubi-core` function of the resolved setting and the
-  room's encryption state.
+  room's encryption state: `kyubi_core::egress::preview_requested`
+  ([EG-23](verification.md#previews-and-media), specified 2026-12-07),
+  which also requests none while the room's encryption is not known or
+  the setting could not be read. Nothing calls it yet.
 - `privacy.url_previews.client_fetch` (account scope, default `false`)
   is the client fetching pages itself. It is not in the first release.
   If it is added, it goes over the account's network policy, with a
@@ -1449,12 +1455,18 @@ endpoint for URLs posted in encrypted rooms".
   default `joined`). With `joined`, media and avatars in invites, room
   previews and the room directory wait until the user joins or clicks.
   Whether one item loads is a `kyubi-core` function of the resolved
-  value, the account's membership and the user's click. In joined rooms,
+  value, the account's membership and the user's click:
+  `kyubi_core::egress::media_loads`
+  ([EG-24](verification.md#previews-and-media), specified 2026-12-07).
+  It also reads the homeserver's `m.media_preview_config`, so that an
+  invite's avatar is held back under `all` when that says so, and a
+  click always loads the item. Nothing calls it yet. In joined rooms,
   loading on render tells the server that hosts a remote item roughly
   when it was first read (see [Adversaries](#adversaries)). Whether
   media from servers other than the account's own should load only on
-  click, at least for Tor accounts, needs a Q-number; until then the
-  default stays `joined`.
+  click, at least for Tor accounts, is
+  [Q160](open-questions.md#for-the-user); until then the default stays
+  `joined`.
 
 **Read receipts.** Private receipts (`m.read.private`, spec v1.4:
 servers "MUST NOT send" them to others) are the default.
@@ -1657,7 +1669,11 @@ fail-closed rule 7 does, but cannot see where they go.
 The function's other decisions over plain data (D15): which ICE server
 URIs a calls module keeps ([Calls](#calls)), and which isolated slot a
 destination maps to. The shell generates the slot's random credentials,
-because randomness is I/O.
+because randomness is I/O. Both are specified since 2026-12-07, as
+`ice_kept` and `isolated_slot`
+([EG-21 and EG-22](verification.md#isolated-slots)); the second comes
+with the rule for when `kyubi-net` asks, adds a slot to its list and
+removes one.
 
 The function governs only connections through `kyubi-net`. Traffic made
 by the `kyubi-tor` helper, the user's Tor, libwebrtc, the browser, other

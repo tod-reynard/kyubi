@@ -71,6 +71,10 @@ pub use media::{
     Autoload, InviteAvatars, MediaPreviews, effective_autoload, homeserver_invite_avatars,
     homeserver_previews,
 };
+// The meet of SR-19, which `egress`'s media decision states its own rule
+// with (EG-24).
+#[cfg(verus_only)]
+pub use media::spec_effective_autoload;
 pub use order::SafeOrder;
 pub use profile::{
     DEFAULT_PROFILE, ProfileDecl, ProfileModel, ProfilePick, pick_profile, profile_chain,

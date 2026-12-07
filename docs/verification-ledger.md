@@ -12378,3 +12378,141 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: the one caller compiles against the new signature in this
   commit; the mock-server tests that go through it (`tests/account.rs`)
   are unchanged and run in CI.
+
+### 2026-12-07, Network decisions (isolated slots, ICE servers, previews and media), partly verified
+
+- **Component and properties**:
+  [13. Network decisions](verification.md#isolated-slots), in three new
+  submodules of `kyubi-core::egress`: `slots`, `ice` and `media`. A
+  first entry for these four decisions, which verification.md listed
+  since 2026-11-29 among the decisions without a section. Attempted, all
+  new: EG-21 to EG-24.
+  - EG-21 is `isolated_slot` over the permit, the isolated slots the
+    shell holds (`HeldSlot`: the slot's ID, its account and its host),
+    the account and the host; `spec_first_serving` is the pass over the
+    list. Lemmas: `lemma_eg21_the_slot_of_an_account_and_a_host`,
+    `lemma_eg21_a_slot_serves_one_account_and_one_host` and
+    `lemma_eg21_an_opened_slot_is_reused`.
+  - EG-22 is `ice_keeps` and `ice_kept` over the scheme and the
+    `transport` value of each URI as bytes;
+    `lemma_eg22_only_tls_and_tcp_relays_are_kept` and
+    `lemma_eg22_the_kept_uris_are_those_that_pass`.
+  - EG-23 is `preview_requested` over what reading the setting gave and
+    what is known of the room's encryption;
+    `lemma_eg23_no_preview_in_an_encrypted_room`.
+  - EG-24 is `media_loads` over a `MediaItem`;
+    `lemma_eg24_what_loads_without_a_click` and
+    `lemma_eg24_the_homeserver_only_holds_back`.
+
+  No existing specification changed. `network`'s `dotless_len` and
+  `key_pool`'s `AcctId::same` became visible to the crate, and
+  `settings` exports `spec_effective_autoload` to specifications, so
+  that the new modules reuse what is proved.
+
+  Proved at the frozen-spec commit, without a hint: EG-23 and EG-24
+  whole (`preview_requested`, `media_loads` and their three lemmas), and
+  `ice_keeps` and the private `slot_serves`. Not proved, left to the
+  verus-prover, each failing on body obligations alone: `isolated_slot`
+  (a loop with a `decreases` and no invariant), the three lemmas of
+  EG-21, `ice_kept` (the same) and the two lemmas of EG-22. So EG-23 and
+  EG-24 are proved, and EG-21 and EG-22 are not yet.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)); harness and effort as in
+    the first entry of this task, "Storage decisions (the Unix mode)".
+    The advisor (second call, as in NP-9's entry) said of these: that
+    the slot list is state the shell holds, so the rule for when the
+    shell asks, adds and removes had to be written and two runs walked
+    through it before the freeze (two requests for one pair arriving
+    together; a registration that fails), with the rule in the module's
+    documentation, in "Not proved" and in the TODO item; to give the
+    question on media from other servers, which the design says "needs a
+    Q-number", one of this task's numbers; to freeze the four as one
+    commit; and that the tests had two defects that would have failed CI
+    (a `match` clippy wants as `matches!`, and a non-`Copy` value moved
+    in a loop). The agent then changed `isolated_slot`'s answer from a
+    place in the list to the slot's ID, so that an answer acted on late
+    fails instead of naming another slot.
+  - Proof: none yet.
+
+- **Size**: 138 exec lines and 266 proof lines (91 spec, 175 proof,
+  which are the functions' clauses and the lemmas' statements), ratio
+  1.9, in the three new files; the exec lines include the five type
+  definitions. `fmt.rs` gained their `Debug` impls. Counted by a script
+  written for this task to the definition the first entry of 2026-11-29
+  gives.
+
+- **Effort**: about two hours in the session of the first entry of this
+  task, with the documents and the tests. Drafted in a copy of the crate
+  outside the repository against the release's `verus` binary, verifying
+  the three modules alone (about 2 minutes a run on a busy machine): 14
+  verified and 8 errors, none of them a well-formedness, trigger or
+  API-safety error. One error of syntax on the way: `matches` with `&&`
+  on the right of `==>` needs its own parentheses.
+
+- **Human help**: none.
+
+- **Unsupported features met**: `e matches P(x) && q(x)` is refused on
+  the right-hand side of `==>` ("matches with && is currently not
+  allowed on the right-hand-side of most binary operators"); a `&&&`
+  block in parentheses takes it. Clippy's `needless_pass_by_value`
+  refuses a `Read<bool>` argument that is only matched on, since
+  `Read<T>` is not `Copy`: `preview_requested` takes it by reference.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the specifier checked
+  the specification against:
+  - the design's sentences, each quoted in the section: one isolated
+    slot "per (account, destination host)"; "keeping only `turns:` URIs
+    and `turn:` URIs with `transport=tcp`" under "TURN over TLS or TCP
+    only"; previews "never requested" in encrypted rooms "whatever the
+    setting says"; and "with `joined`, media and avatars in invites,
+    room previews and the room directory wait until the user joins or
+    clicks", with configuration.md's meet for `m.media_preview_config`;
+  - the stepping rule for the slot list, walked through the two runs the
+    section records;
+  - that each failing obligation is the body's: Verus reported only
+    postconditions and one index bound, in the seven items listed;
+  - that the open statements are true: read, not proved. The two list
+    lemmas of EG-22 have the shape of CT-10's, which the prover proved
+    on 2026-12-07; the EG-21 lemmas follow from the first serving slot's
+    definition and from `same_host` being an equivalence
+    (`lemma_np1_same_host_is_an_equivalence`);
+  - rules written apart from it. In `kyubi-net`'s `tests/slots.rs`:
+    every list of up to two held slots over two accounts and nine
+    spellings of hosts, and some of three, under both Tor policies,
+    against a search over hosts made canonical by the standard library;
+    no isolated slot under six permits of another route; a run that
+    opens when told and ends with one slot for each pair; and every
+    scheme of nine under every transport of seven against a rule written
+    with `matches!`, with lists of up to three URIs. In `kyubi-matrix`'s
+    `tests/media.rs`: every reading of the preview setting under every
+    encryption state, and all 4,320 combinations of the media item's
+    facts against the design's sentences written as code. They passed
+    against a copy of the core in a scratch crate; CI is the first to
+    run them in their own crates
+    ([D72](architecture.md#decision-records)).
+
+  The readings are in section 13 for the owner. The ones with a
+  consequence: a `turns` URI over UDP is dropped, a room of unknown
+  encryption gets no preview, and an item of no room waits for a click
+  under `joined` ([Q160](open-questions.md#for-the-user)).
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the callers, none of which exists. `kyubi-net`
+  refuses a `Tor(PerDestination)` route as not wired, no calls module
+  exists, nothing requests a URL preview, and the timeline loads media
+  without asking. The split of an ICE URI and of a URL into its host
+  (EX-5).
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose, with
+  the seven items above beside those the earlier commits of this task
+  leave open; its message gives the count.

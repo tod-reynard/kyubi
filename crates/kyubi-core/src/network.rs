@@ -594,7 +594,7 @@ fn ends_with_folded(a: &[u8], a_len: usize, suffix: &[u8]) -> (r: bool)
 }
 
 /// The length of a host without its trailing dots.
-fn dotless_len(host: &[u8]) -> (end: usize)
+pub(crate) fn dotless_len(host: &[u8]) -> (end: usize)
     ensures
         end <= host@.len(),
         host@.subrange(0, end as int) == dotless(host@),

@@ -742,7 +742,7 @@ impl AcctId {
     }
 
     /// Whether two accounts are the same.
-    fn same(self, other: AcctId) -> (r: bool)
+    pub(crate) fn same(self, other: AcctId) -> (r: bool)
         ensures
             r == (self == other),
     {

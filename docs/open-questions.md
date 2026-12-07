@@ -969,6 +969,26 @@ document in brackets at the end of an entry is the one that raised it.
   differ, with root as the one exception or with none?
   [privacy-and-security.md, verification.md]
 
+- **Q160. Which media loads without a click outside a joined room, and
+  from other servers?**
+  [privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)
+  says of `privacy.media.autoload` that whether media from servers other
+  than the account's own should load only on click, at least for Tor
+  accounts, "needs a Q-number"; this is it. The core's `media_loads`
+  ([verification.md §13](verification.md#previews-and-media), EG-24,
+  specified 2026-12-07) reads the setting, the homeserver's
+  `m.media_preview_config`, the account's membership of the item's room
+  and the click, and not the server an item is hosted on: in a joined
+  room, loading on render tells a remote item's server roughly when it
+  was first read. Should the item's server be an input, with other
+  servers' media waiting for a click under `joined`, for every account
+  or for `tor` and `tor-external` ones? And a reading the owner should
+  confirm with it: an item of no room has no membership, so under the
+  default `joined` it waits for a click. The design says that of the
+  room directory; the rule also covers a user's avatar shown outside any
+  room and the account's own avatar in the account list. Should those
+  load? [privacy-and-security.md, verification.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
