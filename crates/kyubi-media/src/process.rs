@@ -9,12 +9,12 @@
 //! - `AsIs`, `Ask` and `Refuse` leave the bytes alone and hand back the
 //!   inventory the action read, which is the one `attachment_permit` is to
 //!   read too, so the two answers agree (AT-10).
-//! - `Strip` of a JPEG, PNG, WebP or GIF image writes the parts the keep
-//!   lists keep and, for a JPEG, PNG or WebP file, the orientation block
-//!   `orientation_block` gives for its EXIF `Orientation` value
-//!   ([`crate::parts`]); `Strip` of audio removes its tags with `lofty`.
-//!   Either way the output is parsed again from its bytes, and that
-//!   inventory is the one the permit reads (AT-6).
+//! - `Strip` of a JPEG, PNG, WebP or GIF image writes the parts the keep lists
+//!   keep and, for a JPEG, PNG or WebP file, the orientation block
+//!   `orientation_block` gives for its EXIF `Orientation` value (the private
+//!   `parts` module); `Strip` of audio removes its tags with `lofty`. Either
+//!   way the output is parsed again from its bytes, and that inventory is the
+//!   one the permit reads (AT-6).
 //! - `ReEncode` of a JPEG, PNG, WebP or GIF image decodes it with the
 //!   decoder kyubi names, orients it and converts it to sRGB
 //!   ([`crate::decode::prepare`]), then stops with
