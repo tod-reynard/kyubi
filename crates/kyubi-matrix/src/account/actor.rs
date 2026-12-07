@@ -64,6 +64,7 @@ use super::facts::{RoomFactsData, SendType, ServerFactsData};
 use super::filter::{self, TimelineClaims};
 use super::focused::{FocusCommand, FocusEvent, FocusTarget, Focused};
 use super::links::{self, LinkCommand};
+use super::members::{Members, MembersCommand, MembersEvent};
 use super::notify::{self, NotifyFacts, ProfileIds, ThreadsActive};
 use super::pins::{PinCommand, PinEvent, Pins};
 use super::polls::{PollCommand, PollWatch, Polls};
@@ -447,15 +448,10 @@ pub enum Command {
     Pins(PinCommand),
     /// Open or close an event-focused timeline (D68, `super::focused`).
     Focus(FocusCommand),
-    /// Read a room's joined members, for the members view
-    /// (`super::members`): from the store, or from the account's own
-    /// homeserver when the store does not hold them all.
-    Members {
-        /// The room.
-        room: RoomKey,
-        /// Answered with the members, in the SDK's order.
-        done: oneshot::Sender<super::members::MembersOutcome>,
-    },
+    /// A member-list command, for the members view (`super::members`):
+    /// follow a room's member list, read it again, stop, or find a
+    /// member's direct room.
+    Members(MembersCommand),
     /// Send a report to the account's homeserver (features-and-mscs.md,
     /// Reporting).
     Report(ReportCommand),
@@ -604,6 +600,8 @@ pub enum AccountEvent {
     /// A room's pinned-events list changed (features-and-mscs.md, Pinned
     /// events).
     Pins(PinEvent),
+    /// A followed room's member list was read (`super::members`).
+    Members(MembersEvent),
     /// An event-focused timeline's rows changed, or it could not open
     /// (D68, `super::focused`).
     Focused(FocusEvent),
@@ -1042,6 +1040,7 @@ pub async fn start_with(
     .with_polls(polls.watch())
     .with_seat(seat.clone());
     let pins = Pins::new(client.clone(), keys.clone(), events.clone());
+    let members = Members::new(client.clone(), keys.clone(), events.clone(), busy.clone());
     let focused = Focused::new(client.clone(), keys.clone(), events.clone());
     let receipts = Receipts::new(client.clone(), acct, options.room_settings.clone());
     let send_checks = SendChecks::new(acct, options.room_settings.clone());
@@ -1075,6 +1074,7 @@ pub async fn start_with(
             hierarchies: Hierarchies::default(),
             spaces,
             pins,
+            members,
             focused,
             threads,
             polls,
@@ -1137,6 +1137,8 @@ struct Actor {
     spaces: Arc<SpaceService>,
     /// The open pinned-events lists.
     pins: Pins,
+    /// The followed member lists.
+    members: Members,
     /// The open event-focused timelines (D68).
     focused: Focused,
     /// Thread timelines, thread lists and the thread memory.
@@ -1651,11 +1653,7 @@ async fn serve(mut actor: Actor) {
                 actor.focused.open(room, focus, event).await;
             }
             Command::Focus(FocusCommand::Close { focus }) => actor.focused.close(focus),
-            Command::Members { room, done } => {
-                let _busy = actor.busy.raise();
-                let listed = super::members::list(&actor.client, &actor.keys, room).await;
-                let _answered = done.send(listed);
-            }
+            Command::Members(command) => actor.members.command(command),
             Command::RenameDevice(command) => {
                 let _busy = actor.busy.raise();
                 device::rename(&actor.client, command, device::local_names()).await;
@@ -1707,6 +1705,7 @@ async fn serve(mut actor: Actor) {
     actor.threads.stop();
     actor.polls.stop();
     actor.pins.stop();
+    actor.members.stop();
     actor.focused.stop();
     actor.gate.stop_all();
     actor.sync.stop().await;

@@ -1,0 +1,377 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! View tests of the members view (`members.rs`) with a fake account: the
+//! panel follows its room's member list through the panel's account and
+//! stops when closed; it lists one membership at a time in the core's
+//! order (`member_order`, verification.md §38), filtered by the field's
+//! text; the selection stays on its member while the list changes and is
+//! dropped when the member is no longer listed; each member carries its
+//! membership, power and role; and `members::OpenChat` opens the selected
+//! member's direct room through the panel's account, or says there is
+//! none.
+
+use std::sync::{Arc, Mutex};
+
+use gpui::{Entity, TestAppContext, VisualTestContext};
+use kyubi_core::layout::OpenKind;
+use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
+use kyubi_matrix::account::links::LinkError;
+use kyubi_matrix::account::members::{
+    ChatError, Member, MembersCommand, MembersEvent, Membership, Power, Role,
+};
+use kyubi_matrix::account::rows::{RoomKey, UserKey};
+use kyubi_matrix::storage::AcctId;
+
+use super::super::members::actions as members;
+use super::super::{PanelKind, Workspace};
+use super::workspace;
+use crate::snapshot::{MemberSnap, ModelSnap};
+
+/// What the fake heard: each members command, written out.
+type Heard = Arc<Mutex<Vec<String>>>;
+
+/// An actor that records the members commands it is sent, and answers a
+/// member's direct room: room 7 for member 42, none for any other.
+struct Following {
+    acct: AcctId,
+    heard: Heard,
+}
+
+impl AccountHandle for Following {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        if let Command::Members(command) = command {
+            let said = match command {
+                MembersCommand::Open { room } => format!("open {}", room.0),
+                MembersCommand::Refresh { room } => format!("refresh {}", room.0),
+                MembersCommand::Close { room } => format!("close {}", room.0),
+                MembersCommand::OpenChat { member, done } => {
+                    let answer = if member == UserKey(42) {
+                        Ok(RoomKey(7))
+                    } else {
+                        Err(ChatError::Link(LinkError::NoChat))
+                    };
+                    let _answered = done.send(answer);
+                    format!("chat {}", member.0)
+                }
+            };
+            if let Ok(mut heard) = self.heard.lock() {
+                heard.push(said);
+            }
+        }
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+fn member(
+    user: u64,
+    name: Option<&str>,
+    membership: Membership,
+    power: Power,
+    role: Role,
+) -> Member {
+    Member {
+        user: UserKey(user),
+        display_name: name.map(ToOwned::to_owned),
+        own: false,
+        membership,
+        power,
+        role,
+    }
+}
+
+/// Room 1's members: four joined (a creator, an administrator, a moderator
+/// without a name, and a user), one invited, one who left and one banned,
+/// in an order the core does not keep.
+fn room_members() -> Vec<Member> {
+    use Membership::{Banned, Invited, Joined, Left};
+    vec![
+        member(1, Some("Alice"), Joined, Power::Level(0), Role::User),
+        member(
+            2,
+            Some("bob"),
+            Joined,
+            Power::Level(100),
+            Role::Administrator,
+        ),
+        member(3, Some("Zed"), Joined, Power::Creator, Role::Creator),
+        member(4, None, Joined, Power::Level(50), Role::Moderator),
+        member(5, Some("Erin"), Invited, Power::Level(0), Role::User),
+        member(6, Some("Carol"), Left, Power::Level(0), Role::User),
+        member(7, Some("Dave"), Banned, Power::Level(0), Role::User),
+    ]
+}
+
+/// The focused members view's membership, filter, listed keys and
+/// selection.
+fn view(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> Option<(&'static str, String, Vec<u64>, Option<u64>)> {
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        match ws.panel_model(ws.layout.focused_panel(), cx) {
+            Some(ModelSnap::Members {
+                membership,
+                filter,
+                members,
+                selected,
+                ..
+            }) => Some((
+                membership,
+                filter,
+                members.iter().map(|m| m.user).collect(),
+                selected,
+            )),
+            _ => None,
+        }
+    })
+}
+
+/// Opens room 1's members view from its timeline, and hands it `members`
+/// as its actor would.
+fn open_with(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, members_list: Vec<Member>) {
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    cx.dispatch_action(members::OpenMembers);
+    cx.run_until_parked();
+    deliver(workspace, cx, members_list);
+}
+
+/// Hands room 1's members view a list, as its actor would send one.
+fn deliver(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, members_list: Vec<Member>) {
+    workspace.update(cx, |ws, cx| {
+        ws.members_event(
+            0,
+            MembersEvent::List {
+                room: RoomKey(1),
+                outcome: Ok(members_list),
+            },
+            cx,
+        );
+    });
+    cx.run_until_parked();
+}
+
+/// Types `text` into the focused members view's filter field.
+fn type_filter(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, text: &str) {
+    let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
+    workspace.update_in(cx, |ws, window, cx| {
+        if let Some(input) = ws.member_filter(panel) {
+            input.update(cx, |state, cx| state.replace(text.to_owned(), window, cx));
+        }
+    });
+    cx.run_until_parked();
+}
+
+/// The members view follows its room through the panel's account, lists
+/// the joined members first in the core's order (the creator, then by
+/// power, a member without a name in its place by power), with their
+/// membership, power and role; the filter keeps the members whose folded
+/// name holds its folded text; the selection stays on its member through a
+/// filter and a new list, and is dropped when its member is not listed;
+/// `]` and `[` show the other memberships; closing the panel stops the
+/// following.
+#[gpui::test]
+fn the_members_view_orders_filters_and_follows_its_list(cx: &mut TestAppContext) {
+    let heard = Heard::default();
+    let handle: Arc<dyn AccountHandle> = Arc::new(Following {
+        acct: AcctId::new_random(),
+        heard: Arc::clone(&heard),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    open_with(&workspace, cx, room_members());
+    let said = |heard: &Heard| heard.lock().map_or_else(|_| Vec::new(), |h| h.clone());
+    assert_eq!(
+        said(&heard),
+        ["open 1"],
+        "followed through the panel's account"
+    );
+
+    assert_eq!(
+        view(&workspace, cx),
+        Some(("joined", String::new(), vec![3, 2, 4, 1], None)),
+        "the creator, then by power"
+    );
+    let listed = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        match ws.panel_model(ws.layout.focused_panel(), cx) {
+            Some(ModelSnap::Members { members, .. }) => members,
+            _ => Vec::new(),
+        }
+    });
+    assert_eq!(
+        listed.first(),
+        Some(&MemberSnap {
+            user: 3,
+            display_name: Some("Zed".to_owned()),
+            own: false,
+            membership: "joined",
+            power: None,
+            role: "creator",
+        }),
+        "a creator has no number"
+    );
+    assert_eq!(
+        listed
+            .get(2)
+            .map(|m| (m.display_name.clone(), m.power, m.role)),
+        Some((None, Some(50), "moderator"))
+    );
+
+    // Select bob, the second listed.
+    cx.dispatch_action(members::SelectNext);
+    cx.dispatch_action(members::SelectNext);
+    cx.run_until_parked();
+    assert_eq!(view(&workspace, cx).and_then(|v| v.3), Some(2));
+
+    type_filter(&workspace, cx, "B");
+    assert_eq!(
+        view(&workspace, cx),
+        Some(("joined", "B".to_owned(), vec![2], Some(2))),
+        "the filter keeps bob, folded, and the selection stays on him"
+    );
+    cx.dispatch_action(members::ClearFilter);
+    cx.run_until_parked();
+    type_filter(&workspace, cx, "li");
+    assert_eq!(
+        view(&workspace, cx),
+        Some(("joined", "li".to_owned(), vec![1], None)),
+        "bob is not listed, so nothing is selected"
+    );
+    cx.dispatch_action(members::ClearFilter);
+    cx.run_until_parked();
+    assert_eq!(
+        view(&workspace, cx).map(|v| v.2),
+        Some(vec![3, 2, 4, 1]),
+        "cleared"
+    );
+
+    // A new list: Alice is banned, Grace joined with power 100. The
+    // selection on bob stays on bob in his new place.
+    cx.dispatch_action(members::SelectNext);
+    cx.dispatch_action(members::SelectNext);
+    cx.run_until_parked();
+    let mut changed = room_members();
+    if let Some(alice) = changed.first_mut() {
+        alice.membership = Membership::Banned;
+    }
+    changed.push(member(
+        8,
+        Some("Grace"),
+        Membership::Joined,
+        Power::Level(100),
+        Role::Administrator,
+    ));
+    deliver(&workspace, cx, changed);
+    assert_eq!(
+        view(&workspace, cx),
+        Some(("joined", String::new(), vec![3, 2, 8, 4], Some(2))),
+        "the list follows, and the selection stays on bob"
+    );
+
+    cx.dispatch_action(members::NextMembership);
+    cx.run_until_parked();
+    assert_eq!(
+        view(&workspace, cx),
+        Some(("invited", String::new(), vec![5], None)),
+        "bob is not invited"
+    );
+    cx.dispatch_action(members::NextMembership);
+    cx.dispatch_action(members::NextMembership);
+    cx.run_until_parked();
+    assert_eq!(
+        view(&workspace, cx).map(|v| (v.0, v.2)),
+        Some(("banned", vec![1, 7])),
+        "by name"
+    );
+    cx.dispatch_action(members::NextMembership);
+    cx.run_until_parked();
+    assert_eq!(view(&workspace, cx).map(|v| v.0), Some("joined"), "wraps");
+    cx.dispatch_action(members::PrevMembership);
+    cx.run_until_parked();
+    assert_eq!(view(&workspace, cx).map(|v| v.0), Some("banned"));
+
+    cx.dispatch_action(members::Refresh);
+    cx.run_until_parked();
+    cx.dispatch_action(crate::actions::Close);
+    cx.run_until_parked();
+    assert_eq!(
+        said(&heard),
+        ["open 1", "refresh 1", "close 1"],
+        "read again on refresh, and no longer followed once closed"
+    );
+}
+
+/// `members::OpenChat` asks the panel's account for the selected member's
+/// direct room and opens it as a timeline of that account; with none, the
+/// status says so and nothing opens.
+#[gpui::test]
+fn opening_a_member_opens_their_direct_room_through_the_panels_account(cx: &mut TestAppContext) {
+    let heard = Heard::default();
+    let handle: Arc<dyn AccountHandle> = Arc::new(Following {
+        acct: AcctId::new_random(),
+        heard: Arc::clone(&heard),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    open_with(
+        &workspace,
+        cx,
+        vec![
+            member(
+                41,
+                Some("Ann"),
+                Membership::Joined,
+                Power::Level(0),
+                Role::User,
+            ),
+            member(
+                42,
+                Some("Ben"),
+                Membership::Joined,
+                Power::Level(0),
+                Role::User,
+            ),
+        ],
+    );
+
+    cx.dispatch_action(members::SelectNext);
+    cx.run_until_parked();
+    cx.dispatch_action(members::OpenChat);
+    cx.run_until_parked();
+    let (focused, status) = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        (ws.panel_kind(ws.layout.focused_panel()), ws.status.clone())
+    });
+    assert_eq!(focused, PanelKind::Members(0, RoomKey(1)), "nothing opened");
+    assert!(
+        status.is_some_and(|s| s.starts_with("Refused")),
+        "Ann shares no direct room with the account"
+    );
+
+    cx.dispatch_action(members::SelectNext);
+    cx.run_until_parked();
+    cx.dispatch_action(members::OpenChat);
+    cx.run_until_parked();
+    let focused = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        ws.panel_kind(ws.layout.focused_panel())
+    });
+    assert_eq!(
+        focused,
+        PanelKind::Timeline(0, RoomKey(7)),
+        "Ben's direct room, through the panel's account"
+    );
+    let heard = heard.lock().map_or_else(|_| Vec::new(), |h| h.clone());
+    assert_eq!(heard, ["open 1", "chat 41", "chat 42"]);
+}

@@ -1070,8 +1070,8 @@ fn a_timed_do_not_disturb_ends_by_itself(cx: &mut TestAppContext) {
     let _clean = std::fs::remove_dir_all(&dir);
 }
 
-/// An actor whose room has two joined members, this account and another
-/// without a display name, and which takes every report.
+/// An actor that takes every report; the test hands the members view its
+/// room's members (`members_two`).
 struct Membered {
     acct: AcctId,
     seen: Reports,
@@ -1083,36 +1083,36 @@ impl AccountHandle for Membered {
     }
 
     fn command(&self, command: Command) -> Result<(), ActorGone> {
-        use kyubi_matrix::account::members::Member;
-        use kyubi_matrix::account::rows::UserKey;
-        match command {
-            Command::Members { done, .. } => {
-                let _answered = done.send(Ok(vec![
-                    Member {
-                        user: UserKey(41),
-                        display_name: Some("Me".to_owned()),
-                        own: true,
-                    },
-                    Member {
-                        user: UserKey(42),
-                        display_name: None,
-                        own: false,
-                    },
-                ]));
+        if let Command::Report(report) = command {
+            if let Ok(mut seen) = self.seen.lock() {
+                seen.push((report.subject, report.reason, report.room));
             }
-            Command::Report(report) => {
-                if let Ok(mut seen) = self.seen.lock() {
-                    seen.push((report.subject, report.reason, report.room));
-                }
-                let _answered = report.done.send(Ok(()));
-            }
-            _ => {}
+            let _answered = report.done.send(Ok(()));
         }
         Ok(())
     }
 
     fn busy(&self) -> usize {
         0
+    }
+}
+
+/// The member list room 1's actor sends: this account and another joined
+/// member without a display name.
+fn members_two() -> kyubi_matrix::account::members::MembersEvent {
+    use kyubi_matrix::account::members::{Member, MembersEvent, Membership, Power, Role};
+    use kyubi_matrix::account::rows::UserKey;
+    let joined = |user, display_name: Option<&str>, own| Member {
+        user: UserKey(user),
+        display_name: display_name.map(ToOwned::to_owned),
+        own,
+        membership: Membership::Joined,
+        power: Power::Level(0),
+        role: Role::User,
+    };
+    MembersEvent::List {
+        room: RoomKey(1),
+        outcome: Ok(vec![joined(41, Some("Me"), true), joined(42, None, false)]),
     }
 }
 
@@ -1145,6 +1145,10 @@ fn the_members_view_lists_the_room_and_reports_a_member(cx: &mut TestAppContext)
     cx.run_until_parked();
     cx.dispatch_action(members::OpenMembers);
     cx.run_until_parked();
+    workspace.update(cx, |ws, cx| {
+        ws.members_event(0, members_two(), cx);
+    });
+    cx.run_until_parked();
     let view = |cx: &mut VisualTestContext| {
         cx.update(|_, cx| {
             let ws = workspace.read(cx);
@@ -1169,11 +1173,17 @@ fn the_members_view_lists_the_room_and_reports_a_member(cx: &mut TestAppContext)
                 user: 41,
                 display_name: Some("Me".to_owned()),
                 own: true,
+                membership: "joined",
+                power: Some(0),
+                role: "user",
             },
             MemberSnap {
                 user: 42,
                 display_name: None,
                 own: false,
+                membership: "joined",
+                power: Some(0),
+                role: "user",
             },
         ]
     );
@@ -1547,6 +1557,9 @@ fn open_and_join_do_what_the_core_answers(cx: &mut TestAppContext) {
         "a joined room opens its timeline through the browser's account"
     );
 }
+
+/// The members view's own tests (`view_tests/members.rs`).
+mod members;
 
 /// A feature module the slash-command test registers, which no build
 /// links: `/probe <n>` dispatches `kyubi_probe::Probe`, whose handler

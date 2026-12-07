@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 12,
+  "protocol_version": 13,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1184,7 +1184,7 @@ expression: schema
             ]
           },
           {
-            "description": "A members view of (account, room): the room's joined members.",
+            "description": "A members view of (account, room): the members of one membership,\nin the core's order under the filter.",
             "type": "object",
             "properties": {
               "kind": {
@@ -1211,8 +1211,16 @@ expression: schema
                 "description": "`loading`, `shown` or `failed`.",
                 "type": "string"
               },
+              "membership": {
+                "description": "The membership shown: `joined`, `invited`, `left` or `banned`.",
+                "type": "string"
+              },
+              "filter": {
+                "description": "The filter's text, or a length marker; empty for no filter.",
+                "type": "string"
+              },
               "members": {
-                "description": "The members, in the SDK's order.",
+                "description": "The members of that membership the filter keeps, in the core's\norder (`member_order`).",
                 "type": "array",
                 "items": {
                   "$ref": "#/$defs/MemberSnapshot"
@@ -1245,6 +1253,8 @@ expression: schema
               "room",
               "room_name",
               "state",
+              "membership",
+              "filter",
               "members"
             ]
           },
@@ -2204,11 +2214,29 @@ expression: schema
           "own": {
             "description": "Whether the member is the panel's account.",
             "type": "boolean"
+          },
+          "membership": {
+            "description": "`joined`, `invited`, `left` or `banned`.",
+            "type": "string"
+          },
+          "power": {
+            "description": "The member's power level; none for a creator, whose power is above\nevery number.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "role": {
+            "description": "`creator`, `administrator`, `moderator` or `user`.",
+            "type": "string"
           }
         },
         "required": [
           "ref",
-          "own"
+          "own",
+          "membership",
+          "role"
         ]
       },
       "ThreadEntrySnapshot": {

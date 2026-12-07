@@ -1339,6 +1339,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             room,
             room_name,
             state,
+            membership,
+            filter,
             members,
             selected,
             report,
@@ -1348,12 +1350,17 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             room: format!("room:{room}"),
             room_name: shown(room_name, clear),
             state: (*state).to_owned(),
+            membership: (*membership).to_owned(),
+            filter: shown(filter, clear),
             members: members
                 .iter()
                 .map(|m| MemberSnapshot {
                     reference: format!("user:{}", m.user),
                     name: m.display_name.as_deref().map(|n| shown(n, clear)),
                     own: m.own,
+                    membership: m.membership.to_owned(),
+                    power: m.power,
+                    role: m.role.to_owned(),
                 })
                 .collect(),
             selected: selected.map(|k| format!("user:{k}")),

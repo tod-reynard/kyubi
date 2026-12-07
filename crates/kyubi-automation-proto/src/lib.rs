@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 12;
+pub const PROTOCOL_VERSION: u32 = 13;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -532,7 +532,8 @@ pub enum PanelModel {
         #[serde(default)]
         send_as: Option<SendAsSnapshot>,
     },
-    /// A members view of (account, room): the room's joined members.
+    /// A members view of (account, room): the members of one membership,
+    /// in the core's order under the filter.
     Members {
         /// `acct:<n>`: the account the panel is bound to.
         account: String,
@@ -544,7 +545,12 @@ pub enum PanelModel {
         room_name: String,
         /// `loading`, `shown` or `failed`.
         state: String,
-        /// The members, in the SDK's order.
+        /// The membership shown: `joined`, `invited`, `left` or `banned`.
+        membership: String,
+        /// The filter's text, or a length marker; empty for no filter.
+        filter: String,
+        /// The members of that membership the filter keeps, in the core's
+        /// order (`member_order`).
         members: Vec<MemberSnapshot>,
         /// `user:<k>`: the selected member.
         selected: Option<String>,
@@ -967,6 +973,13 @@ pub struct MemberSnapshot {
     pub name: Option<String>,
     /// Whether the member is the panel's account.
     pub own: bool,
+    /// `joined`, `invited`, `left` or `banned`.
+    pub membership: String,
+    /// The member's power level; none for a creator, whose power is above
+    /// every number.
+    pub power: Option<i64>,
+    /// `creator`, `administrator`, `moderator` or `user`.
+    pub role: String,
 }
 
 /// The confirmation `composer.confirm_send` asks for before a send.

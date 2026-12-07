@@ -256,6 +256,7 @@ impl Account {
             | AccountEvent::Threads(_)
             | AccountEvent::Pins(_)
             | AccountEvent::Focused(_)
+            | AccountEvent::Members(_)
             | AccountEvent::ServiceStatus { .. } => {}
         }
     }

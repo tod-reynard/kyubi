@@ -259,8 +259,9 @@ pub enum ModelSnap {
         /// waits for it.
         send_as: Option<SendAsSnap>,
     },
-    /// A members view of (account, room): the joined members, by the
-    /// actor's interned key, and the report dialog while it is open.
+    /// A members view of (account, room): the members of the membership
+    /// shown that the filter keeps, by the actor's interned key, in the
+    /// core's order, and the report dialog while it is open.
     Members {
         /// The account's position, from 1.
         account: usize,
@@ -272,7 +273,11 @@ pub enum ModelSnap {
         room_name: String,
         /// `loading`, `shown` or `failed`.
         state: &'static str,
-        /// The members, in the SDK's order.
+        /// The membership shown: `joined`, `invited`, `left` or `banned`.
+        membership: &'static str,
+        /// The filter's text; empty for no filter.
+        filter: String,
+        /// The members shown, in the core's order (`member_order`).
         members: Vec<MemberSnap>,
         /// The selected member's key.
         selected: Option<u64>,
@@ -339,6 +344,14 @@ pub struct MemberSnap {
     pub display_name: Option<String>,
     /// Whether the member is the panel's account.
     pub own: bool,
+    /// `joined`, `invited`, `left` or `banned`.
+    pub membership: &'static str,
+    /// The member's power level; `None` for a creator, whose power is
+    /// above every number.
+    pub power: Option<i64>,
+    /// `creator`, `administrator`, `moderator` or `user`: the SDK's reading
+    /// of the power level.
+    pub role: &'static str,
 }
 
 /// One thread of a thread list.

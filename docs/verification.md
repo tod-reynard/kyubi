@@ -10993,7 +10993,8 @@ the members it matches", with creators first as MSC4289 asks. Specified
 2026-12-07 by the verus-specifier and proved by the verus-prover the
 same day, the lemmas of MB-1 and MB-2 once the specifier had amended
 them with a length bound on the members (ledger entry "Member order and
-filter"). No shell code calls it yet.
+filter"). The members view calls it since 2026-12-07, once for the
+membership it shows ([TODO.md](../TODO.md), the members view).
 
 *Sketch (as frozen):*
 

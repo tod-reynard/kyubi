@@ -344,6 +344,8 @@ impl AccountModel {
             | AccountEvent::Threads(_)
             // And a pinned-events list to the panels that show it.
             | AccountEvent::Pins(_)
+            // And a member list to the members views that show it.
+            | AccountEvent::Members(_)
             // And an event-focused timeline to its event panel.
             | AccountEvent::Focused(_)
 

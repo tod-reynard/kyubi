@@ -1814,8 +1814,13 @@ scrolling back does, and sends no receipt. The members view asks the
 account's own homeserver for a room's members
 (`GET /rooms/{roomId}/members`, part of row 1, through `Room::members`)
 when the store does not hold them all, as with lazy-loaded members, only
-when the user opens the view or refreshes it; reporting a member from it
-is row 43's user report.
+when the user opens the view or refreshes it. While the view is open, a
+member or power-levels event the account's sync brings for the room
+makes the list be read again from the store alone
+(`Room::members_no_sync`), which sends nothing. Opening a member's
+direct room reads the account's `m.direct` data the client holds and
+sends nothing; it creates no room. Reporting a member from it is row
+43's user report.
 
 **Rows 31 to 38 can link two local accounts.** Every request in them
 goes to the sending account's own homeserver, so under D16 each needs

@@ -98,6 +98,11 @@ pub const ACCOUNT_PINS_LISTED: &str = "account.pins_listed";
 pub const ACCOUNT_MEMBERS_LISTED: &str = "account.members_listed";
 /// A room's member list could not be read; `reason` says why.
 pub const ACCOUNT_MEMBERS_FAILED: &str = "account.members_failed";
+/// The members view found a member's joined direct room to open.
+pub const ACCOUNT_MEMBER_CHAT_FOUND: &str = "account.member_chat_found";
+/// The members view found no direct room of a member's to open; `reason`
+/// a written-out word.
+pub const ACCOUNT_MEMBER_CHAT_REFUSED: &str = "account.member_chat_refused";
 /// An event-focused timeline opened (D68); `context` is how many events
 /// of context were asked for around the event.
 pub const ACCOUNT_FOCUS_OPENED: &str = "account.focus_opened";
@@ -329,6 +334,16 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: ACCOUNT_MEMBERS_FAILED,
         level: "warn",
+        fields: &[("reason", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_MEMBER_CHAT_FOUND,
+        level: "info",
+        fields: &[],
+    },
+    EventDecl {
+        name: ACCOUNT_MEMBER_CHAT_REFUSED,
+        level: "info",
         fields: &[("reason", "string")],
     },
     EventDecl {

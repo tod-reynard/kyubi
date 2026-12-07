@@ -453,6 +453,25 @@ fn rows() -> Vec<Row> {
             both("escape", report::Cancel, REPORT),
         ]);
     }
+    // The members view's memberships, filter field and direct rooms
+    // (ui-and-keyboard.md, Views): the field pushes `Input` inside
+    // `MembersFilter`. In `standard`, `enter` opens the direct room and the
+    // field's keys are the same; the palette reaches the rest.
+    {
+        use crate::workspace::members_actions as members;
+        const MEMBERS: &str = "Members && !Input";
+        const FILTER: &str = "MembersFilter > Input";
+        rows.extend([
+            vim("]", members::NextMembership, MEMBERS),
+            vim("[", members::PrevMembership, MEMBERS),
+            vim("/", members::FocusFilter, MEMBERS),
+            both("enter", members::OpenChat, MEMBERS),
+            vim("o", members::OpenChat, MEMBERS),
+            vim("l", members::OpenChat, MEMBERS),
+            both("escape", members::ClearFilter, FILTER),
+            both("enter", members::LeaveFilter, FILTER),
+        ]);
+    }
     // The poll dialog (`polls::Create` from the palette): its two fields
     // push `Input` inside `PollQuestion` and `PollAnswer`.
     {
