@@ -11272,12 +11272,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Upgrade breakage**: none yet.
 
-- **Left unverified**: neither function has a caller yet:
-  `browser_select`, `browser_open` and `browser_join` still decide for
-  themselves, and TODO.md says what each is to call. The conversion of
-  the shell's membership, variant by variant, and of the selected row.
-  The choice of the selected row's list for `spaces::LoadMore` and
-  `spaces::Preview` is still read off the selection in the shell.
+- **Left unverified**: the callers, since the prover's shell commit of
+  2026-12-07: `browser_select`, `browser_open` and `browser_join` ask
+  the core and do what it answers, tested by a view test that runs first
+  in CI. The conversion of the shell's membership, variant by variant,
+  and of the selected row. The choice of the selected row's list for
+  `spaces::LoadMore` and `spaces::Preview` is still read off the
+  selection in the shell.
 
 - **Notes**: SH-14 answers only whether the selection asks. Which list
   is asked (the browser's own) is in its documentation and in section

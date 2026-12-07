@@ -7479,8 +7479,8 @@ ask. SH-14 and SH-15 were specified on 2026-12-07 (ledger entry "Space
 hierarchy paging (the page a selection asks for, and what Open and Join
 do)") for the two decisions that run left in the shell: when a move of
 the selection asks for the next page, and what `spaces::Open` and
-`spaces::Join` do with a child's membership. No shell code asks them yet
-([TODO.md](../TODO.md)).
+`spaces::Join` do with a child's membership. `browser_select`,
+`browser_open` and `browser_join` ask them since 2026-12-07.
 
 *Sketch (as verified):*
 
