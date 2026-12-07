@@ -113,7 +113,8 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     [Q191](docs/open-questions.md#for-the-user) (the plan's U11),
     whether the marker colour after a removal follows a counted position
     or `order` is renumbered. MK-2 and MK-3 specify the first, in a
-    commit of their own, and their proofs wait;
+    commit of their own, and their proof is in another commit of its own
+    (2026-12-07, M6 R5-C);
   - four more questions in
     [open-questions.md](docs/open-questions.md#for-the-user): Q192 (the
     account state's other edges: a soft sign-out answered with another
@@ -1168,9 +1169,10 @@ What M6 built is under Done. What is left of the rules in
   MK-3", which holds nothing else. **It awaits the owner's answer to
   [Q191](docs/open-questions.md#for-the-user)** (the plan's U11): it
   takes the reading that the position is counted and `order` is not
-  renumbered. Should the owner choose renumbering, that commit is
-  reverted, removal renumbers the later entries, and `marker_colour`
-  stays as it is. Left, under the reading specified:
+  renumbered. Should the owner choose renumbering, that commit and the
+  proof's commit (M6 R5-C) are reverted, removal renumbers the later
+  entries, and `marker_colour` stays as it is. Left, under the reading
+  specified:
   - for the verus-prover, without changing a specification function, a
     `requires` or an `ensures`: `marker_position` (a loop with a
     `decreases` and no invariant) and the four lemmas,
@@ -1178,7 +1180,10 @@ What M6 built is under Done. What is left of the rules in
     `lemma_mk2_positions_follow_the_orders`,
     `lemma_mk2_a_removal_moves_the_later_accounts_up` and
     `lemma_mk3_neighbours_differ_across_a_gap`. `auto_marker_colour`
-    verifies as committed. Not before the owner has answered;
+    verifies as committed. The specifier had them wait for the owner's
+    answer; the brief of M6 R5-C asked for them as frozen, in a commit
+    of their own. Proved 2026-12-07 (M6 R5-C), the first MK-2 lemma by
+    counting the orders below and above the account's as sets;
   - for the shell: `Marker::new` (`kyubi-ui/src/accounts.rs`) to pass
     the orders and call `auto_marker_colour`, and removal to leave the
     other entries' `order` alone.

@@ -957,6 +957,21 @@ to LT-46 and MK-2 and MK-3); each is in its ledger entry.
   is one line (`if new in text: return`), and a count of each inserted
   heading after the run shows what it missed.
 
+Found by the verus-prover's run on the marker position (M6 R5-C), the
+same day; it is in that ledger entry.
+
+- **A count over a list without duplicates is a set's size.** "A
+  permutation of 0 to n gives each number its place" needs no
+  permutation: the list's `to_set` has the list's length
+  (`unique_seq_to_set`), the orders below a bound are a subset of
+  `Set::<u32>::range(0, bound)` and the rest of `range(bound, n)`,
+  `vstd::set_lib::lemma_len_subset` bounds each and
+  `lemma_set_disjoint_lens` adds them, so each bound is met. The u32
+  range needs a second case for a list longer than `u32::MAX`, which a
+  specification allows. The link from a recursive count to the set's
+  size is one induction that states the set of the list with one more
+  item (`markers::lemma_position_counts_the_smaller`).
+
 ## Limits and attributes
 
 From [Proof maintenance](../verification.md#proof-maintenance)

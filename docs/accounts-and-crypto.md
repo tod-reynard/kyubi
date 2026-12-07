@@ -673,9 +673,9 @@ the orders and no `order` is renumbered, or removal renumbers the later
 accounts. The first is specified, in a commit of its own, as
 `marker_position` and `auto_marker_colour`
 ([verification.md §22](verification.md#22-account-markers-and-selection-moves),
-MK-2 and MK-3, 2026-12-07), and waits on the owner. Under both, the
-accounts after a removed one move up one colour, as the paragraph above
-says.
+MK-2 and MK-3, 2026-12-07, proved the same day), and waits on the owner.
+Under both, the accounts after a removed one move up one colour, as the
+paragraph above says.
 
 A marker appears on every room-list entry, every panel's tab and header,
 every composer, every notification (by default), every verification
