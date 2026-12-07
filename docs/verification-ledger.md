@@ -11484,7 +11484,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   of two `String`s, both of which panic the API-safety check
   (docs/implementation/verus.md).
 
-### 2026-12-07, kyubi-ctl's decisions (the panel a ref names), not verified
+### 2026-12-07, kyubi-ctl's decisions (the panel a ref names), verified
 
 - **Component and properties**:
   [35. kyubi-ctl's decisions](verification.md#35-kyubi-ctls-decisions),
@@ -11520,6 +11520,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `lemma_ct12_a_ref_finds_the_panel_of_its_number_and_view`. So CT-12 is
   not proved yet.
 
+  Proved by the verus-prover on 2026-12-07, on top of the frozen spec
+  and without changing it: all three, so CT-12 is proved. Not proved:
+  none.
+
 - **Kind**: core (`kyubi-core`).
 
 - **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
@@ -11542,12 +11546,32 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     `FocusRef`, which the shell matches on, so that the specification
     lands without a change to `kyubi-ctl`; the function takes its own
     `PanelSeen`.
-  - Proof: not written yet.
+  - Proof: claude-opus-5-5, as the verus-prover
+    ([D71](architecture.md#decision-records)), in a T3 Code child task
+    (Claude Code harness) in a git worktree of its own, made from master
+    and brought to the frozen specs by a fast-forward. The brief and the
+    agent definition name the effort xhigh, but the session was a
+    delegated task told to read the definition, not one started from it,
+    and it does not show the reasoning-effort setting the harness gave
+    it. No switch of model and no escalation to the specifier. The proof
+    is a loop invariant for `panel_numbered` (no panel before the loop's
+    place has the number); a private helper lemma,
+    `lemma_ct12_numbered_among_the_first`, that states the pass's
+    clauses for the first `n` panels by induction over `n`, which
+    `panel_numbered` calls at both of its returns and the public lemma
+    calls on the whole list; and a call of the public lemma ahead of
+    `find_panel`'s `match`. The harness's advisor tool reviewed the plan
+    for this run's three components (this one, RL-20 and the timeline
+    list) once, before any proof was written, and named the shapes the
+    proofs took.
 
 - **Size**: 31 exec lines and 90 proof lines (33 spec, 57 proof, of
   which 36 are the two lemmas' statements), ratio 2.9, all added to
   `ctl.rs`. Counted by hand from the diff, by the definition the first
   entry of 2026-11-29 gives. `fmt.rs` gained `PanelSeen`'s `Debug` impl.
+  The proof added 30 proof lines and no exec line (non-blank lines that
+  are not comments, counted from the diff), so the addition's ratio is
+  now 3.9.
 
 - **Effort**: about half an hour of one session, after the reading for
   the three specifications. The addition was checked outside the crate
@@ -11558,6 +11582,14 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   in a build directory of this worktree's own gave 3,101 verified and 4
   errors: the three functions above, `panel_numbered` counted twice,
   once for its loop.
+
+  The prover's work on this run's three components took about 50 minutes
+  of one session, from the first reading to the gate's result. This one
+  was proved outside the crate first, on a root file that holds `ctl`
+  and a copy of `bytes_eq` (about 7 s a run): the first run with the
+  proof verified, 62 and 0, and taking out each of its three lemma calls
+  alone left one error each time (61 and 1), so all three stay. The gate
+  is in the timeline list's entry of this date.
 
 - **Human help**: none.
 
@@ -11610,11 +11642,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   regions that lists the panels.
 
 - **Notes**: the frozen-spec commit fails `just verify` on purpose, with
-  the three functions above. The addition is a new function and a new
-  type beside the proved ones: no signature, specification function or
-  lemma of CT-1 to CT-11 changed.
+  the three functions above; the prover's commit makes it pass. The
+  addition is a new function and a new type beside the proved ones: no
+  signature, specification function or lemma of CT-1 to CT-11 changed.
 
-### 2026-12-07, Room list (the tab strip over batches), partly verified
+### 2026-12-07, Room list (the tab strip over batches), verified
 
 - **Component and properties**:
   [14. Room list](verification.md#14-room-list), in
@@ -11649,6 +11681,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   statements over the strip and the tab are proved, and its illustration
   is not yet.
 
+  Proved by the verus-prover on 2026-12-07, on top of the frozen spec
+  and without changing it: that lemma, so RL-20 is proved. Not proved:
+  none.
+
 - **Kind**: core (`kyubi-core`).
 
 - **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
@@ -11669,13 +11705,18 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     alone, since nothing else bears on the answer; its `ensures` ties it
     to `kept_tab_after` for every tab and list, and the lemmas state the
     pair.
-  - Proof: not written yet. One lemma is open.
+  - Proof: claude-opus-5-5, as the verus-prover; harness, worktree and
+    effort as in CT-12's entry of this date. No switch of model and no
+    escalation to the specifier. The proof is one assertion,
+    `seq![space][0] == space`, which gives the held strip's tab its
+    place, as in `lemma_rl16_a_cleared_list_would_leave_the_tab`.
 
 - **Size**: 16 exec lines and 79 proof lines (15 spec, 64 proof, of
   which 58 are the three lemmas' statements), ratio 4.9, all added to
   `room_list.rs`. Counted by hand from the diff, by the definition the
   first entry of 2026-11-29 gives. `fmt.rs` gained `StripStep`'s `Debug`
-  impl.
+  impl. The proof added 1 proof line and no exec line (non-blank lines
+  that are not comments, counted from the diff).
 
 - **Effort**: about half an hour of the session of the entry before this
   one. The addition was drafted outside the crate, on a root file with
@@ -11684,6 +11725,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   postcondition. In the crate, the gate in this worktree's own build
   directory gave 3,105 verified and 5 errors: this lemma, and the four
   the entry before this one leaves open in `ctl`.
+
+  The prover's run focused on the lemma in the crate, in this worktree's
+  own build directory, verified it at the first try (1 verified, 0
+  errors; about 2 minutes, and 4 for the first run, which compiled the
+  crate). The gate is in the timeline list's entry of this date.
 
 - **Human help**: none.
 
@@ -11731,11 +11777,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   on the SDK following every clear with an append, as RL-16's does.
 
 - **Notes**: the frozen-spec commit fails `just verify` on purpose, with
-  the open lemma and the three functions of the entry before this one.
-  Nothing of RL-16 changed: a new function, a new type and two new
-  specification functions beside `kept_tab_after`.
+  the open lemma and the three functions of the entry before this one;
+  the prover's commit makes it pass. Nothing of RL-16 changed: a new
+  function, a new type and two new specification functions beside
+  `kept_tab_after`.
 
-### 2026-12-07, Timeline list, partly verified
+### 2026-12-07, Timeline list, verified
 
 - **Component and properties**:
   [36. Timeline list](verification.md#36-timeline-list), in the new
@@ -11787,6 +11834,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   So TL-1 to TL-3 and TL-11 to TL-13 are proved, and TL-4 to TL-10 are
   not yet.
 
+  Proved by the verus-prover on 2026-12-07, on top of the frozen spec
+  and without changing it: all fourteen, so TL-1 to TL-14 are proved.
+  Not proved: none.
+
 - **Kind**: core (`kyubi-core`).
 
 - **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
@@ -11808,14 +11859,42 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     receipts is a rule of this component (it is not). The agent had also
     planned the in-flight flag as an input, as the design has it, and
     chose core state after reading `ReceiptWatch`.
-  - Proof: not written yet.
+  - Proof: claude-opus-5-5, as the verus-prover; harness, worktree and
+    effort as in CT-12's entry of this date. No switch of model and no
+    escalation to the specifier. The proof:
+    - a loop invariant for each of the six loops. For the two passes
+      whose specification recurs over a prefix (`place_of`, `key_place`)
+      it says that no item before the loop's place matches; for the four
+      whose specification recurs the way the loop walks (`rest_from`,
+      `rest_before`, `left_from`, `left_before`) it says that the
+      specification function at the loop's place equals it where the
+      loop began, which one unfolding a step keeps. No early return was
+      needed for a place past the end;
+    - six private helper lemmas, each stating a pass's clauses by
+      induction (`lemma_tl4_place_among_the_first`,
+      `lemma_tl5_rest_from`, `lemma_tl5_rest_before`,
+      `lemma_tl9_key_among_the_first`, `lemma_tl9_left_from`,
+      `lemma_tl9_left_before`). The two of TL-9 take the place `j` that
+      TL-9's lemma names and state that the first (or last) old row left
+      from a place gives the answer;
+    - two private lemmas that return the place in the old list whose key
+      gives `spec_left_from`'s and `spec_left_before`'s answer, and
+      `lemma_tl10_the_row_found_is_left`, which uses them to state that
+      the row `spec_selection_after` names may be rested on and has the
+      selected key or a key the old list held. TL-8's and TL-9's lemmas
+      and `selection_after` call it;
+    - in the exec functions, calls of the public lemmas once the place
+      is known, and one assertion in `selection_after` that the old
+      keys' view has the slice's length, for `was + 1`.
 
 - **Size**: 337 exec lines and 671 proof lines (285 spec, 386 proof, of
   which 246 are the twelve lemmas' statements), ratio 2.0, in the new
   `timeline_list.rs`. No proof body is written yet. The exec lines
   include the nine type definitions. Counted by a script over the
   formatted source, by the definition the first entry of 2026-11-29
-  gives. `fmt.rs` gained the types' `Debug` impls.
+  gives. `fmt.rs` gained the types' `Debug` impls. The proof added 232
+  proof lines and no exec line (non-blank lines that are not comments,
+  counted from the diff), so the module's ratio is now 2.7.
 
 - **Effort**: about an hour and a quarter of one session for this
   component, its documents and its tests, between and after the two
@@ -11832,6 +11911,22 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   crate, the gate in this worktree's own build directory gave 3,133
   verified and 25 errors: those 20 and the five the two entries before
   this one leave open.
+
+  The prover drafted the proof outside the crate, on the specifier's
+  kind of root file (the module and a copy of KS-35's `RowKind` and
+  `selectable`, about 8 s a run). The first run with the proof verified,
+  57 and 0. A trim pass then took out each of the 38 lemma calls and
+  assertions the proof had added, one at a time: 36 were needed, and two
+  were not (an assertion of `rows`' length in `move_selection`, whose
+  `at + 1` is bounded without it, most likely through the `rows.len()`
+  the function calls in another arm, and a call in the TL-10 helper),
+  and went. The run after that verified, 57 and 0, twice. The costliest
+  function, `move_selection`, took about 2 million rlimit units. In the
+  crate, the gate (`--no-cheating`, `-V check-api-safety`,
+  `--check-toolchain`) in this worktree's own build directory gave 3,168
+  verified and 0 errors for the tip of this run's frozen specs with the
+  prover's proofs of CT-12, RL-20 and this module on top (3,133 and 25
+  before).
 
 - **Human help**: none.
 
@@ -11912,11 +12007,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: the frozen-spec commit fails `just verify` on purpose, with
   the fourteen functions above and the four the two entries before this
-  one leave open. The module is new and nothing else changed, so the
-  shell crates build as they were. The selection's specification is
-  three small passes and two that use the first, written so that each
-  exec loop mirrors one pass; the lemmas then say what the passes mean,
-  which is what a reader should check against section 36.
+  one leave open; the prover's commit makes it pass. The module is new
+  and nothing else changed, so the shell crates build as they were. The
+  selection's specification is three small passes and two that use the
+  first, written so that each exec loop mirrors one pass; the lemmas
+  then say what the passes mean, which is what a reader should check
+  against section 36.
 
   Corrected later on 2026-12-07, in the commit after the frozen spec:
   the harness's advisor tool reviewed the three frozen specifications

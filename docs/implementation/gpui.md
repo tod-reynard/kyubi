@@ -468,7 +468,7 @@ selection moves that skip virtual items
 ([Keyboard selection and focusable rows](../ui-and-keyboard.md#keyboard-selection-and-focusable-rows)).
 
 ```rust
-// Illustrative. kyubi_core::timeline_list is specified (verification.md, 36. Timeline
+// Illustrative. kyubi_core::timeline_list is verified (verification.md, 36. Timeline
 // list, 2026-12-07) and not called yet. ListState calls from gpui-pre
 // src/elements/list.rs. Unchecked against a compiler.
 fn apply_diff(&mut self, diff: VectorDiff<TimelineRow>) {

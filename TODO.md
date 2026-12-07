@@ -839,14 +839,13 @@ What M6 built is under Done. What is left of the rules in
     account's spaces as they are) otherwise. Nothing of RL-16 changed,
     and `nav_tab.rs` builds as it was.
 
-    Left for the verus-prover:
-    `lemma_rl20_a_cleared_list_would_show_the_pinned_tab_alone`, which
-    fails on one postcondition, about a `seq!` literal. `strip_after`
-    and the other two lemmas
+    Proved 2026-12-07 by the verus-prover:
+    `lemma_rl20_a_cleared_list_would_show_the_pinned_tab_alone`, with
+    one assertion, and `strip_after` and the other two lemmas
     (`lemma_rl20_the_tab_browsed_is_on_the_strip`,
-    `lemma_rl20_the_strip_holds_through_a_split_replacement`) verify as
-    committed. The gate (`just verify`) fails on that lemma until it is
-    proved.
+    `lemma_rl20_the_strip_holds_through_a_split_replacement`) confirmed
+    as committed (ledger entry "Room list (the tab strip over batches)",
+    verified; the gate gave 3,168 verified, 0 errors).
 
     Left for the shell, once the proof has landed:
     - each `AccountModel` keeps the spaces its strip shows (key and
@@ -1165,14 +1164,14 @@ What M6 built is under Done. What is left of the rules in
       answers the place of the first panel of that number when the ref
       names no view or names that panel's view, and otherwise none.
 
-      Left for the verus-prover, each failing on body obligations alone:
-      the private `panel_numbered` (a loop with a `decreases` and no
-      invariant), `find_panel`, and
-      `lemma_ct12_a_ref_finds_the_panel_of_its_number_and_view`. The
-      private `view_allows` and
+      Proved 2026-12-07 by the verus-prover, without changing a
+      specification: the private `panel_numbered`, `find_panel` and
+      `lemma_ct12_a_ref_finds_the_panel_of_its_number_and_view`, with
+      `view_allows` and
       `lemma_ct12_the_focus_matches_a_ref_that_finds_the_focused_panel`
-      verify as committed. The gate (`just verify`) fails on those three
-      until they are proved.
+      confirmed as committed (ledger entry "kyubi-ctl's decisions (the
+      panel a ref names)", verified; the gate gave 3,168 verified, 0
+      errors).
 
       Left for the shell, once the proof has landed: `kyubi-ctl`'s
       `find_panel` flattens the snapshot's regions to `PanelSeen`s in
@@ -1945,21 +1944,19 @@ What is left:
       ask for older rows, one request at a time, never past the
       timeline's start.
 
-    Left for the verus-prover, each failing on body obligations alone
-    (postconditions, two index bounds and two overflows; every loop has
-    a `decreases` and no invariant): the private `place_of`,
-    `rest_from`, `rest_before`, `key_place`, `left_from` and
-    `left_before`; `selection_place`, `move_selection` and
-    `selection_after`; and the lemmas
+    Proved 2026-12-07 by the verus-prover, without changing a
+    specification: the private `place_of`, `rest_from`, `rest_before`,
+    `key_place`, `left_from` and `left_before`; `selection_place`,
+    `move_selection` and `selection_after`; and the lemmas
     `lemma_tl4_the_selected_row_is_the_first_of_its_key`,
     `lemma_tl5_the_nearest_row_on_either_side`,
     `lemma_tl5_a_move_goes_to_the_nearest_row`,
     `lemma_tl8_the_selected_row_stays_selected` and
-    `lemma_tl9_a_vanished_row_gives_way_to_the_nearest_left`.
+    `lemma_tl9_a_vanished_row_gives_way_to_the_nearest_left`, with
     `list_call`, the private `rests_at`, `PageWatch`'s four functions
-    and the lemmas of TL-1, TL-2, TL-3, TL-11, TL-12 and TL-13 verify as
-    committed. The gate (`just verify`) fails on those fourteen until
-    they are proved.
+    and the lemmas of TL-1, TL-2, TL-3, TL-11, TL-12 and TL-13 confirmed
+    as committed (ledger entry "Timeline list", verified; the gate gave
+    3,168 verified, 0 errors).
 
     Left for the shell, once the proof has landed (the `ListState`
     timeline):

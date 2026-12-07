@@ -906,12 +906,21 @@ fn panel_numbered(panels: &[PanelSeen<'_>], id: u64) -> (place: Option<usize>)
 {
     let mut at: usize = 0;
     while at < panels.len()
+        invariant
+            at <= panels@.len(),
+            forall|j: int| 0 <= j < at ==> (#[trigger] panels@[j]).id != id,
         decreases panels.len() - at,
     {
         if panels[at].id == id {
+            proof {
+                lemma_ct12_numbered_among_the_first(panels@, id, panels@.len());
+            }
             return Some(at);
         }
         at += 1;
+    }
+    proof {
+        lemma_ct12_numbered_among_the_first(panels@, id, panels@.len());
     }
     None
 }
@@ -955,6 +964,9 @@ pub fn find_panel(panels: &[PanelSeen<'_>], id: u64, view: Option<&[u8]>) -> (fo
         view is None ==> (found is Some <==> exists|j: int|
             0 <= j < panels@.len() && (#[trigger] panels@[j]).id == id),
 {
+    proof {
+        lemma_ct12_a_ref_finds_the_panel_of_its_number_and_view(panels@, id, view);
+    }
     match panel_numbered(panels, id) {
         Some(at) if view_allows(view, panels[at]) => Some(at),
         _ => None,
@@ -1300,6 +1312,28 @@ pub proof fn lemma_ct12_a_ref_finds_the_panel_of_its_number_and_view(
         view matches Some(named) ==> (spec_find_panel(panels, id, view) is Some <==> (
         spec_find_panel(panels, id, None) matches Some(at) && panels[at].view@ == named@)),
 {
+    lemma_ct12_numbered_among_the_first(panels, id, panels.len());
+}
+
+/// CT-12, by induction over the first `n` panels: the place found among
+/// them has the number and is the first that has it, and there is none
+/// exactly when none of them has the number.
+proof fn lemma_ct12_numbered_among_the_first(panels: Seq<PanelSeen<'_>>, id: u64, n: nat)
+    requires
+        n <= panels.len(),
+    ensures
+        spec_panel_numbered(panels, id, n) is None <==> forall|j: int|
+            0 <= j < n ==> (#[trigger] panels[j]).id != id,
+        spec_panel_numbered(panels, id, n) matches Some(at) ==> {
+            &&& 0 <= at < n
+            &&& panels[at].id == id
+            &&& forall|j: int| 0 <= j < at ==> (#[trigger] panels[j]).id != id
+        },
+    decreases n,
+{
+    if n > 0 {
+        lemma_ct12_numbered_among_the_first(panels, id, (n - 1) as nat);
+    }
 }
 
 /// CT-12 and CT-5. `wait focus` on a panel's ref is this rule with the

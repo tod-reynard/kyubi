@@ -681,13 +681,23 @@ fn place_of(rows: &[ListRow], key: u64) -> (place: Option<usize>)
 {
     let mut at: usize = 0;
     while at < rows.len()
+        invariant
+            at <= rows@.len(),
+            forall|i: int|
+                0 <= i < at ==> !((#[trigger] rows@[i]).key == key && spec_rests(rows@, i)),
         decreases rows.len() - at,
     {
         let row = rows[at];
         if row.key == key && selectable(row.kind) {
+            proof {
+                lemma_tl4_place_among_the_first(rows@, key, rows@.len());
+            }
             return Some(at);
         }
         at += 1;
+    }
+    proof {
+        lemma_tl4_place_among_the_first(rows@, key, rows@.len());
     }
     None
 }
@@ -702,6 +712,9 @@ fn rest_from(rows: &[ListRow], from: usize) -> (place: Option<usize>)
 {
     let mut at: usize = from;
     while at < rows.len()
+        invariant
+            from <= at,
+            spec_rest_from(rows@, from as int) == spec_rest_from(rows@, at as int),
         decreases rows.len() - at,
     {
         if selectable(rows[at].kind) {
@@ -726,6 +739,9 @@ fn rest_before(rows: &[ListRow], before: usize) -> (place: Option<usize>)
     }
     let mut at: usize = before;
     while at > 0
+        invariant
+            at <= before <= rows@.len(),
+            spec_rest_before(rows@, before as int) == spec_rest_before(rows@, at as int),
         decreases at,
     {
         at -= 1;
@@ -791,6 +807,14 @@ pub fn selection_place(rows: &[ListRow], selected: Option<u64>) -> (at: Option<S
         Some(key) => place_of(rows, key),
         None => None,
     };
+    proof {
+        if let Some(key) = selected {
+            lemma_tl4_the_selected_row_is_the_first_of_its_key(rows@, key);
+        }
+        if let Some(at) = place {
+            lemma_tl5_the_nearest_row_on_either_side(rows@, at + 1);
+        }
+    }
     rests_at(rows, place)
 }
 
@@ -854,6 +878,12 @@ pub fn move_selection(rows: &[ListRow], selected: Option<u64>, step: Move) -> (t
             None => rest_before(rows, rows.len()),
         },
     };
+    proof {
+        lemma_tl5_a_move_goes_to_the_nearest_row(rows@, selected, step);
+        if let Some(at) = place {
+            lemma_tl5_the_nearest_row_on_either_side(rows@, at + 1);
+        }
+    }
     rests_at(rows, place)
 }
 
@@ -866,12 +896,21 @@ fn key_place(keys: &[u64], key: u64) -> (place: Option<usize>)
 {
     let mut at: usize = 0;
     while at < keys.len()
+        invariant
+            at <= keys@.len(),
+            forall|i: int| 0 <= i < at ==> keys@[i] != key,
         decreases keys.len() - at,
     {
         if keys[at] == key {
+            proof {
+                lemma_tl9_key_among_the_first(keys@, key, keys@.len());
+            }
             return Some(at);
         }
         at += 1;
+    }
+    proof {
+        lemma_tl9_key_among_the_first(keys@, key, keys@.len());
     }
     None
 }
@@ -886,6 +925,13 @@ fn left_from(before: &[u64], after: &[ListRow], from: usize) -> (place: Option<u
 {
     let mut at: usize = from;
     while at < before.len()
+        invariant
+            from <= at,
+            spec_left_from(before@, after@, from as int) == spec_left_from(
+                before@,
+                after@,
+                at as int,
+            ),
         decreases before.len() - at,
     {
         let found = place_of(after, before[at]);
@@ -910,6 +956,13 @@ fn left_before(before: &[u64], after: &[ListRow], to: usize) -> (place: Option<u
     }
     let mut at: usize = to;
     while at > 0
+        invariant
+            at <= to <= before@.len(),
+            spec_left_before(before@, after@, to as int) == spec_left_before(
+                before@,
+                after@,
+                at as int,
+            ),
         decreases at,
     {
         at -= 1;
@@ -974,6 +1027,9 @@ pub fn selection_after(before: &[u64], after: &[ListRow], selected: Option<u64>)
                 match key_place(before, key) {
                     None => None,
                     Some(was) => {
+                        proof {
+                            assert(before@.len() == before.len());
+                        }
                         let newer = left_from(before, after, was + 1);
                         if newer.is_some() {
                             newer
@@ -985,6 +1041,15 @@ pub fn selection_after(before: &[u64], after: &[ListRow], selected: Option<u64>)
             }
         },
     };
+    proof {
+        if let Some(key) = selected {
+            lemma_tl4_the_selected_row_is_the_first_of_its_key(after@, key);
+            lemma_tl10_the_row_found_is_left(before@, after@, key);
+        }
+        if let Some(at) = place {
+            lemma_tl5_the_nearest_row_on_either_side(after@, at + 1);
+        }
+    }
     rests_at(after, place)
 }
 
@@ -1235,6 +1300,7 @@ pub proof fn lemma_tl4_the_selected_row_is_the_first_of_its_key(rows: Seq<ListRo
                 (#[trigger] rows[i]).kind,
             ),
 {
+    lemma_tl4_place_among_the_first(rows, key, rows.len());
 }
 
 /// TL-5. The nearest rows: the first place at or after `from` on which the
@@ -1255,6 +1321,8 @@ pub proof fn lemma_tl5_the_nearest_row_on_either_side(rows: Seq<ListRow>, from: 
         spec_rest_before(rows, from) is None <==> forall|i: int|
             0 <= i < from ==> !spec_rests(rows, i),
 {
+    lemma_tl5_rest_from(rows, from);
+    lemma_tl5_rest_before(rows, from);
 }
 
 /// TL-5, TL-6. A move: the answer is a row on which the selection may rest,
@@ -1293,6 +1361,15 @@ pub proof fn lemma_tl5_a_move_goes_to_the_nearest_row(
             == spec_move(rows, selected, Move::Newest) && spec_move(rows, selected, Move::Prev)
             == spec_move(rows, selected, Move::Newest),
 {
+    lemma_tl5_rest_from(rows, 0);
+    lemma_tl5_rest_before(rows, rows.len() as int);
+    if let Some(key) = selected {
+        lemma_tl4_place_among_the_first(rows, key, rows.len());
+        if let Some(at) = spec_place_of(rows, key, rows.len()) {
+            lemma_tl5_rest_from(rows, at + 1);
+            lemma_tl5_rest_before(rows, at);
+        }
+    }
 }
 
 /// TL-8. The selected row stays selected. Nothing selected stays nothing.
@@ -1314,6 +1391,7 @@ pub proof fn lemma_tl8_the_selected_row_stays_selected(
         ) == spec_selected_place(after, Some(key)),
         spec_selection_after(before, after, Some(key)) matches Some(to) ==> spec_rests(after, to),
 {
+    lemma_tl10_the_row_found_is_left(before, after, key);
 }
 
 /// TL-9, TL-10. When the selected row is gone. `was` is the place the
@@ -1375,6 +1453,12 @@ pub proof fn lemma_tl9_a_vanished_row_gives_way_to_the_nearest_left(
         spec_selection_after(before, after, Some(key)) matches Some(to) ==> exists|i: int|
             0 <= i < before.len() && before[i] == after[to].key,
 {
+    lemma_tl9_key_among_the_first(before, key, before.len());
+    lemma_tl10_the_row_found_is_left(before, after, key);
+    if 0 <= was < before.len() {
+        lemma_tl9_left_from(before, after, was + 1, j);
+        lemma_tl9_left_before(before, after, was, j);
+    }
 }
 
 /// TL-11. When a page is asked for: exactly when no request is outstanding,
@@ -1440,6 +1524,187 @@ pub proof fn lemma_tl13_nothing_is_asked_past_the_start(
             PageOutcome::Loaded { reached_start: true },
         ).start_reached),
 {
+}
+
+/// TL-4, by induction over the first `n` rows: the place found among them
+/// holds a row with the key on which the selection may rest, no row before
+/// it is such a row, and there is none exactly when none of them is one.
+proof fn lemma_tl4_place_among_the_first(rows: Seq<ListRow>, key: u64, n: nat)
+    requires
+        n <= rows.len(),
+    ensures
+        spec_place_of(rows, key, n) is None <==> forall|i: int|
+            0 <= i < n ==> !((#[trigger] rows[i]).key == key && spec_rests(rows, i)),
+        spec_place_of(rows, key, n) matches Some(at) ==> {
+            &&& 0 <= at < n
+            &&& rows[at].key == key
+            &&& spec_rests(rows, at)
+            &&& forall|i: int|
+                0 <= i < at ==> !((#[trigger] rows[i]).key == key && spec_rests(rows, i))
+        },
+    decreases n,
+{
+    if n > 0 {
+        lemma_tl4_place_among_the_first(rows, key, (n - 1) as nat);
+    }
+}
+
+/// TL-5, by induction from `from` to the end of the list: the first place
+/// at or after `from` on which the selection may rest, with none passed
+/// over, and none exactly when there is no such place.
+proof fn lemma_tl5_rest_from(rows: Seq<ListRow>, from: int)
+    requires
+        0 <= from,
+    ensures
+        spec_rest_from(rows, from) matches Some(at) ==> from <= at < rows.len() && spec_rests(
+            rows,
+            at,
+        ) && forall|i: int| from <= i < at ==> !spec_rests(rows, i),
+        spec_rest_from(rows, from) is None <==> forall|i: int|
+            from <= i < rows.len() ==> !spec_rests(rows, i),
+    decreases rows.len() - from,
+{
+    if from < rows.len() {
+        lemma_tl5_rest_from(rows, from + 1);
+    }
+}
+
+/// TL-5, by induction over `before`: the last place before `before` on
+/// which the selection may rest, with none passed over, and none exactly
+/// when there is no such place.
+proof fn lemma_tl5_rest_before(rows: Seq<ListRow>, before: int)
+    requires
+        0 <= before <= rows.len(),
+    ensures
+        spec_rest_before(rows, before) matches Some(at) ==> 0 <= at < before && spec_rests(rows, at)
+            && forall|i: int| at < i < before ==> !spec_rests(rows, i),
+        spec_rest_before(rows, before) is None <==> forall|i: int|
+            0 <= i < before ==> !spec_rests(rows, i),
+    decreases before,
+{
+    if before > 0 {
+        lemma_tl5_rest_before(rows, before - 1);
+    }
+}
+
+/// TL-9, by induction over the first `n` keys: the place found among them
+/// holds the key and no place before it does, and there is none exactly
+/// when none of them holds it.
+proof fn lemma_tl9_key_among_the_first(keys: Seq<u64>, key: u64, n: nat)
+    requires
+        n <= keys.len(),
+    ensures
+        spec_key_place(keys, key, n) is None <==> forall|i: int| 0 <= i < n ==> keys[i] != key,
+        spec_key_place(keys, key, n) matches Some(at) ==> {
+            &&& 0 <= at < n
+            &&& keys[at] == key
+            &&& forall|i: int| 0 <= i < at ==> keys[i] != key
+        },
+    decreases n,
+{
+    if n > 0 {
+        lemma_tl9_key_among_the_first(keys, key, (n - 1) as nat);
+    }
+}
+
+/// TL-9, by induction from `from` to the end of the list as it was: no row
+/// from `from` on is left exactly when none of their keys has a row in the
+/// list as it is, and the first of them that is left, `j`, gives the
+/// answer.
+proof fn lemma_tl9_left_from(before: Seq<u64>, after: Seq<ListRow>, from: int, j: int)
+    requires
+        0 <= from,
+    ensures
+        spec_left_from(before, after, from) is None <==> forall|i: int|
+            from <= i < before.len() ==> spec_place_of(
+                after,
+                #[trigger] before[i],
+                after.len(),
+            ) is None,
+        (from <= j < before.len() && spec_place_of(after, before[j], after.len()) is Some && (
+        forall|i: int|
+            from <= i < j ==> spec_place_of(after, #[trigger] before[i], after.len()) is None))
+            ==> spec_left_from(before, after, from) == spec_place_of(after, before[j], after.len()),
+    decreases before.len() - from,
+{
+    if from < before.len() {
+        lemma_tl9_left_from(before, after, from + 1, j);
+    }
+}
+
+/// TL-9, by induction over `to`: no row before `to` in the list as it was
+/// is left exactly when none of their keys has a row in the list as it is,
+/// and the last of them that is left, `j`, gives the answer.
+proof fn lemma_tl9_left_before(before: Seq<u64>, after: Seq<ListRow>, to: int, j: int)
+    requires
+        0 <= to <= before.len(),
+    ensures
+        spec_left_before(before, after, to) is None <==> forall|i: int|
+            0 <= i < to ==> spec_place_of(after, #[trigger] before[i], after.len()) is None,
+        (0 <= j < to && spec_place_of(after, before[j], after.len()) is Some && (forall|i: int|
+            j < i < to ==> spec_place_of(after, #[trigger] before[i], after.len()) is None))
+            ==> spec_left_before(before, after, to) == spec_place_of(after, before[j], after.len()),
+    decreases to,
+{
+    if to > 0 {
+        lemma_tl9_left_before(before, after, to - 1, j);
+    }
+}
+
+/// TL-9: the old row whose key gives the answer of `spec_left_from`.
+proof fn lemma_tl9_left_from_witness(before: Seq<u64>, after: Seq<ListRow>, from: int) -> (k: int)
+    requires
+        0 <= from,
+        spec_left_from(before, after, from) is Some,
+    ensures
+        from <= k < before.len(),
+        spec_left_from(before, after, from) == spec_place_of(after, before[k], after.len()),
+    decreases before.len() - from,
+{
+    if spec_place_of(after, before[from], after.len()) is Some {
+        from
+    } else {
+        lemma_tl9_left_from_witness(before, after, from + 1)
+    }
+}
+
+/// TL-9: the old row whose key gives the answer of `spec_left_before`.
+proof fn lemma_tl9_left_before_witness(before: Seq<u64>, after: Seq<ListRow>, to: int) -> (k: int)
+    requires
+        spec_left_before(before, after, to) is Some,
+    ensures
+        0 <= k < to <= before.len(),
+        spec_left_before(before, after, to) == spec_place_of(after, before[k], after.len()),
+    decreases to,
+{
+    if spec_place_of(after, before[to - 1], after.len()) is Some {
+        to - 1
+    } else {
+        lemma_tl9_left_before_witness(before, after, to - 1)
+    }
+}
+
+/// TL-8 to TL-10: the row the selection stands on once the rows have
+/// changed is one it may rest on, and it has the selected key or a key the
+/// list as it was held.
+proof fn lemma_tl10_the_row_found_is_left(before: Seq<u64>, after: Seq<ListRow>, key: u64)
+    ensures
+        spec_selection_after(before, after, Some(key)) matches Some(to) ==> spec_rests(after, to)
+            && (after[to].key == key || exists|i: int|
+            0 <= i < before.len() && before[i] == after[to].key),
+{
+    lemma_tl4_place_among_the_first(after, key, after.len());
+    if spec_place_of(after, key, after.len()) is None {
+        if let Some(was) = spec_key_place(before, key, before.len()) {
+            if spec_left_from(before, after, was + 1) is Some {
+                let k = lemma_tl9_left_from_witness(before, after, was + 1);
+                lemma_tl4_place_among_the_first(after, before[k], after.len());
+            } else if spec_left_before(before, after, was) is Some {
+                let k = lemma_tl9_left_before_witness(before, after, was);
+                lemma_tl4_place_among_the_first(after, before[k], after.len());
+            }
+        }
+    }
 }
 
 } // verus!

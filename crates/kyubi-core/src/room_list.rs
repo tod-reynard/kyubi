@@ -1153,6 +1153,7 @@ pub proof fn lemma_rl20_a_cleared_list_would_show_the_pinned_tab_alone(space: u6
             Tab::Space(space),
         ),
 {
+    assert(seq![space][0] == space);
 }
 
 /// RL-17. Left rooms: a room counts as left exactly when the account left
