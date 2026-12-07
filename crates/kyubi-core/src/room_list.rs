@@ -6,7 +6,7 @@
 //! children.
 //!
 //! Component 14 of [verification.md](../../../docs/verification.md),
-//! properties RL-7, RL-8 and RL-10 to RL-19. The merged cross-account room
+//! properties RL-7, RL-8 and RL-10 to RL-20. The merged cross-account room
 //! list the component was first written for is superseded (D38, D59): its
 //! properties RL-2, RL-4, RL-5 and RL-9 are withdrawn, and RL-1, RL-3 and
 //! RL-6 wait for the navigator's all-accounts view. What is here is over
@@ -23,6 +23,9 @@
 //! - [`kept_tab_after`]: the same over the batches the account's spaces
 //!   change in, where the navigator waits while a batch has cleared the
 //!   list and the spaces that replace it have not arrived;
+//! - [`strip_after`]: what the tab strip does over the same batches: it
+//!   holds the tabs it draws while the navigator waits and shows the
+//!   account's spaces otherwise, so the tab browsed is always drawn;
 //! - [`space_editors`] and [`space_edit_permit`]: an account is offered
 //!   for adding or removing a space's child exactly when it has joined the
 //!   space and its power level reaches the level `m.space.child` requires
@@ -113,6 +116,29 @@ pub closed spec fn spec_tab_after(current: Tab, step: TabStep) -> Tab {
     match step {
         TabStep::Wait | TabStep::Keep => current,
         TabStep::Browse(tab) => tab,
+    }
+}
+
+/// RL-20. What the tab strip does after a batch of changes to an account's
+/// spaces: it holds the tabs it draws exactly while the navigator waits
+/// (RL-16), and otherwise shows the account's spaces as they are.
+pub closed spec fn spec_strip_after(batch: Seq<DiffKind>) -> StripStep {
+    if spec_waits(batch) {
+        StripStep::Hold
+    } else {
+        StripStep::Show
+    }
+}
+
+/// RL-20. The spaces whose tabs the strip draws once it has carried a step
+/// out: `shown`, the spaces it drew, when it holds; and `spaces`, the
+/// account's spaces once the batch is applied, when it shows them.
+pub closed spec fn spec_strip_spaces(shown: Seq<u64>, step: StripStep, spaces: Seq<u64>) -> Seq<
+    u64,
+> {
+    match step {
+        StripStep::Hold => shown,
+        StripStep::Show => spaces,
     }
 }
 
@@ -225,6 +251,19 @@ pub enum TabStep {
     /// Browse this tab, one of the account's tabs: the space of the tab
     /// browsed is gone.
     Browse(Tab),
+}
+
+/// What the navigator's tab strip does after a batch of changes to an
+/// account's spaces (RL-20).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum StripStep {
+    /// Keep drawing the tabs it draws: the list of spaces is being
+    /// replaced, and the strip is decided when the spaces that replace it
+    /// arrive.
+    Hold,
+    /// Draw the tabs of the account's spaces as they are once the batch is
+    /// applied.
+    Show,
 }
 
 /// One room of the browsed account's room list.
@@ -513,6 +552,45 @@ pub fn kept_tab_after(current: Tab, batch: &[DiffKind], spaces: &[u64]) -> (step
         TabStep::Keep
     } else {
         TabStep::Browse(tab)
+    }
+}
+
+/// Decides what the navigator's tab strip does after one batch of changes
+/// to an account's spaces: `batch` holds the kinds of the batch's changes
+/// in order, as [`kept_tab_after`] takes them. The strip draws the tabs
+/// [`nav_tabs`] gives for the spaces it shows. On `Hold` it goes on showing
+/// the spaces it showed; on `Show` it shows the account's spaces as they
+/// are once the batch is applied.
+///
+/// Drawn from the account's list while matrix-sdk-ui replaces it, the strip
+/// would show the pinned tab alone between the clear and the append, while
+/// the navigator stays on its space's tab (RL-16).
+///
+/// - RL-20: the answer is `Hold` exactly when the batch holds nothing or
+///   its last change is a clear, which is exactly when [`kept_tab_after`]
+///   answers `Wait` for that batch, whatever tab is browsed. So the strip
+///   and the tab browsed change in the same steps, and a tab the strip
+///   draws when the navigator browses it is drawn for as long as it is
+///   browsed.
+/// - RL-8: the function has no precondition and never panics.
+pub fn strip_after(batch: &[DiffKind]) -> (step: StripStep)
+    ensures
+        step == spec_strip_after(batch@),
+        // RL-20. The strip holds exactly while the list is being replaced.
+        step is Hold <==> batch@.len() == 0 || batch@[batch@.len() - 1] is Clear,
+        // RL-20. It holds exactly when the navigator's tab waits (RL-16),
+        // whatever tab is browsed and whatever the spaces are.
+        forall|current: Tab, spaces: Seq<u64>|
+            step is Hold <==> (#[trigger] spec_kept_tab_after(current, batch@, spaces)) is Wait,
+{
+    let count = batch.len();
+    if count == 0 {
+        return StripStep::Hold;
+    }
+    if matches!(batch[count - 1], DiffKind::Clear) {
+        StripStep::Hold
+    } else {
+        StripStep::Show
     }
 }
 
@@ -1001,6 +1079,80 @@ pub proof fn lemma_rl16_a_cleared_list_would_leave_the_tab(space: u64)
     let both = seq![DiffKind::Clear, DiffKind::Append];
     assert(both.last() == DiffKind::Append);
     assert(seq![space][0] == space);
+}
+
+/// RL-20. The strip and the tab browsed, after one batch. While the
+/// navigator waits both are what they were. Otherwise the strip shows the
+/// account's spaces and the tab browsed is one of its tabs, whatever the
+/// strip showed. So a tab that was on the strip before a step is on it
+/// after: the navigator never browses a tab its strip does not draw.
+pub proof fn lemma_rl20_the_tab_browsed_is_on_the_strip(
+    current: Tab,
+    shown: Seq<u64>,
+    batch: Seq<DiffKind>,
+    spaces: Seq<u64>,
+)
+    ensures
+        spec_strip_after(batch) is Hold <==> spec_waits(batch),
+        spec_strip_after(batch) is Hold <==> spec_kept_tab_after(current, batch, spaces) is Wait,
+        spec_waits(batch) ==> spec_strip_spaces(shown, spec_strip_after(batch), spaces) == shown
+            && spec_tab_after(current, spec_kept_tab_after(current, batch, spaces)) == current,
+        !spec_waits(batch) ==> spec_strip_spaces(shown, spec_strip_after(batch), spaces) == spaces
+            && spec_has_tab(
+            spaces,
+            spec_tab_after(current, spec_kept_tab_after(current, batch, spaces)),
+        ),
+        spec_has_tab(shown, current) ==> spec_has_tab(
+            spec_strip_spaces(shown, spec_strip_after(batch), spaces),
+            spec_tab_after(current, spec_kept_tab_after(current, batch, spaces)),
+        ),
+{
+}
+
+/// RL-20. A replacement split over two batches is one change for the strip
+/// too. Through a first batch that ends in a clear the strip draws what it
+/// drew, whatever the list holds in between, and after the second batch it
+/// draws what one step over both batches gives: the account's spaces, when
+/// the second does not end in a clear itself.
+pub proof fn lemma_rl20_the_strip_holds_through_a_split_replacement(
+    shown: Seq<u64>,
+    first: Seq<DiffKind>,
+    between: Seq<u64>,
+    second: Seq<DiffKind>,
+    spaces: Seq<u64>,
+)
+    requires
+        spec_waits(first),
+        second.len() > 0,
+    ensures
+        spec_strip_spaces(shown, spec_strip_after(first), between) == shown,
+        spec_strip_after(first + second) == spec_strip_after(second),
+        spec_strip_spaces(
+            spec_strip_spaces(shown, spec_strip_after(first), between),
+            spec_strip_after(second),
+            spaces,
+        ) == spec_strip_spaces(shown, spec_strip_after(first + second), spaces),
+        !spec_waits(second) ==> spec_strip_spaces(
+            spec_strip_spaces(shown, spec_strip_after(first), between),
+            spec_strip_after(second),
+            spaces,
+        ) == spaces,
+{
+}
+
+/// RL-20. Why the strip holds: drawn from the list while it is cleared, the
+/// strip would show the pinned tab alone, which is not the tab of the space
+/// the navigator still browses (RL-16); held, it still draws that tab.
+pub proof fn lemma_rl20_a_cleared_list_would_show_the_pinned_tab_alone(space: u64)
+    ensures
+        spec_tabs(Seq::<u64>::empty()) == seq![Tab::Outside],
+        !spec_has_tab(Seq::<u64>::empty(), Tab::Space(space)),
+        spec_strip_after(seq![DiffKind::Clear]) == StripStep::Hold,
+        spec_has_tab(
+            spec_strip_spaces(seq![space], spec_strip_after(seq![DiffKind::Clear]), Seq::empty()),
+            Tab::Space(space),
+        ),
+{
 }
 
 /// RL-17. Left rooms: a room counts as left exactly when the account left

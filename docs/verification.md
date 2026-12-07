@@ -109,7 +109,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-10 | Every delay stays within its bounds and is fixed by its seed, and an explicit multi-account action never puts two accounts in the same instant ([D11](architecture.md#decision-records)) |
 | 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-2 | The theme mode follows the setting, and the OS when the setting is `system` |
 | 13 | Network decisions | `kyubi-core::egress` (the route, redirect hops and link actions), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-20, LA-1 to LA-11, NP-1 to NP-8, RS-1 to RS-9 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; no redirect hop from `https` to `http` outside `.onion`, none to another host on an isolated slot, and at most ten in a chain; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper is started, restarted and sent its leases by a fixed rule ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
-| 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-19 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the pinned tab and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it; a tab whose space is gone gives way to the pinned tab, and not while the list of spaces is only being replaced; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)) |
+| 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-20 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the pinned tab and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it; a tab whose space is gone gives way to the pinned tab, and not while the list of spaces is only being replaced, through which the tab strip keeps the tabs it draws; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)) |
 | 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-11 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-8 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded |
 | 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-8 | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory |
@@ -5665,7 +5665,12 @@ actor's tab filter asks `tab_lists`, `kyubi-ui`'s navigator asks
 list (the kept tab over batches)") after every batch of changes to the
 browsed account's spaces, which decides by `kept_tab`. The space
 browser's offer of `space_editors` is not called yet (TODO.md, "Spaces:
-the rest of the module").
+the rest of the module"). RL-20 (`strip_after`, what the tab strip draws
+over the same batches) was specified on 2026-12-07 by the
+verus-specifier, in the frozen-spec commit "Freeze the spec of the tab
+strip over batches (RL-20)" (ledger entry "Room list (the tab strip over
+batches)"); one of its lemmas is the verus-prover's to prove, and
+`kyubi-ui` does not call it yet ([TODO.md](../TODO.md)).
 
 **Purpose.** The navigator browses one account at a time. Which tabs it
 shows for the browsed account, which rooms a tab lists, and which tab it
@@ -5695,6 +5700,12 @@ pub fn kept_tab(current: Tab, spaces: &[u64]) -> (tab: Tab)
 pub enum TabStep { Wait, Keep, Browse(Tab) }
 pub fn kept_tab_after(current: Tab, batch: &[DiffKind], spaces: &[u64]) -> (step: TabStep)
     ensures step == spec_kept_tab_after(current, batch@, spaces@);
+pub enum StripStep { Hold, Show }   // RL-20, as specified; one lemma not proved yet
+pub fn strip_after(batch: &[DiffKind]) -> (step: StripStep)
+    ensures step == spec_strip_after(batch@),
+            step is Hold <==> batch@.len() == 0 || batch@[batch@.len() - 1] is Clear,
+            forall|current: Tab, spaces: Seq<u64>|
+                step is Hold <==> spec_kept_tab_after(current, batch@, spaces) is Wait;
 pub enum Membership { Joined, Left, Invited, Knocked, Banned }
 pub fn room_facts(room: u64, membership: Membership, is_space: bool) -> (facts: RoomFacts)
     ensures facts.left == spec_has_left(membership);
@@ -5836,6 +5847,46 @@ is a creator.
   the first again. So the place shown is always inside the offered list,
   every offered account has its turn, and an account that is not offered
   is never shown. A place outside the list is followed by the first.
+- RL-20. The tab strip over batches (added 2026-12-07). The navigator's
+  tab strip draws the tabs RL-10 gives for a list of spaces that the
+  strip shows. Drawn from the account's own list, it shows the pinned
+  tab alone between the clear and the append of a replacement, while the
+  navigator stays on its space's tab (RL-16). So the strip shows a list
+  of its own, and `strip_after` says what a batch of changes to the
+  account's spaces does to it, from the kinds of the batch's changes in
+  order. The answer is `Hold` exactly when the batch holds nothing or
+  its last change is a clear: the strip goes on showing the spaces it
+  showed. Otherwise it is `Show`: the strip shows the account's spaces
+  as they are once the batch is applied. Stated over the strip and the
+  tab browsed together:
+  - the strip holds exactly when `kept_tab_after` answers `Wait` for the
+    batch, whatever tab is browsed, so the strip and the tab browsed
+    change in the same steps and never apart;
+  - while the navigator waits, the strip and the tab browsed are both
+    what they were; after every other batch the strip shows the
+    account's spaces and the tab browsed is one of its tabs (RL-14),
+    whatever the strip showed before;
+  - so a tab that is on the strip when the navigator browses it is on
+    the strip after every batch for as long as it is browsed: the
+    navigator never browses a tab the strip does not draw;
+  - a replacement split over two batches is one change: through a first
+    batch that ends in a clear the strip draws what it drew, whatever
+    the list holds in between, and after the second it draws what one
+    step over both batches gives.
+
+Where the design did not speak, these readings were made for RL-20 on
+2026-12-07, for the owner to confirm:
+
+- The strip holds all of its tabs through a replacement, in their order
+  and with their names, and not only the tab browsed. TODO.md asked that
+  "the tab strip holds through a replacement"; holding the browsed tab
+  alone would still take the other tabs away for a frame.
+- A batch that holds nothing leaves the strip as it is, as it leaves the
+  navigator's tab (RL-16).
+- The strip is decided for every account, browsed or not: the answer
+  reads the batch alone. So an account whose list is being replaced
+  while another is browsed still shows its tabs when the navigator turns
+  to it between the two batches.
 
 **Not proved.** That each account's `RoomListService` and `SpaceService`
 streams are right, and that the actor converts each `SpaceFilter` to a
@@ -5855,7 +5906,17 @@ sends the edit through the client of the account the permit names; that
 the candidates hold only accounts of the window's profile, each once.
 For RL-19: that `kyubi-ui` gives the length of the list `space_editors`
 answered, shows the account at the place answered and no other, and asks
-`space_edit_permit` for that account.
+`space_edit_permit` for that account. For RL-20: that `kyubi-ui` asks,
+which it does not yet; that it keeps the spaces a strip shows for each
+account, asks `strip_after` after every batch of that account's spaces
+with the kinds of that batch, and on `Show` takes the account's spaces
+as they are once the batch is applied, with their names; that the strip
+of an account starts from that account's spaces; that everything that
+reads the navigator's tabs (the strip, a move to the next or previous
+tab, the snapshot, the space browser) reads the spaces the strip shows
+and not the account's list; and that the same batch is put to
+`kept_tab_after` for the browsed account. The wait itself rests on the
+SDK following every clear with an append, as RL-16's does.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -8942,7 +9003,7 @@ island lands.
 | Timing schedule | `kyubi`, `kyubi-net` (the gate delay) | Many seeds: every delay in bounds, every account once, gaps respected; every second of the gate delay's bounds reached. Built for the schedules and the phase (2026-12-05, `kyubi-net`'s `tests/timing.rs`), against a reference written from the timing table |
 | Appearance resolution | `kyubi-ui` | All six combinations of setting and OS appearance |
 | Network decisions | `kyubi-net`, `kyubi-ui` (links) | Every row of the egress inventory under every network policy, transport and stage, with and without a user action; a client built only from the permit's route; homeserver and proxy URL tables, onion and loopback cases included; a link table (`matrix:`, `matrix.to`, `https`, `mailto`, `magnet`, `file:`, UNC, unknown schemes, mixed case) under every policy; recorded helper event sequences (crash, crash loop, port change, a helper that cannot be started) with the expected commands; leases taken in every phase, each sent before its gate opens; policy lists for `helper_needed` |
-| Room list | `kyubi-matrix`, `kyubi-ui` (the kept tab over batches) | One account's lists (two top-level spaces, a subspace, a room in two spaces, rooms the account left) against a naive reading of the actor's tab filter; the tab order and the kept tab; the candidates for a space edit under every combination of membership, power level and creator flags, and a permit only for an offered account; for RL-16, every kind of last change after nothing, a clear or an append, for three tabs and three lists of spaces, and in `kyubi-ui` (`nav_tab::tests`) the SDK's clear and append applied to the mirror of an account's spaces in one batch and in two, with the space kept, gone, and the last one gone |
+| Room list | `kyubi-matrix`, `kyubi-ui` (the kept tab over batches) | One account's lists (two top-level spaces, a subspace, a room in two spaces, rooms the account left) against a naive reading of the actor's tab filter; the tab order and the kept tab; the candidates for a space edit under every combination of membership, power level and creator flags, and a permit only for an offered account; for RL-16, every kind of last change after nothing, a clear or an append, for three tabs and three lists of spaces, and in `kyubi-ui` (`nav_tab::tests`) the SDK's clear and append applied to the mirror of an account's spaces in one batch and in two, with the space kept, gone, and the last one gone; for RL-20 (`room_list::rl20_`), that the strip holds exactly when the navigator waits, and over every run of up to three batches from nine, applied to a plain list, that the strip is the list as it stood after the last batch that settled it and that the tab browsed is always one of the strip's tabs |
 | Keyboard tools | `kyubi-ui` | Recorded GPUI binding sets for which-key; random target counts and alphabets for hint labels, with every narrowing path. Built for hint mode (2026-12-05, `hint_tests`): fourteen target counts under five alphabets with the label length worked out apart, reading order against a sort, and every label typed letter by letter |
 | Rich-text sanitizer | `kyubi-ui` | A corpus of real and hostile `formatted_body` HTML through the actual parser; the spec's examples; fuzzed node trees |
 | Attachment decisions | `kyubi-media` | Every sniffed type gives a name in the reviewed set; original names seeded with dates, languages and counters never appear in `body` or `filename` unless kept; generated text is identical under every UI language; a corpus of photos, videos and documents with known metadata, through the real parsers, where no permit is issued for an unclean or unparsable item without a confirmation |

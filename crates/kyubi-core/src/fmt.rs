@@ -3212,7 +3212,7 @@ impl fmt::Debug for crate::notify::Posted {
     }
 }
 
-// The navigator's lists and space edits (RL-7, RL-8, RL-10 to RL-18):
+// The navigator's lists and space edits (RL-7, RL-8, RL-10 to RL-20):
 // interned accounts, rooms and spaces, power levels and flags.
 impl fmt::Debug for crate::room_list::Tab {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -3232,6 +3232,8 @@ impl fmt::Debug for crate::room_list::TabStep {
         }
     }
 }
+
+debug_variants!(crate::room_list::StripStep { Hold, Show });
 
 debug_variants!(crate::room_list::Membership {
     Joined,
