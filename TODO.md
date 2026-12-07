@@ -449,11 +449,16 @@ What M6 built is under Done. What is left of the rules in
     nothing calls them yet). The shell parses the text of its ruma
     identifiers with the core's parsers first, and a refusal there is an
     error it reports;
-  - `MatrixUri::format` encodes more bytes of an identifier than ruma's
-    `MatrixUri` does (`=`, `+`, `!` and the like). Before anything sends
-    a `matrix:` URI it should take the encoding of `format_matrix_to`,
-    with ID-11 proved again, so that the URI is the one a plain
-    matrix-rust-sdk client writes (D23);
+  - `MatrixUri::format` encoded more bytes of an identifier than ruma's
+    `MatrixUri` does (`=`, `+`, `!` and the like). Specified 2026-12-07
+    as ID-15
+    ([verification.md §4](docs/verification.md#4-matrix-identifier-and-uri-parsers)),
+    in the frozen-spec commit "Freeze the spec of ID-15": `format` takes
+    the encoding of `format_matrix_to` and writes a routing server as it
+    stands, so the URI is the one a plain matrix-rust-sdk client writes
+    (D23), and ID-11's round trip holds of the new text. What is left of
+    it is the verus-prover's, in the item "The privacy-and-security
+    batch" below; nothing sends a `matrix:` URI yet;
   - the differential test against ruma's `MatrixUri` and `MatrixToUri`
     that section 4's row of the test table asks for.
 
@@ -971,6 +976,21 @@ What M6 built is under Done. What is left of the rules in
       `st11_` in `kyubi-matrix`'s `tests/storage.rs` runs first in CI.
       Whether the check also reads the owner is
       [Q159](docs/open-questions.md#for-the-user).
+  - The `matrix:` writer's encoding
+    ([verification.md §4](docs/verification.md#4-matrix-identifier-and-uri-parsers),
+    ID-15; ledger entry "Matrix identifier and URI parsers (the
+    `matrix:` writer takes ruma's encoding)"; commit "Freeze the spec of
+    ID-15").
+    - For the verus-prover: `lemma_id15_format_writes_what_ruma_writes`
+      in `kyubi-core::ids::uri` fails, on its body alone. `format`, its
+      helpers and `lemma_id11_uri_round_trip` verify as committed, under
+      the specifier's renaming of the round trip's private helpers from
+      the old encoder to `to_encode`; run the gate, and trim what the
+      renaming left that the proofs do not need.
+    - For the shell: nothing calls `format` yet. A `matrix:` URI kyubi
+      writes, when something does, comes from `format` alone. The tests
+      `id15_` in `kyubi-matrix`'s `tests/matrix_to.rs` compare it with
+      ruma's `MatrixUri` and run first in CI.
 
 - [ ] Verified islands in the shell crates (D18): timeline merging and
       local-echo reconciliation, the SOCKS handshake in `kyubi-tor` (the

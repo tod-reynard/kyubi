@@ -9,7 +9,7 @@
 //! bytes of the text, transcribed from the Matrix specification v1.19
 //! (appendices, *Identifier Grammar*, read 2026-11-30), and each type's
 //! `parse` returns `Ok` exactly when its grammar holds. The link parsers
-//! (ID-9, ID-11 and ID-12) are in the `uri` module.
+//! (ID-9 and ID-11 to ID-15) are in the `uri` module.
 //!
 //! The shell hands over a `&str` and gets a typed identifier or an
 //! [`IdError`]. An identifier keeps the text it was parsed from, and its
@@ -33,7 +33,7 @@ mod percent;
 mod uri;
 
 #[cfg(verus_only)]
-pub use percent::{pct_decode, pct_encode};
+pub use percent::{pct_decode, to_encode};
 pub use uri::{MatrixUri, QueryModel, UriAction, UriError, UriKind, UriModel};
 #[cfg(verus_only)]
 pub use uri::{

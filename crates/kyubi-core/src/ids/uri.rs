@@ -4,7 +4,7 @@
 //! they name.
 //!
 //! Component 4 of [verification.md](../../../../docs/verification.md),
-//! properties ID-9 and ID-11 to ID-14. The forms are those of the Matrix
+//! properties ID-9 and ID-11 to ID-15. The forms are those of the Matrix
 //! specification v1.19 (appendices, *URIs*, read 2026-12-05):
 //!
 //! ```text
@@ -21,7 +21,9 @@
 //! [`MatrixUri::format`] writes a value as a `matrix:` URI, and reading what
 //! it wrote gives the value back (ID-11). [`MatrixUri::format_matrix_to`]
 //! writes it as a `matrix.to` link, which reads back as the value without
-//! its action (ID-13). A value comes from a parser or, for a link kyubi
+//! its action (ID-13). Both write an identifier's bytes with one encoding,
+//! the one ruma's writers use, and a routing server as it stands (ID-15,
+//! D23). A value comes from a parser or, for a link kyubi
 //! writes itself, from typed identifiers: [`MatrixUri::of_user`],
 //! [`MatrixUri::of_alias`], [`MatrixUri::of_room`] and
 //! [`MatrixUri::of_event`] (ID-14).
@@ -36,11 +38,10 @@
     clippy::byte_char_slices,
     reason = "Verus gives a byte-string literal no value in a specification, and an array of byte literals has one"
 )]
-use super::percent::{ascii_string, pct_decode_onto, pct_encode_onto, to_encode_onto, utf8_ok};
+use super::percent::{ascii_string, pct_decode_onto, to_encode_onto, utf8_ok};
 #[cfg(verus_only)]
 use super::percent::{
-    lemma_pct_decode_plain, lemma_pct_encode_bytes, lemma_pct_round_trip, lemma_to_encode_bytes,
-    lemma_to_round_trip, pct_decode, pct_encode, to_encode,
+    lemma_pct_decode_plain, lemma_to_encode_bytes, lemma_to_round_trip, pct_decode, to_encode,
 };
 use super::{
     EventId, RoomAlias, RoomId, ServerName, UserId, delimited_split, opaque_check,
@@ -508,8 +509,10 @@ spec fn separator(first: bool) -> u8 {
     }
 }
 
-/// ID-11. The query `format` writes: a `via` item for each routing server in
-/// order, then the action, each after its separator.
+/// ID-11, ID-15. The query `format` writes: a `via` item for each routing
+/// server in order, then the action, each after its separator. A server name
+/// is written as it stands, since its grammar holds no byte a query item
+/// cannot (ID-15).
 spec fn format_query(servers: Seq<Seq<u8>>, action: Option<UriAction>, first: bool) -> Seq<u8>
     decreases servers.len(),
 {
@@ -519,7 +522,7 @@ spec fn format_query(servers: Seq<Seq<u8>>, action: Option<UriAction>, first: bo
             None => Seq::empty(),
         }
     } else {
-        seq![separator(first)] + (via_word() + (pct_encode(servers[0]) + format_query(
+        seq![separator(first)] + (via_word() + (servers[0] + format_query(
             servers.skip(1),
             action,
             false,
@@ -527,11 +530,11 @@ spec fn format_query(servers: Seq<Seq<u8>>, action: Option<UriAction>, first: bo
     }
 }
 
-/// ID-11. What `format` writes after the first identifier: the event, if the
-/// value names one, and the query.
+/// ID-11, ID-15. What `format` writes after the first identifier: the event,
+/// if the value names one, and the query.
 spec fn format_rest(m: UriModel) -> Seq<u8> {
     match m.event {
-        Some(event) => seq![b'/', b'e', b'/'] + (pct_encode(event.skip(1)) + format_query(
+        Some(event) => seq![b'/', b'e', b'/'] + (to_encode(event.skip(1)) + format_query(
             m.via,
             m.action,
             true,
@@ -540,12 +543,16 @@ spec fn format_rest(m: UriModel) -> Seq<u8> {
     }
 }
 
-/// ID-11. A value written as a `matrix:` URI: the scheme, the type, `/`, the
-/// identifier without its sigil, then `/e/` and the event ID without its
-/// sigil if the value names an event, then the query. Identifiers and
-/// server names are percent-encoded as `pct_encode` writes them.
+/// ID-11, ID-15. A value written as a `matrix:` URI: the scheme, the type,
+/// `/`, the identifier without its sigil, then `/e/` and the event ID
+/// without its sigil if the value names an event, then the query. An
+/// identifier is encoded as `to_encode` writes it, the encoding of the
+/// writer of `matrix.to` links (ID-13), and a server name stands as it is:
+/// the text ruma's `MatrixUri` writes, so the URI is the one a plain
+/// matrix-rust-sdk client writes (D23), except for a `%` in an identifier,
+/// which is encoded so that the URI reads back.
 pub closed spec fn spec_format(m: UriModel) -> Seq<u8> {
-    matrix_scheme() + (type_word(m.kind) + (seq![b'/'] + (pct_encode(m.id.skip(1)) + format_rest(
+    matrix_scheme() + (type_word(m.kind) + (seq![b'/'] + (to_encode(m.id.skip(1)) + format_rest(
         m,
     ))))
 }
@@ -553,14 +560,14 @@ pub closed spec fn spec_format(m: UriModel) -> Seq<u8> {
 /// What `format` writes of the first entity: its type, `/` and the
 /// identifier without its sigil.
 spec fn path_of(kind: UriKind, id: Seq<u8>) -> Seq<u8> {
-    type_word(kind) + (seq![b'/'] + pct_encode(id.skip(1)))
+    type_word(kind) + (seq![b'/'] + to_encode(id.skip(1)))
 }
 
 /// What `format` writes of the event: `/e/` and the event ID without its
 /// sigil, or nothing.
 spec fn event_of(event: Option<Seq<u8>>) -> Seq<u8> {
     match event {
-        Some(event) => seq![b'/', b'e', b'/'] + pct_encode(event.skip(1)),
+        Some(event) => seq![b'/', b'e', b'/'] + to_encode(event.skip(1)),
         None => Seq::empty(),
     }
 }
@@ -1300,21 +1307,6 @@ fn push_word(out: &mut Vec<u8>, word: &[u8])
     }
 }
 
-/// Appends `b[start..end]`, percent-encoded, to `out`.
-fn push_encoded(out: &mut Vec<u8>, b: &[u8], start: usize, end: usize)
-    requires
-        start <= end <= b@.len(),
-        ascii(old(out)@),
-    ensures
-        final(out)@ == old(out)@ + pct_encode(b@.subrange(start as int, end as int)),
-        ascii(final(out)@),
-{
-    proof {
-        lemma_pct_encode_bytes(b@.subrange(start as int, end as int));
-    }
-    pct_encode_onto(b, start, end, out);
-}
-
 /// Appends the type `format` writes for `kind`.
 fn push_type(out: &mut Vec<u8>, kind: UriKind)
     requires
@@ -1383,30 +1375,33 @@ fn push_action(out: &mut Vec<u8>, first: bool, action: UriAction)
     assert(out@ =~= before + (seq![separator(first)] + action_item(action)));
 }
 
-/// Appends a `via` item for the server `name`, after its separator.
+/// Appends a `via` item for the server `name`, after its separator. The name
+/// is written as it stands (ID-15).
 fn push_via(out: &mut Vec<u8>, first: bool, name: &[u8])
     requires
         ascii(old(out)@),
+        server_name_ok(name@),
     ensures
-        final(out)@ == old(out)@ + (seq![separator(first)] + (via_word() + pct_encode(name@))),
+        final(out)@ == old(out)@ + (seq![separator(first)] + (via_word() + name@)),
         ascii(final(out)@),
 {
     let ghost before = out@;
     let word: [u8; 4] = [b'v', b'i', b'a', b'='];
     proof {
         assert(word@ =~= via_word());
-        assert(name@.subrange(0, name@.len() as int) =~= name@);
+        lemma_server_name_plain(name@);
     }
     push_separator(out, first);
     push_word(out, word.as_slice());
-    push_encoded(out, name, 0, name.len());
-    assert(out@ =~= before + (seq![separator(first)] + (via_word() + pct_encode(name@))));
+    push_word(out, name);
+    assert(out@ =~= before + (seq![separator(first)] + (via_word() + name@)));
 }
 
 /// Appends the query `format` writes: the routing servers, then the action.
 fn push_query(out: &mut Vec<u8>, routes: &[Vec<u8>], action: Option<UriAction>)
     requires
         ascii(old(out)@),
+        forall|i: int| 0 <= i < routes@.len() ==> server_name_ok(#[trigger] routes@[i]@),
     ensures
         final(out)@ == old(out)@ + format_query(names(routes@), action, true),
         ascii(final(out)@),
@@ -1422,6 +1417,7 @@ fn push_query(out: &mut Vec<u8>, routes: &[Vec<u8>], action: Option<UriAction>)
             i <= routes@.len(),
             servers == names(routes@),
             ascii(out@),
+            forall|j: int| 0 <= j < routes@.len() ==> server_name_ok(#[trigger] routes@[j]@),
             out@ + format_query(servers.skip(i as int), action, i == 0) == head + format_query(
                 servers,
                 action,
@@ -1438,9 +1434,8 @@ fn push_query(out: &mut Vec<u8>, routes: &[Vec<u8>], action: Option<UriAction>)
         }
         push_via(out, i == 0, name);
         proof {
-            assert(out@ + rest =~= before + (seq![separator(i == 0)] + (via_word() + (pct_encode(
-                name@,
-            ) + rest))));
+            assert(out@ + rest =~= before + (seq![separator(i == 0)] + (via_word() + (name@
+                + rest))));
         }
         i += 1;
     }
@@ -1473,7 +1468,7 @@ fn push_path(out: &mut Vec<u8>, kind: UriKind, id: &[u8])
     }
     push_type(out, kind);
     push_word(out, slash.as_slice());
-    push_encoded(out, id, 1, id.len());
+    push_to_encoded(out, id, 1, id.len());
     assert(out@ =~= before + path_of(kind, id@));
 }
 
@@ -1493,7 +1488,7 @@ fn push_event(out: &mut Vec<u8>, event: &[u8])
         assert(event@.subrange(1, event@.len() as int) =~= event@.skip(1));
     }
     push_word(out, word.as_slice());
-    push_encoded(out, event, 1, event.len());
+    push_to_encoded(out, event, 1, event.len());
     assert(out@ =~= before + event_of(Some(event@)));
 }
 
@@ -1852,7 +1847,12 @@ impl MatrixUri {
     ///
     /// ID-11: the text's bytes are `spec_format` of the value, and
     /// [`MatrixUri::parse`] reads them back as the same value
-    /// (`lemma_id11_uri_round_trip`).
+    /// (`lemma_id11_uri_round_trip`). ID-15: an identifier is written
+    /// without its sigil and with the bytes ruma's `MatrixUri` leaves as
+    /// themselves, the encoding [`MatrixUri::format_matrix_to`] uses, and a
+    /// routing server as it stands, so the URI is the one a plain
+    /// matrix-rust-sdk client writes (D23), except for a `%` in an
+    /// identifier, which is encoded here so that the URI reads back.
     pub fn format(&self) -> (text: String)
         ensures
             encode_utf8(text@) == spec_format(self@),
@@ -1861,6 +1861,11 @@ impl MatrixUri {
             use_type_invariant(self);
             lemma_sigil_first(self.kind, self.id@);
             lemma_format_shape(self.model());
+            assert forall|i: int| 0 <= i < self.via@.len() implies server_name_ok(
+                #[trigger] self.via@[i]@,
+            ) by {
+                assert(self.model().via[i] == self.via@[i]@);
+            }
         }
         let mut out: Vec<u8> = Vec::new();
         let scheme: [u8; 7] = [b'm', b'a', b't', b'r', b'i', b'x', b':'];
@@ -2138,10 +2143,10 @@ proof fn lemma_format_shape(m: UriModel)
             + format_query(m.via, m.action, true),
 {
     let query = format_query(m.via, m.action, true);
-    let encoded = pct_encode(m.id.skip(1));
+    let encoded = to_encode(m.id.skip(1));
     match m.event {
         Some(event) => {
-            let event_encoded = pct_encode(event.skip(1));
+            let event_encoded = to_encode(event.skip(1));
             assert(format_rest(m) =~= event_of(m.event) + query);
         },
         None => {
@@ -2151,13 +2156,14 @@ proof fn lemma_format_shape(m: UriModel)
     assert(spec_format(m) =~= matrix_scheme() + path_of(m.kind, m.id) + event_of(m.event) + query);
 }
 
-/// What `format` writes of bytes holds no byte that ends a piece of a link.
-proof fn lemma_encoded_has_no_stops(s: Seq<u8>, class: Stops)
+/// What `format` writes of an identifier holds no byte that ends a piece of
+/// the path of a `matrix:` URI.
+proof fn lemma_encoded_has_no_stops(s: Seq<u8>)
     ensures
         forall|k: int|
-            0 <= k < pct_encode(s).len() ==> !is_stop(class, #[trigger] pct_encode(s)[k]),
+            0 <= k < to_encode(s).len() ==> !is_stop(Stops::Path, #[trigger] to_encode(s)[k]),
 {
-    lemma_pct_encode_bytes(s);
+    lemma_to_encode_bytes(s);
 }
 
 /// An identifier of a kind starts with the kind's sigil.
@@ -2219,24 +2225,22 @@ proof fn lemma_read_formatted_query(
     } else {
         let name = servers[0];
         let rest = format_query(servers.skip(1), action, false);
-        let item = via_word() + pct_encode(name);
+        let item = via_word() + name;
         assert(whole.skip(1) =~= item + rest);
         lemma_format_query_start(servers.skip(1), action, false);
-        lemma_encoded_has_no_stops(name, Stops::Item);
+        lemma_server_name_plain(name);
         assert forall|k: int| 0 <= k < item.len() implies !is_stop(
             Stops::Item,
             #[trigger] item[k],
         ) by {
             if k >= 4 {
-                assert(item[k] == pct_encode(name)[k - 4]);
+                assert(item[k] == name[k - 4]);
             }
         }
         lemma_piece(s, from, item, rest, Stops::Item);
         let end = from + item.len();
-        assert(is_via_item(item));
-        assert(item.subrange(4, item.len() as int) =~= pct_encode(name));
-        lemma_pct_round_trip(name);
         let next = QueryModel { via: acc.via.push(name), action: acc.action };
+        lemma_read_via_item(name, acc);
         assert(read_item(item, acc) == Ok::<QueryModel, UriError>(next));
         if servers.len() == 1 && action is None {
             assert(rest.len() == 0);
@@ -2287,7 +2291,7 @@ proof fn lemma_formatted_event(s: Seq<u8>, end: int, m: UriModel)
         event_entity(s, end, m.kind, m.id) == Ok::<UriModel, UriError>(m),
 {
     let event = m.event->0;
-    let encoded = pct_encode(event.skip(1));
+    let encoded = to_encode(event.skip(1));
     let query = format_query(m.via, m.action, true);
     let slash = seq![b'/'];
     let word = seq![b'e'];
@@ -2302,11 +2306,11 @@ proof fn lemma_formatted_event(s: Seq<u8>, end: int, m: UriModel)
     assert(s.skip(type_end + 1) =~= encoded + query) by {
         assert(s.skip(type_end + 1) =~= s.skip(type_end).skip(1));
     }
-    lemma_encoded_has_no_stops(event.skip(1), Stops::Path);
+    lemma_encoded_has_no_stops(event.skip(1));
     lemma_format_query_start(m.via, m.action, true);
     lemma_piece(s, type_end + 1, encoded, query, Stops::Path);
     let event_end: int = type_end + 1 + encoded.len();
-    lemma_pct_round_trip(event.skip(1));
+    lemma_to_round_trip(event.skip(1));
     assert(seq![b'$'] + event.skip(1) =~= event);
     assert(event_type(word));
     lemma_formatted_query(s, event_end, m);
@@ -2343,14 +2347,14 @@ proof fn lemma_formatted_entities(s: Seq<u8>, start: int, m: UriModel)
     requires
         uri_model_ok(m),
         0 <= start <= s.len(),
-        s.skip(start) == type_word(m.kind) + (seq![b'/'] + (pct_encode(m.id.skip(1)) + format_rest(
+        s.skip(start) == type_word(m.kind) + (seq![b'/'] + (to_encode(m.id.skip(1)) + format_rest(
             m,
         ))),
     ensures
         entities(s, start) == Ok::<UriModel, UriError>(m),
 {
     let word = type_word(m.kind);
-    let encoded = pct_encode(m.id.skip(1));
+    let encoded = to_encode(m.id.skip(1));
     let rest = format_rest(m);
     let slash = seq![b'/'];
     lemma_sigil_first(m.kind, m.id);
@@ -2363,11 +2367,11 @@ proof fn lemma_formatted_entities(s: Seq<u8>, start: int, m: UriModel)
     assert(s.skip(type_end + 1) =~= encoded + rest) by {
         assert(s.skip(type_end + 1) =~= s.skip(type_end).skip(1));
     }
-    lemma_encoded_has_no_stops(m.id.skip(1), Stops::Path);
+    lemma_encoded_has_no_stops(m.id.skip(1));
     lemma_format_query_start(m.via, m.action, true);
     lemma_piece(s, type_end + 1, encoded, rest, Stops::Path);
     let end: int = type_end + 1 + encoded.len();
-    lemma_pct_round_trip(m.id.skip(1));
+    lemma_to_round_trip(m.id.skip(1));
     assert(seq![sigil_of(m.kind)] + m.id.skip(1) =~= m.id);
     assert(decoded(seq![sigil_of(m.kind)], s.subrange(type_end + 1, end)) == Some(m.id));
     if m.event is Some {
@@ -2392,7 +2396,7 @@ pub proof fn lemma_id11_uri_round_trip(m: UriModel)
 {
     let s = spec_format(m);
     let scheme = matrix_scheme();
-    let path = type_word(m.kind) + (seq![b'/'] + (pct_encode(m.id.skip(1)) + format_rest(m)));
+    let path = type_word(m.kind) + (seq![b'/'] + (to_encode(m.id.skip(1)) + format_rest(m)));
     lemma_type_word(m.kind);
     assert(s == scheme + path);
     assert(scheme.len() == 7);
@@ -2409,14 +2413,76 @@ pub proof fn lemma_id11_uri_round_trip(m: UriModel)
     lemma_formatted_entities(s, 7, m);
 }
 
-/// A server name holds no `%` and no `&`, and is ASCII: it stands for itself
-/// as the value of a `via` item, and ends no item.
+/// ID-15. What `format` writes, piece by piece. The text is `matrix:`, the
+/// type of the value's kind (`u`, `r` or `roomid`), `/` and the identifier
+/// without its sigil, written as `to_encode` writes it: the encoding of the
+/// writer of `matrix.to` links, which leaves as themselves the bytes ruma's
+/// `MatrixUri` leaves. An event follows as `/e/` and the event ID without
+/// its sigil, in the same encoding. A routing server follows `?via=` as it
+/// stands, with no encoding, and an action follows `?` as `action=join` or
+/// `action=chat`. The four cases with at most one of an event, a routing
+/// server and an action are stated; the query of a value with more is the
+/// same pieces joined by `&`, the routing servers in order and then the
+/// action, which the round trip (ID-11) reads back.
+pub proof fn lemma_id15_format_writes_what_ruma_writes(m: UriModel)
+    ensures
+        ({
+            let word = match m.kind {
+                UriKind::User => seq![b'u'],
+                UriKind::RoomAlias => seq![b'r'],
+                UriKind::RoomId => seq![b'r', b'o', b'o', b'm', b'i', b'd'],
+            };
+            let head = seq![b'm', b'a', b't', b'r', b'i', b'x', b':'] + word + seq![b'/']
+                + to_encode(m.id.skip(1));
+            &&& m.event is None && m.via.len() == 0 && m.action is None ==> spec_format(m) == head
+            &&& m.event is Some && m.via.len() == 0 && m.action is None ==> spec_format(m) == head
+                + seq![b'/', b'e', b'/'] + to_encode(m.event->0.skip(1))
+            &&& m.event is None && m.via.len() == 1 && m.action is None ==> spec_format(m) == head
+                + seq![b'?', b'v', b'i', b'a', b'='] + m.via[0]
+            &&& m.event is None && m.via.len() == 0 && m.action == Some(UriAction::Join)
+                ==> spec_format(m) == head + seq![
+                b'?',
+                b'a',
+                b'c',
+                b't',
+                b'i',
+                b'o',
+                b'n',
+                b'=',
+                b'j',
+                b'o',
+                b'i',
+                b'n',
+            ]
+            &&& m.event is None && m.via.len() == 0 && m.action == Some(UriAction::Chat)
+                ==> spec_format(m) == head + seq![
+                b'?',
+                b'a',
+                b'c',
+                b't',
+                b'i',
+                b'o',
+                b'n',
+                b'=',
+                b'c',
+                b'h',
+                b'a',
+                b't',
+            ]
+        }),
+{
+}
+
+/// A server name holds no `%`, no `&` and no `#`, and is ASCII: it stands
+/// for itself as the value of a `via` item, and ends no item of either kind
+/// of link.
 proof fn lemma_server_name_plain(name: Seq<u8>)
     requires
         server_name_ok(name),
     ensures
         forall|k: int| 0 <= k < name.len() ==> #[trigger] name[k] != b'%',
         forall|k: int| 0 <= k < name.len() ==> !is_stop(Stops::ToItem, #[trigger] name[k]),
+        forall|k: int| 0 <= k < name.len() ==> !is_stop(Stops::Item, #[trigger] name[k]),
         ascii(name),
 {
     lemma_server_name_bytes(name);

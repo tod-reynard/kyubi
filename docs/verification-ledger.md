@@ -12131,3 +12131,139 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: the frozen-spec commit fails `just verify` on purpose, with
   the three items above: the gate on `kyubi-core` gave 3,099 verified
   and 3 errors (it was 3,097 and 0 before), and `kyubi-socks` verifies.
+
+### 2026-12-07, Matrix identifier and URI parsers (the `matrix:` writer takes ruma's encoding), partly verified
+
+- **Component and properties**:
+  [4. Matrix identifier and URI parsers](verification.md#4-matrix-identifier-and-uri-parsers),
+  in `kyubi-core::ids::uri` and `ids::percent`. This entry continues
+  [the one on the `matrix.to` writer](#2026-12-05-matrix-identifier-and-uri-parsers-the-matrixto-writer-and-the-constructors-verified),
+  which recorded as a reading that `format` encoded more than ruma does
+  and should take the same set before anything sends a `matrix:` URI.
+  Attempted: ID-15, new, and ID-11 again.
+  **This changes a specification that was proved**, for
+  [D23](architecture.md#decision-records): a `matrix:` URI kyubi writes
+  is to be the one a plain matrix-rust-sdk client writes. No proof had
+  failed and nothing was weakened to make one pass: what `format` writes
+  changed.
+
+  Spec diff:
+  - `spec_format`, and the private `format_query`, `format_rest`,
+    `path_of` and `event_of` it is built from, write an identifier with
+    `to_encode`, the encoder of `format_matrix_to` (ID-13), where they
+    wrote it with `pct_encode`; and a routing server as it stands, where
+    they percent-encoded it. Nothing else of the text changed: the
+    scheme, the types, the separators, the order of the query.
+  - `pct_encode`, `pct_encode_byte` and `is_plain`, the encoder ID-11
+    described on 2026-12-05, are gone with their exec functions
+    (`pct_encode_onto`, `plain`, `push_encoded`) and their lemmas
+    (`lemma_pct_round_trip`, `lemma_pct_encode_bytes`): nothing writes
+    with them. `ids` exports `to_encode` where it exported `pct_encode`.
+  - `MatrixUri::format`'s `ensures` is unchanged in its words,
+    `encode_utf8(text@) == spec_format(self@)`, and
+    `lemma_id11_uri_round_trip` is unchanged in its statement. Both now
+    speak of the new text.
+  - `lemma_id15_format_writes_what_ruma_writes` is new: the text for a
+    value with at most one of an event, a routing server and an action,
+    piece by piece, in terms of `to_encode`.
+
+  Proved at the frozen-spec commit: `format` and ID-11's round trip,
+  under the new specification. Not proved, left to the verus-prover:
+  `lemma_id15_format_writes_what_ruma_writes`, which fails on its body
+  alone. So ID-11 is proved, and ID-15 is proved as far as `format`
+  equals `spec_format` and reads back; its statement of the text is not
+  yet.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0. ruma-common 0.21.0, for what
+  ruma writes.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)); harness, effort and
+    advisor as in the first entry of this task, "Storage decisions (the
+    Unix mode)".
+  - Proof: none new was written by a prover. The round trip's proof is
+    the one of 2026-12-05 with its private helper lemmas renamed by the
+    specifier from the old encoder to `to_encode`: where a helper called
+    `lemma_pct_round_trip` or `lemma_pct_encode_bytes` it calls
+    `lemma_to_round_trip` or `lemma_to_encode_bytes`; `push_via` writes
+    the name with `push_word` and takes `server_name_ok` as a
+    precondition, as `push_to_query` does; `lemma_server_name_plain`
+    also states that a server name holds no `#`; and the step that read
+    a `via` item back calls `lemma_read_via_item`, which ID-13's proof
+    already had. Verus accepted the result on its first run. That is
+    proof text a specifier wrote: it changes no public statement, and
+    the prover is to run the gate and trim it.
+
+- **Size**: `ids/percent.rs` lost 131 lines that are not comments (the
+  old encoder: 3 specification functions, 2 exec functions, 2 lemmas),
+  and `ids/uri.rs` changed by 89 lines added and 49 removed, of which 57
+  added are the new lemma's statement. Counted from the diff, by the
+  definition the first entry of 2026-11-29 gives; exec lines changed are
+  those of `push_via`, `push_query`, `push_path` and `push_event` (about
+  10) and the removal of `push_encoded`.
+
+- **Effort**: about 50 minutes in the session of the first entry of this
+  task, reading ruma's writer included. The change was made in a copy of
+  the `ids` module outside the repository and run against the release's
+  `verus` binary with a root file that holds `pub mod ids;` (52 s a run
+  before the change, 196 verified; 2 minutes after it on a busy machine,
+  189 verified and 0 errors, seven items fewer for the encoder that
+  went). With the new lemma the module gave 117 verified and 1 error,
+  the lemma.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none new. A statement that sets a text
+  equal to a chain of `+` inside an implication is not proved without an
+  extensional hint, which is why the new lemma is open.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the specifier checked
+  the specification against:
+  - ruma's writer, read in the registry on 2026-12-07 (ruma-common
+    0.21.0, `src/identifiers/matrix_uri.rs`): `to_string_with_type`
+    encodes the identifier without its sigil with
+    `PATH_PERCENT_ENCODE_SET`, the set `to_string_with_sigil` uses for
+    `matrix.to` links, and the `Display` of `MatrixUri` writes each
+    routing server with `ServerName::as_str` and no encoding, then the
+    action. `src/percent_encode.rs` defines the set: the control
+    characters, the space, `"`, `#`, `<`, `>`, `?`, `` ` ``, `{`, `}`,
+    `/` and `\`; `percent_encode` adds every byte outside ASCII;
+  - what runs: the tests `id15_` in `kyubi-matrix`'s
+    `tests/matrix_to.rs` write, with `format`, links to five users,
+    three aliases, three rooms and three events under three lists of
+    routing servers, and compare each with the text ruma's `MatrixUri`
+    writes for the same identifiers; read each back with kyubi's parser
+    and with ruma's; compare a URI with an action after two routing
+    servers, a chat and a join by alias; and pin `=`, `+` and `!` as
+    themselves, an IPv6 routing server as it stands, and `%` as `%25`
+    where ruma writes `%`. They passed, with the eight tests of
+    `tests/matrix_uri.rs` unchanged, against the changed core in a
+    scratch crate that depends on a copy of `kyubi-core` and on
+    ruma-common 0.21.0 alone; CI is the first to run them in their own
+    crate ([D72](architecture.md#decision-records));
+  - that the open lemma is true: it was proved once in a copy outside
+    the repository, with one extensional assertion for each case (1
+    verified, 0 errors on the function), and the proof was discarded;
+  - that no existing test pinned the old encoding: every text
+    `tests/matrix_uri.rs` compares `format` with holds only bytes both
+    encoders leave or both encode.
+
+  The reading is ID-13's, kept: `%` is written as `%25`, the one place
+  where kyubi's text is not ruma's.
+
+- **Upgrade breakage**: none yet. A bump of ruma re-reads
+  `PATH_PERCENT_ENCODE_SET` and both writers.
+
+- **Left unverified**: that the shell writes a `matrix:` URI with
+  `format`, which nothing does yet; agreement with ruma beyond the
+  samples the tests compare.
+
+- **Notes**: the gate's count falls with this commit, because seven
+  proved items of the old encoder went: the frozen-spec commit's gate
+  result is in its message.

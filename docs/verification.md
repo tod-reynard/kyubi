@@ -100,7 +100,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-43 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)) |
 | 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-21 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)) |
 | 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-40 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does; under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit`; a row is taken up on its first sight in a run and never again; an account that starts, or whose key stream lagged, is asked for exactly the waiting rows it is a candidate for; a result stays exactly while a permit would still be issued to its decrypter; a row waits exactly while neither the account's own decryption nor the pool shows it, and the account's own decryption comes first; the pool is on only where `key_pool.enabled` was read as `true`; the selection rests on messages and undecryptable rows; an account whose access token the server rejected is never a candidate; one ask names the candidates in their order, each once, and ends when the row no longer waits or no candidate is left; when the pool turns on for a profile exactly the waiting rows of its accounts are asked again; a rejected token is forgotten only when the actor stops; a stopped requester loses exactly its own rows ([D46](architecture.md#decision-records)) |
-| 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-14 | Accepted exactly when the spec grammar holds; round-trip; a Matrix link names only identifiers that their own parsers accept, and a link kyubi writes reads back as what it was written from |
+| 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-15 | Accepted exactly when the spec grammar holds; round-trip; a Matrix link names only identifiers that their own parsers accept, and a link kyubi writes reads back as what it was written from; both writers write an identifier with the encoding ruma's writers use ([D23](architecture.md#decision-records)) |
 | 5 | Device-name generator and typed-name checker | `kyubi-core::device_name` | DN-1 to DN-8 | Used only when the user asks for a name: generated names come only from fixed word lists and alphabet; a typed name containing a listed local string is flagged ([D23](architecture.md#decision-records)) |
 | 6 | Log redactor span finder | `kyubi-core::redact` | LR-1 to LR-7 | In every log value, every identifier or secret the grammar matches is replaced by its kind and a caller-supplied tag; bounded output per value ([D22](architecture.md#decision-records)) |
 | 7 | SOCKS5 subset parser and credential map | `kyubi-socks` | SX-1 to SX-11 | Reads no more than declared lengths; only authorised credentials map to an account ([D6](architecture.md#decision-records)) |
@@ -3174,8 +3174,11 @@ with `parse` for a `matrix:` URI, `parse_matrix_to`, `parse_link` for
 either, `format()` and, since 2026-12-05, `format_matrix_to()` and the
 constructors `of_user`, `of_alias`, `of_room` and `of_event` from typed
 identifiers (ID-13, ID-14), for which each typed identifier gained
-`as_bytes()`. Its reasons are a `UriError`. It departs from the sketch
-this section had until 2026-12-05,
+`as_bytes()`. Since 2026-12-07 `format()` writes an identifier with
+`format_matrix_to()`'s encoding (ID-15, specified by the
+verus-specifier; ledger entry "Matrix identifier and URI parsers (the
+`matrix:` writer takes ruma's encoding)"). Its reasons are a `UriError`.
+It departs from the sketch this section had until 2026-12-05,
 `MatrixUri { segments: Vec<Entity>, action: Option<Action>, via: Vec<ServerName> }`:
 its identifiers are UTF-8 bytes with their sigil, proved to be what the
 identifier parser of their kind accepts, and not the typed identifiers,
@@ -3269,6 +3272,11 @@ pub fn parse_user_id(s: &str) -> (r: Result<UserId, IdError>)
   value `m`, `spec_parse_matrix(spec_format(m)) == Ok(m)`. Values are
   compared by what they name, since Verus cannot state the equality of
   two exec values that hold a `Vec`.
+  *Superseded in part on 2026-12-07 by ID-15:* the sentence on which
+  bytes are written as themselves, and with it the percent-encoding of a
+  routing server, described `format` until that day and no longer does.
+  The round trip, its statement and its lemma stand, now over the text
+  ID-15 describes.
 - ID-12. `matrix.to` links (added 2026-12-05).
   `MatrixUri::parse_matrix_to` accepts `https://matrix.to/#/` in any
   ASCII case, an identifier, optionally `/` and an event ID, and
@@ -3315,6 +3323,34 @@ pub fn parse_user_id(s: &str) -> (r: Result<UserId, IdError>)
   fact that its grammar accepts them. There is no constructor for an
   event in a room named by its alias, the form the specification
   deprecates, and none that sets an action.
+- ID-15. The `matrix:` writer takes ruma's encoding (added 2026-12-07;
+  it supersedes the encoding ID-11 described). `MatrixUri::format`
+  writes a byte of an identifier as `format_matrix_to` writes it
+  (ID-13): as itself when it is printable ASCII other than `"`, `#`,
+  `%`, `/`, `<`, `>`, `?`, `\`, `` ` ``, `{` and `}`, and as `%` and two
+  upper-case hexadecimal digits otherwise. A routing server is written
+  as it stands, since its grammar holds no byte a query item cannot. The
+  rest of the text is as ID-11 has it: `matrix:`, the type, `/` and the
+  identifier without its sigil; `/e/` and the event ID without its
+  sigil; then `?`, the `via=` items in order and the action, joined by
+  `&`. That is the text ruma 0.18's `MatrixUri` writes (ruma-common
+  0.21.0, `MatrixId::to_string_with_type`, the `Display` of `MatrixUri`
+  and `PATH_PERCENT_ENCODE_SET`, read in the registry on 2026-12-07), so
+  a `matrix:` URI kyubi writes is the one a plain matrix-rust-sdk client
+  writes ([D23](architecture.md#decision-records)), with the one
+  departure ID-13 has: a `%` in an identifier is written as `%25`, where
+  ruma leaves it and the URI then does not read back. The reason for the
+  change: until 2026-12-07 `format` encoded every byte that is not
+  unreserved in RFC 3986 or `:`, so for an identifier that holds `=`,
+  `+`, `!` or the like kyubi's URI differed from the one every client on
+  ruma writes, which told a reader of the URI which client wrote it.
+  Nothing had sent a `matrix:` URI yet. The property is
+  `lemma_id15_format_writes_what_ruma_writes`, which states the text for
+  a value with at most one of an event, a routing server and an action,
+  piece by piece, and ID-11's round trip, which holds of the new text.
+  `to_encode`, the one encoder left, is an open specification function,
+  so what "as `format_matrix_to` writes it" means is in the lemma's
+  statement.
 
 Event IDs and domain-less room IDs are checked only for sigil,
 non-emptiness and length. kyubi additionally rejects NUL in them (a
@@ -3372,7 +3408,8 @@ the owner to confirm:
   `!`). `format` is unchanged, so a `matrix:` URI kyubi writes differs
   from the one ruma writes for an identifier that holds such a byte.
   Nothing sends a `matrix:` URI yet; before something does, `format`
-  should take the same set ([TODO.md](../TODO.md)).
+  should take the same set ([TODO.md](../TODO.md)). (It took it on
+  2026-12-07, as ID-15.)
 - A `%` in an identifier is written as `%25`, where ruma writes `%`.
 - A value read from a `matrix:` URI with an action is written as a
   `matrix.to` link without it.
@@ -3387,7 +3424,9 @@ nothing calls yet ([TODO.md](../TODO.md)); agreement with ruma's
 parsers, `MatrixUri` and `MatrixToUri` included, which a differential
 property test checks; that `format_matrix_to` writes what ruma's
 `MatrixToUri` writes, which `kyubi-matrix`'s `matrix_to::` tests compare
-on samples.
+on samples; that `format` writes what ruma's `MatrixUri` writes (ID-15),
+which the `id15_` tests of the same file compare on the same samples,
+with and without an action.
 
 **Effort.** 500 to 800 exec lines; 1,500 to 3,000 proof lines; 3 to 5
 weeks. Byte-level grammar proofs are routine but long; ID-2 and ID-11
@@ -9379,7 +9418,7 @@ island lands.
 | Settings resolver | `kyubi-settings` | Random layer stacks against a naive reference resolver written from configuration.md's prose; the worked examples in configuration.md as fixed cases; "a room-scope change never alters an account-only setting" as an executable check |
 | Workspace and layout tree | `kyubi-ui` | Random edit sequences, across regions, conserve the panel set, tile each region, leave docks unchanged under centre-wide operations, leave no dangling, cyclic or self-targeting link, and keep the focused group drawn in full, checked against an independently written model; undo and redo after random edits restore the arrangement with no stale `NodeId` resolving; hand-drawn workspaces from ui-and-keyboard.md with expected `focus_move` (edge steps included) and `open` answers |
 | Key-pool policy | `kyubi-matrix` | Random profiles, account states and settings against a naive reference written from accounts-and-crypto.md's prose; integration tests with two `Client`s against a mock homeserver that the coordinator asks only the returned candidates, in order, calls `get_encryption_info` before `decrypt_event`, never asks an account of another profile, drops pooled rows when the setting turns off or the decrypting account locks, asks for confirmation on reply, quote and react and never on a receipt, that a row refused for sender trust is never pooled, and that a pooled attempt makes no backup request under `encryption.backup_download` `once`, nor under `once-and-per-message` with the proposed mapping |
-| Identifier parsers | `kyubi-matrix` | Differential testing against ruma's parsers on random and corpus inputs, with disagreements reviewed and recorded; the spec appendix's own examples. Built for Matrix links (2026-12-05, `tests/matrix_uri.rs`): the appendix's twelve examples, the reason each refusal gets, `format` read back, and percent-decoded bytes accepted exactly when the standard library calls them UTF-8. Built for the `matrix.to` writer (2026-12-05, `tests/matrix_to.rs`): links to users, aliases, rooms and events with every list of routing servers, each compared with the text ruma's `MatrixToUri` writes and read back by both parsers. The comparison of the parsers with ruma's is not built |
+| Identifier parsers | `kyubi-matrix` | Differential testing against ruma's parsers on random and corpus inputs, with disagreements reviewed and recorded; the spec appendix's own examples. Built for Matrix links (2026-12-05, `tests/matrix_uri.rs`): the appendix's twelve examples, the reason each refusal gets, `format` read back, and percent-decoded bytes accepted exactly when the standard library calls them UTF-8. Built for the `matrix.to` writer (2026-12-05, `tests/matrix_to.rs`): links to users, aliases, rooms and events with every list of routing servers, each compared with the text ruma's `MatrixToUri` writes and read back by both parsers. Built for ID-15 (2026-12-07, the same file): the same identifiers and routing servers written by `format`, each compared with the text ruma's `MatrixUri` writes and read back by both parsers; an action written after the routing servers; `=`, `+` and `!` as themselves, an IPv6 routing server as it stands, and `%` as `%25` where ruma leaves it. The comparison of the parsers with ruma's is not built |
 | Device names | `kyubi-matrix` | Every output over many index pairs is in the reviewed word lists; typed names built from a seeded MXID, host name and user name in mixed case are flagged |
 | Log redactor | `kyubi` (the binary's log setup) | A corpus of realistic log values with seeded identifiers and tokens; a recording sink showing that every value of every JSON Lines record (fields, span fields, message) passed through the redactor and every name came out unchanged; nothing seeded survives in any value; placeholders stay readable; no event or field name in the registry matches component 4's grammars |
 | kyubi-socks | `kyubi-tor` | Handshake bytes recorded from reqwest's SOCKS5 client as fixtures; random and truncated inputs; a fuzz target on `feed` |

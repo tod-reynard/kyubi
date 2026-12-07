@@ -165,3 +165,133 @@ fn id14_a_constructed_value_round_trips_as_a_matrix_uri() {
     assert_eq!(read.action(), None);
     assert_eq!(read.via(), uri.via());
 }
+
+/// The `matrix:` URI kyubi writes for `uri` reads back, through kyubi's
+/// parser, as what `uri` names, action included (ID-11), and ruma reads it
+/// as a `matrix:` URI too.
+fn assert_uri_reads_back(uri: &MatrixUri, text: &str) {
+    let read = MatrixUri::parse(text).expect("kyubi reads its own URI");
+    assert_eq!(read.kind(), uri.kind(), "{text}");
+    assert_eq!(read.id(), uri.id(), "{text}");
+    assert_eq!(read.event(), uri.event(), "{text}");
+    assert_eq!(read.action(), uri.action(), "{text}");
+    assert_eq!(read.via(), uri.via(), "{text}");
+    assert!(ruma::MatrixUri::parse(text).is_ok(), "{text}");
+}
+
+/// ID-15, D23: a `matrix:` URI for a user and for a room by an alias is the
+/// one ruma writes.
+#[test]
+fn id15_user_and_alias_uris_are_the_ones_ruma_writes() {
+    for text in USERS {
+        let uri = MatrixUri::of_user(&UserId::parse(text).expect("a user ID"));
+        let written = uri.format();
+        let ruma = <&ruma::UserId>::try_from(text).expect("a user ID ruma accepts");
+        assert_eq!(written, ruma.matrix_uri(false).to_string());
+        assert_uri_reads_back(&uri, &written);
+    }
+    for text in ALIASES {
+        let uri = MatrixUri::of_alias(&RoomAlias::parse(text).expect("an alias"));
+        let written = uri.format();
+        let ruma = <&ruma::RoomAliasId>::try_from(text).expect("an alias ruma accepts");
+        assert_eq!(written, ruma.matrix_uri(false).to_string());
+        assert_uri_reads_back(&uri, &written);
+    }
+}
+
+/// ID-15, D23: a `matrix:` URI for a room by its ID and for an event, with
+/// every list of routing servers, is the one ruma writes.
+#[test]
+fn id15_room_and_event_uris_are_the_ones_ruma_writes() {
+    for room_text in ROOMS {
+        let room = RoomId::parse(room_text).expect("a room ID");
+        let ruma_room = <&ruma::RoomId>::try_from(room_text).expect("a room ID ruma accepts");
+        for via in VIAS {
+            let uri = MatrixUri::of_room(&room, &servers(via));
+            let written = uri.format();
+            let want = ruma_room
+                .matrix_uri_via(ruma_servers(via), false)
+                .to_string();
+            assert_eq!(written, want);
+            assert_uri_reads_back(&uri, &written);
+            for event_text in EVENTS {
+                let event = EventId::parse(event_text).expect("an event ID");
+                let uri = MatrixUri::of_event(&room, &event, &servers(via));
+                let written = uri.format();
+                let ruma_event =
+                    <&ruma::EventId>::try_from(event_text).expect("an event ID ruma accepts");
+                let want = ruma_room
+                    .matrix_event_uri_via(ruma_event, ruma_servers(via))
+                    .to_string();
+                assert_eq!(written, want);
+                assert_uri_reads_back(&uri, &written);
+            }
+        }
+    }
+}
+
+/// ID-15, D23: an action is written after the routing servers, as ruma
+/// writes it, wherever it stood in the URI that was read.
+#[test]
+fn id15_an_action_is_written_after_the_routing_servers() {
+    let joined = MatrixUri::parse(
+        "matrix:roomid/somewhere:example.org?action=join&via=a.example&via=b.example",
+    )
+    .expect("a matrix: URI");
+    let written = joined.format();
+    let room = <&ruma::RoomId>::try_from("!somewhere:example.org").expect("a room ID");
+    assert_eq!(
+        written,
+        room.matrix_uri_via(ruma_servers(&["a.example", "b.example"]), true)
+            .to_string()
+    );
+    assert_eq!(
+        written,
+        "matrix:roomid/somewhere:example.org?via=a.example&via=b.example&action=join"
+    );
+    assert_uri_reads_back(&joined, &written);
+
+    let chat = MatrixUri::parse("matrix:u/alice:example.org?action=chat").expect("a matrix: URI");
+    let user = <&ruma::UserId>::try_from("@alice:example.org").expect("a user ID");
+    assert_eq!(chat.format(), user.matrix_uri(true).to_string());
+
+    let alias = MatrixUri::parse("matrix:r/somewhere:example.org?action=join").expect("a URI");
+    let ruma_alias = <&ruma::RoomAliasId>::try_from("#somewhere:example.org").expect("an alias");
+    assert_eq!(alias.format(), ruma_alias.matrix_uri(true).to_string());
+}
+
+/// ID-15: the bytes `format` encoded until 2026-12-07 and ruma leaves stand
+/// as themselves; a routing server is written as it stands; and a `%` in an
+/// identifier is written as `%25`, where ruma leaves it, so that the URI
+/// reads back as the identifier.
+#[test]
+fn id15_marks_stand_as_themselves_and_a_percent_sign_is_encoded() {
+    let marks =
+        MatrixUri::of_user(&UserId::parse("@a.b=c_d-e/f+g:matrix.example.org").expect("a user ID"));
+    assert_eq!(
+        marks.format(),
+        "matrix:u/a.b=c_d-e%2Ff+g:matrix.example.org"
+    );
+
+    let room = RoomId::parse("!a!b=c+d:example.org").expect("a room ID");
+    let via = servers(&["[2001:db8::1]:8448", "example.org"]);
+    let written = MatrixUri::of_room(&room, &via).format();
+    assert_eq!(
+        written,
+        "matrix:roomid/a!b=c+d:example.org?via=[2001:db8::1]:8448&via=example.org"
+    );
+
+    let text = "@50%off:example.org";
+    let uri = MatrixUri::of_user(&UserId::parse(text).expect("a user ID"));
+    let written = uri.format();
+    assert_eq!(written, "matrix:u/50%25off:example.org");
+    let read = MatrixUri::parse(&written).expect("kyubi reads its own URI");
+    assert_eq!(read.id(), text.as_bytes());
+    // The one departure from ruma, which leaves the `%` and so writes a URI
+    // that does not read back as this identifier.
+    let ruma = <&ruma::UserId>::try_from(text).expect("a user ID ruma accepts");
+    assert_eq!(
+        ruma.matrix_uri(false).to_string(),
+        "matrix:u/50%off:example.org"
+    );
+}
