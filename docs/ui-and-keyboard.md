@@ -1465,7 +1465,7 @@ The single chords at the end of the table (`ctrl-tab`, `alt-1..9`,
 | `ctrl-w shift-o` | close every other group of the region (other regions are untouched) | `close_others` | yes |
 | `ctrl-w o`, `ctrl-w z` | toggle zoom | `toggle_zoom` | yes |
 | `ctrl-w shift-c` | collapse the group to a strip, focusing the region's previous group, or expand it | `collapse`, `restore` | yes |
-| `ctrl-w shift-t` | move the active panel to a new window | `transfer` | yes |
+| `ctrl-w shift-t` | move the active panel to a new window | `transfer_within` | yes |
 | `ctrl-w u` / `ctrl-w shift-u` | undo / redo the last layout change | `undo`, `redo` | yes |
 | `ctrl-w =` | equalize every split of the region | `equalize` | yes |
 | `ctrl-w <` / `ctrl-w >` | narrower / wider by `RESIZE_STEP`; in a side dock with no horizontal split, the dock by 2 em | `resize`, `resize_dock` | yes |

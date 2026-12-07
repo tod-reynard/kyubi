@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Storage decisions: whether a directory's access-control list or its Unix
 //! mode is acceptable, which store holds kyubi's secrets, the label and order
-//! of a new account, what to do about the state key at startup, and where a
-//! session is written (D14, D26, D32).
+//! of a new account, what to do about the state key at startup, where a
+//! session is written, and how an account is removed (D14, D26, D32).
 //!
-//! Properties ST-1 to ST-12. The shell reads the facts, which is I/O: the
+//! Properties ST-1 to ST-12 here, and ST-13 to ST-17, the removal of an
+//! account, in the submodule `removal` ([`Removals`]). For the first
+//! twelve the shell reads the facts, which is I/O: the
 //! DACL through `kyubi-platform`, a directory's mode bits on Unix
 //! ([`mode_acceptable`], ST-11 and ST-12), whether a harness file exists, the
 //! `privacy.at_rest.key_storage` setting, whether a keyring store opens, the
