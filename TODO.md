@@ -900,7 +900,11 @@ What M6 built is under Done. What is left of the rules in
       [verification.md](docs/verification.md#decisions-without-a-section-yet),
       roughly 30 of them. Each needs its owning design document read
       first, then numbered properties written in its component's
-      section. Done when the list is empty.
+      section. Written 2026-12-07 and off the list: timeline selection,
+      the `VectorDiff` splices and the back-pagination trigger
+      ([§36](docs/verification.md#36-timeline-list), TL-1 to TL-14;
+      specified, with the selection's proofs open). Done when the list
+      is empty.
 
 - [ ] Verified islands in the shell crates (D18): timeline merging and
       local-echo reconciliation, the SOCKS handshake in `kyubi-tor` (the
@@ -1971,12 +1975,17 @@ What is left:
       changes what the rows show; reveal the row at the place answered
       and pause or resume following the tail by `newest`;
     - one `PageWatch` for each timeline shown, a new one for a timeline
-      built again: `step` after a scroll (with the scroll event's
-      `visible_range.start`), a move of the selection, a batch and an
-      answer; one paginate command for each step that asks, with its
-      outcome reported by `answered`, a failure included; `replaced` for
-      each batch `refills_first_screen` answers for. The actor has to
-      report the outcome of a paginate command, which it does not today;
+      built again: `step` after a scroll event, a move of the selection
+      and a batch that changed the rows, and at no other time (not after
+      an answer, or a failed page would be asked for again at once; not
+      on a frame); `first_visible` is the latest scroll event's
+      `visible_range.start` and `None` once the rows have changed since
+      that event (GPUI's `logical_scroll_top` is no substitute: at the
+      tail of a bottom-aligned list it gives the row count); one
+      paginate command for each step that asks, with its outcome
+      reported by `answered`, a failure included; `replaced` for each
+      batch `refills_first_screen` answers for. The actor has to report
+      the outcome of a paginate command, which it does not today;
     - the tail state for read receipts (`FocusFacts::at_tail`) is a fact
       read from the list (`ListState::is_following_tail`), not a rule of
       §36;

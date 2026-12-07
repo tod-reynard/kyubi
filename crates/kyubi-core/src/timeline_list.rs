@@ -524,7 +524,9 @@ pub struct Selected {
 /// What a panel shows, for the back-pagination trigger.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct PageSeen {
-    /// The place of the first row on screen, when the list has said so.
+    /// The place of the first row on screen, as the list's latest scroll
+    /// event gave it. `None` before the first such event, and again once
+    /// the list's rows have changed since it: the place is then stale.
     pub first_visible: Option<usize>,
     /// The place of the selected row, when one is selected.
     pub selected: Option<usize>,
@@ -998,9 +1000,17 @@ impl PageWatch {
 
     /// Decides whether a timeline panel asks its account's actor for older
     /// rows now. `seen` is what the panel shows: the place of the first row
-    /// on screen, when the list has said so, and the place of the selected
-    /// row. The shell asks after a scroll, a move of the selection, a batch
-    /// of diffs and an answer.
+    /// on screen, as the list's latest scroll event gave it and only while
+    /// the rows are as they were then, and the place of the selected row as
+    /// it is now.
+    ///
+    /// The shell asks after a scroll event, after a move of the selection
+    /// and after a batch of diffs that changed the rows, and at no other
+    /// time: not after an answer, and not on a timer or a frame. So a
+    /// request goes out only on something the user did or on rows that
+    /// arrived, a failed request is not asked for again by its own answer,
+    /// and a place on screen that the rows have since moved away from asks
+    /// for nothing.
     ///
     /// - TL-11: a page is asked for exactly when no request is outstanding,
     ///   the start of the timeline is not reached, and the first row on
@@ -1042,7 +1052,8 @@ impl PageWatch {
     /// Notes the actor's answer to a request for older rows.
     ///
     /// - TL-12: the answer ends the outstanding request, whatever it says,
-    ///   so a failed request may be asked for again at the next step.
+    ///   so a failed request may be asked for again at a later step. The
+    ///   shell does not step the watch because an answer came.
     /// - TL-13: the start of the timeline counts as reached when the answer
     ///   says so and the list was not replaced since the request was asked
     ///   for. An answer nobody waits for changes nothing.

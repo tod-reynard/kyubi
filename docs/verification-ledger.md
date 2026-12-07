@@ -11917,3 +11917,19 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   three small passes and two that use the first, written so that each
   exec loop mirrors one pass; the lemmas then say what the passes mean,
   which is what a reader should check against section 36.
+
+  Corrected later on 2026-12-07, in the commit after the frozen spec:
+  the harness's advisor tool reviewed the three frozen specifications
+  once more after they were committed and found that the documentation
+  of `PageWatch::step`, section 36 and TODO.md told the shell to step
+  the watch after an answer as well. With that, a failed page would have
+  been asked for again at once, without end, and a first row on screen
+  noted before a page arrived would have asked for the next page with no
+  one scrolling. The watch's own properties (TL-11 to TL-13) hold either
+  way, and the shell test of the watch cannot see who steps it, so
+  neither showed it. The correction is wording alone: the shell steps
+  after a scroll event, a move of the selection and a batch that changed
+  the rows, never because an answer came, and gives the first row on
+  screen only while the rows are as they were at the scroll event that
+  gave it. No specification function, `requires` or `ensures` changed,
+  and the gate's counts are the same.

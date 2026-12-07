@@ -8953,12 +8953,13 @@ stay in the shell. A `ListCall` is the call the shell makes on the
 stable key in its timeline, the shell's interned integer, and what it
 shows, as the shell already reports it for KS-35. The selection is kept
 as the key of the selected row. A `PageSeen` is what the panel shows:
-the place of the first row on screen, when the list has said so (its
-scroll event's `visible_range.start`), and the place of the selected
-row. A `PageOutcome` is the actor's answer to a request for older rows,
-with what matrix-sdk-ui's `paginate_backwards` returned ("whether we hit
-the start of the timeline", 0.20.0, `timeline/pagination.rs`, read
-2026-12-07).
+the place of the first row on screen, as the list's latest scroll event
+gave it (`visible_range.start`), and none before the first such event
+and once the rows have changed since it; and the place of the selected
+row as it is now. A `PageOutcome` is the actor's answer to a request for
+older rows, with what matrix-sdk-ui's `paginate_backwards` returned
+("whether we hit the start of the timeline", 0.20.0,
+`timeline/pagination.rs`, read 2026-12-07).
 
 **Properties.**
 
@@ -9125,9 +9126,20 @@ draws today.
    keeps what it handed out (SA-13): the design passed the flag in. The
    shell then cannot ask twice by losing track of its own flag.
 10. TL-12: a failed request is asked for again at the next step near the
-    start, with no delay of the core's. Steps follow a scroll, a move of
-    the selection, a batch and an answer, so a homeserver that fails is
-    asked once more for each of those and never twice at once.
+    start, with no delay of the core's. A step follows a scroll event, a
+    move of the selection or a batch that changed the rows, and never an
+    answer alone, so a homeserver that fails is asked once more for each
+    thing the user does or each batch that arrives, never by its own
+    failure and never twice at once. The first row on screen counts only
+    while the rows are as they were at the scroll event that gave it:
+    after a batch it is none until the list scrolls again, so a page
+    that put rows in front does not ask for the next one by itself. The
+    selected row's place is read anew and does count, so `g g` goes on
+    loading while the oldest row stays near the start. As first frozen
+    on 2026-12-07 this reading had the watch stepped after an answer
+    too, which would have asked again at once after every failure; the
+    functions' documentation and this section were corrected the same
+    day, and no specification function or `ensures` changed.
 11. TL-13: an answer to a request the list was replaced under does not
     mark the start reached, and an answer nobody waits for is ignored.
 12. The rows the actor loads by itself, the first screen when a timeline
@@ -9163,15 +9175,18 @@ gets its id back (`controller/state_transaction.rs`); and a clear does
 not reset the counter the ids come from (`controller/metadata.rs`), so
 the rows of a refilled timeline have new ids. For the watch: that the
 panel keeps one watch for each timeline it shows and a new one for a
-timeline built again; that it steps the watch with the first row on
-screen as the list's last scroll event gave it and with the selected
-row's place; that it sends one request for each step that asks and
-reports that request's outcome with `answered`, a failure included, and
-no other request's; that it calls `replaced` for every batch
-`refills_first_screen` answers for; and that `paginate_backwards`
-reports the start truthfully. Whether the timeline is "at its tail" for
-a read receipt (SA-2) is not decided here: it is a fact the panel reads
-from the list (`ListState::is_following_tail`, or its scroll event's
+timeline built again; that it steps the watch after a scroll event, a
+move of the selection and a batch that changed the rows, and at no other
+time, an answer included; that it gives the first row on screen as the
+list's latest scroll event gave it and gives none once the rows have
+changed since, and gives the selected row's place as it is; that it
+sends one request for each step that asks and reports that request's
+outcome with `answered`, a failure included, and no other request's;
+that it calls `replaced` for every batch `refills_first_screen` answers
+for; and that `paginate_backwards` reports the start truthfully. Whether
+the timeline is "at its tail" for a read receipt (SA-2) is not decided
+here: it is a fact the panel reads from the list
+(`ListState::is_following_tail`, or its scroll event's
 `is_following_tail`), and no rule of this section derives it from the
 visible range. By the arithmetic of `gpui-pre` 0.3.14's
 `StateInner::visible_range` (read 2026-12-07, not run), the range's end
