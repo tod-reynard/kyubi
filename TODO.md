@@ -1107,6 +1107,24 @@ What M6 built is under Done. What is left of the rules in
     - The tests of `kyubi-media`'s `tests/processing.rs` run first in
       CI. Three readings of the action are
       [Q161](docs/open-questions.md#for-the-user).
+  - The saved-file name
+    ([verification.md §17](docs/verification.md#17-attachment-decisions),
+    AT-18 and AT-19; ledger entry "Attachment decisions (the saved-file
+    name)"; commit "Freeze the spec of AT-18 and AT-19").
+    - For the verus-prover: four items of
+      `kyubi-core::attachment::saved` fail, each on body obligations
+      alone: `trimmed_len`, `saved_name`,
+      `lemma_at18_the_extension_is_the_sniffed_types` and
+      `lemma_at19_never_a_name_the_shell_interprets`.
+      `shell_interpreted` verifies as committed. vstd's
+      `encode_utf8_concat` gives the bytes of an appended extension.
+    - For the shell: no "Save as" exists. When it does, the save dialog
+      pre-fills what `saved_name` answers for the type sniffed from the
+      file's bytes and the name the event carries, and the shell
+      compares no extension itself. The tests of `kyubi-media`'s
+      `tests/saved.rs` run first in CI. Which further extensions the
+      shell interprets, and whether the rest of the name is cleaned, are
+      [Q162](docs/open-questions.md#for-the-user).
 
 - [ ] Verified islands in the shell crates (D18): timeline merging and
       local-echo reconciliation, the SOCKS handshake in `kyubi-tor` (the

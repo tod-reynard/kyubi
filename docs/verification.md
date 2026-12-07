@@ -113,7 +113,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-20 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the pinned tab and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it; a tab whose space is gone gives way to the pinned tab, and not while the list of spaces is only being replaced, through which the tab strip keeps the tabs it draws; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)) |
 | 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-11 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-8 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded |
-| 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-17 | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory; an item kyubi cannot clean is asked about or refused, never sent silently with what its parse found; a stripped image keeps only the parts on its format's keep list and nothing after its end; the one EXIF block kyubi writes holds the orientation alone |
+| 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-19 | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory; an item kyubi cannot clean is asked about or refused, never sent silently with what its parse found; a stripped image keeps only the parts on its format's keep list and nothing after its end; the one EXIF block kyubi writes holds the orientation alone; the name a save dialog offers for an inbound file takes its extension from the sniffed type and is never one the shell interprets |
 | 18 | Account state | `kyubi-core::account_state` | AS-1 to AS-8 | An `UnknownToken` error always ends in a state that neither syncs nor sends, soft only when the server said so; a signed-out account stays signed out, and no sync report starts an account that does not sync or send |
 | 19 | Data root and automation gate | `kyubi-core::dirs` | DR-1 to DR-4, AG-1 to AG-8 | An override always shows the portable indicator, the environment never redirects a release build, the automation endpoint never starts outside an isolated harness root, and it shows text, log values, pixels or the OS accessibility tree in clear only under a `RevealPermit`, issued only while every account the session holds is on the harness allowlist |
 | 20 | Storage decisions | `kyubi-core::storage` | ST-1 to ST-12 | ACLs are accepted only when owner-only, and a Unix mode only when neither the group nor everyone else has a permission bit; secrets go to the fixture store exactly under the harness and never beside the OS keyring; a fresh state key never silently drops a registry |
@@ -380,7 +380,7 @@ existing one:
 | The navigator's tabs for an account, which rooms a tab lists, which memberships count as having left a room, the tab kept when the account's spaces change, which accounts are offered for a space edit and which of them is shown, what a space without a level for `m.space.child` asks of them, and the `SpaceEditPermit` | [14. Room list](#14-room-list) | [D38](architecture.md#decision-records), [D59](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#spaces-across-accounts) |
 | Which-key entries and hint labels | [15. Keyboard tools](#15-keyboard-tools) | [ui-and-keyboard.md](ui-and-keyboard.md#keyboard-tools-which-key-palette-switcher-hints) |
 | The rich-text sanitizer's allowlist and limits | [16. Rich-text sanitizer](#16-rich-text-sanitizer) | [ui-and-keyboard.md](ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model) |
-| Neutral attachment names, `body` and `filename`, fixed-language generated text, the attachment send permit; what is done with an attachment (re-encode, strip, leave as it is, ask, refuse), which segments, chunks and blocks of a stripped image are kept, the flags of a stripped WebP file, the orientation transform and the orientation block kyubi writes | [17. Attachment decisions](#17-attachment-decisions) | [privacy-and-security.md](privacy-and-security.md#core-and-shell) |
+| Neutral attachment names, `body` and `filename`, fixed-language generated text, the attachment send permit; what is done with an attachment (re-encode, strip, leave as it is, ask, refuse), which segments, chunks and blocks of a stripped image are kept, the flags of a stripped WebP file, the orientation transform and the orientation block kyubi writes; the name the save dialog offers for an inbound file | [17. Attachment decisions](#17-attachment-decisions) | [privacy-and-security.md](privacy-and-security.md#core-and-shell) |
 | The account actor's state: where it starts, and what a report of the sync service, an `UnknownToken` error and the actor's shutdown make of it | [18. Account state](#18-account-state) | [accounts-and-crypto.md](accounts-and-crypto.md#states), [Token refresh and server-side sign-out](accounts-and-crypto.md#token-refresh-and-server-side-sign-out) |
 | Where a run's log filter comes from | [21. Log filter source](#21-log-filter-source) | [architecture.md, D34](architecture.md#decision-records) |
 | The `auto` account marker colour; moving a navigator list's selection | [22. Account markers and selection moves](#22-account-markers-and-selection-moves) | [accounts-and-crypto.md](accounts-and-crypto.md#account-markers), [D38](architecture.md#decision-records) |
@@ -420,14 +420,17 @@ may be written in a shell crate meanwhile:
   Tor bridge, pausing and resuming, an unsupported server, signing in
   again), if that document places them in the core; the three it takes
   are component 18 since 2026-12-05;
-- from [privacy-and-security.md](privacy-and-security.md): the
-  saved-file name and extension rule (the Unix mode-bit predicate landed
-  as ST-11 and ST-12 of component 20 on 2026-12-07; the isolated-slot
-  mapping, the ICE server filter, whether a homeserver URL preview is
-  requested and whether one media item autoloads as EG-21 to EG-24 of
-  component 13 the same day; and what to do with an attachment, the keep
-  allow-lists, the orientation transform and the eight synthetic EXIF
-  byte strings as AT-9 to AT-17 of component 17 the same day);
+- from [privacy-and-security.md](privacy-and-security.md): none since
+  2026-12-07. The Unix mode-bit predicate landed as ST-11 and ST-12 of
+  component 20; the isolated-slot mapping, the ICE server filter,
+  whether a homeserver URL preview is requested and whether one media
+  item autoloads as EG-21 to EG-24 of component 13; what to do with an
+  attachment, the keep allow-lists, the orientation transform and the
+  eight synthetic EXIF byte strings as AT-9 to AT-17 of component 17;
+  and the saved-file name and extension rule as AT-18 and AT-19 of
+  component 17. Two decisions of the image pipeline that the design does
+  not list have no section: the size an image is scaled to and the
+  format it is encoded in ([TODO.md](../TODO.md));
 - from [features-and-mscs.md](features-and-mscs.md): module-side
   aggregation (whether a gate change means an open timeline is built
   again landed as EF-11 of component 30 on 2026-12-05; the check of each
@@ -6534,9 +6537,11 @@ permit. The rest of that table (strip, re-encode, ask or refuse; the
 keep allow-lists; the orientation transform) is listed under
 [Decisions without a section yet](#decisions-without-a-section-yet).
 (Since 2026-12-07 it is specified here too, as AT-9 to AT-17: "The
-processing step" below.) `kyubi-media` sniffs, decodes, re-encodes and
-re-parses, and converts what the independent parser found into the plain
-inventory this component decides on (a candidate island,
+processing step" below. The saved-file name of
+[Saved files and data directories](privacy-and-security.md#saved-files)
+follows it as AT-18 and AT-19.) `kyubi-media` sniffs, decodes,
+re-encodes and re-parses, and converts what the independent parser found
+into the plain inventory this component decides on (a candidate island,
 [Verified islands](#verified-islands)). The same rules cover every
 upload path: message attachments, profile, room and space avatars,
 image-pack images and stickers. Every rule here is **proposed**.
@@ -6857,6 +6862,67 @@ for AT-9 to AT-17, for the owner to confirm. The first three are
   mark an image as sent from kyubi, as the design accepts for the
   encoder's tables.
 
+**The saved-file name (added 2026-12-07).** The sender chooses an
+inbound file's name and extension, so "Save as" never takes them as
+given
+([Saved files and data directories](privacy-and-security.md#saved-files)).
+The name the save dialog pre-fills is
+`kyubi-core::attachment::saved_name`, specified on 2026-12-07 by the
+verus-specifier (ledger entry "Attachment decisions (the saved-file
+name)"); its proofs are the verus-prover's, and nothing calls it yet: no
+"Save as" exists.
+
+*Sketch (as specified):*
+
+```rust
+pub fn saved_name(sniffed: Sniffed, offered: &str) -> (name: String)
+    ensures name@ == spec_saved_name(sniffed, offered@),
+            !spec_shell_interpreted(encode_utf8(name@)),
+            name@.len() > 0;
+```
+
+`sniffed` is the type sniffed from the file's bytes (AT-1's `Sniffed`),
+and `offered` the name the sender's event carries.
+
+- AT-18. The extension is the sniffed type's. For a type on AT-1's
+  allow-list the name ends in that type's extension: it is the offered
+  name when that already ends in it, in any ASCII case, and the offered
+  name with a full stop and the extension appended otherwise. Nothing is
+  taken away from the offered name, so the user sees what the sender
+  called the file. An offered name that is empty once the dots and
+  spaces at its end are gone gives the neutral name of the sniffed type
+  (AT-1). For a type without an entry the name is the offered one, or
+  the offered one with `.bin` (AT-19).
+- AT-19. Never a name the shell interprets. A name is one the shell
+  interprets when, without the dots and spaces it ends in, it ends in
+  `.lnk`, `.url`, `.library-ms`, `.searchconnector-ms`, `.scf` or
+  `.desktop`, in any ASCII case. No answer of `saved_name` is such a
+  name, whatever was sniffed and whatever was offered. For a type
+  without an entry, an offered name of that kind gets `.bin` appended;
+  for a type with one, the name ends in an extension of the allow-list,
+  none of which the shell interprets.
+
+Readings made on 2026-12-07, for the owner to confirm:
+
+- The design names four extensions and "inferred, `.scf`, `.desktop` and
+  the like". The core's list is those six. Which further types belong on
+  it is [Q162](open-questions.md#for-the-user).
+- The extension is appended, never put in place of the offered one:
+  `photo.png` whose bytes are a JPEG becomes `photo.png.jpg`. The design
+  says where the extension comes from and not what becomes of the old
+  one.
+- Dots and spaces at the end of a name do not hide an extension, since
+  Windows drops them when it creates the file: `x.lnk.` and `x.lnk` get
+  `.bin` too.
+- A file of a type without an entry keeps any other extension it was
+  offered with, `.exe` included: the design appends `.bin` for the types
+  the shell reads on sight, and such a file still gets its
+  `Zone.Identifier`.
+- Nothing else of the name is judged: a path separator, a control
+  character, a right-to-left override, a reserved device name, the
+  name's length. The save dialog shows the name, and the user picks the
+  place.
+
 **Not proved.** That the sniffed type is right; that the independent
 parser finds everything the file holds (the reason it is independent of
 the writer); that the bytes `kyubi-media` uploads are the bytes it
@@ -6888,7 +6954,12 @@ the pixels with the `image` crate (EX-3), and inserts the block where
 the format's reader will find it; that the re-parse leaves out of the
 inventory only a block `orientation_of_block` recognises; and the size
 an image is scaled to and the format it is encoded in, which have no
-core function yet ([TODO.md](../TODO.md)).
+core function yet ([TODO.md](../TODO.md)). For AT-18 and AT-19: that a
+"Save as" exists and pre-fills what `saved_name` answers; that the type
+passed was sniffed from the file's own bytes; what the user then types
+over the name; that the operating system reads a name's extension as the
+rule does (the trimming of dots and spaces is Windows's, inferred and
+not tested); and every other way a name can mislead.
 
 **Effort.** 150 to 300 exec lines; 450 to 1,000 proof lines; 1 to 2
 weeks.
@@ -9893,7 +9964,7 @@ island lands.
 | Room list | `kyubi-matrix`, `kyubi-ui` (the kept tab over batches) | One account's lists (two top-level spaces, a subspace, a room in two spaces, rooms the account left) against a naive reading of the actor's tab filter; the tab order and the kept tab; the candidates for a space edit under every combination of membership, power level and creator flags, and a permit only for an offered account; for RL-16, every kind of last change after nothing, a clear or an append, for three tabs and three lists of spaces, and in `kyubi-ui` (`nav_tab::tests`) the SDK's clear and append applied to the mirror of an account's spaces in one batch and in two, with the space kept, gone, and the last one gone; for RL-20 (`room_list::rl20_`), that the strip holds exactly when the navigator waits, and over every run of up to three batches from nine, applied to a plain list, that the strip is the list as it stood after the last batch that settled it and that the tab browsed is always one of the strip's tabs |
 | Keyboard tools | `kyubi-ui` | Recorded GPUI binding sets for which-key; random target counts and alphabets for hint labels, with every narrowing path. Built for hint mode (2026-12-05, `hint_tests`): fourteen target counts under five alphabets with the label length worked out apart, reading order against a sort, and every label typed letter by letter |
 | Rich-text sanitizer | `kyubi-ui` | A corpus of real and hostile `formatted_body` HTML through the actual parser; the spec's examples; fuzzed node trees |
-| Attachment decisions | `kyubi-media` | Every sniffed type gives a name in the reviewed set; original names seeded with dates, languages and counters never appear in `body` or `filename` unless kept; generated text is identical under every UI language; a corpus of photos, videos and documents with known metadata, through the real parsers, where no permit is issued for an unclean or unparsable item without a confirmation. Built for AT-9 to AT-17 (2026-12-07, `tests/processing.rs`): every combination of the action's inputs against the design's sentences written as code, with an unprocessed item's action compared with what `attachment_permit` answers; every JPEG marker code against the markers by name; PNG and WebP types and GIF blocks kept, dropped and misspelt; the `VP8X` flags for every byte; every list of up to five verdicts against a walk that stops at the first end; every orientation value against the `image` crate's `Orientation::from_exif`; and the eight blocks read back by `image`'s `Orientation::from_exif_chunk` and recognised, and not once a byte changes. The corpus through the real parsers waits for `kyubi-media` |
+| Attachment decisions | `kyubi-media` | Every sniffed type gives a name in the reviewed set; original names seeded with dates, languages and counters never appear in `body` or `filename` unless kept; generated text is identical under every UI language; a corpus of photos, videos and documents with known metadata, through the real parsers, where no permit is issued for an unclean or unparsable item without a confirmation. Built for AT-9 to AT-17 (2026-12-07, `tests/processing.rs`): every combination of the action's inputs against the design's sentences written as code, with an unprocessed item's action compared with what `attachment_permit` answers; every JPEG marker code against the markers by name; PNG and WebP types and GIF blocks kept, dropped and misspelt; the `VP8X` flags for every byte; every list of up to five verdicts against a walk that stops at the first end; every orientation value against the `image` crate's `Orientation::from_exif`; and the eight blocks read back by `image`'s `Orientation::from_exif_chunk` and recognised, and not once a byte changes. The corpus through the real parsers waits for `kyubi-media`. Built for AT-18 and AT-19 (2026-12-07, `tests/saved.rs`): 347 offered names (plain, blank, each shell-interpreted extension in three spellings behind dots and spaces and after another extension) under every sniffed type and none, against the rule written with the standard library's string functions, with each answer checked not to be a name the shell interprets |
 | Account state | `kyubi-matrix` | Every state under every step against tables written from the prose; every run of four events from every state for AS-4 and AS-8; the states entered from `Starting`; the actor's `StateCell` driven through soft and hard rejections from every state the actor enters, publishing the core's answer each time (`tests/account_state.rs`, 2026-12-05). Open: a running actor against a mock server whose `UnknownToken`, soft and hard, stops sync and sending |
 | Pending invites | `kyubi-matrix` | Random runs of the four inputs against a naive model written from accounts-and-crypto.md's prose: no send without a user input, without history only after a reported failure, no key for two invites; an actor test with a share made to fail that nothing is sent until a choice, that each choice sends once, and that an unknown key and a second outcome do nothing |
 | Verification actions | `kyubi-matrix`, `kyubi-ui` (the panel) | Every pair of a request state and a SAS state against the table; an actor test that a command its step does not take reaches no SDK call, `Cancel` after a finished SAS included; the SDK's own flow driven to each state, checking that every action the table allows there is one the SDK call acts on |

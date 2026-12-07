@@ -12676,3 +12676,101 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: the frozen-spec commit fails `just verify` on purpose, with
   the seven items above beside those the earlier commits of this task
   leave open; its message gives the count.
+
+### 2026-12-07, Attachment decisions (the saved-file name), partly verified
+
+- **Component and properties**:
+  [17. Attachment decisions](verification.md#17-attachment-decisions),
+  in a new submodule of `kyubi-core::attachment`, `saved`. This entry
+  continues the one before it; the decision was the last of
+  privacy-and-security.md's among those without a section. Attempted,
+  both new: AT-18 and AT-19.
+  - AT-18 and AT-19 are `saved_name` over the sniffed type and the
+    offered name, with `spec_saved_name`, `spec_shell_interpreted` and
+    `spec_trimmed` over the name's UTF-8 bytes;
+    `lemma_at18_the_extension_is_the_sniffed_types` and
+    `lemma_at19_never_a_name_the_shell_interprets`.
+
+  No existing specification changed. `network`'s `ends_with_folded`
+  became visible to the crate, so the module compares extensions with
+  what NP-1 proved.
+
+  Proved at the frozen-spec commit: the private `shell_interpreted`. Not
+  proved, left to the verus-prover, each failing on body obligations
+  alone: the private `trimmed_len` (a loop with a `decreases` and no
+  invariant), `saved_name`, and both lemmas. So neither property is
+  proved yet.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)); harness and effort as in
+    the first entry of this task, "Storage decisions (the Unix mode)".
+    The advisor (second call, as in NP-9's entry) said of this one: to
+    state the property on the final name, that for every input it never
+    ends, after trailing dots and spaces, in a shell-interpreted
+    extension; and that "and the like" needs a fixed list and a
+    question. The agent had planned the property on the offered name's
+    extension alone.
+  - Proof: none yet.
+
+- **Size**: 87 exec lines and 171 proof lines (89 spec, 82 proof, which
+  are the functions' clauses and the lemmas' statements), ratio 2.0, in
+  the new file. Counted by the script of the two entries before this
+  one.
+
+- **Effort**: about an hour in the session of the first entry of this
+  task, with its documents and tests. Drafted with the processing step's
+  modules; of the 15 errors of that first run four were this module's.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none new.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the specifier checked
+  the specification against:
+  - the design's sentences
+    ([Saved files and data directories](privacy-and-security.md#saved-files)):
+    the extension "comes from the same allow-list keyed by the sniffed
+    MIME type that neutral names use", and a file whose type the shell
+    interprets "is saved with `.bin` appended";
+  - AT-19 by cases, read and not proved: a blank name gives a neutral
+    name, which ends in an allow-list extension or `.bin`; a type with
+    an entry gives a name that ends in that entry's extension; a type
+    without one gives the offered name, which is not interpreted, or the
+    offered name with `.bin`. No name ends in two of these at once: of
+    two different extensions with their full stop, neither is the end of
+    the other, for every pair of the seventeen, `.bin` and the six;
+  - what the prover will need is there: vstd has `encode_utf8_concat`
+    for the bytes of an appended extension, and
+    `lemma_at1_bytes_are_the_characters` gives the bytes of a neutral
+    name;
+  - a rule written apart from it, in `kyubi-media`'s `tests/saved.rs`:
+    347 offered names (plain ones, blank ones, each of the six
+    extensions in three spellings behind six tails of dots and spaces
+    and after another extension) under every sniffed type and none,
+    compared with the rule written with the standard library's string
+    functions, and each answer checked not to be a name the shell
+    interprets. It passed against a copy of the core in a scratch crate;
+    CI is the first to run it in its own crate
+    ([D72](architecture.md#decision-records)).
+
+  The readings are in section 17 for the owner. The list of
+  shell-interpreted extensions, and whether the rest of the name is
+  cleaned, are [Q162](open-questions.md#for-the-user).
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the caller: no "Save as" exists. The sniffing;
+  the `Zone.Identifier` stream; the save dialog, which shows the name
+  and where the user picks the place.
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose, with
+  the four items above beside those the earlier commits of this task
+  leave open; its message gives the count.

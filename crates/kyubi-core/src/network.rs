@@ -559,7 +559,7 @@ fn eq_folded_prefixes(a: &[u8], a_len: usize, b: &[u8], b_len: usize) -> (r: boo
 
 /// Whether the first `a_len` bytes of `a` end in `suffix`, compared ASCII
 /// case-insensitively.
-fn ends_with_folded(a: &[u8], a_len: usize, suffix: &[u8]) -> (r: bool)
+pub(crate) fn ends_with_folded(a: &[u8], a_len: usize, suffix: &[u8]) -> (r: bool)
     requires
         a_len <= a@.len(),
     ensures

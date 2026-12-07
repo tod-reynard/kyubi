@@ -1861,7 +1861,13 @@ never takes them as given:
   `.searchConnector-ms`, and, inferred, `.scf`, `.desktop` and the like)
   is saved with `.bin` appended. The allow-list and the renaming rule
   are a `kyubi-core` function of the sniffed type and the offered name
-  (D15).
+  (D15): `kyubi_core::attachment::saved_name`
+  ([AT-18 and AT-19](verification.md#17-attachment-decisions), specified
+  2026-12-07). It appends the sniffed type's extension where the offered
+  name does not end in it, reads an extension behind the dots and spaces
+  Windows drops, and takes the six extensions named here as the list;
+  which further ones belong on it is
+  [Q162](open-questions.md#for-the-user). No "Save as" exists yet.
 - On Windows, saved files get a `Zone.Identifier` stream with `ZoneId=3`
   and no `HostUrl`, so SmartScreen and Office Protected View still treat
   them as downloaded, while the media URL is not written to disk
