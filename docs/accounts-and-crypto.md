@@ -848,14 +848,17 @@ responses can still bring old events of rooms the session had not seen.
 older than the session's start is not reported either (NT-16), which
 answers [Q147](open-questions.md#for-the-user); the rule compares the
 sending server's clock with this machine's.
-*Built (2026-12-06, [D66][dr]):* an account's mute is the account-scope
-setting `notifications.muted`. Its actor reads it with the other
-notification settings of each event's (account, room), so a muted
-account's events are silent (NT-1); a value that cannot be read reports
-nothing, as NT-12 does for the others. The window reads it with the
-account's marker, so the badge total leaves the account out (NT-5);
-there a value that cannot be read counts as not muted and the status
-line says so. Its push rules on the homeserver are not touched.
+*Specified (2026-12-07, [D69][dr]):* the rule allows five minutes of
+clock difference: an event is held back only when it is more than five
+minutes older than the session's start. *Built (2026-12-06, [D66][dr]):*
+an account's mute is the account-scope setting `notifications.muted`.
+Its actor reads it with the other notification settings of each event's
+(account, room), so a muted account's events are silent (NT-1); a value
+that cannot be read reports nothing, as NT-12 does for the others. The
+window reads it with the account's marker, so the badge total leaves the
+account out (NT-5); there a value that cannot be read counts as not
+muted and the status line says so. Its push rules on the homeserver are
+not touched.
 
 ### No side effects across accounts
 
