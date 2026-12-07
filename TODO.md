@@ -298,11 +298,11 @@ What M6 built is under Done. What is left of the rules in
       pooled row is tested by cases added to the T1a test
       `e2ee::key_pool_decrypts_for_another_account_of_the_profile`,
       which passed in CI's real tier (master `2e75c6e`'s CI run
-      47752327392, 2026-12-07), so that half of the condition holds;
-      and the owner's answer to
-      [Q138](docs/open-questions.md#for-the-user) on the unpin and the
-      report of a sender. Built 2026-12-07 (M6 R1-C): a test drives the
-      panel's confirmation for a pin, an unpin and a report, `kyubi-ui`'s
+      47752327392, 2026-12-07), so that half of the condition holds; and
+      the owner's answer to [Q138](docs/open-questions.md#for-the-user)
+      on the unpin and the report of a sender. Built 2026-12-07 (M6
+      R1-C): a test drives the panel's confirmation for a pin, an unpin
+      and a report, `kyubi-ui`'s
       `workspace::view_tests::pin_unpin_and_report_on_a_pooled_row_ask_first`
       (compiled under `just quick`; CI's test job is its first run).
       `polls::Vote` and `polls::End` given no row act on the panel's
@@ -2171,6 +2171,7 @@ What is left:
       kyubi does not build (the webview, ALSA, OpenSSL; zstd-sys builds
       its own), so nothing was added, and the script's header records
       the comparison.
+
 - [x] Desktop notifications: what is left. Built 2026-12-05
       ([D62](docs/architecture.md#decision-records)): each account's
       actor registers matrix-sdk's notification handler before its sync
@@ -2370,6 +2371,7 @@ What is left:
       `notify::facts::an_event_more_than_five_minutes_older_than_the_session_is_not_reported`)
       passed there on both too. What is left is the open item "Desktop
       notifications, what the closed item left".
+
 - [x] `just quick` in the shared `target/quick` can answer one
       worktree's check from another worktree's build
       ([D72](docs/architecture.md#decision-records),
@@ -2430,6 +2432,7 @@ What is left:
       that also copied the members' units it failed. Recorded, with the
       measurements, in AGENTS.md and
       [testing-and-automation.md](docs/testing-and-automation.md#one-target-directory-per-worktree).
+
 - [x] Wire the send-as check into every send path. The timeline panel's
   sends are checked since 2026-12-05: `kyubi_core::send::send_check`
   ([verification.md §9](docs/verification.md#9-sending-account-checks),
