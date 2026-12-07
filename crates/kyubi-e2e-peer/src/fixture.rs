@@ -123,6 +123,13 @@ pub struct FixtureUser {
     pub user_id: OwnedUserId,
     /// The password.
     pub password: String,
+    /// The recovery key of the user's cross-signing identity, which the
+    /// seeder made for the users kyubi logs in to (`kyubi-a`, `kyubi-b`);
+    /// none for the peers. `kyubi-ctl fixture login` recovers each
+    /// instance's device with it, so every instance is a device the
+    /// identity signed and can send encrypted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery_key: Option<String>,
 }
 
 /// A seeded room.

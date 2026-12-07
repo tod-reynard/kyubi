@@ -176,6 +176,12 @@ pub struct Workspace {
     threads: threads::ThreadsUi,
     /// Logins in flight, for the idle signal.
     pending_logins: usize,
+    /// Recoveries in flight (`account_manager::Recover`), for the idle
+    /// signal.
+    pending_recoveries: usize,
+    /// How each account's last recovery went, by its index: `recovering`,
+    /// `recovered` or `failed`, for the snapshot.
+    recoveries: HashMap<usize, &'static str>,
     /// Bumped by every change to account data, for the idle signal.
     data_revision: u64,
     /// The feature modules' gate state for each account.
@@ -250,6 +256,8 @@ impl Workspace {
             timeline_ui: HashMap::new(),
             threads: threads::ThreadsUi::default(),
             pending_logins: 0,
+            pending_recoveries: 0,
+            recoveries: HashMap::new(),
             data_revision: 0,
             features: FeatureState::default(),
             browsers: HashMap::new(),
@@ -375,9 +383,57 @@ impl Workspace {
     /// flight (logins here, and each actor's sends and timeline opens), and
     /// the data revision, which every account event bumps.
     pub fn busy_and_data_revision(&self) -> (usize, u64) {
-        let busy =
-            self.pending_logins + self.accounts.iter().map(|a| a.handle.busy()).sum::<usize>();
+        let busy = self.pending_logins
+            + self.pending_recoveries
+            + self.accounts.iter().map(|a| a.handle.busy()).sum::<usize>();
         (busy, self.data_revision)
+    }
+
+    /// `account_manager::Recover`: has the account's actor, and no other
+    /// (D11), recover its device with the key, and keeps how it went for
+    /// the snapshot. Nothing of the key is kept here.
+    fn recover(&mut self, recover: &accounts::Recover, cx: &mut Context<'_, Self>) {
+        let index = recover.account.checked_sub(1);
+        let Some((index, model)) = index.and_then(|i| Some((i, self.accounts.get(i)?))) else {
+            self.status = Some("Refused: no such account".into());
+            cx.notify();
+            return;
+        };
+        let (done, answer) = kyubi_matrix::account::crypto::reply();
+        let command = Command::Recover {
+            key: kyubi_matrix::account::crypto::secret_key(recover.key.clone()),
+            done,
+        };
+        if model.handle.command(command).is_err() {
+            self.status = Some("Refused: the account has stopped".into());
+            cx.notify();
+            return;
+        }
+        self.recoveries.insert(index, "recovering");
+        self.pending_recoveries += 1;
+        self.data_revision += 1;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let outcome = answer.await;
+            let _updated = this.update(cx, |this, cx| {
+                this.pending_recoveries = this.pending_recoveries.saturating_sub(1);
+                let ok = matches!(outcome, Ok(Ok(())));
+                this.recoveries
+                    .insert(index, if ok { "recovered" } else { "failed" });
+                if ok {
+                    this.notice = Some("Recovered: this device is verified".into());
+                } else {
+                    let why = match outcome {
+                        Ok(Err(e)) => e.to_string(),
+                        _ => "the account has stopped".to_owned(),
+                    };
+                    this.status = Some(format!("Recovery failed: {why}").into());
+                }
+                this.data_revision += 1;
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Runs a password login through the account manager `kyubi` installed,
@@ -1215,6 +1271,7 @@ impl Workspace {
                     label: a.label.clone(),
                     state: accounts::state_name(a.state),
                     rooms: a.rooms.len(),
+                    recovery: self.recoveries.get(&i).copied(),
                 })
                 .collect(),
             hints: self.hints.snap(),
@@ -2611,6 +2668,9 @@ impl Render for Workspace {
             .on_action(cx.listener(|_, _: &actions::Quit, _, cx| cx.quit()))
             .on_action(cx.listener(|this, a: &accounts::AddPassword, _, cx| {
                 this.add_password(a, cx);
+            }))
+            .on_action(cx.listener(|this, a: &accounts::Recover, _, cx| {
+                this.recover(a, cx);
             }))
             .on_action(cx.listener(|this, _: &navigator::SelectNext, _, cx| {
                 this.move_room_selection(Step::Next, cx);

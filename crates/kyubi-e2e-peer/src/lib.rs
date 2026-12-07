@@ -98,6 +98,9 @@ pub enum PeerError {
     /// (`parse`, `encode`, `write`, `clear` or `missing`).
     #[error("the peer's saved session failed at {0}")]
     Session(&'static str),
+    /// Setting up recovery (secret storage and a key backup) failed.
+    #[error("setting up recovery failed")]
+    Recovery(#[source] Box<matrix_sdk::encryption::recovery::RecoveryError>),
 }
 
 impl PeerError {
@@ -464,6 +467,25 @@ impl Peer {
             .bootstrap_cross_signing(Some(AuthData::Password(auth)))
             .await
             .map_err(PeerError::at("cross-signing"))
+    }
+
+    /// Sets up recovery for the peer's user, as a plain matrix-sdk client's
+    /// `Recovery::enable` does: secret storage on the homeserver holding the
+    /// private cross-signing keys and the key backup's key, and a key
+    /// backup. Bootstrap cross-signing first, so the keys are there to
+    /// store. Returns the recovery key, which any later device of the user
+    /// recovers with (`Recovery::recover`), so it is signed by the identity.
+    ///
+    /// # Errors
+    ///
+    /// [`PeerError::Recovery`] when the SDK refuses.
+    pub async fn enable_recovery(&self) -> Result<String, PeerError> {
+        self.client
+            .encryption()
+            .recovery()
+            .enable()
+            .await
+            .map_err(|e| PeerError::Recovery(Box::new(e)))
     }
 
     /// Hands over every verification request this peer receives from now

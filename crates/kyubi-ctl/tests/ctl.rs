@@ -175,6 +175,7 @@ fn snapshot(unredacted: bool) -> Snapshot {
             label: text("Alice"),
             state: "syncing".to_owned(),
             rooms: 2,
+            recovery: None,
         }],
         hints: Vec::new(),
         announcement: None,

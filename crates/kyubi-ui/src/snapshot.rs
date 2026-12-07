@@ -127,6 +127,9 @@ pub struct AccountSnap {
     pub state: &'static str,
     /// How many rooms it lists.
     pub rooms: usize,
+    /// How its last `account_manager::Recover` went: `recovering`,
+    /// `recovered` or `failed`; none before one.
+    pub recovery: Option<&'static str>,
 }
 
 /// A panel's view model.

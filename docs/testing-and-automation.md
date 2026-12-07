@@ -1385,6 +1385,19 @@ fixture as above, with three differences from the plan:
   accounts should be ordinary users.
 - **No fixture user has a device.** Every seeding session logs out
   afterwards.
+- **The kyubi users have an identity and recovery.** Since 2026-12-07
+  the seeding sessions of `kyubi-a` and `kyubi-b` bootstrap their
+  cross-signing identity and set up recovery (secret storage and a key
+  backup, matrix-sdk's `Recovery::enable`) before they log out, and the
+  fixture keeps each one's recovery key (`FixtureUser::recovery_key`).
+  No kyubi instance bootstraps an identity of its own then: each
+  instance's `kyubi-ctl fixture login` recovers with the key
+  (`account_manager::Recover`), which signs the instance's device, so
+  every instance of a seeded user can send encrypted under
+  `IdentityBasedStrategy`, whichever logged in first. The scenario also
+  has the encrypted room `cellar`, of `peer-b` and `kyubi-b` alone,
+  where the kyubi-ctl gui test sends encrypted from its own instance of
+  `kyubi-b`.
 - **The fixture carries the registration token,** so tests can register
   users of their own.
 
@@ -2560,7 +2573,11 @@ session:
   checks that `just e2e-up` did) and writes the fixture file (below);
 - `kyubi-ctl fixture login <user>` adds a fixture user as a kyubi
   account through the account-manager actions, so login itself is
-  exercised; `kyubi-ctl fixture remove <account>` removes one;
+  exercised; `kyubi-ctl fixture remove <account>` removes one. Since
+  2026-12-07, for a user the fixture holds a recovery key for, it then
+  dispatches `account_manager::Recover` with the key and waits for the
+  snapshot's account `recovery` to say `recovered` (or fails on
+  `failed`), and its answer carries `recovery`;
 - `kyubi-ctl peer <peer> send`, `react`, `invite`, `join` and `verify`
   act as a scripted peer, by automation alias; built so far, with the
   fixture role and room name as arguments: `send` and `wait`, and since

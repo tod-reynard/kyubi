@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 8;
+pub const PROTOCOL_VERSION: u32 = 9;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -382,6 +382,10 @@ pub struct AccountSnapshot {
     pub state: String,
     /// How many rooms it lists.
     pub rooms: usize,
+    /// How its last `account_manager::Recover` went: `recovering`,
+    /// `recovered` or `failed`; none before one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery: Option<String>,
 }
 
 /// A panel's view model.
