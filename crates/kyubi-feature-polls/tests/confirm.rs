@@ -359,3 +359,113 @@ fn actions_without_a_row_act_on_the_selection(cx: &mut TestAppContext) {
         "each refusal is told"
     );
 }
+
+/// An actor whose `composer.confirm_send` asks before every send, and that
+/// refuses the confirmed one as the core's `may_end` does an end by a user
+/// who may not end the poll.
+struct AskingThenRefusing {
+    acct: AcctId,
+}
+
+impl AccountHandle for AskingThenRefusing {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        let Command::Polls(PollCommand::End { send_as, done, .. }) = command else {
+            return Ok(());
+        };
+        let answer = if send_as.confirmed_for == Some(self.acct) {
+            Err(PollError::NotAllowed)
+        } else {
+            Err(PollError::SendAs(SendError::ConfirmSend))
+        };
+        let _answered = done.send(answer);
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// A view host that holds what it is given and records the status lines it
+/// is told.
+#[derive(Default)]
+struct HoldingTeller {
+    held: RefCell<Vec<HeldSend>>,
+    told: RefCell<Vec<String>>,
+}
+
+impl ViewHost for HoldingTeller {
+    fn request(
+        &self,
+        _request: HostRequest,
+        _cx: &ActionCx,
+        _window: &mut Window,
+        _app: &mut App,
+    ) -> Result<(), HostError> {
+        Ok(())
+    }
+
+    fn hold_send(
+        &self,
+        held: HeldSend,
+        _cx: &ActionCx,
+        _window: &mut Window,
+        _app: &mut App,
+    ) -> Result<(), HostError> {
+        self.held.borrow_mut().push(held);
+        Ok(())
+    }
+
+    fn tell(
+        &self,
+        text: String,
+        _cx: &ActionCx,
+        _window: &mut Window,
+        _app: &mut App,
+    ) -> Result<(), HostError> {
+        self.told.borrow_mut().push(text);
+        Ok(())
+    }
+}
+
+/// A poll send that fails after the user confirmed it is told in the
+/// status line, and is not held again: the end waits for the confirmation
+/// with nothing told, and its confirmed resend, which the actor refuses,
+/// says why.
+#[gpui::test]
+fn a_poll_send_that_fails_after_the_confirmation_is_told(cx: &mut TestAppContext) {
+    let host = Rc::new(HoldingTeller::default());
+    let global = Rc::clone(&host);
+    cx.update(|cx| cx.set_global(ViewHostGlobal(global as Rc<dyn ViewHost>)));
+    let account: Arc<dyn AccountHandle> = Arc::new(AskingThenRefusing {
+        acct: AcctId::new_random(),
+    });
+    let (_view, cx) = cx.add_window_view(|window, cx| {
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        Panel { focus, account }
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.dispatch_action(Box::new(End { row: Some(4) }), cx));
+    cx.run_until_parked();
+    assert!(host.told.borrow().is_empty(), "nothing told while it waits");
+    let waiting: Vec<HeldSend> = host.held.borrow_mut().drain(..).collect();
+    assert_eq!(
+        waiting.iter().map(|h| h.kind).collect::<Vec<_>>(),
+        ["poll_end"]
+    );
+    for held in waiting {
+        cx.update(|window, cx| (held.resend)(window, cx));
+    }
+    cx.run_until_parked();
+    assert!(host.held.borrow().is_empty(), "not held again");
+    assert_eq!(
+        *host.told.borrow(),
+        [format!("Poll not sent: {}", PollError::NotAllowed)],
+        "the refusal after the confirmation is told"
+    );
+}

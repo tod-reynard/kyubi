@@ -299,12 +299,21 @@ What M6 built is under Done. What is left of the rules in
       `e2ee::key_pool_decrypts_for_another_account_of_the_profile`,
       which passed in CI's real tier (master `2e75c6e`'s CI run
       47752327392, 2026-12-07), so that half of the condition holds;
-      nothing drives the panel's confirmation for a pin or a report (the
-      pins and reporting items under Feature modules); `polls::Vote` and
-      `polls::End` do not act on the selection yet; and the owner's
-      answer to [Q138](docs/open-questions.md#for-the-user) on the unpin
-      and the report of a sender. Done when the T1a case has passed and
-      a test drives the confirmation.
+      and the owner's answer to
+      [Q138](docs/open-questions.md#for-the-user) on the unpin and the
+      report of a sender. Built 2026-12-07 (M6 R1-C): a test drives the
+      panel's confirmation for a pin, an unpin and a report, `kyubi-ui`'s
+      `workspace::view_tests::pin_unpin_and_report_on_a_pooled_row_ask_first`
+      (compiled under `just quick`; CI's test job is its first run).
+      `polls::Vote` and `polls::End` given no row act on the panel's
+      selected row, in a thread panel on its thread, through the view
+      host's `place` (since 2026-12-06): `kyubi-feature-polls`'s
+      `confirm::actions_without_a_row_act_on_the_selection`, and the
+      host's answer for a timeline's selection and a thread panel's
+      thread in `kyubi-ui`'s
+      `workspace::view_tests::a_slash_command_runs_from_either_composer`.
+      Done when the T1a case has passed and a test drives the
+      confirmation.
 
 - [ ] Every other verified component, in
   [verification.md](docs/verification.md#order-of-work)'s order. Left:
@@ -560,76 +569,14 @@ What M6 built is under Done. What is left of the rules in
     `action` never saves the question; a panel whose policy is not known
     is the strictest panel.
 
-- [ ] Wire the send-as check into every send path. The timeline panel's
-  sends are checked since 2026-12-05: `kyubi_core::send::send_check`
-  ([verification.md §9](docs/verification.md#9-sending-account-checks),
-  SA-4 to SA-8) is asked by the actor's `kyubi_matrix::account::send_as`
-  for `Command::SendText`, `SendReply` and `React`, which carry the
-  composer's or panel's `acct-id` (`SendAs`) and, for a reply or
-  reaction, the (`acct-id`, room) of the panel its row was selected in
-  (`Target`, kept with the reply target from when it is set). The actor
-  passes its own `acct-id`, whether the SDK says the room is joined, the
-  room-scope `composer.confirm_send` (registered in `kyubi-settings`,
-  default `never`; an unreadable value refuses with
-  `SendError::SettingUnread`, and an actor without a settings route uses
-  the default) and whether it has let a confirmed send through this
-  session. `send_text` and `act_on_row` take the `SendPermit` by value
-  and are the only callers of `Timeline::send`, `send_reply` and
-  `toggle_reaction`. `ConfirmSend` keeps the send in the panel behind a
-  dialog naming the account (`send_as::Confirm`, `send_as::Cancel`,
-  [ui-and-keyboard.md](docs/ui-and-keyboard.md#timeline)), and the draft
-  stays until the message is queued. Tests: `kyubi-matrix`'s `send_as::`
-  (mock server: another account, an unjoined room and both kinds of
-  cross-context relation refused; `always` and `first-in-session` as
-  SA-6 says; an unreadable setting refuses) and the T1a test
-  `send_as::a_send_goes_only_as_its_own_account_and_after_the_confirmation`.
-  Built 2026-12-05 as well: the thread panel's reply
-  (`ThreadCommand::Send`) and the poll sends (`PollCommand::Create`,
-  `Respond`, `End`) carry the panel's `acct-id` and, for a thread reply,
-  a response or an end, the panel's context as the relation's; the actor
-  asks the same check before handing them to the thread or poll path,
-  whose senders take the `SendPermit` by value, and a send that reaches
-  either path without one is refused (`ThreadError::NoPermit`,
-  `PollError::NoPermit`). A thread panel keeps its draft until the reply
-  is queued and asks for the confirmation as the timeline does
-  (`ThreadPanel && send_confirming && !Input`,
-  `kyubi.panel.thread.<p>.send_confirm`, the snapshot's `send_as` with
-  `thread_reply`). `send_as::Cancel` keeps a waiting reply's target.
-  Tests: `kyubi-matrix`'s `polls::poll_sends_take_the_send_as_permit`
-  (another account and another context refused, no permit refused,
-  nothing sent) and `threads::an_unknown_thread_is_refused` (a reply
-  without a permit refused, one with a permit for a thread not open
-  refused as `NotOpen`), with the e2e `polls` and `threads` tests
-  carrying the new fields. Left:
-  - a poll send that `composer.confirm_send` asks about: built
-    2026-12-05 (M6 S-wire4). The polls module keeps the actor's answer;
-    on `ConfirmSend` it hands the view host a `HeldSend`
-    (`kyubi_feature_api::host::hold_send`, a new `ViewHost` method), and
-    the timeline panel holds it behind the same dialog as its own sends
-    (`PendingSend::Module`, snapshot `send_as` naming `poll`,
-    `poll_response` or `poll_end`). `send_as::Confirm` has the module
-    send it again carrying the confirmation for the panel's account;
-    `send_as::Cancel` drops it. Test: `kyubi-feature-polls`'s
-    `confirm::a_poll_send_waits_for_the_confirmation_and_goes_out_confirmed`
-    (each poll action held in its panel, then sent once more with the
-    confirmation and not held again). Left: a send that fails after the
-    confirmation is only logged (`account.poll_sent`), with nothing in
-    the status line;
-  - edits are not built; when they are, they take a permit too;
-  - a `kyubi-ui` view test of the confirmation dialogs (the draft kept,
-    `send_as::Confirm` resending with the confirmation, `Cancel`
-    dropping it and keeping a reply's target), for the timeline and the
-    thread panel. The timeline's is built (2026-12-05, M6 S-wire4):
-    `workspace::view_tests::the_send_as_dialog_holds_a_message_until_it_is_answered`
-    runs a whole workspace on GPUI's test platform with a fake account
-    whose actor asks before every send, and checks the dialog in the
-    snapshot, `Confirm` sending again confirmed for the panel's account
-    and `Cancel` sending nothing. Left: the draft kept in the composer,
-    a reply's target, and the thread panel's dialog.
-
-  Done when no send reaches the SDK without a permit, with the thread
-  and poll sends covered by a test like the timeline's, and a confirmed
-  poll send possible.
+- [ ] Message edits take the send-as permit. Edits are not built; when
+      they are, an edit goes through the core's `send_check` like every
+      other send
+      ([verification.md §9](docs/verification.md#9-sending-account-checks)),
+      carrying the panel's `acct-id` and the edited row's context, and
+      the actor's edit path takes the `SendPermit` by value. Done when
+      an edit without a permit is refused, with a test like the
+      timeline's.
 
 - [ ] Shell-side decisions of the M6 wiring (2026-12-05). The verus-prover
   moves each into `kyubi-core` or confirms it as conversion (D15, D18).
@@ -1678,11 +1625,15 @@ What is left:
     ([D56](docs/architecture.md#decision-records)). Built 2026-12-04:
     the actor asks the core's `needs_confirmation` (KS-24) and the
     timeline panel's pooled-row confirmation carries the pin and the
-    unpin as it carries a reply. Left: a test that drives the panel's
-    confirmation (a pooled row, `pins::Pin`, `pooled_row::Continue`);
-    the actor's refusal of an unconfirmed one is in the T1a key-pool
-    test. An entry of the pinned-events list is unpinned without the
-    question, since the list's rows carry no key-pool mark.
+    unpin as it carries a reply. An entry of the pinned-events list is
+    unpinned without the question, since the list's rows carry no
+    key-pool mark. Tested 2026-12-07 (M6 R1-C):
+    `workspace::view_tests::pin_unpin_and_report_on_a_pooled_row_ask_first`
+    (the pin and the unpin of a pooled row wait for
+    `pooled_row::Continue` and then carry the confirmation; the
+    account's own row and a list entry go out without it); the actor's
+    refusal of an unconfirmed one is in the T1a key-pool test. Compiled
+    under `just quick`; CI's test job is its first run.
   - A pinned mark on the timeline's rows, and jumping from a list entry
     to its event. Built 2026-12-06 (M6 S5a): a live row carries
     `TimelineRow::pinned` from the room's pinned events (the actor's
@@ -1703,9 +1654,15 @@ What is left:
     row a peer pinned (`kyubi-ctl peer <role> pin <room> <text>`).
   - Not planned for the first release (the owner, 2026-12-06): the
     MSC4238 pinned read marker, once it is accepted.
-  - A view test of the pin actions in GPUI's test dispatcher (the list's
-    selection and `GoToPinned` are tested since 2026-12-06), and a T1b
-    test that pins through `kyubi-ctl`.
+  - A T1b test that pins through `kyubi-ctl`. The view test of the pin
+    actions is built (2026-12-07, M6 R1-C):
+    `workspace::view_tests::pin_unpin_and_report_on_a_pooled_row_ask_first`
+    sends `PinSelected` and `UnpinSelected`, the requests the module's
+    `pins::Pin` and `pins::Unpin` hand the host, and sees the actor's
+    commands and the "Pinned" and "Unpinned" notices; the module's
+    actions are not linked into `kyubi-ui`'s tests, so its handler's
+    request is the module crate's own test. The list's selection and
+    `GoToPinned` are tested since 2026-12-06.
   - A pin made just after the account starts, before the room
     subscription's first response, can read a pinned list the store kept
     from an earlier session and overwrite a newer one; reading the list
@@ -1771,8 +1728,12 @@ What is left:
   - Reporting a pooled row asks first
     ([D56](docs/architecture.md#decision-records)). Built 2026-12-04:
     the panel asks before it opens the report dialog, and the actor asks
-    the core's `needs_confirmation` (KS-24) again. Left: a test that
-    drives the panel's confirmation, as for pins.
+    the core's `needs_confirmation` (KS-24) again. Tested 2026-12-07 (M6
+    R1-C):
+    `workspace::view_tests::pin_unpin_and_report_on_a_pooled_row_ask_first`
+    (the report of a pooled row asks before its dialog opens, and the
+    report sent from the dialog carries the confirmation). Compiled
+    under `just quick`; CI's test job is its first run.
   - Reporting from a member list, and reporting a room the account has
     not joined from a room directory entry. Built 2026-12-07 (M6 S6a,
     the owner's decision of 2026-12-06 that M6 builds a member list
@@ -2469,6 +2430,84 @@ What is left:
       that also copied the members' units it failed. Recorded, with the
       measurements, in AGENTS.md and
       [testing-and-automation.md](docs/testing-and-automation.md#one-target-directory-per-worktree).
+- [x] Wire the send-as check into every send path. The timeline panel's
+  sends are checked since 2026-12-05: `kyubi_core::send::send_check`
+  ([verification.md §9](docs/verification.md#9-sending-account-checks),
+  SA-4 to SA-8) is asked by the actor's `kyubi_matrix::account::send_as`
+  for `Command::SendText`, `SendReply` and `React`, which carry the
+  composer's or panel's `acct-id` (`SendAs`) and, for a reply or
+  reaction, the (`acct-id`, room) of the panel its row was selected in
+  (`Target`, kept with the reply target from when it is set). The actor
+  passes its own `acct-id`, whether the SDK says the room is joined, the
+  room-scope `composer.confirm_send` (registered in `kyubi-settings`,
+  default `never`; an unreadable value refuses with
+  `SendError::SettingUnread`, and an actor without a settings route uses
+  the default) and whether it has let a confirmed send through this
+  session. `send_text` and `act_on_row` take the `SendPermit` by value
+  and are the only callers of `Timeline::send`, `send_reply` and
+  `toggle_reaction`. `ConfirmSend` keeps the send in the panel behind a
+  dialog naming the account (`send_as::Confirm`, `send_as::Cancel`,
+  [ui-and-keyboard.md](docs/ui-and-keyboard.md#timeline)), and the draft
+  stays until the message is queued. Tests: `kyubi-matrix`'s `send_as::`
+  (mock server: another account, an unjoined room and both kinds of
+  cross-context relation refused; `always` and `first-in-session` as
+  SA-6 says; an unreadable setting refuses) and the T1a test
+  `send_as::a_send_goes_only_as_its_own_account_and_after_the_confirmation`.
+  Built 2026-12-05 as well: the thread panel's reply
+  (`ThreadCommand::Send`) and the poll sends (`PollCommand::Create`,
+  `Respond`, `End`) carry the panel's `acct-id` and, for a thread reply,
+  a response or an end, the panel's context as the relation's; the actor
+  asks the same check before handing them to the thread or poll path,
+  whose senders take the `SendPermit` by value, and a send that reaches
+  either path without one is refused (`ThreadError::NoPermit`,
+  `PollError::NoPermit`). A thread panel keeps its draft until the reply
+  is queued and asks for the confirmation as the timeline does
+  (`ThreadPanel && send_confirming && !Input`,
+  `kyubi.panel.thread.<p>.send_confirm`, the snapshot's `send_as` with
+  `thread_reply`). `send_as::Cancel` keeps a waiting reply's target.
+  Tests: `kyubi-matrix`'s `polls::poll_sends_take_the_send_as_permit`
+  (another account and another context refused, no permit refused,
+  nothing sent) and `threads::an_unknown_thread_is_refused` (a reply
+  without a permit refused, one with a permit for a thread not open
+  refused as `NotOpen`), with the e2e `polls` and `threads` tests
+  carrying the new fields. Left:
+  - a poll send that `composer.confirm_send` asks about: built
+    2026-12-05 (M6 S-wire4). The polls module keeps the actor's answer;
+    on `ConfirmSend` it hands the view host a `HeldSend`
+    (`kyubi_feature_api::host::hold_send`, a new `ViewHost` method), and
+    the timeline panel holds it behind the same dialog as its own sends
+    (`PendingSend::Module`, snapshot `send_as` naming `poll`,
+    `poll_response` or `poll_end`). `send_as::Confirm` has the module
+    send it again carrying the confirmation for the panel's account;
+    `send_as::Cancel` drops it. Test: `kyubi-feature-polls`'s
+    `confirm::a_poll_send_waits_for_the_confirmation_and_goes_out_confirmed`
+    (each poll action held in its panel, then sent once more with the
+    confirmation and not held again). A send that fails after the
+    confirmation is told in the status line ("Poll not sent: ...",
+    `host::tell`, since 2026-12-06), tested 2026-12-07 (M6 R1-C) by
+    `confirm::a_poll_send_that_fails_after_the_confirmation_is_told`;
+  - edits are not built; when they are, they take a permit too (the open
+    item "Message edits take the send-as permit" below);
+  - a `kyubi-ui` view test of the confirmation dialogs (the draft kept,
+    `send_as::Confirm` resending with the confirmation, `Cancel`
+    dropping it and keeping a reply's target), for the timeline and the
+    thread panel. The timeline's is built (2026-12-05, M6 S-wire4):
+    `workspace::view_tests::the_send_as_dialog_holds_a_message_until_it_is_answered`
+    runs a whole workspace on GPUI's test platform with a fake account
+    whose actor asks before every send, and checks the dialog in the
+    snapshot, `Confirm` sending again confirmed for the panel's account
+    and `Cancel` sending nothing. Built 2026-12-07 (M6 R1-C):
+    `workspace::view_tests::the_send_as_dialog_keeps_the_draft_and_the_reply_target`
+    (a reply typed in the composer waits with its draft kept, `Cancel`
+    keeps the draft and sets the target again, `Confirm` sends it
+    confirmed and clears the draft; the same for a thread panel's reply
+    behind its own dialog). Compiled under `just quick`; CI's test job
+    is its first run.
+
+  Done when no send reaches the SDK without a permit, with the thread
+  and poll sends covered by a test like the timeline's, and a confirmed
+  poll send possible.
+
 - [x] The composer's slash commands
       ([Composer slash commands](docs/features-and-mscs.md#composer-slash-commands)).
       The `/name rest` split and the `//` escape are built and verified
@@ -2495,6 +2534,7 @@ What is left:
       an inactive module refused with the draft kept; `//` drafts sent
       from their second byte and cleared) and `workspace::slash::tests`.
       Compiled under `just quick`; CI's test job is its first run.
+
 - [x] The poll dialog's state in the automation snapshot, and a T1b step
       that drafts and sends a poll through `kyubi-ctl` (M6 S5c,
       2026-12-06). A timeline panel's snapshot gives its open poll
@@ -2507,6 +2547,7 @@ What is left:
       the dialog now meet in a test, beside the view test's stand-in.
       The same commit puts a failed row's reason (`failure`) and the
       pinned mark (`pinned`) in the protocol's row.
+
 - [x] The encrypted poll round
       ([Q48](docs/open-questions.md#settled-by-a-test-or-prototype); M6
       S5c, 2026-12-06). Why the peer's poll start never decrypted for
@@ -2527,6 +2568,7 @@ What is left:
       `polls::an_encrypted_poll_is_tallied_voted_on_and_ended`, passed
       on 2026-12-06 against the live harness; Q48 is answered in
       open-questions.md.
+
 - [x] A poll vote or end from a thread panel that
       `composer.confirm_send` asks about is held, not dropped (M6 S5c,
       2026-12-06). The view host's `hold_module_send` takes a thread
@@ -2540,6 +2582,7 @@ What is left:
       `workspace::view_tests::a_thread_panel_holds_a_modules_send_until_it_is_answered`
       (held, confirmed once and sent again; held again and cancelled,
       not sent).
+
 - [x] An encrypted send failed after another session left devices behind
       (T1b, 2026-12-06; found in M6 S5b, explained in S5c). The cause is
       not a device left logged in but the identity the earlier session
@@ -2567,6 +2610,7 @@ What is left:
       passed on 2026-12-06 against the live harness. What is left for
       the harness is the open item "A T1b instance of a seeded user
       after the first cannot send encrypted".
+
 - [x] The polls module's first-release items (M6 S5a, 2026-12-06): the
       create dialog, key bindings for `polls::Vote` and `polls::End`,
       voting for more than one answer, a poll row's accessible label and
@@ -2605,6 +2649,7 @@ What is left:
       on 2026-12-06 against a live tuwunel (`just e2e-up`). What is
       left, the encrypted round among it, is the open item "The polls
       module, what is left after 2026-12-06".
+
 - [x] The test layers in
       [testing-and-automation.md](docs/testing-and-automation.md) as
       `just` recipes (M6, 2026-12-06). Each layer runs from one command:
@@ -2623,6 +2668,7 @@ What is left:
       answered). Fuzzing stays out of `just check`, in its own recipe
       and `.github/workflows/fuzz.yml`. What the layers still lack is
       open under Testing and automation.
+
 - [x] A fuzz target on `kyubi_socks::handshake::Handshake::feed` (M6,
       2026-12-06;
       [verification.md](docs/verification.md#property-tests-in-the-shell)).
@@ -2631,6 +2677,7 @@ What is left:
       asserts SX-8's bounds and that no handshake connects without the
       registered credentials. Its first run (60 seconds, 17,131 inputs,
       Windows) found nothing.
+
 - [x] EG-6 and SR-15 tightened for D48 (no calls on `proxy` accounts,
       from [Q19](docs/open-questions.md#for-the-user); M6, 2026-12-05).
       `kyubi-core::egress::route` gives a `proxy` account no UDP permit
@@ -2642,6 +2689,7 @@ What is left:
       settings resolver (D48)"). Shell: no caller asked for a `proxy`
       UDP permit; `kyubi-settings`' `tests/resolve.rs` gained
       `derived_policy_keeps_calls_off_behind_a_proxy`.
+
 - [x] The next unread thread and the thread tab in `kyubi-core` (M6,
       2026-12-04). `kyubi-core::thread_rules::next_unread` (TH-13)
       answers which thread `threads::NextUnread` and `PrevUnread` go to:
@@ -2656,6 +2704,7 @@ What is left:
       and `threads.open_in = "tab"` with the new setting
       `threads.tab_replaces`. What is left is under "Threads: the rest
       of the module".
+
 - [x] The gate glue and the M6 C9 shell decisions moved into
       `kyubi-core` (M6, 2026-12-04; D15, D18). Nine small decisions that
       `kyubi-ui/src/features.rs` and the account actor made over plain
@@ -2688,6 +2737,7 @@ What is left:
       `only_a_flag_read_as_true_is_on`,
       `flag_gate_palette_and_services`); `kyubi-matrix`'s
       `a_limited_sync_resets_the_list_and_a_refill_restores_it`.
+
 - [x] Rewrite verification.md §14 for the navigator
       ([D38](docs/architecture.md#decision-records), 2026-12-01; M6,
       2026-12-04). Section 14 states the navigator's properties over one
@@ -2702,6 +2752,7 @@ What is left:
       calls are the open item "The navigator's lists from the core"
       under Verified core, and whether invited rooms are listed is
       [Q137](docs/open-questions.md#for-the-user).
+
 - [x] Room-scope settings lookups through the account actor (M6,
       2026-12-04; [D54](docs/architecture.md#decision-records), Q128;
       also closes the feature-module item "Room-scope module settings").
@@ -2725,6 +2776,7 @@ What is left:
       Not measured: reading the space graph walks every joined space on
       each sync that touches a room, for each watched room; expected to
       be cheap at the first release's sizes.
+
 - [x] The automation endpoint "lost its pipe" after a timed-out
       `kyubi-ctl wait text` (Windows, found and investigated
       2026-12-04). The calls that answered `NoInstance` with "the
@@ -2748,6 +2800,7 @@ What is left:
       and reproduces nothing); and the T1b test checks that a `wait
       text` that times out is followed by a `wait idle` that answers
       (`gui.rs`).
+
 - [x] An open timeline lost its earlier rows after a burst of events
       (found by the polls T1a test, 2026-12-04, when the poll row went
       and two rows were left). matrix-sdk 0.20.0's event cache keeps
@@ -2762,17 +2815,20 @@ What is left:
       reproduces the shrink on `MatrixMockServer` as a reset and shows
       the refill bringing the rows back without resetting the list
       again.
+
 - [x] Q11 with NVDA (M6, 2026-12-03). NVDA 2026.3.2 announced every row
       `j` and `k` selected, sender then text, and the OS tree held only
       the rows inside the list's overdraw (50 of 92 loaded), so NVDA's
       own navigation reaches only those. Evidence: the Q11 entry in
       [open-questions.md](docs/open-questions.md#settled-by-a-test-or-prototype).
+
 - [x] Q89 (M6, 2026-12-03): `a11y-linux.yml` printed
       `Q89-RESULT populated`, and the a11y tier passed on Linux (run
       47195747630 on c1c5bb8) after the window was launched shown and
       the endpoint's socket path made to fit `sun_path` (ffb738f).
       Recorded in
       [open-questions.md](docs/open-questions.md#settled-by-a-test-or-prototype).
+
 - [x] The polls module (M6, 2026-12-03; MSC3381;
       [features-and-mscs.md](docs/features-and-mscs.md#limits-of-the-module-path)).
       `kyubi-feature-polls` declares the gate (client-only, `Accepted`,
@@ -2795,6 +2851,7 @@ What is left:
       `MatrixMockServer` tests (`crates/kyubi-matrix/tests/polls.rs`),
       and the T1a test `polls::a_poll_is_tallied_voted_on_and_ended`
       against tuwunel. What is left is in the open polls items above.
+
 - [x] The feature modules' verified decisions, wired (M6, 2026-12-03;
       [features-and-mscs.md](docs/features-and-mscs.md#the-featuremodule-trait)).
       Startup: `kyubi` runs `Modules::check` before the window opens,
@@ -2830,6 +2887,7 @@ What is left:
       chosen through the core and its row falling back with the flag
       off, a parse failure's note, drawing in a window, the reopen and
       unwatch). What is left is in the open items above.
+
 - [x] The key-pool coordinator's row bookkeeping into the core (M5,
       2026-12-03; [D15](docs/architecture.md#decision-records),
       [accounts-and-crypto.md](docs/accounts-and-crypto.md#the-local-key-pool)).
@@ -2862,6 +2920,7 @@ What is left:
       and SAS tests among them), `RAN tier=gui tests=1`
       (`two_accounts_send_read_and_pool_keys_in_their_own_panels`), and
       the mock, leak and tor tiers.
+
 - [x] The key pool's remaining shell choices, into the core (M5,
       2026-12-02; [D15](docs/architecture.md#decision-records),
       [accounts-and-crypto.md](docs/accounts-and-crypto.md#the-local-key-pool)).
@@ -2892,6 +2951,7 @@ What is left:
       (`two_accounts_send_read_and_pool_keys_in_their_own_panels`, badge
       and confirmation). No test drives a rejected token or an own
       decryption after a pooled one; those paths rest on reading.
+
 - [x] Verification steps and invites through the core (M5, 2026-12-02;
       [Verification](docs/accounts-and-crypto.md#verification),
       [When the history share fails](docs/accounts-and-crypto.md#when-the-history-share-fails-q70)).
@@ -2920,6 +2980,7 @@ What is left:
       `just check`. Left elsewhere: the panel that asks `allowed`
       (Encryption in the UI, above) and the own-accounts check before a
       request.
+
 - [x] The local key pool between accounts of one profile (M5,
       2026-12-02; [D46](docs/architecture.md#decision-records),
       [accounts-and-crypto.md](docs/accounts-and-crypto.md#the-local-key-pool)).
@@ -2956,6 +3017,7 @@ What is left:
       the per-row backup fetch and the invite-without-history action in
       the UI (open items above), the core's share of the coordinator's
       remaining choices, and `encryption.receive_from` as a setting.
+
 - [x] Verification with another user in a DM (M5, 2026-12-02). The actor
       serves `RequestVerification`: it fetches the user's identity and
       calls `UserIdentity::request_verification`, which sends the
@@ -2974,6 +3036,7 @@ What is left:
       identity ends verified, and kyubi's device is trusted by the peer,
       against tuwunel v2.1.0. The test runs in a DM room the two users
       already share (Q124), and its SAS steps allow 150 seconds (Q125).
+
 - [x] Encryption at the account actor, milestone M5 without the key pool
       (2026-12-02). `build_client` passes `with_encryption_settings`
       (cross-signing and backups enabled at login; `OneShot` for both
@@ -2995,6 +3058,7 @@ What is left:
       passing against tuwunel v2.1.0; `just leak-test` 5 of 5 clean runs
       and the injected leak caught. The UI, the per-row fetch, DM
       verification and Q123 are open above.
+
 - [x] Keep the build directory from growing without bound (2026-12-02).
       `target/debug` had reached 43 GB, with 2 GB free on drive C. The
       causes: copies of each unit for every feature set a `-p` selection
@@ -3027,6 +3091,7 @@ What is left:
       development machine reads every file under `target/` within the
       hour, so counting access times kept everything; drive C filled to
       0 bytes during M6 and a sweep by modification time freed 33.5 GB.
+
 - [x] The `kyubi-tor` helper with per-account SOCKS credentials, and a
       matrix-sdk client logging in through it, including an onion
       homeserver (Q14) (M4, 2026-12-01). Shipped: the helper
@@ -3051,6 +3116,7 @@ What is left:
       printed `RAN tier=tor-live tests=1` (Q14). What is left is the
       open item "The `kyubi-tor` helper and its supervisor, what is left
       after M4".
+
 - [x] IPv4-only `direct` clients
       ([D43](docs/architecture.md#decision-records), M4, 2026-12-01).
       `network.direct.ipv4_only` is registered (application scope,
@@ -3063,6 +3129,7 @@ What is left:
       unbound control reaches `[::1]`) and
       `the_ipv4_only_setting_resolves` in `crates/kyubi/src/main.rs`.
       What is left is the open item above.
+
 - [x] The network-leak harness for D16 and D20, in-process tier (M4,
       2026-12-01). `just leak-test` (`e2e/harness/leak.sh`, and the
       `leak` tier of `just e2e`) runs `crates/kyubi-e2e/tests/leak.rs`:
@@ -3077,6 +3144,7 @@ What is left:
       ("plain-listener saw 1 direct connection(s)"), 5 of 5 clean runs
       `PASS`, and `RAN tier=leak tests=6`. What is left is the open item
       "The network-leak harness beyond its in-process tier".
+
 - [x] A `--set <key>=<value>` launch flag that overrides any setting for
       one run (M3, 2026-12-01;
       [D34](docs/architecture.md#decision-records)). `kyubi --set`
@@ -3087,6 +3155,7 @@ What is left:
       `crates/kyubi/src/main.rs`'s unit tests, `tests/resolve.rs` in
       kyubi-settings, and `rows_show_values_origins_and_indicators` in
       `crates/kyubi-ui/src/settings_editor.rs`.
+
 - [x] The settings editor's first form (M3, 2026-12-01): a panel per
       context (D11), opened by `workspace::OpenSettings` (`secondary-,`,
       `space o s`), listing every registered setting with its value,
@@ -3103,6 +3172,7 @@ What is left:
       reads the resolved values, their origins, the refusal of
       `log.filter` in an account file and the tag on the rail from the
       snapshot. What is left is the open item above.
+
 - [x] The `auto` account marker colour as a core decision (M3,
       2026-12-01). `kyubi_core::markers::marker_colour` is proved (MK-1,
       ledger entry "Account markers and selection moves"), and
@@ -3118,6 +3188,7 @@ What is left:
       `order` value, which is the account's position while no account
       can be removed; the open item on removing accounts covers the
       rest.
+
 - [x] `kyubi config check` in the binary (M3, 2026-12-01).
       `kyubi [--data-root <dir>] config check [--format json]
       [--scope <scope>]` loads the store from the configuration
@@ -3127,6 +3198,7 @@ What is left:
       error. Evidence: `crates/kyubi/tests/config.rs` runs the built
       binary on a file with an error. The rest of `kyubi config` is its
       own open item above.
+
 - [x] YAML edits from the UI under D40 (M3, 2026-12-01). kyubi's own
       editor, `kyubi_settings::yaml::edit`, writes each value's text,
       bounds values with yaml-edit's lexer, deletes exactly a removed
@@ -3139,6 +3211,7 @@ What is left:
       unit) and the fixed cases in
       `crates/kyubi-settings/tests/it/yaml_d40.rs`
       ([configuration.md](docs/configuration.md#property-tests-and-the-yaml-fallback)).
+
 - [x] Lossless edit adapters for JSONC, TOML and YAML with the property
       test from [configuration.md](docs/configuration.md) (M3,
       2026-12-01). JSONC and TOML: readers into a spanned tree,
@@ -3153,6 +3226,7 @@ What is left:
       ([research/yaml-lossless-editing.md](docs/research/yaml-lossless-editing.md)).
       Q118 asks what follows for yaml-edit and
       `settings.new_file_format`.
+
 - [x] An account actor against a local homeserver (M2, 2026-11-30):
       password login, simplified sliding sync, a room list and a
       timeline streamed into GPUI, built through kyubi's own
@@ -3165,6 +3239,7 @@ What is left:
       `crates/kyubi-matrix/tests/account.rs`, and the live `kyubi-ctl`
       run in which the window showed the room list, the timeline and the
       messages. Synapse and continuwuity are an open item above.
+
 - [x] `kyubi logs`, the log outline (D22), M2, 2026-11-30. `kyubi`'s own
       layer redacts every string through `kyubi_core::redact` (tags: a
       keyed BLAKE3 hash under a startup key, D33), drops a dependency
@@ -3181,6 +3256,7 @@ What is left:
       `kyubi-ctl logs` in the live run. Left with the settings work:
       writing log files (`privacy.logs.to_file`), and checking emitted
       fields against their declarations for every event.
+
 - [x] `kyubi-ctl launch` hangs a capturing pipe on Windows (M2,
       2026-11-30). `$(kyubi-ctl launch)` returned only when kyubi
       exited, because the app inherited every inheritable handle of
@@ -3197,6 +3273,7 @@ What is left:
       `just test`, with a control case that shows
       `std::process::Command` holding the pipe for the grandchild's
       life.
+
 - [x] The workspace layout (regions, layout trees and links, D17) in
       `kyubi-core::layout`, with the properties in
       [verification.md](docs/verification.md) §1 (M1, 2026-11-30). Every
@@ -3211,6 +3288,7 @@ What is left:
       including the `workspace::Open*` actions through `open`, checked
       live with `kyubi-ctl` (split, move into the left dock, tab merge,
       opens).
+
 - [x] A GPUI shell (M1, 2026-11-30): one window with the workspace's
       regions reconciled from the core's layout into docks, splits, tab
       groups and panels, the command palette ranked by
@@ -3223,6 +3301,7 @@ What is left:
       filtering "spl", the which-key overlay after `ctrl-w`), the
       snapshot reporting `"appearance":"dark"` from the OS, and
       `just check`.
+
 - [x] Create the Cargo workspace from the crate map (milestone M0,
       2026-11-29). Shipped: the root workspace under `crates/` with
       every crate as an empty library declaring its planned
@@ -3237,6 +3316,7 @@ What is left:
       format check, clippy and rustdoc with warnings denied, cargo-deny
       and nextest on both workspaces; the answers to Q52 to Q57 in
       [open-questions.md](docs/open-questions.md).
+
 - [x] Add the Verus toolchain to the workspace (M0, 2026-11-29).
       Shipped: `kyubi-core` and `kyubi-socks` with `verify = true`,
       `trusted_crates = ["vstd"]`, the exact `vstd` pin and an empty
@@ -3246,18 +3326,21 @@ What is left:
       with plain cargo. Evidence: both verify (0 obligations, no
       component yet) and build; the answers to Q13, Q50, Q51, Q55 and
       Q56.
+
 - [x] Choose which GPL and AGPL GPUI code to adopt (D21, Q110). The
       owner chose option A on 2026-11-29, recorded as D24: stay on
       gpui-component and adapt which-key, picker, keymap schema
       generation and fuzzy ranking from Zed, with Huddle as a rich-text
       reference. Evidence:
       [research/gpl-zed-crates.md](docs/research/gpl-zed-crates.md).
+
 - [x] Install the development toolchain (Q3), 2026-11-29: Rust 1.100.0,
       Verus 0.2026.11.22.1ce6a59 (zip hash checked, a minimal proof
       verified), cargo-deny, cargo-nextest, cargo-vet, verusfmt and the
       VS 2022 Build Tools (a Rust program builds and links). A scratch
       `vstd` crate builds with plain cargo and verifies with
       `cargo verus verify` (Q13, Q51).
+
 - [x] Prove the core components specified for M6 on 2026-12-03: gate
       evaluation (component 8, GT-1 to GT-7), the poll tally (26, PL-1
       to PL-12), the thread rules (27, TH-1 to TH-12) and space
@@ -3269,6 +3352,7 @@ What is left:
       [verification-ledger.md](docs/verification-ledger.md). The shell
       does not call the four modules yet; wiring them is the feature
       modules' work in M6.
+
 - [x] Specify and prove the core decisions of the feature registries for
       M6, and widen the thread fallback to mentions on the owner's
       decision of 2026-12-03: the registry's duplicate check (component
@@ -3285,6 +3369,7 @@ What is left:
       shell does not call the three new modules yet, and the test that
       pins the deny table against ruma is not written; both are the
       feature modules' work in M6.
+
 - [x] The accessibility pass and its out-of-process checks (M6,
       2026-12-03). Every view in `kyubi-ui` has its roles, labels,
       states and `accessibility_id`s per
@@ -3302,6 +3387,7 @@ What is left:
       answered and Q88 partly (Invoke reaching `on_click` is open) in
       [open-questions.md](docs/open-questions.md); the open items are
       under Accessibility.
+
 - [x] Poll text that leaves the machine. The end event's required
       fallback is the English constant
       `kyubi_matrix::account::polls::END_TEXT`, which belongs in the
@@ -3328,6 +3414,7 @@ What is left:
       for the owner: whether the end's text should match what Element X
       sends, which the SDK's source does not show (the bindings take it
       from the application).
+
 - [x] Attachment decisions (component 17, M6 F4c, 2026-12-04): the
       neutral outbound name, `body` and `filename`, the table of
       generated text and the attachment permit, in
@@ -3337,12 +3424,14 @@ What is left:
       tests `attachment::` in `kyubi-media` and `polls::` in
       `kyubi-matrix`. The callers that do not exist yet are an open item
       under Verified core.
+
 - [x] The account state after a rejected token, in the core (component
       18, M6 F4c, 2026-12-04): `kyubi_core::account_state` with
       `after_unknown_token`. AS-1 to AS-3 verified under `just verify`.
       Evidence: the ledger entry "Account state" and the test
       `account_state::` in `kyubi-matrix`. The actor's call is left, in
       the item "The account actor's next steps".
+
 - [x] Device names (component 5, M6 F4c, 2026-12-04): the generator over
       two word lists and the typed-name checker, in
       `kyubi-core::device_name`. DN-1 to DN-8 verified under
@@ -3351,6 +3440,7 @@ What is left:
       65,536 names to the word lists under review. The rename view is an
       open item under Verified core, and the owner's review of the lists
       is under Decisions waiting on the user.
+
 - [x] The rich-text sanitizer (component 16, M6 F4c, 2026-12-04):
       `kyubi_core::rich_text::sanitize` over flat token lists, proved
       equal to one specification function. HS-1, HS-2 and HS-4 to HS-8
@@ -3361,6 +3451,7 @@ What is left:
       tests `rich_text_tests::` in `kyubi-ui`. Left open: HS-3's other
       half, listed with the identifier parsers under Verified core, and
       the parser and renderer, listed with the callers there.
+
 - [x] The reveal decision of the automation endpoint, in the core
       (component 19, M6 F5b, 2026-12-05): `kyubi_core::dirs::may_reveal`
       answers each request that would show a snapshot's text, a named
@@ -3380,6 +3471,7 @@ What is left:
       from one
       ([verification.md §19](docs/verification.md#19-data-root-and-the-automation-gate),
       **Not proved**).
+
 - [x] The settle rule, in the core (component 33, M6 F5b, 2026-12-05):
       `kyubi_core::settle::Settle` takes each answer to an `idle` poll
       with its time and says whether the app has settled: nothing busy,
@@ -3388,6 +3480,7 @@ What is left:
       `kyubi-ctl`'s `settle::until_idle` feeds it, and its own rule is
       gone. Evidence: the same ledger entry, and the tests
       `settle::tests::` in `kyubi-ctl`.
+
 - [x] The ballot a toggle sends and whether a drafted poll can be sent,
       in the core (component 26, M6 F5b, 2026-12-05):
       `kyubi_core::poll::next_ballot` and `check_poll_draft`. PL-13 to
@@ -3401,6 +3494,7 @@ What is left:
       and `polls::a_draft_the_core_refuses_is_not_sent` in
       `kyubi-matrix`. The toggle's caller is an open item under Feature
       modules ("Voting for more than one answer").
+
 - [x] Whether a gate change means an open timeline is built again, in
       the core (component 30, M6 F5b, 2026-12-05):
       `kyubi_core::timeline::rebuild_due`, EF-11, verified under
@@ -3411,6 +3505,7 @@ What is left:
       [verification-ledger.md](docs/verification-ledger.md), and
       `kyubi-feature-api`'s test
       `a_timeline_is_rebuilt_only_when_its_filter_would_answer_differently`.
+
 - [x] Slash commands and default bindings as keys of the startup
       duplicate check (component 29, M6 F5b, 2026-12-05):
       `KeyKind::Command` and `KeyKind::Binding`, with a binding's key
@@ -3421,6 +3516,7 @@ What is left:
       `a_command_or_binding_registered_twice_is_reported_like_an_action`
       and `one_keystroke_in_two_contexts_is_no_clash`. The core's own
       commands and bindings are an open item under Feature modules.
+
 - [x] The announcement decision, in the core (component 34, M6 F5b,
       2026-12-05): `kyubi_core::announce`, a step over the focused
       panel's context, the events and the clock. AN-1 to AN-8 verified
@@ -3429,6 +3525,7 @@ What is left:
       [verification-ledger.md](docs/verification-ledger.md), and the
       tests `announce_tests::` in `kyubi-ui`. The element that calls it
       is an open item under Accessibility.
+
 - [x] The flag consistency check and the egress declaration check at
       startup ([Flag tier](docs/features-and-mscs.md#flag-tier),
       [Egress needs](docs/features-and-mscs.md#egress-needs); M6
