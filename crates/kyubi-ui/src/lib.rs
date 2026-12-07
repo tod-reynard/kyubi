@@ -32,6 +32,7 @@ pub mod notify;
 pub mod palette;
 #[cfg(test)]
 mod rich_text_tests;
+pub mod secret_clipboard;
 pub mod settings;
 pub mod settings_editor;
 pub mod snapshot;

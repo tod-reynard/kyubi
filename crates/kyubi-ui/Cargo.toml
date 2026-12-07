@@ -31,8 +31,9 @@ tracing.workspace = true
 # SetWindowDisplayAffinity on the window kyubi-ui holds (D35, D42).
 [target.'cfg(windows)'.dependencies]
 raw-window-handle.workspace = true
-# ToastNotificationHistory, to clear kyubi's toasts (D62).
-windows = { workspace = true, features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "UI_Notifications"] }
+# ToastNotificationHistory, to clear kyubi's toasts (D62). The clipboard,
+# memory and OLE namespaces mark a secret copy (`secret_clipboard`).
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "UI_Notifications", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole"] }
 
 [dev-dependencies]
 # GPUI's test dispatcher for the feature-module tests (`features::tests`).
