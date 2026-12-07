@@ -13,14 +13,13 @@ tables below give it, with `use dep as _;` lines so
 `cargo::unused_dependencies` sees them used. The two `Cargo.lock` files
 are now the source of truth for versions
 ([The first lockfiles](#the-first-lockfiles)). Candidates that wait on a
-question, or on the code that uses them, are not declared: the EXIF
-re-parser (`kamadak-exif`, chosen by D51), `xcap`, `fast-socks5`,
-`mockall` and the test-only crates no test uses yet (`proptest`,
-`insta`, `rstest`). Every version below was read from the crates.io API,
-the Rust channel manifests or the upstream repository on **2026-11-28**,
-unless the row says it comes from a research record made the same day or
-gives a later date. The rows for `kyubi-media`, the dev-only crates,
-`mockall`, `matrix-sdk-base` as a direct dependency,
+question, or on the code that uses them, are not declared: `xcap`,
+`fast-socks5`, `mockall` and the test-only crates no test uses yet
+(`proptest`, `insta`, `rstest`). Every version below was read from the
+crates.io API, the Rust channel manifests or the upstream repository on
+**2026-11-28**, unless the row says it comes from a research record made
+the same day or gives a later date. The rows for `kyubi-media`, the
+dev-only crates, `mockall`, `matrix-sdk-base` as a direct dependency,
 tracing-subscriber's feature table, `rstest` and the cargo-deny licence
 and ban additions were read on **2026-11-29**. A row is a plan, not a
 lock: the first `Cargo.lock` replaces the "version" column as the source
@@ -600,7 +599,7 @@ socket or decides anything. All rows are API, read 2026-11-29.
 | `moxcms` | `0.8.1` | 2026-03-07 | BSD-3-Clause OR Apache-2.0 | 1.85.0 | ICC profile to sRGB conversion | default (SIMD code paths, `lut`) | API. 0.9.2 (2026-11-07, MSRV 1.89.0) is newer. Declaring it would put a second moxcms beside the 0.8.x line that image requires, so kyubi declares `0.8.1` and moves with image |
 | `img-parts` | `0.4.2` | 2026-11-03 | MIT OR Apache-2.0 | 1.63 | original-quality path: segment and chunk allow-lists for JPEG, PNG and WebP | default `std` | API |
 | `nom-exif` | `3.8.0` | 2026-09-07 | MIT, by licence file (the API reports `non-standard`) | 1.83 | reading video metadata for the review panel | none; not `tokio` | API. The manifest has `license-file = "LICENSE"` and no `license` key, and that file is the MIT licence text (src: the 3.8.0 `.crate`, read 2026-11-29). Depends on `chrono ^0.4` and `regex` unconditionally |
-| `kamadak-exif` | `0.6.2` | 2026-11-05 | BSD-2-Clause | 1.60 | the independent re-parse of encoded images ([D51](architecture.md#decision-records), Q112) | none exist | API |
+| `kamadak-exif` | `0.6.2` | 2026-11-05 | BSD-2-Clause | 1.60 | the independent re-parse of encoded images ([D51](architecture.md#decision-records), Q112), and the EXIF fields of an item as given | none exist | API, read again 2026-12-07: still the newest release. Declared on 2026-12-07 (M6 R4-A), when the pipeline's first code needed it. Its one dependency is `mutate_once` (BSD-2-Clause; the lockfile takes 0.1.2, published 2025-08-16) |
 | `lofty` | `0.25.5` | 2026-10-25 | MIT OR Apache-2.0 | 1.89 | removing audio tags; listing what remains | default `id3v2_compression_support` (`flate2`, to read compressed ID3v2 frames) | API |
 | `lopdf` | `0.47.0` | 2026-11-04 | MIT | 1.88 | reading a PDF's Info dictionary and XMP for the panel; never writing | **`default-features = false`**. Defaults are `chrono-clock` and `rayon` | API. Unconditional dependencies include `aes`, `cbc`, `md-5`, `sha2`, `rand`, `flate2`, `nom` 8 and `brotli-decompressor` |
 | `zip` | `9.9.0` | 2026-11-28 | MIT | 1.89 | reading entry timestamps and extra fields (Info-ZIP `0x7875`) for the panel; never extracting | **`default-features = false`**, no features. Defaults are `aes-crypto`, `bzip2`, `deflate64`, `deflate`, `lzma`, `ppmd`, `time`, `zstd`, `xz`. `zstd` and `bzip2` bring native code | API. Published with trusted publishing, the only crate in this table that is. Released one day before this read, so it falls inside the proposed seven-day publish-age cooldown ([rust skill, tooling](../.agents/skills/rust/references/tooling.md)) |
@@ -1085,7 +1084,7 @@ document has not seen, and each addition is reviewed against D21.
 | `Apache-2.0`, `MIT` | most crates |
 | `ISC` | `aws-lc-rs` (`ISC AND (Apache-2.0 OR ISC)`), `aws-lc-sys` |
 | `BSD-3-Clause` | `aws-lc-sys`, whose expression is `ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)` (API). Its OR groups are satisfied by `Apache-2.0` or `ISC` |
-| `BSD-2-Clause` | `kamadak-exif`, if it is chosen ([kyubi-media](#kyubi-media-attachments)) |
+| `BSD-2-Clause` | `kamadak-exif` and its dependency `mutate_once` ([kyubi-media](#kyubi-media-attachments)) |
 | `MPL-2.0` | `eyeball`, `eyeball-im` |
 | `CC0-1.0` | `notify` |
 

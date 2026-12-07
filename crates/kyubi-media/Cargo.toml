@@ -20,6 +20,7 @@ path = "tests/it/main.rs"
 blurhash.workspace = true
 image.workspace = true
 img-parts.workspace = true
+kamadak-exif.workspace = true
 kyubi-core.workspace = true
 lofty.workspace = true
 lopdf.workspace = true

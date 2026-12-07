@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 use blurhash as _;
+use exif as _;
 use image as _;
 use img_parts as _;
 use kyubi_core as _;

@@ -46,7 +46,7 @@ allow = [
   # Permissive. Each names a crate in the first lockfiles that needs it.
   "0BSD",                  # interprocess, adler2
   "Apache-2.0",            # most crates
-  "BSD-2-Clause",          # zerocopy, zstd-sys
+  "BSD-2-Clause",          # zerocopy, zstd-sys, kamadak-exif, mutate_once
   "BSD-3-Clause",          # aws-lc-sys, encoding_rs
   "BSL-1.0",               # ryu, xxhash-rust
   "CC0-1.0",               # notify
