@@ -4,7 +4,7 @@
 //! user wrote.
 //!
 //! Component 17 of [verification.md](../../../docs/verification.md),
-//! properties AT-1 to AT-17. What kyubi sends carries metadata too: a local
+//! properties AT-1 to AT-19. What kyubi sends carries metadata too: a local
 //! file name, fallback text in the UI's language, a time that shows the
 //! timezone (D16,
 //! [privacy-and-security.md](../../../docs/privacy-and-security.md#metadata-in-content)).
@@ -41,12 +41,15 @@
 //! `orient` holds the orientation transform and the one EXIF block kyubi
 //! writes itself ([`orientation_transform`], [`orientation_exif`],
 //! [`orientation_block`], [`orientation_of_block`]; AT-16 and AT-17).
+//! `saved` gives the name the save dialog offers for a file someone sent
+//! ([`saved_name`], AT-18 and AT-19).
 use crate::key_pool::AcctId;
 use vstd::prelude::*;
 
 mod action;
 mod keep;
 mod orient;
+mod saved;
 
 pub use action::{Action, ActionFacts, Class, attachment_action};
 pub use keep::{
@@ -56,6 +59,7 @@ pub use keep::{
 pub use orient::{
     Transform, orientation_block, orientation_exif, orientation_of_block, orientation_transform,
 };
+pub use saved::saved_name;
 
 verus! {
 

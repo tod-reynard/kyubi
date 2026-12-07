@@ -1010,6 +1010,23 @@ document in brackets at the end of an entry is the one that raised it.
   Is that what turning the setting off should mean?
   [privacy-and-security.md, verification.md]
 
+- **Q162. Which file names does the save dialog treat as
+  shell-interpreted, and does the core clean the rest of the name?**
+  [privacy-and-security.md](privacy-and-security.md#saved-files) has a
+  saved file "whose type the shell interprets (`.lnk`, `.url`,
+  `.library-ms`, `.searchConnector-ms`, and, inferred, `.scf`,
+  `.desktop` and the like)" saved with `.bin` appended. The core's
+  `saved_name`
+  ([verification.md §17](verification.md#17-attachment-decisions),
+  AT-19, specified 2026-12-07) takes those six and no other. "And the
+  like" needs a list: candidates are `.pif`, `.website`, `.theme`,
+  `.search-ms`, `.appref-ms` and macOS's `.webloc` and `.inetloc`, none
+  of them checked. Which belong on it? And the rule reads the extension
+  alone. A path separator, a control character, a right-to-left
+  override, a reserved device name and the name's length are left to the
+  save dialog and the user. Should the core clean the offered name as
+  well, and how? [privacy-and-security.md, verification.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
