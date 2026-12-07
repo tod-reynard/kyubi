@@ -12516,3 +12516,163 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: the frozen-spec commit fails `just verify` on purpose, with
   the seven items above beside those the earlier commits of this task
   leave open; its message gives the count.
+
+### 2026-12-07, Attachment decisions (the processing step), partly verified
+
+- **Component and properties**:
+  [17. Attachment decisions](verification.md#17-attachment-decisions),
+  in three new submodules of `kyubi-core::attachment`: `action`, `keep`
+  and `orient`. This entry continues
+  [the first one on attachments](#2026-12-04-attachment-decisions-verified),
+  which specified four rows of privacy-and-security.md's table and left
+  the rest among the decisions without a section. Attempted, all new:
+  AT-9 to AT-17.
+  - AT-9 and AT-10 are `attachment_action` over an `ActionFacts` (the
+    sniffed type, whether the image is animated, three settings, whether
+    there is an ffmpeg, the account's policy) and the inventory AT-6
+    reads; `lemma_at9_what_is_processed` and
+    `lemma_at10_an_unprocessed_item_gets_the_permits_answer`.
+  - AT-11 to AT-14 are `jpeg_verdict`, `png_verdict`, `webp_verdict` and
+    `gif_verdict`, each over raw facts of one part of a file (a marker
+    code and the segment's data; a chunk's four bytes; a block's
+    introducer, label and application bytes), with `webp_flags` for the
+    `VP8X` flags; `lemma_at11_jpeg_keeps_only_the_coding_segments`,
+    `lemma_at12_metadata_chunks_are_dropped` and
+    `lemma_at13_only_the_alpha_and_animation_flags_stay`.
+  - AT-15 is `kept_places` over the verdicts in the file's order;
+    `lemma_at15_nothing_after_the_end_is_written`.
+  - AT-16 is `orientation_transform`;
+    `lemma_at16_the_eight_orientations`.
+  - AT-17 is `orientation_exif`, `orientation_block` and
+    `orientation_of_block`;
+    `lemma_at17_a_block_holds_the_orientation_alone` and
+    `lemma_at17_only_the_eight_blocks_are_recognised`.
+  - AT-8, totality, extends to the new functions: none has a `requires`.
+
+  No existing specification changed: AT-1 to AT-8 and the permit are as
+  they were.
+
+  Proved at the frozen-spec commit, without a hint: `attachment_action`
+  and AT-9's lemma; the four verdict functions, `webp_flags` and the
+  lemmas of AT-11 and AT-12; `orientation_transform`,
+  `orientation_block` and the lemmas of AT-16 and AT-17. Not proved,
+  left to the verus-prover, each failing on body obligations alone:
+  `lemma_at10_an_unprocessed_item_gets_the_permits_answer` (one clause,
+  which needs a witness among the findings); the private `starts_with`
+  and `kept_places` (loops with a `decreases` and no invariant);
+  `lemma_at15_nothing_after_the_end_is_written`;
+  `lemma_at13_only_the_alpha_and_animation_flags_stay` (facts about `&`
+  and `|` on a byte); and `orientation_exif` and `orientation_of_block`
+  (loops that copy and compare 26 bytes). So AT-9, AT-11, AT-12, AT-14
+  and AT-16 are proved; AT-10, AT-13, AT-15 and AT-17 are not yet.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0. img-parts 0.4.2 and image
+  0.25.10, for how an EXIF block is framed and read.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)); harness and effort as in
+    the first entry of this task, "Storage decisions (the Unix mode)".
+    The advisor (second call, as in NP-9's entry) said of these: to do
+    the five decisions the task lists before any extra; to state as a
+    property that the action of an unprocessed item agrees with AT-6,
+    which stays frozen; that the design's sentence on videos and AT-6
+    pull apart for a video with an empty inventory, which is to be
+    marked and given a question, with the fifth answer and with what
+    `privacy.attachments.strip` off means; that the core reads the
+    account's policy for ffmpeg itself; to read img-parts' `new_exif`
+    and `set_exif` before fixing the block's bytes, and to test all
+    eight with `image`'s `Orientation::from_exif_chunk`; and that the
+    block meets the keep lists, which drop `eXIf` and `EXIF`: so the
+    flags function takes "block inserted" and the recogniser matches
+    exactly, or AT-6's re-parse calls kyubi's own block a finding. The
+    agent had planned a boolean for ffmpeg and no recogniser.
+  - Proof: none yet.
+
+- **Size**: 348 exec lines and 532 proof lines (255 spec, 277 proof,
+  which are the functions' clauses and the lemmas' statements), ratio
+  1.5, in the three new files; the exec lines include the six type
+  definitions. `fmt.rs` gained their `Debug` impls. Counted by the
+  script of the entry before this one.
+
+- **Effort**: about three hours in the session of the first entry of
+  this task, with the reading of the two libraries, the documents and
+  the tests. Drafted in a copy of the crate outside the repository
+  against the release's `verus` binary: the first run of the three
+  modules with the saved-name module gave 27 verified and 15 errors,
+  none of them a well-formedness, trigger or API-safety error.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none in Verus. Clippy refuses a `match`
+  arm repeated in an `if` chain (`if_same_then_else`), so two kept cases
+  share one condition; the modules expect `byte_char_slices` and
+  `manual_range_contains` with their reasons, as `ids` does.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the specifier checked
+  the specification against:
+  - the design's sentences ([Images](privacy-and-security.md#images),
+    [Video, audio, documents and archives](privacy-and-security.md#video-audio-documents-and-archives),
+    [The pre-send review panel](privacy-and-security.md#the-pre-send-review-panel))
+    and the research record's lists of segments and chunks, with each
+    place the two differ or are silent listed as a reading in section
+    17;
+  - the libraries, read in the registry on 2026-12-07: img-parts 0.4.2
+    writes `Exif\0\0` before the bytes `set_exif` is given in a JPEG
+    (`JpegSegment::new_exif`) and nothing before them in a PNG and a
+    WebP, and keeps only the ICC and EXIF flags of `VP8X` up to date
+    (`WebPFlags::merge`), whose bit values (`0x20` ICC, `0x10` alpha,
+    `0x08` EXIF, `0x04` XMP, `0x02` animation) are in its `flags.rs`;
+    image 0.25.10's `Orientation::from_exif_chunk` reads a bare TIFF
+    structure of either byte order and its `from_exif` maps 1 to 8 to
+    the eight orientations the core's `Transform` is named after;
+  - AT-6: the cross-check of AT-10 is run as a test against
+    `attachment_permit` itself;
+  - that each failing obligation is the body's: Verus reported only
+    postconditions and index bounds, in the seven items listed;
+  - that the open statements are true. Two were checked by proof:
+    `lemma_at10_an_unprocessed_item_gets_the_permits_answer` (from
+    AT-6's own lemma and the first finding as a witness) and
+    `lemma_at13_only_the_alpha_and_animation_flags_stay` (two
+    `bit_vector` assertions) were proved once in a copy outside the
+    repository, and the proofs were discarded. The others were read; the
+    exec functions they speak of are run by the tests below;
+  - rules written apart from it, in `kyubi-media`'s
+    `tests/processing.rs`: all 11,520 combinations of the action's
+    inputs against the design's sentences written as code, with the
+    unprocessed cases compared with what `attachment_permit` answers for
+    no confirmation and for every finding confirmed; every JPEG marker
+    code under eight kinds of data against the markers by name; PNG and
+    WebP types kept, dropped and misspelt; every GIF introducer under
+    six labels and six application extensions; the `VP8X` flags for
+    every byte; every list of up to five verdicts against a walk that
+    stops at the first end; every tag value up to 300 against `image`'s
+    `Orientation::from_exif`; and each of the eight blocks read back by
+    `image`'s `Orientation::from_exif_chunk`, recognised as kyubi's own,
+    and no longer recognised once any byte of it is changed, cut or
+    added. They passed against a copy of the core in a scratch crate
+    that also depends on image 0.25.10; CI is the first to run them in
+    their own crate ([D72](architecture.md#decision-records)).
+
+  The readings are in section 17 for the owner; three of them are
+  [Q161](open-questions.md#for-the-user).
+
+- **Upgrade breakage**: none yet. A bump of img-parts re-reads
+  `set_exif` and `WebPFlags`, and a bump of image re-reads
+  `Orientation`.
+
+- **Left unverified**: `kyubi-media`, which is empty: sniffing, parsing
+  an item into an inventory and into its parts, splicing the kept bytes,
+  applying a transform to pixels, inserting the block, and running
+  ffmpeg. Two decisions the processing step still has no core function
+  for are in TODO.md: the size an image is scaled to, and whether it is
+  encoded as JPEG or PNG.
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose, with
+  the seven items above beside those the earlier commits of this task
+  leave open; its message gives the count.

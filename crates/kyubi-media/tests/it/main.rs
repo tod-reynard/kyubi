@@ -8,3 +8,5 @@
 
 #[path = "../attachment.rs"]
 mod attachment;
+#[path = "../processing.rs"]
+mod processing;

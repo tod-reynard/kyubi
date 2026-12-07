@@ -2618,6 +2618,61 @@ impl fmt::Debug for crate::attachment::AttachmentPermit {
     }
 }
 
+// The processing step's decisions (AT-9 to AT-17).
+debug_variants!(crate::attachment::Action {
+    ReEncode,
+    Strip,
+    AsIs,
+    Ask,
+    Refuse
+});
+debug_variants!(crate::attachment::Class {
+    Raster,
+    Converted,
+    Remuxed,
+    Tagged,
+    Opaque
+});
+
+impl fmt::Debug for crate::attachment::ActionFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ActionFacts")
+            .field("mime", &self.mime)
+            .field("animated", &self.animated)
+            .field("strip", &self.strip)
+            .field("original_quality", &self.original_quality)
+            .field("unstrippable", &self.unstrippable)
+            .field("ffmpeg", &self.ffmpeg)
+            .field("policy", &self.policy)
+            .finish()
+    }
+}
+
+debug_variants!(crate::attachment::Verdict { Keep, Drop, End });
+
+// An application extension's bytes come from the file, so only their
+// number is written.
+impl fmt::Debug for crate::attachment::GifBlock<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GifBlock")
+            .field("introducer", &self.introducer)
+            .field("label", &self.label)
+            .field("application_len", &self.application.len())
+            .finish()
+    }
+}
+
+debug_variants!(crate::attachment::Transform {
+    Upright,
+    FlipHorizontal,
+    Rotate180,
+    FlipVertical,
+    Rotate90FlipH,
+    Rotate90,
+    Rotate270FlipH,
+    Rotate270
+});
+
 // Account state (AS-1 to AS-8): the names of the States diagram, with
 // `Error` and `Stopped`, and the sync service's reports.
 debug_variants!(crate::account_state::AccountState {

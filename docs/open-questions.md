@@ -989,6 +989,27 @@ document in brackets at the end of an entry is the one that raised it.
   room and the account's own avatar in the account list. Should those
   load? [privacy-and-security.md, verification.md]
 
+- **Q161. Are the attachment action's three readings right?**
+  [privacy-and-security.md](privacy-and-security.md#core-and-shell)
+  gives the core the decision "what to do with an attachment (strip,
+  re-encode, ask, refuse)". The core's `attachment_action`
+  ([verification.md §17](verification.md#17-attachment-decisions), AT-9
+  and AT-10, specified 2026-12-07) had to read three things into it.
+  First, a fifth answer, `AsIs`: an item kyubi does not process whose
+  parse found nothing is uploaded without a question, since AT-6 gives a
+  clean inventory its permit. Second, a video in which nothing was found
+  is such an item, although the design says kyubi "sends a video
+  unmodified only after the user confirms it in the review panel"; kyubi
+  has no parser that sees everything a video can hold, so "found
+  nothing" is weaker for a video than for a photo. Should a video always
+  need a confirmation, which would have `kyubi-media` report a finding
+  for every video or AT-6 read the item's type? Third, with
+  `privacy.attachments.strip` off nothing is processed and the item's
+  own inventory decides, so a photo with EXIF is asked about finding by
+  finding, or refused under `privacy.attachments.unstrippable = refuse`.
+  Is that what turning the setting off should mean?
+  [privacy-and-security.md, verification.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
