@@ -8872,32 +8872,48 @@ those the actor holds for the poll, and the back-fill's state what its
 aggregator recorded; that `queued` holds exactly the account's own
 responses that are not among the events held. The actor notes each
 response when the room's send queue takes it, under the queue's
-transaction ID. When the queue reports that the server took it, the note
-gains the event's ID, and it is dropped once that event is among those
-held; it is dropped too when the queue reports the response cancelled. A
-response the queue could not send stays in the queue and stays noted. A
-response still queued from an earlier run of kyubi is not noted, and a
-report of the queue that the actor misses leaves its note until the
-room's polls are dropped ([TODO.md](../TODO.md)). Also: that the
-response sent carries exactly the ballot, with each key turned back into
-its answer's ID; that another response of the account, sent from another
-device before this one arrives, is not overwritten unseen. For
-`check_poll_draft`: that the account actor asks it before every poll
-start it builds, which is the one place that builds one
-(`kyubi_matrix::account::polls::create`; the mock-server tests
-`a_poll_needs_an_answer` and `a_draft_the_core_refuses_is_not_sent`
-exercise it), and passes the question, the answers and the number as
-they are sent. For the back-fill watch (nothing calls it yet): that the
-actor steps it at the four moments above and at no other, hands `ended`
-the number the back-fill was started under, arms one timer for each wait
-and none otherwise, and starts one back-fill for each step that asks;
-that a seed is a fresh draw from the operating system for each failure,
-shared with no other account or poll (D11), which is tested and not
-verified, as for every delay of component 11; that a dropped watch's
-back-fills and timers are stopped or their reports dropped, so that none
-reaches a later watch of the same poll; that the timer waits the seconds
-it was given; and what a back-fill asks of the homeserver, which is
-matrix-sdk's own request with its own retries.
+transaction ID, and notes too, when it starts to watch the room's queue,
+each response the queue still holds, from this run or an earlier one of
+kyubi (since 2026-12-07). When the queue reports that the server took
+it, the note gains the event's ID, and it is dropped once an event is
+among those held that is that event or carries the note's transaction in
+its `unsigned` part, which the server adds for the device that sent it;
+it is dropped too when the queue reports the response cancelled. A
+report that comes before the note it is for, the two running on
+different tasks, is kept, up to 64 a room, for the note to find, and a
+report the actor misses because the queue's broadcast lagged leaves the
+note to the echo's transaction. A response the queue could not send
+stays in the queue and stays noted. That a homeserver puts the
+transaction in the echo's `unsigned` part is the server's (the spec asks
+it, and matrix-sdk-ui matches its own local echoes by it); a server that
+did not would leave a note whose report was missed until the room's
+polls are dropped. Also: that the response sent carries exactly the
+ballot, with each key turned back into its answer's ID; that another
+response of the account, sent from another device before this one
+arrives, is not overwritten unseen. For `check_poll_draft`: that the
+account actor asks it before every poll start it builds, which is the
+one place that builds one (`kyubi_matrix::account::polls::create`; the
+mock-server tests `a_poll_needs_an_answer` and
+`a_draft_the_core_refuses_is_not_sent` exercise it), and passes the
+question, the answers and the number as they are sent. For the back-fill
+watch (called by the account actor's aggregator and vote path since
+2026-12-07, `kyubi_matrix::account::polls`): that the actor steps it at
+the four moments above and at no other, hands `ended` the number the
+back-fill was started under, arms one timer for each wait and none
+otherwise, and starts one back-fill for each step that asks; that a seed
+is a fresh draw from the operating system for each failure, shared with
+no other account or poll (D11), which is tested and not verified, as for
+every delay of component 11, and that where the operating system gives
+none the actor arms no timer, so that only a vote asks again (a choice
+of the shell's, logged as `account.poll_backfill_unseeded`); that a
+dropped watch's back-fills and timers are stopped or their reports
+dropped, so that none reaches a later watch of the same poll (the actor
+does both: each watch carries a tag no other watch of the account had,
+every back-fill and timer carries its watch's tag and a report under
+another tag is dropped, and dropping a room's polls stops its back-fills
+and timers); that the timer waits the seconds it was given; and what a
+back-fill asks of the homeserver, which is matrix-sdk's own request with
+its own retries.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -11563,7 +11579,7 @@ island lands.
 | Account state | `kyubi-matrix` | Every state under every step against tables written from the prose; every run of four events from every state for AS-4 and AS-8; the states entered from `Starting`; the actor's `StateCell` driven through soft and hard rejections from every state the actor enters, publishing the core's answer each time (`tests/account_state.rs`, 2026-12-05); for AS-9 to AS-15, every state under every edge against tables written from the States diagram, and every run of four edges from every state: only an unlock, a resume or a login starts an account, a signed-out account leaves by a login alone, a paused one by a resume, a rejected token or a stop, and no account under another policy than `tor` waits for Tor (`tests/account_edges.rs`, 2026-12-07; no actor takes these edges yet). Open: a running actor against a mock server whose `UnknownToken`, soft and hard, stops sync and sending |
 | Pending invites | `kyubi-matrix` | Random runs of the four inputs against a naive model written from accounts-and-crypto.md's prose: no send without a user input, without history only after a reported failure, no key for two invites; an actor test with a share made to fail that nothing is sent until a choice, that each choice sends once, and that an unknown key and a second outcome do nothing |
 | Verification actions | `kyubi-matrix`, `kyubi-ui` (the panel) | Every pair of a request state and a SAS state against the table; an actor test that a command its step does not take reaches no SDK call, `Cancel` after a finished SAS included; the SDK's own flow driven to each state, checking that every action the table allows there is one the SDK call acts on |
-| Poll tally | `kyubi-feature-polls` | Random end events and responses against ruma's `compile_poll_results`, the function matrix-sdk tallies unstable polls with, leaving out timestamps of 0; the cases MSC3381 names: a changed vote, a vote withdrawn with an empty selection, a spoiled vote, a vote after the end, an end by a user who may not end the poll, a second end; for the ballot a toggle sends, random polls, counted selections and answers against a model written with sets, and against the core's own tally: every answer of the ballot, and no other, counts the voter; toggling twice gives the ballot back; the draft check on each of its bounds, and in `kyubi-matrix` an actor test that a draft the core refuses is not sent; for a vote (2026-12-06), random polls, ends, responses, queued responses and back-fill states against a model of the tally's count for one user written apart, a second toggle before the echo that keeps the first answer, and in `kyubi-matrix` actor tests that a vote after a failed back-fill sends nothing, that a second toggle starts from the response still on its way, and that it starts from the tally again once the echo is held; for the back-fill watch (2026-12-07, in `kyubi-matrix`'s `tests/poll_backfill.rs`), every run of up to six steps from ten (ends under the running number, the one before and the one after, waits for the failure count and its neighbours, a vote) and 4,000 runs of sixty steps from a fixed generator, each step against a record of the run kept apart and against PL-20, PL-21 and PL-24; five retries and then only a vote; every second of the first wait's bounds; and the runs the stepping rule was walked through |
+| Poll tally | `kyubi-feature-polls` | Random end events and responses against ruma's `compile_poll_results`, the function matrix-sdk tallies unstable polls with, leaving out timestamps of 0; the cases MSC3381 names: a changed vote, a vote withdrawn with an empty selection, a spoiled vote, a vote after the end, an end by a user who may not end the poll, a second end; for the ballot a toggle sends, random polls, counted selections and answers against a model written with sets, and against the core's own tally: every answer of the ballot, and no other, counts the voter; toggling twice gives the ballot back; the draft check on each of its bounds, and in `kyubi-matrix` an actor test that a draft the core refuses is not sent; for a vote (2026-12-06), random polls, ends, responses, queued responses and back-fill states against a model of the tally's count for one user written apart, a second toggle before the echo that keeps the first answer, and in `kyubi-matrix` actor tests that a vote after a failed back-fill sends nothing, that a second toggle starts from the response still on its way, and that it starts from the tally again once the echo is held; for the back-fill watch (2026-12-07, in `kyubi-matrix`'s `tests/poll_backfill.rs`), every run of up to six steps from ten (ends under the running number, the one before and the one after, waits for the failure count and its neighbours, a vote) and 4,000 runs of sixty steps from a fixed generator, each step against a record of the run kept apart and against PL-20, PL-21 and PL-24; five retries and then only a vote; every second of the first wait's bounds; and the runs the stepping rule was walked through; in the actor (2026-12-07, `kyubi-matrix`'s `tests/polls.rs`), a failed back-fill asked again only after the core's wait (30 to 60 seconds after the first failure, released by the test) and a vote that then goes through, a vote on a failed poll that asks again at once and the next vote that goes through, a wait of a dropped watch that asks nothing of the next watch of the same poll, and a response the room's send queue held before the actor watched it that the next vote starts from; and in `polls.rs`'s unit tests the store's notes, reports and watches in the orders the tasks can bring them: a report before its note, a cancellation before its note, an echo matched by its transaction alone, an echo before the note, the queue's held responses before later notes, the bound on reports no note matched, and a dropped watch's end, wait and events reaching nothing |
 | Thread rules | `kyubi-feature-threads` | Tables of subscription state, participation, mention, counts and `threads.notify` written from features-and-mscs.md's prose; random thread sets against a naive sum; a module test that no thread reply notifies when the push rules say none |
 | Space hierarchy paging | `kyubi-feature-spaces` | A module test that no page of a hierarchy is requested without a permit, and that a space two accounts have joined is paged through the panel's account alone, before and after "browse as". For SH-9 to SH-13 (2026-12-06, in `kyubi-matrix`'s `tests/room_list.rs`): every state of a list's paging; every sequence of up to four rows of three rooms in three lists against a search written apart; every way to nest five expansions made one after another, for every target, against a fixed point and against the chain of each expansion's parents; the three cases of a collapse, of a removal and of an expansion. For SH-14 and SH-15 (2026-12-07, the same file): every selection over every number of rows up to eight against a count of the rows after it, and the largest numbers; `Open` and `Join` for every membership and both kinds of row against a table written from the rule's sentence |
 | Registry duplicates | `kyubi-feature-api` | Random lists of keys against a naive first-seen map; the registry test of features-and-mscs.md's "Adding a module" over the linked modules; a renderer key held twice refused under both values of `debug_build`; a slash command and a default binding registered twice, refused in a debug build and dropped in a release build, and one keystroke in two contexts kept |

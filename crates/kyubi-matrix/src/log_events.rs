@@ -143,6 +143,17 @@ pub const ACCOUNT_POLL_SENT: &str = "account.poll_sent";
 /// A poll's related events were back-filled from `/relations`; `ok` says
 /// whether every page loaded and `pages` counts them.
 pub const ACCOUNT_POLL_BACKFILLED: &str = "account.poll_backfilled";
+/// A back-fill of a poll's related events was started; `by` says what asked
+/// for it (`shown`, the poll's row showing first; `wait`, a wait the core
+/// gave after a failure; `vote`, a toggle on a failed poll) and `run` is
+/// the number the poll's watch gave it.
+pub const ACCOUNT_POLL_BACKFILL_ASKED: &str = "account.poll_backfill_asked";
+/// A failed back-fill is asked for again after `secs` seconds, the wait
+/// the core gave for failure number `failure`.
+pub const ACCOUNT_POLL_BACKFILL_WAITING: &str = "account.poll_backfill_waiting";
+/// The operating system gave no seed for the wait after failure number
+/// `failure`, so none was armed: only a vote asks for the back-fill again.
+pub const ACCOUNT_POLL_BACKFILL_UNSEEDED: &str = "account.poll_backfill_unseeded";
 /// An event the push rules flagged was not reported for a desktop
 /// notification; `reason` is `settings_gone` or `setting_unread`.
 pub const ACCOUNT_NOTIFICATION_SKIPPED: &str = "account.notification_skipped";
@@ -431,6 +442,21 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_POLL_BACKFILLED,
         level: "info",
         fields: &[("ok", "boolean"), ("pages", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_POLL_BACKFILL_ASKED,
+        level: "info",
+        fields: &[("by", "string"), ("run", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_POLL_BACKFILL_WAITING,
+        level: "info",
+        fields: &[("secs", "number"), ("failure", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_POLL_BACKFILL_UNSEEDED,
+        level: "warn",
+        fields: &[("failure", "number")],
     },
     EventDecl {
         name: ACCOUNT_NOTIFICATION_SKIPPED,

@@ -2940,58 +2940,64 @@ What is left:
     `polls::a_toggle_sends_the_cores_next_ballot` (a second toggle
     before the echo keeps the first answer),
     `an_echoed_response_no_longer_stands_in_for_the_tally` and
-    `a_vote_after_a_failed_backfill_is_refused`. Left:
-    - nothing retries a failed back-fill, so a poll whose back-fill
-      failed takes no vote until the room's polls are dropped and kept
-      again (the module turned off and on for the room, or a restart).
-      Done when the actor asks `/relations` again, by a rule the core
-      gives (when, how often), and a vote goes through afterwards. The
-      rule is specified since 2026-12-07 by the verus-specifier as
+    `a_vote_after_a_failed_backfill_is_refused`. What was left then:
+    - a failed back-fill is asked for again: built 2026-12-07 (M6 R9-B)
+      to the frozen reading of
+      [Q179](docs/open-questions.md#for-the-user), which the owner may
+      still change. The rule is the core's
       `kyubi_core::poll::BackfillWatch`
       ([verification.md §26](docs/verification.md#26-poll-tally), PL-20
-      to PL-25), in the frozen-spec commit "Freeze the spec of the poll
-      back-fill retry (PL-20 to PL-25)": a watch the actor keeps for
-      each poll and steps when a back-fill ends (`ended`, which may give
-      a wait), when that wait is over (`due`) and when the user votes
-      (`voted`). A failed back-fill is asked for again by itself at most
-      five times, after seeded waits that double from 30 seconds, one at
-      a time, and otherwise by a vote.
-
-      Proved by the verus-prover on 2026-12-07, without a change to the
-      specification (ledger entry "Poll tally (when a failed back-fill
-      is asked for again)"):
-      `lemma_pl21_a_failure_waits_longer_each_time` with the timing
-      module's lemmas of TM-1 and TM-9, and
-      `lemma_pl24_at_most_five_retries_by_itself` by an induction over
-      the run, so the whole of PL-20 to PL-25 verifies in the gate.
-
-      Left for the shell, once the proofs have landed: the actor's
-      aggregator (`kyubi_matrix::account::polls`) keeps a
-      `BackfillWatch` in each poll's entry in place of `finished` and
-      `complete`, starts each back-fill under the watch's `run`, steps
-      `ended` with that number and a fresh seed from the operating
-      system, arms one timer for each wait, steps `due` when it fires
-      and `voted` on every toggle, after it read `standing` for
-      `vote_ballot`; and it stops a dropped poll's back-fills and
-      timers, so that none reports to a later watch of the same poll. An
-      actor test: a back-fill that fails and then succeeds on the retry
-      lets a vote through. The owner's answer to
-      [Q179](docs/open-questions.md#for-the-user) may change the rule or
-      its numbers;
+      to PL-25, proved 2026-12-07). The aggregator
+      (`kyubi_matrix::account::polls`) keeps a watch in each poll's
+      entry in place of `finished` and `complete`, begins it with the
+      poll's first back-fill, steps `ended` when a back-fill ends with
+      its number and a seed drawn from the operating system for that
+      call (`getrandom`, now a normal dependency of `kyubi-matrix`),
+      arms one timer for each wait and steps `due` when it fires; the
+      vote path steps `voted` after reading `standing`, under one lock,
+      and asks for the back-fill the watch asks for. Each watch carries
+      a tag no other watch of the account had, every back-fill and timer
+      carries its watch's tag, a report under another tag is dropped,
+      and dropping a room's polls stops its back-fills and timers. With
+      no seed from the operating system no timer is armed and only a
+      vote asks again (`account.poll_backfill_unseeded`). New log events
+      `account.poll_backfill_asked` and `account.poll_backfill_waiting`.
+      Tests: `kyubi-matrix`'s `polls::`
+      `a_failed_backfill_is_asked_again_after_the_cores_wait`,
+      `a_vote_on_a_failed_poll_asks_again_and_the_next_vote_goes_through`
+      and `a_dropped_polls_wait_asks_nothing_of_the_new_watch` (the wait
+      injected through `Polls::with_waits`), and the unit tests
+      `a_failed_end_waits_and_the_wait_asks_again` and
+      `a_dropped_watchs_reports_reach_no_later_watch` in `polls.rs`
+      (compiled under `just quick`; CI's test job is their first run);
 
     - a response still in the send queue from an earlier run of kyubi is
-      not noted, so the first vote after a restart starts from the
-      tally. The queue's `subscribe` hands over what it holds; noting
-      those needs a note that outlives the poll's entry;
+      noted: built 2026-12-07 (M6 R9-B). The notes are kept for the room
+      rather than in the poll's entry, so they outlive it and wait for
+      the poll's row; when the actor starts to watch a room's queue it
+      notes each response `subscribe` hands over, ahead of the notes
+      made since, in the queue's order. Tests:
+      `polls::a_response_the_queue_held_before_is_noted` (a response
+      held back by a disabled queue) and the unit test
+      `held_responses_come_before_later_notes` (compiled under
+      `just quick`; CI's test job is their first run);
 
-    - a report of the send queue that the actor misses (its broadcast
-      lagging) leaves a note in place until the room's polls are
-      dropped, and a later vote then starts from that response. So does
-      a report that the server took a response which reaches the
-      aggregator before the actor has noted that response: the two run
-      on different tasks, and the note then never learns its event.
-      Keeping the reports no note matched, for the note to find, would
-      close it;
+    - the lagged-broadcast and aggregator-ordering races: built
+      2026-12-07 (M6 R9-B). A report of the queue that no note matched
+      is kept, up to 64 a room, for a note made after it (a sent report
+      gives the note its event, a cancelled one keeps the response from
+      being noted), and an echo whose `unsigned` part carries a note's
+      transaction drops the note whether or not the queue's report
+      arrived, so a lagged broadcast no longer leaves a note behind.
+      Left: a homeserver that sends no `transaction_id` to the sending
+      device would still leave a note whose report was missed until the
+      room's polls are dropped (verification.md §26, Not proved). Tests:
+      the unit tests `a_report_before_its_note_is_found_by_the_note`,
+      `a_cancel_before_its_note_keeps_it_from_being_noted`,
+      `an_echo_with_the_notes_transaction_drops_it`,
+      `an_echo_kept_before_the_note_keeps_it_from_being_noted` and
+      `unmatched_reports_are_bounded` (compiled under `just quick`; CI's
+      test job is their first run);
 
     - a T1a check of two toggles in quick succession against tuwunel.
   - A poll that roots a thread shows no thread part in the room timeline

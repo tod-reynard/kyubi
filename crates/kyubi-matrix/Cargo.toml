@@ -22,6 +22,7 @@ chacha20poly1305.workspace = true
 eyeball.workspace = true
 eyeball-im.workspace = true
 futures-util.workspace = true
+getrandom.workspace = true
 keyring-core.workspace = true
 kyubi-core.workspace = true
 kyubi-media.workspace = true
@@ -51,6 +52,5 @@ zbus-secret-service-keyring-store.workspace = true
 [dev-dependencies]
 matrix-sdk = { workspace = true, features = ["testing"] }
 matrix-sdk-test.workspace = true
-getrandom.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }

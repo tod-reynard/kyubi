@@ -21,9 +21,23 @@
 //! A vote's ballot is the core's too (`vote_ballot`, D67, PL-18 and
 //! PL-19): the actor passes where a poll's back-fill stands and the
 //! account's own responses that are still on their way. It notes each
-//! response when the room's send queue takes it, and drops the note when
-//! the queue reports the response cancelled, or once the event the queue
-//! says the server made of it is among the events held.
+//! response when the room's send queue takes it, and each one the queue
+//! still holds from an earlier run when it starts to watch the room's
+//! queue. It drops a note when the queue reports the response cancelled,
+//! or once the response's echo is among the events held: the event the
+//! queue says the server made of it, or an event that carries the note's
+//! transaction in its `unsigned` part, which the server adds for the
+//! device that sent it. A report of the queue that comes before the note
+//! it is for is kept, a bounded few per room, for the note to find.
+//!
+//! Where a poll's back-fill stands is the core's `BackfillWatch` (PL-20 to
+//! PL-25), one for each poll the actor keeps. The aggregator steps it when
+//! a back-fill ends, arms one timer for each wait the core gives and steps
+//! it when the timer fires; the vote path steps it on each toggle. A watch
+//! carries a tag no other watch of the store had, and every back-fill and
+//! timer carries the tag of the watch it was started for: a report whose
+//! tag is not its poll's watch's any more is dropped, and the room's
+//! back-fills and timers are stopped when its polls are dropped.
 //!
 //! The actor knows no module. The polls module's account hook sends
 //! [`PollCommand::Room`] with its resolution for a room, and the actor
@@ -36,11 +50,15 @@
 //! never leave it; answers and the question are message content and are
 //! never logged.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 use kyubi_core::attachment::{Generated, generated_text};
-use kyubi_core::poll::{Backfill, BallotRefusal, DraftFault, VoteRefusal, check_poll_draft};
+use kyubi_core::poll::{
+    Backfill, BackfillWatch, BallotRefusal, DraftFault, RetryWait, VoteRefusal, check_poll_draft,
+};
 use kyubi_core::send::SendPermit;
 use matrix_sdk::event_handler::EventHandlerHandle;
 use matrix_sdk::room::{IncludeRelations, RelationsOptions};
@@ -63,10 +81,11 @@ use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{
     OwnedEventId, OwnedRoomId, OwnedTransactionId, OwnedUserId, RoomId, TransactionId, UInt,
 };
-use matrix_sdk::send_queue::RoomSendQueueUpdate;
+use matrix_sdk::send_queue::{LocalEcho, LocalEchoContent, RoomSendQueueUpdate};
 use matrix_sdk::{Client, Room};
 use matrix_sdk_ui::timeline::{Timeline, TimelineItem};
 use tokio::sync::{broadcast, mpsc, oneshot};
+use tokio::task::{AbortHandle, JoinSet};
 use tracing::Instrument as _;
 
 use super::actor::SendError;
@@ -153,8 +172,9 @@ pub struct PollRelations {
     /// Whether the account's own user may redact other users' events in
     /// the room now.
     pub own_can_redact: bool,
-    /// Whether the back-fill from `/relations` finished; until it does,
-    /// or when it failed, older related events may be missing.
+    /// Whether a back-fill from `/relations` brought every page (the poll's
+    /// watch stands complete); until one does, older related events may
+    /// be missing.
     pub complete: bool,
 }
 
@@ -429,6 +449,9 @@ pub(crate) struct RelatedEvent {
     pub(crate) id: OwnedEventId,
     pub(crate) sender: OwnedUserId,
     pub(crate) ts: u64,
+    /// The transaction in the event's `unsigned` part, which the server
+    /// adds for the device that sent the event.
+    pub(crate) txn: Option<OwnedTransactionId>,
     pub(crate) related: Related,
 }
 
@@ -450,6 +473,22 @@ fn strings(value: &serde_json::Value) -> Option<Vec<String>> {
         .collect()
 }
 
+/// The poll a response of type `kind` answers and the answer IDs it
+/// selects, from its content, under either name. `None` for another type,
+/// for content without a reference relation, and for selections that are
+/// not a list of strings (which ruma also refuses).
+fn response_content(
+    kind: &str,
+    content: &serde_json::Value,
+) -> Option<(OwnedEventId, Vec<String>)> {
+    let selections = match kind {
+        STABLE_RESPONSE => content.get("m.selections")?,
+        UNSTABLE_RESPONSE => content.get(UNSTABLE_RESPONSE)?.get("answers")?,
+        _ => return None,
+    };
+    Some((reference(content)?, strings(selections)?))
+}
+
 /// Parses an event that may relate to a poll: a response or an end under
 /// either name, with a reference relation, or a redaction. Anything else,
 /// or a response whose selections are not a list of strings (which ruma
@@ -459,16 +498,17 @@ pub(crate) fn parse_related(json: &str) -> Option<RelatedEvent> {
     let id = OwnedEventId::try_from(event.get("event_id")?.as_str()?).ok()?;
     let sender = OwnedUserId::try_from(event.get("sender")?.as_str()?).ok()?;
     let ts = event.get("origin_server_ts")?.as_u64()?;
+    let txn = event
+        .get("unsigned")
+        .and_then(|unsigned| unsigned.get("transaction_id"))
+        .and_then(serde_json::Value::as_str)
+        .map(OwnedTransactionId::from);
     let content = event.get("content")?;
     let related = match event.get("type")?.as_str()? {
-        STABLE_RESPONSE => Related::Response {
-            poll: reference(content)?,
-            answers: strings(content.get("m.selections")?)?,
-        },
-        UNSTABLE_RESPONSE => Related::Response {
-            poll: reference(content)?,
-            answers: strings(content.get(UNSTABLE_RESPONSE)?.get("answers")?)?,
-        },
+        kind @ (STABLE_RESPONSE | UNSTABLE_RESPONSE) => {
+            let (poll, answers) = response_content(kind, content)?;
+            Related::Response { poll, answers }
+        }
         STABLE_END | UNSTABLE_END => Related::End {
             poll: reference(content)?,
         },
@@ -487,7 +527,31 @@ pub(crate) fn parse_related(json: &str) -> Option<RelatedEvent> {
         id,
         sender,
         ts,
+        txn,
         related,
+    })
+}
+
+/// A response of the account's own that the room's send queue holds, as
+/// [`RoomSendQueue::subscribe`](matrix_sdk::send_queue::RoomSendQueue::subscribe)
+/// hands it over: the poll it answers and its selections, under the
+/// transaction it was queued under. `None` for anything else the queue
+/// holds.
+fn held_response(echo: &LocalEcho) -> Option<Queued> {
+    let LocalEchoContent::Event {
+        serialized_event, ..
+    } = &echo.content
+    else {
+        return None;
+    };
+    let (raw, kind) = serialized_event.raw();
+    let content: serde_json::Value = serde_json::from_str(raw.json().get()).ok()?;
+    let (poll, answers) = response_content(kind, &content)?;
+    Some(Queued {
+        poll,
+        txn: echo.transaction_id.clone(),
+        event: None,
+        answers,
     })
 }
 
@@ -511,9 +575,26 @@ enum Kept {
     End,
 }
 
-/// A response of the account's own that the room's send queue took and
-/// that is not among a poll's kept events yet (PL-19).
+/// A related event a poll keeps, with its envelope.
+struct KeptEvent {
+    id: OwnedEventId,
+    sender: OwnedUserId,
+    ts: u64,
+    /// The transaction in its `unsigned` part, for an event this device
+    /// sent.
+    txn: Option<OwnedTransactionId>,
+    kept: Kept,
+}
+
+/// A response of the account's own that the room's send queue took, in
+/// this run or an earlier one, and that is not among its poll's kept
+/// events yet (PL-19). Notes are kept for the room, not for the poll's
+/// entry, so that one the queue held when the actor started to watch it
+/// waits for the poll's row to show.
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Queued {
+    /// The poll it answers.
+    poll: OwnedEventId,
     /// The transaction the send queue queued it under.
     txn: OwnedTransactionId,
     /// The event the server made of it, once the queue said so: its echo
@@ -523,20 +604,42 @@ struct Queued {
     answers: Vec<String>,
 }
 
+/// A report of the room's send queue that no note matched when it
+/// arrived: the response it is about may be noted after it (the actor
+/// notes a response once the queue took it, on another task).
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Report {
+    /// The server made this event of the one queued under the transaction.
+    Sent(OwnedTransactionId, OwnedEventId),
+    /// The event queued under the transaction was cancelled.
+    Cancelled(OwnedTransactionId),
+}
+
+impl Report {
+    fn txn(&self) -> &TransactionId {
+        match self {
+            Self::Sent(txn, _) | Self::Cancelled(txn) => txn,
+        }
+    }
+}
+
+/// How many reports no note matched a room keeps, the oldest dropped
+/// first. Every event the room's queue sends is reported, a poll response
+/// or not, and a report waits only for the note the actor makes as soon
+/// as the queue took the response, so a few suffice.
+const UNMATCHED_REPORTS: usize = 64;
+
 /// One poll the actor keeps relations for.
-#[derive(Default)]
 struct Entry {
-    /// Its related events, in the order learnt, by event ID.
-    kept: Vec<(OwnedEventId, OwnedUserId, u64, Kept)>,
-    /// Whether the back-fill succeeded.
-    complete: bool,
-    /// Whether the back-fill ended, by success or failure.
-    finished: bool,
+    /// Its related events, in the order learnt.
+    kept: Vec<KeptEvent>,
+    /// Where its back-fill stands: the core's watch (PL-20 to PL-25).
+    watch: BackfillWatch,
+    /// The watch's tag, which no other watch of the store had: the
+    /// back-fills and timers started for it carry it.
+    tag: u64,
     /// What its row carries, after the last publish.
     published: Option<Arc<PollRelations>>,
-    /// The account's own responses to the poll that are on their way, in
-    /// the order queued.
-    queued: Vec<Queued>,
 }
 
 /// The polls the actor keeps relations for, per room.
@@ -546,20 +649,64 @@ struct Store {
     rooms: HashSet<OwnedRoomId>,
     /// Per room, its polls by start event.
     polls: HashMap<OwnedRoomId, HashMap<OwnedEventId, Entry>>,
+    /// Per room, the account's own responses on their way, in the order
+    /// queued.
+    queued: HashMap<OwnedRoomId, Vec<Queued>>,
+    /// Per room, the reports of its send queue no note matched, oldest
+    /// first.
+    reports: HashMap<OwnedRoomId, VecDeque<Report>>,
+    /// The tag the next watch gets.
+    next_tag: u64,
+}
+
+/// A back-fill to start: the poll, the tag of the watch it is for, and
+/// the number the watch gave it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Run {
+    room: OwnedRoomId,
+    poll: OwnedEventId,
+    tag: u64,
+    run: u64,
 }
 
 /// A request to the aggregator task.
 enum Request {
     /// Back-fill a poll's relations.
-    Watch(OwnedRoomId, OwnedEventId),
+    Backfill(Run, Asked),
     /// Keep a related event that arrived by sync.
     Live(OwnedRoomId, Raw<AnySyncTimelineEvent>),
+    /// The responses the room's send queue held when the actor started to
+    /// watch it, in its order.
+    Held(OwnedRoomId, Vec<Queued>),
     /// The room's send queue reports that the server took the event queued
     /// under a transaction, and which event it made of it.
     Sent(OwnedRoomId, OwnedTransactionId, OwnedEventId),
     /// The room's send queue reports that an event it held was cancelled
     /// before it was sent.
     Cancelled(OwnedRoomId, OwnedTransactionId),
+    /// The room's polls were dropped: stop its back-fills and timers.
+    Dropped(OwnedRoomId),
+}
+
+/// What asked for a back-fill, for the log.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Asked {
+    /// The poll's row showed for the first time.
+    Shown,
+    /// A wait the core gave after a failure was over (PL-21, PL-22).
+    Wait,
+    /// The user toggled an answer of a failed poll (PL-23).
+    Vote,
+}
+
+impl Asked {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Shown => "shown",
+            Self::Wait => "wait",
+            Self::Vote => "vote",
+        }
+    }
 }
 
 /// The handle the actor's timeline tasks use: which poll relations a row
@@ -572,10 +719,16 @@ pub struct PollWatch {
 }
 
 impl PollWatch {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Store> {
+        self.store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// Fills a converted row's [`TimelineRow::poll`] with what is known of
     /// its poll, in a room where the module is active, and asks for the
-    /// poll's back-fill the first time it is seen. A local echo has no
-    /// event ID yet and carries nothing.
+    /// poll's back-fill the first time it is seen: its watch begins there
+    /// (PL-20). A local echo has no event ID yet and carries nothing.
     pub fn attach(&self, room: &RoomId, item: &TimelineItem, row: &mut TimelineRow) {
         if !is_poll_start(&row.content) {
             return;
@@ -583,55 +736,76 @@ impl PollWatch {
         let Some(event) = item.as_event().and_then(|e| e.event_id()) else {
             return;
         };
-        let mut store = self
-            .store
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut store = self.lock();
         if !store.rooms.contains(room) {
             return;
         }
+        let tag = store.next_tag;
         let polls = store.polls.entry(room.to_owned()).or_default();
         if let Some(entry) = polls.get(event) {
             row.poll.clone_from(&entry.published);
             return;
         }
-        polls.insert(event.to_owned(), Entry::default());
+        let watch = BackfillWatch::begun();
+        let run = watch.run();
+        polls.insert(
+            event.to_owned(),
+            Entry {
+                kept: Vec::new(),
+                watch,
+                tag,
+                published: None,
+            },
+        );
+        store.next_tag = tag.wrapping_add(1);
         drop(store);
-        let _asked = self
-            .requests
-            .send(Request::Watch(room.to_owned(), event.to_owned()));
+        let start = Run {
+            room: room.to_owned(),
+            poll: event.to_owned(),
+            tag,
+            run,
+        };
+        let _asked = self.requests.send(Request::Backfill(start, Asked::Shown));
     }
 
     /// What a vote reads of the poll whose start is `poll`, in `room`, as
     /// the core's `vote_ballot` takes it: where the poll's back-fill
     /// stands, what the actor published for it, and the answers of each
     /// response of the account's own that is still on its way, in the
-    /// order queued. This converts: a back-fill that has not ended is
-    /// `Loading`, as is that of a poll the actor keeps nothing for, whose
-    /// back-fill has not begun; one that ended is `Complete` or `Failed`
-    /// as it brought every page or not.
-    fn vote_facts(
+    /// order queued. A poll the actor keeps nothing for, whose back-fill
+    /// has not begun, is `Loading`.
+    ///
+    /// The vote is the user's toggle of an answer of the poll, so this
+    /// steps the poll's watch with `voted` after it read `standing`, under
+    /// the same lock (PL-23, PL-25), and asks for the back-fill the watch
+    /// asks for: the vote itself is still refused as `Incomplete`.
+    fn vote(
         &self,
         room: &RoomId,
         poll: &OwnedEventId,
     ) -> (Backfill, Arc<PollRelations>, Vec<Vec<String>>) {
-        let store = self
-            .store
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(entry) = store.polls.get(room).and_then(|polls| polls.get(poll)) else {
-            return (Backfill::Loading, Arc::default(), Vec::new());
+        let mut store = self.lock();
+        let queued = queued_answers(&store, room, poll);
+        let Some(entry) = store
+            .polls
+            .get_mut(room)
+            .and_then(|polls| polls.get_mut(poll))
+        else {
+            return (Backfill::Loading, Arc::default(), queued);
         };
-        let backfill = match (entry.finished, entry.complete) {
-            (false, _) => Backfill::Loading,
-            (true, true) => Backfill::Complete,
-            (true, false) => Backfill::Failed,
-        };
-        (
-            backfill,
-            entry.published.clone().unwrap_or_default(),
-            entry.queued.iter().map(|q| q.answers.clone()).collect(),
-        )
+        let backfill = entry.watch.standing();
+        let published = entry.published.clone().unwrap_or_default();
+        let retry = entry.watch.voted().then(|| Run {
+            room: room.to_owned(),
+            poll: poll.clone(),
+            tag: entry.tag,
+            run: entry.watch.run(),
+        });
+        drop(store);
+        if let Some(start) = retry {
+            let _asked = self.requests.send(Request::Backfill(start, Asked::Vote));
+        }
+        (backfill, published, queued)
     }
 
     /// Notes that the room's send queue took a response of the account's
@@ -644,27 +818,241 @@ impl PollWatch {
         txn: OwnedTransactionId,
         answers: Vec<String>,
     ) {
-        let mut store = self
-            .store
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(entry) = store
-            .polls
-            .get_mut(room)
-            .and_then(|polls| polls.get_mut(poll))
-        {
-            entry.queued.push(Queued {
+        note(
+            &mut self.lock(),
+            room,
+            Queued {
+                poll: poll.clone(),
                 txn,
                 event: None,
                 answers,
-            });
-        }
+            },
+        );
     }
 
     /// A receiver of the rooms whose poll relations changed.
     pub fn changes(&self) -> broadcast::Receiver<OwnedRoomId> {
         self.changes.subscribe()
     }
+}
+
+/// The answers of each response of the account's own to `poll` that is on
+/// its way, in the order queued.
+fn queued_answers(store: &Store, room: &RoomId, poll: &OwnedEventId) -> Vec<Vec<String>> {
+    store
+        .queued
+        .get(room)
+        .into_iter()
+        .flatten()
+        .filter(|q| q.poll == *poll)
+        .map(|q| q.answers.clone())
+        .collect()
+}
+
+/// Whether a kept event of `poll` is the echo of `queued`: the event the
+/// queue said the server made of it, or one that carries its transaction.
+fn echoed(store: &Store, room: &RoomId, queued: &Queued) -> bool {
+    store
+        .polls
+        .get(room)
+        .and_then(|polls| polls.get(&queued.poll))
+        .is_some_and(|entry| {
+            entry.kept.iter().any(|kept| {
+                queued.event.as_ref() == Some(&kept.id) || kept.txn.as_ref() == Some(&queued.txn)
+            })
+        })
+}
+
+/// Notes a response of the account's own in a room whose polls are kept,
+/// once: the reports of the send queue no note matched are read for its
+/// transaction first, and a response that was cancelled, or whose echo
+/// is kept already, is not noted.
+fn note(store: &mut Store, room: &RoomId, mut queued: Queued) {
+    if !store.rooms.contains(room) {
+        return;
+    }
+    if store
+        .queued
+        .get(room)
+        .is_some_and(|notes| notes.iter().any(|q| q.txn == queued.txn))
+    {
+        return;
+    }
+    let report = store.reports.get_mut(room).and_then(|reports| {
+        let at = reports.iter().position(|r| r.txn() == queued.txn)?;
+        reports.remove(at)
+    });
+    match report {
+        Some(Report::Cancelled(_)) => return,
+        Some(Report::Sent(_, event)) => queued.event = Some(event),
+        None => {}
+    }
+    if echoed(store, room, &queued) {
+        return;
+    }
+    store
+        .queued
+        .entry(room.to_owned())
+        .or_default()
+        .push(queued);
+}
+
+/// Keeps a report of the room's send queue that no note matched, for a
+/// note made after it; the oldest goes once there are
+/// [`UNMATCHED_REPORTS`].
+fn unmatched(store: &mut Store, room: &RoomId, report: Report) {
+    if !store.rooms.contains(room) {
+        return;
+    }
+    let reports = store.reports.entry(room.to_owned()).or_default();
+    if reports.len() >= UNMATCHED_REPORTS {
+        let _oldest = reports.pop_front();
+    }
+    reports.push_back(report);
+}
+
+/// Notes the responses the room's send queue held when the actor started
+/// to watch it. They were queued before any the actor noted since, except
+/// those among them: so the room's notes become these, in the queue's
+/// order, then every other note in its own.
+fn held(store: &mut Store, room: &RoomId, held: Vec<Queued>) {
+    if !store.rooms.contains(room) {
+        return;
+    }
+    let earlier = store.queued.remove(room).unwrap_or_default();
+    let (mut later, mut again): (Vec<Queued>, Vec<Queued>) = earlier
+        .into_iter()
+        .partition(|q| !held.iter().any(|h| h.txn == q.txn));
+    for queued in held {
+        // A note the actor made already keeps what it learnt.
+        let queued = match again.iter().position(|q| q.txn == queued.txn) {
+            Some(at) => again.swap_remove(at),
+            None => queued,
+        };
+        note(store, room, queued);
+    }
+    store
+        .queued
+        .entry(room.to_owned())
+        .or_default()
+        .append(&mut later);
+}
+
+/// Notes that the server made `event` of the response queued under `txn`:
+/// its echo is known by that ID from now on, and where the echo is among
+/// the events held already, the response is no longer on its way. A
+/// report no note matched is kept for the note.
+fn sent(store: &mut Store, room: &RoomId, txn: &TransactionId, event: &OwnedEventId) {
+    let Some(at) = store
+        .queued
+        .get(room)
+        .and_then(|notes| notes.iter().position(|q| q.txn == txn))
+    else {
+        unmatched(store, room, Report::Sent(txn.to_owned(), event.clone()));
+        return;
+    };
+    let Some(notes) = store.queued.get_mut(room) else {
+        return;
+    };
+    let mut queued = notes.remove(at);
+    queued.event = Some(event.clone());
+    if !echoed(store, room, &queued)
+        && let Some(notes) = store.queued.get_mut(room)
+    {
+        notes.insert(at, queued);
+    }
+}
+
+/// Forgets a response the send queue cancelled before it was sent: it is
+/// no longer on its way. A report no note matched is kept for the note.
+fn cancelled(store: &mut Store, room: &RoomId, txn: &TransactionId) {
+    let noted = store.queued.get_mut(room).and_then(|notes| {
+        notes
+            .iter()
+            .position(|q| q.txn == txn)
+            .map(|at| notes.remove(at))
+    });
+    if noted.is_none() {
+        unmatched(store, room, Report::Cancelled(txn.to_owned()));
+    }
+}
+
+/// Takes the end of a back-fill started for `run`: steps its poll's
+/// watch with `ended` (PL-20, PL-21) when the watch is still the one the
+/// back-fill was started for, and gives the core's answer.
+fn take_end(store: &mut Store, run: &Run, ok: bool, seed: u64) -> EndTaken {
+    store
+        .polls
+        .get_mut(&run.room)
+        .and_then(|polls| polls.get_mut(&run.poll))
+        .filter(|entry| entry.tag == run.tag)
+        .map_or(EndTaken::Stale, |entry| {
+            EndTaken::Taken(entry.watch.ended(run.run, ok, seed))
+        })
+}
+
+/// What became of the end of a back-fill.
+#[derive(Debug)]
+enum EndTaken {
+    /// The poll's watch was dropped, or is another's since: the report is
+    /// dropped.
+    Stale,
+    /// The poll's watch took it, and gave this wait, if any.
+    Taken(Option<RetryWait>),
+}
+
+/// Takes a wait that is over, given for `failure` of the watch tagged
+/// `tag`: steps the poll's watch with `due` (PL-22) when it is still that
+/// watch, and gives the back-fill to start where the core asks for one.
+fn take_due(
+    store: &mut Store,
+    room: &RoomId,
+    poll: &OwnedEventId,
+    tag: u64,
+    failure: u32,
+) -> Option<Run> {
+    let entry = store
+        .polls
+        .get_mut(room)
+        .and_then(|polls| polls.get_mut(poll))
+        .filter(|entry| entry.tag == tag)?;
+    entry.watch.due(failure).then(|| Run {
+        room: room.to_owned(),
+        poll: poll.clone(),
+        tag,
+        run: entry.watch.run(),
+    })
+}
+
+/// Whether the back-fill `run` is for is still its poll's: one whose
+/// watch was dropped meanwhile is not started.
+fn current(store: &Store, run: &Run) -> bool {
+    store
+        .polls
+        .get(&run.room)
+        .and_then(|polls| polls.get(&run.poll))
+        .is_some_and(|entry| entry.tag == run.tag)
+}
+
+/// How a poll's wait is waited: the actor's sleeps for the seconds given.
+/// A test hands its own, to release a wait without the time passing.
+pub type Waits = Arc<dyn Fn(u32) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
+
+/// The actor's waits: tokio's timer, for the seconds the core gave.
+fn timer_waits() -> Waits {
+    Arc::new(|secs| {
+        Box::pin(tokio::time::sleep(std::time::Duration::from_secs(
+            u64::from(secs),
+        )))
+    })
+}
+
+/// A seed for one failure's wait, drawn from the operating system for
+/// that call alone (D11, PL-21).
+fn fresh_seed() -> Option<u64> {
+    let mut raw = [0_u8; 8];
+    getrandom::fill(&mut raw).ok()?;
+    Some(u64::from_le_bytes(raw))
 }
 
 /// The actor's polls: the store, the aggregator task and the room event
@@ -681,8 +1069,15 @@ pub struct Polls {
 }
 
 impl Polls {
-    /// Starts the aggregator task for an account's client.
+    /// Starts the aggregator task for an account's client, whose waits
+    /// before a failed back-fill is asked for again are tokio's timer.
     pub fn new(client: Client, keys: Keys) -> Self {
+        Self::with_waits(client, keys, timer_waits())
+    }
+
+    /// As [`Polls::new`], with `waits` in place of the timer: a test
+    /// releases a wait when it chooses, and reads the seconds asked.
+    pub fn with_waits(client: Client, keys: Keys, waits: Waits) -> Self {
         let (changes, _) = broadcast::channel(64);
         let (requests, receiver) = mpsc::unbounded_channel();
         let watch = PollWatch {
@@ -694,6 +1089,9 @@ impl Polls {
             client: client.clone(),
             keys: keys.clone(),
             watch: watch.clone(),
+            waits,
+            tasks: JoinSet::new(),
+            rooms: HashMap::new(),
         };
         let task = tokio::spawn(aggregator.run(receiver).in_current_span());
         Self {
@@ -817,23 +1215,29 @@ impl Polls {
     }
 
     /// Starts or stops keeping a room's poll relations. Stopping forgets
-    /// them, so a room turned on again back-fills afresh.
+    /// them, with their watches, the notes of the account's own responses
+    /// and the reports no note matched, and stops the room's back-fills and
+    /// timers; a room turned on again back-fills afresh, and notes again
+    /// what its send queue holds.
     fn room(&mut self, room: RoomKey, active: bool) {
         let Some(room_id) = self.keys.room_id(room) else {
             return;
         };
         {
-            let mut store = self
-                .watch
-                .store
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut store = self.watch.lock();
             if active {
                 store.rooms.insert(room_id.clone());
             } else {
                 store.rooms.remove(&room_id);
                 store.polls.remove(&room_id);
+                store.queued.remove(&room_id);
+                store.reports.remove(&room_id);
             }
+        }
+        if !active {
+            // The dropped watches' tags are checked before any of their
+            // reports is taken; this stops the work itself.
+            let _stopped = self.watch.requests.send(Request::Dropped(room_id.clone()));
         }
         if active && !self.handlers.contains_key(&room_id) {
             let requests = self.watch.requests.clone();
@@ -861,9 +1265,16 @@ impl Polls {
             let id = room_id.clone();
             let queue = sdk_room.send_queue();
             let reports = async move {
-                let Ok((_waiting, mut updates)) = queue.subscribe().await else {
+                let Ok((waiting, mut updates)) = queue.subscribe().await else {
                     return;
                 };
+                // What the queue holds now, from this run or an earlier
+                // one: the account's own responses among it are on their
+                // way.
+                let held = waiting.iter().filter_map(held_response).collect();
+                if requests.send(Request::Held(id.clone(), held)).is_err() {
+                    return;
+                }
                 loop {
                     let request = match updates.recv().await {
                         Ok(RoomSendQueueUpdate::SentEvent {
@@ -873,6 +1284,8 @@ impl Polls {
                         Ok(RoomSendQueueUpdate::CancelledLocalEvent { transaction_id }) => {
                             Request::Cancelled(id.clone(), transaction_id)
                         }
+                        // A report missed by lagging leaves its note to the
+                        // echo, which carries the note's transaction.
                         Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => continue,
                         Err(broadcast::error::RecvError::Closed) => break,
                     };
@@ -912,15 +1325,15 @@ impl Polls {
     /// back-fill has ended, nor after it failed, since an earlier answer of
     /// the account may be missing; and it starts the vote from the
     /// account's own response queued last where one is not echoed yet
-    /// (PL-18, PL-19, D67).
+    /// (PL-18, PL-19, D67). A toggle on a poll whose back-fill failed asks
+    /// for the back-fill again (PL-23), and is refused itself.
     fn ballot(&self, found: &FoundPoll, answer: &AnswerRef) -> Result<Vec<String>, PollError> {
         let start = found
             .json
             .as_deref()
             .and_then(parse_start)
             .ok_or(PollError::NoSuchPoll)?;
-        let (backfill, relations, queued) =
-            self.watch.vote_facts(found.room.room_id(), &found.poll);
+        let (backfill, relations, queued) = self.watch.vote(found.room.room_id(), &found.poll);
         let own = self.client.user_id().ok_or(PollError::Gone)?;
         ballot(
             &start,
@@ -1128,100 +1541,185 @@ async fn end(
         .map_err(|_refused| PollError::Queue)
 }
 
-/// The task that back-fills and keeps poll relations.
+/// What a task of the aggregator's ends with.
+enum Outcome {
+    /// A back-fill ended: whether it brought every page, and how many it
+    /// brought.
+    Ended { run: Run, ok: bool, pages: u32 },
+    /// A wait the core gave is over.
+    Due {
+        room: OwnedRoomId,
+        poll: OwnedEventId,
+        tag: u64,
+        failure: u32,
+    },
+}
+
+/// The task that back-fills and keeps poll relations, and steps each
+/// poll's watch when a back-fill ends and when a wait is over.
 struct Aggregator {
     client: Client,
     keys: Keys,
     watch: PollWatch,
+    waits: Waits,
+    /// The back-fills and timers running.
+    tasks: JoinSet<Outcome>,
+    /// The room of each of them, to stop them when its polls are dropped.
+    rooms: HashMap<tokio::task::Id, (OwnedRoomId, AbortHandle)>,
 }
 
 impl Aggregator {
-    async fn run(self, mut requests: mpsc::UnboundedReceiver<Request>) {
-        let mut backfills = tokio::task::JoinSet::new();
+    async fn run(mut self, mut requests: mpsc::UnboundedReceiver<Request>) {
         loop {
             tokio::select! {
-                request = requests.recv() => {
-                    match request {
-                        None => break,
-                        Some(Request::Watch(room, poll)) => {
-                            let client = self.client.clone();
-                            let keys = self.keys.clone();
-                            let watch = self.watch.clone();
-                            backfills.spawn(
-                                backfill(client, keys, watch, room, poll).in_current_span(),
-                            );
+                request = requests.recv() => match request {
+                    None => break,
+                    Some(request) => self.request(request).await,
+                },
+                Some(done) = self.tasks.join_next_with_id(), if !self.tasks.is_empty() => {
+                    match done {
+                        Ok((id, outcome)) => {
+                            let _ended = self.rooms.remove(&id);
+                            self.outcome(outcome).await;
                         }
-                        Some(Request::Sent(room, txn, event)) => {
-                            sent(&self.watch, &room, &txn, &event);
-                        }
-                        Some(Request::Cancelled(room, txn)) => {
-                            cancelled(&self.watch, &room, &txn);
-                        }
-                        Some(Request::Live(room, raw)) => {
-                            let changed = match parse_related(raw.json().get()) {
-                                Some(related) => keep(&self.watch, &room, related),
-                                // The power levels decide every end's `can_redact`
-                                // and the account's own.
-                                None => {
-                                    raw.get_field::<String>("type").ok().flatten().as_deref()
-                                        == Some("m.room.power_levels")
-                                }
-                            };
-                            if changed {
-                                publish(&self.client, &self.keys, &self.watch, &room).await;
-                            }
+                        // Stopped with its room's polls.
+                        Err(stopped) => {
+                            let _ended = self.rooms.remove(&stopped.id());
                         }
                     }
                 }
-                Some(_done) = backfills.join_next(), if !backfills.is_empty() => {}
             }
         }
     }
-}
 
-/// Notes that the server made `event` of the response queued under `txn`:
-/// its echo is known by that ID from now on, and where the echo is among
-/// the events held already, the response is no longer on its way.
-fn sent(watch: &PollWatch, room: &RoomId, txn: &TransactionId, event: &OwnedEventId) {
-    let mut store = watch
-        .store
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let Some(polls) = store.polls.get_mut(room) else {
-        return;
-    };
-    for entry in polls.values_mut() {
-        if entry.kept.iter().any(|(id, ..)| id == event) {
-            entry.queued.retain(|q| q.txn != txn);
-        } else if let Some(queued) = entry.queued.iter_mut().find(|q| q.txn == txn) {
-            queued.event = Some(event.clone());
+    async fn request(&mut self, request: Request) {
+        match request {
+            Request::Backfill(run, asked) => {
+                if current(&self.watch.lock(), &run) {
+                    self.start(run, asked);
+                }
+            }
+            Request::Held(room, responses) => held(&mut self.watch.lock(), &room, responses),
+            Request::Sent(room, txn, event) => sent(&mut self.watch.lock(), &room, &txn, &event),
+            Request::Cancelled(room, txn) => cancelled(&mut self.watch.lock(), &room, &txn),
+            Request::Dropped(room) => self.rooms.retain(|_, (of, task)| {
+                let dropped = *of == room;
+                if dropped {
+                    task.abort();
+                }
+                !dropped
+            }),
+            Request::Live(room, raw) => {
+                let changed = match parse_related(raw.json().get()) {
+                    Some(related) => keep(&mut self.watch.lock(), &room, related, None),
+                    // The power levels decide every end's `can_redact` and
+                    // the account's own.
+                    None => {
+                        raw.get_field::<String>("type").ok().flatten().as_deref()
+                            == Some("m.room.power_levels")
+                    }
+                };
+                if changed {
+                    publish(&self.client, &self.keys, &self.watch, &room).await;
+                }
+            }
         }
     }
-}
 
-/// Forgets a response the send queue cancelled before it was sent: it is
-/// no longer on its way.
-fn cancelled(watch: &PollWatch, room: &RoomId, txn: &TransactionId) {
-    let mut store = watch
-        .store
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let Some(polls) = store.polls.get_mut(room) else {
-        return;
-    };
-    for entry in polls.values_mut() {
-        entry.queued.retain(|q| q.txn != txn);
+    async fn outcome(&mut self, outcome: Outcome) {
+        match outcome {
+            Outcome::Ended { run, ok, pages } => {
+                tracing::info!(name: log_events::ACCOUNT_POLL_BACKFILLED, ok, pages);
+                // A fresh seed for this one call (D11, PL-21).
+                let seed = fresh_seed();
+                let taken = take_end(&mut self.watch.lock(), &run, ok, seed.unwrap_or(0));
+                let EndTaken::Taken(wait) = taken else {
+                    // The poll's watch was dropped: its report goes with it.
+                    return;
+                };
+                if let Some(wait) = wait {
+                    if seed.is_some() {
+                        self.arm(&run, wait);
+                    } else {
+                        // Without a seed the wait is not armed, and only a
+                        // vote asks for the back-fill again (PL-23).
+                        tracing::warn!(
+                            name: log_events::ACCOUNT_POLL_BACKFILL_UNSEEDED,
+                            failure = wait.failure,
+                        );
+                    }
+                }
+                publish(&self.client, &self.keys, &self.watch, &run.room).await;
+            }
+            Outcome::Due {
+                room,
+                poll,
+                tag,
+                failure,
+            } => {
+                let asked = take_due(&mut self.watch.lock(), &room, &poll, tag, failure);
+                if let Some(run) = asked {
+                    self.start(run, Asked::Wait);
+                }
+            }
+        }
+    }
+
+    /// Starts the back-fill `run` names.
+    fn start(&mut self, run: Run, asked: Asked) {
+        tracing::info!(
+            name: log_events::ACCOUNT_POLL_BACKFILL_ASKED,
+            by = asked.name(),
+            run = run.run,
+        );
+        let room = run.room.clone();
+        let task = backfill(self.client.clone(), self.watch.clone(), run);
+        self.spawn(room, task);
+    }
+
+    /// Arms one timer for a wait the core gave the back-fill `run`.
+    fn arm(&mut self, run: &Run, wait: RetryWait) {
+        tracing::info!(
+            name: log_events::ACCOUNT_POLL_BACKFILL_WAITING,
+            secs = wait.secs,
+            failure = wait.failure,
+        );
+        let waits = Arc::clone(&self.waits);
+        let (room, poll, tag) = (run.room.clone(), run.poll.clone(), run.tag);
+        let task = async move {
+            waits(wait.secs).await;
+            Outcome::Due {
+                room,
+                poll,
+                tag,
+                failure: wait.failure,
+            }
+        };
+        self.spawn(run.room.clone(), task);
+    }
+
+    fn spawn(&mut self, room: OwnedRoomId, task: impl Future<Output = Outcome> + Send + 'static) {
+        let handle = self.tasks.spawn(task.in_current_span());
+        let _running = self.rooms.insert(handle.id(), (room, handle));
     }
 }
 
 /// Keeps a related event for the poll it relates to, if the room's polls
 /// are kept and the poll is watched; a redaction drops the event it
-/// redacts. Whether anything changed.
-fn keep(watch: &PollWatch, room: &RoomId, event: RelatedEvent) -> bool {
-    let mut store = watch
-        .store
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+/// redacts. With `tag`, the event comes from a back-fill started for the
+/// watch so tagged, and is kept only while that watch is the poll's.
+/// Whether anything changed.
+///
+/// An event that is the echo of a response the account noted, by the
+/// event the queue said the server made of it or by the transaction it
+/// carries, is among the events held from now on: the note goes (PL-19).
+fn keep(store: &mut Store, room: &RoomId, event: RelatedEvent, tag: Option<u64>) -> bool {
+    if !store.rooms.contains(room) {
+        return false;
+    }
+    if let Some(notes) = store.queued.get_mut(room) {
+        notes.retain(|q| q.event.as_ref() != Some(&event.id) && event.txn.as_ref() != Some(&q.txn));
+    }
     let Some(polls) = store.polls.get_mut(room) else {
         return false;
     };
@@ -1230,7 +1728,7 @@ fn keep(watch: &PollWatch, room: &RoomId, event: RelatedEvent) -> bool {
             let mut changed = false;
             for entry in polls.values_mut() {
                 let before = entry.kept.len();
-                entry.kept.retain(|(id, ..)| *id != redacts);
+                entry.kept.retain(|kept| kept.id != redacts);
                 changed |= entry.kept.len() != before;
             }
             return changed;
@@ -1241,28 +1739,30 @@ fn keep(watch: &PollWatch, room: &RoomId, event: RelatedEvent) -> bool {
     let Some(entry) = polls.get_mut(&poll) else {
         return false;
     };
-    // The echo of a response the account queued here: it is among the
-    // events held from now on, and no longer on its way (PL-19).
-    entry.queued.retain(|q| q.event.as_ref() != Some(&event.id));
-    if entry.kept.iter().any(|(id, ..)| *id == event.id) {
+    if tag.is_some_and(|tag| tag != entry.tag) || entry.kept.iter().any(|k| k.id == event.id) {
         return false;
     }
-    entry.kept.push((event.id, event.sender, event.ts, kept));
+    entry.kept.push(KeptEvent {
+        id: event.id,
+        sender: event.sender,
+        ts: event.ts,
+        txn: event.txn,
+        kept,
+    });
     true
 }
 
 /// Back-fills one poll's relations from `/relations`, oldest first, page
-/// by page, then publishes them. A failed page ends the back-fill with
-/// what it has, marked incomplete.
-async fn backfill(
-    client: Client,
-    keys: Keys,
-    watch: PollWatch,
-    room_id: OwnedRoomId,
-    poll: OwnedEventId,
-) {
-    let Some(room) = client.get_room(&room_id) else {
-        return;
+/// by page, for the watch `run` names. A failed page ends the back-fill
+/// with what it has, as a failure; so does a room the client no longer
+/// knows.
+async fn backfill(client: Client, watch: PollWatch, run: Run) -> Outcome {
+    let Some(room) = client.get_room(&run.room) else {
+        return Outcome::Ended {
+            run,
+            ok: false,
+            pages: 0,
+        };
     };
     let mut options = RelationsOptions {
         dir: Direction::Forward,
@@ -1273,14 +1773,14 @@ async fn backfill(
     let mut ok = true;
     let mut pages = 0_u32;
     loop {
-        let Ok(page) = room.relations(poll.clone(), options.clone()).await else {
+        let Ok(page) = room.relations(run.poll.clone(), options.clone()).await else {
             ok = false;
             break;
         };
         pages += 1;
         for event in &page.chunk {
             if let Some(related) = parse_related(event.raw().json().get()) {
-                let _kept = keep(&watch, &room_id, related);
+                let _kept = keep(&mut watch.lock(), &run.room, related, Some(run.tag));
             }
         }
         match page.next_batch_token {
@@ -1288,18 +1788,7 @@ async fn backfill(
             _ => break,
         }
     }
-    {
-        let mut store = watch
-            .store
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(entry) = store.polls.get_mut(&room_id).and_then(|p| p.get_mut(&poll)) {
-            entry.complete = ok;
-            entry.finished = true;
-        }
-    }
-    tracing::info!(name: log_events::ACCOUNT_POLL_BACKFILLED, ok, pages);
-    publish(&client, &keys, &watch, &room_id).await;
+    Outcome::Ended { run, ok, pages }
 }
 
 /// Converts every watched poll of a room into what its row carries, with
@@ -1318,10 +1807,7 @@ async fn publish(client: &Client, keys: &Keys, watch: &PollWatch, room_id: &Owne
     let own = client.user_id().map(ToOwned::to_owned);
     let own_can_redact = own.as_ref().is_some_and(&can_redact);
     {
-        let mut store = watch
-            .store
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut store = watch.lock();
         let Some(polls) = store.polls.get_mut(room_id) else {
             return;
         };
@@ -1329,10 +1815,13 @@ async fn publish(client: &Client, keys: &Keys, watch: &PollWatch, room_id: &Owne
             let mut relations = PollRelations {
                 own: own.as_deref().map(|u| keys.user(u)),
                 own_can_redact,
-                complete: entry.complete,
+                complete: matches!(entry.watch.standing(), Backfill::Complete),
                 ..PollRelations::default()
             };
-            for (_, sender, ts, kept) in &entry.kept {
+            for KeptEvent {
+                sender, ts, kept, ..
+            } in &entry.kept
+            {
                 match kept {
                     Kept::Response { answers } => relations.responses.push(ResponseFacts {
                         sender: keys.user(sender),
@@ -1363,7 +1852,8 @@ pub fn reply() -> (oneshot::Sender<PollOutcome>, PollReply) {
     oneshot::channel()
 }
 
-/// Parsing the related events of a poll.
+/// Parsing the related events of a poll, and the store's bookkeeping of
+/// notes, reports and watches in the orders the tasks can bring them.
 #[cfg(test)]
 mod tests {
     use matrix_sdk::ruma::{owned_event_id, owned_user_id};
@@ -1476,5 +1966,335 @@ mod tests {
                 })
             );
         }
+    }
+
+    #[test]
+    fn the_transaction_in_unsigned_is_read() {
+        let json = json!({
+            "type": STABLE_RESPONSE,
+            "event_id": "$r:hs.test",
+            "sender": "@bob:hs.test",
+            "origin_server_ts": 42,
+            "unsigned": { "transaction_id": "t1" },
+            "content": { "m.relates_to": relates(), "m.selections": ["a"] },
+        })
+        .to_string();
+        assert_eq!(
+            parse_related(&json).and_then(|e| e.txn),
+            Some(OwnedTransactionId::from("t1"))
+        );
+        let without = event(
+            STABLE_RESPONSE,
+            &json!({ "m.relates_to": relates(), "m.selections": ["a"] }),
+        );
+        assert_eq!(parse_related(&without).and_then(|e| e.txn), None);
+    }
+
+    const ROOM: &str = "!polls:hs.test";
+
+    fn room() -> OwnedRoomId {
+        OwnedRoomId::try_from(ROOM).expect("a room ID")
+    }
+
+    fn poll() -> OwnedEventId {
+        owned_event_id!("$poll:hs.test")
+    }
+
+    /// A store where the room's polls are kept and the poll has a watch
+    /// tagged `tag`, whose first back-fill is running.
+    fn active(tag: u64) -> Store {
+        let mut store = Store::default();
+        store.rooms.insert(room());
+        store.polls.entry(room()).or_default().insert(
+            poll(),
+            Entry {
+                kept: Vec::new(),
+                watch: BackfillWatch::begun(),
+                tag,
+                published: None,
+            },
+        );
+        store.next_tag = tag + 1;
+        store
+    }
+
+    fn note_of(txn: &str, answers: &[&str]) -> Queued {
+        Queued {
+            poll: poll(),
+            txn: OwnedTransactionId::from(txn),
+            event: None,
+            answers: answers.iter().map(|a| (*a).to_owned()).collect(),
+        }
+    }
+
+    /// The echo of a response of the account's own, by sync.
+    fn echo(id: &str, txn: Option<&str>) -> RelatedEvent {
+        RelatedEvent {
+            id: OwnedEventId::try_from(id).expect("an event ID"),
+            sender: owned_user_id!("@me:hs.test"),
+            ts: 5,
+            txn: txn.map(OwnedTransactionId::from),
+            related: Related::Response {
+                poll: poll(),
+                answers: vec!["a".to_owned()],
+            },
+        }
+    }
+
+    impl EndTaken {
+        fn wait(self) -> Option<RetryWait> {
+            match self {
+                Self::Taken(wait) => wait,
+                Self::Stale => None,
+            }
+        }
+    }
+
+    fn txns(store: &Store) -> Vec<String> {
+        store
+            .queued
+            .get(&room())
+            .into_iter()
+            .flatten()
+            .map(|q| q.txn.to_string())
+            .collect()
+    }
+
+    /// The aggregator-ordering race: the queue's report that the server
+    /// took a response reaches the store before the actor noted it. The
+    /// report is kept, the note finds it and learns its event, and the
+    /// echo by that event drops the note.
+    #[test]
+    fn a_report_before_its_note_is_found_by_the_note() {
+        let mut store = active(0);
+        let event = owned_event_id!("$sent:hs.test");
+        sent(&mut store, &room(), &OwnedTransactionId::from("t1"), &event);
+        note(&mut store, &room(), note_of("t1", &["a"]));
+        assert_eq!(
+            store.queued.get(&room()).map(|n| n[0].event.clone()),
+            Some(Some(event)),
+            "the note learnt its event from the kept report"
+        );
+        assert!(store.reports.get(&room()).is_some_and(VecDeque::is_empty));
+        assert!(keep(&mut store, &room(), echo("$sent:hs.test", None), None));
+        assert_eq!(
+            txns(&store),
+            Vec::<String>::new(),
+            "the echo dropped the note"
+        );
+    }
+
+    /// A cancellation reported before the note keeps the response from
+    /// being noted at all.
+    #[test]
+    fn a_cancel_before_its_note_keeps_it_from_being_noted() {
+        let mut store = active(0);
+        cancelled(&mut store, &room(), &OwnedTransactionId::from("t1"));
+        note(&mut store, &room(), note_of("t1", &["a"]));
+        assert_eq!(txns(&store), Vec::<String>::new());
+    }
+
+    /// The lagged broadcast: the report that the server took the response
+    /// never arrives, and the echo carries the note's transaction, which
+    /// drops the note.
+    #[test]
+    fn an_echo_with_the_notes_transaction_drops_it() {
+        let mut store = active(0);
+        note(&mut store, &room(), note_of("t1", &["a"]));
+        note(&mut store, &room(), note_of("t2", &["b"]));
+        assert!(keep(
+            &mut store,
+            &room(),
+            echo("$e1:hs.test", Some("t1")),
+            None
+        ));
+        assert_eq!(txns(&store), ["t2"], "only the echoed note went");
+    }
+
+    /// An echo kept before the actor's note, with its transaction: the
+    /// response is among the events held, and is not noted.
+    #[test]
+    fn an_echo_kept_before_the_note_keeps_it_from_being_noted() {
+        let mut store = active(0);
+        assert!(keep(
+            &mut store,
+            &room(),
+            echo("$e1:hs.test", Some("t1")),
+            None
+        ));
+        note(&mut store, &room(), note_of("t1", &["a"]));
+        assert_eq!(txns(&store), Vec::<String>::new());
+    }
+
+    /// A note is made once for one transaction, from the actor or from
+    /// the queue.
+    #[test]
+    fn a_transaction_is_noted_once() {
+        let mut store = active(0);
+        note(&mut store, &room(), note_of("t1", &["a"]));
+        note(&mut store, &room(), note_of("t1", &["a"]));
+        assert_eq!(txns(&store), ["t1"]);
+    }
+
+    /// What the queue held when the actor started to watch it was queued
+    /// before every response the actor noted that it does not hold: those
+    /// come first, in the queue's order, and a note the actor made of one
+    /// of them keeps the event it learnt.
+    #[test]
+    fn held_responses_come_before_later_notes() {
+        let mut store = active(0);
+        note(&mut store, &room(), note_of("mine", &["a"]));
+        note(&mut store, &room(), note_of("later", &["b"]));
+        sent(
+            &mut store,
+            &room(),
+            &OwnedTransactionId::from("mine"),
+            &owned_event_id!("$mine:hs.test"),
+        );
+        held(
+            &mut store,
+            &room(),
+            vec![note_of("earlier", &["a", "b"]), note_of("mine", &["a"])],
+        );
+        assert_eq!(txns(&store), ["earlier", "mine", "later"]);
+        assert_eq!(
+            queued_answers(&store, &room(), &poll()),
+            [vec!["a", "b"], vec!["a"], vec!["b"]]
+        );
+        assert_eq!(
+            store.queued.get(&room()).map(|n| n[1].event.clone()),
+            Some(Some(owned_event_id!("$mine:hs.test")))
+        );
+    }
+
+    /// Nothing is noted, and no report kept, for a room whose polls are
+    /// not kept.
+    #[test]
+    fn an_inactive_room_keeps_no_notes_or_reports() {
+        let mut store = Store::default();
+        note(&mut store, &room(), note_of("t1", &["a"]));
+        held(&mut store, &room(), vec![note_of("t2", &["a"])]);
+        cancelled(&mut store, &room(), &OwnedTransactionId::from("t3"));
+        assert!(store.queued.is_empty() && store.reports.is_empty());
+    }
+
+    /// Every event the room's queue sends is reported, so the reports no
+    /// note matched are bounded, the oldest dropped first.
+    #[test]
+    fn unmatched_reports_are_bounded() {
+        let mut store = active(0);
+        for n in 0..UNMATCHED_REPORTS + 6 {
+            sent(
+                &mut store,
+                &room(),
+                &OwnedTransactionId::from(format!("t{n}")),
+                &owned_event_id!("$other:hs.test"),
+            );
+        }
+        let reports = store.reports.get(&room()).expect("reports");
+        assert_eq!(reports.len(), UNMATCHED_REPORTS);
+        assert_eq!(
+            reports.front().map(|r| r.txn().to_string()),
+            Some("t6".to_owned())
+        );
+    }
+
+    /// A failed back-fill of the poll's watch gives the core's wait, which
+    /// is between 30 and 60 seconds after the first failure (PL-21); the
+    /// wait, when over, asks for the next back-fill under the next number
+    /// (PL-22).
+    #[test]
+    fn a_failed_end_waits_and_the_wait_asks_again() {
+        let mut store = active(7);
+        let first = Run {
+            room: room(),
+            poll: poll(),
+            tag: 7,
+            run: 0,
+        };
+        let wait = take_end(&mut store, &first, false, 12_345)
+            .wait()
+            .expect("a wait");
+        assert!((30..=60).contains(&wait.secs), "{}", wait.secs);
+        assert_eq!(wait.failure, 1);
+        let next = take_due(&mut store, &room(), &poll(), 7, wait.failure).expect("asked");
+        assert_eq!(next.run, 1);
+        assert!(current(&store, &next));
+    }
+
+    /// A room's polls are dropped and kept again while a back-fill and a
+    /// wait of the old watch are out: the new watch starts at number 0 with
+    /// no failure, as the old one did, and only the tag tells them apart.
+    /// The old back-fill's end, its events and its wait reach nothing.
+    #[test]
+    fn a_dropped_watchs_reports_reach_no_later_watch() {
+        let mut store = active(0);
+        let old = Run {
+            room: room(),
+            poll: poll(),
+            tag: 0,
+            run: 0,
+        };
+        let wait = take_end(&mut store, &old, false, 1).wait().expect("a wait");
+        let _again = take_due(&mut store, &room(), &poll(), 0, wait.failure).expect("asked");
+        // Dropped, kept again, and the new watch's first back-fill fails.
+        store = store_after_drop(store);
+        let new = Run {
+            room: room(),
+            poll: poll(),
+            tag: 1,
+            run: 0,
+        };
+        let new_wait = take_end(&mut store, &new, false, 2)
+            .wait()
+            .expect("the new watch's wait");
+        assert_eq!(new_wait.failure, 1);
+        // The old watch's reports.
+        assert!(matches!(
+            take_end(&mut store, &old, true, 3),
+            EndTaken::Stale
+        ));
+        assert!(take_due(&mut store, &room(), &poll(), 0, wait.failure).is_none());
+        assert!(!current(&store, &old));
+        assert!(!keep(
+            &mut store,
+            &room(),
+            echo("$old:hs.test", None),
+            Some(0)
+        ));
+        let entry = store
+            .polls
+            .get(&room())
+            .and_then(|p| p.get(&poll()))
+            .expect("the new entry");
+        assert_eq!(
+            entry.kept.len(),
+            0,
+            "the old back-fill's event was not kept"
+        );
+        assert!(matches!(entry.watch.standing(), Backfill::Failed));
+        // The new watch's own wait still asks.
+        assert!(take_due(&mut store, &room(), &poll(), 1, new_wait.failure).is_some());
+    }
+
+    /// The store as dropping the room's polls and keeping them again
+    /// leaves it, with the poll's row shown again: a new watch, with the
+    /// next tag.
+    fn store_after_drop(mut store: Store) -> Store {
+        let tag = store.next_tag;
+        store.polls.remove(&room());
+        store.queued.remove(&room());
+        store.reports.remove(&room());
+        store.polls.entry(room()).or_default().insert(
+            poll(),
+            Entry {
+                kept: Vec::new(),
+                watch: BackfillWatch::begun(),
+                tag,
+                published: None,
+            },
+        );
+        store.next_tag = tag + 1;
+        store
     }
 }
