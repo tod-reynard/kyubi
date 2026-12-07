@@ -102,16 +102,25 @@ async fn the_members_arrive_by_key_with_membership_power_and_role() {
     let _room = server
         .sync_room(
             &client,
-            JoinedRoomBuilder::new(room_id).add_state_event(
-                factory
-                    .power_levels()
-                    .sender(user_id!("@alice:hs.test"))
-                    .set_users([
-                        (user_id!("@alice:hs.test").to_owned(), int!(100)),
-                        (own.clone(), int!(50)),
-                    ])
-                    .event_id(event_id!("$pl:hs.test")),
-            ),
+            // matrix-sdk-base 0.20 reads power levels only once it knows the
+            // room's creators, from its create event (`Room::power_levels`); a
+            // version 11 room gives its creator no power of its own.
+            JoinedRoomBuilder::new(room_id)
+                .add_state_event(
+                    factory
+                        .create(user_id!("@alice:hs.test"), RoomVersionId::V11)
+                        .event_id(event_id!("$create:hs.test")),
+                )
+                .add_state_event(
+                    factory
+                        .power_levels()
+                        .sender(user_id!("@alice:hs.test"))
+                        .set_users([
+                            (user_id!("@alice:hs.test").to_owned(), int!(100)),
+                            (own.clone(), int!(50)),
+                        ])
+                        .event_id(event_id!("$pl:hs.test")),
+                ),
         )
         .await;
     let keys = Keys::default();
