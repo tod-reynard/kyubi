@@ -14431,9 +14431,16 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     agent definition and follow it, not one started from that
     definition, so the definition's effort (xhigh) did not apply: the
     harness ran it with a reasoning-effort setting of 80. No switch of
-    model. The harness's advisor tool was called once after the reading
-    and before any code. Of this component it said: to leave `StepModel`
-    and `spec_step` alone and give the new events a model of their own,
+    model. The harness's advisor tool was called twice. The second call
+    came after the task's six commits and before its report: it asked
+    for rustdoc on the core, which `just quick` does not run and which
+    passed; it found that the effort figures of this task's five entries
+    had been written without a clock and that two counts of runs were
+    wrong, which a later commit corrected from the times of the commits
+    and of the run's logs; and it listed what the report was to say. It
+    changed no specification. The first call came after the reading and
+    before any code. Of this component it said: to leave `StepModel` and
+    `spec_step` alone and give the new events a model of their own,
     since a resume, an unlock and a login contradict AS-4 and AS-8 as
     they were worded; to add a start decision beside `at_start`; that
     the bridge edge runs both ways (privacy-and-security.md's Restart)
@@ -14449,12 +14456,16 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   clauses as proof, by the definition the first entry of 2026-11-29
   gives. `fmt.rs` gained two `Debug` impls.
 
-- **Effort**: one session for the batch's specifications. After the
-  reading for all of them (about two hours, the layout's contracts
-  included), this one took about 40 minutes with its tests and
-  documents. One run of the release's `verus` binary on the crate's
-  `lib.rs` with `--verify-module` for the module and its parent: 39
-  verified, 2 errors, the two lemmas above, in 39 s.
+- **Effort**: one session for the batch's specifications, about an hour
+  and forty minutes from its start to its last commit, by the times of
+  the commits and of the run's logs. The reading for all five parts, the
+  layout's contracts included, and the design took the first twenty
+  minutes or so, with the advisor's first call and a run of `just quick`
+  on the untouched tree in them (3,259 verified, 0 errors). This part
+  then took about a quarter of an hour with its tests and documents. One
+  run of the release's `verus` binary on the crate's `lib.rs` with
+  `--verify-module` for the module and its parent: 39 verified, 2
+  errors, the two lemmas above, in 39 s. One run of `just quick`.
 
 - **Human help**: none.
 
@@ -14549,16 +14560,16 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - Specification: claude-fable-5-2, as the verus-specifier
     ([D71](architecture.md#decision-records)); harness and effort as in
     the first entry of this task, "Account state (the user's and the
-    actor's own edges)". The advisor (the one call that entry describes)
-    said of this one: that "one account per action" is trivially true if
-    it is only the function's signature, and is to be stated over state,
-    such as a second request while one runs; to walk a crash between the
-    deletion of the secrets and of the registry entry, specify the
-    design's order and raise the crash as a question; to cover a failed
-    sign-out against "Forget locally"; and to keep this commit silent on
-    the `order` of the accounts that stay, so that the marker's commit
-    can be replaced alone. The agent had planned a function from one
-    account to a list of steps.
+    actor's own edges)". The advisor (the first of the two calls that
+    entry describes) said of this one: that "one account per action" is
+    trivially true if it is only the function's signature, and is to be
+    stated over state, such as a second request while one runs; to walk
+    a crash between the deletion of the secrets and of the registry
+    entry, specify the design's order and raise the crash as a question;
+    to cover a failed sign-out against "Forget locally"; and to keep
+    this commit silent on the `order` of the accounts that stay, so that
+    the marker's commit can be replaced alone. The agent had planned a
+    function from one account to a list of steps.
   - Proof: not started.
 
 - **Size**: 169 exec lines and 271 proof lines (108 spec, 163 proof,
@@ -14566,10 +14577,18 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   1.6, in the new file. Counted by the script of the first entry of this
   task. `fmt.rs` gained seven `Debug` impls.
 
-- **Effort**: about an hour of the session of the first entry of this
-  task, with its tests and documents. One run of the release's `verus`
-  binary on the crate's `lib.rs` with `--verify-module` for the module:
-  18 verified, 1 error, the lemma above.
+- **Effort**: about 18 minutes of the session of the first entry of this
+  task, with its tests and documents, by the times of the commits. Two
+  runs of the release's `verus` binary on the crate's `lib.rs` with
+  `--verify-module` for the module, each 18 verified and 1 error, the
+  lemma above: the second after clippy's findings. Three runs of
+  `just quick`: clippy refused five lints in the module in the first
+  (`manual_unwrap_or_default`, `manual_map`, `needless_pass_by_value`,
+  `manual_let_else`, `single_match_else`) and a `panic!` in a helper of
+  the tests in the second, and the third reached the gate. The commit
+  after this entry's removed seven passages that this entry's commit
+  held twice, the work of an edit script that was run again after it had
+  stopped (seven more minutes).
 
 - **Human help**: none.
 
@@ -14660,14 +14679,15 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - Specification: claude-fable-5-2, as the verus-specifier
     ([D71](architecture.md#decision-records)); harness and effort as in
     the first entry of this task, "Account state (the user's and the
-    actor's own edges)". The advisor (the one call that entry describes)
-    said of this one: that two absent or empty keys compare equal, so
-    "no key" must not be able to yield a permit; to read what
-    `master_key()` returns in the locked source before fixing the bytes
-    the shell hands over; and that an unread `accounts.cross_verify`
-    gives no permit. The agent had planned one function over the keys
-    and the entry; it became two, because the key query that fetches the
-    first key is itself the request the entry is to guard.
+    actor's own edges)". The advisor (the first of the two calls that
+    entry describes) said of this one: that two absent or empty keys
+    compare equal, so "no key" must not be able to yield a permit; to
+    read what `master_key()` returns in the locked source before fixing
+    the bytes the shell hands over; and that an unread
+    `accounts.cross_verify` gives no permit. The agent had planned one
+    function over the keys and the entry; it became two, because the key
+    query that fetches the first key is itself the request the entry is
+    to guard.
   - Proof: not started.
 
 - **Size**: 119 exec lines and 159 proof lines (57 spec, 102 proof,
@@ -14676,10 +14696,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   task. `fmt.rs` gained five `Debug` impls, which print a user ID and a
   key as their lengths.
 
-- **Effort**: about 50 minutes of the session of the first entry of this
-  task, with its tests and documents. One run of the release's `verus`
-  binary on the crate's `lib.rs` with `--verify-module` for the module:
-  17 verified, 2 errors, the two loops above.
+- **Effort**: about 13 minutes of the session of the first entry of this
+  task, with its tests and documents, by the times of the commits and of
+  the run's logs. One run of the release's `verus` binary on the crate's
+  `lib.rs` with `--verify-module` for the module: 17 verified, 2 errors,
+  the two loops above. One run of `just quick`, after the core had been
+  linted alone.
 
 - **Human help**: none.
 
@@ -14794,18 +14816,19 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - Specification: claude-fable-5-2, as the verus-specifier
     ([D71](architecture.md#decision-records)); harness and effort as in
     the first entry of this task, "Account state (the user's and the
-    actor's own edges)". The advisor (the one call that entry describes)
-    said of this one: that a property on a new `transfer_within` proves
-    nothing about `transfer` while `transfer` stays public, and that the
-    search for its callers had come back empty, so the checked function
-    can be the only public one; that plain `open` is then to be listed
-    as unchecked until the wiring; to decide what carries the profile
-    and walk an account that changed profile between the shell's read
-    and the call; to say which panels count and list the other
-    entrances; to separate what each edit promises at its call from an
-    invariant over runs; and to keep every item of this property in its
-    own file, ledger entry and TODO block. The agent had planned the two
-    checked edits beside two public unchecked ones.
+    actor's own edges)". The advisor (the first of the two calls that
+    entry describes) said of this one: that a property on a new
+    `transfer_within` proves nothing about `transfer` while `transfer`
+    stays public, and that the search for its callers had come back
+    empty, so the checked function can be the only public one; that
+    plain `open` is then to be listed as unchecked until the wiring; to
+    decide what carries the profile and walk an account that changed
+    profile between the shell's read and the call; to say which panels
+    count and list the other entrances; to separate what each edit
+    promises at its call from an invariant over runs; and to keep every
+    item of this property in its own file, ledger entry and TODO block.
+    The agent had planned the two checked edits beside two public
+    unchecked ones.
   - Proof: not started.
 
 - **Size**: 98 exec lines and 339 proof lines (112 spec, 227 proof,
@@ -14813,15 +14836,16 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   3.5, in the new file. Counted by the script of the first entry of this
   task. `fmt.rs` gained three `Debug` impls.
 
-- **Effort**: about two hours of the session of the first entry of this
-  task, with its tests and documents, after about an hour of reading
-  `open`'s and `transfer`'s contracts and the history functions they are
-  stated with (`pushed`, `replaced`, `transferred`, `jumps_after`,
-  `closed_all`, `account_closed`). Four runs of the release's `verus`
-  binary on the crate's `lib.rs` with `--verify-module` for the module
-  (about 40 s each): a syntax error, then 11 verified and 9 errors, the
-  nine items above, and a run with `--expand-errors` on
-  `transfer_within`.
+- **Effort**: about 17 minutes of the session of the first entry of this
+  task, with its tests and documents, by the times of the commits. The
+  reading of `open`'s and `transfer`'s contracts and of the history
+  functions they are stated with (`pushed`, `replaced`, `transferred`,
+  `jumps_after`, `closed_all`, `account_closed`) was part of the
+  session's first twenty minutes and of this part's design. Three runs
+  of the release's `verus` binary on the crate's `lib.rs` with
+  `--verify-module` for the module (about 40 s each): a syntax error,
+  then 11 verified and 9 errors, the nine items above, and a run with
+  `--expand-errors` on `transfer_within`. One run of `just quick`.
 
 - **Human help**: none.
 
@@ -14936,18 +14960,18 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - Specification: claude-fable-5-2, as the verus-specifier
     ([D71](architecture.md#decision-records)); harness and effort as in
     the first entry of this task, "Account state (the user's and the
-    actor's own edges)". The advisor (the one call that entry describes)
-    said of this one: to work the orders 0, 1 and 2 without the middle
-    one under both readings before stating the property, since the
-    reason the brief gave for the position function, that renumbering
-    changes the remaining accounts' colours, holds of both; not to
-    freeze "the remaining accounts keep their colour", which the design
-    already contradicts; that the property which needs the position is
-    "neighbours differ across a gap", with "no gap means the position is
-    the order"; and to say in the question what really differs, the
-    registry's writes and `next_order`. Before the call the agent had
-    found that the two readings give the same colours, and had not
-    settled what the property was to be.
+    actor's own edges)". The advisor (the first of the two calls that
+    entry describes) said of this one: to work the orders 0, 1 and 2
+    without the middle one under both readings before stating the
+    property, since the reason the brief gave for the position function,
+    that renumbering changes the remaining accounts' colours, holds of
+    both; not to freeze "the remaining accounts keep their colour",
+    which the design already contradicts; that the property which needs
+    the position is "neighbours differ across a gap", with "no gap means
+    the position is the order"; and to say in the question what really
+    differs, the registry's writes and `next_order`. Before the call the
+    agent had found that the two readings give the same colours, and had
+    not settled what the property was to be.
   - Proof: not started.
 
 - **Size**: 16 exec lines and 67 proof lines (20 spec, 47 proof, which
@@ -14955,11 +14979,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   added to `markers.rs`. Counted by the script of the first entry of
   this task, as the file's count less the count of the file before.
 
-- **Effort**: about 40 minutes of the session of the first entry of this
-  task, with its tests and documents. Two runs of the release's `verus`
-  binary on the crate's `lib.rs` with `--verify-module` for the module:
-  5 verified and 6 errors, the five items above (Verus counts the loop
-  apart from its function).
+- **Effort**: about 12 minutes of the session of the first entry of this
+  task, with its tests and documents, by the times of the commits. One
+  run of `just quick`, and two runs of the release's `verus` binary on
+  the crate's `lib.rs` with `--verify-module` for the module: 5 verified
+  and 6 errors, the five items above (Verus counts the loop apart from
+  its function).
 
 - **Human help**: none.
 
