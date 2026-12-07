@@ -3249,7 +3249,9 @@ kyubi's close and its read of the number would be taken for kyubi's
 error and nothing reaches the clipboard: a secret is never copied
 unmarked. Not built: the marking on macOS and Linux, and
 `privacy.clipboard.secret_clear_secs` as a registered setting, so the 45
-seconds are its default, fixed (TODO.md).
+seconds are its default, fixed (TODO.md). The one secret copied so far
+is the recovery key, from the verification panel's one-time display
+([accounts-and-crypto.md](accounts-and-crypto.md#recovery-and-key-backup)).
 
 ## Defaults
 

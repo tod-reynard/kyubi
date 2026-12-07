@@ -87,6 +87,10 @@ mod space_edit;
 mod thread_rows;
 mod threads;
 mod timeline_list;
+mod verification;
+pub use verification::{FlowSnap, VerificationSnap};
+#[cfg(test)]
+mod verification_tests;
 #[cfg(test)]
 mod view_tests;
 
@@ -102,6 +106,7 @@ pub use reporting::actions as report_dialog_actions;
 pub use rich_rows::actions as rich_text_actions;
 use row_actions::{Act, TimelineUi};
 use space_browser::BrowserUi;
+pub use verification::actions as verification_actions;
 
 const RESIZE_STEP: u32 = 500;
 
@@ -147,6 +152,9 @@ enum PanelKind {
     Event(usize, RoomKey, u64),
     /// The members view of (account, room) (`members.rs`).
     Members(usize, RoomKey),
+    /// The verification panel of an account, by its index in
+    /// `Workspace::accounts` (`verification.rs`).
+    Verification(usize),
 }
 
 /// What the navigator browses (D38): an account of the rail, by its index
@@ -233,6 +241,9 @@ pub struct Workspace {
     focused: focused::FocusedUi,
     /// The members views (`members.rs`).
     members: members::MembersUi,
+    /// The verification panels and each account's verifications
+    /// (`verification.rs`).
+    verification: verification::VerificationUi,
     /// Hint mode (`hints.rs`).
     hints: hints::HintUi,
     /// The live-region announcer (`announcer.rs`).
@@ -314,6 +325,7 @@ impl Workspace {
             pins: pins::PinsUi::default(),
             focused: focused::FocusedUi::default(),
             members: members::MembersUi::default(),
+            verification: verification::VerificationUi::default(),
             hints: hints::HintUi::default(),
             announcer: announcer::AnnouncerUi::default(),
             reports: reporting::ReportsUi::default(),
@@ -442,6 +454,7 @@ impl Workspace {
     pub fn busy_and_data_revision(&self) -> (usize, u64) {
         let busy = self.pending_logins
             + self.pending_recoveries
+            + self.verification.pending()
             + self.manager.pending
             + self.removal.pending
             + self.accounts.iter().map(|a| a.handle.busy()).sum::<usize>();
@@ -613,6 +626,18 @@ impl Workspace {
                         }
                         kyubi_matrix::account::actor::AccountEvent::Notification(facts) => {
                             this.notified(index, &facts, cx);
+                            None
+                        }
+                        // The account's verifications and its device,
+                        // recovery and backup states belong to its
+                        // verification panel (`verification.rs`).
+                        event @ (kyubi_matrix::account::actor::AccountEvent::Verification {
+                            ..
+                        }
+                        | kyubi_matrix::account::actor::AccountEvent::Recovery(_)
+                        | kyubi_matrix::account::actor::AccountEvent::Backup(_)
+                        | kyubi_matrix::account::actor::AccountEvent::Device(_)) => {
+                            this.verification_event(index, event, cx);
                             None
                         }
                         event => Some(event),
@@ -1049,6 +1074,9 @@ impl Workspace {
         if let Some(kind) = self.members.kind(facts.context.raw()) {
             return kind;
         }
+        if let Some(kind) = self.verification.kind(facts.context.raw()) {
+            return kind;
+        }
         if facts.context == ViewKind::Settings.key() {
             return PanelKind::Settings(None);
         }
@@ -1066,6 +1094,7 @@ impl Workspace {
             PanelKind::ThreadList(..) => threads::THREAD_LIST_VIEW,
             PanelKind::Event(..) => focused::EVENT_VIEW,
             PanelKind::Members(..) => members::MEMBERS_VIEW,
+            PanelKind::Verification(_) => verification::VERIFICATION_VIEW,
         }
     }
 
@@ -1084,6 +1113,7 @@ impl Workspace {
             PanelKind::ThreadList(account, room) => self.thread_list_title(account, room),
             PanelKind::Event(account, room, _) => self.focused_title(account, room),
             PanelKind::Members(account, room) => self.members_title(account, room),
+            PanelKind::Verification(account) => self.verification_title(account),
             // An account's editor names its account (D11).
             PanelKind::Settings(account) => match account.and_then(|a| self.accounts.get(a)) {
                 Some(a) => format!("{} - {}", ViewKind::Settings.title(), a.label),
@@ -1662,6 +1692,9 @@ impl Workspace {
             PanelKind::Thread(..) | PanelKind::ThreadList(..) => self.thread_model(panel, cx),
             PanelKind::Event(_, _, focus) => self.focused_model(focus),
             PanelKind::Members(..) => self.members_model(panel, cx),
+            PanelKind::Verification(_) => {
+                self.verification_model(panel).map(ModelSnap::Verification)
+            }
             PanelKind::View(ViewKind::AccountManager) => Some(ModelSnap::AccountManager(
                 self.manager_snap(panel.raw(), cx),
             )),
@@ -1893,6 +1926,7 @@ impl Workspace {
                 PanelKind::ThreadList(..) => "Navigation ThreadList",
                 PanelKind::Event(..) => "EventPanel",
                 PanelKind::Members(..) => "Navigation Members",
+                PanelKind::Verification(account) => self.verification_key_context(account),
             };
             let handle = self.handle_for(panel, cx);
             let body = div()
@@ -1974,6 +2008,9 @@ impl Workspace {
                 PanelKind::Event(_, _, focus) => body.child(self.render_focused(panel, focus)),
                 PanelKind::Members(account, room) => {
                     body.child(self.render_members(panel, account, room, cx))
+                }
+                PanelKind::Verification(account) => {
+                    body.child(self.render_verification(panel, account))
                 }
                 PanelKind::View(kind) => {
                     let p = panel.raw();
@@ -2798,6 +2835,7 @@ impl Render for Workspace {
         self.reconcile_threads(window, cx);
         self.reconcile_focused();
         self.reconcile_members(window, cx);
+        self.reconcile_verification();
         self.reconcile_browsers();
         self.update_receipts(window, cx);
         self.update_title(window);
@@ -3203,6 +3241,84 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &members::actions::OpenChat, w, cx| {
                 this.open_member_chat(w, cx);
             }))
+            .on_action(cx.listener(|this, a: &verification::actions::Open, w, cx| {
+                this.open_verification(a, w, cx);
+            }))
+            .on_action(
+                cx.listener(|this, a: &verification::actions::Select, _, cx| {
+                    this.select_flow(a.flow, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &verification::actions::SelectNext, _, cx| {
+                    this.step_verification(Step::Next, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &verification::actions::SelectPrev, _, cx| {
+                    this.step_verification(Step::Prev, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &verification::actions::Accept, _, cx| {
+                    this.flow_action(kyubi_core::key_verification::FlowAction::Accept, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &verification::actions::StartSas, _, cx| {
+                    this.flow_action(kyubi_core::key_verification::FlowAction::StartSas, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &verification::actions::AcceptSas, _, cx| {
+                    this.flow_action(kyubi_core::key_verification::FlowAction::AcceptSas, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &verification::actions::Confirm, _, cx| {
+                    this.flow_action(kyubi_core::key_verification::FlowAction::Confirm, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &verification::actions::Cancel, _, cx| {
+                    this.flow_action(kyubi_core::key_verification::FlowAction::Cancel, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &verification::actions::SetUpRecovery, _, cx| {
+                    this.set_up_recovery(cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &verification::actions::CopyRecoveryKey, _, cx| {
+                    this.copy_recovery_key(cx);
+                }),
+            )
+            .on_action(cx.listener(
+                |this, _: &verification::actions::DismissRecoveryKey, _, cx| {
+                    this.dismiss_recovery_key(cx);
+                },
+            ))
+            .on_action(
+                cx.listener(|this, _: &verification::actions::EnterRecoveryKey, w, cx| {
+                    this.enter_recovery_key(w, cx);
+                }),
+            )
+            .on_action(cx.listener(
+                |this, _: &verification::actions::SubmitRecoveryKey, w, cx| {
+                    this.submit_recovery_key(w, cx);
+                },
+            ))
+            .on_action(cx.listener(
+                |this, _: &verification::actions::CancelRecoveryKey, w, cx| {
+                    this.cancel_recovery_key(w, cx);
+                },
+            ))
+            .on_action(cx.listener(
+                |this, _: &verification::actions::RequestVerification, w, cx| {
+                    this.request_member_verification(w, cx);
+                },
+            ))
             .on_action(cx.listener(|this, _: &reporting::actions::Send, w, cx| {
                 this.send_report(w, cx);
             }))

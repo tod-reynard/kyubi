@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 15;
+pub const PROTOCOL_VERSION: u32 = 16;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -618,6 +618,70 @@ pub enum PanelModel {
         #[serde(default)]
         removal: Option<RemovalSnapshot>,
     },
+    /// An account's verification panel: its verifications, each with the
+    /// emoji to compare and the actions the app offers at its step, and the
+    /// account's device, recovery and backup states. It never carries the
+    /// recovery key, or what the recovery-key field holds.
+    Verification {
+        /// `acct:<n>`: the account the panel is bound to.
+        account: String,
+        /// That account's label, or a length marker.
+        account_label: String,
+        /// This device: `unknown`, `verified` or `unverified`.
+        device: String,
+        /// Recovery: `unknown`, `enabled`, `disabled` or `incomplete`.
+        recovery: String,
+        /// The key backup: `unknown`, `creating`, `enabling`, `resuming`,
+        /// `enabled`, `downloading` or `disabling`.
+        backup: String,
+        /// The verifications, oldest first.
+        flows: Vec<FlowSnapshot>,
+        /// `flow:<k>`: the selected verification.
+        selected: Option<String>,
+        /// Whether the recovery key is shown now (never the key).
+        recovery_key_shown: bool,
+        /// Whether the recovery-key field is open (never its value).
+        recovery_entry_open: bool,
+        /// The latest recovery command: `setting_up`, `set_up`,
+        /// `setup_failed`, `recovering`, `recovered` or `recovery_failed`.
+        recovery_task: Option<String>,
+        /// The latest copy of the recovery key: `copied`, `refused` (the
+        /// platform cannot mark it), `failed` or `cleared`.
+        clipboard: Option<String>,
+    },
+}
+
+/// One verification of a verification panel, named by the app's key: no
+/// flow ID, device or user ID.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct FlowSnapshot {
+    /// `flow:<k>`.
+    #[serde(rename = "ref")]
+    pub reference: String,
+    /// `created`, `requested`, `ready`, `sas_created`, `sas_started`,
+    /// `sas_accepted`, `emoji`, `confirmed`, `sas_done`, `done` or
+    /// `cancelled`.
+    pub step: String,
+    /// Whether this side asked for it.
+    pub outgoing: bool,
+    /// Whether the other device is the account's own user's, when known.
+    pub own_user: Option<bool>,
+    /// The emoji to compare, in order, while they are shown. In clear:
+    /// they are what the user compares, and say nothing once the flow has
+    /// ended.
+    pub emoji: Vec<EmojiSnapshot>,
+    /// The actions offered at the step: `accept`, `start_sas`,
+    /// `accept_sas`, `confirm`, `cancel`.
+    pub actions: Vec<String>,
+}
+
+/// One emoji of a SAS comparison.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct EmojiSnapshot {
+    /// The emoji.
+    pub symbol: String,
+    /// Its English name from the specification's table.
+    pub description: String,
 }
 
 /// The account manager's removal dialog (accounts-and-crypto.md, Removing

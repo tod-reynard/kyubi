@@ -1683,6 +1683,14 @@ The test names are:
   an existing DM is [Q124](open-questions.md#waiting-on-upstream). Why
   its SAS steps allow 150 seconds is
   [Q125](open-questions.md#settled-by-a-test-or-prototype).
+  *Built, 2026-12-07 (M6), as a view test:* kyubi's side of the scenario
+  runs in `kyubi-ui`'s `TestAppContext` test
+  `a_verification_is_accepted_and_its_emoji_confirmed`, against a fake
+  actor that records the commands: the verification panel accepts a
+  request, starts SAS, shows the seven emoji in its snapshot and
+  confirms, each through its named action, and an action the core does
+  not allow at the step sends nothing. The T1b run in the window is not
+  built.
 - `a_second_device_recovers_and_reads_old_messages_from_the_backup`. The
   account sends in an encrypted room and sets up recovery. A second
   kyubi device of the same user recovers with the key, becomes

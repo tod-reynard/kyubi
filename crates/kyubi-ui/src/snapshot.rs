@@ -334,6 +334,10 @@ pub enum ModelSnap {
     },
     /// The account manager: its selection and its device-rename dialog.
     AccountManager(crate::workspace::ManagerSnap),
+    /// An account's verification panel: its verifications with their emoji
+    /// and the actions the core offers, and its device, recovery and backup
+    /// states. Nothing of the recovery key.
+    Verification(crate::workspace::VerificationSnap),
 }
 
 /// One member of a members view. No user ID: the member is named by the

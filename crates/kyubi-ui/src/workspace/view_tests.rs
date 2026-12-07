@@ -171,7 +171,7 @@ fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel {
 
 /// A workspace in a test window, with one account of `handle` that has
 /// joined room 1, `general`.
-fn workspace(
+pub(super) fn workspace(
     cx: &mut TestAppContext,
     handle: Arc<dyn AccountHandle>,
 ) -> (Entity<Workspace>, &mut VisualTestContext) {
@@ -1104,7 +1104,7 @@ impl AccountHandle for Membered {
 
 /// The member list room 1's actor sends: this account and another joined
 /// member without a display name.
-fn members_two() -> kyubi_matrix::account::members::MembersEvent {
+pub(super) fn members_two() -> kyubi_matrix::account::members::MembersEvent {
     use kyubi_matrix::account::members::{Member, MembersEvent, Membership, Power, Role};
     use kyubi_matrix::account::rows::UserKey;
     let joined = |user, display_name: Option<&str>, own| Member {

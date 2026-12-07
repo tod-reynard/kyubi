@@ -1134,6 +1134,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Room info | `RoomInfo` | (account, room) | room state; a link to the room's settings scope | `kyubi-ui` | |
 | Search | `Search` | (account, room), one account, or all accounts | matrix-sdk-ui `SearchService` (behind `experimental-search`) | `kyubi-ui` | yes |
 | Settings editor | `SettingsEditor` | A scope: application, profile, account, space or room (space and room through an account) | `kyubi-settings` registry ([configuration.md](configuration.md)) | `kyubi-ui` | |
+| Verification | `Verification` | One account | the account actor's verification flows and its device, recovery and backup states; built 2026-12-07 ([accounts-and-crypto.md](accounts-and-crypto.md#verification)) | `kyubi-ui` | |
 | Keymap editor | `KeymapEditor` | none | the loaded keymap layers ([below](#keymap-files-feature-bindings-and-conflicts)) | `kyubi-ui` | |
 | Log viewer | `LogViewer` | none; optional filter by `acct-id` | the redacted in-memory log (`kyubi-core` redactor) | `kyubi-ui` | |
 | Account manager | `AccountManager` | none | account registry, login and logout, network policy, device names | `kyubi-ui` | |
@@ -1440,6 +1441,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `space n d` | turn "do not disturb" on until kyubi exits, or off again (`notifications::DoNotDisturb`, built 2026-12-05: the session toggle of `notifications.enabled`; the timed form `{ "minutes": n }`, through the palette or `kyubi-ctl do`, built 2026-12-07, ends by itself when the core's `dnd_holds` says it no longer holds) | yes |
 | `space o n` / `o t` / `o l` | open notifications / Tor status / log viewer | yes |
 | `space o m` / `o i` / `o h` / `o b` / `o /` | open members / room info / thread list / space browser / search for the focused room | yes |
+| `space o v` | `verification::Open`: the verification panel of the focused panel's account (built 2026-12-07; [Verification](#verification-panel)) | yes |
 | `space d h` / `d l` / `d j` | `workspace::FocusDock(side)`: focus the left / right / bottom dock, showing it if hidden | yes |
 | `space d shift-h` / `d shift-l` / `d shift-j` | `workspace::ToggleDock(side)`: show or hide that dock | yes |
 | `space d a h` / `d a l` / `d a j` | `workspace::ToggleDockAutoHide(side)`: turn auto-hide on or off for that dock | yes |
@@ -2022,6 +2024,51 @@ model is `members` (automation protocol 13): the account, the room,
 bare keys above are not bound: `enter` opens the direct room, the filter
 field's `escape` and `enter` are the same, and the palette runs the
 rest.
+
+#### Verification panel
+
+*Built (2026-12-07):* the verification panel of one account
+([accounts-and-crypto.md](accounts-and-crypto.md#verification)).
+`verification::Open` (`space o v`) opens it for the focused panel's
+account, or for the account its argument names (`{"account": n}`).
+`shift-v` in `Members && !Input` (`members::RequestVerification`) asks
+the selected member to verify and opens the panel. In
+`Verification && !Input`:
+
+| Keys | Action |
+|---|---|
+| `j` / `k`, `down` / `up` | `verification::SelectNext` / `SelectPrev`: select a verification |
+| `a` | `verification::Accept`: accept the selected request |
+| `s` | `verification::StartSas`: start emoji verification |
+| `shift-a` | `verification::AcceptSas`: accept the emoji verification the other side started |
+| `y` | `verification::Confirm`: the emoji match |
+| `x` | `verification::Cancel`: cancel, for example because the emoji differ |
+| `shift-r` | `verification::SetUpRecovery`: set up recovery and show its key once |
+| `e` | `verification::EnterRecoveryKey`: open the masked recovery-key field |
+
+While the recovery key is shown the key context adds `key_shown`: `c`
+(`CopyRecoveryKey`) copies it marked and `d` (`DismissRecoveryKey`)
+stops showing it. In the field (`RecoveryEntry > Input`) `enter`
+(`SubmitRecoveryKey`) recovers with it and `escape`
+(`CancelRecoveryKey`) closes it. The panel offers, and draws as the
+selected flow's "Actions", only what the core's `allowed` gives for the
+flow's step, and an action it does not permit sends nothing. In the
+`standard` preset ([D50](architecture.md#decision-records)) `down` /
+`up` select and the field's `enter` and `escape` are the same; every
+other action of the panel, and `shift-v`'s, has no chord yet and is
+reached through the palette. Key context `Verification`; accessibility
+IDs `kyubi.panel.verification.<p>`, its `.state` (a `Status`), `.flows`
+(a `List`), `.flow.<k>` (each a `ListItem`, the selection
+`aria-selected`, with a Click that runs `verification::Select`),
+`.flow.<k>.emoji` and `.flow.<k>.emoji.<i>` (each emoji a `ListItem`
+labelled with the emoji and its name), `.recovery_key` (a `Dialog` whose
+label is fixed: the key is drawn as plain text, which has no node),
+`.recovery_entry_dialog` and `.recovery_entry` (the masked field, which
+publishes no value). Its snapshot model is `verification`: the account,
+`device`, `recovery`, `backup`, the flows (`ref` `flow:<k>`, `step`,
+`outgoing`, `own_user`, the emoji in clear, `actions`), `selected`,
+`recovery_key_shown`, `recovery_entry_open`, `recovery_task` and
+`clipboard`, and never the key or the field's text.
 
 *Built (2026-12-07):* the event panel
 ([D68](architecture.md#decision-records)). `timeline::GoToPinned` on a
@@ -3209,8 +3256,12 @@ Not built yet (TODO.md, Accessibility):
   resize action for one divider;
 - the time in a timeline row's label, and the unread count in a room
   entry's, neither of which is in the row or room model yet;
-- masked inputs, because no password, passphrase or recovery-key field
-  exists yet (login takes its password as action arguments);
+- masked inputs other than the recovery-key field: the verification
+  panel's (2026-12-07) is masked and sets `with_value_exposed(false)`,
+  and the contract test checks that a field labelled "Recovery key"
+  publishes no value and writes no text runs, but no tier has opened it
+  in a live window yet; login still takes its password as action
+  arguments;
 - the live-region announcer's send-failure and Tor-loss events: the
   element and its message announcements are built (2026-12-05), those
   two events are not fed to it yet;

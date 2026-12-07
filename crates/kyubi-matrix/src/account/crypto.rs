@@ -169,6 +169,13 @@ pub enum DeviceStatus {
 pub struct RecoveryKey(SecretString);
 
 impl RecoveryKey {
+    /// A key from its text: what a fake actor in a view test answers
+    /// `EnableRecovery` with. The actor itself wraps the SDK's key.
+    #[must_use]
+    pub fn from_text(text: String) -> Self {
+        Self(SecretString::from(text))
+    }
+
     /// The key's text, for the one place that shows it.
     #[must_use]
     pub fn expose(&self) -> &str {

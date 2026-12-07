@@ -1,0 +1,358 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! View tests of the verification panel (`verification.rs`) under GPUI's
+//! test platform, with a fake actor that records the commands it is sent:
+//! a verification accepted and its emoji compared and confirmed through the
+//! named actions and the snapshot, with the actions the core refuses
+//! sending nothing; the recovery key shown once, copied only through the
+//! secret clipboard and never into the snapshot; and the recovery-key
+//! field sent as `Command::Recover`.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+
+use gpui::{Entity, TestAppContext, VisualTestContext};
+use kyubi_core::layout::OpenKind;
+use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command};
+use kyubi_matrix::account::crypto::{FlowKey, RecoveryKey, SasEmoji, VerificationStep};
+use kyubi_matrix::account::rows::RoomKey;
+use kyubi_matrix::storage::AcctId;
+
+use super::Workspace;
+use super::verification::actions as verification;
+use super::view_tests::{members_two, workspace};
+use crate::secret_clipboard::{ClipboardError, SecretClipboard, SecretClipboardGlobal, SecretCopy};
+use crate::snapshot::ModelSnap;
+use crate::workspace::VerificationSnap;
+
+/// The recovery key the fake actor gives out, and the test types.
+const KEY: &str = "EsTbFakeRecoveryKeyText";
+
+/// The commands a fake actor was sent, by name.
+type Seen = Arc<Mutex<Vec<&'static str>>>;
+
+/// An actor that takes every verification and recovery command.
+struct Verifying {
+    acct: AcctId,
+    seen: Seen,
+    /// The users `RequestMemberVerification` named, by key.
+    asked: Arc<Mutex<Vec<u64>>>,
+}
+
+impl AccountHandle for Verifying {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        let (name, done) = match command {
+            Command::AcceptVerification { done, .. } => ("accept", Some(done)),
+            Command::StartSas { done, .. } => ("start_sas", Some(done)),
+            Command::AcceptSas { done, .. } => ("accept_sas", Some(done)),
+            Command::ConfirmSas { done, .. } => ("confirm", Some(done)),
+            Command::CancelVerification { done, .. } => ("cancel", Some(done)),
+            Command::Recover { done, .. } => ("recover", Some(done)),
+            Command::RequestMemberVerification { user, done } => {
+                if let Ok(mut asked) = self.asked.lock() {
+                    asked.push(user.0);
+                }
+                let _answered = done.send(Ok(FlowKey(9)));
+                ("request_verification", None)
+            }
+            Command::EnableRecovery { done } => {
+                let _answered = done.send(Ok(RecoveryKey::from_text(KEY.to_owned())));
+                ("enable_recovery", None)
+            }
+            _ => return Ok(()),
+        };
+        if let Ok(mut seen) = self.seen.lock() {
+            seen.push(name);
+        }
+        if let Some(done) = done {
+            let _answered = done.send(Ok(()));
+        }
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// A clipboard that keeps what it was given, in place of the platform's.
+#[derive(Default)]
+struct FakeClipboard {
+    copies: RefCell<Vec<String>>,
+}
+
+impl SecretClipboard for FakeClipboard {
+    fn copy(&self, text: &str) -> Result<SecretCopy, ClipboardError> {
+        self.copies.borrow_mut().push(text.to_owned());
+        Ok(SecretCopy::new(1))
+    }
+
+    fn clear_if_current(&self, _copy: SecretCopy) -> Result<bool, ClipboardError> {
+        Ok(true)
+    }
+}
+
+/// The focused verification panel's view model.
+fn panel(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> VerificationSnap {
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        match ws.panel_model(ws.layout.focused_panel(), cx) {
+            Some(ModelSnap::Verification(v)) => v,
+            other => panic!("the focused panel is no verification panel: {other:?}"),
+        }
+    })
+}
+
+/// Sends account 1's actor event `step` for flow 3.
+fn step(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, step: VerificationStep) {
+    workspace.update_in(cx, |ws, _, cx| {
+        let event = AccountEvent::Verification {
+            flow: FlowKey(3),
+            step,
+        };
+        ws.verification_event(0, event, cx);
+    });
+    cx.run_until_parked();
+}
+
+/// Opens account 1's verification panel, as `verification::Open` with the
+/// account named does.
+fn open(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_verification(&verification::Open { account: Some(1) }, window, cx);
+    });
+    cx.run_until_parked();
+}
+
+fn seen(seen: &Seen) -> Vec<&'static str> {
+    seen.lock().map_or_else(|_| Vec::new(), |s| s.clone())
+}
+
+/// The seven emoji of the comparison.
+fn emoji() -> Vec<SasEmoji> {
+    ["Dog", "Cat", "Lion", "Horse", "Unicorn", "Pig", "Elephant"]
+        .iter()
+        .zip(["🐶", "🐱", "🦁", "🐎", "🦄", "🐷", "🐘"])
+        .map(|(description, symbol)| SasEmoji {
+            symbol: symbol.to_owned(),
+            description: (*description).to_owned(),
+        })
+        .collect()
+}
+
+/// A request from another device is accepted, SAS is started, the emoji
+/// are compared through the snapshot and confirmed, each through its named
+/// action. At every step the snapshot offers what the core allows, and an
+/// action it does not allow sends nothing.
+#[gpui::test]
+fn a_verification_is_accepted_and_its_emoji_confirmed(cx: &mut TestAppContext) {
+    let sent = Seen::default();
+    let handle: Arc<dyn AccountHandle> = Arc::new(Verifying {
+        acct: AcctId::new_random(),
+        seen: Arc::clone(&sent),
+        asked: Arc::default(),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    open(&workspace, cx);
+    assert_eq!(panel(&workspace, cx).account, 1);
+    assert!(panel(&workspace, cx).flows.is_empty());
+
+    step(
+        &workspace,
+        cx,
+        VerificationStep::Requested { own_user: true },
+    );
+    let snap = panel(&workspace, cx);
+    assert_eq!(snap.flows.len(), 1);
+    assert_eq!(snap.flows[0].step, "requested");
+    assert_eq!(snap.flows[0].own_user, Some(true));
+    assert_eq!(snap.flows[0].actions, ["accept", "cancel"]);
+
+    // Nothing is selected, so nothing is sent.
+    cx.dispatch_action(verification::Accept);
+    cx.run_until_parked();
+    assert_eq!(seen(&sent), [] as [&str; 0]);
+
+    cx.dispatch_action(verification::SelectNext);
+    cx.run_until_parked();
+    assert_eq!(panel(&workspace, cx).selected, Some(3));
+    // The core refuses a confirmation before emoji are shown (KV-2).
+    cx.dispatch_action(verification::Confirm);
+    cx.run_until_parked();
+    assert_eq!(seen(&sent), [] as [&str; 0]);
+    cx.dispatch_action(verification::Accept);
+    cx.run_until_parked();
+    assert_eq!(seen(&sent), ["accept"]);
+
+    step(&workspace, cx, VerificationStep::Ready);
+    assert_eq!(
+        panel(&workspace, cx).flows[0].actions,
+        ["start_sas", "cancel"]
+    );
+    cx.dispatch_action(verification::StartSas);
+    cx.run_until_parked();
+    assert_eq!(seen(&sent), ["accept", "start_sas"]);
+
+    step(&workspace, cx, VerificationStep::SasCreated);
+    step(&workspace, cx, VerificationStep::SasAccepted);
+    assert_eq!(panel(&workspace, cx).flows[0].actions, ["cancel"]);
+    step(&workspace, cx, VerificationStep::Emoji(emoji()));
+    let snap = panel(&workspace, cx);
+    assert_eq!(snap.flows[0].step, "emoji");
+    assert_eq!(snap.flows[0].actions, ["confirm", "cancel"]);
+    let compared: Vec<(String, String)> = emoji()
+        .into_iter()
+        .map(|e| (e.symbol, e.description))
+        .collect();
+    assert_eq!(snap.flows[0].emoji, compared, "the other device's emoji");
+    // Accepting SAS is refused at this step (KV-5).
+    cx.dispatch_action(verification::AcceptSas);
+    cx.run_until_parked();
+    assert_eq!(seen(&sent), ["accept", "start_sas"]);
+    cx.dispatch_action(verification::Confirm);
+    cx.run_until_parked();
+    assert_eq!(seen(&sent), ["accept", "start_sas", "confirm"]);
+
+    step(&workspace, cx, VerificationStep::Confirmed);
+    step(
+        &workspace,
+        cx,
+        VerificationStep::SasDone {
+            other_device_verified: true,
+        },
+    );
+    let snap = panel(&workspace, cx);
+    assert_eq!(snap.flows[0].step, "sas_done");
+    assert_eq!(snap.flows[0].actions, [] as [&str; 0]);
+    assert_eq!(snap.flows[0].emoji.len(), 0, "no emoji once it ended");
+    // Nothing is taken once the flow has ended (KV-3).
+    cx.dispatch_action(verification::Cancel);
+    cx.run_until_parked();
+    assert_eq!(seen(&sent), ["accept", "start_sas", "confirm"]);
+}
+
+/// The recovery key is shown once: it is in no snapshot, it reaches the
+/// clipboard only through the secret clipboard, never GPUI's, and it is
+/// gone once dismissed. The recovery-key field sends what was typed as
+/// `Command::Recover` and closes.
+#[gpui::test]
+fn the_recovery_key_is_shown_once_and_never_snapshotted(cx: &mut TestAppContext) {
+    let sent = Seen::default();
+    let handle: Arc<dyn AccountHandle> = Arc::new(Verifying {
+        acct: AcctId::new_random(),
+        seen: Arc::clone(&sent),
+        asked: Arc::default(),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    let clipboard = Rc::new(FakeClipboard::default());
+    let installed: Rc<dyn SecretClipboard> = Rc::<FakeClipboard>::clone(&clipboard);
+    cx.update(|_, cx| cx.set_global(SecretClipboardGlobal(installed)));
+    open(&workspace, cx);
+
+    cx.dispatch_action(verification::SetUpRecovery);
+    cx.run_until_parked();
+    let snap = panel(&workspace, cx);
+    assert!(snap.recovery_key_shown);
+    assert_eq!(snap.recovery_task, Some("set_up"));
+    assert!(
+        !format!("{snap:?}").contains(KEY),
+        "the key is not in the model"
+    );
+
+    cx.dispatch_action(verification::CopyRecoveryKey);
+    cx.run_until_parked();
+    assert_eq!(*clipboard.copies.borrow(), [KEY]);
+    assert!(
+        cx.read_from_clipboard().is_none(),
+        "GPUI's clipboard is not used"
+    );
+    let snap = panel(&workspace, cx);
+    assert_eq!(snap.clipboard, Some("copied"));
+    assert!(!format!("{snap:?}").contains(KEY));
+
+    cx.dispatch_action(verification::DismissRecoveryKey);
+    cx.run_until_parked();
+    assert!(!panel(&workspace, cx).recovery_key_shown);
+    // Gone: a second copy has nothing to copy.
+    cx.dispatch_action(verification::CopyRecoveryKey);
+    cx.run_until_parked();
+    assert_eq!(clipboard.copies.borrow().len(), 1);
+
+    cx.dispatch_action(verification::EnterRecoveryKey);
+    cx.run_until_parked();
+    assert!(panel(&workspace, cx).recovery_entry_open);
+    workspace.update_in(cx, |ws, window, cx| {
+        let input = ws.recovery_entry(0).expect("the field is open");
+        input.update(cx, |input, cx| input.set_value(KEY, window, cx));
+    });
+    cx.run_until_parked();
+    let snap = panel(&workspace, cx);
+    assert!(
+        !format!("{snap:?}").contains(KEY),
+        "nor what the field holds"
+    );
+    cx.dispatch_action(verification::SubmitRecoveryKey);
+    cx.run_until_parked();
+    let snap = panel(&workspace, cx);
+    assert!(!snap.recovery_entry_open);
+    assert_eq!(snap.recovery_task, Some("recovered"));
+    assert_eq!(seen(&sent), ["enable_recovery", "recover"]);
+}
+
+/// `members::RequestVerification` asks the selected member to verify,
+/// through the members view's account and by the member's key, and opens
+/// the account's verification panel, where the flow the actor answered
+/// with waits for the other side, offering only `cancel`. The view's own
+/// account is refused without a command.
+#[gpui::test]
+fn a_member_is_asked_to_verify_from_the_members_view(cx: &mut TestAppContext) {
+    use super::members::actions as members;
+    let sent = Seen::default();
+    let asked: Arc<Mutex<Vec<u64>>> = Arc::default();
+    let handle: Arc<dyn AccountHandle> = Arc::new(Verifying {
+        acct: AcctId::new_random(),
+        seen: Arc::clone(&sent),
+        asked: Arc::clone(&asked),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    cx.dispatch_action(members::OpenMembers);
+    cx.run_until_parked();
+    workspace.update(cx, |ws, cx| {
+        ws.members_event(0, members_two(), cx);
+    });
+    cx.run_until_parked();
+
+    // The first member is this account: refused, nothing sent.
+    cx.dispatch_action(members::SelectNext);
+    cx.run_until_parked();
+    cx.dispatch_action(verification::RequestVerification);
+    cx.run_until_parked();
+    assert_eq!(seen(&sent), [] as [&str; 0]);
+
+    cx.dispatch_action(members::SelectNext);
+    cx.run_until_parked();
+    cx.dispatch_action(verification::RequestVerification);
+    cx.run_until_parked();
+    assert_eq!(seen(&sent), ["request_verification"]);
+    assert_eq!(
+        asked.lock().map_or_else(|_| Vec::new(), |a| a.clone()),
+        [42]
+    );
+    let snap = panel(&workspace, cx);
+    assert_eq!(snap.account, 1);
+    assert_eq!(snap.flows.len(), 1);
+    assert_eq!(snap.flows[0].flow, 9);
+    assert_eq!(snap.flows[0].step, "created");
+    assert!(snap.flows[0].outgoing);
+    assert_eq!(snap.flows[0].actions, ["cancel"]);
+}

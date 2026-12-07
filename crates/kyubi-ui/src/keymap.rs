@@ -472,6 +472,37 @@ fn rows() -> Vec<Row> {
             both("enter", members::LeaveFilter, FILTER),
         ]);
     }
+    // The verification panel (`workspace/verification.rs`), its recovery
+    // key while it is shown (`key_shown`), and the recovery-key field, which
+    // pushes `Input` inside `RecoveryEntry`. In `standard`, the arrows select
+    // and the field's `enter` and `escape` are the same; the palette reaches
+    // the rest, which have no chord yet.
+    {
+        use crate::workspace::verification_actions as verification;
+        const VERIFY: &str = "Verification && !Input";
+        const KEY_SHOWN: &str = "Verification && key_shown && !Input";
+        const ENTRY: &str = "RecoveryEntry > Input";
+        const MEMBERS: &str = "Members && !Input";
+        rows.extend([
+            vim("space o v", verification::Open::default(), WS),
+            vim("j", verification::SelectNext, VERIFY),
+            both("down", verification::SelectNext, VERIFY),
+            vim("k", verification::SelectPrev, VERIFY),
+            both("up", verification::SelectPrev, VERIFY),
+            vim("a", verification::Accept, VERIFY),
+            vim("s", verification::StartSas, VERIFY),
+            vim("shift-a", verification::AcceptSas, VERIFY),
+            vim("y", verification::Confirm, VERIFY),
+            vim("x", verification::Cancel, VERIFY),
+            vim("shift-r", verification::SetUpRecovery, VERIFY),
+            vim("e", verification::EnterRecoveryKey, VERIFY),
+            vim("c", verification::CopyRecoveryKey, KEY_SHOWN),
+            vim("d", verification::DismissRecoveryKey, KEY_SHOWN),
+            both("enter", verification::SubmitRecoveryKey, ENTRY),
+            both("escape", verification::CancelRecoveryKey, ENTRY),
+            vim("shift-v", verification::RequestVerification, MEMBERS),
+        ]);
+    }
     // The poll dialog (`polls::Create` from the palette): its two fields
     // push `Input` inside `PollQuestion` and `PollAnswer`.
     {
