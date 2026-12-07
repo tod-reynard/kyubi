@@ -1027,6 +1027,36 @@ document in brackets at the end of an entry is the one that raised it.
   save dialog and the user. Should the core clean the offered name as
   well, and how? [privacy-and-security.md, verification.md]
 
+- **Q186. Is a file kyubi has no parser for unparsable, or a finding?**
+  `kyubi-media` (built 2026-12-07) has no parser for WebM video or for a
+  type without an allow-list entry, so it cannot say what such a file
+  holds. It reports one as an item whose parse failed
+  (`parse_ok: false`), which AT-6 refuses under either value of
+  `privacy.attachments.unstrippable`
+  ([verification.md §17](verification.md#17-attachment-decisions)): a
+  WebM clip or a `.tar` cannot be sent at all. The other reading Q141
+  names would report it as parsed, with one finding of kind `Unknown`,
+  which the user can confirm under `ask`; verification.md's table of
+  verified islands also says "a parse failure becomes a finding". Which
+  is wanted, and does the answer differ between a type with no parser
+  and a parser that failed? [verification.md, privacy-and-security.md]
+
+- **Q187. Is every part a keep list drops a finding?** For a JPEG, PNG,
+  WebP or GIF image, `kyubi-media` lists as a finding every part a strip
+  would leave out: each part the core's keep list drops and the bytes
+  after the end, beside the kinds of the EXIF fields that `kamadak-exif`
+  reads. That is an allow-list reading of "what was found": a part
+  nobody named is not taken as harmless. Two consequences. With
+  `privacy.attachments.strip` off almost every JPEG is asked about,
+  since its JFIF `APP0` segment is dropped. And a JPEG that `image`'s
+  encoder writes carries a JFIF segment too, so a re-encoded JPEG would
+  not pass the permit without a confirmation unless the step also drops
+  that segment from its own output. Is the reading right, and should the
+  re-encode run the JPEG keep list over what the encoder wrote? The
+  inventory also lists each kind once, not each part or field; is that
+  enough for the review panel? [privacy-and-security.md,
+  verification.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

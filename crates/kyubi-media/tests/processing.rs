@@ -5,7 +5,8 @@
 //! (component 17 of verification.md, AT-9 to AT-17), kept here because the
 //! verified core holds no tests
 //! ([verification.md, Property tests in the shell](../../../docs/verification.md#property-tests-in-the-shell)).
-//! This crate is to do the byte work those decisions direct. Each rule the
+//! This crate does the byte work those decisions direct (`tests/pipeline.rs`
+//! tests it through the real parsers). Each rule the
 //! answers are compared with is written apart from the core's, from the
 //! sentences of privacy-and-security.md (Metadata in content); the
 //! orientation blocks are also read back by the `image` crate's own EXIF

@@ -1,0 +1,317 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What the parsers find in an item, converted into the plain inventory the
+//! core decides on (AT-6, AT-9, AT-10;
+//! [verification.md §17](../../../docs/verification.md#17-attachment-decisions)).
+//!
+//! Each format goes to its own parser:
+//!
+//! - a JPEG, PNG, WebP or GIF image: its parts, listed and judged by the
+//!   core's keep lists ([`crate::parts`]), where every part a strip would
+//!   leave out is a finding, and its EXIF block read by `kamadak-exif`, whose
+//!   fields give the kinds of what it says;
+//! - a HEIC or AVIF image: its EXIF block, read by `kamadak-exif`;
+//! - an MP4 or `QuickTime` video: its track metadata, read by `nom-exif`;
+//! - audio: its tags, read by `lofty`;
+//! - a PDF: its Info dictionary and its catalogue's XMP stream, read by
+//!   `lopdf`;
+//! - a ZIP archive: its entries' times, extra fields and comments, read by
+//!   `zip`;
+//! - plain text: nothing to find, since it has no container.
+//!
+//! The inventory lists each kind of thing found once, in the order first
+//! found, with IDs counted from 0. Two rules keep it from passing what it
+//! did not read. A parser that fails gives `parse_ok: false`, never an empty
+//! inventory. And a type kyubi has no parser for (`WebM`, every type without
+//! an allow-list entry) is reported the same way, as an item whose parse
+//! failed: AT-6 then refuses it under either value of
+//! `privacy.attachments.unstrippable`, as Q141's reading has it. Whether
+//! such an item should instead carry one `Unknown` finding the user can
+//! confirm is [Q186](../../../docs/open-questions.md#for-the-user).
+//!
+//! An EXIF block that is exactly one of the eight kyubi writes (AT-17) is
+//! left out wherever it is read, as the core's `orientation_of_block`
+//! recognises it; every other block is a finding.
+
+use std::io::Cursor;
+
+use kyubi_core::attachment::{Finding, FindingKind, Inventory, MimeKey, orientation_of_block};
+use lofty::config::{ParseOptions, WriteOptions};
+use lofty::file::{FileType, TaggedFile, TaggedFileExt};
+use lofty::probe::Probe;
+use lofty::tag::{ItemKey, TagType};
+
+use crate::decode::ImageFormat;
+use crate::metadata::{self, Found};
+use crate::parts;
+
+/// The inventory of `bytes`, sniffed as `mime`.
+#[must_use]
+pub fn inventory(mime: Option<MimeKey>, bytes: &[u8]) -> Inventory {
+    if let Some(format) = ImageFormat::of(mime) {
+        return image(format, bytes);
+    }
+    match mime {
+        Some(MimeKey::Heic | MimeKey::Avif) => exif_only(bytes),
+        Some(MimeKey::Mp4 | MimeKey::QuickTime) => video(bytes),
+        Some(MimeKey::Ogg | MimeKey::Mp3 | MimeKey::M4a | MimeKey::Flac | MimeKey::Wav) => {
+            audio(mime, bytes)
+        }
+        Some(MimeKey::Pdf) => pdf(bytes),
+        Some(MimeKey::Zip) => archive(bytes),
+        Some(MimeKey::Text) => Kinds::default().inventory(),
+        // No parser: WebM, and every type without an entry (Q186).
+        Some(MimeKey::Webm | MimeKey::Jpeg | MimeKey::Png | MimeKey::Gif | MimeKey::Webp)
+        | None => failed(),
+    }
+}
+
+/// The kinds found so far, each once.
+#[derive(Default)]
+struct Kinds(Vec<FindingKind>);
+
+impl Kinds {
+    fn add(&mut self, kind: FindingKind) {
+        if !self.0.contains(&kind) {
+            self.0.push(kind);
+        }
+    }
+
+    fn inventory(self) -> Inventory {
+        Inventory {
+            findings: self
+                .0
+                .into_iter()
+                .zip(0..)
+                .map(|(kind, id)| Finding { id, kind })
+                .collect(),
+            parse_ok: true,
+        }
+    }
+}
+
+const fn failed() -> Inventory {
+    Inventory {
+        findings: Vec::new(),
+        parse_ok: false,
+    }
+}
+
+/// A JPEG, PNG, WebP or GIF image: the parts a strip would leave out, and
+/// what its EXIF block says.
+pub(crate) fn image(format: ImageFormat, bytes: &[u8]) -> Inventory {
+    let Some(listing) = parts::list(format, bytes) else {
+        return failed();
+    };
+    let mut kinds = Kinds::default();
+    for place in listing.dropped() {
+        let own_block = parts::exif_payload(format, bytes, &listing, place)
+            .is_some_and(|payload| orientation_of_block(&payload).is_some());
+        if !own_block {
+            kinds.add(FindingKind::Embedded);
+        }
+    }
+    if listing.frame_drops() > 0 {
+        kinds.add(FindingKind::Embedded);
+    }
+    if format != ImageFormat::Gif && !add_exif(bytes, &mut kinds) {
+        return failed();
+    }
+    kinds.inventory()
+}
+
+/// Adds the kinds of the EXIF fields of `bytes`; `false` when the block is
+/// there and cannot be read.
+fn add_exif(bytes: &[u8], kinds: &mut Kinds) -> bool {
+    match metadata::found(bytes) {
+        Found::Nothing => true,
+        Found::Kinds(found) => {
+            for kind in found {
+                kinds.add(kind);
+            }
+            true
+        }
+        Found::Unreadable => false,
+    }
+}
+
+/// A HEIC or AVIF image, whose EXIF block is all kyubi reads of it.
+fn exif_only(bytes: &[u8]) -> Inventory {
+    let mut kinds = Kinds::default();
+    if add_exif(bytes, &mut kinds) {
+        kinds.inventory()
+    } else {
+        failed()
+    }
+}
+
+/// An MP4 or `QuickTime` video: what nom-exif reads of its tracks. The
+/// duration and the frame size are what the review panel shows anyway and
+/// are not findings.
+fn video(bytes: &[u8]) -> Inventory {
+    use nom_exif::{MediaParser, MediaSource, TrackInfoTag};
+
+    let Ok(source) = MediaSource::from_memory(bytes.to_vec()) else {
+        return failed();
+    };
+    let Ok(info) = MediaParser::new().parse_track(source) else {
+        return failed();
+    };
+    let mut kinds = Kinds::default();
+    for (tag, _value) in info.iter() {
+        match tag {
+            TrackInfoTag::Make | TrackInfoTag::Model => kinds.add(FindingKind::Device),
+            TrackInfoTag::Software => kinds.add(FindingKind::Software),
+            TrackInfoTag::CreateDate => kinds.add(FindingKind::Time),
+            TrackInfoTag::GpsIso6709 => kinds.add(FindingKind::Location),
+            TrackInfoTag::Author => kinds.add(FindingKind::Person),
+            TrackInfoTag::DurationMs | TrackInfoTag::Width | TrackInfoTag::Height => {}
+            _ => kinds.add(FindingKind::Unknown),
+        }
+    }
+    if info.gps_info().is_some() {
+        kinds.add(FindingKind::Location);
+    }
+    kinds.inventory()
+}
+
+/// The `lofty` file types an audio type may be. `lofty` reads the file type
+/// from the bytes; one outside this list is not the type kyubi sniffed.
+fn audio_types(mime: Option<MimeKey>) -> &'static [FileType] {
+    match mime {
+        Some(MimeKey::Mp3) => &[FileType::Mpeg],
+        Some(MimeKey::Flac) => &[FileType::Flac],
+        Some(MimeKey::Wav) => &[FileType::Wav],
+        Some(MimeKey::M4a) => &[FileType::Mp4],
+        Some(MimeKey::Ogg) => &[FileType::Vorbis, FileType::Opus, FileType::Speex],
+        _ => &[],
+    }
+}
+
+/// Reads `bytes` with `lofty`, or `None` when it is not an audio file of
+/// one of the sniffed type's file types.
+pub(crate) fn read_audio(mime: Option<MimeKey>, bytes: &[u8]) -> Option<TaggedFile> {
+    let probe = Probe::new(Cursor::new(bytes))
+        .options(ParseOptions::new())
+        .guess_file_type()
+        .ok()?;
+    if !probe
+        .file_type()
+        .is_some_and(|t| audio_types(mime).contains(&t))
+    {
+        return None;
+    }
+    probe.read().ok()
+}
+
+/// Audio: every tag `lofty` reads is a finding, at least of kind `Embedded`,
+/// since a tag whose frames `lofty` does not map still says something.
+pub(crate) fn audio(mime: Option<MimeKey>, bytes: &[u8]) -> Inventory {
+    let Some(file) = read_audio(mime, bytes) else {
+        return failed();
+    };
+    let mut kinds = Kinds::default();
+    for tag in file.tags() {
+        kinds.add(FindingKind::Embedded);
+        for item in tag.items() {
+            match item.key() {
+                ItemKey::RecordingDate
+                | ItemKey::Year
+                | ItemKey::ReleaseDate
+                | ItemKey::OriginalReleaseDate => kinds.add(FindingKind::Time),
+                ItemKey::EncoderSoftware | ItemKey::EncoderSettings => {
+                    kinds.add(FindingKind::Software);
+                }
+                _ => {}
+            }
+        }
+    }
+    kinds.inventory()
+}
+
+/// Removes every tag `lofty` can read from an audio file: `ID3v1` and v2,
+/// APE, Vorbis comments, MP4 `ilst`, RIFF INFO and AIFF text chunks. What
+/// survives is for the re-parse to list.
+pub(crate) fn strip_audio(mime: Option<MimeKey>, bytes: &[u8]) -> Option<Vec<u8>> {
+    let file_type = read_audio(mime, bytes)?.file_type();
+    let mut file = Cursor::new(bytes.to_vec());
+    for tag_type in [
+        TagType::Id3v1,
+        TagType::Id3v2,
+        TagType::Ape,
+        TagType::VorbisComments,
+        TagType::Mp4Ilst,
+        TagType::RiffInfo,
+        TagType::AiffText,
+    ] {
+        if file_type.tag_support(tag_type).is_readable() {
+            file.set_position(0);
+            tag_type
+                .remove_from(&mut file, WriteOptions::default())
+                .ok()?;
+        }
+    }
+    Some(file.into_inner())
+}
+
+/// A PDF: each entry of its Info dictionary, and an XMP stream in its
+/// catalogue. Earlier revisions an incremental update keeps are not read.
+fn pdf(bytes: &[u8]) -> Inventory {
+    let Ok(document) = lopdf::Document::load_from(bytes) else {
+        return failed();
+    };
+    let mut kinds = Kinds::default();
+    if let Ok(info) = document.trailer.get(b"Info") {
+        let Ok((_, info)) = document.dereference(info) else {
+            return failed();
+        };
+        let Ok(info) = info.as_dict() else {
+            return failed();
+        };
+        for (key, _value) in info {
+            kinds.add(match key.as_slice() {
+                b"Author" => FindingKind::Person,
+                b"Creator" | b"Producer" => FindingKind::Software,
+                b"CreationDate" | b"ModDate" => FindingKind::Time,
+                b"Title" | b"Subject" | b"Keywords" | b"Trapped" => FindingKind::Embedded,
+                _ => FindingKind::Unknown,
+            });
+        }
+    }
+    if document
+        .catalog()
+        .is_ok_and(|catalog| catalog.has(b"Metadata"))
+    {
+        kinds.add(FindingKind::Embedded);
+    }
+    kinds.inventory()
+}
+
+/// A ZIP archive: an entry's MS-DOS time, which with the UTC times of an
+/// extra field gives the timezone; its extra fields (times, the Info-ZIP
+/// owner IDs); and the comments.
+fn archive(bytes: &[u8]) -> Inventory {
+    let Ok(mut archive) = zip::ZipArchive::new(Cursor::new(bytes)) else {
+        return failed();
+    };
+    let mut kinds = Kinds::default();
+    if !archive.comment().is_empty() {
+        kinds.add(FindingKind::Embedded);
+    }
+    for index in 0..archive.len() {
+        let Ok(entry) = archive.by_index_raw(index) else {
+            return failed();
+        };
+        if entry.last_modified().is_some() {
+            kinds.add(FindingKind::Time);
+        }
+        if entry.extra_data().is_some_and(|extra| !extra.is_empty()) {
+            kinds.add(FindingKind::Embedded);
+        }
+        if !entry.comment().is_empty() {
+            kinds.add(FindingKind::Embedded);
+        }
+    }
+    kinds.inventory()
+}

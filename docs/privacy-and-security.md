@@ -2676,7 +2676,13 @@ needs nothing done, what a video with nothing found and
 `privacy.attachments.strip = false` mean
 ([Q161](open-questions.md#for-the-user)), which JPEG markers count as
 coding segments, and that an upright image gets no orientation block.
-`kyubi-media` is still empty, so nothing calls them.
+Since 2026-12-07 `kyubi-media` calls them: its processing step sniffs an
+item, parses it into the inventory, asks `attachment_action` and strips
+by the keep lists, while a re-encode stops before the scaled size and
+the output format, which have no core decision yet, and the ffmpeg
+routes are not built ([TODO.md](../TODO.md)). Nothing calls the
+processing step or the permit yet: the upload path and the review panel
+are not built.
 
 ## Per-account isolation
 

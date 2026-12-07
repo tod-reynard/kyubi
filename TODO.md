@@ -80,6 +80,30 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   Done when each is confirmed or changed, with the change recorded in
   its document and, where a specification changes, in a ledger entry.
 
+- [ ] Review what `kyubi-media`'s first code chose where the design was
+  silent (M6 R4-A, 2026-12-07). Each is in the crate's module docs:
+  - two questions in
+    [open-questions.md](docs/open-questions.md#for-the-user): Q186
+    (whether a type with no parser is refused as unparsable or asked
+    about as a finding) and Q187 (whether every part a keep list drops
+    is a finding, which makes almost every JPEG one to ask about with
+    `privacy.attachments.strip` off, and whether the inventory lists
+    each kind once);
+  - the signatures `sniff` reads, the ISO media brands among them
+    (`src/sniff.rs`), and what counts as plain text (UTF-8 with no
+    control character but tab, line feed, form feed and carriage
+    return);
+  - the decoding limits, 16,384 pixels a side and 512 MiB, `image`'s own
+    default (`src/decode.rs`);
+  - which EXIF fields, track entries, audio items, PDF Info keys and ZIP
+    entry facts count as which finding kind (`src/metadata.rs`,
+    `src/inventory.rs`); a video's duration and frame size are not
+    findings, and a HEIC or AVIF image is judged by its EXIF block
+    alone, so one with XMP and no EXIF is sent without a question while
+    the strip setting is off or ffmpeg cannot run.
+
+  Done when each is confirmed or changed in the code and its document.
+
 ## Workspace
 
 - [ ] CI as the gate before master
@@ -143,26 +167,20 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       lists them. Done when `cargo deny check bans` prints no
       `duplicate` warning that the skip list does not explain.
 
-- [ ] Attachment decoding names its format. `gpui-pre` and
-      `gpui-pre-windows` turn on `image`'s `exr`, `tiff`, `dds`, `hdr`,
-      `bmp`, `ico`, `pnm`, `qoi`, `tga`, `ff` and `rayon` features, so
-      `kyubi-media`'s `default-features = false` does not limit which
-      decoders exist (Q52, 2026-11-29). Done when the pipeline in
-      [privacy-and-security.md](docs/privacy-and-security.md#metadata-in-content)
-      decodes only the formats it accepts, with the format chosen by
-      kyubi rather than guessed by `image`, and a test feeds it a TIFF
-      or EXR file and sees a refusal.
-
 - [ ] HEIC and AVIF through the user's ffmpeg, and `kamadak-exif` as the
       image re-parser ([D51](docs/architecture.md#decision-records) and
-      D52, from Q106, Q112 and Q126, 2026-12-03). Not built. Done when
-      an attached HEIC or AVIF file, written to a private temporary file
-      that is deleted afterwards, is converted by the configured ffmpeg,
-      or by one found on `PATH` after the user approves its path once
-      (the answer saved to `privacy.attachments.ffmpeg_path`), its PNG
-      output goes through the image pipeline and the `kamadak-exif`
-      re-parse, ffmpeg has its egress inventory row, a `tor` account is
-      offered only the plain-file route while
+      D52, from Q106, Q112 and Q126, 2026-12-03). `kamadak-exif` is
+      declared and reads the EXIF of every image `kyubi-media` parses
+      and writes (2026-12-07, M6 R4-A); the ffmpeg route is not built,
+      and the step returns `MediaError::FfmpegNotBuilt` where the action
+      needs it. Done when an attached HEIC or AVIF file, written to a
+      private temporary file that is deleted afterwards, is converted by
+      the configured ffmpeg, or by one found on `PATH` after the user
+      approves its path once (the answer saved to
+      `privacy.attachments.ffmpeg_path`), its PNG output goes through
+      the image pipeline and the `kamadak-exif` re-parse, ffmpeg has its
+      egress inventory row, a `tor` account is offered only the
+      plain-file route while
       [Q107](docs/open-questions.md#settled-by-a-test-or-prototype) is
       open, and tests cover each route.
 
@@ -1210,30 +1228,59 @@ What M6 built is under Done. What is left of the rules in
       Proved 2026-12-07: loop invariants, private helpers for AT-15 by
       induction, `bit_vector` assertions for AT-13, and a witness among
       the findings for AT-10.
-    - For the shell (`kyubi-media`, which is empty): the processing step
-      sniffs an item, parses it into an `Inventory` and asks
-      `attachment_action`, then does what it answers and nothing else.
-      For `Strip` of an image it lists the file's parts in order, asks
-      `jpeg_verdict`, `png_verdict`, `webp_verdict` (also of the chunks
-      inside an animation frame) or `gif_verdict` for each, asks
-      `kept_places` which to write, and for a WebP file writes the
-      `VP8X` flags `webp_flags` gives. For `ReEncode` it applies the
-      transform `orientation_transform` names; for `Strip` it inserts
-      the block `orientation_block` gives, when it gives one. The
-      independent re-parse leaves an EXIF block that
-      `orientation_of_block` recognises out of the inventory it hands
-      `attachment_permit`, and lists every other as a finding. It
-      compares no marker, chunk type, flag or tag value itself. Done
-      when the corpus test of section 17's row runs through the real
-      parsers and a test shows a stripped JPEG with an orientation
-      passing the permit with no finding.
+    - For the shell (`kyubi-media`): built 2026-12-07 (M6 R4-A), as
+      `kyubi_media::process`, with the tests in `tests/pipeline.rs`,
+      which run in CI. What it does, against the paragraph below: it
+      sniffs, parses with the real parsers into an `Inventory`
+      (`src/inventory.rs`), asks `attachment_action` and does what it
+      answers. `Strip` of a JPEG, PNG, WebP or GIF image lists the
+      file's parts in order (kyubi's own JPEG and GIF walks, img-parts'
+      PNG and WebP chunks, the chunks inside each `ANMF` frame), asks
+      the four verdicts, `kept_places` and `webp_flags`, and inserts
+      `orientation_block`'s block through img-parts; `Strip` of audio
+      removes the tags `lofty` reads. The re-parse of what it wrote is
+      the inventory handed on, and leaves out exactly an EXIF block
+      `orientation_of_block` recognises. A part a keep list drops is a
+      finding of the item as given
+      ([Q187](docs/open-questions.md#for-the-user)), and a type with no
+      parser counts as failed
+      ([Q186](docs/open-questions.md#for-the-user)). Tested:
+      `a_stripped_jpeg_with_an_orientation_passes_the_permit` (the
+      clause below), and PNG, animated GIF, WebP, audio, text, WebM, PDF
+      and ZIP items. Left: `ReEncode` decodes, orients and converts to
+      sRGB (`decode::prepare`) and then returns `MediaError::Undecided`,
+      since the size and the output format have no core decision
+      (below), and `decode::encode` takes both from its caller; once
+      they exist, the JPEG it writes carries a JFIF segment the re-parse
+      lists (Q187). `ReEncode` of HEIC or AVIF and `Strip` of video
+      return `MediaError::FfmpegNotBuilt` (the HEIC and AVIF item under
+      Workspace). The corpus test of section 17's row, with real photos,
+      videos and documents, is not built; the fixtures are synthetic.
+      Nothing calls `process` yet: the upload path and the review panel
+      are M6 R5-A. As specified: the processing step sniffs an item,
+      parses it into an `Inventory` and asks `attachment_action`, then
+      does what it answers and nothing else. For `Strip` of an image it
+      lists the file's parts in order, asks `jpeg_verdict`,
+      `png_verdict`, `webp_verdict` (also of the chunks inside an
+      animation frame) or `gif_verdict` for each, asks `kept_places`
+      which to write, and for a WebP file writes the `VP8X` flags
+      `webp_flags` gives. For `ReEncode` it applies the transform
+      `orientation_transform` names; for `Strip` it inserts the block
+      `orientation_block` gives, when it gives one. The independent
+      re-parse leaves an EXIF block that `orientation_of_block`
+      recognises out of the inventory it hands `attachment_permit`, and
+      lists every other as a finding. It compares no marker, chunk type,
+      flag or tag value itself. Done when the corpus test of section
+      17's row runs through the real parsers and a test shows a stripped
+      JPEG with an orientation passing the permit with no finding.
     - For the verus-specifier, found while writing these: two decisions
       of the image pipeline have no core function. The size an image is
       scaled to, from its width and height,
       `privacy.attachments.max_dimension` and whether original quality
       was asked for, with the rounding; and whether the output is JPEG
       or PNG, from whether the image has alpha. Until they are specified
-      `kyubi-media` does not decide them.
+      `kyubi-media` does not decide them: its re-encode stops with
+      `MediaError::Undecided` (2026-12-07).
     - The tests of `kyubi-media`'s `tests/processing.rs` run first in
       CI. Three readings of the action are
       [Q161](docs/open-questions.md#for-the-user).
@@ -4067,3 +4114,24 @@ What is left:
       faulty module and its broken rules. The five modules on master are
       sound. Evidence: the tests `declaration::` in `kyubi-feature-api`,
       whose test modules break every rule between them.
+
+- [x] Attachment decoding names its format (M6 R4-A, 2026-12-07).
+      `gpui-pre` and `gpui-pre-windows` turn on `image`'s `exr`, `tiff`,
+      `dds`, `hdr`, `bmp`, `ico`, `pnm`, `qoi`, `tga`, `ff` and `rayon`
+      features, so `kyubi-media`'s `default-features = false` does not
+      limit which decoders exist (Q52, 2026-11-29). Built: kyubi sniffs
+      the type from the bytes (`kyubi_media::sniff`), and
+      `kyubi_media::decode::ImageFormat` has the four raster formats of
+      the allow-list, each constructing its own codec's decoder
+      (`JpegDecoder`, `PngDecoder`, `GifDecoder`, `WebPDecoder`) under
+      `Limits`; nothing in `src/` calls `load_from_memory`,
+      `guess_format` or `with_guessed_format`. A type without an entry
+      has no `ImageFormat`, so no decoder runs, and its parse counts as
+      failed, which the action refuses
+      ([Q186](docs/open-questions.md#for-the-user)). Evidence:
+      `pipeline::a_tiff_file_is_refused_and_never_decoded` in
+      `kyubi-media`'s tests feeds a TIFF that `image::guess_format`
+      itself recognises, and sees no allow-list entry, each of the four
+      decoders refuse it and the processing step refuse it with the
+      strip setting on and off. Compiled and linted by `just quick`; it
+      runs in CI, not run here.

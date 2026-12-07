@@ -1,0 +1,236 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Decoding through the decoder kyubi names, orientation and conversion to
+//! sRGB (steps 2 to 4 of the image pipeline,
+//! [privacy-and-security.md](../../../docs/privacy-and-security.md#images)),
+//! and encoding to a target the caller gives (steps 5 and 6).
+//!
+//! `gpui-pre` turns on `image`'s TIFF, EXR, DDS, HDR, BMP, ICO, PNM, QOI, TGA
+//! and farbfeld decoders, and feature unification gives them to this crate
+//! too ([dependencies.md](../../../docs/dependencies.md#kyubi-media-attachments),
+//! Q52). So nothing here asks `image` what a file is: [`ImageFormat`] has the
+//! four formats of the allow-list, each constructs its own codec's decoder,
+//! and every other type has no `ImageFormat` at all.
+//!
+//! The long edge an image is scaled to and whether it becomes JPEG or PNG
+//! have no core decision yet ([TODO.md](../../../TODO.md)), so [`encode`]
+//! takes them as an [`EncodeTarget`] and decides neither.
+
+use std::io::Cursor;
+
+use image::codecs::gif::GifDecoder;
+use image::codecs::jpeg::{JpegDecoder, JpegEncoder};
+use image::codecs::png::{PngDecoder, PngEncoder};
+use image::codecs::webp::WebPDecoder;
+use image::imageops::FilterType;
+use image::metadata::Orientation;
+use image::{DynamicImage, ImageDecoder, ImageEncoder, Limits, RgbImage, RgbaImage};
+use kyubi_core::attachment::{MimeKey, Transform, orientation_transform};
+use moxcms::{ColorProfile, Layout, TransformOptions};
+
+use crate::MediaError;
+
+/// The largest width or height kyubi decodes, in pixels.
+const MAX_SIDE: u32 = 16_384;
+
+/// The most memory a decoder may allocate, in bytes: `image`'s own default.
+const MAX_ALLOC: u64 = 512 * 1024 * 1024;
+
+/// An image format kyubi decodes itself: the four raster formats of AT-1's
+/// allow-list. HEIC and AVIF go through the user's ffmpeg (D51) and have no
+/// decoder here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageFormat {
+    /// JPEG, through `image`'s JPEG decoder.
+    Jpeg,
+    /// PNG and APNG, through `image`'s PNG decoder.
+    Png,
+    /// GIF, through `image`'s GIF decoder.
+    Gif,
+    /// WebP, through `image`'s WebP decoder.
+    Webp,
+}
+
+impl ImageFormat {
+    /// The format of a sniffed type, or `None` for every type kyubi does not
+    /// decode itself.
+    #[must_use]
+    pub const fn of(mime: Option<MimeKey>) -> Option<Self> {
+        match mime {
+            Some(MimeKey::Jpeg) => Some(Self::Jpeg),
+            Some(MimeKey::Png) => Some(Self::Png),
+            Some(MimeKey::Gif) => Some(Self::Gif),
+            Some(MimeKey::Webp) => Some(Self::Webp),
+            _ => None,
+        }
+    }
+}
+
+/// What a re-encode is to produce. Each field is a decision the core does
+/// not make yet ([TODO.md](../../../TODO.md)), so the caller supplies it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EncodeTarget {
+    /// The output width in pixels.
+    pub width: u32,
+    /// The output height in pixels.
+    pub height: u32,
+    /// The output format.
+    pub format: OutputFormat,
+}
+
+/// The formats a re-encode writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OutputFormat {
+    /// JPEG at the given quality, 1 to 100.
+    Jpeg {
+        /// The encoder's quality.
+        quality: u8,
+    },
+    /// PNG.
+    Png,
+}
+
+/// Decodes `bytes` with `format`'s own decoder under kyubi's limits, applies
+/// the orientation the core names for the file's EXIF `Orientation` value,
+/// and converts an embedded ICC profile to sRGB. The result carries no
+/// metadata: a `DynamicImage` holds pixels only.
+///
+/// # Errors
+///
+/// [`MediaError::Decode`] when the bytes are not an image of `format` or
+/// exceed the limits, [`MediaError::Colour`] when the profile cannot be
+/// converted.
+pub fn prepare(format: ImageFormat, bytes: &[u8]) -> Result<DynamicImage, MediaError> {
+    let cursor = Cursor::new(bytes);
+    let decoded = match format {
+        ImageFormat::Jpeg => decode(JpegDecoder::new(cursor)),
+        ImageFormat::Png => decode(PngDecoder::new(cursor)),
+        ImageFormat::Gif => decode(GifDecoder::new(cursor)),
+        ImageFormat::Webp => decode(WebPDecoder::new(cursor)),
+    }?;
+    let mut image = decoded.image;
+    image.apply_orientation(orientation(orientation_transform(decoded.tag)));
+    match decoded.icc {
+        Some(icc) => to_srgb(&image, &icc),
+        None => Ok(image),
+    }
+}
+
+/// Encodes `image` at the target's size and in its format. The encoders
+/// write no ICC profile and no EXIF unless told to, and are told nothing.
+///
+/// # Errors
+///
+/// [`MediaError::Encode`] when the encoder fails.
+pub fn encode(image: &DynamicImage, target: EncodeTarget) -> Result<Vec<u8>, MediaError> {
+    let sized = if (image.width(), image.height()) == (target.width, target.height) {
+        image.clone()
+    } else {
+        image.resize_exact(target.width, target.height, FilterType::Lanczos3)
+    };
+    let mut out = Vec::new();
+    match target.format {
+        OutputFormat::Jpeg { quality } => {
+            let rgb = sized.to_rgb8();
+            JpegEncoder::new_with_quality(&mut out, quality)
+                .write_image(
+                    rgb.as_raw(),
+                    rgb.width(),
+                    rgb.height(),
+                    image::ExtendedColorType::Rgb8,
+                )
+                .map_err(|_encode| MediaError::Encode)?;
+        }
+        OutputFormat::Png => {
+            let rgba = sized.to_rgba8();
+            PngEncoder::new(&mut out)
+                .write_image(
+                    rgba.as_raw(),
+                    rgba.width(),
+                    rgba.height(),
+                    image::ExtendedColorType::Rgba8,
+                )
+                .map_err(|_encode| MediaError::Encode)?;
+        }
+    }
+    Ok(out)
+}
+
+/// A decoded image with what the decoder read beside it.
+struct Decoded {
+    image: DynamicImage,
+    icc: Option<Vec<u8>>,
+    /// The EXIF `Orientation` value, or 0 when the file has none; the core
+    /// reads any value outside 1 to 8 as no transform (AT-16).
+    tag: u16,
+}
+
+fn decode<D: ImageDecoder>(decoder: image::ImageResult<D>) -> Result<Decoded, MediaError> {
+    let mut decoder = decoder.map_err(|_decode| MediaError::Decode)?;
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(MAX_SIDE);
+    limits.max_image_height = Some(MAX_SIDE);
+    limits.max_alloc = Some(MAX_ALLOC);
+    decoder
+        .set_limits(limits)
+        .map_err(|_limits| MediaError::Decode)?;
+    let icc = decoder.icc_profile().map_err(|_icc| MediaError::Decode)?;
+    let exif = decoder
+        .exif_metadata()
+        .map_err(|_exif| MediaError::Decode)?;
+    let tag = exif
+        .as_deref()
+        .map_or(0, crate::metadata::orientation_value);
+    let image = DynamicImage::from_decoder(decoder).map_err(|_decode| MediaError::Decode)?;
+    Ok(Decoded { image, icc, tag })
+}
+
+/// `image`'s name for the core's transform. The eight correspond one to
+/// one, both following the EXIF table.
+const fn orientation(transform: Transform) -> Orientation {
+    match transform {
+        Transform::Upright => Orientation::NoTransforms,
+        Transform::FlipHorizontal => Orientation::FlipHorizontal,
+        Transform::Rotate180 => Orientation::Rotate180,
+        Transform::FlipVertical => Orientation::FlipVertical,
+        Transform::Rotate90FlipH => Orientation::Rotate90FlipH,
+        Transform::Rotate90 => Orientation::Rotate90,
+        Transform::Rotate270FlipH => Orientation::Rotate270FlipH,
+        Transform::Rotate270 => Orientation::Rotate270,
+    }
+}
+
+/// Converts `image` from the colour space `icc` describes to sRGB, in 8 bits
+/// a channel, keeping alpha where the image has it.
+fn to_srgb(image: &DynamicImage, icc: &[u8]) -> Result<DynamicImage, MediaError> {
+    let source = ColorProfile::new_from_slice(icc).map_err(|_icc| MediaError::Colour)?;
+    let srgb = ColorProfile::new_srgb();
+    let options = TransformOptions::default();
+    let (width, height) = (image.width(), image.height());
+    if image.color().has_alpha() {
+        let pixels = image.to_rgba8();
+        let transform = source
+            .create_transform_8bit(Layout::Rgba, &srgb, Layout::Rgba, options)
+            .map_err(|_icc| MediaError::Colour)?;
+        let mut out = vec![0; pixels.as_raw().len()];
+        transform
+            .transform(pixels.as_raw(), &mut out)
+            .map_err(|_icc| MediaError::Colour)?;
+        RgbaImage::from_raw(width, height, out)
+            .map(DynamicImage::ImageRgba8)
+            .ok_or(MediaError::Colour)
+    } else {
+        let pixels = image.to_rgb8();
+        let transform = source
+            .create_transform_8bit(Layout::Rgb, &srgb, Layout::Rgb, options)
+            .map_err(|_icc| MediaError::Colour)?;
+        let mut out = vec![0; pixels.as_raw().len()];
+        transform
+            .transform(pixels.as_raw(), &mut out)
+            .map_err(|_icc| MediaError::Colour)?;
+        RgbImage::from_raw(width, height, out)
+            .map(DynamicImage::ImageRgb8)
+            .ok_or(MediaError::Colour)
+    }
+}
