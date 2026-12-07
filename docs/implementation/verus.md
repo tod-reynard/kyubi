@@ -1095,7 +1095,16 @@ each is in its ledger entry.
   `lemma_mine_once`). A binding no line reads can be the hint:
   `let to = there[x];` names the term that triggers the map's
   quantifier, and its lemma failed without it, so such a binding gets a
-  comment that says what it brings in.
+  comment that says what it brings in. No pass tried the `broadcast use`
+  lines or the invariants: the function-level ones in `placed` and
+  `group_of`, which the first finding above says do not reach the loops,
+  are still there, untested.
+- **The heaviest lemma's rlimit moved threefold with edits elsewhere.**
+  `lemma_ce9_a_later_reaction_moves_nothing` took 7.8 million rlimit
+  units in one timed run of the module and 2.5 million in the next, its
+  body the same in both and 21 lines of the module changed elsewhere. It
+  is the module's lemma to watch for the flakiness the finding of
+  2026-12-05 about functions near 30 million describes.
 
 ## Limits and attributes
 

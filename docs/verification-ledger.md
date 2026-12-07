@@ -15369,28 +15369,40 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     did not apply: the harness ran it with a reasoning-effort setting of
     40. No switch of model, and no escalation to the specifier: every
     frozen statement was proved as written. The harness's advisor
-    tool was called once before any proof was written, after the
-    reading and with the plan stated (the order facts first, then
-    the edit half, the row's bodies with ghost sequences, and the
-    row's lemmas through one lemma that two lists in a strict order
-    with the same items are one list). It said: to keep the frozen
-    bodies and contracts, having walked CE-9's second lemma, CE-11
-    and CE-12 through them by hand without finding a counterexample;
-    to prove that the order of places is a strict total order once,
-    with the order of events' clause "`a` earlier than `b` gives `a`
-    earlier than `c` or `c` earlier than `b`", which its
-    transitivity and `applied_edit`'s replacing step both need;
-    never to cast an `int` place to `usize` in a lemma over a `Seq`;
-    to have helper lemmas return their witnesses; to carry two ghost
-    sequences through `reaction_row`'s second pass; to chain a
-    group's first place through the first place of its key for the
-    order of groups; for CE-12, to compare the reactions' timestamps
-    and IDs, since two lists' places differ where a list holds a
-    reaction twice; to take `members`' count of distinct places
-    below a bound; to prove the row's lemmas through small private
-    lemmas, against the rlimit CE-11's empty lemma had spent; to run
-    the baseline and an early gate in the crate; and to land the
-    proof in one commit. All of it was taken up.
+    tool was called twice. The first call came before any proof was
+    written, after the reading and with the plan stated (the order
+    facts first, then the edit half, the row's bodies with ghost
+    sequences, and the row's lemmas through one lemma that two lists
+    in a strict order with the same items are one list). It said: to
+    keep the frozen bodies and contracts, having walked CE-9's
+    second lemma, CE-11 and CE-12 through them by hand without
+    finding a counterexample; to prove that the order of places is a
+    strict total order once, with the order of events' clause "`a`
+    earlier than `b` gives `a` earlier than `c` or `c` earlier than
+    `b`", which its transitivity and `applied_edit`'s replacing step
+    both need; never to cast an `int` place to `usize` in a lemma
+    over a `Seq`; to have helper lemmas return their witnesses; to
+    carry two ghost sequences through `reaction_row`'s second pass;
+    to chain a group's first place through the first place of its
+    key for the order of groups; for CE-12, to compare the
+    reactions' timestamps and IDs, since two lists' places differ
+    where a list holds a reaction twice; to take `members`' count of
+    distinct places below a bound; to prove the row's lemmas through
+    small private lemmas, against the rlimit CE-11's empty lemma had
+    spent; to run the baseline and an early gate in the crate; and
+    to land the proof in one commit. All of it was taken up but the
+    cast: `spec_places`, `lemma_row_built` and the first loop's
+    invariant of `reaction_row` cast a place below `reactions.len()`
+    to `usize`, with `reactions.len() <= usize::MAX` in the private
+    lemma's `requires`, the wording the companion gives for such a
+    cast. The second call came after the proof commit. It found
+    nothing to change in the proof, agreed that the cast is sound as
+    bounded, and asked for corrections to this entry, which a second
+    commit made: this line, which had given one call; "all of it was
+    taken up", which the cast contradicts; the heaviest lemma's
+    rlimit, which this entry gave from the more favourable of two
+    runs; three runs of the copy that Effort left out; and what the
+    trim did not try.
 
 - **Size**: 202 exec lines and 590 proof lines (150 spec, 440 proof, of
   which 344 are the seventeen lemmas' statements), ratio 2.9, in the new
@@ -15481,10 +15493,20 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   19, 6 and 3 candidates, 33, 12, 6 and 2 went, in 4, 5, 2 and 4 runs.
   Five kept lemma calls whose result no line read became plain calls,
   and the four bindings kept only for the terms they name got three
-  comments that say what each brings in. The trimmed module verifies in
-  5.3 s in the copy (74 verified, 0 errors);
-  `lemma_ce9_a_later_reaction_moves_nothing` is its heaviest function,
-  at 2.5 million rlimit units, `lemma_group_values` next at 0.9 million.
+  comments that say what each brings in. No pass tried the
+  `broadcast use` lines, the loops' invariants, the `assert forall`
+  statements or the ghost sequences, so the `broadcast use` lines at the
+  start of `placed` and `group_of`, which by the finding above do not
+  reach the loops, were left in untested. Three more runs of the copy
+  came outside the passes: after the third pass and the edits to its
+  bindings, one plain (19:34, 74 verified and 0 errors) and one timed
+  (19:37), and one timed after the last two passes (19:42). The trimmed
+  module verifies in 5.3 s in the copy in the last of them (74 verified,
+  0 errors). Its heaviest function,
+  `lemma_ce9_a_later_reaction_moves_nothing`, took 2.5 million rlimit
+  units in that run and 7.8 million (3.9 s) in the timed run before it,
+  with its body the same in both and 21 lines of the module changed
+  elsewhere; `lemma_group_values` came next, at 0.9 and 1.1 million.
   `just quick` on the trimmed version, from 19:45 to 19:49, gave 3,595
   verified and 0 errors in `kyubi-core` and passed every stage. The
   3,595 are the 3,562 items of the frozen-spec gate (3,534 verified and
