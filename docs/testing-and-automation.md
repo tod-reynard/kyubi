@@ -1132,7 +1132,7 @@ skipped.
 |---|---|---|---|---|
 | T0 mock | `MatrixMockServer` and GPUI `TestAppContext`, all in-process | yes, nothing to install | yes | yes |
 | T1a real server, headless | a throwaway homeserver (tuwunel by default, continuwuity second), seeded; scripted matrix-sdk peers; kyubi's account actors through its real constructors, no window | tuwunel in a WSL2 distribution dedicated to the harness ([Q81](open-questions.md#for-the-user)) | no (see below) | every PR, tuwunel's binary run natively |
-| T1b real server, GUI | as T1a, plus the `kyubi` binary under automation in a live window | as T1a | a trial on every push since 2026-12-06: the `gui-windows` job, tuwunel in a WSL2 distribution setup-wsl installs; not yet run | a trial on every push since 2026-12-06, under Xvfb (the `gui-linux` job), outside `gate` until its first green run settles [Q100](open-questions.md#settled-by-a-test-or-prototype) |
+| T1b real server, GUI | as T1a, plus the `kyubi` binary under automation in a live window | as T1a | a trial on every push since 2026-12-06: the `gui-windows` job, tuwunel in a WSL2 distribution setup-wsl installs; green on every run whose build compiled since the first, 2026-12-07, and outside `gate` until the owner agrees | every push since 2026-12-06, under Xvfb (the `gui-linux` job); in `gate` since 2026-12-07, when its green runs answered [Q100](open-questions.md#settled-by-a-test-or-prototype) |
 | T2 OAuth | tuwunel's built-in OAuth 2.0 server; then Synapse with Matrix Authentication Service and PostgreSQL for the tests that need MAS, such as [Q12](open-questions.md#settled-by-a-test-or-prototype). How the test drives MAS's login page is [Q97](open-questions.md#settled-by-a-test-or-prototype) | tuwunel as T1a; the MAS tests are skipped | no | nightly |
 | T3 leak | the [network-leak harness](#11-the-network-leak-harness) | in-process yes; OS-level with admin | yes | yes |
 
@@ -1148,13 +1148,13 @@ lavapipe on a GitHub runner. The a11y tier already does that
 ([Q89](open-questions.md#settled-by-a-test-or-prototype), answered
 2026-12-03), with the window shown, since Xvfb has no window manager to
 draw a minimized one; ci.yml's `gui-linux` job runs T1b the same way
-(`KYUBI_E2E_WINDOW=shown`), and its first run settles
-[Q100](open-questions.md#settled-by-a-test-or-prototype). Screenshots
-are asserted only on Windows and macOS, where `screenshot` is built; on
-Linux the test logs what the call returned. With no flags, `just e2e`
-runs T0, then probes for a homeserver runtime: the tuwunel binary on
-Linux, or the harness's WSL2 distribution with that binary on Windows.
-If none is found it writes
+(`KYUBI_E2E_WINDOW=shown`), and its green runs answered
+[Q100](open-questions.md#settled-by-a-test-or-prototype) on 2026-12-07.
+Screenshots are asserted only on Windows and macOS, where `screenshot`
+is built; on Linux the test logs what the call returned. With no flags,
+`just e2e` runs T0, then probes for a homeserver runtime: the tuwunel
+binary on Linux, or the harness's WSL2 distribution with that binary on
+Windows. If none is found it writes
 `SKIPPED tier=real reason=no-homeserver-runtime` to the console and to
 `target/e2e/summary.json`.
 
@@ -3014,7 +3014,7 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | Kani (if adopted) | | yes | | nightly |
 | a11y smoke over AT-SPI | | NixOS VM; built as the GitHub Actions variant in `a11y-linux.yml` (2026-12-03) | | nightly |
 | a11y smoke over UIA | interactive or self-hosted; the `a11y` tier of `just e2e` by hand (2026-12-03) | | | manual until a runner exists |
-| automation smoke, a shell script over `kyubi-ctl`: `launch`, `snapshot`, one `do`, `wait idle`, `screenshot`, `shutdown`, then `replay` of the recording | Windows desktop runner (unconfirmed) | Xvfb (pending [Q100](open-questions.md#settled-by-a-test-or-prototype)) | | nightly |
+| automation smoke, a shell script over `kyubi-ctl`: `launch`, `snapshot`, one `do`, `wait idle`, `screenshot`, `shutdown`, then `replay` of the recording | Windows desktop runner (unconfirmed) | Xvfb (possible: [Q100](open-questions.md#settled-by-a-test-or-prototype), answered 2026-12-07) | | nightly |
 | release artifact (`-p kyubi`) lacks `kyubi-automation`, `kyubi-automation-proto`, `kyubi-ctl`, the dev features and the sentinel | yes | yes | yes | every release build |
 
 *Built, 2026-12-02:* `.github/workflows/ci.yml` runs on every push to
@@ -3068,19 +3068,19 @@ commands.
 
 *Built, 2026-12-06:* ci.yml, release-check.yml, fuzz.yml and
 a11y-linux.yml run on pushes to `ci/**` as well as master. ci.yml has a
-job `gate` that needs every other job of the run except the trials
-`gui-linux` and `gui-windows`, and passes only when each of them
-succeeded; a job skipped or cancelled fails it. Master's ruleset is
-meant to require that one name, which a new job or a renamed matrix
-entry leaves unchanged (the verify jobs' names carry the Verus
-checksum). ci.yml has no path filter, so `gate` reports on every commit,
-documentation-only ones included: a required check that a path filter
-skipped would never report, and the push would wait for it for ever. A
-documentation change can fail a test anyway, since kyubi-e2e's inventory
-test reads `docs/implementation/rust.md` and
-`docs/privacy-and-security.md`. rust-cache saves caches only on master
-runs: a run restores only its own branch's caches and the default
-branch's (GitHub's
+job `gate` that needs every other job of the run except the trial
+`gui-windows` (`gui-linux` was a trial too until it joined on
+2026-12-07), and passes only when each of them succeeded; a job skipped
+or cancelled fails it. Master's ruleset is meant to require that one
+name, which a new job or a renamed matrix entry leaves unchanged (the
+verify jobs' names carry the Verus checksum). ci.yml has no path filter,
+so `gate` reports on every commit, documentation-only ones included: a
+required check that a path filter skipped would never report, and the
+push would wait for it for ever. A documentation change can fail a test
+anyway, since kyubi-e2e's inventory test reads
+`docs/implementation/rust.md` and `docs/privacy-and-security.md`.
+rust-cache saves caches only on master runs: a run restores only its own
+branch's caches and the default branch's (GitHub's
 [dependency caching reference](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache),
 read 2026-12-06), so a `ci/*` run reads master's caches, and caches it
 saved would serve nobody and evict master's from the repository's 10 GB.
@@ -3107,9 +3107,19 @@ switch the ruleset off.
 *Status, 2026-12-06: not turned on.* The probe that should confirm the
 documented behaviour for this repository was not run: the agent session
 that built the flow had its pushes refused by its own permission
-settings, so no `ci/*` run and no test push happened. The probe, on a
-throwaway branch protected the same way (create the branch first, then
-the ruleset, so updates rather than creation are tested):
+settings, so no `ci/*` run and no test push happened.
+
+*Status, 2026-12-07: the flow runs, and the ruleset is still off.* The
+first `ci/*` run, 47721849142 on `ci/ci-gate`, passed every job, and the
+same commit (`2e85763`) went to master, whose run 47725510267 passed
+too. `ci/s6a` and `ci/prove9` landed the same way, `ci/prove9` after a
+failed run (47748643840, a clippy warning in every build job) and a fix
+commit. `gh api repos/{owner}/{repo}/rulesets` returns an empty list and
+master has no branch protection (both read 2026-12-07). The probe's
+pushes to a branch that is not `ci/*` wait on the owner's go-ahead
+(AGENTS.md). The probe, on a throwaway branch protected the same way
+(create the branch first, then the ruleset, so updates rather than
+creation are tested):
 
 1. push a commit with no checks: expected refused;
 2. push a commit whose `gate` passed on a `ci/*` branch: expected
@@ -3376,7 +3386,7 @@ raised here.
   [Q99](open-questions.md#settled-by-a-test-or-prototype) (E2EE mocks
   through kyubi's constructor; answered yes, 2026-11-30),
   [Q100](open-questions.md#settled-by-a-test-or-prototype) (a live
-  window under Xvfb),
+  window under Xvfb; answered yes 2026-12-07 by `gui-linux`),
   [Q101](open-questions.md#settled-by-a-test-or-prototype) (peer
   credentials through interprocess).
 - Moot since D25 (2026-11-29):

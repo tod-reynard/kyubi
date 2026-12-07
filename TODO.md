@@ -83,11 +83,26 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       AGENTS.md's landing steps. The session that built them could not
       push. The changes to `gui.rs` (window mode, screenshots by
       platform) and to `fixture reset` (relaunching in the noted window
-      mode) are compiled but have not run on any platform. Left: the
-      first `ci/*` run and its fixes; Q100 from `gui-linux`'s first run,
-      then `gui-linux` in `gate`'s `needs`; the Windows gui trial's
-      result (keep it and add it to `gate`'s `needs`, or drop the tier
-      and keep the build); CI's `e2e` job skips the tor tier for want of
+      mode) are compiled but have not run on any platform.
+
+      Run since 2026-12-07 (checked with `gh run view` that day): the
+      first `ci/*` run, 47721849142 on `ci/ci-gate`, passed every job,
+      and its commit `2e85763` landed on master (run 47725510267,
+      green); `ci/s6a` and `ci/prove9` landed the same way, `ci/prove9`
+      after one failed run (47748643840: two `unused_qualifications`
+      warnings in `kyubi-ui`'s view tests failed every build job, fixed
+      in `2e75c6e`). Every job of master `2e75c6e`'s run 47752327392
+      passed, both gui jobs included, so `gui.rs`'s window modes and
+      `fixture reset` have run on Linux and Windows. `gui-linux` passed
+      on every run whose build compiled, which answered
+      [Q100](docs/open-questions.md#settled-by-a-test-or-prototype), and
+      it is in `gate`'s `needs` since 2026-12-07 (M6 R1-B). `gui-windows`
+      passed on the same runs (six). The rulesets API returns an empty
+      list and master has no branch protection (2026-12-07).
+
+      Left: the Windows gui trial's result (keep it and add it to
+      `gate`'s `needs`, or drop the tier and keep the build), which
+      waits on the owner; CI's `e2e` job skips the tor tier for want of
       a tor runtime (`no-tor-runtime`), so install it there or say why
       not; `just ctl-fetch` end to end against a real artifact; the
       four-push probe of a ruleset on a throwaway branch, then the
@@ -1157,16 +1172,21 @@ What M6 built is under Done. What is left of the rules in
       that register through the token stage (Q91, for tuwunel); the
       default scenario with two kyubi accounts, a space and its child
       room. The run of 2026-12-02 gave mock 15, real 10 (6 before M5's
-      E2EE tests), gui 1, leak 6 and tor 2. Left: a first CI run and
-      Linux CI, T1b included (Q100); continuwuity (Q7, Q91); the E2EE
-      scenarios beyond the three T1a ones built in M5 (Done below):
-      their T0 level, their steps through named actions (T1b), key
-      rotation, device names and the key pool's; the other scenario
-      rooms (DMs, encrypted rooms, the 500-message room, a pending
-      invite) and `e2e/scenarios/*.toml`; JUnit output; the T2 tier and
-      the parts of T3 that are left; a run of the peer store that
-      `kyubi-ctl peer` keeps between calls since 2026-12-03. Done when
-      `just e2e` runs on Windows and in Linux CI with those tiers.
+      E2EE tests), gui 1, leak 6 and tor 2. In CI since 2026-12-02, and
+      green on master `2e75c6e` (run 47752327392, 2026-12-07): `e2e` on
+      Linux ran mock (15 tests), real (28) and leak, `gui-linux` ran the
+      gui tier's three tests under Xvfb (Q100, answered that day) and
+      `gui-windows` the same on Windows; CI skips the tor tier
+      (`no-tor-runtime`, the item "CI as the gate before master"). Left:
+      continuwuity (Q7, Q91); the E2EE scenarios beyond the three T1a
+      ones built in M5 (Done below): their T0 level, their steps through
+      named actions (T1b), key rotation, device names and the key
+      pool's; the other scenario rooms (DMs, encrypted rooms, the
+      500-message room, a pending invite) and `e2e/scenarios/*.toml`;
+      JUnit output; the T2 tier and the parts of T3 that are left; a run
+      of the peer store that `kyubi-ctl peer` keeps between calls since
+      2026-12-03. Done when `just e2e` runs on Windows and in Linux CI
+      with those tiers.
 
 - [ ] The network-leak harness beyond its in-process tier
       ([testing-and-automation.md](docs/testing-and-automation.md#11-the-network-leak-harness)):

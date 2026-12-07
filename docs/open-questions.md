@@ -1761,6 +1761,17 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q100.** Does GPUI's wgpu renderer present a live window under Xvfb
   with Mesa lavapipe on a GitHub runner, so T1b and the Linux automation
   smoke test can run there? [testing-and-automation.md]
+  *Answered by a test, 2026-12-07 (M6):* yes. ci.yml's `gui-linux` job
+  on `ubuntu-26.04` (Xvfb `:99` at 1280x800x24, Mesa lavapipe, a D-Bus
+  session, the window shown since Xvfb has no window manager) passed,
+  which it does only when the tier prints `RAN tier=gui`, on the first
+  `ci/*` run (47721849142, `ci/ci-gate`) and every run after it whose
+  build compiled: 47725510267, 47743512146, 47748442680, 47750488728 and
+  47752327392. On the last, master `2e75c6e`'s, it ran the three gui
+  tests and all passed. The one failure, 47748643840, was a clippy
+  warning that failed every build job, not the window. `gate` needs
+  `gui-linux` since. `screenshot` is not asserted on Linux, where
+  kyubi-ctl does not build it.
 - **Q101.** Does interprocess 2.4.10 expose the peer's credentials
   (`SO_PEERCRED`, `getpeereid`, the named-pipe client's process ID and
   SID) without `unsafe`, or does the peer-credential check need a small
