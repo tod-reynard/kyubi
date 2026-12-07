@@ -15249,7 +15249,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the removal and cross-verification in the tree, the gate gave 3,342
   verified and 9 errors, the items of the layout's profiles.
 
-### 2026-12-07, Custom-event edits and reaction rows, not verified
+### 2026-12-07, Custom-event edits and reaction rows, verified
 
 - **Component and properties**:
   [39. Custom-event edits and reaction rows](verification.md#39-custom-event-edits-and-reaction-rows),
@@ -15307,6 +15307,15 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   and neither holds of `applied_edit` until its body is proved: no
   property is proved yet.
 
+  Proved by the verus-prover on 2026-12-07, on top of the frozen spec
+  and without changing it (M6 R7-B): the private `id_before`, `stands`,
+  `placed`, `key_met` and `group_of`, `applied_edit` and `reaction_row`,
+  and the thirteen open lemmas, so CE-1 to CE-13 are proved. Not proved:
+  none. The frozen bodies and the private functions' contracts were
+  kept. One exec body changed in form and not in answer: `reaction_row`
+  binds the group `group_of` answers before it pushes it, so that a
+  proof block can record the group's first place in between.
+
 - **Kind**: core (`kyubi-core`).
 
 - **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
@@ -15350,7 +15359,38 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     claim from recall in Q224, now marked as one. It also asked for
     rustdoc on the core, which the rounds had not run, and for a look
     for a spent rlimit among the lemmas the probe left out (Effort).
-  - Proof: none yet.
+  - Proof: claude-opus-5-5, as the verus-prover
+    ([D71](architecture.md#decision-records)), in a T3 Code child task
+    (Claude Code harness) in a git worktree of its own: milestone M6,
+    task R7-B, on master with the frozen-spec commit and the records
+    commit after it brought in by fast-forward. The session was a
+    delegated task told to read the agent definition and follow it, not
+    one started from that definition, so the definition's effort (xhigh)
+    did not apply: the harness ran it with a reasoning-effort setting of
+    40. No switch of model, and no escalation to the specifier: every
+    frozen statement was proved as written. The harness's advisor
+    tool was called once before any proof was written, after the
+    reading and with the plan stated (the order facts first, then
+    the edit half, the row's bodies with ghost sequences, and the
+    row's lemmas through one lemma that two lists in a strict order
+    with the same items are one list). It said: to keep the frozen
+    bodies and contracts, having walked CE-9's second lemma, CE-11
+    and CE-12 through them by hand without finding a counterexample;
+    to prove that the order of places is a strict total order once,
+    with the order of events' clause "`a` earlier than `b` gives `a`
+    earlier than `c` or `c` earlier than `b`", which its
+    transitivity and `applied_edit`'s replacing step both need;
+    never to cast an `int` place to `usize` in a lemma over a `Seq`;
+    to have helper lemmas return their witnesses; to carry two ghost
+    sequences through `reaction_row`'s second pass; to chain a
+    group's first place through the first place of its key for the
+    order of groups; for CE-12, to compare the reactions' timestamps
+    and IDs, since two lists' places differ where a list holds a
+    reaction twice; to take `members`' count of distinct places
+    below a bound; to prove the row's lemmas through small private
+    lemmas, against the rlimit CE-11's empty lemma had spent; to run
+    the baseline and an early gate in the crate; and to land the
+    proof in one commit. All of it was taken up.
 
 - **Size**: 202 exec lines and 590 proof lines (150 spec, 440 proof, of
   which 344 are the seventeen lemmas' statements), ratio 2.9, in the new
@@ -15361,6 +15401,16 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   impls of the five types, which print the flags a rule reads, a
   timestamp and counts, and an event ID's length and never its bytes.
   The shell tests are a file of their own in `kyubi-feature-api`.
+
+  The proof added 1,527 proof lines and one exec line (two added, one
+  taken out), non-blank lines that are not comments, counted from the
+  diff against the records commit by a script, as in the batch's other
+  entries, and 95 lines of comments. The proof lines are the loops'
+  invariants, proof blocks and ghost sequences, the bodies of the
+  thirteen lemmas, and 44 private items: 33 lemmas and 11 specification
+  functions. With the specifier's figures the module is now 203 exec
+  lines and about 2,117 proof lines, ratio about 10.4; the two counts
+  were made by different scripts.
 
 - **Effort**: one session, from about 16:58 UTC to the frozen-spec
   commit, whose time the history gives. Reading (the brief's documents,
@@ -15402,6 +15452,45 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   message says fifteen lemmas, and counts the mutations against fifteen
   tests; this entry is right.
 
+  The proof took one session, from about 18:44 UTC, when the brief
+  arrived, to the proof commit, whose time the history gives; times
+  below are of the run logs. Reading (the brief, the agent definition,
+  the skill and its companion, section 39 and the frozen module) and the
+  fast-forward until 18:49, when a run of the release's `verus` binary
+  on a copy of the module outside the repository gave 13 verified and 28
+  errors in 6 s; `just quick` on the untouched tree, from 18:55 to
+  19:00, reproduced the frozen-spec gate (3,534 verified, 28 errors).
+  The proofs were drafted in the copy, 6 to 15 s a run: the edit half
+  verified at the second run (18:58; the first stopped at a type error),
+  the row's exec bodies at the fifth (19:03; the fourth was a probe on a
+  second copy, Unsupported features met), and every function and lemma
+  at the twelfth (19:14, 74 verified and 0 errors; two of the twelve
+  were focused on one lemma). Between them the gate on `kyubi-core` in
+  the crate, from 19:04 to 19:07, gave 3,564 verified and 8 errors, the
+  eight lemmas still open, as the copy did. One more run followed with
+  two triggers written out. `just quick` on that version passed from
+  19:18 to 19:25: 3,595 verified and 0 errors in `kyubi-core`, 124 and 0
+  in `kyubi-socks`, clippy on both workspaces with warnings denied, and
+  the plain builds of both verified crates. The trim ran meanwhile on
+  the copy, in five scripted passes and 55 runs from 19:18 to 19:41. The
+  first took out every statement that is an assertion or a lemma call,
+  298 of them, and put back, one function at a time, those a run showed
+  its function needed: 180 went, in 40 runs. The others took out what
+  the first had emptied: `if` blocks, `else` arms and branches with
+  nothing left in them, and bindings no line read any more. Of 35, then
+  19, 6 and 3 candidates, 33, 12, 6 and 2 went, in 4, 5, 2 and 4 runs.
+  Five kept lemma calls whose result no line read became plain calls,
+  and the four bindings kept only for the terms they name got three
+  comments that say what each brings in. The trimmed module verifies in
+  5.3 s in the copy (74 verified, 0 errors);
+  `lemma_ce9_a_later_reaction_moves_nothing` is its heaviest function,
+  at 2.5 million rlimit units, `lemma_group_values` next at 0.9 million.
+  `just quick` on the trimmed version, from 19:45 to 19:49, gave 3,595
+  verified and 0 errors in `kyubi-core` and passed every stage. The
+  3,595 are the 3,562 items of the frozen-spec gate (3,534 verified and
+  28 failing, each loop counted apart from its function) and the 33 new
+  lemmas.
+
 - **Human help**: none.
 
 - **Unsupported features met**: none new. An index into a `Vec` fails
@@ -15409,6 +15498,18 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   reads its places through `as_slice`, and the frozen body builds each
   group whole and pushes it. `matches` followed by `&&` takes an
   implication to its right into the conjunction (Notes).
+
+  The proof met two. A `broadcast use` at the start of an exec
+  function's body did not reach a loop's body: `placed` and `group_of`
+  failed on `contains` after `push` with `lemma_seq_contains_after_push`
+  brought in that way. The same line at the start of a `proof` block at
+  the end of the loop's body reached it, and so did a module-level one
+  in a probe on a second copy, not kept because it reaches every
+  function of the module. And a `map_values`'s length was not read off
+  two mapped sequences said to be equal: `one.len() == other.len()`
+  failed after
+  `spec_first_values(held, one) == spec_first_values(again, other)`
+  until each side's length was asserted against its source list.
 
 - **Trusted assumptions added**: none.
 
@@ -15484,6 +15585,20 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   reactions and not by count, whether the SDK's own rows take the same
   order, what a row counts).
 
+  The proof changed nothing in the specification and needed no review of
+  it: every frozen statement went through as written. The clause the
+  probe had assumed, that a group holds no more places than there are
+  reactions, is proved in `lemma_ce8_one_count_for_a_user_and_key` by
+  the count of distinct places below a bound that `members` uses. The
+  proof shows what the specifier's reading said: `spec_earlier` is a
+  strict weak order (`lemma_ce4_the_order_of_events`),
+  `spec_reaction_before` a strict total order of the places, and a row
+  the standing places grouped by key in that order. CE-11 and CE-12 rest
+  on one private lemma, that two lists strictly ordered by a relation in
+  which nothing comes before what comes before it, holding the same
+  items, are one list, taken over places for CE-11 and CE-9's second
+  lemma and over timestamps and IDs for CE-12.
+
 - **Upgrade breakage**: none.
 
 - **Left unverified**: the aggregation service's keeping of events, its
@@ -15502,3 +15617,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   source suggests it does (features-and-mscs.md), in which case
   `reaction_row` is asked only if the owner wants the core's order for
   every row (Q224).
+
+  The proof's commit holds the proof and its records alone. With it the
+  gate on `kyubi-core` gives 3,595 verified and 0 errors, where the
+  frozen-spec commit gave 3,534 and 28; nothing calls the module yet, so
+  the shell's part of the TODO item stays open.

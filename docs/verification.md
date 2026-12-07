@@ -11123,11 +11123,11 @@ to an item, and "the aggregation itself is a `kyubi-core` function over
 plain data (D15): which responses count in a poll tally, which edit of a
 custom event applies, how a reaction row is grouped". The tally is
 component 26; the other two are here, in `kyubi-core::custom_event`.
-Specified 2026-12-07 by the verus-specifier (ledger entry "Custom-event
-edits and reaction rows"); the proofs are the verus-prover's and are
-open ([TODO.md](../TODO.md)). No shell code calls it: no module edits a
-custom event or draws a reaction row of its own yet, and the service is
-not built.
+Specified 2026-12-07 by the verus-specifier and proved by the
+verus-prover the same day, without a change to the specification (ledger
+entry "Custom-event edits and reaction rows"). No shell code calls it:
+no module edits a custom event or draws a reaction row of its own yet,
+and the service is not built ([TODO.md](../TODO.md)).
 
 The rules are the Matrix specification's, read on 2026-12-07 at v1.19
 ([Event replacements](https://spec.matrix.org/v1.19/client-server-api/#event-replacements),
@@ -11413,8 +11413,9 @@ a place only for the list it was computed from. A row drawn by the
 fallback for an edit stays hidden under RN-5 whether or not this section
 finds the edit valid. Edits of `m.room.message` events and the reactions
 of the items matrix-sdk-ui fills are the SDK's and do not pass through
-here. The frozen bodies are quadratic in the number of reactions; CE-11
-fixes the answer, so the prover may build the row otherwise.
+here. The bodies, kept as frozen, are quadratic in the number of
+reactions; CE-11 fixes the answer, so a faster body would need a proof
+of its own and no new property.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
