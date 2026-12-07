@@ -19,6 +19,12 @@ export CARGO_BUILD_WARNINGS := "deny"
 default:
     @just --list
 
+# The files of the verified islands (docs/verification.md, Verified islands).
+# Their crates are formatted as ordinary Rust (`fmt-as-rust` in their
+# manifests), and rustfmt does not look inside verus!{}, so verusfmt formats
+# that part of these files. A new island adds its file here.
+islands := ""
+
 # Format Rust (verusfmt inside verus!, rustfmt elsewhere) and Markdown, then
 # refresh the skill mirror.
 fmt:
@@ -26,6 +32,7 @@ fmt:
     cargo verus fmt --all --manifest-path tor/Cargo.toml -- --edition 2024
     cargo fmt --manifest-path lint-canary/Cargo.toml
     cargo fmt --manifest-path fuzz/Cargo.toml
+    [ -z "{{ islands }}" ] || verusfmt --verus-only --edition 2024 {{ islands }}
     {{ rumdl }} fmt .
     just sync-skills
 
@@ -108,6 +115,7 @@ fmt-check:
     cargo verus fmt --check --all --manifest-path tor/Cargo.toml -- --edition 2024
     cargo fmt --check --manifest-path lint-canary/Cargo.toml
     cargo fmt --check --manifest-path fuzz/Cargo.toml
+    [ -z "{{ islands }}" ] || verusfmt --check --verus-only --edition 2024 {{ islands }}
 
 # Clippy and rustdoc on both workspaces with warnings denied, then the canary.
 lint: lint-canary
@@ -189,7 +197,10 @@ snapshots:
 fuzz target="all" seconds="60":
     sh scripts/fuzz.sh {{ target }} {{ seconds }}
 
-# Verus with --no-cheating and the API-safety check, on both verified crates.
+# Verus with --no-cheating and the API-safety check, on both verified crates
+# and on the island crates whose graphs are cheap to check here, kyubi-settings
+# and kyubi-media (docs/verification.md, Verified islands; `verify-heavy` has
+# the other two).
 # --fwd-verus-args-to roots keeps --no-cheating away from vstd (Q51). Warnings
 # stay warnings here: under Verus the verus! macro adds undocumented pub methods
 # (is_X, get_X_0) to every pub enum, so missing_docs fires on code nobody wrote
@@ -200,6 +211,19 @@ verify:
     export CARGO_BUILD_WARNINGS=warn
     cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating -V check-api-safety
     cargo verus verify --manifest-path tor/Cargo.toml -p kyubi-socks --fwd-verus-args-to roots --check-toolchain -- --no-cheating -V check-api-safety
+    cargo verus verify -p kyubi-settings --fwd-verus-args-to roots --check-toolchain -- --no-cheating -V check-api-safety
+    cargo verus verify -p kyubi-media --fwd-verus-args-to roots --check-toolchain -- --no-cheating -V check-api-safety
+
+# The same gate on the island crates whose graphs hold matrix-sdk and arti,
+# kyubi-matrix and kyubi-tor. CI's verify job runs it; `just quick` and
+# `just check` do not, since checking those graphs under the Verus driver is
+# what D72 keeps off this machine. Not run anywhere as of 2026-12-07.
+verify-heavy:
+    #!/usr/bin/env sh
+    set -eux
+    export CARGO_BUILD_WARNINGS=warn
+    cargo verus verify -p kyubi-matrix --fwd-verus-args-to roots --check-toolchain -- --no-cheating -V check-api-safety
+    cargo verus verify --manifest-path tor/Cargo.toml -p kyubi-tor --fwd-verus-args-to roots --check-toolchain -- --no-cheating -V check-api-safety
 
 # Plain cargo builds of the verified crates, with ghost code erased (Q13).
 erasure:

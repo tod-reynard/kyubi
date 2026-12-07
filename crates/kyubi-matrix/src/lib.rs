@@ -25,6 +25,18 @@ pub mod log_events;
 pub mod room;
 pub mod storage;
 
+use vstd::prelude::*;
+
+verus! {
+
+// Trusted models of the libraries the crate's verified island calls live
+// here, and nowhere else in the crate (docs/verification.md, Verified
+// islands). Everything outside a verus!{} block is ordinary, unverified Rust.
+#[verus::trusted]
+mod trusted;
+
+} // verus!
+
 use argon2 as _;
 use eyeball as _;
 use ruma as _;

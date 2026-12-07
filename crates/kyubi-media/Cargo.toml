@@ -28,4 +28,16 @@ moxcms.workspace = true
 nom-exif.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+vstd.workspace = true
 zip.workspace = true
+
+# The crate holds a verified island (docs/verification.md, Verified
+# islands): only what is inside verus!{} is verified. kyubi-core is gated on
+# its own, so this crate's run compiles it without verifying it again.
+[package.metadata.verus]
+verify = true
+trusted_crates = ["vstd", "kyubi-core"]
+# The crate is ordinary Rust around its island, so `cargo verus fmt` formats
+# it with rustfmt; the island's own files are named in the justfile's fmt
+# recipes, which give them to verusfmt.
+fmt-as-rust = true

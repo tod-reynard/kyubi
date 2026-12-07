@@ -229,6 +229,15 @@ values a dependency reader needs.
 | `cargo-verus` | from the release zip. The crates.io `cargo-verus 0.0.0` is a placeholder and is never installed | [research/verus.md](research/verus.md) §2 (R) |
 | verusfmt | 0.7.4, MIT, 2026-09-26, no `rust_version` | API |
 
+Since 2026-12-07 `vstd` is also a dependency of the four crates that
+hold a verified island
+([verification.md](verification.md#verified-islands)): `kyubi-matrix`,
+`kyubi-settings` and `kyubi-media` in the root workspace and `kyubi-tor`
+in `tor/`, each through its workspace's pin. Both lockfiles gained only
+the `vstd` line in those packages' dependency lists, since `vstd` was
+already locked for `kyubi-core` and `kyubi-socks`; nothing was resolved
+anew, so the publish-age cooldown did not come into it.
+
 cargo-verus maps each Verus release to one `vstd` version in its
 toolchain manifest. The manifest for this release does not exist at the
 release commit. It was added later and is read at rolling commit
@@ -865,7 +874,7 @@ workspace with its own `Cargo.lock`.
 | `futures` | `0.3.34` | 2026-08-11 | MIT OR Apache-2.0 | 1.71 | `kyubi-tor` (M4): `StreamExt` over `TorClient::bootstrap_events()` | `default-features = false`, `std` | API; already in the lockfile through arti |
 | `serde`, `serde_json` | `1.0.229`, `1.0.154` | as in the root workspace | MIT OR Apache-2.0 | 1.56, 1.71 | `kyubi-tor` (M4): the protocol-v1 lines, and the `configure` and test-network configuration in the builder's serde form | `serde/derive` | API; already in the lockfile through arti |
 | `proptest` | `1.12.0` | 2026-10-10 | MIT OR Apache-2.0 | 1.88 | dev: `kyubi-tor`'s property tests of `kyubi-socks` (M4) | default | API; new to `tor/Cargo.lock` (2026-12-01) with its own dependencies |
-| `vstd` | `=0.0.0-2026-11-22-0344` | 2026-11-22 | MIT | not declared | `kyubi-socks` only | default | Must equal the root workspace's pin ([verification.md](verification.md#pins)) |
+| `vstd` | `=0.0.0-2026-11-22-0344` | 2026-11-22 | MIT | not declared | `kyubi-socks`; `kyubi-tor` since 2026-12-07, for its verified island | default | Must equal the root workspace's pin ([verification.md](verification.md#pins)) |
 | `secrecy`, `zeroize`, `tracing`, `tracing-subscriber` | as above | | | | `kyubi-tor` | as above. The helper's subscriber writes its log lines to stderr, and kyubi wraps each line as a redacted record of its own event; stdout carries only the bootstrap protocol | [privacy-and-security.md](privacy-and-security.md#logs-and-the-verified-redactor) |
 
 `anyhow` is no longer a dependency of `kyubi-tor` (M4, 2026-12-01): its

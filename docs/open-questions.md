@@ -1851,7 +1851,17 @@ document in brackets at the end of an entry is the one that raised it.
   `kyubi-socks`. Still open: which build produces release binaries. No
   release build has run; plain `cargo build --release` is the proposal,
   because the erasure build is tested (Q13) and verification is a
-  separate gate.
+  separate gate. *Island crates, measured 2026-12-07:* with
+  `verify = true` and an empty `verus!{}` block,
+  `cargo verus verify -p kyubi-settings` took 2 min 37 s cold (120
+  crates through the Verus driver) and `-p kyubi-media` 49 s (84
+  crates), in a worktree's `target/quick`, which grew by about 0.3 GB,
+  on the development machine beside other builds; `just verify` runs
+  both. `kyubi-matrix` and `kyubi-tor` were not run there: CI's `verify`
+  job runs them through `just verify-heavy`, which had not run yet. A
+  crate with only a binary target verifies, and a verified dependency
+  listed under `trusted_crates` is compiled without being verified again
+  while its specifications stay usable (scratch crates).
 - **Q51. `--no-cheating` and vstd.** Does
   `cargo verus verify -- --no-cheating` fail on vstd, because
   cargo-verus forwards arguments to every verified package and

@@ -380,10 +380,11 @@ What the recipes do:
 - `just quick` runs `md-check` (rumdl), `skills-check`, `reuse` (REUSE
   compliance), `fmt-check`, then clippy on both workspaces with warnings
   denied, `verify` (`cargo verus verify` with `--no-cheating` and the
-  API-safety check on `kyubi-core` and `kyubi-socks`) and `erasure`
-  (plain `cargo build` of both verified crates), all in the worktree's
-  own `target/quick` (`scripts/quick-target.sh`; `KYUBI_QUICK_TARGET`
-  names another), which a new worktree's first run seeds from the main
+  API-safety check on `kyubi-core` and `kyubi-socks`, and on the island
+  crates `kyubi-settings` and `kyubi-media`) and `erasure` (plain
+  `cargo build` of both verified crates), all in the worktree's own
+  `target/quick` (`scripts/quick-target.sh`; `KYUBI_QUICK_TARGET` names
+  another), which a new worktree's first run seeds from the main
   checkout's units of the registry crates, never its units of kyubi's
   crates (`scripts/quick-seed.py`), and which it sweeps first once a
   day. A cold run took about the time and space recorded in

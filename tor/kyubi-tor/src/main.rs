@@ -30,6 +30,18 @@ mod bridge;
 mod protocol;
 mod tor;
 
+use vstd::prelude::*;
+
+verus! {
+
+// Trusted models of the libraries the crate's verified island calls live
+// here, and nowhere else in the crate (docs/verification.md, Verified
+// islands). Everything outside a verus!{} block is ordinary, unverified Rust.
+#[verus::trusted]
+mod trusted;
+
+} // verus!
+
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::process::ExitCode;
