@@ -83,6 +83,7 @@ impl Account {
             backup_download: kyubi_matrix::account::BackupDownload::Once,
             receive_from: kyubi_matrix::account::ReceiveFrom::CrossSignedOrLegacy,
             threading: kyubi_matrix::account::Threading::Off,
+            versions: kyubi_matrix::account::Versions::Discover,
         }
     }
 }

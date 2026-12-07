@@ -178,6 +178,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
         unredacted,
         accounts: vec![AccountSnapshot {
             reference: "acct:1".to_owned(),
+            id: "acct-00000000-0000-4000-8000-000000000001".to_owned(),
             label: text("Alice"),
             state: "syncing".to_owned(),
             rooms: 2,
@@ -948,4 +949,117 @@ fn fixture_remove_drives_the_dialog_until_the_account_is_removed() {
         let _gone = std::fs::remove_file(recording(&root, started_at));
         let _gone = std::fs::remove_dir_all(&root);
     }
+}
+
+/// The fake's account `n` (from 1) in `state`.
+fn login_account(n: usize, state: &str) -> AccountSnapshot {
+    AccountSnapshot {
+        reference: format!("acct:{n}"),
+        id: format!("acct-00000000-0000-4000-8000-{n:012}"),
+        label: format!("Account {n}"),
+        state: state.to_owned(),
+        rooms: 0,
+        recovery: None,
+    }
+}
+
+/// A fake app whose account manager adds one syncing account for each
+/// `account_manager::AddPassword`; it holds each account's state.
+fn login_app(root: &Path) -> (u64, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    let accounts = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let state = std::sync::Arc::clone(&accounts);
+    let started_at = fake_app_answering(
+        root,
+        std::sync::Arc::new(move |request| {
+            let mut accounts = state.lock().unwrap();
+            match request {
+                Request::Snapshot { .. } => {
+                    let mut snap = snapshot(false, false);
+                    snap.accounts = accounts
+                        .iter()
+                        .enumerate()
+                        .map(|(i, state)| login_account(i + 1, state))
+                        .collect();
+                    Response::Snapshot(Box::new(snap))
+                }
+                Request::Do { action, .. } if action == "account_manager::AddPassword" => {
+                    accounts.push("syncing".to_owned());
+                    Response::Dispatched {
+                        revision_changed: true,
+                    }
+                }
+                other => answer(other, false),
+            }
+        }),
+    );
+    (started_at, accounts)
+}
+
+/// A second `fixture login` of the same user in one root finds the
+/// account the first made, by the `acct-id` it recorded, and adds none; a
+/// user it never logged in is logged in.
+#[test]
+fn a_second_fixture_login_of_the_same_user_finds_its_account() {
+    let root = temp_root("login");
+    let (started_at, accounts) = login_app(&root);
+    let fixture = root.join("fixture.json");
+    std::fs::write(
+        &fixture,
+        json!({
+            "run_id": "r1",
+            "scenario": "empty",
+            "homeserver": "http://127.0.0.1:9",
+            "registration_token": "synthetic",
+            "users": {
+                "kyubi-a": {
+                    "localpart": "kyubi-a-r1",
+                    "user_id": "@kyubi-a-r1:localhost",
+                    "password": "synthetic",
+                },
+                "kyubi-b": {
+                    "localpart": "kyubi-b-r1",
+                    "user_id": "@kyubi-b-r1:localhost",
+                    "password": "synthetic",
+                },
+            },
+            "rooms": {},
+        })
+        .to_string(),
+    )
+    .expect("the fixture file should be writable");
+    let r = root_arg(&root);
+    let f = fixture.display().to_string();
+    let login = |role: &str| {
+        ctl(&[
+            "--data-root",
+            &r,
+            "--fixture-file",
+            &f,
+            "fixture",
+            "login",
+            role,
+            "--timeout",
+            "5s",
+        ])
+    };
+    let (code, value, _) = login("kyubi-a");
+    assert_eq!(code, 0, "{value}");
+    assert_eq!(value["account"], "acct:1");
+    assert!(value.get("existing").is_none(), "{value}");
+    let (code, value, _) = login("kyubi-a");
+    assert_eq!(code, 0, "{value}");
+    assert_eq!(value["account"], "acct:1");
+    assert_eq!(value["existing"], true);
+    assert_eq!(accounts.lock().unwrap().len(), 1, "no second account");
+    let (code, value, _) = login("kyubi-b");
+    assert_eq!(code, 0, "{value}");
+    assert_eq!(value["account"], "acct:2");
+    assert_eq!(accounts.lock().unwrap().len(), 2);
+    // Removed in this session, the account is not found again.
+    "removed".clone_into(&mut accounts.lock().unwrap()[0]);
+    let (code, value, _) = login("kyubi-a");
+    assert_eq!(code, 0, "{value}");
+    assert_eq!(value["account"], "acct:3");
+    let _gone = std::fs::remove_file(recording(&root, started_at));
+    let _gone = std::fs::remove_dir_all(&root);
 }

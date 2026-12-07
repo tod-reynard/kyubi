@@ -145,6 +145,7 @@ async fn login_through_the_helper(name: &str, homeserver: &str, harness: &[UrlPa
         backup_download: kyubi_matrix::account::BackupDownload::Once,
         receive_from: kyubi_matrix::account::ReceiveFrom::CrossSignedOrLegacy,
         threading: kyubi_matrix::account::Threading::Off,
+        versions: kyubi_matrix::account::Versions::Discover,
     };
     // The outcome is kept, not asserted at once, so the log below is
     // written whatever happened. Ten minutes covers a cold bootstrap on the

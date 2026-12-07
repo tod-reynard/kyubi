@@ -184,6 +184,7 @@ impl Account {
             backup_download: how.backup,
             receive_from: how.receive_from,
             threading: kyubi_matrix::account::Threading::Off,
+            versions: kyubi_matrix::account::Versions::Discover,
         };
         let (client, _session) = login_password(&spec, &user.localpart, &user.password)
             .await

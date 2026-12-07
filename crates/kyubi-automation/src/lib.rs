@@ -988,6 +988,7 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
             .iter()
             .map(|a| AccountSnapshot {
                 reference: format!("acct:{}", a.index),
+                id: a.id.clone(),
                 label: shown(&a.label, clear),
                 state: a.state.to_owned(),
                 rooms: a.rooms,

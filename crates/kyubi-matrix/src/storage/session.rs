@@ -45,6 +45,16 @@ impl fmt::Debug for StoredSession {
     }
 }
 
+impl From<StoredSession> for matrix_sdk::AuthSession {
+    /// The session as `Client::restore_session` takes it.
+    fn from(session: StoredSession) -> Self {
+        match session {
+            StoredSession::Matrix(session) => session.into(),
+            StoredSession::OAuth(session) => session.into(),
+        }
+    }
+}
+
 /// Where a session was written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SessionPlace {

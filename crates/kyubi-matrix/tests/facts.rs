@@ -45,6 +45,7 @@ async fn client(server: &MatrixMockServer, name: &str) -> (Client, std::path::Pa
         backup_download: kyubi_matrix::account::BackupDownload::Once,
         receive_from: kyubi_matrix::account::ReceiveFrom::CrossSignedOrLegacy,
         threading: kyubi_matrix::account::Threading::Off,
+        versions: kyubi_matrix::account::Versions::Discover,
     };
     let client = build_client(&spec).await.expect("build");
     client

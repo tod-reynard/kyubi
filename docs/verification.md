@@ -4926,8 +4926,14 @@ to TM-5, TM-7, TM-9 and TM-10. Of TM-6 the core proves what a schedule
 gives for any number of accounts; that the shell puts every account of
 one kind of action into one call is the shell's. TM-8 is withdrawn: the
 key-share delays it bounded went with D12's copy
-([D46](architecture.md#decision-records), 2026-12-02). Nothing in the
-shell calls the schedules or the phase yet ([TODO.md](../TODO.md)).
+([D46](architecture.md#decision-records), 2026-12-02). Since 2026-12-07
+the restore at application start calls `startup_schedule` once over one
+seed for each account it starts
+(`kyubi_matrix::account::manager::Manager::restore`; tested in
+`kyubi-matrix`'s
+`restore::two_accounts_of_one_start_wait_as_one_schedule_call_says`).
+Nothing calls `fan_out_schedule` or the phase yet
+([TODO.md](../TODO.md)).
 
 **Exec data structure.** *Unchecked sketch:*
 
@@ -7562,17 +7568,19 @@ signed-out state, which it does not do yet: the SDK's requests fail on
 the rejected token, and no send is refused by the state
 ([TODO.md](../TODO.md)); that the SDK reports the flag the server sent,
 and the sync service's state as it is. For AS-9 to AS-15: that any actor
-takes these edges, which none does yet, and then that it asks in the
-order and at the moments the stepping rule gives; that `enabled` is the
-registry's and `keys` says truthfully whether both the store key and the
-session were read; that the policy passed is the account's own for the
-whole run (a changed policy rebuilds the client and its actor); that
-`same_device` compares the device the login returned with the one the
-account's session held; that the shell replaces the store exactly on
-`Replaces`, keeps it on `Resumes`, and signs out the device of a refused
-login; that a paused account's actor is stopped and its registry entry's
-`enabled` is written; and what the gate's reports are worth (the helper
-supervisor's, RS-1 to RS-9).
+takes these edges, of which the restore at application start takes
+`at_restore`, `after_bridge` (with `Down`, as no account holds a lease)
+and `after_server_check` since 2026-12-07, and none takes the others
+yet, and then that it asks in the order and at the moments the stepping
+rule gives; that `enabled` is the registry's and `keys` says truthfully
+whether both the store key and the session were read; that the policy
+passed is the account's own for the whole run (a changed policy rebuilds
+the client and its actor); that `same_device` compares the device the
+login returned with the one the account's session held; that the shell
+replaces the store exactly on `Replaces`, keeps it on `Resumes`, and
+signs out the device of a refused login; that a paused account's actor
+is stopped and its registry entry's `enabled` is written; and what the
+gate's reports are worth (the helper supervisor's, RS-1 to RS-9).
 
 **Effort.** Measured, not estimated: the ledger entries give it.
 

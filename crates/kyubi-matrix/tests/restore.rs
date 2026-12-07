@@ -1,0 +1,485 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Restoring the registry's accounts at application start
+//! (`kyubi_matrix::account::manager::Manager::restore_with`;
+//! accounts-and-crypto.md, Restoring at startup): each account in the
+//! state the core gives it (AS-9), the delays from one `startup_schedule`
+//! call (D11, TM-1 to TM-5), and an account added through the account
+//! manager restored after a restart without its server
+//! ([Q71](../../../docs/open-questions.md#settled-by-a-test-or-prototype)).
+//! Every test runs on temporary directories and an in-memory secret store,
+//! never the user's keyring.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use kyubi_core::account_state::AccountState;
+use kyubi_core::network::Environment;
+use kyubi_core::timing::{Draw, startup_schedule};
+use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, Command, Events};
+use kyubi_matrix::account::manager::{Manager, PasswordLogin, RestoreInputs, Restored, Seeds};
+use kyubi_matrix::account::url_parts;
+use kyubi_matrix::storage::{
+    AccountBook, AcctId, DEFAULT_PROFILE, NetworkPolicy, Registry, SecretName, SecretStore,
+    StateKey, StoreError, StoreKey, StoredSession,
+};
+use matrix_sdk::SessionMeta;
+use matrix_sdk::authentication::SessionTokens;
+use matrix_sdk::authentication::matrix::MatrixSession;
+use matrix_sdk::ruma::{owned_device_id, owned_user_id};
+use matrix_sdk::test_utils::mocks::MatrixMockServer;
+use serde_json::json;
+use tokio::sync::oneshot;
+use zeroize::Zeroizing;
+
+/// A temporary directory for one test, removed on drop.
+struct Temp(PathBuf);
+
+impl Temp {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!(
+            "kyubi-restore-{name}-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        Self(dir)
+    }
+
+    fn data(&self) -> PathBuf {
+        self.0.join("data")
+    }
+
+    fn cache(&self) -> PathBuf {
+        self.0.join("cache")
+    }
+
+    fn config(&self) -> PathBuf {
+        self.0.join("config")
+    }
+}
+
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _removed = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// An in-memory secret store that counts the reads of each entry.
+#[derive(Default)]
+struct MemoryStore {
+    entries: Mutex<Vec<(String, Vec<u8>)>>,
+    reads: Mutex<HashMap<String, usize>>,
+}
+
+impl MemoryStore {
+    fn reads_of(&self, name: SecretName) -> usize {
+        self.reads
+            .lock()
+            .unwrap()
+            .get(&name.user())
+            .copied()
+            .unwrap_or(0)
+    }
+}
+
+impl SecretStore for MemoryStore {
+    fn get(&self, name: SecretName) -> Result<Option<Zeroizing<Vec<u8>>>, StoreError> {
+        *self
+            .reads
+            .lock()
+            .map_err(|_poison| StoreError::BadName)?
+            .entry(name.user())
+            .or_default() += 1;
+        Ok(self
+            .entries
+            .lock()
+            .map_err(|_poison| StoreError::BadName)?
+            .iter()
+            .find(|(n, _)| *n == name.user())
+            .map(|(_, v)| Zeroizing::new(v.clone())))
+    }
+
+    fn set(&self, name: SecretName, value: &[u8]) -> Result<(), StoreError> {
+        let mut entries = self.entries.lock().map_err(|_poison| StoreError::BadName)?;
+        entries.retain(|(n, _)| *n != name.user());
+        entries.push((name.user(), value.to_vec()));
+        Ok(())
+    }
+
+    fn delete(&self, name: SecretName) -> Result<(), StoreError> {
+        self.entries
+            .lock()
+            .map_err(|_poison| StoreError::BadName)?
+            .retain(|(n, _)| *n != name.user());
+        Ok(())
+    }
+}
+
+/// A synthetic session, which no server ever issued.
+fn session() -> StoredSession {
+    StoredSession::Matrix(MatrixSession {
+        meta: SessionMeta {
+            user_id: owned_user_id!("@restore:hs.test"),
+            device_id: owned_device_id!("RESTORED"),
+        },
+        tokens: SessionTokens {
+            access_token: "synthetic".to_owned(),
+            refresh_token: None,
+        },
+    })
+}
+
+/// An account of the registry: its entry, and, with `keys`, its store key
+/// and session.
+fn account(store: &MemoryStore, book: &AccountBook, network: NetworkPolicy, keys: bool) -> AcctId {
+    let acct = AcctId::new_random();
+    if keys {
+        StoreKey::create(store, acct).expect("store key");
+        store
+            .set(
+                SecretName::Session(acct),
+                &session().to_bytes().expect("session bytes"),
+            )
+            .expect("session");
+    }
+    book.add(acct, "https://hs.test", network, DEFAULT_PROFILE)
+        .expect("entry");
+    acct
+}
+
+/// Sets `acct`'s entry to not enabled, as a pause leaves it, in the sealed
+/// registry on disk.
+fn pause_entry(store: &MemoryStore, temp: &Temp, acct: AcctId) {
+    let key = StateKey::read(store).expect("read").expect("state key");
+    let mut registry = Registry::load(&temp.data(), &key)
+        .expect("load")
+        .expect("registry");
+    for entry in &mut registry.accounts {
+        if entry.acct == acct {
+            entry.enabled = false;
+        }
+    }
+    registry.save(&temp.data(), &key).expect("save");
+}
+
+/// A manager over `temp` and `store`, with the registry as it is on disk.
+fn manager(temp: &Temp, store: &Arc<MemoryStore>, harness: &[String]) -> Manager {
+    let book = AccountBook::open(store.as_ref(), &temp.data()).expect("book");
+    let harness = harness
+        .iter()
+        .map(|url| url_parts(url, "harness").expect("harness URL"))
+        .collect();
+    Manager::new(
+        tokio::runtime::Handle::current(),
+        Arc::clone(store) as Arc<dyn SecretStore>,
+        temp.data(),
+        temp.cache(),
+        temp.config(),
+        harness,
+        Environment::Plain,
+        Arc::new(book),
+    )
+}
+
+/// Seeds from a list, in turn.
+fn seeds(list: Vec<u64>) -> Seeds {
+    let mut list = list.into_iter();
+    Box::new(move || list.next().ok_or(StoreError::Random))
+}
+
+/// The next state an account's events report, within `limit`.
+async fn next_state(events: &mut Events, limit: Duration) -> Option<AccountState> {
+    tokio::time::timeout(limit, async {
+        while let Some(event) = events.recv().await {
+            if let AccountEvent::State(state) = event {
+                return Some(state);
+            }
+        }
+        None
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// AS-9: every entry is listed in `order`, in the state the core gives it.
+/// An entry that is not enabled is paused and its keys are not read; an
+/// enabled one without its keys is locked. Neither has an actor, so its
+/// handle refuses commands. Only the starting account gets a wait.
+#[tokio::test(flavor = "multi_thread")]
+async fn as9_entries_start_paused_locked_or_starting_and_only_starting_ones_wait() {
+    let temp = Temp::new("as9");
+    let store = Arc::new(MemoryStore::default());
+    let book = AccountBook::open(store.as_ref(), &temp.data()).expect("book");
+    // A `tor` account stops at its bridge, so nothing reaches a network.
+    let starting = account(&store, &book, NetworkPolicy::Tor, true);
+    let locked = account(&store, &book, NetworkPolicy::Direct, false);
+    let paused = account(&store, &book, NetworkPolicy::Direct, true);
+    drop(book);
+    pause_entry(&store, &temp, paused);
+    let reads_before =
+        store.reads_of(SecretName::StoreKey(paused)) + store.reads_of(SecretName::Session(paused));
+
+    let manager = manager(&temp, &store, &[]).with_restore(RestoreInputs {
+        max_secs: 0,
+        accounts: HashMap::new(),
+    });
+    let mut listed: Vec<Restored> = manager
+        .restore_with(seeds(vec![1]))
+        .await
+        .expect("the list");
+    let order: Vec<(AcctId, AccountState, Option<u32>)> =
+        listed.iter().map(|r| (r.acct, r.state, r.wait)).collect();
+    assert_eq!(
+        order,
+        [
+            (starting, AccountState::Starting, Some(0)),
+            (locked, AccountState::Locked, None),
+            (paused, AccountState::Paused, None),
+        ],
+        "listed in order, each where at_restore says"
+    );
+    assert_eq!(
+        store.reads_of(SecretName::StoreKey(paused)) + store.reads_of(SecretName::Session(paused)),
+        reads_before,
+        "a paused account's keys are not read"
+    );
+    for restored in &mut listed[1..] {
+        assert_eq!(
+            next_state(&mut restored.events, Duration::from_secs(5)).await,
+            Some(restored.state),
+            "the first event is the listed state"
+        );
+        let (done, _answer) = oneshot::channel();
+        assert!(
+            restored.handle.command(Command::Stop { done }).is_err(),
+            "an account without an actor refuses commands"
+        );
+    }
+    // The starting `tor` account waits for Tor once its delay has passed: no
+    // supervisor holds a lease for it (AS-11).
+    let first = &mut listed[0];
+    assert_eq!(
+        next_state(&mut first.events, Duration::from_secs(5)).await,
+        Some(AccountState::Starting)
+    );
+    assert_eq!(
+        next_state(&mut first.events, Duration::from_secs(5)).await,
+        Some(AccountState::WaitingForTor)
+    );
+    // A second restore lists nothing: the accounts restore once.
+    assert!(
+        manager
+            .restore_with(seeds(vec![2]))
+            .await
+            .expect("the second list")
+            .is_empty()
+    );
+}
+
+/// D11, TM-1 to TM-4: two accounts of one start get their waits from one
+/// `startup_schedule` call over one seed each, and each account's first
+/// step after the listing comes when its wait has passed, counted from the
+/// schedule's start, never before. Short bounds keep it to seconds of real
+/// time.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_accounts_of_one_start_wait_as_one_schedule_call_says() {
+    let temp = Temp::new("schedule");
+    let store = Arc::new(MemoryStore::default());
+    let book = AccountBook::open(store.as_ref(), &temp.data()).expect("book");
+    let a = account(&store, &book, NetworkPolicy::Tor, true);
+    let b = account(&store, &book, NetworkPolicy::Tor, true);
+    drop(book);
+    let max_secs = 3;
+    let (seed_a, seed_b) = (3, 5);
+    let steps = startup_schedule(
+        &[
+            Draw {
+                account: kyubi_core::key_pool::AcctId::new(a.as_u128()),
+                seed: seed_a,
+            },
+            Draw {
+                account: kyubi_core::key_pool::AcctId::new(b.as_u128()),
+                seed: seed_b,
+            },
+        ],
+        max_secs,
+    );
+    let wait_of = |acct: AcctId| {
+        steps
+            .iter()
+            .find(|s| s.account.raw() == acct.as_u128())
+            .map(|s| s.wait)
+    };
+    // Each delay is its own seed modulo four (TM-1, TM-9).
+    assert_eq!((wait_of(a), wait_of(b)), (Some(3), Some(1)));
+
+    let manager = manager(&temp, &store, &[]).with_restore(RestoreInputs {
+        max_secs,
+        accounts: HashMap::new(),
+    });
+    // Before the call, so no step can come sooner than its wait after it:
+    // the schedule starts once the keys were read.
+    let begun = tokio::time::Instant::now();
+    // The seeds are drawn in the registry's order.
+    let listed = manager
+        .restore_with(seeds(vec![seed_a, seed_b]))
+        .await
+        .expect("the list");
+    assert_eq!(listed.len(), 2);
+    for restored in &listed {
+        assert_eq!(restored.wait, wait_of(restored.acct), "the schedule's wait");
+    }
+    let mut timed = Vec::new();
+    for mut restored in listed {
+        timed.push(async move {
+            assert_eq!(
+                next_state(&mut restored.events, Duration::from_secs(1)).await,
+                Some(AccountState::Starting)
+            );
+            let state = next_state(&mut restored.events, Duration::from_secs(30)).await;
+            (restored.acct, state, begun.elapsed())
+        });
+    }
+    let (first, second) = {
+        let mut timed = timed.into_iter();
+        let first = timed.next().expect("a");
+        let second = timed.next().expect("b");
+        tokio::join!(first, second)
+    };
+    for (acct, state, elapsed) in [first, second] {
+        let wait = Duration::from_secs(u64::from(wait_of(acct).expect("scheduled")));
+        assert_eq!(state, Some(AccountState::WaitingForTor));
+        assert!(
+            elapsed >= wait && elapsed < wait + Duration::from_secs(2),
+            "{acct:?} stepped after {elapsed:?}, its wait is {wait:?}"
+        );
+    }
+}
+
+/// The room list's answer: one joined room, named, in the `all_rooms` list.
+fn one_room() -> serde_json::Value {
+    json!({
+        "pos": "1",
+        "lists": { "all_rooms": { "count": 1 } },
+        "rooms": {
+            "!restored:hs.test": {
+                "name": "Restored room",
+                "initial": true,
+                "required_state": [],
+                "timeline": [],
+            }
+        },
+    })
+}
+
+/// The names in an account's room list after `diffs`.
+fn apply_rooms(
+    names: &mut Vec<String>,
+    diffs: Vec<eyeball_im::VectorDiff<kyubi_matrix::account::rows::RoomEntry>>,
+) {
+    let mut list: eyeball_im::Vector<String> = names.iter().cloned().collect();
+    for diff in diffs {
+        diff.map(|entry| entry.name).apply(&mut list);
+    }
+    *names = list.into_iter().collect();
+}
+
+/// Q71 and the state-at-rest item: an account added through the account
+/// manager restores after a restart, with its stores opened under its own
+/// key, while its server is gone: the client is built from the store's
+/// `/versions` answer, and the room list shows the rooms the store holds.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_added_account_restores_offline_with_its_stored_rooms() {
+    let temp = Temp::new("offline");
+    let store = Arc::new(MemoryStore::default());
+    let server = MatrixMockServer::new().await;
+    server
+        .mock_versions()
+        .with_simplified_sliding_sync()
+        .ok()
+        .mount()
+        .await;
+    server.mock_login().ok().mount().await;
+    server.mock_who_am_i().ok().mount().await;
+    server.mock_sliding_sync().ok_json(one_room()).mount().await;
+    let homeserver = server.uri();
+
+    let first = manager(&temp, &store, std::slice::from_ref(&homeserver));
+    let started = first
+        .add_password(PasswordLogin {
+            homeserver: homeserver.clone(),
+            user: "restore".to_owned(),
+            password: "synthetic".to_owned(),
+            profile: DEFAULT_PROFILE.to_owned(),
+        })
+        .await
+        .expect("answered")
+        .expect("the account is added");
+    let acct = started.acct;
+    let mut events = started.events;
+    // The UI asks for the server facts when an account starts; reading them
+    // with the account's token keeps `/versions` in its store.
+    started
+        .handle
+        .command(Command::RefreshServerFacts {
+            policy: kyubi_core::egress::NetworkPolicy::Direct,
+            capabilities: Vec::new(),
+        })
+        .expect("the actor runs");
+    let mut names = Vec::new();
+    let mut facts = false;
+    tokio::time::timeout(Duration::from_secs(60), async {
+        while !facts || names.is_empty() {
+            match events.recv().await.expect("the actor runs") {
+                AccountEvent::Rooms(diffs) => apply_rooms(&mut names, diffs),
+                AccountEvent::ServerFacts(_) => facts = true,
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("the room is listed and the facts read");
+    let listed_before = names.clone();
+    let (done, stopped) = oneshot::channel();
+    started
+        .handle
+        .command(Command::Stop { done })
+        .expect("the actor runs");
+    stopped.await.expect("the actor stopped");
+    drop((events, started.handle, first));
+    // The server is gone: nothing answers at its address any more.
+    drop(server);
+
+    let second =
+        manager(&temp, &store, std::slice::from_ref(&homeserver)).with_restore(RestoreInputs {
+            max_secs: 0,
+            accounts: HashMap::new(),
+        });
+    let mut listed = second.restore_with(seeds(vec![3])).await.expect("the list");
+    assert_eq!(listed.len(), 1);
+    let restored = &mut listed[0];
+    assert_eq!(restored.acct, acct);
+    assert_eq!(restored.state, AccountState::Starting);
+    let mut names = Vec::new();
+    let mut states = Vec::new();
+    tokio::time::timeout(Duration::from_secs(60), async {
+        while names.is_empty() {
+            match restored.events.recv().await.expect("the actor runs") {
+                AccountEvent::Rooms(diffs) => apply_rooms(&mut names, diffs),
+                AccountEvent::State(state) => states.push(state),
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("the restored account lists its stored room without its server");
+    assert_eq!(names, listed_before, "the same room, from the store");
+    assert!(
+        !states.contains(&AccountState::Stopped) && !states.contains(&AccountState::Unsupported),
+        "the client was built and the actor started"
+    );
+}

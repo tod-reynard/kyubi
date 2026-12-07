@@ -535,53 +535,19 @@ impl Workspace {
                 match result {
                     Ok(Ok(started)) => {
                         this.status = None;
-                        // The store resolves the account with its own
-                        // profile and network policy (D37).
-                        if cx.has_global::<SettingsGlobal>() {
-                            cx.update_global::<SettingsGlobal, _>(|g, _| {
-                                g.0.set_account(
-                                    &started.acct.to_string(),
-                                    kyubi_settings::store::AccountInfo {
-                                        profile: started.profile.clone(),
-                                        network: started.network.kind(),
-                                    },
-                                );
-                            });
-                        }
-                        this.accounts.push(AccountModel {
-                            removed: false,
-                            acct: started.acct,
-                            handle: Arc::new(started.handle),
-                            label: started.added.label,
-                            order: started.added.order,
-                            profile: started.profile,
-                            // `auto` until the store is read just below.
-                            marker: Marker::new(
-                                &[started.added.order],
-                                started.added.order,
-                                &kyubi_settings::groups::AccountMarkers::default(),
-                            ),
-                            muted: false,
-                            homeserver: started.homeserver,
-                            state: AccountState::Starting,
-                            rooms: eyeball_im::Vector::new(),
-                            timelines: HashMap::new(),
-                            spaces: eyeball_im::Vector::new(),
-                            strip: eyeball_im::Vector::new(),
-                            tab_rooms: eyeball_im::Vector::new(),
-                            tab_rooms_for: None,
-                        });
-                        this.refresh_markers(cx);
-                        let index = this.accounts.len() - 1;
-                        if let Some(model) = this.accounts.get(index) {
-                            this.features.account_added(
-                                index,
-                                &model.handle,
-                                started.network.kind(),
-                                cx,
-                            );
-                        }
-                        Some((this.accounts.len() - 1, started.events))
+                        let index = this.account_started(
+                            AccountStart {
+                                acct: started.acct,
+                                handle: Arc::new(started.handle),
+                                added: started.added,
+                                profile: started.profile,
+                                homeserver: started.homeserver,
+                                network: started.network,
+                                state: AccountState::Starting,
+                            },
+                            cx,
+                        );
+                        Some((index, started.events))
                     }
                     Ok(Err(e)) => {
                         this.status = Some(format!("Login failed: {e}").into());
@@ -593,119 +559,113 @@ impl Workspace {
                     }
                 }
             });
-            let Ok(Some((index, mut events))) = started else {
+            let Ok(Some((index, events))) = started else {
                 return;
             };
-            while let Some(event) = events.recv().await {
-                let applied = this.update(cx, |this, cx| {
-                    // A space browser's hierarchy belongs to the browser,
-                    // not to the account's mirror.
-                    let event = match event {
-                        kyubi_matrix::account::actor::AccountEvent::Hierarchy {
-                            browser,
-                            update,
-                        } => {
-                            this.apply_hierarchy(index, browser, update);
-                            None
-                        }
-                        kyubi_matrix::account::actor::AccountEvent::Threads(event) => {
-                            this.threads.apply(index, event);
-                            None
-                        }
-                        kyubi_matrix::account::actor::AccountEvent::Pins(event) => {
-                            this.pins.apply(index, event);
-                            None
-                        }
-                        kyubi_matrix::account::actor::AccountEvent::Members(event) => {
-                            this.members_event(index, event, cx);
-                            None
-                        }
-                        kyubi_matrix::account::actor::AccountEvent::Focused(event) => {
-                            this.focused.apply(index, event);
-                            None
-                        }
-                        kyubi_matrix::account::actor::AccountEvent::Notification(facts) => {
-                            this.notified(index, &facts, cx);
-                            None
-                        }
-                        // The account's verifications and its device,
-                        // recovery and backup states belong to its
-                        // verification panel (`verification.rs`).
-                        event @ (kyubi_matrix::account::actor::AccountEvent::Verification {
-                            ..
-                        }
-                        | kyubi_matrix::account::actor::AccountEvent::Recovery(_)
-                        | kyubi_matrix::account::actor::AccountEvent::Backup(_)
-                        | kyubi_matrix::account::actor::AccountEvent::Device(_)) => {
-                            this.verification_event(index, event, cx);
-                            None
-                        }
-                        event => Some(event),
-                    };
-                    if let (Some(event), Some(account)) = (event, this.accounts.get_mut(index)) {
-                        let acct = account.acct.to_string();
-                        this.features.before_event(
-                            index,
-                            &acct,
-                            &account.handle,
-                            account.state,
-                            &event,
+            drain_events(&this, cx, index, events).await;
+        })
+        .detach();
+    }
+
+    /// Lists the registry's accounts once, when the main window opens: the
+    /// account manager restores them (accounts-and-crypto.md, Restoring at
+    /// startup), each in the state the core gives it and in the registry's
+    /// `order`, so an account keeps its place on the rail and its
+    /// `acct:<n>` from one start to the next while none is removed. Each
+    /// account's actor starts after its own delay; its handle takes commands
+    /// from the start. The listing counts as a login in flight.
+    pub(crate) fn restore_accounts(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(manager) = cx.try_global::<AccountsGlobal>().map(|g| Arc::clone(&g.0)) else {
+            return;
+        };
+        let listed = manager.restore();
+        self.pending_logins += 1;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let restored = listed.await.unwrap_or_default();
+            let drained = this.update(cx, |this, cx| {
+                this.pending_logins = this.pending_logins.saturating_sub(1);
+                this.data_revision += 1;
+                cx.notify();
+                restored
+                    .into_iter()
+                    .map(|account| {
+                        let index = this.account_started(
+                            AccountStart {
+                                acct: account.acct,
+                                handle: Arc::new(account.handle),
+                                added: account.added,
+                                profile: account.profile,
+                                homeserver: account.homeserver,
+                                network: account.network,
+                                state: account.state,
+                            },
                             cx,
                         );
-                        // The kinds of a batch of changes to the account's
-                        // spaces: the core says which tab the navigator
-                        // browses once the batch is applied (RL-16).
-                        let spaces_batch = nav_tab::spaces_batch(&event);
-                        // New messages at a loaded timeline's end, which
-                        // the core's announcer hears (`announcer.rs`).
-                        let heard = announcer::added_rows(&event, |room| {
-                            account.timelines.get(&room).map(eyeball_im::Vector::len)
-                        });
-                        // What a gate reads changed, so what the rows show
-                        // may have too.
-                        let gates = matches!(
-                            event,
-                            kyubi_matrix::account::actor::AccountEvent::ServerFacts(_)
-                                | kyubi_matrix::account::actor::AccountEvent::RoomFacts { .. }
-                                | kyubi_matrix::account::actor::AccountEvent::RoomSettings { .. }
-                        );
-                        // A timeline's batch goes to the mirror through the
-                        // core's calls, and then to the panels' lists.
-                        let timeline = match event {
-                            kyubi_matrix::account::actor::AccountEvent::Timeline {
-                                room,
-                                diffs,
-                            } => Some((room, account.apply_timeline(room, diffs))),
-                            event => {
-                                account.apply(event);
-                                None
-                            }
-                        };
-                        for (account, room) in this.features.take_rebuilt() {
-                            this.lists.rebuilt(account, room);
-                        }
-                        if let Some(batch) = spaces_batch {
-                            this.spaces_changed(index, &batch);
-                        }
-                        if let Some((room, batch)) = timeline {
-                            this.timeline_batch(index, room, &batch, cx);
-                        }
-                        if gates {
-                            this.rows_shown_changed(index, cx);
-                        }
-                        if let Some((room, rows)) = heard {
-                            this.heard_rows(index, room, &rows, cx);
-                        }
-                    }
-                    this.data_revision += 1;
-                    cx.notify();
-                });
-                if applied.is_err() {
-                    break;
-                }
+                        (index, account.events)
+                    })
+                    .collect::<Vec<_>>()
+            });
+            let Ok(drained) = drained else {
+                return;
+            };
+            for (index, events) in drained {
+                let this = this.clone();
+                cx.spawn(async move |cx| {
+                    drain_events(&this, cx, index, events).await;
+                })
+                .detach();
             }
         })
         .detach();
+    }
+
+    /// Mirrors an account whose actor runs or will: registers it with the
+    /// settings store under its own profile and policy (D37), lists it,
+    /// reads its marker and tells the feature modules. Answers its index.
+    fn account_started(&mut self, start: AccountStart, cx: &mut Context<'_, Self>) -> usize {
+        if cx.has_global::<SettingsGlobal>() {
+            cx.update_global::<SettingsGlobal, _>(|g, _| {
+                g.0.set_account(
+                    &start.acct.to_string(),
+                    kyubi_settings::store::AccountInfo {
+                        profile: start.profile.clone(),
+                        network: start.network.kind(),
+                    },
+                );
+            });
+        }
+        let policy = start.network.kind();
+        self.accounts.push(AccountModel {
+            removed: false,
+            acct: start.acct,
+            handle: start.handle,
+            label: start.added.label,
+            order: start.added.order,
+            profile: start.profile,
+            // `auto` until the store is read just below.
+            marker: Marker::new(
+                &[start.added.order],
+                start.added.order,
+                &kyubi_settings::groups::AccountMarkers::default(),
+            ),
+            muted: false,
+            homeserver: start.homeserver,
+            state: start.state,
+            rooms: eyeball_im::Vector::new(),
+            timelines: HashMap::new(),
+            spaces: eyeball_im::Vector::new(),
+            strip: eyeball_im::Vector::new(),
+            tab_rooms: eyeball_im::Vector::new(),
+            tab_rooms_for: None,
+        });
+        self.refresh_markers(cx);
+        let index = self.accounts.len() - 1;
+        if let Some(model) = self.accounts.get(index) {
+            self.features
+                .account_added(index, &model.handle, policy, cx);
+        }
+        index
     }
 
     /// The navigator's space tabs for the browsed account, as the core's
@@ -1453,6 +1413,7 @@ impl Workspace {
                 .enumerate()
                 .map(|(i, a)| AccountSnap {
                     index: i + 1,
+                    id: a.acct.to_string(),
                     label: a.label.clone(),
                     state: if a.removed {
                         "removed"
@@ -3512,6 +3473,130 @@ impl Render for Workspace {
             .child(self.which_key.clone())
             .children(self.palette.clone())
             .children(self.room_picker.clone())
+    }
+}
+
+/// An account the workspace starts to mirror: a new login's or a restored
+/// one's.
+struct AccountStart {
+    acct: kyubi_matrix::storage::AcctId,
+    handle: Arc<dyn kyubi_matrix::account::actor::AccountHandle>,
+    added: kyubi_matrix::storage::Added,
+    profile: String,
+    homeserver: String,
+    network: kyubi_matrix::storage::NetworkPolicy,
+    state: AccountState,
+}
+
+/// Applies an account's events to its mirror, at `index`, until the actor's
+/// channel closes or the workspace is gone.
+async fn drain_events(
+    this: &gpui::WeakEntity<Workspace>,
+    cx: &mut gpui::AsyncApp,
+    index: usize,
+    mut events: kyubi_matrix::account::actor::Events,
+) {
+    while let Some(event) = events.recv().await {
+        let applied = this.update(cx, |this, cx| {
+            // A space browser's hierarchy belongs to the browser,
+            // not to the account's mirror.
+            let event = match event {
+                kyubi_matrix::account::actor::AccountEvent::Hierarchy { browser, update } => {
+                    this.apply_hierarchy(index, browser, update);
+                    None
+                }
+                kyubi_matrix::account::actor::AccountEvent::Threads(event) => {
+                    this.threads.apply(index, event);
+                    None
+                }
+                kyubi_matrix::account::actor::AccountEvent::Pins(event) => {
+                    this.pins.apply(index, event);
+                    None
+                }
+                kyubi_matrix::account::actor::AccountEvent::Members(event) => {
+                    this.members_event(index, event, cx);
+                    None
+                }
+                kyubi_matrix::account::actor::AccountEvent::Focused(event) => {
+                    this.focused.apply(index, event);
+                    None
+                }
+                kyubi_matrix::account::actor::AccountEvent::Notification(facts) => {
+                    this.notified(index, &facts, cx);
+                    None
+                }
+                // The account's verifications and its device,
+                // recovery and backup states belong to its
+                // verification panel (`verification.rs`).
+                event @ (kyubi_matrix::account::actor::AccountEvent::Verification { .. }
+                | kyubi_matrix::account::actor::AccountEvent::Recovery(_)
+                | kyubi_matrix::account::actor::AccountEvent::Backup(_)
+                | kyubi_matrix::account::actor::AccountEvent::Device(_)) => {
+                    this.verification_event(index, event, cx);
+                    None
+                }
+                event => Some(event),
+            };
+            if let (Some(event), Some(account)) = (event, this.accounts.get_mut(index)) {
+                let acct = account.acct.to_string();
+                this.features.before_event(
+                    index,
+                    &acct,
+                    &account.handle,
+                    account.state,
+                    &event,
+                    cx,
+                );
+                // The kinds of a batch of changes to the account's
+                // spaces: the core says which tab the navigator
+                // browses once the batch is applied (RL-16).
+                let spaces_batch = nav_tab::spaces_batch(&event);
+                // New messages at a loaded timeline's end, which
+                // the core's announcer hears (`announcer.rs`).
+                let heard = announcer::added_rows(&event, |room| {
+                    account.timelines.get(&room).map(eyeball_im::Vector::len)
+                });
+                // What a gate reads changed, so what the rows show
+                // may have too.
+                let gates = matches!(
+                    event,
+                    kyubi_matrix::account::actor::AccountEvent::ServerFacts(_)
+                        | kyubi_matrix::account::actor::AccountEvent::RoomFacts { .. }
+                        | kyubi_matrix::account::actor::AccountEvent::RoomSettings { .. }
+                );
+                // A timeline's batch goes to the mirror through the
+                // core's calls, and then to the panels' lists.
+                let timeline = match event {
+                    kyubi_matrix::account::actor::AccountEvent::Timeline { room, diffs } => {
+                        Some((room, account.apply_timeline(room, diffs)))
+                    }
+                    event => {
+                        account.apply(event);
+                        None
+                    }
+                };
+                for (account, room) in this.features.take_rebuilt() {
+                    this.lists.rebuilt(account, room);
+                }
+                if let Some(batch) = spaces_batch {
+                    this.spaces_changed(index, &batch);
+                }
+                if let Some((room, batch)) = timeline {
+                    this.timeline_batch(index, room, &batch, cx);
+                }
+                if gates {
+                    this.rows_shown_changed(index, cx);
+                }
+                if let Some((room, rows)) = heard {
+                    this.heard_rows(index, room, &rows, cx);
+                }
+            }
+            this.data_revision += 1;
+            cx.notify();
+        });
+        if applied.is_err() {
+            break;
+        }
     }
 }
 

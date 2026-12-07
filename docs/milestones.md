@@ -231,7 +231,7 @@ make blocks progress, after reporting it, or after 80 turns.
 
 - Q7 (sliding-sync support on tuwunel and continuwuity);
 - Q37 (sessions in Windows Credential Manager);
-- Q41, Q71, Q72, Q73 and Q74;
+- Q41, Q71, Q72, Q73 and Q74 (Q71 and Q72 answered 2026-12-07);
 - Q91 and Q99.
 
 **Needs answered first:**

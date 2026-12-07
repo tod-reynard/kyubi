@@ -33,11 +33,11 @@ use std::sync::Arc;
 
 use kyubi_core::dirs::{BuildKind, RootChoice, RootSource};
 use kyubi_core::network::UrlParts;
-use kyubi_matrix::account::manager::Manager;
+use kyubi_matrix::account::manager::{ClientSettings, Manager, RestoreInputs};
 use kyubi_matrix::account::{BackupDownload, Threading};
 use kyubi_matrix::storage::{AccountBook, SecretStore};
 use kyubi_settings::groups::KeymapPreset;
-use kyubi_settings::store::{AccountInfo, Context, Settings};
+use kyubi_settings::store::{AccountInfo, Context, Place, Settings};
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
 
@@ -65,6 +65,9 @@ const THREADS_SUBSCRIPTIONS: &str = "threads.subscriptions";
 
 /// The default keymap's preset (D28), read once at startup.
 const KEYMAP_PRESET: &str = "keymap.preset";
+
+/// The longest start delay of an account (D11).
+const STARTUP_DELAY_MAX: &str = "privacy.timing.startup_delay_max_secs";
 
 /// The command line.
 #[derive(Debug, Default)]
@@ -307,16 +310,68 @@ fn resolved_detect_environment(settings: &Settings) -> Result<bool, String> {
         .ok_or_else(|| "network.tor.detect_environment is not a boolean".to_owned())
 }
 
-/// `encryption.backup_download` as the store resolves it for the window's
-/// profile, converted to the type `build_client` takes. The manager adds
-/// accounts whose account scope is still empty, so the profile's value is
-/// the account's. A value that does not resolve stops the start, as for
-/// `network.direct.ipv4_only`.
-fn resolved_backup_download(settings: &Settings) -> Result<BackupDownload, String> {
+/// `privacy.timing.startup_delay_max_secs` as the store resolves it: an
+/// application-scope setting, read once at start. A value that does not
+/// resolve stops the start, as for `network.direct.ipv4_only`: it bounds
+/// the delays that keep accounts from starting together (D11).
+fn resolved_startup_delay(settings: &Settings) -> Result<u32, String> {
     let resolved = settings
         .stack(&Context::Window {
             profile: kyubi_core::settings::DEFAULT_PROFILE,
         })
+        .and_then(|stack| stack.get(STARTUP_DELAY_MAX))
+        .map_err(|e| format!("{STARTUP_DELAY_MAX} did not resolve: {e}"))?;
+    resolved
+        .value
+        .as_u64()
+        .and_then(|secs| u32::try_from(secs).ok())
+        .ok_or_else(|| format!("{STARTUP_DELAY_MAX} is not a number of seconds"))
+}
+
+/// What the restore at start is given: the start delay's bound, and each
+/// registry account's client settings resolved in its own context, where
+/// its own layer counts (TODO.md, threads at restore). The accounts were
+/// registered with the store from the registry just before.
+fn restore_inputs(settings: &Settings, accounts: &[String]) -> Result<RestoreInputs, String> {
+    let mut inputs = RestoreInputs {
+        max_secs: resolved_startup_delay(settings)?,
+        accounts: std::collections::HashMap::new(),
+    };
+    for acct in accounts {
+        let context = Context::Account {
+            account: acct,
+            place: Place::Account,
+        };
+        let id = kyubi_matrix::storage::AcctId::parse(acct)
+            .map_err(|e| format!("the registry names a bad acct-id: {e}"))?;
+        inputs.accounts.insert(
+            id,
+            ClientSettings {
+                backup_download: resolved_backup_download(settings, &context)?,
+                threading: resolved_threading(settings, &context),
+            },
+        );
+    }
+    Ok(inputs)
+}
+
+/// The window's context, whose profile's values a new login takes: the
+/// manager adds accounts whose account scope is still empty.
+fn window_context() -> Context<'static> {
+    Context::Window {
+        profile: kyubi_core::settings::DEFAULT_PROFILE,
+    }
+}
+
+/// `encryption.backup_download` as the store resolves it in `context`,
+/// converted to the type `build_client` takes. A value that does not
+/// resolve stops the start, as for `network.direct.ipv4_only`.
+fn resolved_backup_download(
+    settings: &Settings,
+    context: &Context<'_>,
+) -> Result<BackupDownload, String> {
+    let resolved = settings
+        .stack(context)
         .and_then(|stack| stack.get(BACKUP_DOWNLOAD))
         .map_err(|e| format!("encryption.backup_download did not resolve: {e}"))?;
     match resolved.value.as_str() {
@@ -326,14 +381,12 @@ fn resolved_backup_download(settings: &Settings) -> Result<BackupDownload, Strin
     }
 }
 
-/// The threading support new accounts' clients are built with: on when the
-/// threads module is linked and `features.threads` resolves true for the
-/// window's profile, with subscriptions when `threads.subscriptions` does too.
-/// Without the module neither key is registered, and threading is off.
-fn resolved_threading(settings: &Settings) -> Threading {
-    let Ok(stack) = settings.stack(&Context::Window {
-        profile: kyubi_core::settings::DEFAULT_PROFILE,
-    }) else {
+/// The threading support a client is built with: on when the threads
+/// module is linked and `features.threads` resolves true in `context`, with
+/// subscriptions when `threads.subscriptions` does too. Without the module
+/// neither key is registered, and threading is off.
+fn resolved_threading(settings: &Settings, context: &Context<'_>) -> Threading {
+    let Ok(stack) = settings.stack(context) else {
         return Threading::Off;
     };
     let on = |key: &str| {
@@ -549,18 +602,21 @@ fn main() -> ExitCode {
     // The homeservers of the accounts stored in the root, for the gate
     // (AG-1: no stored account outside the harness allowlist). Each account
     // resolves its settings with its own profile and network policy (D37).
+    let mut registered: Vec<String> = Vec::new();
     let stored: Vec<String> = match accounts.book.registry() {
         Ok(registry) => registry
             .accounts
             .into_iter()
             .map(|e| {
+                let acct = e.acct.to_string();
                 settings.set_account(
-                    &e.acct.to_string(),
+                    &acct,
                     AccountInfo {
                         profile: e.profile,
                         network: e.network.kind(),
                     },
                 );
+                registered.push(acct);
                 e.homeserver
             })
             .collect(),
@@ -639,11 +695,15 @@ fn main() -> ExitCode {
         Ok(value) => value,
         Err(reason) => return refuse(&reason),
     };
-    let backup_download = match resolved_backup_download(&settings) {
+    let backup_download = match resolved_backup_download(&settings, &window_context()) {
         Ok(value) => value,
         Err(reason) => return refuse(&reason),
     };
-    let threading = resolved_threading(&settings);
+    let threading = resolved_threading(&settings, &window_context());
+    let restore = match restore_inputs(&settings, &registered) {
+        Ok(inputs) => inputs,
+        Err(reason) => return refuse(&reason),
+    };
     // Room-scope settings lookups: the actors send them, the window
     // answers them against its settings store (D54).
     let (lookups, lookups_rx) =
@@ -655,6 +715,7 @@ fn main() -> ExitCode {
             .with_detect_environment(detect_environment)
             .with_backup_download(backup_download)
             .with_threading(threading)
+            .with_restore(restore)
             .with_room_settings(lookups)
             // The window tells the pool `key_pool.enabled` for each profile
             // (kyubi-ui, when an account starts and after a settings write).
@@ -896,7 +957,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("kyubi-backup-{}", std::process::id()));
         let mut settings = load_settings(&dir).expect("an empty config loads");
         assert_eq!(
-            resolved_backup_download(&settings),
+            resolved_backup_download(&settings, &window_context()),
             Ok(BackupDownload::Once)
         );
         apply_sets(
@@ -908,9 +969,27 @@ mod tests {
         )
         .expect("the set applies");
         assert_eq!(
-            resolved_backup_download(&settings),
+            resolved_backup_download(&settings, &window_context()),
             Ok(BackupDownload::OnceAndPerMessage)
         );
+    }
+
+    /// D11: `privacy.timing.startup_delay_max_secs` resolves to 30 by
+    /// default, and `--set` changes the bound the restore is given.
+    #[test]
+    fn the_startup_delay_setting_resolves() {
+        let dir = std::env::temp_dir().join(format!("kyubi-delay-{}", std::process::id()));
+        let mut settings = load_settings(&dir).expect("an empty config loads");
+        assert_eq!(resolved_startup_delay(&settings), Ok(30));
+        apply_sets(
+            &mut settings,
+            &[(STARTUP_DELAY_MAX.to_owned(), "0".to_owned())],
+        )
+        .expect("the set applies");
+        assert_eq!(resolved_startup_delay(&settings), Ok(0));
+        let inputs = restore_inputs(&settings, &[]).expect("no accounts restore");
+        assert_eq!(inputs.max_secs, 0);
+        assert!(inputs.accounts.is_empty());
     }
 
     /// `config` takes `--data-root` before or after its subcommand.

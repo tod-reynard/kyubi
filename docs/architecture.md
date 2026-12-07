@@ -2012,3 +2012,27 @@ public repository, runs Linux and Windows side by side and keeps warm
 caches. Before this, every commit ran `just check` locally and went to
 master directly, and CI found what the Windows-only local gate missed
 only after the push.
+
+### D73. Accounts restore from their own store, one schedule for all (proposed)
+
+Settled on 2026-12-07 (M6 R7-A), answering
+[Q71 and Q72](open-questions.md#settled-by-a-test-or-prototype). At
+application start the account manager lists every registry entry in
+`order`, each in the state the core's `at_restore` gives it (AS-9), and
+reads the keys of enabled entries only. The accounts the core puts in
+`Starting` get one OS seed each and one `startup_schedule` call (D11,
+TM-1 to TM-5); each then waits its delay before anything of it is built.
+Its client is built by `build_client` with `Versions::Stored`: the
+sliding-sync version comes from the `/versions` answer matrix-sdk keeps
+in the account's state store, and the server is asked only when the
+store holds none, so an account restores and lists its stored rooms
+without the network. `SyncService`'s offline mode is not used. The
+registry gains no field.
+
+Reason: the stored answer is the one the SDK itself caches from the
+account's own authenticated request, so nothing new is kept and the
+registry stays what D32 says; offline mode brings every account back
+within about a second, which links them (D11), where one schedule keeps
+each start independent. The skill's option of a version kept in the
+registry was not needed. When an account whose sync failed starts again
+is not decided ([Q227](open-questions.md#for-the-user)).

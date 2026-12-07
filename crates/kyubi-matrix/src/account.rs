@@ -47,7 +47,6 @@ use kyubi_core::egress::{Destination, EgressPermit, EgressSettings, OsFetch, Sta
 use kyubi_core::network::{Environment, PolicyRefusals, UrlParts};
 use kyubi_net::tor::{TorLease, TorUnavailable};
 use kyubi_net::{ClientInputs, ConnectGate, SocksEndpoint, SocksSlots, TorAccess};
-use matrix_sdk::authentication::matrix::MatrixSession;
 use matrix_sdk::encryption::{BackupDownloadStrategy, EncryptionSettings};
 use matrix_sdk::sliding_sync::VersionBuilder;
 use matrix_sdk::{AuthSession, Client, ClientBuildError, SqliteStoreConfig, ThreadingSupport};
@@ -140,6 +139,26 @@ pub struct ClientSpec<'a> {
     /// applies at the account's next start
     /// ([features-and-mscs.md](../../docs/features-and-mscs.md#threads)).
     pub threading: Threading,
+    /// Where the client's sliding-sync version comes from.
+    pub versions: Versions,
+}
+
+/// Where [`build_client`] takes the client's sliding-sync version from
+/// (D13; [Q71](../../docs/open-questions.md#settled-by-a-test-or-prototype)).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Versions {
+    /// `VersionBuilder::Discover`: `build()` fetches `/versions` from the
+    /// server. A login does, as the onboarding client must.
+    #[default]
+    Discover,
+    /// The `/versions` answer the account's own state store holds, which the
+    /// SDK keeps from the last request it made with the account's token
+    /// (`Client::supported_versions`, matrix-sdk 0.20.0 `client/mod.rs`
+    /// L2643-L2735), fetched from the server only when the store holds none.
+    /// The version is then chosen from it as `Discover` chooses. A restore at
+    /// application start builds this way, so an account restores without
+    /// the network and lists the rooms its store holds.
+    Stored,
 }
 
 /// The threading support an account's client is built with: off unless the
@@ -263,6 +282,10 @@ pub enum BuildError {
     /// state `Unsupported`.
     #[error("the server does not support simplified sliding sync")]
     Unsupported,
+    /// The store held no `/versions` answer and the server gave none
+    /// ([`Versions::Stored`]).
+    #[error("the server's supported versions could not be read")]
+    Versions(#[source] matrix_sdk::HttpError),
     /// A `tor` account has no supervisor lease, or the helper is not
     /// available.
     #[error("Tor is not available for this account")]
@@ -386,7 +409,9 @@ async fn admit(spec: &ClientSpec<'_>) -> Result<Admitted, BuildError> {
 /// the HTTP client for it, and the builder gets that client, the encrypted
 /// SQLite stores under the account's key (D14), sliding-sync discovery
 /// (D13) and kyubi's crypto settings, every other default as the SDK sets
-/// it. `build()` fetches `/versions` through that client.
+/// it. With [`Versions::Discover`] `build()` fetches `/versions` through
+/// that client; with [`Versions::Stored`] the version comes from the store's
+/// `/versions` answer, and the network is used only when it holds none.
 ///
 /// # Errors
 ///
@@ -421,11 +446,17 @@ pub async fn build_client(spec: &ClientSpec<'_>) -> Result<Client, BuildError> {
     .map_err(BuildError::Http)?;
     let store = SqliteStoreConfig::with_low_memory_config(&spec.dirs.sdk)
         .key(Some(spec.store_key.as_bytes()));
-    Client::builder()
+    // `None` asks nothing of the network in `build()`; the version is set
+    // below, before anything syncs.
+    let version_builder = match spec.versions {
+        Versions::Discover => VersionBuilder::Discover,
+        Versions::Stored => VersionBuilder::None,
+    };
+    let client = Client::builder()
         .homeserver_url(spec.homeserver)
         .http_client(http.into_reqwest())
         .sqlite_store_with_config_and_cache_path(store, Some(&spec.dirs.cache))
-        .sliding_sync_version_builder(VersionBuilder::Discover)
+        .sliding_sync_version_builder(version_builder)
         .handle_refresh_tokens()
         // Every account gets a cross-signing identity and a key backup at
         // login, and downloads backed-up keys as `encryption.backup_download`
@@ -451,7 +482,21 @@ pub async fn build_client(spec: &ClientSpec<'_>) -> Result<Client, BuildError> {
         .map_err(|e| match e {
             ClientBuildError::SlidingSyncVersion(_) => BuildError::Unsupported,
             other => BuildError::Build(other),
-        })
+        })?;
+    if spec.versions == Versions::Stored {
+        // The store's answer, or the server's when it holds none; the SDK's
+        // own choice between the stable and the unstable version follows,
+        // as `Discover` makes it in `build()`.
+        let supported = client
+            .supported_versions()
+            .await
+            .map_err(BuildError::Versions)?;
+        let version = VersionBuilder::Discover
+            .build(Some(&supported))
+            .map_err(|_none| BuildError::Unsupported)?;
+        client.set_sliding_sync_version(version);
+    }
+    Ok(client)
 }
 
 /// Logging in failed.
@@ -487,8 +532,11 @@ pub async fn login_password(
     user: &str,
     password: &str,
 ) -> Result<(Client, StoredSession), LoginError> {
+    // The onboarding client has no store of its own yet to read versions
+    // from: it discovers them.
     let onboarding = ClientSpec {
         stage: Stage::Onboarding,
+        versions: Versions::Discover,
         ..*spec
     };
     let client = build_client(&onboarding).await.map_err(LoginError::Build)?;
@@ -526,12 +574,15 @@ pub async fn login_password(
 }
 
 /// Builds the account's client on the account stage and restores a stored
-/// password session into it, once.
+/// session into it, once.
 ///
 /// # Errors
 ///
 /// When the client cannot be built or the session not restored.
-pub async fn restore(spec: &ClientSpec<'_>, session: MatrixSession) -> Result<Client, LoginError> {
+pub async fn restore(
+    spec: &ClientSpec<'_>,
+    session: impl Into<AuthSession>,
+) -> Result<Client, LoginError> {
     let client = build_client(spec).await.map_err(LoginError::Build)?;
     client
         .restore_session(session)
@@ -548,6 +599,7 @@ impl fmt::Debug for ClientSpec<'_> {
             .field("backup_download", &self.backup_download)
             .field("receive_from", &self.receive_from)
             .field("threading", &self.threading)
+            .field("versions", &self.versions)
             .finish_non_exhaustive()
     }
 }

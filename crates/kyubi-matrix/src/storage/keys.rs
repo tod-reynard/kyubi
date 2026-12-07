@@ -25,6 +25,18 @@ fn random_key() -> Result<Zeroizing<[u8; 32]>, StoreError> {
     Ok(out)
 }
 
+/// A 64-bit seed from the OS random number generator, for a delay the core
+/// computes from it (D11): the first eight bytes of a fresh random key.
+///
+/// # Errors
+///
+/// [`StoreError::Random`] when the OS gives no randomness.
+pub fn random_seed() -> Result<u64, StoreError> {
+    let key = random_key()?;
+    let raw = key.first_chunk::<8>().ok_or(StoreError::Random)?;
+    Ok(u64::from_le_bytes(*raw))
+}
+
 fn from_stored(bytes: &[u8]) -> Result<Zeroizing<[u8; 32]>, StoreError> {
     let array: [u8; 32] = bytes.try_into().map_err(|_len| StoreError::BadName)?;
     Ok(Zeroizing::new(array))

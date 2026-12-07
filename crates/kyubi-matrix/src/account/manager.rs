@@ -14,29 +14,46 @@
 //! (ST-13): [`Manager::begin_removal`] and [`Manager::removal_done`] ask it,
 //! and [`Manager::delete`] carries out a removal's storage steps
 //! ([`super::removal`]).
+//!
+//! At application start [`Manager::restore`] lists the registry's accounts
+//! and starts each where the core says
+//! ([accounts-and-crypto.md](../../../docs/accounts-and-crypto.md#restoring-at-startup)):
+//! `at_restore` gives each its first state (AS-9), and one
+//! `startup_schedule` call over one OS seed for each account that starts
+//! gives each its delay (D11, TM-1 to TM-5). The shell only waits.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
+use kyubi_core::account_state::BridgeReport;
 use kyubi_core::egress::Stage;
 use kyubi_core::network::{Environment, UrlParts};
 use kyubi_core::storage::{
     RemovalFacts, RemovalKind, RemovalNext, RemovalRefusal, RemovalTicket, Removals,
 };
+use kyubi_core::timing::{Draw, startup_schedule};
+use kyubi_net::SocksSlots;
 use tokio::sync::{mpsc, oneshot};
+use tracing::Instrument as _;
 
-use super::actor::{self, AccountEvent, ActorHandle, SessionWriter, StartError};
+use super::actor::{
+    self, AccountEvent, AccountState, ActorHandle, Pending, SessionWriter, StartError, StateCell,
+    Waited,
+};
 use super::notify::ProfileInterners;
 use super::removal::{RemovalPlaces, step_name, ticket_acct};
 use super::room_settings::RoomSettingsLookups;
 use super::{
-    AccountDirs, BackupDownload, ClientSpec, LoginError, ReceiveFrom, Threading, login_password,
+    AccountDirs, BackupDownload, BuildError, ClientSpec, LoginError, ReceiveFrom, Threading,
+    Versions, login_password,
 };
 use crate::key_pool::KeyPool;
 use crate::log_events;
 use crate::storage::{
-    AccountBook, AcctId, Added, BookError, NetworkPolicy, SecretStore, SessionError, StoreError,
-    StoreKey,
+    AccountBook, AcctId, Added, BookError, NetworkPolicy, RegistryEntry, SecretStore, SessionError,
+    StoreError, StoreKey, StoredSession,
 };
 
 /// A password login to run.
@@ -104,6 +121,69 @@ pub enum AddError {
 /// names (D33): the homeserver's host and the server part of the user ID.
 pub type KnownServerHook = Arc<dyn Fn(&str) + Send + Sync>;
 
+/// The settings an account's client is built with that the account's own
+/// scope can set, resolved in the account's context: a restored account
+/// may have a layer of its own, which a new login cannot yet have
+/// ([features-and-mscs.md](../../../docs/features-and-mscs.md#threads)).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ClientSettings {
+    /// `encryption.backup_download`.
+    pub backup_download: BackupDownload,
+    /// `features.threads` and `threads.subscriptions`.
+    pub threading: Threading,
+}
+
+/// What the restore at application start is given.
+#[derive(Clone, Debug, Default)]
+pub struct RestoreInputs {
+    /// The resolved `privacy.timing.startup_delay_max_secs`: the longest
+    /// delay before an account starts (D11).
+    pub max_secs: u32,
+    /// Each account's client settings, resolved in its own context. An
+    /// account missing here is built with the manager's.
+    pub accounts: HashMap<AcctId, ClientSettings>,
+}
+
+/// An account of the registry as the restore lists it, in the registry's
+/// `order`.
+pub struct Restored {
+    /// The account's `acct-id`.
+    pub acct: AcctId,
+    /// Its handle, which works from the start: commands wait until its
+    /// actor runs, and are answered as by a gone actor when it never does
+    /// in this run (paused, locked, or stopped before it started).
+    pub handle: ActorHandle,
+    /// Its events, for the UI to drain; the first is its state.
+    pub events: mpsc::UnboundedReceiver<AccountEvent>,
+    /// The state the core gave it from its registry entry (AS-9).
+    pub state: AccountState,
+    /// How long after the schedule's start it starts, in seconds, for an
+    /// account the schedule holds (TM-1).
+    pub wait: Option<u32>,
+    /// The homeserver it is on, as the registry holds it.
+    pub homeserver: String,
+    /// Its label and order.
+    pub added: Added,
+    /// The profile it belongs to.
+    pub profile: String,
+    /// Its network policy, as the registry records it.
+    pub network: NetworkPolicy,
+}
+
+impl std::fmt::Debug for Restored {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Restored")
+            .field("acct", &self.acct)
+            .field("state", &self.state)
+            .field("wait", &self.wait)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Where a restore's seeds come from: the OS random source in the app,
+/// [`crate::storage::keys::random_seed`]; a test gives its own.
+pub type Seeds = Box<dyn FnMut() -> Result<u64, StoreError> + Send>;
+
 /// Adds and starts accounts on the tokio runtime it was given, and holds
 /// the process's removals.
 pub struct Manager {
@@ -113,6 +193,8 @@ pub struct Manager {
     config: PathBuf,
     /// The one removal run of the process (ST-13).
     removals: Mutex<Removals>,
+    /// What the restore at start is given, until it runs: it runs once.
+    restore: Mutex<Option<RestoreInputs>>,
 }
 
 /// What every login the manager runs is given.
@@ -165,6 +247,7 @@ impl Manager {
             runtime,
             config,
             removals: Mutex::new(Removals::idle()),
+            restore: Mutex::new(None),
             shared: Shared {
                 store,
                 data,
@@ -258,6 +341,50 @@ impl Manager {
     pub fn with_known_servers(mut self, hook: KnownServerHook) -> Self {
         self.shared.known_servers = Some(hook);
         self
+    }
+
+    /// Gives the restore at application start its inputs; until then
+    /// [`Self::restore`] lists nothing.
+    #[must_use]
+    pub fn with_restore(self, inputs: RestoreInputs) -> Self {
+        *self
+            .restore
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(inputs);
+        self
+    }
+
+    /// Restores the registry's accounts, once per process, with the OS
+    /// random source's seeds; see [`Self::restore_with`].
+    pub fn restore(&self) -> oneshot::Receiver<Vec<Restored>> {
+        self.restore_with(Box::new(crate::storage::keys::random_seed))
+    }
+
+    /// Restores the registry's accounts (accounts-and-crypto.md, Restoring
+    /// at startup): lists every entry in `order`, each in the state the core
+    /// gives it (AS-9), the keys read only for an enabled entry, and answers
+    /// the list. Every account the core put in `Starting` gets one seed from
+    /// `seeds`, and one `startup_schedule` call over all of them gives each
+    /// its delay (D11). Each account then waits its delay, counted from the
+    /// schedule's start, before anything of it is built: its connect gate is
+    /// asked (AS-11), its client built from the store's `/versions` answer,
+    /// so without the network too (Q71), its session restored and its actor
+    /// started. A second call, or one before [`Self::with_restore`], lists
+    /// nothing.
+    pub fn restore_with(&self, seeds: Seeds) -> oneshot::Receiver<Vec<Restored>> {
+        let (tx, rx) = oneshot::channel();
+        let inputs = self
+            .restore
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        let Some(inputs) = inputs else {
+            let _answered = tx.send(Vec::new());
+            return rx;
+        };
+        let shared = self.shared.clone();
+        self.runtime.spawn(restore_all(shared, inputs, seeds, tx));
+        rx
     }
 
     /// Names `<config>`, whose `accounts/<acct-id>/` a removal's
@@ -385,6 +512,241 @@ impl Manager {
     }
 }
 
+/// An account the schedule holds, until its delay ends.
+struct Start {
+    entry: RegistryEntry,
+    key: StoreKey,
+    session: StoredSession,
+    pending: Pending,
+    state: StateCell,
+}
+
+/// The core's name for an account.
+fn core_acct(acct: AcctId) -> kyubi_core::key_pool::AcctId {
+    kyubi_core::key_pool::AcctId::new(acct.as_u128())
+}
+
+/// Reads `acct`'s store key and session; `None` when either is missing or
+/// cannot be read, which makes the account locked (AS-9).
+async fn read_keys(shared: &Shared, acct: AcctId) -> Option<(StoreKey, StoredSession)> {
+    let store = Arc::clone(&shared.store);
+    let data = shared.data.clone();
+    let read = tokio::task::spawn_blocking(move || {
+        let key = StoreKey::read(store.as_ref(), acct).ok()??;
+        let session = crate::storage::session::load(store.as_ref(), &data, acct, &key).ok()??;
+        Some((key, session))
+    })
+    .await
+    .ok()
+    .flatten();
+    if read.is_none() {
+        tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "keys");
+    }
+    read
+}
+
+async fn restore_all(
+    shared: Shared,
+    inputs: RestoreInputs,
+    mut seeds: Seeds,
+    tx: oneshot::Sender<Vec<Restored>>,
+) {
+    let mut entries = shared.book.registry().unwrap_or_default().accounts;
+    entries.sort_by_key(|entry| entry.order);
+    let mut listed: Vec<Restored> = Vec::new();
+    let mut starts: HashMap<AcctId, Start> = HashMap::new();
+    let mut draws: Vec<Draw> = Vec::new();
+    for entry in entries {
+        // A paused account's keys are not read (AS-9).
+        let keys = if entry.enabled {
+            read_keys(&shared, entry.acct).await
+        } else {
+            None
+        };
+        let (handle, pending, events) = actor::prepare(entry.acct);
+        let state = StateCell::restored(pending.events(), entry.enabled, keys.is_some());
+        let first = state.get();
+        listed.push(Restored {
+            acct: entry.acct,
+            handle,
+            events,
+            state: first,
+            wait: None,
+            homeserver: entry.homeserver.clone(),
+            added: Added {
+                label: entry.label.clone(),
+                order: entry.order,
+            },
+            profile: entry.profile.clone(),
+            network: entry.network.clone(),
+        });
+        // The accounts the core put in `Starting` are the ones scheduled.
+        let (AccountState::Starting, Some((key, session))) = (first, keys) else {
+            continue;
+        };
+        let Ok(seed) = seeds() else {
+            tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "seed");
+            let _stepped = state.stopped();
+            continue;
+        };
+        draws.push(Draw {
+            account: core_acct(entry.acct),
+            seed,
+        });
+        starts.insert(
+            entry.acct,
+            Start {
+                entry,
+                key,
+                session,
+                pending,
+                state,
+            },
+        );
+    }
+    // One call for every account that starts: each delay is its own seed's,
+    // within the bounds (TM-1, TM-2, TM-4). Each wait counts from here.
+    let steps = startup_schedule(&draws, inputs.max_secs);
+    let begun = tokio::time::Instant::now();
+    for step in &steps {
+        let acct = AcctId::from_u128(step.account.raw());
+        if let Some(restored) = listed.iter_mut().find(|r| r.acct == acct) {
+            restored.wait = Some(step.wait);
+        }
+    }
+    tracing::info!(
+        name: log_events::ACCOUNT_RESTORE_LISTED,
+        accounts = listed.len(),
+        starting = steps.len()
+    );
+    let _answered = tx.send(listed);
+    for step in steps {
+        let acct = AcctId::from_u128(step.account.raw());
+        let Some(start) = starts.remove(&acct) else {
+            continue;
+        };
+        let settings = inputs
+            .accounts
+            .get(&acct)
+            .copied()
+            .unwrap_or(ClientSettings {
+                backup_download: shared.backup_download,
+                threading: shared.threading,
+            });
+        let at = begun + Duration::from_secs(u64::from(step.wait));
+        let span = tracing::span!(
+            tracing::Level::INFO,
+            log_events::ACCOUNT_SPAN,
+            acct = %acct
+        );
+        tokio::spawn(start_restored(shared.clone(), settings, start, at).instrument(span));
+    }
+}
+
+/// Starts one restored account once its delay has passed: everything of it
+/// waits until `at`.
+async fn start_restored(
+    shared: Shared,
+    settings: ClientSettings,
+    start: Start,
+    at: tokio::time::Instant,
+) {
+    let Start {
+        entry,
+        key,
+        session,
+        mut pending,
+        state,
+    } = start;
+    if pending.hold(&state, tokio::time::sleep_until(at)).await.0 == Waited::Stopped {
+        return;
+    }
+    // AS-11, before anything is built. No account holds a lease from the
+    // `kyubi-tor` supervisor, which the app does not start yet (TODO.md, the
+    // `kyubi-tor` helper), so the gate reports `Down`: a `tor` account waits
+    // for Tor, and the core leaves every other policy's account as it was.
+    let bridged = state.bridge_reported(entry.network.kind(), BridgeReport::Down);
+    if bridged.next != AccountState::Starting {
+        return;
+    }
+    let key = Arc::new(key);
+    let dirs = AccountDirs::new(&shared.data, &shared.cache, entry.acct);
+    // A `tor-external` account's slots are made for it here and kept in
+    // memory only; build_client reads them for that policy alone.
+    let Ok(slots) = SocksSlots::random() else {
+        tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "seed");
+        let _stepped = state.stopped();
+        return;
+    };
+    let spec = ClientSpec {
+        homeserver: &entry.homeserver,
+        network: &entry.network,
+        stage: Stage::Account,
+        env: shared.env,
+        harness: &shared.harness,
+        dirs: &dirs,
+        store_key: &key,
+        socks: Some(&slots),
+        tor: None,
+        ipv4_only: shared.ipv4_only,
+        detect_environment: shared.detect_environment,
+        backup_download: settings.backup_download,
+        receive_from: shared.receive_from,
+        threading: settings.threading,
+        versions: Versions::Stored,
+    };
+    let (_waited, built) = Box::pin(pending.hold(&state, super::restore(&spec, session))).await;
+    let Some(built) = built else {
+        return;
+    };
+    let client = match built {
+        Ok(client) => client,
+        Err(LoginError::Build(BuildError::Unsupported)) => {
+            tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "build");
+            // The server's answer lacks simplified sliding sync (AS-13).
+            let _stepped = state.server_checked(false);
+            return;
+        }
+        Err(e) => {
+            let step = match e {
+                LoginError::Build(_) => "build",
+                _ => "session",
+            };
+            tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step);
+            // The actor ends before it ran (Q227).
+            let _stepped = state.stopped();
+            return;
+        }
+    };
+    if let Some(hook) = &shared.known_servers {
+        if let Ok(parts) = super::url_parts(&entry.homeserver, "homeserver") {
+            hook(&parts.host);
+        }
+        if let Some(user) = client.user_id() {
+            hook(user.server_name().as_str());
+        }
+    }
+    let writer = SessionWriter {
+        store: Arc::clone(&shared.store),
+        data: shared.data.clone(),
+        acct: entry.acct,
+        key,
+    };
+    let options = actor::Options {
+        pool: Some(shared.key_pool.clone()),
+        receive_from: shared.receive_from,
+        room_settings: shared.room_settings.clone(),
+        notify: Some(shared.notify.profile(&entry.profile)),
+    };
+    if actor::start_prepared(pending, state.clone(), client, writer, options)
+        .await
+        .is_err()
+    {
+        tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "actor");
+        let _stepped = state.stopped();
+    }
+}
+
 async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> {
     let Shared {
         store,
@@ -428,6 +790,7 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         backup_download,
         receive_from,
         threading,
+        versions: Versions::Discover,
     };
     let (client, session) = login_password(&spec, &login.user, &login.password)
         .await

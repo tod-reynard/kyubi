@@ -1569,6 +1569,73 @@ fn load_fixture(file: Option<&Path>, fixture: &str) -> Result<kyubi_e2e_peer::Fi
     Ok(seeded)
 }
 
+/// The file in an instance's root that records, for each fixture user
+/// `fixture login` logged in there, the `acct-id` of its account.
+const LOGINS_FILE: &str = "fixture-logins.json";
+
+/// The record of `root`'s logins: each seeded user's localpart (role and
+/// run ID) with its account's `acct-id`. Empty when there is none.
+fn read_logins(root: &Path) -> serde_json::Map<String, Value> {
+    std::fs::read(root.join(LOGINS_FILE))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+/// Records that `localpart`'s account in `root` is `id`.
+fn record_login(root: &Path, localpart: &str, id: &str) -> Result<(), Failure> {
+    let mut logins = read_logins(root);
+    logins.insert(localpart.to_owned(), Value::String(id.to_owned()));
+    let text = serde_json::to_vec_pretty(&logins)
+        .map_err(|e| Failure::new(1, "Failed", format!("the login record: {e}")))?;
+    std::fs::write(root.join(LOGINS_FILE), text)
+        .map_err(|e| Failure::new(1, "Failed", format!("the login record: {e}")))
+}
+
+/// Waits until the snapshot shows `reference` syncing, as `wait account`
+/// does (CT-6), and answers it as `fixture login` does.
+fn wait_syncing(
+    root: &Path,
+    reference: &str,
+    role: &str,
+    timeout: Duration,
+) -> Result<Value, Failure> {
+    let started = Instant::now();
+    loop {
+        let snapshot = view::fetch_snapshot(root, false)?;
+        let seen: Vec<AccountSeen<'_>> = snapshot
+            .accounts
+            .iter()
+            .map(|a| AccountSeen {
+                reference: a.reference.as_bytes(),
+                state: a.state.as_bytes(),
+            })
+            .collect();
+        if kyubi_core::ctl::account_in_state(&seen, reference.as_bytes(), b"syncing") {
+            let rooms = snapshot
+                .accounts
+                .iter()
+                .find(|a| a.reference == reference)
+                .map_or(0, |a| a.rooms);
+            return Ok(json!({
+                "account": reference,
+                "role": role,
+                "state": "syncing",
+                "rooms": rooms,
+                "existing": true,
+            }));
+        }
+        if started.elapsed() > timeout {
+            return Err(Failure::new(
+                1,
+                "Timeout",
+                "the account did not reach syncing in time; see the status line",
+            ));
+        }
+        pause(250);
+    }
+}
+
 /// `fixture login <role>`: dispatches the account manager's login action
 /// with the seeded user's credentials, then waits until the account syncs.
 /// Where the fixture holds the user's recovery key (the users kyubi logs in
@@ -1577,6 +1644,12 @@ fn load_fixture(file: Option<&Path>, fixture: &str) -> Result<kyubi_e2e_peer::Fi
 /// the user's identity signed and sends encrypted. Credentials go from the
 /// fixture file to the app over the owner-only socket and are never
 /// printed.
+///
+/// A user this root's record names finds its account again, by its
+/// `acct-id`, when the app lists it and it is not removed: a relaunch
+/// restores the accounts of the registry, so a second login would add a
+/// second device of the same user. It then only waits until the account
+/// syncs, and answers `"existing": true`.
 fn fixture_login(
     root: &Path,
     fixture_file: Option<&Path>,
@@ -1592,10 +1665,24 @@ fn fixture_login(
     let user = seeded
         .user(role)
         .ok_or_else(|| Failure::new(2, "Usage", "the fixture has no user with that role"))?;
-    let before = match call(root, &Request::Snapshot { unredacted: false })? {
-        Response::Snapshot(snapshot) => snapshot.accounts.len(),
-        other => return Err(unexpected(&other)),
-    };
+    let snapshot = view::fetch_snapshot(root, false)?;
+    // The account a login of this user made in this root before, if the app
+    // lists it (TODO.md: the match is the shell's until `kyubi_core::ctl`
+    // has one).
+    let known = read_logins(root)
+        .get(&user.localpart)
+        .and_then(Value::as_str)
+        .and_then(|id| {
+            snapshot
+                .accounts
+                .iter()
+                .find(|a| a.id == id && a.state != "removed")
+        })
+        .map(|a| a.reference.clone());
+    if let Some(reference) = known {
+        return wait_syncing(root, &reference, role, timeout);
+    }
+    let before = snapshot.accounts.len();
     let args = json!({
         "homeserver": seeded.homeserver,
         "user": user.localpart,
@@ -1615,6 +1702,7 @@ fn fixture_login(
             && let Some(account) = snapshot.accounts.get(before)
             && account.state == "syncing"
         {
+            record_login(root, &user.localpart, &account.id)?;
             break json!({
                 "account": account.reference,
                 "role": role,

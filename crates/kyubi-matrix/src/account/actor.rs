@@ -591,6 +591,9 @@ pub enum Tab {
     Space(RoomKey),
 }
 
+/// The receiving end of an actor's events, which the UI drains.
+pub type Events = mpsc::UnboundedReceiver<AccountEvent>;
+
 /// What the actor tells the UI.
 #[derive(Debug)]
 pub enum AccountEvent {
@@ -883,9 +886,147 @@ pub async fn start_with(
     sessions: SessionWriter,
     options: Options,
 ) -> Result<(ActorHandle, mpsc::UnboundedReceiver<AccountEvent>), StartError> {
-    let (events, events_rx) = mpsc::unbounded_channel();
+    let (handle, pending, events_rx) = prepare(acct);
     // The account's one state, which starts as the core says (AS-8).
-    let state = StateCell::starting(events.clone());
+    let state = StateCell::starting(pending.events());
+    start_prepared(pending, state, client, sessions, options).await?;
+    Ok((handle, events_rx))
+}
+
+/// An actor's channels, made before the actor runs: the handle the UI holds
+/// works from the start, and its commands wait in the channel until the
+/// actor serves them. What a restore at application start makes for each
+/// account of the registry, whose actor starts after its delay, or never in
+/// this run when the account is paused or locked: its commands are then
+/// answered [`ActorGone`].
+pub struct Pending {
+    acct: AcctId,
+    events: mpsc::UnboundedSender<AccountEvent>,
+    commands: mpsc::UnboundedReceiver<Command>,
+    busy: Busy,
+    /// Commands taken out of the channel while the actor waited to start,
+    /// served first once it runs.
+    held: Vec<Command>,
+}
+
+impl std::fmt::Debug for Pending {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Pending")
+            .field("acct", &self.acct)
+            .field("held", &self.held.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// How waiting for a start ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Waited {
+    /// The wait ended; the actor may start.
+    Done,
+    /// A [`Command::Stop`] came first, as a removal sends it: it was
+    /// answered, and the actor never starts.
+    Stopped,
+}
+
+impl Pending {
+    /// Where the account's events go, for its [`StateCell`].
+    #[must_use]
+    pub fn events(&self) -> mpsc::UnboundedSender<AccountEvent> {
+        self.events.clone()
+    }
+
+    /// Waits for `until` while holding the commands that arrive. A
+    /// [`Command::Stop`] ends the wait at once: the state steps as at the
+    /// actor's shutdown, the stop is answered, and every held command is
+    /// dropped, which answers its sender as a gone actor would.
+    pub async fn hold<F: Future>(
+        &mut self,
+        state: &StateCell,
+        until: F,
+    ) -> (Waited, Option<F::Output>) {
+        let mut until = std::pin::pin!(until);
+        let mut open = true;
+        loop {
+            tokio::select! {
+                biased;
+                output = &mut until => return (Waited::Done, Some(output)),
+                command = self.commands.recv(), if open => match command {
+                    Some(Command::Stop { done }) => {
+                        let _stepped = state.stopped();
+                        self.held.clear();
+                        let _answered = done.send(());
+                        return (Waited::Stopped, None);
+                    }
+                    Some(command) => self.held.push(command),
+                    // The handle is gone; nothing more arrives.
+                    None => open = false,
+                },
+            }
+        }
+    }
+}
+
+/// Makes an actor's handle and channels before the actor starts; see
+/// [`Pending`].
+#[must_use]
+pub fn prepare(acct: AcctId) -> (ActorHandle, Pending, mpsc::UnboundedReceiver<AccountEvent>) {
+    let (events, events_rx) = mpsc::unbounded_channel();
+    let (commands, commands_rx) = mpsc::unbounded_channel();
+    let busy = Busy::default();
+    let handle = ActorHandle {
+        acct,
+        commands,
+        busy: busy.clone(),
+    };
+    let pending = Pending {
+        acct,
+        events,
+        commands: commands_rx,
+        busy,
+        held: Vec::new(),
+    };
+    (handle, pending, events_rx)
+}
+
+/// Starts the actor of `pending` as [`start_with`] does, in the state
+/// `state` holds, which the caller made on [`Pending::events`] and stepped
+/// to `Starting`. The commands held while it waited are served first.
+///
+/// # Errors
+///
+/// When the sync service or the room list cannot be built.
+pub async fn start_prepared(
+    pending: Pending,
+    state: StateCell,
+    client: Client,
+    sessions: SessionWriter,
+    options: Options,
+) -> Result<(), StartError> {
+    let Pending {
+        acct,
+        events,
+        commands: waiting,
+        busy,
+        held,
+    } = pending;
+    // The held commands go first, then the channel's, in the order sent.
+    let commands_rx = if held.is_empty() {
+        waiting
+    } else {
+        let (chained, chained_rx) = mpsc::unbounded_channel();
+        for command in held {
+            let _queued = chained.send(command);
+        }
+        let mut waiting = waiting;
+        tokio::spawn(async move {
+            while let Some(command) = waiting.recv().await {
+                if chained.send(command).is_err() {
+                    break;
+                }
+            }
+        });
+        chained_rx
+    };
     // Presence offline before the first sync (privacy-and-security.md,
     // Defaults); `immediate: false` sends nothing, it sets what sync sends.
     let span = tracing::span!(
@@ -915,8 +1056,6 @@ pub async fn start_with(
     let keys = Keys::default();
     // The store key also seals the thread memory (`threads`).
     let thread_key = Arc::clone(&sessions.key);
-    let busy = Busy::default();
-    let (commands, commands_rx) = mpsc::unbounded_channel();
 
     let mut tasks: Vec<JoinHandle<()>> = Vec::new();
     // Sync state. A return to running after an error or going offline asks
@@ -1132,11 +1271,6 @@ pub async fn start_with(
     let focused = Focused::new(client.clone(), keys.clone(), events.clone());
     let receipts = Receipts::new(client.clone(), acct, options.room_settings.clone());
     let send_checks = SendChecks::new(acct, options.room_settings.clone());
-    let handle = ActorHandle {
-        acct,
-        commands,
-        busy: busy.clone(),
-    };
     tokio::spawn(
         serve(Actor {
             client,
@@ -1172,7 +1306,7 @@ pub async fn start_with(
         })
         .instrument(span),
     );
-    Ok((handle, events_rx))
+    Ok(())
 }
 
 /// An open timeline and the route to its forwarding task.

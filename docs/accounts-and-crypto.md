@@ -318,14 +318,19 @@ straight to `Syncing`; a helper that exits sends a running `tor` account
 back to `WaitingForTor` ([Restart](privacy-and-security.md#restart));
 and a pause is taken from every state but the signed-out two.
 
-Two transitions are not settled. `Starting` builds the `Client`, and the
-build's sliding-sync discovery needs the network, so how an account
-restores and shows its cached rooms while offline is
-[Q71](open-questions.md#settled-by-a-test-or-prototype). `Offline` back
-to `Syncing` can use `SyncService`'s offline mode, which brings every
-account back within about a second and so defeats [D11][dr]'s
-independent delays, or restart each actor after its own random delay
-([Q72](open-questions.md#settled-by-a-test-or-prototype)).
+Since 2026-12-07 a restored account starts where the core's `at_restore`
+says, and its restore asks `after_bridge` and `after_server_check`
+([Restoring at startup](#restoring-at-startup)). `Starting` builds the
+`Client` from the `/versions` answer the account's store holds, so an
+account restores and shows its stored rooms without the network
+([Q71](open-questions.md#settled-by-a-test-or-prototype), [D73][dr],
+proposed). `SyncService`'s offline mode, which brings every account back
+within about a second and so defeats [D11][dr]'s independent delays, is
+not used ([Q72](open-questions.md#settled-by-a-test-or-prototype));
+nothing yet takes an account from `Offline` or `Error` back to `Syncing`
+(TODO.md, timed delays). A restore that fails for another reason than an
+unsupported server ends `Stopped`
+([Q227](open-questions.md#for-the-user)).
 
 ### Adding an account
 
@@ -457,16 +462,29 @@ present
 
 ### Restoring at startup
 
-**Status: proposed.** For each enabled registry entry, in random order
-and after an independent random delay ([D11][dr]). `kyubi-core` computes
-the order and every delay from two inputs: a random seed for each
-account, which `kyubi` draws from the OS, and
-`privacy.timing.startup_delay_max_secs` (default 30). This paragraph
-said one seed for all accounts until 2026-12-05; a seed for each account
-is how `startup_schedule` was verified
-([verification.md](verification.md#11-timing-schedule), readings of
-2026-12-05), and it is proposed with the rest. The shell only waits
-([D15][dr], [Timing linkage](#timing-linkage-d11)). Then:
+**Status: built 2026-12-07 ([D73][dr], proposed;
+`kyubi_matrix::account::manager::Manager::restore`).** For each enabled
+registry entry, in random order and after an independent random delay
+([D11][dr]). `kyubi-core` computes the order and every delay from two
+inputs: a random seed for each account, which `kyubi-matrix` draws from
+the OS, and `privacy.timing.startup_delay_max_secs` (default 30), which
+`kyubi` resolves at start. This paragraph said one seed for all accounts
+until 2026-12-05; a seed for each account is how `startup_schedule` was
+verified ([verification.md](verification.md#11-timing-schedule),
+readings of 2026-12-05). The shell only waits ([D15][dr],
+[Timing linkage](#timing-linkage-d11)).
+
+As built, the keys are read when the window opens, before the delays:
+every entry is listed at once, in `order`, in the state `at_restore`
+gives it (AS-9), so a locked account shows as locked from the start, and
+only the accounts the core puts in `Starting` are scheduled. A paused
+entry's keys are not read. Each scheduled account then waits its delay,
+counted from the schedule's start, before its connect gate is asked
+(`after_bridge`; no account holds a lease from the `kyubi-tor`
+supervisor yet, so a `tor` account waits for Tor) and anything of it is
+built. Its client takes the settings its own scope resolves
+(`encryption.backup_download`, `features.threads`,
+`threads.subscriptions`). Then:
 
 1. Read the store key and the serialized session from the keyring, or
    the session from `session.enc`. If either is missing or the keyring
@@ -475,12 +493,14 @@ is how `startup_schedule` was verified
    of [D14][dr]) and a "log in again" action, which creates a new device
    and replaces the old store, since the old crypto store cannot be
    opened without its key.
-2. Build the `Client` exactly as step 5 of
+2. Build the `Client` as step 5 of
    [Adding an account](#adding-an-account) rebuilds it, from the same
-   directories and with the account-stage `kyubi-net` client. The
-   build's sliding-sync discovery needs the network, so how an account
-   restores while offline is
-   [Q71](open-questions.md#settled-by-a-test-or-prototype).
+   directories and with the account-stage `kyubi-net` client, but with
+   the sliding-sync version taken from the `/versions` answer the
+   account's store holds, so the build needs no network
+   ([Q71](open-questions.md#settled-by-a-test-or-prototype), answered by
+   a test 2026-12-07). A server whose answer lacks simplified sliding
+   sync makes the account `Unsupported` (`after_server_check`).
 3. `client.restore_session(session)` (client/mod.rs L1848).
 4. Start `SyncService` and `RoomListService` and replay the saved
    layout's panels for that account.
@@ -1972,7 +1992,7 @@ mitigations in this document:
 | Dehydrated-device rotation | A weekly timer per account, with a random per-account offset. |
 | Sign out everywhere, remove account | One account per action. Never fanned out. |
 | Pausing and resuming | Resuming several accounts at once staggers them with random start delays. |
-| Reconnecting after a network outage | Open: `SyncService`'s offline mode brings every account back within about a second, so kyubi may restart each actor after its own random delay instead ([Q72](open-questions.md#settled-by-a-test-or-prototype)). |
+| Reconnecting after a network outage | `SyncService`'s offline mode, which brings every account back within about a second, is not used ([Q72](open-questions.md#settled-by-a-test-or-prototype), [D73][dr]). Restarting each actor after its own delay waits on a core decision of when (TODO.md, timed delays). |
 
 Every delay, order and window in this table is computed by `kyubi-core`
 from random seeds that the shell draws from the OS and passes in, one
@@ -2060,9 +2080,12 @@ document:
   - [Q37](open-questions.md#settled-by-a-test-or-prototype): sessions in
     Windows Credential Manager.
   - [Q71](open-questions.md#settled-by-a-test-or-prototype): restoring
-    an account offline.
+    an account offline (answered by a test 2026-12-07).
   - [Q72](open-questions.md#settled-by-a-test-or-prototype):
-    `SyncService` offline mode versus staggered restarts.
+    `SyncService` offline mode versus staggered restarts (answered
+    2026-12-07: staggered).
+  - [Q227](open-questions.md#for-the-user): what a restored account
+    shows when its start fails.
   - [Q73](open-questions.md#settled-by-a-test-or-prototype): an
     authenticated-only media fetcher with per-account caches.
   - [Q74](open-questions.md#settled-by-a-test-or-prototype): loopback

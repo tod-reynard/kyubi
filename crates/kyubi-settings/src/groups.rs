@@ -372,6 +372,29 @@ impl Default for ScreenCapture {
     }
 }
 
+/// # Timing
+/// Delays that keep your accounts from acting at the same moment, so a
+/// server cannot link them by when they connect.
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "privacy.timing", order = 640)]
+pub struct Timing {
+    /// # Longest start delay
+    /// The longest wait, in seconds, before an account starts when kyubi
+    /// starts. Each account waits its own random time up to this. 0 starts
+    /// every account at once.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["delay", "startup", "linking", "accounts"])]
+    pub startup_delay_max_secs: u32,
+}
+
+impl Default for Timing {
+    /// 30 seconds (D11).
+    fn default() -> Self {
+        Self {
+            startup_delay_max_secs: 30,
+        }
+    }
+}
+
 /// When room keys are downloaded from the account's key backup. Variants are
 /// listed from the safest to the least safe.
 #[derive(

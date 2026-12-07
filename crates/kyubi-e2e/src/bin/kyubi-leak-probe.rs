@@ -301,6 +301,7 @@ async fn account(
         backup_download: kyubi_matrix::account::BackupDownload::Once,
         receive_from: kyubi_matrix::account::ReceiveFrom::CrossSignedOrLegacy,
         threading: kyubi_matrix::account::Threading::Off,
+        versions: kyubi_matrix::account::Versions::Discover,
     };
     let client = match login_password(&spec, &args.user, &args.password).await {
         Ok((client, _session)) => client,

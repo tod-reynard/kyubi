@@ -121,6 +121,8 @@ pub struct PanelSnap {
 pub struct AccountSnap {
     /// Its position, from 1: the `acct:<n>` alias.
     pub index: usize,
+    /// Its `acct-id`.
+    pub id: String,
     /// Its label.
     pub label: String,
     /// Its state, such as `syncing`.
