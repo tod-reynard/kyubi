@@ -2110,6 +2110,7 @@ dependencies = [
  "tor-rtcompat",
  "tracing",
  "tracing-subscriber",
+ "vstd",
  "zeroize",
 ]
 

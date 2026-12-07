@@ -79,8 +79,15 @@ A crate that gains an island sets `verify = true`, pins `vstd` exactly
 as `kyubi-core` does, keeps everything but the island outside
 `verus!{}`, and is marked in the
 [crate map](../architecture.md#crate-map) in the same commit. No island
-ever adds a dependency to `kyubi-core` or `kyubi-socks`. None exists
-yet.
+ever adds a dependency to `kyubi-core` or `kyubi-socks`. The four
+candidate crates are set up this way since 2026-12-07, each with an
+empty trusted module. An island crate also lists the verified crate it
+depends on (`kyubi-core`, or `kyubi-socks` in `tor/`) under
+`trusted_crates`, so its run does not verify that crate again. It sets
+`fmt-as-rust = true` as well, so that `cargo verus fmt` formats it with
+rustfmt like the shell crate it is; the island's own files are listed in
+the justfile's `islands` variable, and `just fmt` gives those to
+`verusfmt --verus-only`.
 
 Verification reaches as far as Verus can express and is never narrowed
 to save effort
@@ -305,6 +312,17 @@ the API-safety check
 cargo verus verify -p kyubi-core --fwd-verus-args-to roots -- --no-cheating -V check-api-safety
 cargo verus verify --manifest-path tor/Cargo.toml -p kyubi-socks --fwd-verus-args-to roots -- --no-cheating -V check-api-safety
 ```
+
+The island crates take the same gate form, `-p kyubi-settings` and
+`-p kyubi-media` (in `just verify`, so in `just quick`), and
+`-p kyubi-matrix` and, with `--manifest-path tor/Cargo.toml`,
+`-p kyubi-tor` (in `just verify-heavy`, which only CI runs: those two
+check matrix-sdk's and arti's graphs under the Verus driver). To check
+an island's spec without its crate's graph, build a scratch crate
+outside the repository that depends on the libraries the island names
+and on `kyubi-core` or `kyubi-socks` by path, with the island's file and
+its trusted module copied in: the settings, media, timeline and Tor
+islands each ran that way in under three minutes cold (2026-12-07).
 
 CI's `verus-verify` job runs the workspace form instead, quoted from the
 unchecked sketch in [verification.md, CI](../verification.md#ci):

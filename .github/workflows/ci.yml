@@ -113,7 +113,11 @@ jobs:
       - run: just test
 
   # Verus with --no-cheating, and the plain-cargo erasure build, on Linux and
-  # Windows (the two first-tier Verus platforms). Then the test that
+  # Windows (the two first-tier Verus platforms): the two verified crates and
+  # the four island crates. `just verify-heavy` checks kyubi-matrix's and
+  # kyubi-tor's graphs (matrix-sdk, arti) under the Verus driver, which no
+  # local check does, so the job needs what lint needs to build them; it had
+  # not run when it was added on 2026-12-07. Then the test that
   # `just quick`, which builds Verus and clippy locally, gives each git
   # worktree its own target directory and result (scripts/quick-target-test.sh).
   verify:
@@ -133,10 +137,14 @@ jobs:
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: just@1.59.0
+      - if: runner.os == 'Linux'
+        run: .github/scripts/linux-deps.sh
+      - if: runner.os == 'Windows'
+        run: choco install nasm --no-progress
       - name: Install Verus
         shell: bash
         run: .github/scripts/install-verus.sh ${{ matrix.platform }} ${{ matrix.sha256 }}
-      - run: just verify erasure
+      - run: just verify verify-heavy erasure
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - run: just quick-target-test
 

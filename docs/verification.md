@@ -94,8 +94,10 @@ Everything else is the shell, which calls the core and treats its
 answers as decisions. Under [D18](architecture.md#decision-records)
 verification also reaches into the shell through *verified islands*,
 synchronous kernels in shell crates that touch library types
-([Verified islands](#verified-islands)). None exists yet; the candidates
-are listed there. Every attempt, successful or not, is recorded in
+([Verified islands](#verified-islands)). The four candidate crates are
+set up for them since 2026-12-07, and an island gets its section (40 to
+43) when it is specified; the candidates are listed there. Every
+attempt, successful or not, is recorded in
 [verification-ledger.md](verification-ledger.md).
 
 | # | Component | Crate and module | Property IDs | Main guarantee |
@@ -206,8 +208,7 @@ first boundary in
 No other crate is verified as a whole. A shell crate may hold a verified
 island; it then sets `verify = true` too, with only the island inside
 `verus!{}` (proposed, [Verified islands](#verified-islands)). No island
-exists yet, and no island ever adds a dependency to `kyubi-core` or
-`kyubi-socks`.
+ever adds a dependency to `kyubi-core` or `kyubi-socks`.
 
 ```mermaid
 flowchart LR
@@ -596,6 +597,43 @@ in the guide at the pinned release commit on 2026-11-29):
   matrix-sdk, arti or GPUI is part of
   [Q50](open-questions.md#settled-by-a-test-or-prototype).
 
+**As configured** (2026-12-07). `kyubi-matrix`, `kyubi-settings` and
+`kyubi-media` in the root workspace and `kyubi-tor` in `tor/` set
+`verify = true`, depend on `vstd` through their workspace's pin and
+declare `#[verus::trusted] mod trusted;` inside a `verus!{}` block at
+the crate root, over a `src/trusted.rs` that holds nothing yet. Three
+things were settled by running them:
+
+- An island crate lists the verified crate it depends on under
+  `trusted_crates`, beside `vstd`: `kyubi-core` in the root workspace,
+  `kyubi-socks` in `tor/`. cargo-verus then compiles that crate without
+  verifying it a second time, and its specifications stay usable across
+  the crate boundary (run in a scratch crate against `kyubi-socks` and
+  `kyubi-core`, 2026-12-07). The crate is still gated on its own.
+- `just verify` runs the gate on `kyubi-settings` and `kyubi-media`
+  after the two verified crates, so `just quick` does: cold, in a
+  worktree's own `target/quick`, the first took 2 min 37 s (120 crates
+  through the Verus driver) and the second 49 s (84 crates), and the
+  directory grew by about 0.3 GB (one Windows machine beside other
+  builds, 2026-12-07). `kyubi-matrix` and `kyubi-tor` pull matrix-sdk
+  and arti through the driver, which this machine does not build
+  ([D72](architecture.md#decision-records)); `just verify-heavy` runs
+  their gate, and only CI's `verify` job runs that. It had not run when
+  this was written.
+- An island crate sets `fmt-as-rust = true`. `cargo verus fmt` gives
+  every file of a `verify = true` crate to verusfmt, which lays out
+  ordinary Rust a little differently from rustfmt (it removed the blank
+  line after each file's licence header: 130 files of the four crates in
+  one run); with the key the crate is formatted by rustfmt as before,
+  and the justfile's `fmt` and `fmt-check` give the island's own files
+  to `verusfmt --verus-only`, which formats only what is inside
+  `verus!{}`.
+- A crate with only a binary target verifies like a library (a scratch
+  crate, 2026-12-07; `kyubi-tor` itself is CI's to run).
+
+The erasure build of an island crate is the ordinary build CI's lint and
+test jobs make of it; `just erasure` stays with the two verified crates.
+
 **How trusted library specifications are written** (proposed):
 
 1. **The weakest specification the proof needs.** Often that is only
@@ -981,7 +1019,9 @@ of them is proved by kyubi.
    what the island assumes about a library it calls
    ([Verified islands](#verified-islands)). They are listed here one
    line per item, with the island, the library version and the test that
-   exercises each. No island exists yet, so the list is empty.
+   exercises each. As of 2026-12-07 the list is empty: the four island
+   crates' trusted modules hold nothing, and each island's section lists
+   the items it needs, which wait for the user's review.
 7. **The shell's use of decisions.** The core can only make a permission
    unforgeable; it cannot make the shell ask for one. Each component's
    "not proved" list names what the shell must do and how it is tested.
@@ -11680,7 +11720,10 @@ compiles unverified crates with the pinned rustc
 run took 23 minutes on the development machine on 2026-11-29, against
 about a minute for `-p kyubi-core`, which compiles only `vstd` and its
 dependencies. CI therefore runs `just verify`, the `-p` form for
-`kyubi-core` and `kyubi-socks`
+`kyubi-core`, `kyubi-socks` and, since 2026-12-07, the island crates
+`kyubi-settings` and `kyubi-media`, and `just verify-heavy`, the same
+form for `kyubi-matrix` and `kyubi-tor`
+([Verified islands](#verified-islands))
 ([Q50](open-questions.md#settled-by-a-test-or-prototype)).
 
 **Windows.** Rust's MSVC target needs the MSVC linker, and Git for
