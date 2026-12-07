@@ -116,7 +116,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-18 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order; the keymap's conflict checker reports exactly the clashes, overrides, ambiguities, bindings reachable in text and bindings no view handles that the matcher's answers show, each with the severity of the design's table |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-8 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded |
 | 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-19 | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory; an item kyubi cannot clean is asked about or refused, never sent silently with what its parse found; a stripped image keeps only the parts on its format's keep list and nothing after its end; the one EXIF block kyubi writes holds the orientation alone; the name a save dialog offers for an inbound file takes its extension from the sniffed type and is never one the shell interprets |
-| 18 | Account state | `kyubi-core::account_state` | AS-1 to AS-8 | An `UnknownToken` error always ends in a state that neither syncs nor sends, soft only when the server said so; a signed-out account stays signed out, and no sync report starts an account that does not sync or send |
+| 18 | Account state | `kyubi-core::account_state` | AS-1 to AS-15 | An `UnknownToken` error always ends in a state that neither syncs nor sends, soft only when the server said so; a signed-out account stays signed out, and no sync report starts an account that does not sync or send; only the user's unlock, resume or login starts an account that does not sync or send; a `tor` account whose bridge is down is in no state that reaches the network, and no other account waits for Tor; a paused account sends nothing; an account keeps its store through a login only after a soft sign-out answered with the same device |
 | 19 | Data root and automation gate | `kyubi-core::dirs` | DR-1 to DR-4, AG-1 to AG-8 | An override always shows the portable indicator, the environment never redirects a release build, the automation endpoint never starts outside an isolated harness root, and it shows text, log values, pixels or the OS accessibility tree in clear only under a `RevealPermit`, issued only while every account the session holds is on the harness allowlist |
 | 20 | Storage decisions | `kyubi-core::storage` | ST-1 to ST-12 | ACLs are accepted only when owner-only, and a Unix mode only when neither the group nor everyone else has a permission bit; secrets go to the fixture store exactly under the harness and never beside the OS keyring; a fresh state key never silently drops a registry |
 | 21 | Log filter source | `kyubi-core::logs` | LF-1 to LF-4 | The launch flag wins in every build; `RUST_LOG` counts only in a development build; otherwise the setting |
@@ -386,7 +386,7 @@ existing one:
 | The keymap's conflict findings and their severities | [15. Keyboard tools](#15-keyboard-tools), KT-12 to KT-18 | [ui-and-keyboard.md](ui-and-keyboard.md#conflict-detection) |
 | The rich-text sanitizer's allowlist and limits | [16. Rich-text sanitizer](#16-rich-text-sanitizer) | [ui-and-keyboard.md](ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model) |
 | Neutral attachment names, `body` and `filename`, fixed-language generated text, the attachment send permit; what is done with an attachment (re-encode, strip, leave as it is, ask, refuse), which segments, chunks and blocks of a stripped image are kept, the flags of a stripped WebP file, the orientation transform and the orientation block kyubi writes; the name the save dialog offers for an inbound file | [17. Attachment decisions](#17-attachment-decisions) | [privacy-and-security.md](privacy-and-security.md#core-and-shell) |
-| The account actor's state: where it starts, and what a report of the sync service, an `UnknownToken` error and the actor's shutdown make of it | [18. Account state](#18-account-state) | [accounts-and-crypto.md](accounts-and-crypto.md#states), [Token refresh and server-side sign-out](accounts-and-crypto.md#token-refresh-and-server-side-sign-out) |
+| The account actor's state: where it starts, and what a report of the sync service, an `UnknownToken` error and the actor's shutdown make of it; where a restored account starts, and what an unlock, a report of the Tor bridge, a pause, a resume, the server's answer to the check of D13 and a login make of it; whether a login resumes the account or replaces its store | [18. Account state](#18-account-state) | [accounts-and-crypto.md](accounts-and-crypto.md#states), [Token refresh and server-side sign-out](accounts-and-crypto.md#token-refresh-and-server-side-sign-out) |
 | Where a run's log filter comes from | [21. Log filter source](#21-log-filter-source) | [architecture.md, D34](architecture.md#decision-records) |
 | The `auto` account marker colour; moving a navigator list's selection | [22. Account markers and selection moves](#22-account-markers-and-selection-moves) | [accounts-and-crypto.md](accounts-and-crypto.md#account-markers), [D38](architecture.md#decision-records) |
 | Whether a window is hidden from screen capture, when the setting was read, when its read failed and when there are no settings | [23. Screen-capture exclusion](#23-screen-capture-exclusion) | [D42](architecture.md#decision-records), [privacy-and-security.md](privacy-and-security.md#screen-capture) |
@@ -415,11 +415,11 @@ a component section with properties here before its code lands, and none
 may be written in a shell crate meanwhile:
 
 - from [accounts-and-crypto.md](accounts-and-crypto.md): the
-  cross-verify key comparison and its permission to sign; the
-  account-state transitions the actor does not take yet (unlocking, the
-  Tor bridge, pausing and resuming, an unsupported server, signing in
-  again), if that document places them in the core; the three it takes
-  are component 18 since 2026-12-05;
+  cross-verify key comparison and its permission to sign (the
+  account-state transitions the actor does not take yet, unlocking, the
+  Tor bridge, pausing and resuming, an unsupported server and signing in
+  again, landed as AS-9 to AS-15 of component 18 on 2026-12-07, beside
+  the three it takes, which are component 18 since 2026-12-05);
 - from [privacy-and-security.md](privacy-and-security.md): none since
   2026-12-07. The Unix mode-bit predicate landed as ST-11 and ST-12 of
   component 20; the isolated-slot mapping, the ICE server filter,
@@ -7188,6 +7188,16 @@ session task and the shutdown step through the core's functions, each
 step under one lock. The state the automation protocol named
 `token_rejected` is `soft_logged_out` or `signed_out` now.
 
+**The other edges (specified 2026-12-07).** The States diagram's edges
+that no actor takes yet are the submodule `account_state::edges`, AS-9
+to AS-15 below, specified by the verus-specifier and frozen (ledger
+entry "Account state (the user's and the actor's own edges)"): where a
+restored account starts, unlocking, the Tor bridge, pausing and
+resuming, a server kyubi does not support, and signing in again. Every
+function and every lemma about one edge verifies as committed; the two
+lemmas over runs are the verus-prover's. Nothing calls them
+([TODO.md](../TODO.md)).
+
 *Sketch, as the code has it:*
 
 ```rust
@@ -7207,6 +7217,20 @@ pub fn after_stop(current: AccountState) -> (next: AccountState)
     ensures next == spec_after_stop(current);
 pub fn sync_phase(state: AccountState) -> (phase: SyncPhase)
     ensures phase == spec_sync_phase(state);
+
+// account_state::edges (as specified, 2026-12-07)
+pub enum BridgeReport { Down, Ready }
+pub enum SignInAgain { Resumes, Replaces, Refused }
+
+pub fn at_restore(enabled: bool, keys: bool) -> (state: AccountState);
+pub fn after_unlock(current: AccountState) -> (next: AccountState);
+pub fn after_bridge(current: AccountState, policy: NetworkPolicy, report: BridgeReport)
+    -> (next: AccountState);
+pub fn after_pause(current: AccountState) -> (next: AccountState);
+pub fn after_resume(current: AccountState, keys: bool) -> (next: AccountState);
+pub fn after_server_check(current: AccountState, supported: bool) -> (next: AccountState);
+pub fn sign_in_again(current: AccountState, same_device: bool) -> (outcome: SignInAgain);
+pub fn after_sign_in(current: AccountState, same_device: bool) -> (next: AccountState);
 ```
 
 A `SyncReport` is matrix-sdk-ui's `sync_service::State` by the names of
@@ -7233,12 +7257,14 @@ themselves without one.
   request that carried the token, including one in flight when the
   account went offline or was paused. The States diagram draws only the
   usual edges.
-- AS-4. Signed out stays. No step leaves the signed-out states. A sync
-  report and a stop leave `SoftLoggedOut` and `SignedOut` exactly as
-  they are, and another rejected token keeps the account signed out,
-  where it can only turn a soft sign-out into a hard one (AS-1). So the
-  sync service's `Error`, which follows a rejected token, does not hide
-  the sign-out.
+- AS-4. Signed out stays. None of the three steps leaves the signed-out
+  states. A sync report and a stop leave `SoftLoggedOut` and `SignedOut`
+  exactly as they are, and another rejected token keeps the account
+  signed out, where it can only turn a soft sign-out into a hard one
+  (AS-1). So the sync service's `Error`, which follows a rejected token,
+  does not hide the sign-out. (Until 2026-12-07 this read "no step"; the
+  three steps were then all there was. A login is the one edge that
+  leaves these states, AS-14 and AS-15.)
 - AS-5. Sync reports. A report moves only an account that syncs or sends
   (the states of AS-2): `Running` to `Syncing`, `Offline` to `Offline`,
   `Error` to `Error` and `Terminated` to `Stopped`, and `Idle` changes
@@ -7246,8 +7272,9 @@ themselves without one.
   stopped stays as it is under every report, so a report never starts an
   account again.
 - AS-6. Stop. After the actor's shutdown the state is `Stopped`, except
-  that a signed-out account stays signed out. No step leaves `Stopped`
-  but a rejected token, which signs the account out.
+  that a signed-out account stays signed out. None of the three steps
+  leaves `Stopped` but a rejected token, which signs the account out.
+  (Of the other edges, a pause does: AS-12.)
 - AS-7. The phase. `sync_phase` gives the `SyncPhase` that
   `gate::refresh_due` takes (GT-13): `Syncing`, `Offline` and `Error`
   are the phases of the same name, and no other state is one of the
@@ -7259,7 +7286,119 @@ themselves without one.
   states entered from `Starting` are `Starting`, `Syncing`, `Offline`,
   `Error`, `SoftLoggedOut`, `SignedOut` and `Stopped`, and never
   `Locked`, `WaitingForTor`, `Paused` or `Unsupported`, whose edges are
-  not built.
+  not built. "The three steps" are a sync report, a rejected token and a
+  stop: what the SDK and the actor's shutdown drive. AS-9 to AS-15 add
+  the edges the user and the actor's own events take, as a second, wider
+  machine that holds the three steps unchanged.
+- AS-9. Where an account starts (added 2026-12-07, as are AS-10 to
+  AS-15). `at_restore` takes the registry entry's `enabled` field and
+  whether the account's store key and session were read (false when
+  either is missing or the keyring is locked). The answer is `Paused`
+  exactly when the entry is not enabled, `Locked` exactly when it is
+  enabled and the keys were not read, and `Starting` otherwise. So an
+  account syncs or sends from its start only when it is enabled and its
+  keys were read. `at_start` stays for an account that was just added.
+- AS-10. Unlock. `after_unlock` makes a locked account `Starting` and
+  leaves every other state as it was.
+- AS-11. The Tor bridge. `after_bridge` takes the account's network
+  policy and what its connect gate reported
+  ([Restart](privacy-and-security.md#restart)): `Down` (the helper has
+  not reported `ready`, or it exited) or `Ready` (the gate opened, after
+  the account's own delay, TM-10). Only an account under the `tor`
+  policy is moved. On `Down` it is `WaitingForTor` if it synced or sent,
+  and so is none of `Starting`, `Syncing`, `Offline` and `Error`; on
+  `Ready` an account that waited is `Starting`. No report makes an
+  account sync or send that did not, or the reverse. An account comes to
+  wait for Tor only under `tor`, on `Down`.
+- AS-12. Pause and resume. `after_pause` gives `Paused`, except that a
+  signed-out account stays signed out, and never a state that syncs or
+  sends: a paused account sends nothing at all. `after_resume` moves a
+  paused account alone, to where an enabled entry starts (AS-9):
+  `Starting` when its keys were read then, `Locked` when they were not.
+- AS-13. An unsupported server. `after_server_check` takes whether the
+  homeserver has what kyubi requires
+  ([D13](architecture.md#decision-records)). A server that has it
+  changes nothing. One that lacks it makes an account that syncs or
+  sends `Unsupported` and leaves every other state as it was, so the
+  answer is never a state that syncs or sends.
+- AS-14. Signing in again. `sign_in_again` says what a login that
+  succeeded does for the account, from its state and whether the server
+  gave the device the account had. It `Resumes` the account, with its
+  device and its store, exactly when the account was `SoftLoggedOut` and
+  the device is the same. It `Replaces` the account's store exactly when
+  the account was `SignedOut` or `Locked`. Every other case is
+  `Refused`: an account that syncs or sends never signs in a second
+  time. `after_sign_in` is `Starting` exactly when the login was not
+  refused, and the state as it was otherwise.
+- AS-15. The wider machine. Its edges are the three steps and the six
+  above. An edge that leads from a state that does not sync or send to
+  one that does is an unlock of a locked account, a resume of a paused
+  one whose keys were read, or a login of an account that was signed out
+  or locked, and it leads to `Starting`. So over every run that holds
+  none of these three, an account that does not sync or send never does
+  again: no sync report, rejected token, stop, bridge report, pause or
+  server's answer starts an account. From a signed-out state every edge
+  but a login leads to a signed-out state. From `Paused` only a resume,
+  a rejected token and a stop lead elsewhere. Over a run whose bridge
+  reports all name a policy other than `tor`, an account that did not
+  wait for Tor never does. Every function is total (AS-3).
+
+**When the actor steps** (AS-9 to AS-15; the module's documentation says
+the same). Each function is asked once for each event, under the lock of
+the one cell, in the order the actor learns of the events:
+`after_unlock` once the keys were read after the user's unlock, and
+never for an unlock that failed; `after_server_check` once the server
+answered, and never for a check that failed on the network;
+`after_sign_in` once a login succeeded. Whenever a step answers
+`Starting`, the actor asks `after_bridge` next, with the gate's state at
+that moment, before it builds or starts anything, and then `after_sync`
+with its sync service's state as it is then, when it has one: the
+service reports a state only when it changes, so a helper that came back
+on its old port leaves a running service silent. Walked by hand, and in
+`kyubi-matrix`'s `tests/account_edges.rs`: a `Ready` that is stale
+because the gate closed again gives `Starting`, and the question that
+follows gives `WaitingForTor` again; an unlock, a resume, a bridge
+report and a server's answer that arrive after a sign-out or a stop
+change nothing. One run is not closed by the rule: a `Running` report
+the actor read before the gate closed and steps after it gives `Syncing`
+(AS-5) until the service's next report. The connect gate and the route
+(EG-1) stop the traffic, not this state.
+
+Where the design did not speak, these readings were made on 2026-12-07
+for AS-9 to AS-15, for the owner to confirm
+([Q192](open-questions.md#for-the-user)):
+
+- An entry that is not enabled starts `Paused` whatever its keys, so a
+  paused account's keys are not read at startup.
+- A resume reads the keys as a start does, and gives `Locked` without
+  them. The diagram draws `Paused` to `Starting` alone.
+- `Ready` leads to `Starting`, and a login after a soft sign-out to
+  `Starting`, where the diagram draws both to `Syncing`. `Syncing` is
+  then entered only by the sync service's `Running` report (AS-5), and a
+  `tor` account that signed in again passes its bridge like any start.
+- Only the `tor` policy waits for the bridge. A `tor-external` account
+  goes through the user's own Tor, which kyubi does not supervise; when
+  that endpoint is down its sync reports `Offline`.
+- A sync report still moves an account that waits for Tor (AS-5 is
+  unchanged), so `WaitingForTor` says that the bridge went down and the
+  service has reported nothing since.
+- A pause takes every state but the signed-out two, `Locked`,
+  `Unsupported` and `Stopped` included, and a resume is then the one way
+  back from `Stopped` and `Unsupported` within a run. The diagram draws
+  the pause from `Syncing` alone and no edge out of `Unsupported`.
+- A pause does not hide a sign-out, and at the next start the account is
+  `Paused` (the registry does not hold the sign-out); resumed, its token
+  is rejected again.
+- The server's answer counts for every state that syncs or sends, not
+  for `Starting` alone, and is forgotten by a paused, locked or stopped
+  account, whose next start asks again.
+- A hard sign-out and a locked account always replace the store, also
+  when the server gave the old device ID again: the server holds no keys
+  for that device any more.
+- A soft sign-out answered with another device is refused, so nothing is
+  deleted. The alternative is to replace the store, as after a hard
+  sign-out; the device the login made is the shell's to sign out.
+- `Unsupported`, `Paused` and `Stopped` refuse a login.
 
 Readings fixed by proof (2026-12-05, ledger entry "Account state (the
 actor's steps)"), each for the owner to confirm:
@@ -7285,9 +7424,18 @@ lock; that it stops its sync and send paths when the answer is a
 signed-out state, which it does not do yet: the SDK's requests fail on
 the rejected token, and no send is refused by the state
 ([TODO.md](../TODO.md)); that the SDK reports the flag the server sent,
-and the sync service's state as it is; the edges of the States diagram
-that are not built: unlocking, the Tor bridge, pausing and resuming, an
-unsupported server and signing in again.
+and the sync service's state as it is. For AS-9 to AS-15: that any actor
+takes these edges, which none does yet, and then that it asks in the
+order and at the moments the stepping rule gives; that `enabled` is the
+registry's and `keys` says truthfully whether both the store key and the
+session were read; that the policy passed is the account's own for the
+whole run (a changed policy rebuilds the client and its actor); that
+`same_device` compares the device the login returned with the one the
+account's session held; that the shell replaces the store exactly on
+`Replaces`, keeps it on `Resumes`, and signs out the device of a refused
+login; that a paused account's actor is stopped and its registry entry's
+`enabled` is written; and what the gate's reports are worth (the helper
+supervisor's, RS-1 to RS-9).
 
 **Effort.** Measured, not estimated: the ledger entries give it.
 
@@ -10647,7 +10795,7 @@ island lands.
 | Keyboard tools | `kyubi-ui` | For the conflict findings (2026-12-07, `conflict_tests`): one probe of every keymap of up to two bindings from four layers and two actions, with every list of up to two matches at two depths, handled and not, pending or not, with and without a longer binding, under five facts of stack and sequence, against the table's rows written with the standard library's searches; samples of keymaps of three bindings with three matches and of two probes together; the severities against the table's two columns; and the design's situations (a module over a default at one depth, a deeper binding, kyubi's binding over the component library's, a user binding over each layer, a prefix, a key and a sequence in text, a binding in no stack). Recorded GPUI binding sets for which-key; random target counts and alphabets for hint labels, with every narrowing path. Built for hint mode (2026-12-05, `hint_tests`): fourteen target counts under five alphabets with the label length worked out apart, reading order against a sort, and every label typed letter by letter |
 | Rich-text sanitizer | `kyubi-ui` | A corpus of real and hostile `formatted_body` HTML through the actual parser; the spec's examples; fuzzed node trees |
 | Attachment decisions | `kyubi-media` | Every sniffed type gives a name in the reviewed set; original names seeded with dates, languages and counters never appear in `body` or `filename` unless kept; generated text is identical under every UI language; a corpus of photos, videos and documents with known metadata, through the real parsers, where no permit is issued for an unclean or unparsable item without a confirmation. Built for AT-9 to AT-17 (2026-12-07, `tests/processing.rs`): every combination of the action's inputs against the design's sentences written as code, with an unprocessed item's action compared with what `attachment_permit` answers; every JPEG marker code against the markers by name; PNG and WebP types and GIF blocks kept, dropped and misspelt; the `VP8X` flags for every byte; every list of up to five verdicts against a walk that stops at the first end; every orientation value against the `image` crate's `Orientation::from_exif`; and the eight blocks read back by `image`'s `Orientation::from_exif_chunk` and recognised, and not once a byte changes. Built for the processing step (2026-12-07, `tests/pipeline.rs`): synthetic JPEG, PNG, GIF, WebP, WAV, PDF, ZIP, text, WebM and TIFF files through the real parsers and the step, among them a JPEG with EXIF, a comment and trailing bytes stripped under original quality whose re-parse is clean, whose orientation block `image` reads, and which gets the permit under `refuse`, and a TIFF that no decoder takes and the step refuses. The corpus of real photos, videos and documents is not built. Built for AT-18 and AT-19 (2026-12-07, `tests/saved.rs`): 347 offered names (plain, blank, each shell-interpreted extension in three spellings behind dots and spaces and after another extension) under every sniffed type and none, against the rule written with the standard library's string functions, with each answer checked not to be a name the shell interprets |
-| Account state | `kyubi-matrix` | Every state under every step against tables written from the prose; every run of four events from every state for AS-4 and AS-8; the states entered from `Starting`; the actor's `StateCell` driven through soft and hard rejections from every state the actor enters, publishing the core's answer each time (`tests/account_state.rs`, 2026-12-05). Open: a running actor against a mock server whose `UnknownToken`, soft and hard, stops sync and sending |
+| Account state | `kyubi-matrix` | Every state under every step against tables written from the prose; every run of four events from every state for AS-4 and AS-8; the states entered from `Starting`; the actor's `StateCell` driven through soft and hard rejections from every state the actor enters, publishing the core's answer each time (`tests/account_state.rs`, 2026-12-05); for AS-9 to AS-15, every state under every edge against tables written from the States diagram, and every run of four edges from every state: only an unlock, a resume or a login starts an account, a signed-out account leaves by a login alone, a paused one by a resume, a rejected token or a stop, and no account under another policy than `tor` waits for Tor (`tests/account_edges.rs`, 2026-12-07; no actor takes these edges yet). Open: a running actor against a mock server whose `UnknownToken`, soft and hard, stops sync and sending |
 | Pending invites | `kyubi-matrix` | Random runs of the four inputs against a naive model written from accounts-and-crypto.md's prose: no send without a user input, without history only after a reported failure, no key for two invites; an actor test with a share made to fail that nothing is sent until a choice, that each choice sends once, and that an unknown key and a second outcome do nothing |
 | Verification actions | `kyubi-matrix`, `kyubi-ui` (the panel) | Every pair of a request state and a SAS state against the table; an actor test that a command its step does not take reaches no SDK call, `Cancel` after a finished SAS included; the SDK's own flow driven to each state, checking that every action the table allows there is one the SDK call acts on |
 | Poll tally | `kyubi-feature-polls` | Random end events and responses against ruma's `compile_poll_results`, the function matrix-sdk tallies unstable polls with, leaving out timestamps of 0; the cases MSC3381 names: a changed vote, a vote withdrawn with an empty selection, a spoiled vote, a vote after the end, an end by a user who may not end the poll, a second end; for the ballot a toggle sends, random polls, counted selections and answers against a model written with sets, and against the core's own tally: every answer of the ballot, and no other, counts the voter; toggling twice gives the ballot back; the draft check on each of its bounds, and in `kyubi-matrix` an actor test that a draft the core refuses is not sent; for a vote (2026-12-06), random polls, ends, responses, queued responses and back-fill states against a model of the tally's count for one user written apart, a second toggle before the echo that keeps the first answer, and in `kyubi-matrix` actor tests that a vote after a failed back-fill sends nothing, that a second toggle starts from the response still on its way, and that it starts from the tally again once the echo is held; for the back-fill watch (2026-12-07, in `kyubi-matrix`'s `tests/poll_backfill.rs`), every run of up to six steps from ten (ends under the running number, the one before and the one after, waits for the failure count and its neighbours, a vote) and 4,000 runs of sixty steps from a fixed generator, each step against a record of the run kept apart and against PL-20, PL-21 and PL-24; five retries and then only a vote; every second of the first wait's bounds; and the runs the stepping rule was walked through |

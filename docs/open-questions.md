@@ -1153,6 +1153,29 @@ document in brackets at the end of an entry is the one that raised it.
   settings in place of the constants. [verification.md,
   features-and-mscs.md]
 
+- **Q192. Are the readings of the account state's other edges right?**
+  The States diagram of
+  [accounts-and-crypto.md](accounts-and-crypto.md#states) draws the
+  usual edges for unlocking, the Tor bridge, pausing and resuming, an
+  unsupported server and signing in again, and the core now decides them
+  for every state
+  ([verification.md §18](verification.md#18-account-state), AS-9 to
+  AS-15, specified 2026-12-07; the section lists every reading). Four of
+  them are choices the design does not make. (1) A soft sign-out
+  answered by a login that returns another device is refused and nothing
+  is deleted; the alternative is to replace the store, as after a hard
+  sign-out. Which? (2) A registry entry that is not `enabled` starts
+  `Paused` without its keys being read, a pause is taken from every
+  state but the signed-out two, and a pause followed by a resume is the
+  one way to start a stopped or unsupported account again within a run.
+  Is a restart action of its own wanted? (3) A ready bridge and a login
+  lead to `Starting`, and `Syncing` is entered only when the sync
+  service reports that it runs; the diagram draws both straight to
+  `Syncing`. Should the diagram change? (4) A sync report still moves an
+  account that waits for Tor, so the state can read `Offline` while the
+  bridge is down; only the `tor` policy waits, not `tor-external`. Is
+  that the wanted display? [accounts-and-crypto.md, verification.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

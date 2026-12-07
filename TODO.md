@@ -2557,9 +2557,31 @@ What is left:
       because the account is signed out;
     - the UI shows a signed-out state's name and offers nothing for it
       (signing in again, removal);
-    - the edges the actor cannot take yet have no core function:
-      unlocking, the Tor bridge, pausing and resuming, an unsupported
-      server and signing in again;
+    - the edges the actor cannot take yet: unlocking, the Tor bridge,
+      pausing and resuming, an unsupported server and signing in again.
+      Specified 2026-12-07 by the verus-specifier as
+      `kyubi_core::account_state`'s `at_restore`, `after_unlock`,
+      `after_bridge`, `after_pause`, `after_resume`,
+      `after_server_check`, `sign_in_again` and `after_sign_in`
+      ([verification.md §18](docs/verification.md#18-account-state),
+      AS-9 to AS-15), in the frozen-spec commit "Freeze the spec of AS-9
+      to AS-15". No `AccountState` variant was added, so no `match` in a
+      shell crate changes. Left:
+      - for the verus-prover, without changing a specification function,
+        a `requires` or an `ensures`: the two lemmas over runs,
+        `lemma_as15_a_run_without_the_user_never_starts` and
+        `lemma_as15_only_a_tor_account_waits_for_tor`. Every function
+        and every other lemma verifies as committed;
+      - for the shell (`kyubi-matrix`'s actor and manager, none of it
+        built): start each registry entry where `at_restore` says; step
+        the six edges through the one `StateCell`, in the order and at
+        the moments section 18's "When the actor steps" gives, with
+        `after_bridge` and then `after_sync` asked after every step that
+        answers `Starting`; replace the store exactly when
+        `sign_in_again` answers `Replaces`; a test of a `tor` account
+        whose helper exits and returns;
+      - for the owner: the readings of
+        [Q192](docs/open-questions.md#for-the-user);
 
   - the send-as check and its `SendPermit`: the timeline panel's sends
     take it since 2026-12-05; the rest is the item "Wire the send-as

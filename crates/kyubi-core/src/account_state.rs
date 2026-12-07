@@ -19,13 +19,27 @@
 //! follows is decided here and nowhere in the shell.
 //!
 //! [`AccountState`] is the plain enum of that document's States diagram,
-//! with the two states the actor had of its own, `Error` and `Stopped`. The
-//! diagram's edges that the actor cannot take yet (unlocking, the Tor
-//! bridge, pausing and resuming, an unsupported server, signing in again)
-//! have no function here, and `lemma_as8_the_states_the_actor_enters` says
-//! which states the three steps reach.
+//! with the two states the actor had of its own, `Error` and `Stopped`.
+//! `lemma_as8_the_states_the_actor_enters` says which states the three
+//! steps reach.
+//!
+//! The diagram's other edges are the submodule `edges` (AS-9 to AS-15,
+//! specified 2026-12-07): where a restored account starts ([`at_restore`]),
+//! unlocking ([`after_unlock`]), the Tor bridge ([`after_bridge`]), pausing
+//! and resuming ([`after_pause`], [`after_resume`]), a server kyubi does not
+//! support ([`after_server_check`]) and signing in again
+//! ([`sign_in_again`], [`after_sign_in`]). They are the user's and the
+//! actor's own events, and no actor takes them yet. What AS-4, AS-6 and AS-8
+//! say of "every step" is said of the three steps above.
 use crate::gate::SyncPhase;
 use vstd::prelude::*;
+
+mod edges;
+
+pub use edges::{
+    BridgeReport, EdgeModel, SignInAgain, after_bridge, after_pause, after_resume,
+    after_server_check, after_sign_in, after_unlock, at_restore, sign_in_again,
+};
 
 verus! {
 
