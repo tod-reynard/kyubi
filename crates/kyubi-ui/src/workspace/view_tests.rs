@@ -597,7 +597,7 @@ fn a_pinned_row_is_marked_and_the_list_goes_to_it(cx: &mut TestAppContext) {
     });
     assert_eq!(
         opened,
-        (super::PanelKind::Event(0, RoomKey(1), focus), true),
+        (PanelKind::Event(0, RoomKey(1), focus), true),
         "the event panel is focused and the timeline panel stays"
     );
     let kept = cx.update(|_, cx| {
@@ -965,7 +965,7 @@ fn opening_a_thread_on_a_pooled_row_asks_first(cx: &mut TestAppContext) {
     let thread_panel = cx.update(|_, cx| {
         let ws = workspace.read(cx);
         let panel = ws.layout.focused_panel();
-        matches!(ws.panel_kind(panel), super::PanelKind::Thread(..)).then_some(panel)
+        matches!(ws.panel_kind(panel), PanelKind::Thread(..)).then_some(panel)
     });
     let thread_panel = thread_panel.expect("the thread panel opened and is focused");
     workspace.update_in(cx, |ws, window, cx| {
