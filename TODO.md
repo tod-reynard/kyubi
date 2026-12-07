@@ -773,36 +773,40 @@ What M6 built is under Done. What is left of the rules in
     also when that row stands in a subspace's list. Specified 2026-12-07
     as the core's `select_asks_page`
     ([§28](docs/verification.md#28-space-hierarchy-paging), SH-14), in
-    the frozen-spec commit "Freeze the spec of SH-14 and SH-15"; no
-    shell code asks it yet.
+    the frozen-spec commit "Freeze the spec of SH-14 and SH-15";
+    `browser_select` asks it since 2026-12-07.
     - Confirmed 2026-12-07 by the verus-prover's gate run (3,097
       verified, 0 errors): `select_asks_page` and
       `lemma_sh14_the_last_row_asks_for_a_page` verify as committed.
-    - For the shell: `browser_select` passes the selection after the
-      move and `ui.shown().len()` to `select_asks_page` in place of its
-      own `ui.selection + 1 >= len`, and calls `page` when it answers
-      yes. Done when the shell holds no comparison of the two numbers
-      and the browser's paging tests pass unchanged;
+    - Wired 2026-12-07: `browser_select` passes the selection after the
+      move and `ui.shown().len()` to `select_asks_page` and calls `page`
+      when it answers yes; the shell holds no comparison of the two
+      numbers. Left: CI's run of the browser's tests, unchanged, which
+      have not run here ([D72](docs/architecture.md#decision-records));
   - `spaces::Open` and `spaces::Join` read a child's membership
     themselves (a subspace opens a browser, a joined room its timeline,
     any other room asks to join; a joined room is not joined again), in
     `browser_open` and `browser_join` since 2026-12-03. Specified
     2026-12-07 as the core's `open_answer` and `join_answer` (SH-15), in
-    the same commit; no shell code asks them yet.
+    the same commit; `browser_open` and `browser_join` ask them since
+    2026-12-07.
     - Confirmed 2026-12-07 by the verus-prover's gate run: both
       functions and `lemma_sh15_what_open_and_join_do` verify as
       committed, with its line in the ledger entry "Space hierarchy
       paging (the page a selection asks for, and what Open and Join
       do)".
-    - For the shell: `browser_open` and `browser_join` pass the selected
-      row as a `SelectedChild` (`child.is_space`, and the child's
-      membership converted variant by variant to the core's, with the
-      shell's `None` as none), or none without a selection, and do what
-      the answer says: `Browser` is `open_browser`, `Timeline` is
-      `open_room`, `AskJoin` is `ask_join`, `AlreadyJoined` and
-      `NothingSelected` are the two refusals they show today. Done when
-      neither function compares a membership itself and a view test
-      covers each answer.
+    - Wired 2026-12-07: `browser_open` and `browser_join` pass the
+      selected row as a `SelectedChild` (`child.is_space`, and the
+      child's membership converted variant by variant to the core's by
+      `core_membership`, with the shell's `None` as none), or none
+      without a selection, and do what the answer says: `Browser` is
+      `open_browser`, `Timeline` is `open_room`, `AskJoin` is
+      `ask_join`, `AlreadyJoined` and `NothingSelected` are the two
+      refusals they showed before. Neither compares a membership. The
+      view test
+      `workspace::view_tests::open_and_join_do_what_the_core_answers`
+      covers each answer (`Browser` as `open_browser`'s refusal in a
+      test build without the spaces module). Left: its first run, in CI.
 
   Both things this item also asked of the core are written since
   2026-12-05: the actor's state is the core's (the item "The account

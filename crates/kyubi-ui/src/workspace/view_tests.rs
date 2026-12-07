@@ -8,9 +8,10 @@
 //! marks of which local accounts joined each row (`space_edit.rs`, SH-7);
 //! the poll dialog (`poll_dialog.rs`), drafted through its actions and
 //! sent as `polls::Create` once the core's draft check lets it go; and
-//! the pinned mark on a row and `timeline::GoToPinned` (`pins.rs`); and
-//! the report dialog (`reporting.rs`), sent and cancelled through its
-//! actions.
+//! the pinned mark on a row and `timeline::GoToPinned` (`pins.rs`); the
+//! report dialog (`reporting.rs`), sent and cancelled through its
+//! actions; and what `spaces::Open` and `spaces::Join` do on a browser's
+//! row (SH-15).
 
 use std::sync::{Arc, Mutex};
 
@@ -23,9 +24,9 @@ use kyubi_matrix::account::spaces::{
 };
 use kyubi_matrix::storage::AcctId;
 
-use super::Workspace;
 use super::send_as::PendingSend;
 use super::space_browser::BrowserUi;
+use super::{PanelKind, Workspace};
 use crate::accounts::{AccountModel, Marker, send_as};
 use crate::snapshot::ModelSnap;
 
@@ -1169,5 +1170,156 @@ fn the_members_view_lists_the_room_and_reports_a_member(cx: &mut TestAppContext)
             RoomKey(1)
         )],
         "the selected member, by key, through the panel's account"
+    );
+}
+
+/// `spaces::Open` and `spaces::Join` on a browser's row do what the core's
+/// `open_answer` and `join_answer` say (SH-15): a subspace goes to a
+/// browser of its own (which this test build, without the spaces module,
+/// refuses for that reason), a joined room opens its timeline through the
+/// browser's account, a room the account has not joined asks to join, a
+/// joined room is not joined again, and with no row nothing is done.
+#[gpui::test]
+fn open_and_join_do_what_the_core_answers(cx: &mut TestAppContext) {
+    use kyubi_feature_api::host::{HostError, HostRequest};
+
+    let keys = Keys::default();
+    let room_of = |id: &str| keys.room(id.try_into().expect("a room ID"));
+    let sub = room_of("!sub:example.org");
+    let joined = room_of("!joined:example.org");
+    let invited = room_of("!invited:example.org");
+    let handle: Arc<dyn AccountHandle> = Arc::new(Joined {
+        acct: AcctId::new_random(),
+        rooms: Vec::new(),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    let child = |room, is_space, membership| SpaceChild {
+        room,
+        handle: SpaceRef::of(&keys, room).expect("an interned room"),
+        name: String::new(),
+        topic: None,
+        members: 1,
+        join_rule: JoinRule::Public,
+        is_space,
+        membership,
+        suggested: false,
+        children: 0,
+    };
+    let mut rows = eyeball_im::Vector::new();
+    rows.push_back(child(sub, true, Membership::None));
+    rows.push_back(child(joined, false, Membership::Joined));
+    rows.push_back(child(invited, false, Membership::Invited));
+    let browser = workspace.update_in(cx, |ws, window, cx| {
+        ws.browsers.insert(
+            900,
+            BrowserUi {
+                account: 0,
+                space: 901,
+                room: None,
+                handle: None,
+                name: "team".to_owned(),
+                rows,
+                paging: Paging::Idle { end: true },
+                selection: 0,
+                confirm: None,
+                preview: None,
+                leave: None,
+                edit: None,
+                expanded: Vec::new(),
+            },
+        );
+        let facts = PanelFacts {
+            context: ContextKey::new(900),
+            role: PanelRole::Navigation,
+            accounts: PanelAccounts::One(AcctRef::new(1)),
+            per_room: true,
+        };
+        let from = ws.layout.focused_panel();
+        ws.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
+        ws.layout.focused_panel().raw()
+    });
+    cx.run_until_parked();
+    // Each request on the row at `selection`: its answer, the status line,
+    // the room the browser asks to join, and what the focused panel shows.
+    let ask = |cx: &mut VisualTestContext, request: HostRequest, selection: usize| {
+        let answer = workspace.update_in(cx, |ws, window, cx| {
+            if let Some(ui) = ws.browsers.get_mut(&900) {
+                ui.selection = selection;
+                ui.confirm = None;
+            }
+            ws.host_request(request, browser, window, cx)
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            (
+                answer,
+                ws.status.as_deref().map(str::to_owned),
+                ws.browsers.get(&900).and_then(|ui| ui.confirm),
+                ws.panel_kind(ws.layout.focused_panel()),
+            )
+        })
+    };
+    let in_browser = PanelKind::SpaceBrowser(900);
+
+    assert_eq!(
+        ask(cx, HostRequest::OpenSpaceChild, 0),
+        (
+            Err(HostError::NotHere),
+            Some("Refused: the spaces module is not in this build".to_owned()),
+            None,
+            in_browser,
+        ),
+        "a subspace goes to a browser of its own"
+    );
+    assert_eq!(
+        ask(cx, HostRequest::OpenSpaceChild, 2),
+        (Ok(()), None, Some(invited), in_browser),
+        "a room not joined asks to join"
+    );
+    assert_eq!(
+        ask(cx, HostRequest::JoinSpaceChild, 1),
+        (
+            Err(HostError::NotHere),
+            Some("Refused: the account has joined it already".to_owned()),
+            None,
+            in_browser,
+        ),
+        "a joined room is not joined again"
+    );
+    assert_eq!(
+        ask(cx, HostRequest::JoinSpaceChild, 2),
+        (Ok(()), None, Some(invited), in_browser),
+        "a room not joined asks to join"
+    );
+
+    let kept = workspace.update(cx, |ws, _| {
+        ws.browsers
+            .get_mut(&900)
+            .map(|ui| std::mem::take(&mut ui.rows))
+    });
+    for request in [HostRequest::OpenSpaceChild, HostRequest::JoinSpaceChild] {
+        assert_eq!(
+            ask(cx, request, 0),
+            (
+                Err(HostError::NothingSelected),
+                Some("Refused: no room selected".to_owned()),
+                None,
+                in_browser,
+            ),
+            "with no row, nothing is done"
+        );
+    }
+    workspace.update(cx, |ws, _| {
+        if let (Some(ui), Some(rows)) = (ws.browsers.get_mut(&900), kept) {
+            ui.rows = rows;
+        }
+    });
+
+    // Last, as the timeline takes the focus from the browser.
+    assert_eq!(
+        ask(cx, HostRequest::OpenSpaceChild, 1),
+        (Ok(()), None, None, PanelKind::Timeline(0, joined)),
+        "a joined room opens its timeline through the browser's account"
     );
 }

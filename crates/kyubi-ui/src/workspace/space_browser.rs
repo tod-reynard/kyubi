@@ -48,10 +48,12 @@ use gpui::{
 };
 use kyubi_core::layout::{AcctRef, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole};
 use kyubi_core::navigator::Step;
+use kyubi_core::room_list::Membership as CoreMembership;
 use kyubi_core::space::{
-    BrowserContext, ChildLink, CollapseTarget, ExpandAnswer, Expanded, HeldBy, ListPaging,
-    ShownRow, browse_as, collapse_target, descendant_permit, dropped_with, expand_answer,
-    hierarchy_permit, list_holding, may_ask_page,
+    BrowserContext, ChildLink, CollapseTarget, ExpandAnswer, Expanded, HeldBy, JoinAnswer,
+    ListPaging, OpenAnswer, SelectedChild, ShownRow, browse_as, collapse_target, descendant_permit,
+    dropped_with, expand_answer, hierarchy_permit, join_answer, list_holding, may_ask_page,
+    open_answer, select_asks_page,
 };
 use kyubi_feature_api::host::{HostError, HostRequest};
 use kyubi_matrix::account::actor::{Command, Tab};
@@ -70,6 +72,19 @@ use crate::views::ViewKind;
 
 /// The ID of the module whose resolution enables the view.
 const MODULE: &str = "spaces";
+
+/// A child's membership as the core names it (SH-15): the variant of the
+/// same name, and none for a room the account's client does not hold.
+const fn core_membership(membership: Membership) -> Option<CoreMembership> {
+    match membership {
+        Membership::Joined => Some(CoreMembership::Joined),
+        Membership::Invited => Some(CoreMembership::Invited),
+        Membership::Knocked => Some(CoreMembership::Knocked),
+        Membership::Left => Some(CoreMembership::Left),
+        Membership::Banned => Some(CoreMembership::Banned),
+        Membership::None => None,
+    }
+}
 
 /// One space browser's state, by its context key. The browser's number on
 /// the account's actor is that key.
@@ -1115,18 +1130,18 @@ impl Workspace {
     }
 
     /// Moves a browser's selection by one child (NV-2); reaching the last
-    /// child loads the next page.
+    /// child loads the next page (the core's `select_asks_page`, SH-14).
     fn browser_select(&mut self, context: u64, step: Step, cx: &mut Context<'_, Self>) {
-        let at_end = if let Some(ui) = self.browsers.get_mut(&context) {
-            let len = ui.shown().len();
-            ui.selection = move_in(Some(ui.selection), len, step).unwrap_or(0);
+        let asks = if let Some(ui) = self.browsers.get_mut(&context) {
+            let shown = ui.shown().len();
+            ui.selection = move_in(Some(ui.selection), shown, step).unwrap_or(0);
             ui.confirm = None;
             ui.preview = None;
-            ui.selection + 1 >= len
+            select_asks_page(ui.selection, shown)
         } else {
             false
         };
-        if at_end {
+        if asks {
             self.page(context, cx);
         }
         self.data_revision += 1;
@@ -1142,51 +1157,72 @@ impl Workspace {
         })
     }
 
-    /// `spaces::Open`: a subspace opens in a browser of its own, a joined
-    /// room's timeline opens through the panel's account, and an unjoined
-    /// room asks to join first.
+    /// The selected row of browser `context` with the browsing account, and
+    /// the row as the core reads it (SH-15), or none without a selection.
+    fn selected_child(&self, context: u64) -> (Option<(usize, SpaceChild)>, Option<SelectedChild>) {
+        let found = self
+            .browsers
+            .get(&context)
+            .and_then(|ui| ui.selected().map(|s| (ui.account, s.child.clone())));
+        let selected = found.as_ref().map(|(_, child)| SelectedChild {
+            is_space: child.is_space,
+            membership: core_membership(child.membership),
+        });
+        (found, selected)
+    }
+
+    /// `spaces::Open`: does what the core's `open_answer` says (SH-15): a
+    /// subspace opens in a browser of its own, a joined room's timeline
+    /// opens through the panel's account, and any other room asks to join
+    /// first.
     fn browser_open(
         &mut self,
         context: u64,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Result<(), HostError> {
-        let Some((account, child)) = self
-            .browsers
-            .get(&context)
-            .and_then(|ui| ui.selected().map(|s| (ui.account, s.child.clone())))
-        else {
-            self.refuse("Refused: no room selected", cx);
-            return Err(HostError::NothingSelected);
-        };
-        if child.is_space {
-            let from = self.browser_panel(context).ok_or(HostError::NotHere)?;
-            self.open_browser(from, account, child.room, window, cx)
-        } else if child.membership == Membership::Joined {
-            self.open_room(account, child.room, OpenKind::Target, window, cx);
-            Ok(())
-        } else {
-            self.ask_join(context, child.room, cx);
-            Ok(())
+        let (found, selected) = self.selected_child(context);
+        match (open_answer(selected), found) {
+            (OpenAnswer::Browser, Some((account, child))) => {
+                let from = self.browser_panel(context).ok_or(HostError::NotHere)?;
+                self.open_browser(from, account, child.room, window, cx)
+            }
+            (OpenAnswer::Timeline, Some((account, child))) => {
+                self.open_room(account, child.room, OpenKind::Target, window, cx);
+                Ok(())
+            }
+            (OpenAnswer::AskJoin, Some((_, child))) => {
+                self.ask_join(context, child.room, cx);
+                Ok(())
+            }
+            // The core answers `NothingSelected` exactly when no row is.
+            (OpenAnswer::NothingSelected, _) | (_, None) => {
+                self.refuse("Refused: no room selected", cx);
+                Err(HostError::NothingSelected)
+            }
         }
     }
 
-    /// `spaces::Join`: asks before joining, showing the account.
+    /// `spaces::Join`: does what the core's `join_answer` says (SH-15):
+    /// asks before joining, showing the account, and refuses a room the
+    /// account has joined.
     fn browser_join(&mut self, context: u64, cx: &mut Context<'_, Self>) -> Result<(), HostError> {
-        let Some(child) = self
-            .browsers
-            .get(&context)
-            .and_then(|ui| ui.selected().map(|s| s.child.clone()))
-        else {
-            self.refuse("Refused: no room selected", cx);
-            return Err(HostError::NothingSelected);
-        };
-        if child.membership == Membership::Joined {
-            self.refuse("Refused: the account has joined it already", cx);
-            return Err(HostError::NotHere);
+        let (found, selected) = self.selected_child(context);
+        match (join_answer(selected), found) {
+            (JoinAnswer::AskJoin, Some((_, child))) => {
+                self.ask_join(context, child.room, cx);
+                Ok(())
+            }
+            (JoinAnswer::AlreadyJoined, Some(_)) => {
+                self.refuse("Refused: the account has joined it already", cx);
+                Err(HostError::NotHere)
+            }
+            // The core answers `NothingSelected` exactly when no row is.
+            (JoinAnswer::NothingSelected, _) | (_, None) => {
+                self.refuse("Refused: no room selected", cx);
+                Err(HostError::NothingSelected)
+            }
         }
-        self.ask_join(context, child.room, cx);
-        Ok(())
     }
 
     fn ask_join(&mut self, context: u64, room: RoomKey, cx: &mut Context<'_, Self>) {
