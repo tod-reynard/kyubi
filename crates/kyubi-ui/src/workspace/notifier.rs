@@ -29,17 +29,23 @@
 //! "Do not disturb" (`notifications::DoNotDisturb`, `space n d`) is the
 //! session toggle of `notifications.enabled` that configuration.md
 //! describes: while it is set the setting reads off for every context, so
-//! the core answers `Silent(Disabled)`. The window title shows the core's
+//! the core answers `Silent(Disabled)`. One with `minutes` is timed:
+//! whether it still holds is the core's `dnd_holds` (NT-17), asked by the
+//! toggle, the snapshot and a process-wide task that asks again every
+//! [`DND_TICK`] and ends the session toggle once it no longer holds. Its
+//! times are milliseconds on GPUI's executor clock, which never runs
+//! backwards and which tests move. The window title shows the core's
 //! `badge_total` over the window's accounts.
 //!
 //! What it posts goes out through `crate::notify::post`, which an
 //! automation session withholds from the operating system and counts.
 
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
-use gpui::{App, Context, SharedString, SystemNotification, Window};
+use gpui::{App, Context, Global, SharedString, SystemNotification, Task, Window};
 use kyubi_core::layout::{AcctRef, OpenKind};
-use kyubi_core::notify::{AccountCounts, badge_total};
+use kyubi_core::notify::{AccountCounts, DoNotDisturb, badge_total, dnd_holds};
 use kyubi_core::notify::{EventFacts, NotifyAnswer, Shown, decide_notification, posted_text};
 use kyubi_matrix::account::notify::NotifyFacts;
 use kyubi_matrix::account::rows::RoomKey;
@@ -142,11 +148,97 @@ impl Notifier {
 /// The setting "do not disturb" toggles for the session.
 const ENABLED: &str = "notifications.enabled";
 
-/// Whether "do not disturb" is on: the session toggle of
-/// `notifications.enabled` is set.
+/// How often the process asks the core whether a timed "do not disturb"
+/// still holds, so it ends at most this long after its last minute.
+pub(crate) const DND_TICK: Duration = Duration::from_secs(10);
+
+/// The "do not disturb" this process set with the session toggle, and the
+/// clock it is timed by. Process-wide, as the session layer is.
+#[derive(Default)]
+pub(crate) struct DndState {
+    /// What `notifications::DoNotDisturb` set; none when it set nothing
+    /// or ended it.
+    set: Option<DoNotDisturb>,
+    /// The clock's origin: a time is the milliseconds since it.
+    origin: Option<Instant>,
+    /// The task that ends a timed one.
+    timer: Option<Task<()>>,
+}
+
+impl Global for DndState {}
+
+/// Now, in milliseconds since the clock's origin; 0 before it has one.
+fn clock_now(cx: &App) -> u64 {
+    let now = cx.background_executor().now();
+    cx.try_global::<DndState>()
+        .and_then(|s| s.origin)
+        .map_or(0, |origin| millis(now.saturating_duration_since(origin)))
+}
+
+/// Now, in milliseconds since the clock's origin, which it sets on first
+/// use.
+fn clock_start(cx: &mut App) -> u64 {
+    let now = cx.background_executor().now();
+    let origin = *cx.default_global::<DndState>().origin.get_or_insert(now);
+    millis(now.saturating_duration_since(origin))
+}
+
+fn millis(d: Duration) -> u64 {
+    u64::try_from(d.as_millis()).unwrap_or(u64::MAX)
+}
+
+/// The "do not disturb" in force, as the core reads it: none while the
+/// session toggle is unset; while it is set, what the action set, or one
+/// without an end where the toggle was set some other way.
+fn current(cx: &App) -> DoNotDisturb {
+    let toggled = cx
+        .try_global::<SettingsGlobal>()
+        .is_some_and(|s| s.0.session_toggle(ENABLED).is_some());
+    if !toggled {
+        return DoNotDisturb::Off;
+    }
+    cx.try_global::<DndState>()
+        .and_then(|s| s.set)
+        .unwrap_or(DoNotDisturb::UntilExit)
+}
+
+/// Whether "do not disturb" holds now: the core's `dnd_holds` (NT-17)
+/// over the one in force.
 pub(super) fn do_not_disturb(cx: &App) -> bool {
-    cx.try_global::<SettingsGlobal>()
-        .is_some_and(|s| s.0.session_toggle(ENABLED).is_some())
+    dnd_holds(current(cx), clock_now(cx))
+}
+
+/// Ends the session toggle of a timed "do not disturb" that no longer
+/// holds (NT-17). Returns whether no timed one is left to watch.
+pub(crate) fn end_if_over(cx: &mut App) -> bool {
+    let set = cx.try_global::<DndState>().and_then(|s| s.set);
+    if !matches!(set, Some(DoNotDisturb::Timed { .. })) {
+        return true;
+    }
+    if do_not_disturb(cx) {
+        return false;
+    }
+    if cx.has_global::<SettingsGlobal>() {
+        cx.global_mut::<SettingsGlobal>().0.clear_session(ENABLED);
+    }
+    cx.default_global::<DndState>().set = None;
+    cx.refresh_windows();
+    true
+}
+
+/// Starts the task that ends a timed "do not disturb", replacing any
+/// earlier one. It runs only while one is timed, so a test's
+/// `run_until_parked` moves the clock to its end.
+fn watch_timed(cx: &mut App) {
+    let task = cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor().timer(DND_TICK).await;
+            if cx.update(end_if_over) {
+                break;
+            }
+        }
+    });
+    cx.default_global::<DndState>().timer = Some(task);
 }
 
 /// Whether `notifications.muted` resolves `true` for account `acct` at
@@ -219,27 +311,63 @@ impl Workspace {
         cx.notify();
     }
 
-    /// `notifications::DoNotDisturb`: sets the session toggle that turns
-    /// `notifications.enabled` off, or ends it, and says which.
-    pub(super) fn toggle_do_not_disturb(&mut self, cx: &mut Context<'_, Self>) {
+    /// `notifications::DoNotDisturb`: without `minutes`, sets the session
+    /// toggle that turns `notifications.enabled` off until kyubi exits, or
+    /// ends it; with them, sets it for that many minutes from now, ended
+    /// by the process's timer once the core's `dnd_holds` says it no
+    /// longer holds (NT-17). It says which in the status line.
+    pub(super) fn toggle_do_not_disturb(
+        &mut self,
+        minutes: Option<u64>,
+        cx: &mut Context<'_, Self>,
+    ) {
         if !cx.has_global::<SettingsGlobal>() {
             self.status = Some("Refused: settings are not loaded".into());
             cx.notify();
             return;
         }
-        let on = do_not_disturb(cx);
+        let now = clock_start(cx);
+        let wanted = match minutes {
+            None if do_not_disturb(cx) => DoNotDisturb::Off,
+            None => DoNotDisturb::UntilExit,
+            Some(minutes) => DoNotDisturb::Timed {
+                set_at: now,
+                minutes,
+            },
+        };
+        // A timed one that would not hold even now has no length (NT-17).
+        if matches!(wanted, DoNotDisturb::Timed { .. }) && !dnd_holds(wanted, now) {
+            self.status = Some("Refused: a do not disturb needs at least one minute".into());
+            cx.notify();
+            return;
+        }
         let settings = &mut cx.global_mut::<SettingsGlobal>().0;
-        let set = if on {
+        let set = if wanted == DoNotDisturb::Off {
             settings.clear_session(ENABLED);
             Ok(())
         } else {
             settings.set_session(ENABLED, serde_json::Value::Bool(false))
         };
         match set {
-            Ok(()) if on => self.notice = Some("Do not disturb: off".into()),
             Ok(()) => {
-                self.notice = Some("Do not disturb: on until kyubi exits".into());
-                self.notifications_settings_changed(cx);
+                let state = cx.default_global::<DndState>();
+                state.set = (wanted != DoNotDisturb::Off).then_some(wanted);
+                state.timer = None;
+                match (wanted, minutes) {
+                    (DoNotDisturb::Off, _) => {
+                        self.notice = Some("Do not disturb: off".into());
+                    }
+                    (_, Some(minutes)) => {
+                        self.notice =
+                            Some(format!("Do not disturb: on for {minutes} minutes").into());
+                        watch_timed(cx);
+                        self.notifications_settings_changed(cx);
+                    }
+                    (_, None) => {
+                        self.notice = Some("Do not disturb: on until kyubi exits".into());
+                        self.notifications_settings_changed(cx);
+                    }
+                }
             }
             Err(_) => {
                 self.status = Some("Refused: a policy keeps notifications on".into());
