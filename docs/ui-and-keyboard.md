@@ -1969,9 +1969,9 @@ model is `members` (automation protocol 13): the account, the room,
 `state`, `membership`, `filter`, the members listed in the view's order
 (`ref` `user:<k>`, the display name, `own`, `membership`, `power`,
 `role`), `selected` and the report dialog. In the `standard` preset the
-bare keys above are not bound: `enter` opens the direct room, the
-filter field's `escape` and `enter` are the same, and the palette runs
-the rest.
+bare keys above are not bound: `enter` opens the direct room, the filter
+field's `escape` and `enter` are the same, and the palette runs the
+rest.
 
 *Built (2026-12-07):* the event panel
 ([D68](architecture.md#decision-records)). `timeline::GoToPinned` on a
