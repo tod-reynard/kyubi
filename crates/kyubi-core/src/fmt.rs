@@ -3928,3 +3928,103 @@ impl fmt::Debug for crate::ctl::Dialogs {
             .finish()
     }
 }
+
+// The timeline's list (TL-1 to TL-14): places, counts, interned row keys
+// and flags.
+impl fmt::Debug for crate::timeline_list::ListRow {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ListRow")
+            .field("key", &self.key)
+            .field("kind", &self.kind)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::timeline_list::ListDiff {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Append { count } => f.debug_struct("Append").field("count", count).finish(),
+            Self::Clear => f.write_str("Clear"),
+            Self::PushFront => f.write_str("PushFront"),
+            Self::PushBack => f.write_str("PushBack"),
+            Self::PopFront => f.write_str("PopFront"),
+            Self::PopBack => f.write_str("PopBack"),
+            Self::Insert { index } => f.debug_struct("Insert").field("index", index).finish(),
+            Self::Set { index } => f.debug_struct("Set").field("index", index).finish(),
+            Self::Remove { index } => f.debug_struct("Remove").field("index", index).finish(),
+            Self::Truncate { length } => {
+                f.debug_struct("Truncate").field("length", length).finish()
+            }
+            Self::Reset { count } => f.debug_struct("Reset").field("count", count).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::timeline_list::ListCall {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Splice { start, end, count } => f
+                .debug_struct("Splice")
+                .field("start", start)
+                .field("end", end)
+                .field("count", count)
+                .finish(),
+            Self::Replace { index } => f.debug_struct("Replace").field("index", index).finish(),
+            Self::Reset { count } => f.debug_struct("Reset").field("count", count).finish(),
+            Self::Nothing => f.write_str("Nothing"),
+            Self::Unfit => f.write_str("Unfit"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::timeline_list::ListStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ListStep")
+            .field("call", &self.call)
+            .field("len", &self.len)
+            .finish()
+    }
+}
+
+debug_variants!(crate::timeline_list::Move {
+    Next,
+    Prev,
+    Oldest,
+    Newest,
+});
+
+impl fmt::Debug for crate::timeline_list::Selected {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Selected")
+            .field("place", &self.place)
+            .field("newest", &self.newest)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::timeline_list::PageSeen {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PageSeen")
+            .field("first_visible", &self.first_visible)
+            .field("selected", &self.selected)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::timeline_list::PageOutcome {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Loaded { reached_start } => f
+                .debug_struct("Loaded")
+                .field("reached_start", reached_start)
+                .finish(),
+            Self::Failed => f.write_str("Failed"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::timeline_list::PageWatch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PageWatch").finish_non_exhaustive()
+    }
+}

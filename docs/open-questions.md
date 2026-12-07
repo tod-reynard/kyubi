@@ -889,6 +889,30 @@ document in brackets at the end of an entry is the one that raised it.
   would replay another worktree's build
   ([One target directory per worktree](testing-and-automation.md#one-target-directory-per-worktree),
   with the measurements).
+- **Q157. Does a timeline that has focus always have a selected row?**
+  ui-and-keyboard.md proposes that "one event row is always selected and
+  holds focus" while the timeline has focus. As built, a timeline panel
+  has no selection until `j` or `k` is pressed. The timeline list's
+  specification (TL-10, 2026-12-07) never selects a row by itself: a
+  change of the rows moves the selection only to a row the list held
+  before, so a list that is cleared, or reset under new keys, is left
+  without a selection, and the rows that arrive afterwards select
+  nothing. Should a focused timeline without a selection take the newest
+  row by itself, when it gains focus and again when rows arrive? If so,
+  should a selection that rests on the newest row move on to a new
+  message, so that the list keeps following its tail? The core can
+  answer either way with what it has (`move_selection` with `Newest`);
+  the rule for when the panel asks is what is open. [verification.md,
+  ui-and-keyboard.md]
+
+- **Q158. Where does `j` go in a timeline with no selection?** As built,
+  the timeline's `j` and `k` use the navigator's rule (NV-5): from no
+  selection `j` selects the first row, which in a timeline is the oldest
+  loaded one, and `k` the newest. The timeline list's specification
+  (TL-6, 2026-12-07) sends both to the newest row: once the timeline
+  scrolls, the oldest loaded row is far above the screen, and selecting
+  it would jump there and ask for older rows. Confirm, or name another
+  rule. [verification.md]
 
 ## Settled by a test or prototype
 

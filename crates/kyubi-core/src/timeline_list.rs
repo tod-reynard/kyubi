@@ -1,0 +1,1434 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The timeline's list: which `ListState` call follows each diff of a
+//! timeline's rows, where the selection goes, and when the panel asks for
+//! older rows.
+//!
+//! Component 36 of [verification.md](../../../docs/verification.md),
+//! properties TL-1 to TL-14. A timeline panel keeps a mirror of its
+//! timeline's rows and a GPUI `ListState` with one item for each row of the
+//! mirror, drawn or not
+//! ([ui-and-keyboard.md](../../../docs/ui-and-keyboard.md#the-timeline)).
+//! The shell converts and carries out; what it does is decided here (D15):
+//!
+//! - [`list_call`] gives the call on the list for one diff of the mirror, by
+//!   the variants of `eyeball_im::VectorDiff`, and the number of rows after
+//!   it. The shell asks before it applies the diff to the mirror, and a diff
+//!   that does not fit the list is applied to neither (TL-1 to TL-3).
+//! - [`selection_place`] says where the selected row stands in the list,
+//!   and [`move_selection`] where the selection goes on a key: to the next
+//!   or the previous row the selection may rest on (KS-35), or to the oldest
+//!   or the newest (TL-4 to TL-7).
+//! - [`selection_after`] says where the selection stands once the rows have
+//!   changed: on its own row wherever that now is, or on the nearest row
+//!   that is left when its own is gone (TL-8 to TL-10).
+//! - [`PageWatch`] says when the panel asks its account's actor for older
+//!   rows: while the first row on screen or the selected row is among the
+//!   first [`PAGE_THRESHOLD`], one request at a time, and never once the
+//!   start of the timeline is reached (TL-11 to TL-13).
+//!
+//! Rows are named by the shell's interned keys, never by an event ID.
+use crate::key_pool::{RowKind, selectable};
+use vstd::prelude::*;
+
+verus! {
+
+/// TL-3. Whether a diff fits a list of `len` rows: eyeball-im applies it
+/// without a panic (an insert at a place up to the end, a set or a remove
+/// at a place the list holds), and the list it leaves has a length a
+/// `usize` holds.
+pub closed spec fn spec_fits(len: usize, diff: ListDiff) -> bool {
+    match diff {
+        ListDiff::Append { count } => len + count <= usize::MAX,
+        ListDiff::PushFront | ListDiff::PushBack => len < usize::MAX,
+        ListDiff::Insert { index } => index <= len && len < usize::MAX,
+        ListDiff::Set { index } | ListDiff::Remove { index } => index < len,
+        ListDiff::Clear
+        | ListDiff::PopFront
+        | ListDiff::PopBack
+        | ListDiff::Truncate { .. }
+        | ListDiff::Reset { .. } => true,
+    }
+}
+
+/// TL-1. The call on a list of `len` rows for one diff: the table of
+/// [ui-and-keyboard.md](../../../docs/ui-and-keyboard.md#applying-vectordiffs).
+/// A diff that does not fit is refused. A pop of an empty list and a
+/// truncation that cuts nothing call nothing.
+pub closed spec fn spec_list_call(len: usize, diff: ListDiff) -> ListCall {
+    if !spec_fits(len, diff) {
+        ListCall::Unfit
+    } else {
+        match diff {
+            ListDiff::Append { count } => ListCall::Splice { start: len, end: len, count },
+            ListDiff::Clear => ListCall::Reset { count: 0 },
+            ListDiff::PushFront => ListCall::Splice { start: 0, end: 0, count: 1 },
+            ListDiff::PushBack => ListCall::Splice { start: len, end: len, count: 1 },
+            ListDiff::PopFront => if len == 0 {
+                ListCall::Nothing
+            } else {
+                ListCall::Splice { start: 0, end: 1, count: 0 }
+            },
+            ListDiff::PopBack => if len == 0 {
+                ListCall::Nothing
+            } else {
+                ListCall::Splice { start: (len - 1) as usize, end: len, count: 0 }
+            },
+            ListDiff::Insert { index } => ListCall::Splice { start: index, end: index, count: 1 },
+            ListDiff::Set { index } => ListCall::Replace { index },
+            ListDiff::Remove { index } => ListCall::Splice {
+                start: index,
+                end: (index + 1) as usize,
+                count: 0,
+            },
+            ListDiff::Truncate { length } => if length >= len {
+                ListCall::Nothing
+            } else {
+                ListCall::Splice { start: length, end: len, count: 0 }
+            },
+            ListDiff::Reset { count } => ListCall::Reset { count },
+        }
+    }
+}
+
+/// TL-2. The number of rows a list of `len` rows holds after a diff: what
+/// the call for it leaves.
+pub closed spec fn spec_len_after(len: usize, diff: ListDiff) -> usize {
+    match spec_list_call(len, diff) {
+        ListCall::Splice { start, end, count } => (len - (end - start) + count) as usize,
+        ListCall::Reset { count } => count,
+        ListCall::Replace { .. } | ListCall::Nothing | ListCall::Unfit => len,
+    }
+}
+
+/// TL-2. Whether `rows` are rows a diff can carry: as many as an append or a
+/// reset says, one for a push, an insert or a set, and none for the others.
+pub closed spec fn spec_carried(diff: ListDiff, rows: Seq<u64>) -> bool {
+    match diff {
+        ListDiff::Append { count } | ListDiff::Reset { count } => rows.len() == count,
+        ListDiff::PushFront
+        | ListDiff::PushBack
+        | ListDiff::Insert { .. }
+        | ListDiff::Set { .. } => rows.len() == 1,
+        ListDiff::Clear
+        | ListDiff::PopFront
+        | ListDiff::PopBack
+        | ListDiff::Remove { .. }
+        | ListDiff::Truncate { .. } => rows.len() == 0,
+    }
+}
+
+/// TL-2. A list of rows, by their keys, after eyeball-im applies a diff that
+/// fits it (`VectorDiff::apply`, eyeball-im 0.9.1). `rows` are the rows the
+/// diff carries.
+pub closed spec fn spec_applied(list: Seq<u64>, diff: ListDiff, rows: Seq<u64>) -> Seq<u64> {
+    match diff {
+        ListDiff::Append { .. } | ListDiff::PushBack => list + rows,
+        ListDiff::Clear => Seq::empty(),
+        ListDiff::PushFront => rows + list,
+        ListDiff::PopFront => if list.len() == 0 {
+            list
+        } else {
+            list.subrange(1, list.len() as int)
+        },
+        ListDiff::PopBack => if list.len() == 0 {
+            list
+        } else {
+            list.subrange(0, list.len() - 1)
+        },
+        ListDiff::Insert { index } => list.subrange(0, index as int) + rows + list.subrange(
+            index as int,
+            list.len() as int,
+        ),
+        ListDiff::Set { index } => list.subrange(0, index as int) + rows + list.subrange(
+            index + 1,
+            list.len() as int,
+        ),
+        ListDiff::Remove { index } => list.subrange(0, index as int) + list.subrange(
+            index + 1,
+            list.len() as int,
+        ),
+        ListDiff::Truncate { length } => if length >= list.len() {
+            list
+        } else {
+            list.subrange(0, length as int)
+        },
+        ListDiff::Reset { .. } => rows,
+    }
+}
+
+/// TL-2. A list of rows, by their keys, after a call: a splice puts the new
+/// rows in place of the rows of its range and leaves every other row where
+/// it stood before or after them; a reset leaves the new rows alone; and
+/// without a call the list is what it was.
+pub closed spec fn spec_called(list: Seq<u64>, call: ListCall, rows: Seq<u64>) -> Seq<u64> {
+    match call {
+        ListCall::Splice { start, end, .. } => list.subrange(0, start as int) + rows
+            + list.subrange(end as int, list.len() as int),
+        ListCall::Replace { index } => list.subrange(0, index as int) + rows + list.subrange(
+            index + 1,
+            list.len() as int,
+        ),
+        ListCall::Reset { .. } => rows,
+        ListCall::Nothing | ListCall::Unfit => list,
+    }
+}
+
+/// TL-4. Whether the selection may rest on the row at a place of a list:
+/// the list holds the place, and the row there is one the core's
+/// `selectable` takes (KS-35).
+pub closed spec fn spec_rests(rows: Seq<ListRow>, at: int) -> bool {
+    0 <= at < rows.len() && crate::key_pool::spec_selectable(rows[at].kind)
+}
+
+/// TL-4. The place of the row a selection names, among the first `n` rows of
+/// a list: the first row with the key `key` on which the selection may
+/// rest, or none.
+pub closed spec fn spec_place_of(rows: Seq<ListRow>, key: u64, n: nat) -> Option<int>
+    decreases n,
+{
+    if n == 0 || n > rows.len() {
+        None
+    } else {
+        let before = spec_place_of(rows, key, (n - 1) as nat);
+        if before is Some {
+            before
+        } else if rows[n - 1].key == key && spec_rests(rows, n - 1) {
+            Some(n - 1)
+        } else {
+            None
+        }
+    }
+}
+
+/// TL-5. The first place at or after `from` on which the selection may
+/// rest, or none.
+pub closed spec fn spec_rest_from(rows: Seq<ListRow>, from: int) -> Option<int>
+    decreases rows.len() - from,
+{
+    if from < 0 || from >= rows.len() {
+        None
+    } else if spec_rests(rows, from) {
+        Some(from)
+    } else {
+        spec_rest_from(rows, from + 1)
+    }
+}
+
+/// TL-5. The last place before `before` on which the selection may rest, or
+/// none.
+pub closed spec fn spec_rest_before(rows: Seq<ListRow>, before: int) -> Option<int>
+    decreases before,
+{
+    if before <= 0 || before > rows.len() {
+        None
+    } else if spec_rests(rows, before - 1) {
+        Some(before - 1)
+    } else {
+        spec_rest_before(rows, before - 1)
+    }
+}
+
+/// TL-4. The place of the selected row in a list, or none when nothing is
+/// selected or the list holds no row the selection names.
+pub closed spec fn spec_selected_place(rows: Seq<ListRow>, selected: Option<u64>) -> Option<int> {
+    match selected {
+        Some(key) => spec_place_of(rows, key, rows.len()),
+        None => None,
+    }
+}
+
+/// TL-5 to TL-7. Where the selection of a list goes on a move, by its
+/// place. `Oldest` and `Newest` go to the first and the last row the
+/// selection may rest on. `Next` and `Prev` go to the nearest such row after
+/// and before the selected one, and stay where there is none. With nothing
+/// selected, `Next` and `Prev` go where `Newest` goes.
+pub closed spec fn spec_move(rows: Seq<ListRow>, selected: Option<u64>, step: Move) -> Option<int> {
+    let newest = spec_rest_before(rows, rows.len() as int);
+    match step {
+        Move::Oldest => spec_rest_from(rows, 0),
+        Move::Newest => newest,
+        Move::Next => match spec_selected_place(rows, selected) {
+            Some(at) => match spec_rest_from(rows, at + 1) {
+                Some(next) => Some(next),
+                None => Some(at),
+            },
+            None => newest,
+        },
+        Move::Prev => match spec_selected_place(rows, selected) {
+            Some(at) => match spec_rest_before(rows, at) {
+                Some(prev) => Some(prev),
+                None => Some(at),
+            },
+            None => newest,
+        },
+    }
+}
+
+/// TL-9. The first place among the first `n` keys of a list that holds
+/// `key`, or none.
+pub closed spec fn spec_key_place(keys: Seq<u64>, key: u64, n: nat) -> Option<int>
+    decreases n,
+{
+    if n == 0 || n > keys.len() {
+        None
+    } else {
+        let before = spec_key_place(keys, key, (n - 1) as nat);
+        if before is Some {
+            before
+        } else if keys[n - 1] == key {
+            Some(n - 1)
+        } else {
+            None
+        }
+    }
+}
+
+/// TL-9. The nearest row at or after the place `from` of the list as it was
+/// that is left in the list as it is, by its place there: the first of
+/// `before`'s keys from `from` on that a row of `after` has on which the
+/// selection may rest.
+pub closed spec fn spec_left_from(before: Seq<u64>, after: Seq<ListRow>, from: int) -> Option<int>
+    decreases before.len() - from,
+{
+    if from < 0 || from >= before.len() {
+        None
+    } else {
+        match spec_place_of(after, before[from], after.len()) {
+            Some(at) => Some(at),
+            None => spec_left_from(before, after, from + 1),
+        }
+    }
+}
+
+/// TL-9. The nearest row before the place `to` of the list as it was that
+/// is left in the list as it is, by its place there.
+pub closed spec fn spec_left_before(before: Seq<u64>, after: Seq<ListRow>, to: int) -> Option<int>
+    decreases to,
+{
+    if to <= 0 || to > before.len() {
+        None
+    } else {
+        match spec_place_of(after, before[to - 1], after.len()) {
+            Some(at) => Some(at),
+            None => spec_left_before(before, after, to - 1),
+        }
+    }
+}
+
+/// TL-8 to TL-10. Where the selection stands once a list's rows have
+/// changed, by its place in the list as it is. `before` holds the keys of
+/// the list as it was, in order, and `after` the rows as they are. Nothing
+/// selected stays nothing. A selected row that is still listed, and still
+/// one the selection may rest on, stays selected wherever it stands. When
+/// it is not, the selection goes to the nearest row after its old place
+/// that is left, then to the nearest before it, and to none when no row is
+/// left or the list as it was did not hold the selected row.
+pub closed spec fn spec_selection_after(
+    before: Seq<u64>,
+    after: Seq<ListRow>,
+    selected: Option<u64>,
+) -> Option<int> {
+    match selected {
+        None => None,
+        Some(key) => match spec_place_of(after, key, after.len()) {
+            Some(at) => Some(at),
+            None => match spec_key_place(before, key, before.len()) {
+                None => None,
+                Some(was) => match spec_left_from(before, after, was + 1) {
+                    Some(at) => Some(at),
+                    None => spec_left_before(before, after, was),
+                },
+            },
+        },
+    }
+}
+
+/// TL-11. Whether what a panel shows is near the start of its list: the
+/// first row on screen, or the selected row, is among the first
+/// [`PAGE_THRESHOLD`] rows.
+pub closed spec fn spec_near_start(seen: PageSeen) -> bool {
+    (seen.first_visible matches Some(place) && place < PAGE_THRESHOLD) || (
+    seen.selected matches Some(place) && place < PAGE_THRESHOLD)
+}
+
+/// TL-11. Whether a page of older rows is asked for: no request is
+/// outstanding, the start of the timeline is not reached, and what the
+/// panel shows is near the start of its list.
+pub closed spec fn spec_page_due(watch: PageModel, seen: PageSeen) -> bool {
+    !watch.outstanding && !watch.start_reached && spec_near_start(seen)
+}
+
+/// TL-11, TL-12. A watch after one look at the panel: a request is
+/// outstanding once one is asked for, and the watch is otherwise as it was.
+pub closed spec fn spec_page_step(watch: PageModel, seen: PageSeen) -> PageModel {
+    if spec_page_due(watch, seen) {
+        PageModel { outstanding: true, start_reached: false, stale: false }
+    } else {
+        watch
+    }
+}
+
+/// TL-12, TL-13. A watch after the actor answered. An answer to an
+/// outstanding request ends it, and marks the start reached when the answer
+/// says so and the list was not replaced since the request. An answer
+/// nobody waits for changes nothing.
+pub closed spec fn spec_page_answered(watch: PageModel, outcome: PageOutcome) -> PageModel {
+    if !watch.outstanding {
+        watch
+    } else {
+        PageModel {
+            outstanding: false,
+            start_reached: watch.start_reached || (!watch.stale && outcome == PageOutcome::Loaded {
+                reached_start: true,
+            }),
+            stale: false,
+        }
+    }
+}
+
+/// TL-13. A watch after the list was replaced: the start is not reached any
+/// more, and the answer to a request that is outstanding is stale.
+pub closed spec fn spec_page_replaced(watch: PageModel) -> PageModel {
+    PageModel { outstanding: watch.outstanding, start_reached: false, stale: watch.outstanding }
+}
+
+/// How many rows from the start of its list a panel's first row on screen
+/// or its selected row may stand before the panel asks for older rows
+/// (TL-11): fewer than this many rows stand before it.
+pub const PAGE_THRESHOLD: usize = 10;
+
+/// One row of a timeline's list, as far as the selection reads it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ListRow {
+    /// The row's stable key in its timeline, an interned integer.
+    pub key: u64,
+    /// What the row shows (KS-35).
+    pub kind: RowKind,
+}
+
+/// One diff of a timeline's list, by the names of `eyeball_im::VectorDiff`'s
+/// variants (eyeball-im 0.9.1), with the places and the counts it carries.
+/// The rows it carries stay in the shell.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ListDiff {
+    /// `VectorDiff::Append`.
+    Append {
+        /// How many rows it appends.
+        count: usize,
+    },
+    /// `VectorDiff::Clear`.
+    Clear,
+    /// `VectorDiff::PushFront`.
+    PushFront,
+    /// `VectorDiff::PushBack`.
+    PushBack,
+    /// `VectorDiff::PopFront`.
+    PopFront,
+    /// `VectorDiff::PopBack`.
+    PopBack,
+    /// `VectorDiff::Insert`.
+    Insert {
+        /// The place of the new row.
+        index: usize,
+    },
+    /// `VectorDiff::Set`.
+    Set {
+        /// The place of the row that is replaced.
+        index: usize,
+    },
+    /// `VectorDiff::Remove`.
+    Remove {
+        /// The place of the row that is removed.
+        index: usize,
+    },
+    /// `VectorDiff::Truncate`.
+    Truncate {
+        /// How many rows remain.
+        length: usize,
+    },
+    /// `VectorDiff::Reset`.
+    Reset {
+        /// How many rows the new list holds.
+        count: usize,
+    },
+}
+
+/// What the shell does with a panel's `ListState` for one diff (TL-1), by
+/// the names of GPUI's calls (`gpui-pre` 0.3.14, `src/elements/list.rs`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ListCall {
+    /// `splice(start..end, count)`: the rows of the range give way to
+    /// `count` new ones.
+    Splice {
+        /// The first place of the range.
+        start: usize,
+        /// The place after the range's last.
+        end: usize,
+        /// How many rows take the range's place.
+        count: usize,
+    },
+    /// `splice_focusable(index..index + 1, [handle])`: the row at `index` is
+    /// replaced by one row, which takes the focus handle the replaced row
+    /// held, if it held one.
+    Replace {
+        /// The place of the row.
+        index: usize,
+    },
+    /// `reset(count)`: the whole list gives way to `count` rows.
+    Reset {
+        /// How many rows the list holds afterwards.
+        count: usize,
+    },
+    /// No call: the diff changes nothing. The shell applies it to its
+    /// mirror, where it changes nothing either.
+    Nothing,
+    /// No call, and the diff is not applied to the mirror: it names a place
+    /// the list does not hold, so the stream is out of step with the list.
+    Unfit,
+}
+
+/// The answer for one diff.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ListStep {
+    /// The call on the list.
+    pub call: ListCall,
+    /// How many rows the list holds afterwards, to ask the next diff's call
+    /// with.
+    pub len: usize,
+}
+
+/// One move of a timeline's selection.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Move {
+    /// To the next row, the one below (`j`).
+    Next,
+    /// To the previous row, the one above (`k`).
+    Prev,
+    /// To the oldest loaded row (`g g`).
+    Oldest,
+    /// To the newest row (`shift-g`).
+    Newest,
+}
+
+/// Where a timeline's selection rests.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Selected {
+    /// The place of the selected row in the list.
+    pub place: usize,
+    /// Whether it is the newest row the selection may rest on: no such row
+    /// stands after it. The list follows its tail only then.
+    pub newest: bool,
+}
+
+/// What a panel shows, for the back-pagination trigger.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct PageSeen {
+    /// The place of the first row on screen, when the list has said so.
+    pub first_visible: Option<usize>,
+    /// The place of the selected row, when one is selected.
+    pub selected: Option<usize>,
+}
+
+/// How the actor answered a request for older rows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PageOutcome {
+    /// The request ended without an error.
+    Loaded {
+        /// Whether it hit the start of the timeline, as matrix-sdk-ui's
+        /// `paginate_backwards` reports it.
+        reached_start: bool,
+    },
+    /// The request failed.
+    Failed,
+}
+
+/// What a [`PageWatch`] notes, as the specification reads it.
+pub ghost struct PageModel {
+    /// Whether a request for older rows is outstanding.
+    pub outstanding: bool,
+    /// Whether the start of the timeline is reached.
+    pub start_reached: bool,
+    /// Whether the list was replaced since the outstanding request was
+    /// asked for.
+    pub stale: bool,
+}
+
+/// What a timeline panel remembers of its requests for older rows (TL-11 to
+/// TL-13). Its fields are private: a watch starts from [`PageWatch::idle`]
+/// and changes only by its own steps.
+pub struct PageWatch {
+    /// Whether a request is outstanding.
+    outstanding: bool,
+    /// Whether the start of the timeline is reached.
+    start_reached: bool,
+    /// Whether the list was replaced since the outstanding request.
+    stale: bool,
+}
+
+impl View for PageWatch {
+    type V = PageModel;
+
+    closed spec fn view(&self) -> PageModel {
+        PageModel {
+            outstanding: self.outstanding,
+            start_reached: self.start_reached,
+            stale: self.stale,
+        }
+    }
+}
+
+/// Decides the call on a timeline panel's list for one diff of its rows.
+/// `len` is the number of rows the list holds before the diff, and the
+/// answer's `len` the number after it. The shell asks before it applies the
+/// diff to its mirror.
+///
+/// - TL-1: the call is the one the design's table gives for the diff's
+///   variant: a splice at the place the diff names, a replacement that keeps
+///   the row's focus handle for a set, a reset for a clear and for a reset.
+///   A pop of an empty list and a truncation that cuts nothing call nothing.
+/// - TL-2: a splice lies inside the list, and the number of rows after the
+///   call is the number eyeball-im's `apply` leaves in the mirror.
+/// - TL-3: a diff that does not fit the list is `Unfit`: an insert past the
+///   end, a set or a remove of a place the list does not hold, or a list
+///   longer than a `usize` counts. It changes nothing, and the shell applies
+///   it to neither the mirror nor the list. Every other diff fits.
+/// - TL-14: the function has no precondition and never panics.
+pub fn list_call(len: usize, diff: ListDiff) -> (step: ListStep)
+    ensures
+        step.call == spec_list_call(len, diff),
+        step.len == spec_len_after(len, diff),
+        // TL-3. Refused exactly when the diff does not fit, and then
+        // nothing changes.
+        step.call is Unfit <==> !spec_fits(len, diff),
+        step.call is Unfit || step.call is Nothing ==> step.len == len,
+        // TL-2. A splice lies inside the list and leaves the rows outside
+        // its range.
+        step.call matches ListCall::Splice { start, end, count } ==> start <= end <= len && step.len
+            == len - (end - start) + count,
+        step.call matches ListCall::Replace { index } ==> index < len && step.len == len,
+        step.call matches ListCall::Reset { count } ==> step.len == count,
+{
+    let unfit = ListStep { call: ListCall::Unfit, len };
+    match diff {
+        ListDiff::Append { count } => match len.checked_add(count) {
+            Some(after) => ListStep {
+                call: ListCall::Splice { start: len, end: len, count },
+                len: after,
+            },
+            None => unfit,
+        },
+        ListDiff::Clear => ListStep { call: ListCall::Reset { count: 0 }, len: 0 },
+        ListDiff::PushFront => match len.checked_add(1) {
+            Some(after) => ListStep {
+                call: ListCall::Splice { start: 0, end: 0, count: 1 },
+                len: after,
+            },
+            None => unfit,
+        },
+        ListDiff::PushBack => match len.checked_add(1) {
+            Some(after) => ListStep {
+                call: ListCall::Splice { start: len, end: len, count: 1 },
+                len: after,
+            },
+            None => unfit,
+        },
+        ListDiff::PopFront => if len == 0 {
+            ListStep { call: ListCall::Nothing, len }
+        } else {
+            ListStep { call: ListCall::Splice { start: 0, end: 1, count: 0 }, len: len - 1 }
+        },
+        ListDiff::PopBack => if len == 0 {
+            ListStep { call: ListCall::Nothing, len }
+        } else {
+            ListStep { call: ListCall::Splice { start: len - 1, end: len, count: 0 }, len: len - 1 }
+        },
+        ListDiff::Insert { index } => if index <= len && len < usize::MAX {
+            ListStep { call: ListCall::Splice { start: index, end: index, count: 1 }, len: len + 1 }
+        } else {
+            unfit
+        },
+        ListDiff::Set { index } => if index < len {
+            ListStep { call: ListCall::Replace { index }, len }
+        } else {
+            unfit
+        },
+        ListDiff::Remove { index } => if index < len {
+            ListStep {
+                call: ListCall::Splice { start: index, end: index + 1, count: 0 },
+                len: len - 1,
+            }
+        } else {
+            unfit
+        },
+        ListDiff::Truncate { length } => if length >= len {
+            ListStep { call: ListCall::Nothing, len }
+        } else {
+            ListStep { call: ListCall::Splice { start: length, end: len, count: 0 }, len: length }
+        },
+        ListDiff::Reset { count } => ListStep { call: ListCall::Reset { count }, len: count },
+    }
+}
+
+/// The place of the row a selection names (TL-4).
+fn place_of(rows: &[ListRow], key: u64) -> (place: Option<usize>)
+    ensures
+        place matches Some(at) ==> at < rows@.len() && spec_place_of(rows@, key, rows@.len())
+            == Some(at as int),
+        place is None ==> spec_place_of(rows@, key, rows@.len()) is None,
+{
+    let mut at: usize = 0;
+    while at < rows.len()
+        decreases rows.len() - at,
+    {
+        let row = rows[at];
+        if row.key == key && selectable(row.kind) {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// The first place at or after `from` on which the selection may rest
+/// (TL-5).
+fn rest_from(rows: &[ListRow], from: usize) -> (place: Option<usize>)
+    ensures
+        place matches Some(at) ==> from <= at < rows@.len() && spec_rest_from(rows@, from as int)
+            == Some(at as int),
+        place is None ==> spec_rest_from(rows@, from as int) is None,
+{
+    let mut at: usize = from;
+    while at < rows.len()
+        decreases rows.len() - at,
+    {
+        if selectable(rows[at].kind) {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// The last place before `before` on which the selection may rest (TL-5).
+fn rest_before(rows: &[ListRow], before: usize) -> (place: Option<usize>)
+    ensures
+        place matches Some(at) ==> at < before && at < rows@.len() && spec_rest_before(
+            rows@,
+            before as int,
+        ) == Some(at as int),
+        place is None ==> spec_rest_before(rows@, before as int) is None,
+{
+    if before > rows.len() {
+        return None;
+    }
+    let mut at: usize = before;
+    while at > 0
+        decreases at,
+    {
+        at -= 1;
+        if selectable(rows[at].kind) {
+            return Some(at);
+        }
+    }
+    None
+}
+
+/// The selection at a place, with whether it is the newest row the
+/// selection may rest on (TL-7).
+fn rests_at(rows: &[ListRow], place: Option<usize>) -> (to: Option<Selected>)
+    ensures
+        place is None ==> to is None,
+        place matches Some(at) ==> (at >= rows@.len() ==> to is None),
+        place matches Some(at) ==> (at < rows@.len() ==> (to matches Some(s) && s.place == at && (
+        s.newest <==> spec_rest_from(rows@, at + 1) is None))),
+{
+    match place {
+        Some(at) if at < rows.len() => Some(
+            Selected { place: at, newest: rest_from(rows, at + 1).is_none() },
+        ),
+        _ => None,
+    }
+}
+
+/// Finds the selected row in a timeline's list, to give it the focus
+/// handle, reveal it and mark it. `rows` holds the rows of the panel's list
+/// in order, oldest first, and `selected` the key of the selected row, or
+/// `None` for no selection.
+///
+/// - TL-4: the answer is the place of the first row with the selected key
+///   on which the selection may rest (KS-35). It is none when nothing is
+///   selected and when the list holds no such row, so a key whose row the
+///   selection may not rest on selects nothing.
+/// - TL-7: `newest` is true exactly when no row on which the selection may
+///   rest stands after the answer.
+/// - TL-14: the function has no precondition and never panics.
+pub fn selection_place(rows: &[ListRow], selected: Option<u64>) -> (at: Option<Selected>)
+    ensures
+        at matches Some(s) ==> spec_selected_place(rows@, selected) == Some(s.place as int),
+        at is None ==> spec_selected_place(rows@, selected) is None,
+        // TL-4. The row has the selected key, the selection may rest on it,
+        // and no row before it is such a row.
+        at matches Some(s) ==> spec_rests(rows@, s.place as int) && selected == Some(
+            rows@[s.place as int].key,
+        ) && forall|i: int|
+            0 <= i < s.place ==> !(Some((#[trigger] rows@[i]).key) == selected && spec_rests(
+                rows@,
+                i,
+            )),
+        at is None <==> forall|i: int|
+            0 <= i < rows@.len() ==> !(Some((#[trigger] rows@[i]).key) == selected && spec_rests(
+                rows@,
+                i,
+            )),
+        // TL-7. Whether it is the newest such row.
+        at matches Some(s) ==> (s.newest <==> forall|i: int|
+            s.place < i < rows@.len() ==> !spec_rests(rows@, i)),
+{
+    let place = match selected {
+        Some(key) => place_of(rows, key),
+        None => None,
+    };
+    rests_at(rows, place)
+}
+
+/// Decides where a timeline's selection goes on a move. `rows` holds the
+/// rows of the panel's list in order, oldest first, and `selected` the key
+/// of the selected row, or `None` for no selection.
+///
+/// - TL-4: the answer is a row on which the selection may rest (KS-35), by
+///   its place, and none exactly when the list holds no such row.
+/// - TL-5: `Next` goes to the nearest row after the selected one on which
+///   the selection may rest, and `Prev` to the nearest before it; at the
+///   newest and at the oldest such row the selection stays, so neither
+///   wraps.
+/// - TL-6: `Oldest` goes to the first row on which the selection may rest
+///   and `Newest` to the last. With nothing selected, or a selection that
+///   names no row of the list, `Next` and `Prev` go where `Newest` goes.
+/// - TL-7: `newest` is true exactly when no row on which the selection may
+///   rest stands after the answer.
+/// - TL-14: the function has no precondition and never panics.
+pub fn move_selection(rows: &[ListRow], selected: Option<u64>, step: Move) -> (to: Option<Selected>)
+    ensures
+        to matches Some(s) ==> spec_move(rows@, selected, step) == Some(s.place as int),
+        to is None ==> spec_move(rows@, selected, step) is None,
+        // TL-4. The selection rests on a row it may rest on, and on none
+        // exactly when there is no such row.
+        to matches Some(s) ==> spec_rests(rows@, s.place as int),
+        to is None <==> forall|i: int| 0 <= i < rows@.len() ==> !spec_rests(rows@, i),
+        // TL-7. Whether it is the newest such row.
+        to matches Some(s) ==> (s.newest <==> forall|i: int|
+            s.place < i < rows@.len() ==> !spec_rests(rows@, i)),
+        // TL-6. The ends.
+        step is Oldest ==> (to matches Some(s) ==> forall|i: int|
+            0 <= i < s.place ==> !spec_rests(rows@, i)),
+        step is Newest ==> (to matches Some(s) ==> s.newest),
+        // TL-5. From the selected row, one row on or back, with no row the
+        // selection may rest on passed over, and no wrapping.
+        spec_selected_place(rows@, selected) matches Some(at) ==> (to matches Some(s) ==> {
+            &&& step is Next ==> at <= s.place && (forall|i: int|
+                at < i < s.place ==> !spec_rests(rows@, i)) && (s.place == at ==> s.newest)
+            &&& step is Prev ==> s.place <= at && (forall|i: int|
+                s.place < i < at ==> !spec_rests(rows@, i)) && (s.place == at ==> forall|i: int|
+                0 <= i < at ==> !spec_rests(rows@, i))
+        }),
+        // TL-6. From no selection, to the newest row.
+        spec_selected_place(rows@, selected) is None && (step is Next || step is Prev) ==> (
+        to matches Some(s) ==> s.newest),
+{
+    let current = match selected {
+        Some(key) => place_of(rows, key),
+        None => None,
+    };
+    let place = match step {
+        Move::Oldest => rest_from(rows, 0),
+        Move::Newest => rest_before(rows, rows.len()),
+        Move::Next => match current {
+            Some(at) => Some(rest_from(rows, at + 1).unwrap_or(at)),
+            None => rest_before(rows, rows.len()),
+        },
+        Move::Prev => match current {
+            Some(at) => Some(rest_before(rows, at).unwrap_or(at)),
+            None => rest_before(rows, rows.len()),
+        },
+    };
+    rests_at(rows, place)
+}
+
+/// The first place of a list of keys that holds `key` (TL-9).
+fn key_place(keys: &[u64], key: u64) -> (place: Option<usize>)
+    ensures
+        place matches Some(at) ==> at < keys@.len() && spec_key_place(keys@, key, keys@.len())
+            == Some(at as int),
+        place is None ==> spec_key_place(keys@, key, keys@.len()) is None,
+{
+    let mut at: usize = 0;
+    while at < keys.len()
+        decreases keys.len() - at,
+    {
+        if keys[at] == key {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// The nearest row at or after the place `from` of the list as it was that
+/// is left in the list as it is (TL-9).
+fn left_from(before: &[u64], after: &[ListRow], from: usize) -> (place: Option<usize>)
+    ensures
+        place matches Some(at) ==> at < after@.len() && spec_left_from(before@, after@, from as int)
+            == Some(at as int),
+        place is None ==> spec_left_from(before@, after@, from as int) is None,
+{
+    let mut at: usize = from;
+    while at < before.len()
+        decreases before.len() - at,
+    {
+        let found = place_of(after, before[at]);
+        if found.is_some() {
+            return found;
+        }
+        at += 1;
+    }
+    None
+}
+
+/// The nearest row before the place `to` of the list as it was that is left
+/// in the list as it is (TL-9).
+fn left_before(before: &[u64], after: &[ListRow], to: usize) -> (place: Option<usize>)
+    ensures
+        place matches Some(at) ==> at < after@.len() && spec_left_before(before@, after@, to as int)
+            == Some(at as int),
+        place is None ==> spec_left_before(before@, after@, to as int) is None,
+{
+    if to > before.len() {
+        return None;
+    }
+    let mut at: usize = to;
+    while at > 0
+        decreases at,
+    {
+        at -= 1;
+        let found = place_of(after, before[at]);
+        if found.is_some() {
+            return found;
+        }
+    }
+    None
+}
+
+/// Decides where a timeline's selection stands once its rows have changed:
+/// after a batch of diffs, and after a change of what the rows show.
+/// `before` holds the keys of the list's rows as they were, in order;
+/// `after` the rows as they are; and `selected` the key of the selected
+/// row, or `None`.
+///
+/// - TL-8: nothing selected stays nothing. A selected row that the list
+///   still holds as a row the selection may rest on stays selected, wherever
+///   it stands now: the answer is its place.
+/// - TL-9: when the selected row is gone, or is no longer a row the
+///   selection may rest on, the selection goes to the nearest row that
+///   stood after it in the list as it was and is left in the list as it is;
+///   when none is, to the nearest that stood before it and is left.
+/// - TL-10: when no row of the list as it was is left, or that list did not
+///   hold the selected row, the answer is none: the selection never goes to
+///   a row the old list did not hold.
+/// - TL-4, TL-7: the answer is a row on which the selection may rest, and
+///   `newest` says whether it is the newest such row.
+/// - TL-14: the function has no precondition and never panics.
+pub fn selection_after(before: &[u64], after: &[ListRow], selected: Option<u64>) -> (to: Option<
+    Selected,
+>)
+    ensures
+        to matches Some(s) ==> spec_selection_after(before@, after@, selected) == Some(
+            s.place as int,
+        ),
+        to is None ==> spec_selection_after(before@, after@, selected) is None,
+        // TL-4, TL-7. A row the selection may rest on, and whether it is
+        // the newest.
+        to matches Some(s) ==> spec_rests(after@, s.place as int),
+        to matches Some(s) ==> (s.newest <==> forall|i: int|
+            s.place < i < after@.len() ==> !spec_rests(after@, i)),
+        // TL-8. Nothing selected stays nothing, and a selected row that is
+        // left stays selected.
+        selected is None ==> to is None,
+        selected matches Some(key) ==> (forall|i: int|
+            0 <= i < after@.len() && (#[trigger] after@[i]).key == key && spec_rests(after@, i)
+                ==> (to matches Some(s) && after@[s.place as int].key == key && s.place <= i)),
+        // TL-10. The answer is the selected row or a row the list held
+        // before: a row that is new to the list is never selected.
+        to matches Some(s) ==> (selected matches Some(key) ==> after@[s.place as int].key == key
+            || exists|j: int| 0 <= j < before@.len() && before@[j] == after@[s.place as int].key),
+{
+    let place = match selected {
+        None => None,
+        Some(key) => {
+            let here = place_of(after, key);
+            if here.is_some() {
+                here
+            } else {
+                match key_place(before, key) {
+                    None => None,
+                    Some(was) => {
+                        let newer = left_from(before, after, was + 1);
+                        if newer.is_some() {
+                            newer
+                        } else {
+                            left_before(before, after, was)
+                        }
+                    },
+                }
+            }
+        },
+    };
+    rests_at(after, place)
+}
+
+impl PageWatch {
+    /// A watch with no request outstanding, for a timeline whose start is
+    /// not reached.
+    pub fn idle() -> (watch: PageWatch)
+        ensures
+            watch@ == (PageModel { outstanding: false, start_reached: false, stale: false }),
+    {
+        PageWatch { outstanding: false, start_reached: false, stale: false }
+    }
+
+    /// Decides whether a timeline panel asks its account's actor for older
+    /// rows now. `seen` is what the panel shows: the place of the first row
+    /// on screen, when the list has said so, and the place of the selected
+    /// row. The shell asks after a scroll, a move of the selection, a batch
+    /// of diffs and an answer.
+    ///
+    /// - TL-11: a page is asked for exactly when no request is outstanding,
+    ///   the start of the timeline is not reached, and the first row on
+    ///   screen or the selected row is among the first [`PAGE_THRESHOLD`]
+    ///   rows of the list.
+    /// - TL-12: once a page is asked for, a request is outstanding, and
+    ///   while one is outstanding none is asked for: one request at a time.
+    ///   A step that asks for nothing leaves the watch as it was.
+    /// - TL-14: the function has no precondition and never panics.
+    pub fn step(&mut self, seen: PageSeen) -> (ask: bool)
+        ensures
+            ask == spec_page_due(old(self)@, seen),
+            final(self)@ == spec_page_step(old(self)@, seen),
+            // TL-11. Only near the start, and never past the start.
+            ask ==> (seen.first_visible matches Some(place) && place < PAGE_THRESHOLD) || (
+            seen.selected matches Some(place) && place < PAGE_THRESHOLD),
+            ask ==> !old(self)@.start_reached,
+            // TL-12. One request at a time.
+            ask ==> !old(self)@.outstanding && final(self)@.outstanding,
+            old(self)@.outstanding ==> !ask,
+            !ask ==> final(self)@ == old(self)@,
+    {
+        let visible_near = match seen.first_visible {
+            Some(place) => place < PAGE_THRESHOLD,
+            None => false,
+        };
+        let selected_near = match seen.selected {
+            Some(place) => place < PAGE_THRESHOLD,
+            None => false,
+        };
+        let ask = !self.outstanding && !self.start_reached && (visible_near || selected_near);
+        if ask {
+            self.outstanding = true;
+            self.stale = false;
+        }
+        ask
+    }
+
+    /// Notes the actor's answer to a request for older rows.
+    ///
+    /// - TL-12: the answer ends the outstanding request, whatever it says,
+    ///   so a failed request may be asked for again at the next step.
+    /// - TL-13: the start of the timeline counts as reached when the answer
+    ///   says so and the list was not replaced since the request was asked
+    ///   for. An answer nobody waits for changes nothing.
+    /// - TL-14: the function has no precondition and never panics.
+    pub fn answered(&mut self, outcome: PageOutcome)
+        ensures
+            final(self)@ == spec_page_answered(old(self)@, outcome),
+            // TL-12. No request is outstanding afterwards.
+            !final(self)@.outstanding,
+            // TL-13. The start is newly reached only by an answer that says
+            // so, to a request made since the list was last replaced.
+            final(self)@.start_reached && !old(self)@.start_reached ==> old(self)@.outstanding
+                && !old(self)@.stale && outcome == (PageOutcome::Loaded { reached_start: true }),
+    {
+        if self.outstanding {
+            let reached = match outcome {
+                PageOutcome::Loaded { reached_start } => reached_start,
+                PageOutcome::Failed => false,
+            };
+            if reached && !self.stale {
+                self.start_reached = true;
+            }
+            self.outstanding = false;
+            self.stale = false;
+        }
+    }
+
+    /// Notes that the list was replaced: a batch held a clear or a reset
+    /// (EF-10), after which the list holds the room's newest rows alone.
+    ///
+    /// - TL-13: the start of the timeline is not reached any more, and the
+    ///   answer to a request that is outstanding will not mark it reached.
+    /// - TL-12: an outstanding request stays outstanding.
+    /// - TL-14: the function has no precondition and never panics.
+    pub fn replaced(&mut self)
+        ensures
+            final(self)@ == spec_page_replaced(old(self)@),
+            !final(self)@.start_reached,
+            final(self)@.outstanding == old(self)@.outstanding,
+    {
+        self.start_reached = false;
+        self.stale = self.outstanding;
+    }
+}
+
+/// TL-1. The table: the call for each diff that fits a list of `len` rows.
+pub proof fn lemma_tl1_the_call_for_each_diff(len: usize, index: usize, count: usize)
+    ensures
+        len + count <= usize::MAX ==> spec_list_call(len, ListDiff::Append { count }) == (
+        ListCall::Splice { start: len, end: len, count }),
+        spec_list_call(len, ListDiff::Clear) == (ListCall::Reset { count: 0 }),
+        len < usize::MAX ==> spec_list_call(len, ListDiff::PushFront) == (ListCall::Splice {
+            start: 0,
+            end: 0,
+            count: 1,
+        }) && spec_list_call(len, ListDiff::PushBack) == (ListCall::Splice {
+            start: len,
+            end: len,
+            count: 1,
+        }),
+        len > 0 ==> spec_list_call(len, ListDiff::PopFront) == (ListCall::Splice {
+            start: 0,
+            end: 1,
+            count: 0,
+        }) && spec_list_call(len, ListDiff::PopBack) == (ListCall::Splice {
+            start: (len - 1) as usize,
+            end: len,
+            count: 0,
+        }),
+        spec_list_call(0, ListDiff::PopFront) == ListCall::Nothing,
+        spec_list_call(0, ListDiff::PopBack) == ListCall::Nothing,
+        index <= len < usize::MAX ==> spec_list_call(len, ListDiff::Insert { index }) == (
+        ListCall::Splice { start: index, end: index, count: 1 }),
+        index < len ==> spec_list_call(len, ListDiff::Set { index }) == (ListCall::Replace {
+            index,
+        }) && spec_list_call(len, ListDiff::Remove { index }) == (ListCall::Splice {
+            start: index,
+            end: (index + 1) as usize,
+            count: 0,
+        }),
+        index < len ==> spec_list_call(len, ListDiff::Truncate { length: index }) == (
+        ListCall::Splice { start: index, end: len, count: 0 }),
+        index >= len ==> spec_list_call(len, ListDiff::Truncate { length: index })
+            == ListCall::Nothing,
+        spec_list_call(len, ListDiff::Reset { count }) == (ListCall::Reset { count }),
+{
+}
+
+/// TL-2. The call leaves the list the diff leaves. For a list of rows, a
+/// diff that fits it and the rows the diff carries, the list after the call
+/// is the list after eyeball-im's `apply`, row for row; its length is the
+/// length [`list_call`] answers; a splice lies inside the list and puts in
+/// as many rows as the diff carries; and a reset puts in all of them.
+pub proof fn lemma_tl2_the_call_leaves_the_list_the_diff_leaves(
+    list: Seq<u64>,
+    diff: ListDiff,
+    rows: Seq<u64>,
+)
+    requires
+        list.len() <= usize::MAX,
+        spec_fits(list.len() as usize, diff),
+        spec_carried(diff, rows),
+    ensures
+        spec_called(list, spec_list_call(list.len() as usize, diff), rows) =~= spec_applied(
+            list,
+            diff,
+            rows,
+        ),
+        spec_applied(list, diff, rows).len() == spec_len_after(list.len() as usize, diff),
+        spec_list_call(list.len() as usize, diff) matches ListCall::Splice { start, end, count }
+            ==> start <= end <= list.len() && count == rows.len(),
+        spec_list_call(list.len() as usize, diff) matches ListCall::Replace { index } ==> index
+            < list.len() && rows.len() == 1,
+        spec_list_call(list.len() as usize, diff) matches ListCall::Reset { count } ==> count
+            == rows.len(),
+{
+}
+
+/// TL-2. A call touches only its range: every row before a splice's range
+/// stays at its place, and every row after it stands as many places on as
+/// the splice puts in more rows than it takes out. So a row the diff does
+/// not name is never measured again.
+pub proof fn lemma_tl2_a_splice_leaves_the_rows_outside_its_range(
+    list: Seq<u64>,
+    start: usize,
+    end: usize,
+    rows: Seq<u64>,
+    i: int,
+)
+    requires
+        start <= end <= list.len(),
+        0 <= i < list.len(),
+    ensures
+        ({
+            let call = ListCall::Splice { start, end, count: rows.len() as usize };
+            let after = spec_called(list, call, rows);
+            &&& after.len() == list.len() - (end - start) + rows.len()
+            &&& i < start ==> after[i] == list[i]
+            &&& i >= end ==> after[i - (end - start) + rows.len()] == list[i]
+        }),
+{
+}
+
+/// TL-3. Which diffs fit: an insert at a place up to the end, a set and a
+/// remove at a place the list holds, and every clear, pop, truncation and
+/// reset; a refused diff changes neither the call's list nor its length.
+pub proof fn lemma_tl3_a_diff_that_does_not_fit_is_refused(len: usize, diff: ListDiff)
+    ensures
+        spec_list_call(len, diff) is Unfit <==> !spec_fits(len, diff),
+        diff matches ListDiff::Insert { index } ==> (spec_fits(len, diff) <==> index <= len && len
+            < usize::MAX),
+        diff matches ListDiff::Set { index } ==> (spec_fits(len, diff) <==> index < len),
+        diff matches ListDiff::Remove { index } ==> (spec_fits(len, diff) <==> index < len),
+        diff is Clear || diff is PopFront || diff is PopBack || diff is Truncate || diff is Reset
+            ==> spec_fits(len, diff),
+        !spec_fits(len, diff) ==> spec_len_after(len, diff) == len,
+        forall|list: Seq<u64>, rows: Seq<u64>|
+            #![trigger spec_called(list, ListCall::Unfit, rows)]
+            spec_called(list, ListCall::Unfit, rows) == list,
+{
+}
+
+/// TL-4. Where the selected row stands: at the first row of the list with
+/// the selected key on which the selection may rest, and nowhere when the
+/// list holds no such row.
+pub proof fn lemma_tl4_the_selected_row_is_the_first_of_its_key(rows: Seq<ListRow>, key: u64)
+    ensures
+        spec_selected_place(rows, None) is None,
+        spec_selected_place(rows, Some(key)) matches Some(at) ==> {
+            &&& spec_rests(rows, at)
+            &&& rows[at].key == key
+            &&& forall|i: int|
+                0 <= i < at ==> !((#[trigger] rows[i]).key == key && spec_rests(rows, i))
+        },
+        spec_selected_place(rows, Some(key)) is None <==> forall|i: int|
+            0 <= i < rows.len() ==> !((#[trigger] rows[i]).key == key && spec_rests(rows, i)),
+        forall|i: int|
+            spec_rests(rows, i) <==> 0 <= i < rows.len() && crate::key_pool::spec_selectable(
+                (#[trigger] rows[i]).kind,
+            ),
+{
+}
+
+/// TL-5. The nearest rows: the first place at or after `from` on which the
+/// selection may rest, with none passed over, and none exactly when there
+/// is no such place; and the same before a place, looking back.
+pub proof fn lemma_tl5_the_nearest_row_on_either_side(rows: Seq<ListRow>, from: int)
+    requires
+        0 <= from <= rows.len(),
+    ensures
+        spec_rest_from(rows, from) matches Some(at) ==> from <= at < rows.len() && spec_rests(
+            rows,
+            at,
+        ) && forall|i: int| from <= i < at ==> !spec_rests(rows, i),
+        spec_rest_from(rows, from) is None <==> forall|i: int|
+            from <= i < rows.len() ==> !spec_rests(rows, i),
+        spec_rest_before(rows, from) matches Some(at) ==> 0 <= at < from && spec_rests(rows, at)
+            && forall|i: int| at < i < from ==> !spec_rests(rows, i),
+        spec_rest_before(rows, from) is None <==> forall|i: int|
+            0 <= i < from ==> !spec_rests(rows, i),
+{
+}
+
+/// TL-5, TL-6. A move: the answer is a row on which the selection may rest,
+/// and none exactly when the list holds none. `Oldest` and `Newest` go to
+/// the first and the last such row. From a selected row, `Next` and `Prev`
+/// go to the nearest such row after and before it, passing none over, and
+/// stay at the newest and at the oldest: neither wraps. With nothing
+/// selected, or a selection that names no row of the list, `Next` and
+/// `Prev` go where `Newest` goes.
+pub proof fn lemma_tl5_a_move_goes_to_the_nearest_row(
+    rows: Seq<ListRow>,
+    selected: Option<u64>,
+    step: Move,
+)
+    ensures
+        spec_move(rows, selected, step) matches Some(to) ==> spec_rests(rows, to),
+        spec_move(rows, selected, step) is None <==> forall|i: int|
+            0 <= i < rows.len() ==> !spec_rests(rows, i),
+        spec_move(rows, selected, Move::Oldest) matches Some(to) ==> forall|i: int|
+            0 <= i < to ==> !spec_rests(rows, i),
+        spec_move(rows, selected, Move::Newest) matches Some(to) ==> forall|i: int|
+            to < i < rows.len() ==> !spec_rests(rows, i),
+        spec_selected_place(rows, selected) matches Some(at) ==> {
+            &&& spec_move(rows, selected, Move::Next) matches Some(to) && at <= to && (forall|
+                i: int,
+            |
+                at < i < to ==> !spec_rests(rows, i)) && (to == at <==> forall|i: int|
+                at < i < rows.len() ==> !spec_rests(rows, i))
+            &&& spec_move(rows, selected, Move::Prev) matches Some(to) && to <= at && (forall|
+                i: int,
+            |
+                to < i < at ==> !spec_rests(rows, i)) && (to == at <==> forall|i: int|
+                0 <= i < at ==> !spec_rests(rows, i))
+        },
+        spec_selected_place(rows, selected) is None ==> spec_move(rows, selected, Move::Next)
+            == spec_move(rows, selected, Move::Newest) && spec_move(rows, selected, Move::Prev)
+            == spec_move(rows, selected, Move::Newest),
+{
+}
+
+/// TL-8. The selected row stays selected. Nothing selected stays nothing.
+/// When the list as it is holds a row with the selected key on which the
+/// selection may rest, the answer is the first such row, whatever the list
+/// was before: the selection follows its row wherever a batch moves it,
+/// and a row replaced by one of its own key keeps the selection.
+pub proof fn lemma_tl8_the_selected_row_stays_selected(
+    before: Seq<u64>,
+    after: Seq<ListRow>,
+    key: u64,
+)
+    ensures
+        spec_selection_after(before, after, None) is None,
+        spec_selected_place(after, Some(key)) is Some ==> spec_selection_after(
+            before,
+            after,
+            Some(key),
+        ) == spec_selected_place(after, Some(key)),
+        spec_selection_after(before, after, Some(key)) matches Some(to) ==> spec_rests(after, to),
+{
+}
+
+/// TL-9, TL-10. When the selected row is gone. `was` is the place the
+/// selected key had in the list as it was. The answer is then the row of
+/// the list as it is that has the key of the nearest old row after `was`
+/// that is left, by `j`; when no old row after `was` is left, of the
+/// nearest before it; and none when no old row is left at all. A row is
+/// left when the list as it is holds a row of its key on which the
+/// selection may rest. And a selection the list as it was did not hold goes
+/// nowhere.
+pub proof fn lemma_tl9_a_vanished_row_gives_way_to_the_nearest_left(
+    before: Seq<u64>,
+    after: Seq<ListRow>,
+    key: u64,
+    was: int,
+    j: int,
+)
+    requires
+        spec_selected_place(after, Some(key)) is None,
+    ensures
+// TL-10. A selection the old list did not hold goes nowhere.
+
+        (forall|i: int| 0 <= i < before.len() ==> before[i] != key) ==> spec_selection_after(
+            before,
+            after,
+            Some(key),
+        ) is None,
+        // TL-9. With `was` the first place of the key in the old list:
+        (0 <= was < before.len() && before[was] == key && forall|i: int|
+            0 <= i < was ==> before[i] != key) ==> {
+            // the nearest old row after it that is left takes the selection;
+            &&& (was < j < before.len() && spec_selected_place(after, Some(before[j])) is Some && (
+            forall|i: int|
+                was < i < j ==> spec_selected_place(after, Some(#[trigger] before[i])) is None))
+                ==> spec_selection_after(before, after, Some(key)) == spec_selected_place(
+                after,
+                Some(before[j]),
+            )
+            // when none after it is left, the nearest before it;
+            &&& (0 <= j < was && spec_selected_place(after, Some(before[j])) is Some && (forall|
+                i: int,
+            |
+                j < i < before.len() && i != was ==> spec_selected_place(
+                    after,
+                    Some(#[trigger] before[i]),
+                ) is None)) ==> spec_selection_after(before, after, Some(key))
+                == spec_selected_place(
+                after,
+                Some(before[j]),
+            )
+            // and none when no old row is left.
+            &&& (forall|i: int|
+                0 <= i < before.len() && i != was ==> spec_selected_place(
+                    after,
+                    Some(#[trigger] before[i]),
+                ) is None) ==> spec_selection_after(before, after, Some(key)) is None
+        },
+        // TL-10. The answer is never a row that is new to the list.
+        spec_selection_after(before, after, Some(key)) matches Some(to) ==> exists|i: int|
+            0 <= i < before.len() && before[i] == after[to].key,
+{
+}
+
+/// TL-11. When a page is asked for: exactly when no request is outstanding,
+/// the start is not reached, and the first row on screen or the selected
+/// row is among the first [`PAGE_THRESHOLD`] rows. A panel that shows
+/// neither asks for nothing.
+pub proof fn lemma_tl11_a_page_is_asked_near_the_start(watch: PageModel, seen: PageSeen)
+    ensures
+        PAGE_THRESHOLD == 10,
+        spec_near_start(seen) <==> (seen.first_visible matches Some(place) && place < 10) || (
+        seen.selected matches Some(place) && place < 10),
+        spec_page_due(watch, seen) <==> !watch.outstanding && !watch.start_reached
+            && spec_near_start(seen),
+        !spec_near_start(PageSeen { first_visible: None, selected: None }),
+{
+}
+
+/// TL-12. One request at a time. A step that asks leaves a request
+/// outstanding; while one is outstanding no step asks, whatever the panel
+/// shows; a step that does not ask and a replaced list leave an outstanding
+/// request outstanding; and only an answer ends it. So of two steps with no
+/// answer between them at most one asks.
+pub proof fn lemma_tl12_one_request_at_a_time(
+    watch: PageModel,
+    seen: PageSeen,
+    later: PageSeen,
+    outcome: PageOutcome,
+)
+    ensures
+        spec_page_due(watch, seen) ==> spec_page_step(watch, seen).outstanding,
+        watch.outstanding ==> !spec_page_due(watch, seen) && spec_page_step(watch, seen) == watch,
+        watch.outstanding ==> spec_page_replaced(watch).outstanding,
+        !spec_page_answered(watch, outcome).outstanding,
+        !(spec_page_due(watch, seen) && spec_page_due(spec_page_step(watch, seen), later)),
+        !(spec_page_due(watch, seen) && spec_page_due(
+            spec_page_replaced(spec_page_step(watch, seen)),
+            later,
+        )),
+{
+}
+
+/// TL-13. The start of the timeline. Once it is reached no step asks, until
+/// the list is replaced. It is reached only by an answer that says so, to a
+/// request that was asked for after the list was last replaced: an answer
+/// that says otherwise, a failed request, an answer nobody waits for and an
+/// answer to a request the list was replaced under leave it as it was. A
+/// replaced list forgets it.
+pub proof fn lemma_tl13_nothing_is_asked_past_the_start(
+    watch: PageModel,
+    seen: PageSeen,
+    outcome: PageOutcome,
+)
+    ensures
+        watch.start_reached ==> !spec_page_due(watch, seen),
+        spec_page_answered(watch, outcome).start_reached <==> watch.start_reached || (
+        watch.outstanding && !watch.stale && outcome == (PageOutcome::Loaded {
+            reached_start: true,
+        })),
+        !spec_page_replaced(watch).start_reached,
+        watch.outstanding ==> !spec_page_answered(spec_page_replaced(watch), outcome).start_reached,
+        spec_page_due(watch, seen) ==> (spec_page_answered(
+            spec_page_step(watch, seen),
+            PageOutcome::Loaded { reached_start: true },
+        ).start_reached),
+{
+}
+
+} // verus!

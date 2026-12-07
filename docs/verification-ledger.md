@@ -11734,3 +11734,186 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the open lemma and the three functions of the entry before this one.
   Nothing of RL-16 changed: a new function, a new type and two new
   specification functions beside `kept_tab_after`.
+
+### 2026-12-07, Timeline list, partly verified
+
+- **Component and properties**:
+  [36. Timeline list](verification.md#36-timeline-list), in the new
+  module `kyubi-core::timeline_list`. A first entry: verification.md
+  listed these decisions as without a section since 2026-11-29
+  (ui-and-keyboard.md, "What kyubi-core decides"), and the timeline
+  panel draws its last 50 rows in a plain column meanwhile. Attempted,
+  all new: TL-1 to TL-14.
+  - TL-1 to TL-3 are `list_call` over a `ListDiff`: the `ListState` call
+    for one diff and the row count after it. `spec_applied` models what
+    eyeball-im's `apply` leaves and `spec_called` what the call leaves,
+    both over row keys. `lemma_tl1_the_call_for_each_diff` is the table;
+    `lemma_tl2_the_call_leaves_the_list_the_diff_leaves` states that the
+    two models agree for the call answered, with the length;
+    `lemma_tl2_a_splice_leaves_the_rows_outside_its_range` that only the
+    range is touched; and
+    `lemma_tl3_a_diff_that_does_not_fit_is_refused` which diffs fit.
+  - TL-4 to TL-7 are `selection_place` and `move_selection` over
+    `ListRow`s (key and KS-35's kind), answering a `Selected` (the place
+    and whether it is the newest row the selection may rest on). The
+    specification is three passes: the first row of a key
+    (`spec_place_of`), the nearest row from a place on
+    (`spec_rest_from`) and before a place (`spec_rest_before`).
+    `lemma_tl4_the_selected_row_is_the_first_of_its_key`,
+    `lemma_tl5_the_nearest_row_on_either_side` and
+    `lemma_tl5_a_move_goes_to_the_nearest_row` state what the passes
+    mean with quantifiers.
+  - TL-8 to TL-10 are `selection_after` over the old keys, the rows as
+    they are and the selected key: `spec_selection_after`, with
+    `spec_left_from` and `spec_left_before` for the nearest old row that
+    is left. `lemma_tl8_the_selected_row_stays_selected` and
+    `lemma_tl9_a_vanished_row_gives_way_to_the_nearest_left`.
+  - TL-11 to TL-13 are `PageWatch`, state with private fields and a
+    `View` to the ghost `PageModel`: `idle`, `step`, `answered` and
+    `replaced`, each equal to its specification function, with
+    `lemma_tl11_a_page_is_asked_near_the_start`,
+    `lemma_tl12_one_request_at_a_time` and
+    `lemma_tl13_nothing_is_asked_past_the_start`.
+  - TL-14, totality, has no clause of its own: every public function is
+    without a `requires`, and Verus checks the rest.
+
+  Proved at the frozen-spec commit, without a hint: `list_call`, the
+  private `rests_at`, `PageWatch`'s four functions, and the lemmas of
+  TL-1, TL-2 (both), TL-3, TL-11, TL-12 and TL-13. Not proved, left to
+  the verus-prover, each failing on body obligations alone: the private
+  `place_of`, `rest_from`, `rest_before`, `key_place`, `left_from` and
+  `left_before`; `selection_place`, `move_selection` and
+  `selection_after`; and the lemmas of TL-4, TL-5 (both), TL-8 and TL-9.
+  So TL-1 to TL-3 and TL-11 to TL-13 are proved, and TL-4 to TL-10 are
+  not yet.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)); harness, worktree, effort
+    setting and advisor as in the first entry of this run, on CT-12. The
+    advisor said of this one: to give the gap after a clear its own
+    property, after reading in matrix-sdk-ui whether a row's key
+    survives a clear (it does not, TL-10); to make `selection_after`
+    usable when the rows' kinds change without a diff; to make a diff
+    that does not fit a refusal that covers the mirror, where the agent
+    had planned "no call", after checking that eyeball-im panics on it;
+    to add no variant to `Step` or `DiffKind`, which the shell matches
+    on; to number the readings and ask the owner where one changes
+    behaviour; and to say outright whether the tail state for read
+    receipts is a rule of this component (it is not). The agent had also
+    planned the in-flight flag as an input, as the design has it, and
+    chose core state after reading `ReceiptWatch`.
+  - Proof: not written yet.
+
+- **Size**: 337 exec lines and 671 proof lines (285 spec, 386 proof, of
+  which 246 are the twelve lemmas' statements), ratio 2.0, in the new
+  `timeline_list.rs`. No proof body is written yet. The exec lines
+  include the nine type definitions. Counted by a script over the
+  formatted source, by the definition the first entry of 2026-11-29
+  gives. `fmt.rs` gained the types' `Debug` impls.
+
+- **Effort**: about an hour and a quarter of one session for this
+  component, its documents and its tests, between and after the two
+  entries before this one. Before its first specification the session
+  read for the three of them (the time it began is not on record), and
+  it waited once for a cold build of its own build directory: 27 minutes
+  for clippy on the root workspace and 11 for `tor/`. The module was
+  drafted outside the repository against the release's `verus` binary
+  with the API-safety check, on a root file with a copy of KS-35's
+  `RowKind` and `selectable` (about 15 s a run). The first run stopped
+  on a syntax error (`matches` with `&&` after `==>`); the second gave
+  30 verified and 19 errors, none of them a well-formedness, trigger or
+  API-safety error; with `selection_place` added, 30 and 20. In the
+  crate, the gate in this worktree's own build directory gave 3,133
+  verified and 25 errors: those 20 and the five the two entries before
+  this one leave open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: `matches` with `&&` on the right of
+  `==>` needs parentheses, and `if e matches Some(x) { .. }` binds
+  nothing in the block (both in docs/implementation/verus.md). A struct
+  with `&mut self` steps and a ghost view, and a match arm whose guard
+  calls an exec function, verified as written.
+
+- **Trusted assumptions added**: none. What eyeball-im's `apply` and
+  GPUI's `splice` do is modelled in specification functions and checked
+  by a shell test against the real `apply`; nothing is assumed of either
+  library in the core.
+
+- **Spec review**: not reviewed by a person. What the specifier checked
+  the specification against:
+  - the design's table of calls and its text on selection and
+    back-pagination (ui-and-keyboard.md, "The timeline"), and the
+    panel's code as built (`workspace.rs`, `row_actions.rs`): the rows
+    it lists, how it keeps and moves the selection today;
+  - the libraries, read on 2026-12-07 in the cargo registry: eyeball-im
+    0.9.1's `VectorDiff::apply` and imbl 7.0.2's `insert`, `set`,
+    `remove`, `truncate` and the pops for TL-1 to TL-3; `gpui-pre`
+    0.3.14's `ListState::splice`, `splice_focusable`, `reset`,
+    `ListScrollEvent` and `is_following_tail`; matrix-sdk-ui 0.20.0's
+    `paginate_backwards` for what an answer says, and its unique ids
+    (`controller/metadata.rs`, `controller/state_transaction.rs`) for
+    which keys survive a change (TL-10);
+  - that each failing obligation is the body's: Verus reported
+    postconditions, two index bounds and two overflows, in the fourteen
+    functions listed above, and nothing in the thirteen it accepts;
+  - that the statements left open are true: all fourteen were proved
+    once in a copy of the module outside the repository, with a loop
+    invariant for each of the six loops and six private helper lemmas
+    that state each pass's clauses by induction (56 verified, 0 errors).
+    The proof was discarded and the prover does not get it. It added one
+    early return to `rest_from` and to `left_from` for a place past the
+    end, which the frozen bodies do not have and may not need;
+  - rules written apart from it, in `kyubi-matrix`'s
+    `tests/timeline_list.rs`. For TL-1 to TL-3, the real library: over
+    every run of up to three `VectorDiff`s from each variant with places
+    up to two past the end, on lists of up to three rows, the core
+    refuses exactly the diffs on which eyeball-im's `apply` panics, and
+    otherwise its call, carried out on a plain list with rows read from
+    the mirror, leaves the mirror's rows and length; and the table row
+    by row. For TL-4 to TL-7, the selected row's place and every move on
+    every list of up to five rows of two kinds, against a rule over the
+    list of places the selection may rest on, with every kind of KS-35
+    and a list that holds a key twice. For TL-8 to TL-10, every list of
+    up to three rows over five keys after a list of four, against a rule
+    written with the standard library's searches, and the cases a stream
+    brings (rows put in front, a removal, the newest row removed, a set
+    with and without its key, a kind that changes without a diff, a
+    reset, a clear and what arrives after it). For TL-11 to TL-13, every
+    run of up to five events from nine against a history of the run kept
+    apart from the watch. They passed against the module's bodies in a
+    scratch crate that depends on `kyubi-core` and eyeball-im alone,
+    which tests the obvious bodies and the rules against each other, not
+    the proofs. CI is the first to run them in their own crate
+    ([D72](architecture.md#decision-records)).
+
+  The thirteen readings are in section 36 for the owner. Two change what
+  a user sees and are questions: [Q156](open-questions.md#for-the-user)
+  (a cleared list is left without a selection, where the design proposes
+  that a focused timeline always has one) and
+  [Q157](open-questions.md#for-the-user) (`j` from no selection goes to
+  the newest row, where the navigator's rule sent it to the oldest).
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing calls the module yet: the `ListState`
+  timeline is the shell's next task (TODO.md, "The account actor's next
+  steps"). Staying in the shell: converting a `VectorDiff` and a row to
+  the core's forms, the GPUI calls themselves, reading the scroll event,
+  and what the panel does when a diff does not fit. The tail state for
+  read receipts is a fact the panel reads from the list, not a decision
+  of this component.
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose, with
+  the fourteen functions above and the four the two entries before this
+  one leave open. The module is new and nothing else changed, so the
+  shell crates build as they were. The selection's specification is
+  three small passes and two that use the first, written so that each
+  exec loop mirrors one pass; the lemmas then say what the passes mean,
+  which is what a reader should check against section 36.
