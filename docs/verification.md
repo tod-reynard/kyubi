@@ -9101,7 +9101,7 @@ draws today.
 4. TL-6: from no selection, `Next` and `Prev` both go to the newest row.
    As built, the navigator's rule (NV-5) sends `j` to the oldest loaded
    row, which in a list that scrolls would jump to the top of the loaded
-   history and ask for more. [Q157](open-questions.md#for-the-user) asks
+   history and ask for more. [Q158](open-questions.md#for-the-user) asks
    the owner.
 5. TL-9's order: the row after, then the row before. The design says the
    selection is "re-resolved after every batch" and not what replaces a
@@ -9111,7 +9111,7 @@ draws today.
    that has focus always has a selected row; as built, a panel has none
    until `j` or `k` is pressed. Whether a panel that loses its selection
    takes the newest row by itself is
-   [Q156](open-questions.md#for-the-user). Keeping the place across a
+   [Q157](open-questions.md#for-the-user). Keeping the place across a
    list that is cleared or built again needs the rows' events, not their
    keys, and is TODO.md's item on a rebuilt timeline.
 7. Two rows of one key: the first on which the selection may rest is the
