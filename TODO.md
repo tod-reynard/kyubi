@@ -46,31 +46,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Workspace
 
-- [ ] Continuous integration with the jobs and operating systems in
-      [testing-and-automation.md](docs/testing-and-automation.md#commands-ci-and-the-pre-commit-gate)
-      and [verification.md](docs/verification.md). Built (M0):
-      `.github/workflows/ci.yml` (fmt, lint, test and deny, verify and
-      erasure, with pinned actions and the Verus zip's SHA-256). First
-      run (2026-12-02, on af09bf2, once the owner added the GitHub
-      remote): fmt and verify passed; lint, test and e2e failed, for
-      four causes fixed in 356673b (clippy's `unnecessary_wraps` on
-      Unix, the wire test's offline `cargo metadata`, `e2e.sh`'s count
-      under coloured output, and rust-cache saving the Windows target
-      directory); the macOS jobs were never acquired by a hosted runner
-      (GitHub's internal error under macOS arm64 capacity limits). Later
-      the same day the Linux lint job caught a rustdoc link to a
-      Windows-only function (fixed in f4b5d15), and the run on f4b5d15
-      passed everywhere except macOS, whose jobs were turned away again.
-      The owner made the repository public (standard runners are then
-      free) and moved macOS out of the per-push run: `ci.yml` runs on
-      Linux and Windows and a newer push cancels an older run, and
-      `ci-macos.yml` runs macOS lint and test nightly and by hand,
-      opening or updating a `ci-macos` issue when the nightly run fails.
-      Left: a first passing nightly macOS run; the Linux system packages
-      in `.github/scripts/linux-deps.sh` checked against
-      gpui-component's CI. Done when a run passes everywhere it is meant
-      to.
-
 - [ ] CI as the gate before master
       ([D72](docs/architecture.md#decision-records),
       [testing-and-automation.md](docs/testing-and-automation.md#ci-as-the-gate)).
@@ -2207,6 +2182,39 @@ What is left:
 
 ## Done
 
+- [x] Continuous integration with the jobs and operating systems in
+      [testing-and-automation.md](docs/testing-and-automation.md#commands-ci-and-the-pre-commit-gate)
+      and [verification.md](docs/verification.md). Built (M0):
+      `.github/workflows/ci.yml` (fmt, lint, test and deny, verify and
+      erasure, with pinned actions and the Verus zip's SHA-256). First
+      run (2026-12-02, on af09bf2, once the owner added the GitHub
+      remote): fmt and verify passed; lint, test and e2e failed, for
+      four causes fixed in 356673b (clippy's `unnecessary_wraps` on
+      Unix, the wire test's offline `cargo metadata`, `e2e.sh`'s count
+      under coloured output, and rust-cache saving the Windows target
+      directory); the macOS jobs were never acquired by a hosted runner
+      (GitHub's internal error under macOS arm64 capacity limits). Later
+      the same day the Linux lint job caught a rustdoc link to a
+      Windows-only function (fixed in f4b5d15), and the run on f4b5d15
+      passed everywhere except macOS, whose jobs were turned away again.
+      The owner made the repository public (standard runners are then
+      free) and moved macOS out of the per-push run: `ci.yml` runs on
+      Linux and Windows and a newer push cancels an older run, and
+      `ci-macos.yml` runs macOS lint and test nightly and by hand,
+      opening or updating a `ci-macos` issue when the nightly run fails.
+      Left: a first passing nightly macOS run; the Linux system packages
+      in `.github/scripts/linux-deps.sh` checked against
+      gpui-component's CI. Done when a run passes everywhere it is meant
+      to. Closed 2026-12-07 (M6 R1-B), each run read with `gh run view`
+      that day: ci.yml passed every job on Linux and Windows on master
+      `2e75c6e` (run 47752327392), and the scheduled `ci-macos` run
+      47749294372 on master `deeab56` passed lint and test, the first
+      passing nightly macOS run. `.github/scripts/linux-deps.sh` was
+      checked against gpui-component v0.11.0's `script/install-linux.sh`
+      (at `e97fe43`, the tag kyubi pins): its extra libraries serve what
+      kyubi does not build (the webview, ALSA, OpenSSL; zstd-sys builds
+      its own), so nothing was added, and the script's header records
+      the comparison.
 - [x] Desktop notifications: what is left. Built 2026-12-05
       ([D62](docs/architecture.md#decision-records)): each account's
       actor registers matrix-sdk's notification handler before its sync
