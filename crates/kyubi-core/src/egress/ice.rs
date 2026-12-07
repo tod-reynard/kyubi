@@ -129,6 +129,9 @@ pub fn ice_kept(uris: &[IceUri<'_>]) -> (kept: Vec<usize>)
     let mut kept: Vec<usize> = Vec::new();
     let mut at: usize = 0;
     while at < uris.len()
+        invariant
+            at <= uris@.len(),
+            kept@.map_values(|i: usize| i as int) == spec_ice_kept(uris@, at as nat),
         decreases uris.len() - at,
     {
         if ice_keeps(uris[at]) {
@@ -162,6 +165,10 @@ pub proof fn lemma_eg22_only_tls_and_tcp_relays_are_kept(uri: IceUri<'_>)
         tcp() == seq![b't', b'c', b'p'],
         !same_folded(turn(), turns()),
 {
+    // The two schemes differ in length, so no scheme is both.
+    crate::network::lemma_np1_comparison_is_ascii_case_insensitive(turn(), turns());
+    crate::network::lemma_np1_comparison_is_ascii_case_insensitive(uri.scheme@, turn());
+    crate::network::lemma_np1_comparison_is_ascii_case_insensitive(uri.scheme@, turns());
 }
 
 /// EG-22. The kept URIs are exactly the ones `spec_ice_keeps` keeps, each
@@ -179,6 +186,45 @@ pub proof fn lemma_eg22_the_kept_uris_are_those_that_pass(uris: Seq<IceUri<'_>>)
                 uris.len(),
             )[a] < spec_ice_kept(uris, uris.len())[b],
 {
+    lemma_ice_kept_among_the_first(uris, uris.len());
+}
+
+/// EG-22's clauses for the first `count` URIs: the places kept are those of
+/// the URIs among them that pass, each once and in order.
+proof fn lemma_ice_kept_among_the_first(uris: Seq<IceUri<'_>>, count: nat)
+    requires
+        count <= uris.len(),
+    ensures
+        forall|i: int| #[trigger]
+            spec_ice_kept(uris, count).contains(i) <==> 0 <= i < count && spec_ice_keeps(uris[i]),
+        forall|k: int|
+            0 <= k < spec_ice_kept(uris, count).len() ==> 0 <= #[trigger] spec_ice_kept(
+                uris,
+                count,
+            )[k] < count,
+        forall|a: int, b: int|
+            #![trigger spec_ice_kept(uris, count)[a], spec_ice_kept(uris, count)[b]]
+            0 <= a < b < spec_ice_kept(uris, count).len() ==> spec_ice_kept(uris, count)[a]
+                < spec_ice_kept(uris, count)[b],
+    decreases count,
+{
+    if count > 0 {
+        let last = (count - 1) as int;
+        lemma_ice_kept_among_the_first(uris, (count - 1) as nat);
+        let before = spec_ice_kept(uris, (count - 1) as nat);
+        let now = spec_ice_kept(uris, count);
+        if spec_ice_keeps(uris[last]) {
+            assert forall|i: int| #[trigger]
+                now.contains(i) <==> 0 <= i < count && spec_ice_keeps(uris[i]) by {
+                if i == last {
+                    assert(now[before.len() as int] == last);
+                } else if before.contains(i) {
+                    let k = choose|k: int| 0 <= k < before.len() && before[k] == i;
+                    assert(now[k] == i);
+                }
+            }
+        }
+    }
 }
 
 } // verus!

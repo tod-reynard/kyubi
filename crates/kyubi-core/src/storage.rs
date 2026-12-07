@@ -532,6 +532,9 @@ pub fn mode_acceptable(mode: u32) -> (r: bool)
         r == spec_mode_acceptable(mode),
         r <==> mode & 0o077 == 0,
 {
+    proof {
+        lemma_six_bits(mode);
+    }
     let refusals = mode_refusals(mode);
     !refusals.group && !refusals.world
 }
@@ -823,6 +826,9 @@ pub proof fn lemma_st11_only_the_owner_gets_in(mode: u32)
             mode,
         ).world,
 {
+    lemma_six_bits(mode);
+    assert(0o700u32 & 0o070u32 == 0 && 0o700u32 & 0o007u32 == 0) by (bit_vector);
+    assert(0o600u32 & 0o070u32 == 0 && 0o600u32 & 0o007u32 == 0) by (bit_vector);
 }
 
 /// ST-12. Only six bits are read: a mode's answer is that of its six group
@@ -835,6 +841,35 @@ pub proof fn lemma_st12_only_six_bits_are_read(mode: u32, other: u32)
         mode & 0o077 == other & 0o077 ==> spec_mode_refusals(mode) == spec_mode_refusals(other),
         mode & 0o077 == other & 0o077 ==> spec_mode_acceptable(mode) == spec_mode_acceptable(other),
 {
+    lemma_six_bits(mode);
+}
+
+/// The masks of the group's and everyone else's bits, and the bits within
+/// them, of one mode: what ST-11 and ST-12 relate.
+proof fn lemma_six_bits(mode: u32)
+    ensures
+        (mode & 0o070 == 0 && mode & 0o007 == 0) <==> mode & 0o077 == 0,
+        mode & 0o070 != 0 <==> mode & 0o040 != 0 || mode & 0o020 != 0 || mode & 0o010 != 0,
+        mode & 0o007 != 0 <==> mode & 0o004 != 0 || mode & 0o002 != 0 || mode & 0o001 != 0,
+        (mode & 0o077) & 0o070 == mode & 0o070,
+        (mode & 0o077) & 0o007 == mode & 0o007,
+        forall|other: u32|
+            #![trigger other & 0o077]
+            mode & 0o077 == other & 0o077 ==> mode & 0o070 == other & 0o070 && mode & 0o007 == other
+                & 0o007,
+{
+    assert((mode & 0o070 == 0 && mode & 0o007 == 0) <==> mode & 0o077 == 0) by (bit_vector);
+    assert(mode & 0o070 != 0 <==> mode & 0o040 != 0 || mode & 0o020 != 0 || mode & 0o010 != 0)
+        by (bit_vector);
+    assert(mode & 0o007 != 0 <==> mode & 0o004 != 0 || mode & 0o002 != 0 || mode & 0o001 != 0)
+        by (bit_vector);
+    assert((mode & 0o077) & 0o070 == mode & 0o070) by (bit_vector);
+    assert((mode & 0o077) & 0o007 == mode & 0o007) by (bit_vector);
+    assert forall|other: u32| mode & 0o077 == other & 0o077 implies mode & 0o070 == other & 0o070
+        && mode & 0o007 == other & 0o007 by {
+        assert(mode & 0o077 == other & 0o077 ==> mode & 0o070 == other & 0o070 && mode & 0o007
+            == other & 0o007) by (bit_vector);
+    }
 }
 
 /// A list with one more element contains what it contained, and that element.

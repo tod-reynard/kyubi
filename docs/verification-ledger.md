@@ -9142,6 +9142,16 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   position that ends a piece, and the round trip uses it through
   `lemma_piece` without arithmetic on positions.
 
+  2026-12-07: the ID-11 proof recorded here is superseded. ID-15 changed
+  what `format` writes (`spec_format` encodes an identifier with
+  `to_encode` and writes a routing server as it stands) and removed
+  `pct_encode` with `lemma_pct_round_trip` and `lemma_pct_encode_bytes`,
+  on which this proof's round trip rested. ID-11 was proved again over
+  the new text, by the same structure through `lemma_piece`, with
+  `lemma_to_round_trip` and `lemma_to_encode_bytes` in their place; that
+  proof is recorded in
+  [the entry on the `matrix:` writer's encoding](#2026-12-07-matrix-identifier-and-uri-parsers-the-matrix-writer-takes-rumas-encoding-verified).
+
 ### 2026-12-05, Rich-text sanitizer (Matrix links), verified
 
 - **Component and properties**:
@@ -12036,7 +12046,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   gave it. No specification function, `requires` or `ensures` changed,
   and the gate's counts are the same.
 
-### 2026-12-07, Storage decisions (the Unix mode), partly verified
+### 2026-12-07, Storage decisions (the Unix mode), verified
 
 - **Component and properties**:
   [20. Storage decisions](verification.md#20-storage-decisions), in
@@ -12058,6 +12068,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `lemma_st12_only_six_bits_are_read`. So neither property is proved
   yet.
 
+  Proved by the verus-prover on 2026-12-07, on top of the frozen spec
+  and without changing it: all three, so ST-11 and ST-12 are proved. Not
+  proved: none.
+
 - **Kind**: core (`kyubi-core`).
 
 - **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
@@ -12074,13 +12088,35 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     setting of 80. No switch of model. The harness's advisor tool was
     called once, after the reading and before any code, and timed out
     without an answer.
-  - Proof: none yet.
+  - Proof: claude-opus-5-5, as the verus-prover
+    ([D71](architecture.md#decision-records)), in a T3 Code child task
+    (Claude Code harness) in a git worktree of its own, made from master
+    and brought to the frozen specs by a fast-forward: milestone M6,
+    task R3-B, the proofs of the whole batch. The session was a
+    delegated task told to read the agent definition and follow it, not
+    one started from that definition, so the definition's effort
+    (xhigh), which the brief also named, did not apply: the harness ran
+    it with a reasoning-effort setting of 40. No switch of model and no
+    escalation to the specifier. The harness's advisor tool reviewed the
+    run once, after every proof of the batch had verified outside the
+    crate and before the gate ran in it: it asked for the gate and
+    clippy in the crate before any trim, for the rlimit figures, and for
+    what the documents were to say; it changed no proof. The proof here
+    is a private lemma, `lemma_six_bits`, whose six `bit_vector`
+    assertions state what the clauses relate (the two masks of a mode
+    against `0o077`, each mask against its three bits, and a mode's
+    masks against those of `mode & 0o077` and of another mode with the
+    same six bits), called by `mode_acceptable` and both lemmas, and two
+    `bit_vector` assertions on the constants `0o700` and `0o600`.
 
 - **Size**: 14 exec lines and 34 proof lines added (6 spec, 28 proof, of
   which 21 are the two lemmas' statements), ratio 2.4, in `storage.rs`;
   `fmt.rs` gained one `Debug` impl. Counted by hand from the diff, by
   the definition the first entry of 2026-11-29 gives; the exec lines
-  include the type definition.
+  include the type definition. The proof added 32 proof lines and no
+  exec line (non-blank lines that are not comments, counted from the
+  diff by a script; the batch's other entries use the same count), so
+  the addition's ratio is now 4.7.
 
 - **Effort**: one session for the batch's specifications. After the
   reading for all of them, this one took about 25 minutes with its
@@ -12088,6 +12124,22 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `verus` binary (7 s a run): 2 verified, 3 errors. In the crate the
   focused run on the module gave 36 verified and 3 errors, the three
   items above, in 3 minutes 56 seconds.
+
+  The prover's run for the whole batch was one session of about an hour
+  and a half, documents included. About ten minutes of reading came
+  first, while the gate ran at the frozen specs in the worktree's own
+  `target/quick` (seeded from the main checkout's in 43 s): 3,207
+  verified and 27 errors. Every open item of the batch was then proved
+  in about 16 minutes and 13 runs, outside the crate, on a copy of
+  `kyubi-core` that the release's `verus` binary verified with
+  `--verify-module` for the modules at hand (20 to 90 s a run). The gate
+  in the crate then gave 3,259 verified and 0 errors (about 3 minutes),
+  the trim pass took 16 runs over about 50 minutes (Verus companion,
+  findings of 2026-12-07), and the gate after it gave the same count.
+  This entry's proof went through on its first run (30 s for the
+  module). Its five functions take 43 ms and about 50,000 rlimit units
+  together in the final version, from a `--time-expanded` run of the
+  batch's modules outside the crate.
 
 - **Human help**: none.
 
@@ -12131,8 +12183,15 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: the frozen-spec commit fails `just verify` on purpose, with
   the three items above: the gate on `kyubi-core` gave 3,099 verified
   and 3 errors (it was 3,097 and 0 before), and `kyubi-socks` verifies.
+  The prover's commit makes the gate pass for the whole batch: 3,259
+  verified and 0 errors. The specifier's counts in this task's entries
+  most likely come from a base without CT-12, RL-20 and the timeline
+  list (3,097 verified there; the timeline list's entry gives 3,168 once
+  those three were proved); the prover's run at the batch's tip gave
+  3,207 and 27. The batch's own share, 39 verified items, is the same on
+  both (inferred from the counts; the older base was not run).
 
-### 2026-12-07, Matrix identifier and URI parsers (the `matrix:` writer takes ruma's encoding), partly verified
+### 2026-12-07, Matrix identifier and URI parsers (the `matrix:` writer takes ruma's encoding), verified
 
 - **Component and properties**:
   [4. Matrix identifier and URI parsers](verification.md#4-matrix-identifier-and-uri-parsers),
@@ -12174,6 +12233,25 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   equals `spec_format` and reads back; its statement of the text is not
   yet.
 
+  Proved by the verus-prover on 2026-12-07, on top of the frozen spec
+  and without changing it: `lemma_id15_format_writes_what_ruma_writes`,
+  so ID-15 is proved. Not proved: none.
+
+  ID-11 has two proofs in this ledger. The first, of 2026-12-05
+  ([its entry](#2026-12-05-matrix-identifier-and-uri-parsers-matrix-links-verified)),
+  is of the text `pct_encode` wrote, which encoded every byte that is
+  not unreserved in RFC 3986 or `:` and every byte of a routing server
+  the same way; its round trip rested on `lemma_pct_round_trip` and
+  `lemma_pct_encode_bytes`, which went with that encoder, so it is
+  superseded with its specification. The second is of the text ID-15
+  gives: the same chain of lemmas (`lemma_formatted_entities`,
+  `lemma_formatted_event`, `lemma_read_formatted_query`, each through
+  `lemma_piece`), with `to_encode`'s lemmas from ID-13
+  (`lemma_to_round_trip`, `lemma_to_encode_bytes`) for an identifier and
+  `lemma_read_via_item` for a routing server, which is read back as it
+  stands. The specifier made that change and the prover trimmed it (the
+  prover's line below).
+
 - **Kind**: core (`kyubi-core`).
 
 - **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
@@ -12197,6 +12275,24 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     already had. Verus accepted the result on its first run. That is
     proof text a specifier wrote: it changes no public statement, and
     the prover is to run the gate and trim it.
+  - Proof by the verus-prover: claude-opus-5-5, in the session of the
+    first entry of this task, "Storage decisions (the Unix mode)", whose
+    prover line gives the harness, the effort and the advisor's part. It
+    proved `lemma_id15_format_writes_what_ruma_writes` with one
+    extensional assertion for each shape of the text (the head alone,
+    with an event, with one routing server, with an action; the two
+    actions share one, written with `separator` and `action_item`), and
+    for the case with one routing server a second one, that the query
+    after it is empty; the first run went through. It ran the gate over
+    the renamed round trip, which verified as the specifier left it, and
+    trimmed what the renaming had left: the private
+    `lemma_encoded_has_no_stops`, a wrapper that called
+    `lemma_to_encode_bytes` alone (its two callers call that lemma
+    themselves); in `lemma_read_formatted_query`, an assertion that
+    repeated `lemma_read_via_item`'s postcondition; and in
+    `lemma_format_shape`, two bindings that were never read (the renamed
+    encodings) and the `match` they stood in, whose two arms asserted
+    the same thing.
 
 - **Size**: `ids/percent.rs` lost 131 lines that are not comments (the
   old encoder: 3 specification functions, 2 exec functions, 2 lemmas),
@@ -12204,7 +12300,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   added are the new lemma's statement. Counted from the diff, by the
   definition the first entry of 2026-11-29 gives; exec lines changed are
   those of `push_via`, `push_query`, `push_path` and `push_event` (about
-  10) and the removal of `push_encoded`.
+  10) and the removal of `push_encoded`. The prover added 16 proof lines
+  (the new lemma's body) and removed 20 (the trim), and changed no
+  exec line, counted as in the first entry of this task.
 
 - **Effort**: about 50 minutes in the session of the first entry of this
   task, reading ruma's writer included. The change was made in a copy of
@@ -12214,6 +12312,15 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   189 verified and 0 errors, seven items fewer for the encoder that
   went). With the new lemma the module gave 117 verified and 1 error,
   the lemma.
+
+  The prover's part: a few minutes of the session of the first entry of
+  this task. The lemma went through on its first run (49 s for it alone
+  outside the crate), and the module after each trim (91 verified, then
+  90 once the wrapper went). In the final version the lemma is the
+  batch's heaviest function: 13.2 million rlimit units and 1.6 s, under
+  half of the 30 million the Verus companion warns about (findings of
+  2026-12-05). Calling `lemma_format_shape` first was tried and took
+  16.8 million, so it was left out.
 
 - **Human help**: none.
 
@@ -12266,7 +12373,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: the gate's count falls with this commit, because seven
   proved items of the old encoder went: the frozen-spec commit's gate
-  result is in its message.
+  result is in its message. The prover's trim takes one more item away,
+  the wrapper lemma; the gate's count with the batch's proofs is in the
+  first entry of this task.
 
 ### 2026-12-07, Network decisions (detection as an input of the account policy), verified
 
@@ -12321,6 +12430,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - Proof: none was written. The body's one changed line reads the
     system through `env_in_force`, and Verus accepted the function and
     both lemmas without a hint.
+  - Gate: claude-opus-5-5, as the verus-prover, in the session of the
+    first entry of this task, "Storage decisions (the Unix mode)", whose
+    prover line gives the harness, the effort and the advisor's part. It
+    wrote no proof here: its gate run in the crate, with the batch's
+    other proofs, verified `policy_check`, `env_in_force` and both
+    lemmas as committed (3,259 verified and 0 errors in all).
 
 - **Size**: 12 exec lines and about 120 proof lines added or changed (22
   spec, the rest clauses of `policy_check` and the two lemmas'
@@ -12379,7 +12494,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   commit; the mock-server tests that go through it (`tests/account.rs`)
   are unchanged and run in CI.
 
-### 2026-12-07, Network decisions (isolated slots, ICE servers, previews and media), partly verified
+### 2026-12-07, Network decisions (isolated slots, ICE servers, previews and media), verified
 
 - **Component and properties**:
   [13. Network decisions](verification.md#isolated-slots), in three new
@@ -12417,6 +12532,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   EG-21, `ice_kept` (the same) and the two lemmas of EG-22. So EG-23 and
   EG-24 are proved, and EG-21 and EG-22 are not yet.
 
+  Proved by the verus-prover on 2026-12-07, on top of the frozen spec
+  and without changing it: all seven, so EG-21 and EG-22 are proved. Not
+  proved: none.
+
 - **Kind**: core (`kyubi-core`).
 
 - **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
@@ -12439,14 +12558,42 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     in a loop). The agent then changed `isolated_slot`'s answer from a
     place in the list to the slot's ID, so that an answer acted on late
     fails instead of naming another slot.
-  - Proof: none yet.
+  - Proof: claude-opus-5-5, as the verus-prover, in the session of the
+    first entry of this task, "Storage decisions (the Unix mode)", whose
+    prover line gives the harness, the effort and the advisor's part.
+    EG-21: `isolated_slot`'s loop keeps the route and host facts and
+    that no held slot before its place serves the pair
+    (`spec_first_serving` of the place is `None`); at `Reuse` a private
+    lemma, `lemma_first_serving_stays`, carries the first serving slot
+    from the place after it to the whole list. Three more private
+    lemmas, each by induction over the first `count` slots:
+    `lemma_first_serving_among` (the first serving slot serves and none
+    before it does; there is none exactly when no slot serves), which
+    the first two public lemmas call; `lemma_first_serving_same_host`,
+    through three calls of `lemma_np1_same_host_is_an_equivalence`,
+    which the second calls; and `lemma_first_serving_of_a_prefix` (a
+    slot pushed at the end changes no answer over the slots before it),
+    which the third calls. The second lemma also calls the equivalence
+    lemma twice for its first clause. EG-22: `ice_kept`'s loop keeps
+    `kept@.map_values(|i: usize| i as int) == spec_ice_kept(uris@, at)`
+    and needs nothing more; a private lemma,
+    `lemma_ice_kept_among_the_first`, states the second public lemma's
+    clauses for the first `count` URIs by induction, with two witnesses
+    in the step that pushes (the new place, and an old place that holds
+    `i`). `lemma_eg22_only_tls_and_tcp_relays_are_kept` failed twice
+    before it went through: `same_folded` is closed in `network`, so
+    Verus took it as uninterpreted, and the lemma now calls `network`'s
+    `lemma_np1_comparison_is_ascii_case_insensitive` on `turn()` against
+    `turns()` and on the scheme against each.
 
 - **Size**: 138 exec lines and 266 proof lines (91 spec, 175 proof,
   which are the functions' clauses and the lemmas' statements), ratio
   1.9, in the three new files; the exec lines include the five type
   definitions. `fmt.rs` gained their `Debug` impls. Counted by a script
   written for this task to the definition the first entry of 2026-11-29
-  gives.
+  gives. The proof added 144 proof lines (102 in `slots.rs`, 42 in
+  `ice.rs`) and no exec line, counted as in the first entry of this
+  task, so the ratio is now 3.0.
 
 - **Effort**: about two hours in the session of the first entry of this
   task, with the documents and the tests. Drafted in a copy of the crate
@@ -12456,6 +12603,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   API-safety error. One error of syntax on the way: `matches` with `&&`
   on the right of `==>` needs its own parentheses.
 
+  The prover's part: a few minutes of the session of the first entry of
+  this task. EG-21 went through on its first run (29 s for `slots`
+  outside the crate); EG-22's list on its first, its scheme lemma on its
+  third. The final version's proofs of the two modules take 442 ms and
+  about 430,000 rlimit units together, the heaviest `ice_kept` with
+  115,000.
+
 - **Human help**: none.
 
 - **Unsupported features met**: `e matches P(x) && q(x)` is refused on
@@ -12463,7 +12617,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   allowed on the right-hand-side of most binary operators"); a `&&&`
   block in parentheses takes it. Clippy's `needless_pass_by_value`
   refuses a `Read<bool>` argument that is only matched on, since
-  `Read<T>` is not `Copy`: `preview_requested` takes it by reference.
+  `Read<T>` is not `Copy`: `preview_requested` takes it by reference. In
+  the proof: the body of a closed specification function of another
+  module is not visible ("function is uninterpreted", for
+  `network::same_folded`); `network`'s public lemma that states it was
+  called instead.
 
 - **Trusted assumptions added**: none.
 
@@ -12515,9 +12673,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: the frozen-spec commit fails `just verify` on purpose, with
   the seven items above beside those the earlier commits of this task
-  leave open; its message gives the count.
+  leave open; its message gives the count. The prover's commit makes it
+  pass.
 
-### 2026-12-07, Attachment decisions (the processing step), partly verified
+### 2026-12-07, Attachment decisions (the processing step), verified
 
 - **Component and properties**:
   [17. Attachment decisions](verification.md#17-attachment-decisions),
@@ -12566,6 +12725,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   (loops that copy and compare 26 bytes). So AT-9, AT-11, AT-12, AT-14
   and AT-16 are proved; AT-10, AT-13, AT-15 and AT-17 are not yet.
 
+  Proved by the verus-prover on 2026-12-07, on top of the frozen spec
+  and without changing it: all seven, so AT-9 to AT-17 are proved. Not
+  proved: none.
+
 - **Kind**: core (`kyubi-core`).
 
 - **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
@@ -12590,13 +12753,37 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     flags function takes "block inserted" and the recogniser matches
     exactly, or AT-6's re-parse calls kyubi's own block a finding. The
     agent had planned a boolean for ffmpeg and no recogniser.
-  - Proof: none yet.
+  - Proof: claude-opus-5-5, as the verus-prover, in the session of the
+    first entry of this task, "Storage decisions (the Unix mode)", whose
+    prover line gives the harness, the effort and the advisor's part.
+    AT-10: one assertion, that the empty list confirms the first finding
+    of a nonempty inventory, the witness the specifier named. AT-13: two
+    `bit_vector` assertions, one for each value of the flag, each over a
+    `let` of the byte as `spec_webp_flags` makes it. AT-15:
+    `kept_places`'s loop keeps that no part before its place ends the
+    file and the places so far, as `starts_with`'s keeps the bytes
+    compared so far; at the ending part a private lemma,
+    `lemma_nothing_after_the_end`, says that the parts after it add
+    nothing, and another, `lemma_kept_among_the_first`, states the
+    public lemma's clauses for the first `count` parts by induction,
+    with two witnesses in the step that pushes. AT-17: the loop of
+    `orientation_exif` keeps the copy equal to the first `at` bytes of
+    the table, and that of `orientation_of_block` the bytes compared so
+    far; after it, one extensional assertion that the bytes are the
+    block. Each went through on its first run that compiled but the
+    AT-15 lemma, which took a second: the step's hypothesis, triggered
+    on `contains`, did not fire for an `i` the proof never named, until
+    a branch on `before.contains(i)` named it. (AT-10's first run did
+    not compile: the module does not import `spec_confirmed`, so the
+    assertion names it by its path, `super::spec_confirmed`.)
 
 - **Size**: 348 exec lines and 532 proof lines (255 spec, 277 proof,
   which are the functions' clauses and the lemmas' statements), ratio
   1.5, in the three new files; the exec lines include the six type
   definitions. `fmt.rs` gained their `Debug` impls. Counted by the
-  script of the entry before this one.
+  script of the entry before this one. The proof added 94 proof lines (3
+  in `action.rs`, 78 in `keep.rs`, 13 in `orient.rs`) and no exec line,
+  counted as in the first entry of this task, so the ratio is now 1.8.
 
 - **Effort**: about three hours in the session of the first entry of
   this task, with the reading of the two libraries, the documents and
@@ -12604,6 +12791,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   against the release's `verus` binary: the first run of the three
   modules with the saved-name module gave 27 verified and 15 errors,
   none of them a well-formedness, trigger or API-safety error.
+
+  The prover's part: a few minutes of the session of the first entry of
+  this task, in five runs outside the crate (20 to 45 s each). The final
+  version's proofs of the seven items and their helpers take 521 ms and
+  about 850,000 rlimit units together, the heaviest
+  `lemma_kept_among_the_first` with 322,000.
 
 - **Human help**: none.
 
@@ -12682,9 +12875,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: the frozen-spec commit fails `just verify` on purpose, with
   the seven items above beside those the earlier commits of this task
-  leave open; its message gives the count.
+  leave open; its message gives the count. The prover's commit makes it
+  pass.
 
-### 2026-12-07, Attachment decisions (the saved-file name), partly verified
+### 2026-12-07, Attachment decisions (the saved-file name), verified
 
 - **Component and properties**:
   [17. Attachment decisions](verification.md#17-attachment-decisions),
@@ -12708,6 +12902,16 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   invariant), `saved_name`, and both lemmas. So neither property is
   proved yet.
 
+  Proved by the verus-prover on 2026-12-07, on top of the frozen spec
+  and without changing it: all four, so AT-18 and AT-19 are proved. Not
+  proved: none. One addition lies outside this module: `network` gained
+  a crate-private lemma, `lemma_ends_folded`, which states the body of
+  `ends_folded` (a name ends in a suffix exactly when it is at least as
+  long and its last bytes compare equal to it) for proofs in other
+  modules, which do not see that body. It is proved by Verus from the
+  definition, assumes nothing and changes no specification; the
+  verus-specifier has not reviewed it.
+
 - **Kind**: core (`kyubi-core`).
 
 - **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
@@ -12723,20 +12927,54 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     extension; and that "and the like" needs a fixed list and a
     question. The agent had planned the property on the offered name's
     extension alone.
-  - Proof: none yet.
+  - Proof: claude-opus-5-5, as the verus-prover, in the session of the
+    first entry of this task, "Storage decisions (the Unix mode)", whose
+    prover line gives the harness, the effort and the advisor's part.
+    `trimmed_len` takes `dotless_len`'s proof (the trimmed form of the
+    prefix kept equals that of the name). The two lemmas follow the
+    cases the specifier read, through private lemmas over the bytes: a
+    private specification function, `safe_tail`, says that a tail's last
+    two bytes are lowercase ASCII letters or digits that end none of the
+    six extensions (`nk`, `rl`, `ms`, `cf`, `op`);
+    `lemma_tail_not_interpreted` says that a name that ends in a safe
+    tail, in any ASCII case, is none the shell interprets (it ends in no
+    dot or space, so it is its own trimmed form, and
+    `lemma_does_not_end_in` rules out each extension by its last two
+    bytes); `lemma_dot_extension_tail` and `lemma_bin_tail` show that a
+    full stop with each of the seventeen extensions, and `.bin`, are
+    safe tails (`reveal_strlit` and vstd's
+    `is_ascii_chars_encode_utf8`); `lemma_ends_in_itself`,
+    `lemma_appended_extension` (vstd's `encode_utf8_concat`) and
+    `lemma_neutral_not_interpreted` give the bytes of each answer.
+    `saved_name` calls the AT-19 lemma and asserts what the `.` literal,
+    the suffix it builds and the whole of the offered bytes are.
+    Everything went through on its first run.
 
 - **Size**: 87 exec lines and 171 proof lines (89 spec, 82 proof, which
   are the functions' clauses and the lemmas' statements), ratio 2.0, in
   the new file. Counted by the script of the two entries before this
-  one.
+  one. The proof added 204 proof lines (196 in `saved.rs`, 8 in
+  `network.rs` for `lemma_ends_folded`) and no exec line, counted as in
+  the first entry of this task, so the ratio is now 4.3.
 
 - **Effort**: about an hour in the session of the first entry of this
   task, with its documents and tests. Drafted with the processing step's
   modules; of the 15 errors of that first run four were this module's.
 
+  The prover's part: about five minutes of the session of the first
+  entry of this task, and one run outside the crate (86 s), which
+  verified the module. The final version's proofs take 1.2 s and about
+  1.7 million rlimit units together, the heaviest the AT-19 lemma with
+  369,000.
+
 - **Human help**: none.
 
-- **Unsupported features met**: none new.
+- **Unsupported features met**: none new. In the proof, as in the entry
+  on isolated slots: `ends_folded` is closed in `network`, so its body
+  is not visible here, and `network` gained `lemma_ends_folded` to state
+  it. A child module does see its parent's closed specification
+  functions: the proof unfolds `attachment`'s `spec_neutral` and
+  `spec_extension`.
 
 - **Trusted assumptions added**: none.
 
@@ -12780,4 +13018,5 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: the frozen-spec commit fails `just verify` on purpose, with
   the four items above beside those the earlier commits of this task
-  leave open; its message gives the count.
+  leave open; its message gives the count. The prover's commit makes it
+  pass.

@@ -218,6 +218,10 @@ fn starts_with(data: &[u8], word: &[u8]) -> (r: bool)
     }
     let mut at: usize = 0;
     while at < word.len()
+        invariant
+            word@.len() <= data@.len(),
+            at <= word@.len(),
+            forall|k: int| 0 <= k < at ==> data@[k] == word@[k],
         decreases word.len() - at,
     {
         if data[at] != word[at] {
@@ -358,6 +362,10 @@ pub fn kept_places(verdicts: &[Verdict]) -> (kept: Vec<usize>)
     let mut kept: Vec<usize> = Vec::new();
     let mut at: usize = 0;
     while at < verdicts.len()
+        invariant
+            at <= verdicts@.len(),
+            !spec_ended(verdicts@, at as nat),
+            kept@.map_values(|i: usize| i as int) == spec_kept_places(verdicts@, at as nat),
         decreases verdicts.len() - at,
     {
         match verdicts[at] {
@@ -367,6 +375,9 @@ pub fn kept_places(verdicts: &[Verdict]) -> (kept: Vec<usize>)
             Verdict::Drop => {},
             Verdict::End => {
                 kept.push(at);
+                proof {
+                    lemma_nothing_after_the_end(verdicts@, (at + 1) as nat, verdicts@.len());
+                }
                 return kept;
             },
         }
@@ -469,6 +480,70 @@ pub proof fn lemma_at15_nothing_after_the_end_is_written(verdicts: Seq<Verdict>)
                 verdicts.len(),
             )[a] < spec_kept_places(verdicts, verdicts.len())[b],
 {
+    lemma_kept_among_the_first(verdicts, verdicts.len());
+}
+
+/// Once a part that ends the file stands among the first `count`, it stands
+/// among every longer prefix, and the parts after the first `count` add
+/// nothing to the places written.
+proof fn lemma_nothing_after_the_end(verdicts: Seq<Verdict>, count: nat, longer: nat)
+    requires
+        count <= longer <= verdicts.len(),
+        spec_ended(verdicts, count),
+    ensures
+        spec_ended(verdicts, longer),
+        spec_kept_places(verdicts, longer) == spec_kept_places(verdicts, count),
+    decreases longer - count,
+{
+    if longer > count {
+        lemma_nothing_after_the_end(verdicts, count, (longer - 1) as nat);
+    }
+}
+
+/// AT-15's clauses for the first `count` parts: a part is ended exactly when
+/// one of them ends the file; the places written are those of the parts
+/// among them that are not dropped and that no ending part stands before,
+/// each once, in order.
+proof fn lemma_kept_among_the_first(verdicts: Seq<Verdict>, count: nat)
+    requires
+        count <= verdicts.len(),
+    ensures
+        spec_ended(verdicts, count) <==> exists|j: int|
+            0 <= j < count && #[trigger] verdicts[j] is End,
+        forall|i: int| #[trigger]
+            spec_kept_places(verdicts, count).contains(i) <==> 0 <= i < count && !(
+            verdicts[i] is Drop) && forall|j: int| 0 <= j < i ==> !(#[trigger] verdicts[j] is End),
+        forall|k: int|
+            0 <= k < spec_kept_places(verdicts, count).len() ==> 0 <= #[trigger] spec_kept_places(
+                verdicts,
+                count,
+            )[k] < count,
+        forall|a: int, b: int|
+            #![trigger spec_kept_places(verdicts, count)[a], spec_kept_places(verdicts, count)[b]]
+            0 <= a < b < spec_kept_places(verdicts, count).len() ==> spec_kept_places(
+                verdicts,
+                count,
+            )[a] < spec_kept_places(verdicts, count)[b],
+    decreases count,
+{
+    if count > 0 {
+        let last = (count - 1) as int;
+        lemma_kept_among_the_first(verdicts, (count - 1) as nat);
+        let before = spec_kept_places(verdicts, (count - 1) as nat);
+        let now = spec_kept_places(verdicts, count);
+        if !(spec_ended(verdicts, (count - 1) as nat) || verdicts[last] is Drop) {
+            assert forall|i: int| #[trigger]
+                now.contains(i) <==> 0 <= i < count && !(verdicts[i] is Drop) && forall|j: int|
+                    0 <= j < i ==> !(#[trigger] verdicts[j] is End) by {
+                if i == last {
+                    assert(now[before.len() as int] == last);
+                } else if before.contains(i) {
+                    let k = choose|k: int| 0 <= k < before.len() && before[k] == i;
+                    assert(now[k] == i);
+                }
+            }
+        }
+    }
 }
 
 /// AT-13. The flags kept, bit by bit: the alpha and the animation flag are
@@ -484,6 +559,18 @@ pub proof fn lemma_at13_only_the_alpha_and_animation_flags_stay(flags: u8, orien
         spec_webp_flags(flags, orientation_block) & 0xc1 == 0,
         spec_webp_flags(flags, orientation_block) & 0x08 != 0 <==> orientation_block,
 {
+    let kept = flags & 0x12;
+    let marked = kept | 0x08;
+    assert(kept & 0x10 == flags & 0x10 && kept & 0x02 == flags & 0x02 && kept & 0x20 == 0 && kept
+        & 0x04 == 0 && kept & 0xc1 == 0 && kept & 0x08 == 0) by (bit_vector)
+        requires
+            kept == flags & 0x12,
+    ;
+    assert(marked & 0x10 == flags & 0x10 && marked & 0x02 == flags & 0x02 && marked & 0x20 == 0
+        && marked & 0x04 == 0 && marked & 0xc1 == 0 && marked & 0x08 != 0) by (bit_vector)
+        requires
+            marked == (flags & 0x12) | 0x08,
+    ;
 }
 
 } // verus!

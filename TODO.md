@@ -871,9 +871,10 @@ What M6 built is under Done. What is left of the rules in
   - `network.tor.detect_environment` was not an input of `policy_check`.
     Specified 2026-12-07 as NP-9, in the frozen-spec commit "Freeze the
     spec of NP-9": `policy_check` takes the resolved setting and reads a
-    plain system while it is off. What is left is in the item "The
-    privacy-and-security batch": the prover's gate run, and the shell
-    passing the resolved setting, where it passes the default today;
+    plain system while it is off; the verus-prover's gate run confirmed
+    it the same day. What is left is in the item "The
+    privacy-and-security batch": the shell passing the resolved setting,
+    where it passes the default today;
   - the redirect hops that EG-16 to EG-20 leave followed
     ([Q119](docs/open-questions.md#for-the-user)); a non-web scheme is
     refused by reqwest itself;
@@ -1010,6 +1011,19 @@ What M6 built is under Done. What is left of the rules in
   what the M6 R2-B specifications read" under "Decisions waiting on the
   user".
 
+  Proved 2026-12-07 by the verus-prover (M6 R3-B), without changing a
+  specification function, a `requires` or an `ensures`: every item the
+  parts below leave to it, so ST-11, ST-12, ID-15, EG-21, EG-22 and
+  AT-10, AT-13, AT-15, AT-17, AT-18 and AT-19 are proved, and ID-11
+  again under ID-15's encoding. The gate on `kyubi-core`, run in the
+  prover's worktree, gave 3,207 verified and 27 errors at the tip of the
+  six commits and 3,259 verified and 0 errors with the proofs. The
+  figures above most likely come from a base without CT-12, RL-20 and
+  the timeline list, whose specifications and proofs take master from
+  3,097 to 3,168 verified: the batch adds 39 to either base (inferred
+  from the counts, not checked by a run on that base). What is left is
+  the shell's part of each, below.
+
   - The Unix mode
     ([verification.md §20](docs/verification.md#20-storage-decisions),
     ST-11 and ST-12; ledger entry "Storage decisions (the Unix mode)";
@@ -1018,7 +1032,8 @@ What M6 built is under Done. What is left of the rules in
       `lemma_st11_only_the_owner_gets_in` and
       `lemma_st12_only_six_bits_are_read` in `kyubi-core::storage` fail,
       each on a postcondition that relates two masks of one number.
-      `mode_refusals` verifies as committed.
+      `mode_refusals` verifies as committed. Proved 2026-12-07, through
+      a private lemma of `bit_vector` assertions about the masks.
     - For the shell: the startup check of
       [File permissions](docs/privacy-and-security.md#file-permissions)
       is not built. On Unix it reads `st_mode` of `<config>`, `<data>`,
@@ -1038,7 +1053,12 @@ What M6 built is under Done. What is left of the rules in
       helpers and `lemma_id11_uri_round_trip` verify as committed, under
       the specifier's renaming of the round trip's private helpers from
       the old encoder to `to_encode`; run the gate, and trim what the
-      renaming left that the proofs do not need.
+      renaming left that the proofs do not need. Proved 2026-12-07: the
+      lemma, with one extensional assertion for each case it states.
+      Trimmed: the wrapper `lemma_encoded_has_no_stops` (its callers
+      call `lemma_to_encode_bytes`), an assertion that repeated
+      `lemma_read_via_item`'s postcondition, and two unused bindings and
+      a `match` in `lemma_format_shape`.
     - For the shell: nothing calls `format` yet. A `matrix:` URI kyubi
       writes, when something does, comes from `format` alone. The tests
       `id15_` in `kyubi-matrix`'s `tests/matrix_to.rs` compare it with
@@ -1050,7 +1070,9 @@ What M6 built is under Done. What is left of the rules in
     - For the verus-prover: nothing fails. `policy_check`,
       `env_in_force`, `lemma_np9_detection_off_is_a_plain_system` and
       `lemma_sr15_tor_is_required_on_the_system_in_force` verify as
-      committed; run the gate and add the prover's line.
+      committed; run the gate and add the prover's line. Done
+      2026-12-07: the gate confirmed them, and the ledger entry has the
+      prover's line.
     - For the shell: `kyubi_matrix::account` passes
       `DETECT_ENVIRONMENT_DEFAULT`, on, to `policy_check`. It is to pass
       the resolved `network.tor.detect_environment` of the application
@@ -1076,7 +1098,9 @@ What M6 built is under Done. What is left of the rules in
       `lemma_eg22_the_kept_uris_are_those_that_pass` in `egress/ice.rs`.
       `slot_serves`, `ice_keeps`, and all of `egress/media.rs`
       (`preview_requested`, `media_loads` and the lemmas of EG-23 and
-      EG-24) verify as committed.
+      EG-24) verify as committed. Proved 2026-12-07: both loops got
+      invariants, and the lemmas private helpers by induction over the
+      list's first `count` items.
     - For the shell, isolated slots (`kyubi-net`): the route
       `Tor(PerDestination)` is refused as not wired. When it is built,
       `kyubi-net` keeps one list of the isolated slots it has opened or
@@ -1127,6 +1151,9 @@ What M6 built is under Done. What is left of the rules in
       `attachment/keep.rs`; `orientation_exif` and
       `orientation_of_block` in `attachment/orient.rs`. The other
       functions and lemmas of the three files verify as committed.
+      Proved 2026-12-07: loop invariants, private helpers for AT-15 by
+      induction, `bit_vector` assertions for AT-13, and a witness among
+      the findings for AT-10.
     - For the shell (`kyubi-media`, which is empty): the processing step
       sniffs an item, parses it into an `Inventory` and asks
       `attachment_action`, then does what it answers and nothing else.
@@ -1165,6 +1192,12 @@ What M6 built is under Done. What is left of the rules in
       `lemma_at19_never_a_name_the_shell_interprets`.
       `shell_interpreted` verifies as committed. vstd's
       `encode_utf8_concat` gives the bytes of an appended extension.
+      Proved 2026-12-07, by the cases the specifier read: every answer
+      ends in a full stop and an allow-list extension or in `.bin`,
+      whose last two bytes end none of the six extensions. `network`
+      gained a crate-private lemma, `lemma_ends_folded`, that states
+      `ends_folded`'s definition for proofs outside `network`, which do
+      not see its body.
     - For the shell: no "Save as" exists. When it does, the save dialog
       pre-fills what `saved_name` answers for the type sniffed from the
       file's bytes and the name the event carries, and the shell
