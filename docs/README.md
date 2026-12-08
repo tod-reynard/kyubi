@@ -18,6 +18,7 @@ questions are numbered Q1, Q2, ... in
 | [verification.md](verification.md) | R1, R8: what Verus proves about which components, verified islands, sans-IO shells, the map of where verification stops, and how proofs are kept healthy |
 | [verification-ledger.md](verification-ledger.md) | R8: the record of every verification attempt, its cost and where it stopped |
 | [testing-and-automation.md](testing-and-automation.md) | How agents test and drive kyubi: assurance layers for the unverified shell, end-to-end Matrix tests against a throwaway homeserver, the leak harness, and live automation of the running app from the shell with `kyubi-ctl` (D25, D26) |
+| [development.md](development.md) | Operational reference moved out of [AGENTS.md](../AGENTS.md) to keep it within its byte cap: repository map, `just` recipe catalogue, local-only checks, skill-companion table and installed toolchain inventory |
 | [implementation/rust.md](implementation/rust.md) | Kyubi's conventions on top of the `rust` skill: pinned stack, crate placement, lint and `clippy.toml` entries and sanctioned sites, the two workspaces, commands |
 | [implementation/verus.md](implementation/verus.md) | Kyubi's conventions on top of the `verus` skill: the verified crates, pins, module shape, commands, limits, the ledger in practice, review |
 | [implementation/gpui.md](implementation/gpui.md) | Kyubi's conventions on top of the `gpui` skill: pins and the one GPUI, crate placement, panels and `AccountHandle`, actions and keymaps, focus, timeline, composer, accessibility, tests |
