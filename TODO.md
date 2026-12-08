@@ -3647,20 +3647,32 @@ user's choices as `D`-records.
       multi-select groups rooms under collapsible `[tag] Space` section
       headers in rail order without reshuffling, keys spaces by
       `(AcctRef, SpaceTab)` per D59, unifies with D38's "all accounts"
-      view, and resets on `escape` or clear pill), add two-tier presence
-      pips (browsing vs live panel), add a collapsible `"On screen"`
-      section listing open panels by tab group when ≥ 2 panels exist,
-      highlight the destination group when the navigator is
-      focused/hovered, add empty-split creation with an inline
-      cross-account room picker plus `o` + hint group targeting and
-      drag-and-drop split zones, add explicit `navigator::RevealFocused`
-      (`space n s`) with optional `navigator.sync = "follow_focus"`, and
-      pair with named layout perspectives. *Done when:* G2 mockup
-      details (account overflow, rail expand toggle) and click-open mode
-      are confirmed (updating D38), `kyubi-core::layout` adds and
-      verifies the new targeting, empty-split, reveal and presence
-      helpers, and the updated navigator passes view tests and live
-      `kyubi-ctl` split workflows.
+      view, and resets on `escape` or clear pill), default to
+      **VS Code-style preview tabs** (single-click replaces the preview
+      tab; double-click / `shift-enter` / `panel::KeepOpen` keeps a non-
+      preview tab; focusing/scrolling no longer auto-promotes, refining
+      `ui-and-keyboard.md`),
+      **hide each tab group's tab bar when it holds only 1 panel**
+      (`tabs.visibility = "auto"` so single-room and simple splits look
+      like a standard Matrix client), embed the
+      **member list inside each room panel** (`timeline::ToggleMembers`,
+      showing two independent member lists in a split instead of a
+      focus-following right dock, with per-panel state and narrow-width
+      overlay/inline handling), add two-tier presence pips (browsing vs
+      live panel), add a collapsible `"On screen"` section listing open
+      panels by tab group when ≥ 2 panels exist, highlight the
+      destination group when the navigator is focused/hovered, add
+      empty-split creation with an inline cross-account room picker plus
+      `o` + hint group targeting and drag-and-drop split zones, add
+      explicit `navigator::RevealFocused` (`space n s`) with optional
+      `navigator.sync = "follow_focus"`, and pair with named layout
+      perspectives. *Done when:* G2 mockup details (account overflow,
+      rail expand toggle, preview promotion on draft/receipt focus,
+      narrow-panel member drawer behaviour) are confirmed (updating D38
+      and `ui-and-keyboard.md`), `kyubi-core::layout` adds and verifies
+      the new targeting, empty-split, preview, drawer-yield, reveal and
+      presence helpers, and the updated navigator passes view tests and
+      live `kyubi-ctl` split workflows.
 
 - [ ] Discord-grade threads: independent notifications, sidebar listing
       and cross-room inbox ([plan](docs/plans/discord-grade-threads.md),
