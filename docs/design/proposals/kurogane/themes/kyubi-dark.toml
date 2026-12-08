@@ -1,0 +1,59 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Candidate values for Kyubi's built-in dark theme ("Kurogane" — dark mode).
+# From the Kurogane proposal (docs/design/proposals/kurogane); none is chosen yet.
+# Tokens follow docs/ui-and-keyboard.md#theme-files-and-tokens, plus `on_accent`.
+# Checked against WCAG 2.2 SC 1.4.3 (>= 4.5:1 text) and SC 1.4.11 (>= 3.0:1 UI).
+
+name = "kyubi-dark"
+display_name = "Kyubi Dark (Kurogane)"
+mode = "dark"
+
+[surfaces]
+background = "#101216"      # Forged graphite-iron: account dock, top space bar, recessed chrome
+surface = "#16191F"         # Slate charcoal: reading canvas and left room tree
+surface_raised = "#1E232B"  # Elevated iron: composer bar, active space tab, polls, cards
+overlay = "#232933"         # Floating surfaces: palette, which-key, tooltips, menus
+border = "#6F798B"          # Control outlines (>= 3.33:1 on overlay)
+divider = "#252A34"         # Architectural 1 px seams between regions and groups
+
+[text]
+text = "#ECEFF4"            # Crisp iron-snow: primary reading ink (>= 10.56:1 across all surfaces)
+text_muted = "#9EA8B8"      # Cool slate ash: metadata, timestamps, placeholders (>= 5.07:1)
+text_disabled = "#5E6777"   # Unavailable actions and disabled labels
+link = "#6CB8F6"            # Foxfire blue: links, references, interactive highlights (>= 5.70:1)
+code_background = "#13161C" # Recessed well for inline code and fenced blocks
+
+[state]
+accent = "#F27D2C"          # Fox ember: focused group frame, active tab indicator, mentions (>= 5.39:1)
+on_accent = "#1A0D04"       # Deep soot ink on accent and highlight badges (7.02:1)
+focus_ring = "#FF9A52"      # Bright ember: 2 px keyboard focus ring (>= 6.96:1)
+selection = "#1F3247"       # Cool foxfire wash: selected list or timeline row
+hover = "#20252E"           # Quiet slate lift on pointer hover
+danger = "#FF7C87"          # Cinnabar coral: errors, unencrypted warnings, destructive actions (>= 4.92:1)
+warning = "#EDB745"         # Ochre gold: unverified shields, Tor bootstrapping, key-pool notice (>= 6.64:1)
+success = "#52C78E"         # Patina jade: verified E2EE shields, Tor ready, synced state (>= 5.75:1)
+
+[matrix]
+mention_highlight = "#362417" # Warm ember wash for @mentions (distinct from cool selection)
+unread_badge = "#2E3643"      # Quiet slate counter pill (10.56:1 with `text`)
+highlight_badge = "#F27D2C"   # Mention counter pill (7.02:1 with `on_accent`)
+own_message = "#1A1D24"       # Subtle elevation for own timeline rows
+spoiler = "#323946"           # Masked spoiler block fill
+shield_warning = "#EDB745"    # Unverified device or pooled-key notice
+shield_error = "#FF7C87"      # Decryption failure or identity mismatch
+
+[accounts]
+account_1 = "#6CB8F6"       # Foxfire blue (distinct from ember accent, >= 6.84:1)
+account_2 = "#52C78E"       # Patina jade (>= 6.91:1)
+account_3 = "#C08AF4"       # Wisteria violet (>= 5.70:1)
+account_4 = "#E5B342"       # Ochre gold (>= 7.56:1)
+account_5 = "#3FC4BA"       # Lagoon teal (>= 6.83:1)
+account_6 = "#F47EAE"       # Camellia rose (>= 5.88:1)
+account_7 = "#919DFF"       # Periwinkle (>= 5.90:1)
+account_8 = "#EB755C"       # Oxidized rust (>= 5.03:1)
+
+[hints]
+hint_label_background = "#FFE5C0" # Warm cream hint badge
+hint_label_text = "#24170E"       # Deep soot ink (14.30:1)

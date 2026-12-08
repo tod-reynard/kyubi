@@ -1,0 +1,57 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Candidate values for Kyubi's built-in high-contrast dark theme ("Kurogane").
+# Checked against WCAG 2.2 AAA (>= 7.0:1 text) and >= 4.5:1 UI controls and markers.
+
+name = "kyubi-high-contrast-dark"
+display_name = "Kyubi High Contrast Dark (Kurogane)"
+mode = "dark"
+
+[surfaces]
+background = "#08090C"
+surface = "#0E1014"
+surface_raised = "#171A21"
+overlay = "#1C2028"
+border = "#9EA9BC"          # >= 6.88:1 on overlay
+divider = "#384050"
+
+[text]
+text = "#FFFFFF"            # >= 13.78:1 across all surfaces
+text_muted = "#CAD4E3"      # >= 9.21:1
+text_disabled = "#8C97AA"
+link = "#96D1FF"            # >= 8.44:1
+code_background = "#0B0D10"
+
+[state]
+accent = "#FF9447"          # >= 7.45:1 on overlay
+on_accent = "#08090C"       # 9.08:1 on accent
+focus_ring = "#FFB375"      # >= 9.29:1 on overlay
+selection = "#162E4A"
+hover = "#1C212A"
+danger = "#FFA6AE"          # >= 7.43:1
+warning = "#FFD470"         # >= 9.78:1
+success = "#7AE6B0"         # >= 9.04:1
+
+[matrix]
+mention_highlight = "#361D0A"
+unread_badge = "#242B37"
+highlight_badge = "#FF9447"
+own_message = "#13161C"
+spoiler = "#2D3542"
+shield_warning = "#FFD470"
+shield_error = "#FFA6AE"
+
+[accounts]
+account_1 = "#96D1FF"
+account_2 = "#7AE6B0"
+account_3 = "#D7AEFF"
+account_4 = "#FFD470"
+account_5 = "#6BE5DC"
+account_6 = "#FFA3CA"
+account_7 = "#B2BCFF"
+account_8 = "#FF9780"
+
+[hints]
+hint_label_background = "#FFE8B3"
+hint_label_text = "#08090C"       # 16.54:1
