@@ -2602,6 +2602,44 @@ file came from.
   Every other type has no entry and is sent as `file.bin`. A kept name
   that is empty counts as not kept.
 
+- **Hashed or random names (proposed, 2026-12-09).** Fixed neutral names
+  avoid leaking original paths, but when a receiver downloads several
+  images from a room every file collides on `image.png` or `image.jpg`.
+  An optional naming mode alongside `privacy.attachments.strip` (and a
+  control in the pre-send review dialog beside "Keep original name")
+  avoids both collisions and filename PII without exposing the original
+  name:
+
+  - `neutral` (default): `image.png`, `video.mp4`, `file.<ext>`, as
+    above.
+  - `hash`: `<hex>.<ext>` derived from a truncated lowercase hex digest
+    (for example 16 or 32 hex chars, 64 or 128 bits, via locked `blake3`
+    1.8.7 or `sha2` 0.11.1 in the root workspace) of the
+    **processed output bytes** after stripping, orientation, re-encoding
+    and any redaction, never the raw original file. Hashing the raw file
+    would let anyone holding the unstripped original check for an exact
+    match. For types outside the allow-list the extension stays `bin`.
+  - `random`: `<hex>.<ext>` from fresh OS randomness (for example 16
+    lowercase hex chars), avoiding filename collisions without sharing a
+    stem when the same processed file is sent twice.
+  - `original`: keeps the local file name (replaces or subsumes the
+    boolean `privacy.attachments.keep_filenames`).
+
+  Two trade-offs keep `neutral` as the default. First, a deterministic
+  content `hash` gives identical stems whenever the same processed bytes
+  are uploaded to two rooms or from two accounts, making duplicate sends
+  linkable by filename (the bytes already match if unencrypted, while
+  `random` avoids adding a matching name on top). Second, under
+  [D23](architecture.md#decision-records), a fixed-length hex filename
+  differs from Element and default `matrix-sdk` clients that emit
+  `image.png`, so it narrows the sender's client population when
+  enabled. In `kyubi-core::attachment`, adding `hash` or `random`
+  updates `AT-1` and `AT-2`: the shell supplies the fixed-width digest
+  or random bytes, and the proof checks that every output matches
+  `[0-9a-f]{N}.<ext>` (for an allow-listed extension or `bin`) and takes
+  no input from the original file name. Tracked in
+  [TODO.md](../TODO.md#planned-features-and-exploratory-plans).
+
 - **`body` and `filename`.** The spec requires `body` in media events,
   so an empty body is not an option. With a caption, `body` is the
   caption and `filename` the neutral name. Without one, `body` is the
@@ -3318,7 +3356,7 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | `privacy.attachments.strip` | `true`: images re-encoded with orientation applied and colour converted to sRGB | room | replace\* | P |
 | `privacy.attachments.original_quality` | `false`; `true` uses the segment allow-list, never the raw bytes | room | replace\* | P |
 | `privacy.attachments.max_dimension` | `2048` (long edge, pixels) | application | replace | P |
-| `privacy.attachments.keep_filenames` | `false` (neutral names) | room | replace\* | P |
+| `privacy.attachments.keep_filenames` | `false` (neutral names; proposed replacement: `privacy.attachments.filename_mode` with `neutral`, `hash`, `random`, `original`, default `neutral`, safety order `neutral` ⊑ `random` ⊑ `hash` ⊑ `original`) | room | replace\* | P |
 | `privacy.attachments.unstrippable` | `ask`; values `ask`, `refuse` | room | tighten-only\* | P |
 | `privacy.attachments.review` | `always`; values `always`, `when-unclean` | application | replace | P |
 | `privacy.attachments.ffmpeg_path` | unset: an `ffmpeg` on `PATH` is used once the user approves it, and the answer is saved here (`none` stops asking); never used for `tor` and `tor-external` accounts until tested (D51) | application | replace | P |
