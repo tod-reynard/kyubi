@@ -52,8 +52,8 @@ Note on the existing Kurogane design proposal
 (navigator-not-container, two-tier presence pips, focus-following
 members dock, explicit sync button), **but** its L-frame extends the top
 space tab bar across the full window above the centre stage. That visual
-shape still triggers the containment illusion unless the top bar is
-clearly segmented or replaced.
+shape still triggers the containment illusion unless the space selector
+is moved strictly inside the left dock.
 
 ## Options evaluated
 
@@ -61,7 +61,7 @@ clearly segmented or replaced.
 |---|---|---|---|---|---|
 | **A. Account/space as container** (switching replaces centre) | Discord, Slack, Arc Spaces, tmux sessions | **No** (breaks R4) | High | High | Simple |
 | **B. Per-panel embedded navigator** (every split has its own space tabs + room tree) | Multiple side-by-side browser windows | Yes | High | **Poor** (two ~28 em trees consume ~720 px, leaving ~340 px per timeline) | Repetitive focus hops |
-| **C. Multi-select rail & space tabs** (Ctrl-click merges several accounts/spaces into one tree) | Multi-select filters in dashboards | Yes | Medium | High | **High cognitive load**; tree reshuffles on every toggle; brings back mixed list D38 rejected |
+| **C. Multi-select rail & space tabs** (Ctrl-click shows several accounts/spaces in one tree) | Multi-select filters in dashboards | Yes | Medium | High | High load **if flat/primary**; clean as an **opt-in grouped modifier** on top of D |
 | **D. Decoupled browser + "On screen" list + target beacon + split-first open** (recommended) | VS Code Explorer + *Open Editors*, Zed Project Panel, Obsidian *Reveal active file*, IntelliJ *Select Opened File*, Emacs `ace-window` | **Yes** | **High** (once navigator chrome does not wrap the centre!) | **High** | Strong; works identically at 1 or 6 panels |
 | **E. Named layout perspectives** (switch whole multi-split arrangements) | Obsidian Workspaces, Emacs `tabspaces`, Vivaldi Sessions | Yes (within a perspective) | High | High | Strong complement to D |
 
@@ -73,13 +73,18 @@ independent navigators are genuinely useful — and D17
 `Link::Target` at the right split (`space l t`). Keep Model B as an
 opt-in layout preset (`dual-navigator`), never the default.
 
-Why **Model C** fails: multi-selecting two accounts and three spaces
-forces the user to track a hidden boolean matrix of toggles and destroys
-spatial muscle memory in the room tree. When the user wants a
-cross-space or cross-account lookup, fuzzy search (`secondary-k` quick
-switcher) is faster than Ctrl-clicking tabs.
+Why **Model C** fails as the *primary* mechanism, yet works well as an
+**optional modifier** over Model D: flattening multiple spaces into one
+shuffled list forces the user to track hidden toggles and destroys
+spatial muscle memory, and fuzzy search (`secondary-k`) is still faster
+for quick one-off splits. However, keeping plain clicks
+**single-select** while letting `ctrl-click` (and keyboard toggle
+actions) **additively select a subset of accounts or spaces rendered as
+distinct grouped sections** gives power users multi-space monitoring
+(and unifies single- account, subset, and D38's "all accounts" into one
+non-empty-set model) without cluttering normal browsing.
 
-## Recommended design: Model D + Model E
+## Recommended design: Model D + Model E (+ optional Model C multi-select)
 
 Make the navigator unambiguously a **catalogue/browser** (like a file
 tree in Zed or VS Code), make the centre unambiguously a
@@ -88,51 +93,111 @@ concrete rules.
 
 ### 1. Break the containment illusion in physical geometry
 
-The space tabs must visually belong to the **room tree**, never wrap
-over the **centre**. Compare the four viable layouts for the navigator's
-three parts:
+The space selector must visually belong to the **room tree**, never wrap
+over the **centre**. Compare the physical layouts for the navigator's
+three parts (revising the earlier draft after owner feedback on
+**2026-12-08** favouring
+**horizontal account chips over a single vertical space rail**):
 
-| Geometry | Description | Max visible spaces before scroll | Width cost | Containment illusion? |
-|---|---|---|---|---|
-| **G1. D38 single column** (current M6) | Account rail + horizontal space tabs inside 28 em left dock | 2–3 (observed clipped in `docs/screenshots/workspace.png`) | ~28 em | None |
-| **G2. Segmented top bar** (modified Kurogane L-frame) | Left account rail (`48–56 px`); top bar **split at the dock divider**: left side holds only the browsed account + space controls (or compact dropdown), right side holds *centre* perspective tabs / split controls — *not* space tabs spanning over splits | Compact if narrowed; wide only if extended over centre | ~26 em left + `38 px` top | **None** once split at divider |
-| **G3. Dual vertical rails + tree** (Discord-shaped left dock, **recommended default to prototype**) | `[Account rail 44–48 px] \| [Space rail 44–48 px] \| [Room tree 220–250 px]` all inside the left dock, full window height. Optional toggle widens the space rail to icon+label (`140 px`) | **12–20 vertically** without clipping, plus pinned icons (All, DMs, Unspaced) | ~316–344 px (collapsible or auto-hide!) | **None** — the entire navigator visibly sits in the left dock beside the free centre |
-| **G4. Account rail + space switcher header** | `[Account rail 44 px] \| [Space dropdown + pinned pills above room tree]` | Unlimited via searchable popover (`space s`) | ~280 px | None |
+| Geometry | Description | Max visible spaces before scroll | Readable text space labels? | Width cost | Containment illusion? |
+|---|---|---|---|---|---|
+| **G1. D38 single column** (current M6) | Account rail + horizontal space tabs inside 28 em left dock | 2–3 (clipped in `docs/screenshots/workspace.png`) | Only 2–3 | ~28 em | None |
+| **G2. Horizontal account strip + single vertical space rail** (**preferred, 2026-12-08**) | Compact top chip row (`~36 px`, 2–9 accounts + `+` + sync) across the left dock, above `[Space rail 44–48 px \| Room tree 220–250 px]`. Optional toggle widens the space rail to icon+label (`~140 px`) | **12–20 vertically**, plus pinned icons (All, DMs, Unspaced) | Icon/monogram when narrow; **full text** when widened (~414 px) | **~275–300 px** narrow (~414 px expanded; collapsible / auto-hide) | **None** — everything stays strictly inside the left dock |
+| **G3. Horizontal account strip + stacked text space list** | Same top account chip row over a resizable vertical split: scrollable text space list above room tree (zero icon rails) | 6–12 depending on split height | **Yes** | ~270 px | None |
+| **G4. Single accordion rail** | One vertical far-left rail; only the browsed account expands downward to show its space icons joined by a coloured line | 10–18 | Icon/monogram | ~280 px | None (switching accounts shifts icon positions vertically) |
+| **G5. Account strip + searchable space popover** (compact fallback) | Top account chip row + active space dropdown pill (`space s`) and pinned All/DM/Unspaced icons above room tree | Unlimited inside popover | **Yes** (inside popover) | ~260 px | None |
+| **G6. Dual vertical rails** *(rejected)* | `[Account rail 44 px \| Space rail 44 px \| Room tree 240 px]` | 12–20 | Icon/monogram | ~328 px | None, **but** two adjacent stacks of small icons with unread dots look cluttered (Rambox/Ferdium "wrapper" look) and leave ~80% of the account rail empty for 2–6 accounts |
+| **G7. Kurogane full-width top space bar** | Vertical left account rail + horizontal space tabs spanning above the centre | 8–12 | **Yes** | ~284 px + `42 px` top | **Yes** — bar runs across panels from other spaces/accounts (cutting it at the dock divider collapses it back to G1's 2–3 tabs) |
 
-**Recommendation:** prototype
-**G3 (dual vertical rails inside the left dock)** as the primary
-candidate, with **G4 (space switcher pill)** as an automatic compact
-fallback when the left dock narrows below ~22 em (or when a user hides
-the space rail for a single-space account). Why G3 wins over G1 and
-Kurogane's unsegmented L-frame:
+**Selected candidate (`G2`, 2026-12-08):** horizontal account chips over
+**one** vertical space rail inside the left dock, with
+**`G5` (space switcher popover)** as the automatic fallback when the
+left dock narrows below ~20 em:
 
-- Vertical icon/monogram rails with hover/focus labels and number hints
-  handle 15+ spaces cleanly with zero horizontal clipping.
-- Putting all three navigator columns *strictly inside the left dock*
-  leaves the top of the centre completely free for
-  **each tab group's own self-contained tab strip / breadcrumb**
-  (`[WRK] Engineering › #ops`), so the user never confuses
-  *what the navigator is browsing* with *what the centre is showing*.
-- Preserves D17's single-panel dock model: toggling or auto-hiding the
+```text
++----------------------------------+----------------------+
+| [W] [P] [O] [+]           [sync] | Centre splits        |
++------+---------------------------+                      |
+| All  | v On screen (if >= 2)     | [W] #ops | [P] #home |
+| DM   |   1: W #ops               |                      |
+| ---- |   2: P #home              |                      |
+| Eng  | v Engineering             |                      |
+| Ops  |   #general                |                      |
+| Sec  |   > infra (subspace)      |                      |
+| Soc  |   #random                 |                      |
++------+---------------------------+----------------------+
+```
+
+Why `G2` fits best:
+
+- **Matches real cardinality.** Most users have 2–6 accounts (and up to
+  9 fit cleanly as compact avatar or 3-letter tag chips across a ~285 px
+  dock; 10+ wrap onto a second row or scroll horizontally) and 5–25
+  spaces per account (which need vertical space, not horizontal tabs).
+- **One vertical rail, not two.** Avoids `G6`'s competing adjacent icon
+  columns while keeping the familiar Element/Discord single-rail shape.
+- **Strictly inside the left dock.** Leaves the top of the centre clear
+  for each tab group's own tab strip and breadcrumb
+  (`[WRK] Engineering › #ops`), so browsing state never looks like it
+  owns unrelated split panels.
+- **Handles iconless spaces.** Because Matrix spaces often lack
+  distinctive avatars (and avatars wait on Q73), a single toggle widens
+  the space rail to ~140 px icon+label rows (or opens `space s` fuzzy
+  search), and every narrow entry carries a colour tint, monogram,
+  tooltip, accessible label and keyboard hint.
+- **Preserves D17's single-panel dock model.** Hiding or auto-hiding the
   left dock collapses the whole browser in one keystroke (`space d h`),
-  and duplicating the navigator on an ultrawide still works cleanly.
-- Keeps the account rail **strictly visually distinct** from the space
-  rail: account markers use rounded squircles + colour bar + tag (`WRK`,
-  `PER`, Tor indicator); space markers use crisp monochrome/tinted icons
-  or 2-letter badges with subtle hairline separation.
+  and opening a second target-linked navigator on an ultrawide stays
+  clean.
 
-### 2. Separate "browsing" from "showing" (never switch the centre on rail/space click)
+*Note on the earlier draft:* a "segmented top bar" cut off at the
+left-dock divider was removed because it cannot hold more than 2–3
+horizontal text tabs inside ~280 px without becoming `G5`'s dropdown.
 
-- Clicking an account on the rail (`navigator::BrowseAccount`) or a
-  space (`navigator::ShowTab`) **only** updates what the room tree
+### 2. Separate "browsing" from "showing", with optional additive multi-select
+
+- **Plain click / bare shortcut is always single-select:** clicking an
+  account chip across the top of the dock (`navigator::BrowseAccount`)
+  or a space on the vertical space rail (`navigator::ShowTab`) replaces
+  the current browse selection and updates **only** what the room tree
   lists. Every open centre panel stays untouched.
-- **Two-tier presence marks** on both rails answer two questions at
-  once:
-  1. *What am I browsing?* — full primary edge bar + filled highlight on
-     one account and one space (or pinned tab).
+- **Optional additive multi-select (Model C modifier, noted
+  2026-12-08):** `ctrl-click` — or named actions
+  `navigator::ToggleAccount` and `navigator::ToggleSpace` (D25) — adds
+  or removes an account chip or space entry from the current browse set:
+  - **One unified model:** single-account (`|accounts| == 1`), custom
+    subset (`1 < |accounts| < N`), and D38's proposed *"all accounts"*
+    view (`|accounts| == N`, via an explicit `All` toggle chip/action)
+    all share the same non-empty selection set inside `kyubi-core`
+    (always scoped to one profile, D37).
+  - **Sectioned, never flat-shuffled:** when more than one account or
+    space is selected, the room tree renders
+    **one collapsible section header per selected `(account, space)`**
+    in stable rail order (e.g. `v [W] Engineering`, then
+    `v [W] Operations`, then `v [P] Home`). Toggling a second space on
+    appends its section without reshuffling rows inside the first! Every
+    room row stays one `(account, room)` entry with its account colour
+    swatch and tag (never merged across accounts, preserving D38 / Q16);
+    a room in two selected spaces appears under each section.
+  - **Per-account space scoping (preserves D59):** selected spaces are
+    keyed by `(AcctRef, SpaceTab)`, never filtering one account's rooms
+    by another account's space. Toggling an account *off* drops its
+    spaces from the active space set; if none remain, selection falls
+    back cleanly to the first surviving account's pinned/default tab.
+    Toggling off the *last* selected account or space is a no-op (the
+    selection set is always non-empty).
+  - **Zero sticky-filter surprise:** whenever more than one account or
+    space is active, a compact clear pill appears at the top of the tree
+    (`2 accts · 2 spaces ×`). Pressing `escape` (or plain-clicking any
+    single chip/space) snaps straight back to single-select.
+- **Two-tier presence marks** on the account strip and space rail answer
+  two questions at once:
+  1. *What am I browsing?* — full primary edge bar / bottom underline +
+     filled highlight on each selected account chip and selected space
+     entry.
   2. *What is live on screen right now?* — small secondary pip(s) in the
-     account's colour on every account and space that owns at least one
-     *visible* centre panel (and a dimmer hollow pip for background
+     account's colour on every account chip and space that owns at least
+     one *visible* centre panel (and a dimmer hollow pip for background
      tabs). Unread/mention badges sit on the opposite corner so presence
      and unreads never collide.
 
@@ -244,13 +309,22 @@ saved layouts, `space w o` / `space w s`, `TODO.md` line 269):
 - **D17 (accepted):** completely preserved — four regions, verified
   arena, `Link::Target`, open-existing, previews and thread places stay
   intact.
-- **D38 (accepted in part):** refined to separate visual geometry (G3
-  dual vertical rails vs G1 single column) and add the `On screen`
-  section and `navigator::RevealFocused`.
-- **D59 (accepted):** preserved — space tabs/rail remain per-account (no
-  second merged cross-account `SpaceList` filter panel needed).
+- **D38 (accepted in part):** refined to flip axes inside the left dock
+  (**G2**: horizontal account chip strip above a single vertical space
+  rail, instead of vertical account rail + clipped horizontal space tabs
+  in `G1`) and add the `On screen` section and
+  `navigator::RevealFocused`.
+- **D59 (accepted):** preserved — each selected space entry is keyed by
+  `(AcctRef, SpaceTab)`, so multi-select never filters one account's
+  rooms by a space another account joined (no cross-account `SpaceList`
+  panel needed).
 - **New verified core functions (`kyubi-core::layout` /
   `kyubi-core::room_list`):**
+  - `BrowseSelection` (non-empty `accounts: Vec<AcctRef>` and
+    `spaces: Vec<(AcctRef, SpaceTab)>`) with `select_single`,
+    `toggle_account`, `toggle_space` and `select_all_accounts` — proved
+    always non-empty, duplicate-free, profile-scoped, and pruning
+    dropped accounts' spaces with a safe fallback (`RL-16` style).
   - `open_in_group(layout, group_id, context, mode)` (for `o` + hint
     target and drag-and-drop zones, preserving `WF-1..WF-17` and
     open-existing).
@@ -268,31 +342,41 @@ saved layouts, `space w o` / `space w s`, `TODO.md` line 269):
 
 ## Phased implementation plan
 
-1. **Phase 1 — Interactive mockup check.** Add a variant/toggle to an
-   offline HTML mockup comparing **G3 (dual vertical rails)** vs
-   **G2 (segmented L-frame)** at both `1440 × 900` and `1024 × 720`,
-   with 1, 2 and 3 cross-account splits, the `On screen` section and the
-   live target beacon. Resolve layout choice alongside
+1. **Phase 1 — Interactive mockup check.** Prototype
+   **G2 (horizontal account chips over a single vertical space rail)** —
+   testing both narrow icon/monogram mode (`44–48 px`) and expanded
+   icon+label mode (`~140 px`), plus `2`, `4` and `9` accounts — at
+   `1440 × 900` and `1024 × 720`, with 1, 2 and 3 cross-account splits,
+   the `On screen` section and the live target beacon. Confirm alongside
    [Q117](../open-questions.md#for-the-user).
 2. **Phase 2 — Core layout edits & presence model.** Add
    `open_in_group`, `open_empty_split`, `reveal_space`, `rail_presence`
    and pinned-tab protection in `kyubi-core` with Verus proofs.
-3. **Phase 3 — Navigator ergonomics in `kyubi-ui`.** Ship the chosen
-   rail geometry, two-tier presence pips, collapsible `On screen` list,
-   live target beacon, `navigator::RevealFocused` (`space n s`),
-   `navigator.sync`, `navigator.click_action`, inline picker on new
-   empty splits, `v`/`s` row hover buttons, and drag-and-drop split
-   zones (all backed by named actions + `kyubi-ctl` E2E tests).
+3. **Phase 3 — Navigator ergonomics in `kyubi-ui`.**
+   - *3a (core single-select):* ship `G2` rail geometry, two-tier
+     presence pips, collapsible `On screen` list, live target beacon,
+     `navigator::RevealFocused` (`space n s`), `navigator.sync`,
+     `navigator.click_action`, inline picker on new empty splits,
+     `v`/`s` row hover buttons, and drag-and-drop split zones (all
+     backed by named actions + `kyubi-ctl` E2E tests).
+   - *3b (additive multi-select):* wire `ctrl-click` /
+     `navigator::ToggleAccount` / `navigator::ToggleSpace`, grouped
+     `[tag] Space` section headers in the room tree, the active
+     multi-select clear pill and `escape` reset on top of the verified
+     `BrowseSelection` set.
 4. **Phase 4 — Named perspectives.** Build on the existing named-layout
    TODO item (`space w o` / `space w s` / `space w r`) with optional
    quick-switch session perspectives sealed under D32.
 
 ## Candidate open questions
 
-1. Which physical navigator geometry do you prefer:
-   **G3 (dual vertical rails inside the left dock)**,
-   **G2 (segmented top bar + left account rail)**, or
-   **G4 (account rail + searchable space switcher dropdown)**?
+1. Should **G2**'s horizontal account chip strip *scroll* or *wrap* onto
+   a second row when a profile has more accounts than fit across the
+   left dock (e.g. > 8)? And should the vertical space rail support a
+   quick toggle between `44–48 px` icons/monograms and `~140 px`
+   icon+label rows (recommended: yes)? (Owner expressed preference for
+   **G2** on 2026-12-08; formally record in a D38 update once mocked
+   up.)
 2. What should clicking / pressing `enter` on a room in the navigator do
    by default inside a tab group: **open as a new tab** (current D17),
    **open as a replaceable preview** (single-click preview, `enter` /
@@ -304,6 +388,12 @@ saved layouts, `space w o` / `space w s`, `TODO.md` line 269):
    already open in another group *move* into that new split instead of
    just focusing its old spot? (Recommended: yes on drag; `v`/`s`
    focuses or moves explicitly.)
+5. When two accounts are multi-selected and both have joined the *same*
+   Matrix space, should the vertical space rail show
+   **two tagged entries** (one per `(account, space)`, simpler and
+   strict under D59) or **one shared entry** whose room tree lists each
+   account's rooms in separate sub-sections? (Same question noted in D59
+   / Q16.)
 
 ## Sources
 
