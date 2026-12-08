@@ -49,11 +49,12 @@ That creates three distinct sources of friction:
 Note on the existing Kurogane design proposal
 ([kurogane/README.md](../design/proposals/kurogane/README.md),
 2026-12-08): Kurogane already introduced strong behavioural ideas
-(navigator-not-container, two-tier presence pips, focus-following
-members dock, explicit sync button), **but** its L-frame extends the top
-space tab bar across the full window above the centre stage. That visual
-shape still triggers the containment illusion unless the space selector
-is moved strictly inside the left dock.
+(navigator-not-container, two-tier presence pips, explicit sync button),
+**but** two parts differ from this plan: (1) its L-frame extends the top
+space tab bar across the full window above the centre stage, triggering
+the containment illusion unless moved inside the left dock; and (2) its
+single focus-following right members dock is replaced here by an
+independent member list inside each room panel.
 
 ## Options evaluated
 
@@ -81,14 +82,14 @@ for quick one-off splits. However, keeping plain clicks
 **single-select** while letting `ctrl-click` (and keyboard toggle
 actions) **additively select a subset of accounts or spaces rendered as
 distinct grouped sections** gives power users multi-space monitoring
-(and unifies single- account, subset, and D38's "all accounts" into one
+(and unifies single-account, subset, and D38's "all accounts" into one
 non-empty-set model) without cluttering normal browsing.
 
 ## Recommended design: Model D + Model E (+ optional Model C multi-select)
 
 Make the navigator unambiguously a **catalogue/browser** (like a file
 tree in Zed or VS Code), make the centre unambiguously a
-**stage of independent room panels**, and bridge the two with six
+**stage of independent room panels**, and bridge the two with seven
 concrete rules.
 
 ### 1. Break the containment illusion in physical geometry
@@ -236,20 +237,36 @@ an obscure chord just to put two rooms side by side:
    profile accounts**! Opening a cross-account split then takes: *click
    `+ Split` (or press `space w v`), type 3 letters, press `Enter`* —
    the navigator does not even need to move.
-3. **Direct split actions from the room tree and quick switcher:**
-   - `enter` / click: open in target group (replaces preview, or focuses
-     if already open — D17 rule 1). Configurable
-     `navigator.click_action`: `"replace_active"` (Discord-like
-     single-room feel per group, swaps active tab unless pinned!),
-     `"preview"` (VS Code style, next click replaces preview until
-     interacted with), or `"new_tab"` (always add a tab). Note:
-     **`"preview"`** (current D17 design for `p`, extended to
-     single-click while double-click/`enter` commits) or
-     **`"replace_active"`** solves the tab-explosion problem for chat!
-   - `v` / `s` (or `alt-click` / `ctrl-click`, subtle hover split button
-     on the row, or `ctrl-v` / `ctrl-s` in the quick switcher): open
-     **directly in a new vertical/horizontal split** beside the target
-     group.
+3. **VS Code-style preview tabs and direct split actions (preferred
+   default, 2026-12-08):**
+   - **Single-click** (or `navigator::OpenPreview`: `p` keeping focus in
+     the navigator for a no-receipt glance under D11, `enter` opening
+     and focusing) opens the room as the target group's **preview tab**,
+     replacing that navigation panel's existing preview tab. Moving the
+     highlight with `j`/`k` still never opens a room or starts a room
+     subscription.
+   - **Double-click** (or `navigator::OpenTab`, `shift-enter`; also
+     double-clicking the tab itself or running `panel::KeepOpen`,
+     `shift-p`) opens the room as a **kept (non-preview) tab** — or
+     promotes the existing preview tab in place.
+   - **Promotion rule refinement vs `ui-and-keyboard.md`:** the earlier
+     draft in [ui-and-keyboard.md](../ui-and-keyboard.md#preview-panels)
+     ends a preview the moment focus enters it. Under that rule,
+     clicking Room A to scroll and then Room B would pile up tabs. To
+     keep single-room chat browsing clean,
+     **scrolling or focusing a preview does *not* promote it**; only
+     double-clicking, running `panel::KeepOpen`, moving the panel,
+     changing the navigator's target link, or typing a non-empty draft
+     (or sending a message) promotes it — matching VS Code's
+     edit-to-keep convention. Setting `navigator.click_action` defaults
+     to `"preview"` (with `"new_tab"` and `"replace_active"` as
+     alternatives). Open-existing (D17 rule 1) still runs first:
+     single-clicking a room already open in a kept tab focuses/reveals
+     that tab instead of opening a second preview.
+   - **`v` / `s`** (or `alt-click`, middle-click, subtle hover split
+     button on the row, or `ctrl-v` / `ctrl-s` in the quick switcher):
+     open **directly in a new vertical/horizontal split** beside the
+     target group.
    - **Open-into-group (`o` + hint label, or `1..9` chord)**: labels
      every visible centre tab group with `a`, `b`, `c` (reusing
      `kyubi-core` hint labels!) and drops the selected room straight
@@ -258,12 +275,22 @@ an obscure chord just to put two rooms side by side:
      actions, D25)**: dragging a room entry from the tree over any
      centre group lights up 5 zones (left/right/top/bottom edge = split
      there; centre = open as tab / replace).
-4. **Every centre panel identifies itself when split.** When unsplit
-   with 1 tab, keep chrome calm (single room header naming account +
-   room + encryption). Once ≥ 2 panels or tabs exist, every tab group
-   shows its compact tab strip with per-tab account marker + room name +
-   subtle space breadcrumb in the header (`WRK · Engineering › #ops`),
-   plus the single-line composer's explicit account identity.
+4. **Hide the tab bar on single-panel groups (default `"auto"`).** A tab
+   group displaying **only 1 panel** hides its tab bar entirely — both
+   when unsplit *and* inside each side of a split view
+   (`tabs.visibility = "auto" | "always"`, default `"auto"`). Combined
+   with preview tabs, default single-room and two-room layouts look like
+   a standard Matrix client with zero tab chrome; the moment a group
+   holds ≥ 2 panels (for example, after double-clicking a room to keep
+   it and single-clicking a second room as a preview),
+   *only that group's* tab bar appears (with the preview tab
+   italicized). Even with its tab bar hidden, every panel's own
+   **room header** keeps all identity and target cues: account colour
+   bar + tag/label, room title + subtle space breadcrumb when split
+   (`WRK · Engineering › #ops`), encryption lock, incoming link chip
+   (`← Nav` / `← threads`), a quiet pin/keep button showing whether the
+   sole panel is a replaceable preview or kept, the member-list toggle,
+   and the single-line composer's explicit account identity.
 
 ### 5. Explicit navigator sync (`navigator.sync`), not jarring jumps
 
@@ -288,7 +315,39 @@ messages must not yank the room tree back and forth by default.
   (`SR-6` / canonical parent, decided deterministically in
   `kyubi-core`).
 
-### 6. Named layout perspectives (Model E) as the workspace-switching layer
+### 6. Per-panel member list (not a focus-following right dock)
+
+Owner preference (**2026-12-08**): the member list belongs
+**inside each room panel** as a per-panel toggleable right sub-drawer
+(`timeline::ToggleMembers`), **not** as a single shared right-dock
+sidebar that swaps contents whenever focus moves between splits
+(replacing Kurogane's focus-following right dock proposal).
+
+- **In a split view, each room panel owns its own member list.** Viewing
+  two rooms side by side can show both member lists simultaneously — no
+  jarring jump on focus change, direct side-by-side comparison of room
+  membership and verification shields, and zero ambiguity about which
+  account/room a member list represents
+  ([D11](../architecture.md#decision-records)).
+- **Independent toggle & narrow-width mitigation.** On a `1440 px`
+  window (`~285 px` left dock), two equal splits are `~575 px` wide
+  each; opening a `~210 px` inline member column inside *both* leaves
+  `~365 px` (`~45–50 ch`) per timeline. Each `Timeline` panel therefore
+  stores its own `members_open: bool` flag (persisted with the layout),
+  and when a panel's inner width drops below `TIMELINE_MIN + MEMBERS_W`
+  (e.g. `< 52 em`, computed in `kyubi-core` in whole text units like
+  D17's dock yield), its open member drawer renders either as a
+  **panel-local overlay** sliding over that panel's own right edge or
+  auto-collapses until toggled — still scoped strictly to that panel,
+  never shared across splits. On `1920 px+` / ultrawide monitors (or
+  single-room views), both member drawers sit comfortably inline beside
+  their timelines.
+- **Standalone `Members` view stays available.** Under D17, a user can
+  still open a dedicated `ViewKind::Members` panel manually in a dock or
+  split bound to a fixed `(account, room)` context if wanted; it just is
+  not the default focus-following sidebar.
+
+### 7. Named layout perspectives (Model E) as the workspace-switching layer
 
 Users who *want* Discord/Arc-style one-click context switches ("switch
 my whole window from Work to Personal, or to my Triage 3-split") should
@@ -336,9 +395,13 @@ saved layouts, `space w o` / `space w s`, `TODO.md` line 269):
   - `rail_presence(layout, browsed_acct, browsed_space)` (computes the
     two-tier browsing / visible / background-tab flags per account and
     space without exposing identifiers).
-  - `click_open_mode` handling for `"replace_active"` vs `"preview"` vs
-    `"new_tab"` (honouring pinned tabs so `"replace_active"` never
-    clobbers a pinned panel!).
+  - `preview_promote` rule updated so focusing/scrolling a preview keeps
+    it replaceable (`Preview`), while explicit keep (`KeepOpen`),
+    double-click/`OpenTab`, move, link change, or a non-empty draft
+    promotes it; tab-bar visibility (`panels.len() >= 2` when
+    `tabs.visibility == Auto`); and per-panel
+    `members_drawer_mode(panel_width_em, members_open)` returning
+    `Hidden | Inline | PanelOverlay` without breaking `CENTRE_MIN`.
 
 ## Phased implementation plan
 
@@ -353,12 +416,15 @@ saved layouts, `space w o` / `space w s`, `TODO.md` line 269):
    `open_in_group`, `open_empty_split`, `reveal_space`, `rail_presence`
    and pinned-tab protection in `kyubi-core` with Verus proofs.
 3. **Phase 3 — Navigator ergonomics in `kyubi-ui`.**
-   - *3a (core single-select):* ship `G2` rail geometry, two-tier
-     presence pips, collapsible `On screen` list, live target beacon,
-     `navigator::RevealFocused` (`space n s`), `navigator.sync`,
-     `navigator.click_action`, inline picker on new empty splits,
-     `v`/`s` row hover buttons, and drag-and-drop split zones (all
-     backed by named actions + `kyubi-ctl` E2E tests).
+   - *3a (core single-select):* ship `G2` rail geometry, VS Code-style
+     single-click preview / double-click kept tabs (with single-panel
+     tab-bar hiding under `tabs.visibility = "auto"`), per-panel member
+     drawers (`timeline::ToggleMembers` + narrow-panel overlay yield),
+     two-tier presence pips, collapsible `On screen` list, live target
+     beacon, `navigator::RevealFocused` (`space n s`), `navigator.sync`,
+     inline picker on new empty splits, `v`/`s` row hover buttons, and
+     drag-and-drop split zones (all backed by named actions +
+     `kyubi-ctl` E2E tests).
    - *3b (additive multi-select):* wire `ctrl-click` /
      `navigator::ToggleAccount` / `navigator::ToggleSpace`, grouped
      `[tag] Space` section headers in the room tree, the active
@@ -377,18 +443,25 @@ saved layouts, `space w o` / `space w s`, `TODO.md` line 269):
    icon+label rows (recommended: yes)? (Owner expressed preference for
    **G2** on 2026-12-08; formally record in a D38 update once mocked
    up.)
-2. What should clicking / pressing `enter` on a room in the navigator do
-   by default inside a tab group: **open as a new tab** (current D17),
-   **open as a replaceable preview** (single-click preview, `enter` /
-   double-click keeps open), or **replace the active unpinned room**
-   (chat-client feel, keeping tab count low)?
-3. Should the `On screen` section in the room tree appear automatically
+2. For **VS Code-style preview tabs** (owner preference, 2026-12-08):
+   should **typing a draft / sending** in a preview tab automatically
+   promote it to a kept tab (like editing a preview file in VS Code), or
+   should only explicit double-click / `shift-enter` / `panel::KeepOpen`
+   promote it? And should single-clicking a room in the tree keep focus
+   in the navigator (no automatic read receipt under D11 until
+   clicking/entering the room) or move focus straight into the room?
+3. For the **per-panel member list** (owner preference, 2026-12-08):
+   when a split panel is narrower than `TIMELINE_MIN + MEMBERS_W` (e.g.
+   two splits on a 1440 px screen), should its open member list fall
+   back to a **panel-local overlay** on that panel's right edge, or stay
+   **inline** and let the user collapse it per panel?
+4. Should the `On screen` section in the room tree appear automatically
    when ≥ 2 centre panels exist (`"auto"`), or stay opt-in?
-4. When drag-and-drop splits a room onto a centre edge, should a room
+5. When drag-and-drop splits a room onto a centre edge, should a room
    already open in another group *move* into that new split instead of
    just focusing its old spot? (Recommended: yes on drag; `v`/`s`
    focuses or moves explicitly.)
-5. When two accounts are multi-selected and both have joined the *same*
+6. When two accounts are multi-selected and both have joined the *same*
    Matrix space, should the vertical space rail show
    **two tagged entries** (one per `(account, space)`, simpler and
    strict under D59) or **one shared entry** whose room tree lists each
