@@ -90,9 +90,11 @@ quick-target-test:
 sweep hours="72" *args:
     uv run --no-project python scripts/sweep.py --hours {{ hours }} {{ args }}
 
-# Fail on Markdown that is unformatted or breaks a lint rule.
+# Fail on Markdown that is unformatted or breaks a lint rule, or on AGENTS.md
+# exceeding 22,000 bytes (Antigravity truncates rule files at 24,000 bytes).
 md-check:
     {{ rumdl }} check .
+    @bytes=$(wc -c < AGENTS.md | tr -d '[:space:]'); [ "$bytes" -le 22000 ] || { echo "AGENTS.md is $bytes bytes; cap is 22000 bytes (move reference detail to docs/development.md)" >&2; exit 1; }
 
 # Regenerate .claude/skills from the canonical copy in .agents/skills.
 sync-skills:
