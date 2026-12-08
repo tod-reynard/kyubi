@@ -1,0 +1,57 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Candidate values for Kyubi's built-in high-contrast light theme ("Kurogane").
+# Checked against WCAG 2.2 AAA (>= 7.0:1 text) and >= 4.5:1 UI controls and markers.
+
+name = "kyubi-high-contrast-light"
+display_name = "Kyubi High Contrast Light (Kurogane)"
+mode = "light"
+
+[surfaces]
+background = "#EEF0F3"
+surface = "#FFFFFF"
+surface_raised = "#FFFFFF"
+overlay = "#FFFFFF"
+border = "#505866"          # >= 6.28:1 on background
+divider = "#B8C0CC"
+
+[text]
+text = "#0A0C10"            # >= 15.46:1 across all surfaces
+text_muted = "#333C48"      # >= 8.82:1
+text_disabled = "#5E6775"
+link = "#0B4075"            # >= 8.28:1
+code_background = "#ECEEF2"
+
+[state]
+accent = "#963404"          # >= 6.59:1 on background
+on_accent = "#FFFFFF"       # 7.53:1 on accent
+focus_ring = "#963404"      # >= 6.59:1 on background
+selection = "#DBEBFB"
+hover = "#E4E8EE"
+danger = "#8A0D1A"          # >= 7.70:1
+warning = "#593800"         # >= 8.33:1
+success = "#0A4D2D"         # >= 7.85:1
+
+[matrix]
+mention_highlight = "#FCE8D4"
+unread_badge = "#E0E5EC"
+highlight_badge = "#963404"
+own_message = "#F3F5F8"
+spoiler = "#BCC4D0"
+shield_warning = "#593800"
+shield_error = "#8A0D1A"
+
+[accounts]
+account_1 = "#0B4075"
+account_2 = "#0A4D2D"
+account_3 = "#561E8A"
+account_4 = "#5E3D00"
+account_5 = "#06524C"
+account_6 = "#851548"
+account_7 = "#283499"
+account_8 = "#80240E"
+
+[hints]
+hint_label_background = "#0A0C10"
+hint_label_text = "#FFF0CC"       # 17.32:1

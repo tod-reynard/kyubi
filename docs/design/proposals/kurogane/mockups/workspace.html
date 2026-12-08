@@ -1,0 +1,3369 @@
+<!DOCTYPE html>
+<!--
+SPDX-FileCopyrightText: 2026 The Kyubi contributors
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<html lang="en" data-theme="dark" data-layout="single" data-overlay="none">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kyubi — Kurogane Design Proposal</title>
+<style>
+/* ==========================================================================
+   Kurogane Design Tokens — WCAG 2.2 AA (4.5:1 text, 3:1 UI) & AAA (HC)
+   Zero network requests: system-matched humanist sans + technical mono.
+   ========================================================================== */
+:root {
+  --font-ui: "IBM Plex Sans", "Segoe UI Variable Text", "Inter", "SF Pro Text", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", "Cascadia Mono", "JetBrains Mono", "SF Mono", ui-monospace, monospace;
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 11px;
+  --shadow-overlay: 0 18px 48px rgb(0 0 0 / 0.42), 0 2px 8px rgb(0 0 0 / 0.24);
+  --shadow-window: 0 24px 64px rgb(0 0 0 / 0.48), 0 0 0 1px rgb(255 255 255 / 0.06);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #101216;
+  --surface: #16191F;
+  --surface-raised: #1E232B;
+  --overlay: #232933;
+  --border: #6F798B;
+  --border-subtle: #2C323E;
+  --divider: #252A34;
+  --text: #ECEFF4;
+  --text-muted: #9EA8B8;
+  --text-disabled: #5E6777;
+  --link: #6CB8F6;
+  --code-background: #13161C;
+  --accent: #F27D2C;
+  --on-accent: #1A0D04;
+  --focus-ring: #FF9A52;
+  --selection: #1F3247;
+  --hover: #20252E;
+  --danger: #FF7C87;
+  --warning: #EDB745;
+  --success: #52C78E;
+  --mention-highlight: #362417;
+  --unread-badge: #2E3643;
+  --highlight-badge: #F27D2C;
+  --own-message: #1A1D24;
+  --spoiler: #323946;
+  --shield-warning: #EDB745;
+  --shield-error: #FF7C87;
+  --account-1: #6CB8F6;
+  --account-2: #52C78E;
+  --account-3: #C08AF4;
+  --account-4: #E5B342;
+  --account-5: #3FC4BA;
+  --account-6: #F47EAE;
+  --account-7: #919DFF;
+  --account-8: #EB755C;
+  --hint-bg: #FFE5C0;
+  --hint-text: #24170E;
+  --page-bg: #090B0E;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --background: #ECEEF2;
+  --surface: #F9FAFB;
+  --surface-raised: #FFFFFF;
+  --overlay: #FFFFFF;
+  --border: #77808E;
+  --border-subtle: #D5DBE3;
+  --divider: #DCE0E6;
+  --text: #171B21;
+  --text-muted: #505966;
+  --text-disabled: #8B94A2;
+  --link: #1961A5;
+  --code-background: #EFF1F5;
+  --accent: #C24E0E;
+  --on-accent: #FFFFFF;
+  --focus-ring: #C24E0E;
+  --selection: #DCEBFA;
+  --hover: #E8ECF0;
+  --danger: #BA1E2E;
+  --warning: #855800;
+  --success: #1A6E44;
+  --mention-highlight: #FCEAD8;
+  --unread-badge: #DFE4EB;
+  --highlight-badge: #C24E0E;
+  --own-message: #F3F5F8;
+  --spoiler: #CBD1DB;
+  --shield-warning: #855800;
+  --shield-error: #BA1E2E;
+  --account-1: #1961A5;
+  --account-2: #1A6E44;
+  --account-3: #7E3EB8;
+  --account-4: #8A6000;
+  --account-5: #0E7B73;
+  --account-6: #BA2F6D;
+  --account-7: #4654C9;
+  --account-8: #B03E22;
+  --hint-bg: #1F140E;
+  --hint-text: #FFE5C0;
+  --page-bg: #DFE3E8;
+  --shadow-overlay: 0 16px 40px rgb(15 23 42 / 0.16), 0 2px 6px rgb(15 23 42 / 0.08);
+  --shadow-window: 0 20px 56px rgb(15 23 42 / 0.14), 0 0 0 1px rgb(15 23 42 / 0.08);
+}
+
+:root[data-theme="hc-dark"] {
+  color-scheme: dark;
+  --background: #08090C;
+  --surface: #0E1014;
+  --surface-raised: #171A21;
+  --overlay: #1C2028;
+  --border: #9EA9BC;
+  --border-subtle: #4A5466;
+  --divider: #384050;
+  --text: #FFFFFF;
+  --text-muted: #CAD4E3;
+  --text-disabled: #8C97AA;
+  --link: #96D1FF;
+  --code-background: #0B0D10;
+  --accent: #FF9447;
+  --on-accent: #08090C;
+  --focus-ring: #FFB375;
+  --selection: #162E4A;
+  --hover: #1C212A;
+  --danger: #FFA6AE;
+  --warning: #FFD470;
+  --success: #7AE6B0;
+  --mention-highlight: #361D0A;
+  --unread-badge: #242B37;
+  --highlight-badge: #FF9447;
+  --own-message: #13161C;
+  --spoiler: #2D3542;
+  --shield-warning: #FFD470;
+  --shield-error: #FFA6AE;
+  --account-1: #96D1FF;
+  --account-2: #7AE6B0;
+  --account-3: #D7AEFF;
+  --account-4: #FFD470;
+  --account-5: #6BE5DC;
+  --account-6: #FFA3CA;
+  --account-7: #B2BCFF;
+  --account-8: #FF9780;
+  --hint-bg: #FFE8B3;
+  --hint-text: #08090C;
+  --page-bg: #020305;
+}
+
+:root[data-theme="hc-light"] {
+  color-scheme: light;
+  --background: #EEF0F3;
+  --surface: #FFFFFF;
+  --surface-raised: #FFFFFF;
+  --overlay: #FFFFFF;
+  --border: #505866;
+  --border-subtle: #8C95A4;
+  --divider: #B8C0CC;
+  --text: #0A0C10;
+  --text-muted: #333C48;
+  --text-disabled: #5E6775;
+  --link: #0B4075;
+  --code-background: #ECEEF2;
+  --accent: #963404;
+  --on-accent: #FFFFFF;
+  --focus-ring: #963404;
+  --selection: #DBEBFB;
+  --hover: #E4E8EE;
+  --danger: #8A0D1A;
+  --warning: #593800;
+  --success: #0A4D2D;
+  --mention-highlight: #FCE8D4;
+  --unread-badge: #E0E5EC;
+  --highlight-badge: #963404;
+  --own-message: #F3F5F8;
+  --spoiler: #BCC4D0;
+  --shield-warning: #593800;
+  --shield-error: #8A0D1A;
+  --account-1: #0B4075;
+  --account-2: #0A4D2D;
+  --account-3: #561E8A;
+  --account-4: #5E3D00;
+  --account-5: #06524C;
+  --account-6: #851548;
+  --account-7: #283499;
+  --account-8: #80240E;
+  --hint-bg: #0A0C10;
+  --hint-text: #FFF0CC;
+  --page-bg: #D5D9E0;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: var(--font-ui);
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--text);
+  background: var(--page-bg);
+  -webkit-font-smoothing: antialiased;
+  padding: 14px 18px 20px;
+}
+
+body.frameless {
+  padding: 0;
+  background: var(--background);
+}
+
+button, input {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  outline: none;
+}
+
+button { cursor: pointer; }
+
+button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+svg.ic {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+svg.ic-sm { width: 14px; height: 14px; }
+svg.ic-lg { width: 18px; height: 18px; }
+
+/* ---------- Mockup showcase control bar ---------- */
+.demo-bar {
+  max-width: 1440px;
+  margin: 0 auto 10px;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--divider);
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow-x: auto;
+}
+
+body.frameless .demo-bar { display: none; }
+
+.demo-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-weight: 600;
+  margin-right: 4px;
+}
+
+.demo-sep { width: 1px; height: 16px; background: var(--divider); }
+
+.demo-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.demo-group > span { font-size: 11.5px; color: var(--text-muted); }
+
+.seg {
+  display: inline-flex;
+  background: var(--background);
+  border: 1px solid var(--divider);
+  border-radius: var(--r-sm);
+  padding: 2px;
+  gap: 2px;
+}
+
+.seg button {
+  padding: 3px 9px;
+  border-radius: 4px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.seg button:hover { color: var(--text); background: var(--hover); }
+.seg button.active {
+  background: var(--surface-raised);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+}
+
+.demo-hint {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+/* ---------- Desktop App Window Shell ---------- */
+.app-window {
+  max-width: 1440px;
+  height: 912px;
+  margin: 0 auto;
+  background: var(--background);
+  border-radius: 10px;
+  box-shadow: var(--shadow-window);
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: 56px 1fr;
+  grid-template-rows: 42px 1fr 25px;
+  position: relative;
+}
+
+body.frameless .app-window {
+  max-width: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* Top-left brand corner cell */
+.brand-corner {
+  grid-column: 1;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--background);
+  border-right: 1px solid var(--divider);
+  border-bottom: 1px solid var(--divider);
+}
+
+.brand-mark {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ---------- Far-Left Account Dock ---------- */
+.account-dock {
+  grid-column: 1;
+  grid-row: 2;
+  background: var(--background);
+  border-right: 1px solid var(--divider);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 10px 0 10px;
+  gap: 8px;
+  user-select: none;
+}
+
+.acct-list {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.acct-btn {
+  position: relative;
+  width: 56px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Active browsed pill on far-left edge */
+.acct-btn::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 0;
+  border-radius: 0 3px 3px 0;
+  background: var(--acct-color);
+  transition: height 140ms ease, opacity 140ms ease;
+  opacity: 0;
+}
+
+.acct-btn.browsed::before {
+  height: 24px;
+  opacity: 1;
+}
+
+/* Secondary live-pane pip when another account has a visible split pane */
+.acct-btn.has-pane:not(.browsed)::before {
+  height: 8px;
+  width: 4px;
+  opacity: 1;
+}
+
+.acct-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-raised);
+  transition: transform 120ms ease, box-shadow 120ms ease;
+  box-shadow: inset 0 0 0 1px var(--divider);
+}
+
+.acct-btn:hover .acct-avatar {
+  transform: translateY(-1px);
+  box-shadow: 0 0 0 2px var(--border-subtle);
+}
+
+.acct-btn.browsed .acct-avatar {
+  box-shadow: 0 0 0 2px var(--acct-color);
+}
+
+.acct-btn.has-pane:not(.browsed) .acct-avatar {
+  box-shadow: 0 0 0 1.5px var(--acct-color);
+}
+
+.acct-avatar svg { width: 100%; height: 100%; display: block; }
+
+.acct-badge {
+  position: absolute;
+  right: 6px;
+  top: -2px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 99px;
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--unread-badge);
+  color: var(--text);
+  border: 2px solid var(--background);
+}
+
+.acct-badge.mention {
+  background: var(--highlight-badge);
+  color: var(--on-accent);
+}
+
+.acct-route-pip {
+  position: absolute;
+  right: 6px;
+  bottom: -1px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--background);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--success);
+  border: 1.5px solid var(--background);
+}
+
+.acct-route-pip svg { width: 11px; height: 11px; }
+
+.dock-sep {
+  width: 24px;
+  height: 1px;
+  background: var(--divider);
+  margin: 2px 0;
+}
+
+.dock-icon-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  position: relative;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.dock-icon-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.dock-icon-btn.add-acct {
+  border: 1px dashed var(--border-subtle);
+}
+
+.dock-icon-btn.add-acct:hover {
+  border-color: var(--border);
+}
+
+.dock-spacer { flex: 1; }
+
+.dock-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--success);
+}
+
+.dock-dot.accent { background: var(--accent); }
+
+/* Tooltips on account dock */
+.has-tip { position: relative; }
+.has-tip::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 5px 9px;
+  border-radius: var(--r-sm);
+  background: var(--overlay);
+  color: var(--text);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-overlay);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 100ms ease;
+  z-index: 60;
+}
+
+.has-tip:hover::after { opacity: 1; }
+
+/* ---------- Top Space Tabs Bar ---------- */
+.space-bar {
+  grid-column: 2;
+  grid-row: 1;
+  background: var(--background);
+  border-bottom: 1px solid var(--divider);
+  display: flex;
+  align-items: flex-end;
+  padding: 0 8px 0 0;
+  gap: 0;
+  user-select: none;
+  min-width: 0;
+}
+
+.browsing-acct-pill {
+  height: 42px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 12px 0 12px;
+  border-right: 1px solid var(--divider);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.acct-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 2.5px;
+  background: var(--acct-color);
+  flex-shrink: 0;
+}
+
+.acct-tag-mono {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text);
+  letter-spacing: 0.02em;
+}
+
+.browsing-mxid {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.sync-nav-btn {
+  margin-left: 2px;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--r-xs);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.sync-nav-btn:hover { background: var(--hover); color: var(--text); }
+.sync-nav-btn.unsynced { color: var(--accent); background: var(--mention-highlight); }
+
+.pinned-tabs {
+  display: inline-flex;
+  align-items: center;
+  height: 42px;
+  padding: 0 6px;
+  gap: 2px;
+  border-right: 1px solid var(--divider);
+  flex-shrink: 0;
+}
+
+.pinned-tab {
+  width: 30px;
+  height: 28px;
+  border-radius: var(--r-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  position: relative;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.pinned-tab:hover { background: var(--hover); color: var(--text); }
+.pinned-tab.active {
+  background: var(--surface-raised);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+}
+
+.space-tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 0 6px;
+  height: 42px;
+  overflow: hidden;
+  flex: 1;
+  min-width: 0;
+}
+
+.space-tab {
+  height: 35px;
+  padding: 0 12px;
+  border-radius: 7px 7px 0 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+  position: relative;
+  white-space: nowrap;
+  border: 1px solid transparent;
+  border-bottom: none;
+  transition: background 120ms ease, color 120ms ease;
+  flex-shrink: 0;
+}
+
+.space-tab:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.space-tab.active {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  border-color: var(--divider);
+  margin-bottom: -1px;
+  padding-bottom: 1px;
+  z-index: 2;
+}
+
+.space-tab.active::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 0;
+  height: 2px;
+  border-radius: 0 0 2px 2px;
+  background: var(--acct-color, var(--accent));
+}
+
+.space-tab.has-open-pane:not(.active)::before {
+  content: "";
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 14px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--acct-color);
+  opacity: 0.8;
+}
+
+.space-tab-icon {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: var(--surface-raised);
+  color: var(--text-muted);
+}
+
+.space-tab.active .space-tab-icon {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.pill-count {
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 99px;
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--unread-badge);
+  color: var(--text);
+}
+
+.pill-count.hl {
+  background: var(--highlight-badge);
+  color: var(--on-accent);
+}
+
+.space-add-btn {
+  width: 28px;
+  height: 28px;
+  margin-bottom: 4px;
+  border-radius: var(--r-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+}
+
+.space-add-btn:hover { background: var(--hover); color: var(--text); }
+
+.topbar-right {
+  height: 42px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.quick-jump {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  border: 1px solid var(--divider);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  transition: border-color 120ms ease, color 120ms ease;
+}
+
+.quick-jump:hover { border-color: var(--border); color: var(--text); }
+
+.kbd {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--surface-raised);
+  color: var(--text-muted);
+  border: 1px solid var(--border-subtle);
+}
+
+.topbar-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.topbar-icon:hover { background: var(--hover); color: var(--text); }
+.topbar-icon.active {
+  background: var(--surface-raised);
+  color: var(--accent);
+}
+
+.win-controls {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  gap: 2px;
+  color: var(--text-muted);
+}
+
+.win-controls span {
+  width: 28px;
+  height: 26px;
+  border-radius: var(--r-xs);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+}
+
+.win-controls span:hover { background: var(--hover); color: var(--text); }
+
+/* ---------- Main Workspace Area (Left Tree + Centre Stage + Right Members) ---------- */
+.workspace-body {
+  grid-column: 2;
+  grid-row: 2;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  background: var(--background);
+}
+
+/* ---------- Left Dock: Room & Subspace Treeview ---------- */
+.room-tree-dock {
+  width: 244px;
+  flex-shrink: 0;
+  background: var(--surface);
+  border-right: 1px solid var(--divider);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  user-select: none;
+}
+
+.dock-head {
+  height: 44px;
+  padding: 0 12px 0 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--divider);
+  flex-shrink: 0;
+}
+
+.dock-head h2 {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dock-head-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.dock-head-actions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.mini-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--r-xs);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  transition: background 110ms ease, color 110ms ease;
+}
+
+.mini-btn:hover { background: var(--hover); color: var(--text); }
+.mini-btn.pinned { color: var(--accent); background: var(--mention-highlight); }
+
+.tree-filter-wrap {
+  padding: 8px 10px 6px;
+  flex-shrink: 0;
+}
+
+.tree-filter {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--r-sm);
+  background: var(--background);
+  border: 1px solid var(--divider);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.tree-filter:focus-within { border-color: var(--border); }
+.tree-filter input { width: 100%; font-size: 12px; color: var(--text); }
+.tree-filter input::placeholder { color: var(--text-muted); }
+
+.tree-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 8px 12px;
+}
+
+.tree-subspace {
+  margin-top: 6px;
+}
+
+.tree-subspace-row {
+  width: 100%;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: var(--r-sm);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  transition: background 100ms ease, color 100ms ease;
+}
+
+.tree-subspace-row:hover { background: var(--hover); color: var(--text); }
+
+.tree-chevron {
+  width: 14px;
+  height: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 130ms ease;
+}
+
+.tree-subspace.collapsed .tree-chevron { transform: rotate(-90deg); }
+.tree-subspace.collapsed .tree-children { display: none; }
+
+.tree-children {
+  margin-left: 12px;
+  padding-left: 8px;
+  border-left: 1px solid var(--divider);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: 2px;
+}
+
+.tree-room {
+  width: 100%;
+  height: 30px;
+  padding: 0 7px;
+  border-radius: var(--r-sm);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-muted);
+  font-size: 13px;
+  text-align: left;
+  position: relative;
+  transition: background 100ms ease, color 100ms ease;
+}
+
+.tree-room:hover { background: var(--hover); color: var(--text); }
+
+.tree-room.unread {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.tree-room.active {
+  background: var(--selection);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.tree-room.active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 2.5px;
+  border-radius: 2px;
+  background: var(--focus-ring);
+}
+
+.room-sigil {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+.tree-room.active .room-sigil { color: var(--link); }
+
+.room-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.room-open-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--acct-color, var(--link));
+  flex-shrink: 0;
+}
+
+.room-split-quick {
+  opacity: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--r-xs);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  transition: opacity 100ms ease, background 100ms ease;
+}
+
+.tree-room:hover .room-split-quick { opacity: 1; }
+.room-split-quick:hover { background: var(--surface-raised); color: var(--text); }
+
+/* ---------- Centre Stage (Single OR Split Tiling Tree) ---------- */
+.centre-stage {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  background: var(--background);
+  gap: 0;
+}
+
+.tab-group {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  position: relative;
+  border: 1px solid transparent;
+}
+
+/* In single layout, hide group 2 and keep clean hairline seam without heavy outer frame */
+html[data-layout="single"] .tab-group[data-group="2"] { display: none; }
+html[data-layout="single"] .group-tabs { display: none; }
+
+/* In split layout, show 1px accent frame on focused group & subtle divider on unfocused */
+html[data-layout="split"] .centre-stage {
+  gap: 1px;
+  background: var(--divider);
+}
+
+html[data-layout="split"] .tab-group {
+  border: 1px solid transparent;
+}
+
+html[data-layout="split"] .tab-group.focused {
+  border-color: var(--accent);
+}
+
+/* Group tab bar (visible in split mode or multi-tab) */
+.group-tabs {
+  height: 34px;
+  background: var(--background);
+  border-bottom: 1px solid var(--divider);
+  display: flex;
+  align-items: stretch;
+  padding: 0 6px 0 0;
+  gap: 1px;
+  user-select: none;
+  flex-shrink: 0;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.panel-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 9px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+  background: transparent;
+  border-right: 1px solid var(--divider);
+  position: relative;
+  white-space: nowrap;
+  max-width: 190px;
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.panel-tab .tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.panel-tab:hover { background: var(--hover); color: var(--text); }
+
+.panel-tab.active {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.tab-group.focused .panel-tab.active::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--accent);
+}
+
+.tab-group:not(.focused) .panel-tab.active::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--acct-color);
+  opacity: 0.7;
+}
+
+.panel-tab.preview .tab-name { font-style: italic; }
+
+.tab-mini-av {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  overflow: hidden;
+  flex-shrink: 0;
+  box-shadow: 0 0 0 1.5px var(--acct-color);
+}
+
+.tab-mini-av svg { width: 100%; height: 100%; display: block; }
+
+.tab-meta-chip {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--surface-raised);
+}
+
+.group-tabs-right {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding-left: 6px;
+}
+
+.link-chip {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+  padding: 2px 6px;
+  border-radius: var(--r-xs);
+  background: var(--surface-raised);
+  border: 1px solid var(--divider);
+  white-space: nowrap;
+}
+
+/* Room Header */
+.room-header {
+  height: 44px;
+  padding: 0 12px 0 14px;
+  border-bottom: 1px solid var(--divider);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.room-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
+.room-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.room-acct-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 6px;
+  border-radius: var(--r-xs);
+  background: var(--surface-raised);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text);
+  flex-shrink: 0;
+}
+
+.room-topic {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-left: 1px solid var(--divider);
+  padding-left: 10px;
+  min-width: 0;
+}
+
+html[data-layout="split"] .room-topic { display: none; }
+html[data-layout="split"] .room-acct-tag { display: none; }
+html[data-layout="split"] .room-tree-dock { width: 214px; }
+html[data-layout="split"] .members-dock { width: 204px; }
+html[data-layout="split"] .composer-wrap { padding: 8px 12px 12px; }
+html[data-layout="split"] .composer-input { font-size: 11.5px; }
+html[data-layout="split"] .composer-tool-btn { width: 24px; height: 24px; }
+html[data-layout="split"] .hdr-btn span { display: none; }
+html[data-layout="split"] .e2ee-pill.tor { display: none; }
+
+.e2ee-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.e2ee-pill.verified {
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 12%, transparent);
+}
+
+.e2ee-pill.unencrypted {
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 14%, transparent);
+}
+
+.e2ee-pill.tor {
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 10%, transparent);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
+.room-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.hdr-btn {
+  height: 28px;
+  padding: 0 7px;
+  border-radius: var(--r-sm);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  transition: background 110ms ease, color 110ms ease;
+}
+
+.hdr-btn:hover { background: var(--hover); color: var(--text); }
+.hdr-btn.active { color: var(--text); background: var(--surface-raised); }
+
+/* ---------- Timeline ---------- */
+.timeline {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px 18px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 0;
+}
+
+.day-rule {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 2px 0 8px;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.day-rule::before, .day-rule::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--divider);
+}
+
+.new-rule {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0 8px;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.new-rule::before, .new-rule::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--accent);
+  opacity: 0.7;
+}
+
+.msg {
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  gap: 11px;
+  padding: 5px 10px;
+  margin: 0 -10px;
+  border-radius: var(--r-sm);
+  position: relative;
+  border-left: 2px solid transparent;
+  transition: background 100ms ease;
+}
+
+.msg:hover { background: color-mix(in srgb, var(--hover) 55%, transparent); }
+
+.msg.own { background: var(--own-message); }
+
+.msg.mention {
+  background: var(--mention-highlight);
+  border-left-color: var(--accent);
+}
+
+.msg.selected {
+  background: var(--selection);
+  border-left-color: var(--focus-ring);
+}
+
+.msg.cont {
+  padding-top: 2px;
+  padding-bottom: 4px;
+}
+
+.msg-av {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  overflow: hidden;
+  margin-top: 1px;
+  flex-shrink: 0;
+}
+
+.msg-av svg { width: 100%; height: 100%; display: block; }
+
+.msg-body-col { min-width: 0; max-width: 72ch; }
+
+.msg-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 2px;
+  flex-wrap: wrap;
+}
+
+.msg-author {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.msg-time {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.msg-delivery {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.msg-text {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text);
+  word-wrap: break-word;
+}
+
+.msg-text code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--code-background);
+  border: 1px solid var(--divider);
+}
+
+.msg-text a {
+  color: var(--link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.mention-pill {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--mention-highlight);
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 12.5px;
+}
+
+.code-block {
+  margin-top: 6px;
+  padding: 8px 11px;
+  border-radius: var(--r-sm);
+  background: var(--code-background);
+  border: 1px solid var(--divider);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.48;
+  overflow-x: auto;
+  color: var(--text);
+}
+
+.code-kw { color: var(--accent); }
+.code-fn { color: var(--link); }
+.code-ty { color: var(--success); }
+.code-cm { color: var(--text-muted); }
+
+.reply-quote {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 8px;
+  margin-bottom: 4px;
+  border-left: 2px solid var(--border);
+  color: var(--text-muted);
+  font-size: 12px;
+  border-radius: 0 4px 4px 0;
+  background: color-mix(in srgb, var(--surface-raised) 50%, transparent);
+}
+
+.reply-quote strong { color: var(--text); font-weight: 600; }
+
+.thread-bar {
+  margin-top: 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 9px;
+  border-radius: var(--r-sm);
+  background: var(--surface-raised);
+  border: 1px solid var(--divider);
+  font-size: 12px;
+  color: var(--link);
+  font-weight: 500;
+}
+
+.thread-bar span.muted { color: var(--text-muted); font-weight: 400; }
+
+.reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 7px;
+}
+
+.react-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: var(--surface-raised);
+  border: 1px solid var(--divider);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.react-chip.mine {
+  border-color: var(--link);
+  background: color-mix(in srgb, var(--link) 14%, var(--surface-raised));
+  color: var(--text);
+}
+
+/* Selected row quiet keyboard bar */
+.msg-action-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--divider) 80%, transparent);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.msg-key-hints {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.msg-key-hints span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Polished Poll Card (D49) */
+.poll-card {
+  margin-top: 5px;
+  padding: 9px 11px;
+  border-radius: var(--r-md);
+  background: var(--surface-raised);
+  border: 1px solid var(--divider);
+  max-width: 420px;
+}
+
+.poll-q {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 7px;
+}
+
+.poll-opt {
+  position: relative;
+  width: 100%;
+  padding: 5px 9px;
+  margin-bottom: 4px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--divider);
+  background: var(--surface);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  text-align: left;
+  transition: border-color 110ms ease;
+}
+
+.poll-opt:hover { border-color: var(--border); }
+.poll-opt.voted { border-color: var(--accent); }
+
+.poll-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: color-mix(in srgb, var(--link) 14%, transparent);
+  pointer-events: none;
+}
+
+.poll-opt.voted .poll-fill {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.poll-radio {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border);
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+}
+
+.poll-opt.voted .poll-radio {
+  border-color: var(--accent);
+  background: var(--accent);
+  box-shadow: inset 0 0 0 3px var(--surface);
+}
+
+.poll-label {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.poll-pct {
+  position: relative;
+  z-index: 1;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.poll-foot {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.poll-end-btn {
+  padding: 2px 8px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--divider);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.poll-end-btn:hover { border-color: var(--border); color: var(--text); }
+
+/* D46 Local Key Pool badge */
+.keypool-badge {
+  margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: var(--r-xs);
+  background: color-mix(in srgb, var(--warning) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--warning) 35%, transparent);
+  color: var(--warning);
+  font-size: 11.5px;
+}
+
+/* ---------- Single-Line Input Composer ---------- */
+.composer-wrap {
+  padding: 10px 16px 14px;
+  flex-shrink: 0;
+  background: var(--surface);
+}
+
+.composer-bar {
+  height: 40px;
+  border-radius: var(--r-md);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  padding: 0 8px 0 0;
+  gap: 8px;
+  position: relative;
+  overflow: hidden;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.composer-bar:focus-within {
+  border-color: var(--border);
+  box-shadow: 0 0 0 1px var(--focus-ring);
+}
+
+.composer-acct-rail {
+  width: 3.5px;
+  align-self: stretch;
+  background: var(--acct-color);
+  flex-shrink: 0;
+}
+
+.composer-lock {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 2px;
+  color: var(--success);
+  flex-shrink: 0;
+}
+
+.composer-lock.unencrypted { color: var(--warning); }
+
+/* Subtle inline sender badge appears once user starts typing so placeholder clearing never hides identity */
+.composer-typing-id {
+  display: none;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 6px;
+  border-radius: var(--r-xs);
+  background: var(--background);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.composer-bar.has-text .composer-typing-id { display: inline-flex; }
+
+.composer-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.composer-input::placeholder {
+  color: var(--text-muted);
+  opacity: 0.78;
+}
+
+.composer-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.composer-tool-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  transition: background 110ms ease, color 110ms ease;
+}
+
+.composer-tool-btn:hover { background: var(--hover); color: var(--text); }
+
+.composer-tool-btn.send-btn {
+  margin-left: 2px;
+}
+
+.composer-bar.has-text .composer-tool-btn.send-btn {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* ---------- Right Dock: Joined Members List ---------- */
+.members-dock {
+  width: 232px;
+  flex-shrink: 0;
+  background: var(--surface);
+  border-left: 1px solid var(--divider);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  user-select: none;
+}
+
+.members-dock.hidden { display: none; }
+
+.members-context-strip {
+  padding: 6px 12px;
+  background: var(--background);
+  border-bottom: 1px solid var(--divider);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.members-context-strip span.ctx-room {
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+
+.members-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 8px 14px;
+}
+
+.member-group-label {
+  padding: 8px 6px 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.member-row {
+  width: 100%;
+  padding: 5px 6px;
+  border-radius: var(--r-sm);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+  transition: background 100ms ease;
+}
+
+.member-row:hover { background: var(--hover); }
+
+.member-av-wrap {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+}
+
+.member-av {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  overflow: hidden;
+}
+
+.member-av svg { width: 100%; height: 100%; display: block; }
+
+.presence-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--success);
+  border: 2px solid var(--surface);
+}
+
+.presence-dot.idle { background: var(--warning); }
+.presence-dot.off { background: var(--text-disabled); }
+
+.member-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.member-name {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.member-mxid {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.member-shield { color: var(--success); flex-shrink: 0; opacity: 0.85; }
+.member-shield.warn { color: var(--warning); }
+
+/* ---------- Bottom Status Line ---------- */
+.status-bar {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  background: var(--background);
+  border-top: 1px solid var(--divider);
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 11px;
+  color: var(--text-muted);
+  user-select: none;
+}
+
+.mode-pill {
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.status-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.status-right {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.acct-sync-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
+.ok-txt { color: var(--success); }
+
+/* ---------- Overlays: Command Palette, Which-key, Hint Mode ---------- */
+.overlay-backdrop {
+  display: none;
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 0.34);
+  z-index: 40;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 72px;
+}
+
+html[data-overlay="palette"] .overlay-backdrop.for-palette { display: flex; }
+
+.palette-box {
+  width: 540px;
+  max-width: calc(100% - 32px);
+  background: var(--overlay);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-overlay);
+  overflow: hidden;
+}
+
+.palette-query {
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--divider);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+}
+
+.caret {
+  display: inline-block;
+  width: 2px;
+  height: 15px;
+  background: var(--accent);
+  vertical-align: -2px;
+}
+
+.palette-list { list-style: none; padding: 6px; }
+
+.palette-list li {
+  padding: 7px 10px;
+  border-radius: var(--r-sm);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.palette-list li.on { background: var(--selection); }
+.palette-list li .p-title { flex: 1; }
+.palette-list li mark {
+  background: none;
+  color: var(--link);
+  font-weight: 700;
+}
+.palette-list li .p-grp { font-size: 11.5px; color: var(--text-muted); }
+
+.palette-foot {
+  padding: 7px 14px;
+  border-top: 1px solid var(--divider);
+  background: var(--background);
+  display: flex;
+  gap: 14px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.which-key-sheet {
+  display: none;
+  position: absolute;
+  right: 16px;
+  bottom: 36px;
+  width: 390px;
+  background: var(--overlay);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-overlay);
+  padding: 10px 12px;
+  z-index: 45;
+}
+
+html[data-overlay="which-key"] .which-key-sheet { display: block; }
+
+.wk-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.wk-timer {
+  margin-left: auto;
+  width: 68px;
+  height: 3px;
+  border-radius: 99px;
+  background: var(--divider);
+  overflow: hidden;
+}
+
+.wk-timer i {
+  display: block;
+  width: 68%;
+  height: 100%;
+  background: var(--accent);
+}
+
+.wk-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 14px;
+  font-size: 12px;
+}
+
+.wk-item { display: flex; align-items: center; gap: 7px; }
+.wk-group { color: var(--link); font-weight: 500; }
+
+/* Hint labels */
+.hint-tag {
+  display: none;
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  padding: 0 4px;
+  height: 16px;
+  line-height: 16px;
+  border-radius: 3px;
+  background: var(--hint-bg);
+  color: var(--hint-text);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  z-index: 35;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
+  pointer-events: none;
+}
+
+html[data-overlay="hints"] .hint-tag { display: inline-block; }
+
+/* Subtle scrollbars */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--divider); border-radius: 99px; }
+::-webkit-scrollbar-thumb:hover { background: var(--border); }
+</style>
+</head>
+<body>
+
+<!-- Showcase controls (not part of the Kyubi window itself) -->
+<div class="demo-bar" aria-label="Mockup controls">
+  <span class="demo-title">
+    <svg width="18" height="18" viewBox="0 0 64 64" aria-hidden="true">
+      <rect width="64" height="64" rx="14" fill="#181C22"/>
+      <g fill="#F27D2C">
+        <path d="M32 6C45 6 56 16 57.5 29C54 22.5 48 17.5 40.5 15.8C37.8 15.2 35 15 32.2 15.3C27.5 15.8 23.4 13 22.4 8.7C25.4 7 28.6 6 32 6Z"/>
+        <path d="M54 45C47.5 56.5 33 61 21 55.6C28.6 56 36.2 53 41.5 47.4C43.4 45.4 44.8 43 45.8 40.5C47.6 36.2 52 34.2 56.2 35.4C56.1 38.8 55.4 42 54 45Z"/>
+        <path d="M10 45C3.5 33.5 6.8 18.8 17.5 11.2C13.4 17.5 12.2 25.5 14.5 32.8C15.3 35.4 16.6 37.8 18.2 40C21.1 43.6 20.6 48.5 17.4 51.4C14.5 49.7 11.9 47.5 10 45Z"/>
+      </g>
+      <path fill="#ECEFF4" fill-rule="evenodd" d="M24 21.5L29.6 26C31.7 25.4 34.3 25.4 36.4 26L42 21.5L40.3 31.3L43.6 35.2L34.2 42.4C33 43.3 31 43.3 29.8 42.4L20.4 35.2L23.7 31.3L24 21.5ZM26.8 32.8L30.8 34.5L28.8 36.3L25.8 34.3L26.8 32.8ZM37.2 32.8L33.2 34.5L35.2 36.3L38.2 34.3L37.2 32.8Z"/>
+    </svg>
+    Kurogane proposal
+  </span>
+  <span class="demo-sep"></span>
+  <div class="demo-group">
+    <span>Layout</span>
+    <span class="seg" role="group" aria-label="Workspace layout">
+      <button data-set-layout="single" class="active">Default (Single room)</button>
+      <button data-set-layout="split">Split &amp; Multi-Account</button>
+    </span>
+  </div>
+  <div class="demo-group">
+    <span>Theme</span>
+    <span class="seg" role="group" aria-label="Theme">
+      <button data-set-theme="dark" class="active">Dark</button>
+      <button data-set-theme="light">Light</button>
+      <button data-set-theme="hc-dark">HC Dark</button>
+      <button data-set-theme="hc-light">HC Light</button>
+    </span>
+  </div>
+  <div class="demo-group">
+    <span>Overlay</span>
+    <span class="seg" role="group" aria-label="Overlay">
+      <button data-set-overlay="none" class="active">None</button>
+      <button data-set-overlay="palette">Palette</button>
+      <button data-set-overlay="which-key">Which-key</button>
+      <button data-set-overlay="hints">Hints</button>
+    </span>
+  </div>
+  <span class="demo-hint">Interactive mockup &mdash; click accounts, spaces, splits or type</span>
+</div>
+
+<!-- ==================== KYUBI APPLICATION WINDOW ==================== -->
+<div class="app-window" role="application" aria-label="Kyubi workspace mockup">
+
+  <!-- Top-left corner: Kyubi local mark -->
+  <div class="brand-corner">
+    <div class="brand-mark" title="Kyubi — profile: default">
+      <svg width="24" height="24" viewBox="0 0 64 64" aria-hidden="true">
+        <rect width="64" height="64" rx="15" fill="var(--surface-raised)"/>
+        <g fill="var(--accent)">
+          <path d="M32 6C45 6 56 16 57.5 29C54 22.5 48 17.5 40.5 15.8C37.8 15.2 35 15 32.2 15.3C27.5 15.8 23.4 13 22.4 8.7C25.4 7 28.6 6 32 6Z"/>
+          <path d="M54 45C47.5 56.5 33 61 21 55.6C28.6 56 36.2 53 41.5 47.4C43.4 45.4 44.8 43 45.8 40.5C47.6 36.2 52 34.2 56.2 35.4C56.1 38.8 55.4 42 54 45Z"/>
+          <path d="M10 45C3.5 33.5 6.8 18.8 17.5 11.2C13.4 17.5 12.2 25.5 14.5 32.8C15.3 35.4 16.6 37.8 18.2 40C21.1 43.6 20.6 48.5 17.4 51.4C14.5 49.7 11.9 47.5 10 45Z"/>
+        </g>
+        <path fill="var(--text)" fill-rule="evenodd" d="M24 21.5L29.6 26C31.7 25.4 34.3 25.4 36.4 26L42 21.5L40.3 31.3L43.6 35.2L34.2 42.4C33 43.3 31 43.3 29.8 42.4L20.4 35.2L23.7 31.3L24 21.5ZM26.8 32.8L30.8 34.5L28.8 36.3L25.8 34.3L26.8 32.8ZM37.2 32.8L33.2 34.5L35.2 36.3L38.2 34.3L37.2 32.8Z"/>
+      </svg>
+    </div>
+  </div>
+
+  <!-- Top Space Tabs Bar -->
+  <header class="space-bar" aria-label="Spaces for selected account">
+    <div class="browsing-acct-pill" id="browsing-acct-pill">
+      <span class="acct-swatch" id="browsing-swatch" style="--acct-color: var(--account-1)"></span>
+      <span class="acct-tag-mono" id="browsing-tag">WRK</span>
+      <span class="browsing-mxid" id="browsing-mxid">@kai:work.example</span>
+      <button class="sync-nav-btn" id="sync-nav-btn" title="Sync navigator to focused pane">
+        <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+      </button>
+    </div>
+
+    <div class="pinned-tabs" role="tablist" aria-label="Pinned views">
+      <button class="pinned-tab" data-pinned="all" title="All rooms">
+        <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>
+      </button>
+      <button class="pinned-tab" data-pinned="dm" title="Direct messages">
+        <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-2.9-.4-4.1-1L3 20l1-5.4A8.5 8.5 0 1 1 21 11.5Z"/></svg>
+      </button>
+      <button class="pinned-tab" data-pinned="outside" title="Rooms outside any space">
+        <svg class="ic ic-sm" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 13h5l2 3h4l2-3h5"/></svg>
+      </button>
+    </div>
+
+    <div class="space-tabs" id="space-tabs" role="tablist"></div>
+
+    <button class="space-add-btn" title="Browse or join spaces (space o b)">
+      <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+
+    <div class="topbar-right">
+      <button class="quick-jump" id="open-palette-btn" title="Quick switcher / command palette">
+        <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <span>Jump to room...</span>
+        <span class="kbd">ctrl-k</span>
+      </button>
+      <button class="topbar-icon" id="toggle-split-btn" title="Toggle split view (ctrl-w v)">
+        <svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg>
+      </button>
+      <button class="topbar-icon active" id="toggle-members-btn" title="Toggle joined members dock (space d l)">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+      </button>
+      <div class="win-controls" aria-hidden="true">
+        <span>&#x2013;</span><span>&#x25A1;</span><span>&#x2715;</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Far-left Account & Action Icon Dock -->
+  <nav class="account-dock" aria-label="Accounts and application actions">
+    <div class="acct-list" id="acct-list"></div>
+
+    <div class="dock-sep"></div>
+
+    <button class="dock-icon-btn add-acct has-tip" data-tip="Add account (space o a)" aria-label="Add account">
+      <span class="hint-tag">aa</span>
+      <svg class="ic ic-lg" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+
+    <div class="dock-spacer"></div>
+
+    <button class="dock-icon-btn has-tip" data-tip="Notifications · 4 unread" aria-label="Notifications">
+      <svg class="ic" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+      <span class="dock-dot accent"></span>
+    </button>
+
+    <button class="dock-icon-btn has-tip" data-tip="Tor network · 2 isolated circuits ready" aria-label="Tor status">
+      <svg class="ic" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><circle cx="12" cy="11" r="2.5"/></svg>
+      <span class="dock-dot"></span>
+    </button>
+
+    <button class="dock-icon-btn has-tip" id="dock-palette-btn" data-tip="Command palette (ctrl-shift-p)" aria-label="Command palette">
+      <svg class="ic" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+    </button>
+
+    <button class="dock-icon-btn has-tip" data-tip="Settings (space o s)" aria-label="Settings">
+      <span class="hint-tag">as</span>
+      <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+    </button>
+  </nav>
+
+  <!-- Workspace Body: Left Room Tree + Centre Stage + Right Members -->
+  <div class="workspace-body">
+
+    <!-- Left Dock: Rooms & Subspaces Treeview -->
+    <aside class="room-tree-dock" aria-label="Space rooms and subspaces">
+      <div class="dock-head">
+        <h2 id="tree-space-name">Matrix Core</h2>
+        <span class="dock-head-sub" id="tree-room-count">8 rooms</span>
+        <div class="dock-head-actions">
+          <button class="mini-btn" id="collapse-all-btn" title="Collapse or expand all subspaces">
+            <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="tree-filter-wrap">
+        <label class="tree-filter">
+          <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input type="text" id="tree-filter-input" placeholder="Filter rooms..." aria-label="Filter rooms in space">
+          <span class="kbd">/</span>
+        </label>
+      </div>
+      <div class="tree-scroll" id="room-tree" role="tree"></div>
+    </aside>
+
+    <!-- Centre Stage -->
+    <main class="centre-stage" aria-label="Centre workspace stage">
+
+      <!-- Centre Tab Group 1 -->
+      <section class="tab-group focused" data-group="1" id="group-1" aria-label="Centre tab group 1">
+        <div class="group-tabs">
+          <button class="panel-tab active" style="--acct-color: var(--account-1)">
+            <span class="hint-tag">sd</span>
+            <span class="tab-mini-av" data-av="kai"></span>
+            <span class="tab-name">#rust-verus</span>
+          </button>
+          <button class="panel-tab" style="--acct-color: var(--account-1)">
+            <span class="hint-tag">sf</span>
+            <span class="tab-mini-av" data-av="kai"></span>
+            <span class="tab-name">#gpui-dev</span>
+            <span class="pill-count">4</span>
+          </button>
+          <button class="panel-tab preview" style="--acct-color: var(--account-2)">
+            <span class="tab-mini-av" data-av="fox"></span>
+            <span class="tab-name">Sora</span>
+            <span class="tab-meta-chip">preview</span>
+          </button>
+          <div class="group-tabs-right">
+            <span class="link-chip" title="Target of Navigator">&#x2190; Nav</span>
+          </div>
+        </div>
+
+        <div class="room-header">
+          <div class="room-title-wrap">
+            <span class="room-title" id="g1-room-title">#rust-verus:work.example</span>
+            <span class="room-acct-tag" id="g1-acct-tag">
+              <span class="acct-swatch" style="--acct-color: var(--account-1)"></span>WRK
+            </span>
+            <span class="room-topic" id="g1-room-topic">Formal specs, Verus proofs &amp; workspace architecture</span>
+          </div>
+          <span class="e2ee-pill verified" id="g1-e2ee">
+            <svg class="ic ic-sm" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+            Encrypted
+          </span>
+          <div class="room-header-actions">
+            <button class="hdr-btn" title="Pinned messages (2)">
+              <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1Z"/></svg>
+              <span>2</span>
+            </button>
+            <button class="hdr-btn" title="Active threads (3)">
+              <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/></svg>
+              <span>3</span>
+            </button>
+            <button class="hdr-btn" title="Search in room">
+              <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="timeline" id="g1-timeline">
+          <div class="day-rule">Today &middot; 2026-12-08</div>
+
+          <article class="msg">
+            <span class="hint-tag">sg</span>
+            <div class="msg-av" data-av="mara"></div>
+            <div class="msg-body-col">
+              <div class="msg-head">
+                <span class="msg-author">Mara</span>
+                <span class="msg-time">09:12</span>
+              </div>
+              <div class="msg-text">
+                Pushed the arena proof for <code>close_panel</code> in <code>kyubi-core::layout</code>. Every region stays disjoint, and closing a thread place clears its link instead of pointing back at the parent timeline.
+              </div>
+              <pre class="code-block"><span class="code-kw">pub fn</span> <span class="code-fn">close_panel</span>(&amp;<span class="code-kw">mut</span> self, id: <span class="code-ty">PanelId</span>) -&gt; <span class="code-ty">Result</span>&lt;(), <span class="code-ty">LayoutError</span>&gt;
+  <span class="code-kw">ensures</span>
+    self.<span class="code-fn">well_formed</span>(),
+    <span class="code-kw">forall</span>|p| self.<span class="code-fn">has</span>(p) &lt;==&gt; <span class="code-kw">old</span>(self).<span class="code-fn">has</span>(p) &amp;&amp; p != id,</pre>
+            </div>
+          </article>
+
+          <article class="msg">
+            <span class="hint-tag">sh</span>
+            <div class="msg-av" data-av="ren"></div>
+            <div class="msg-body-col">
+              <div class="msg-head">
+                <span class="msg-author">Ren</span>
+                <span class="msg-time">09:18</span>
+              </div>
+              <div class="msg-text">
+                Verified cleanly in 38 s with zero additions to <code>trusted.rs</code>. Started a thread on basis-point weight normalization after <code>merge</code>.
+              </div>
+              <button class="thread-bar">
+                <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/></svg>
+                <span>4 replies</span>
+                <span class="muted">last 09:24 &middot; press t</span>
+              </button>
+              <div class="reactions">
+                <button class="react-chip mine">&#x1F44D; 3</button>
+                <button class="react-chip">&#x1F98A; 2</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="msg selected">
+            <span class="hint-tag">sj</span>
+            <div class="msg-av" data-av="ines"></div>
+            <div class="msg-body-col">
+              <div class="msg-head">
+                <span class="msg-author">Ines</span>
+                <span class="msg-time">09:26</span>
+              </div>
+              <div class="reply-quote"><strong>Ren</strong> Verified cleanly in 38 s with zero additions to trusted.rs.</div>
+              <div class="msg-text">
+                <span class="mention-pill">@kai</span> ready for a quick poll on the default keymap preset before we tag M6?
+              </div>
+              <div class="poll-card" role="group" aria-label="Poll: Preferred default keymap preset">
+                <div class="poll-q">Preferred default keymap preset?</div>
+                <button class="poll-opt voted" data-poll-opt>
+                  <span class="poll-fill" style="width: 67%"></span>
+                  <span class="poll-radio"></span>
+                  <span class="poll-label">vim-like (modal)</span>
+                  <span class="poll-pct">67% &middot; 4</span>
+                </button>
+                <button class="poll-opt" data-poll-opt>
+                  <span class="poll-fill" style="width: 17%"></span>
+                  <span class="poll-radio"></span>
+                  <span class="poll-label">standard (chords)</span>
+                  <span class="poll-pct">17% &middot; 1</span>
+                </button>
+                <button class="poll-opt" data-poll-opt>
+                  <span class="poll-fill" style="width: 16%"></span>
+                  <span class="poll-radio"></span>
+                  <span class="poll-label">custom keymap file</span>
+                  <span class="poll-pct">16% &middot; 1</span>
+                </button>
+                <div class="poll-foot">
+                  <span>6 votes &middot; open poll</span>
+                  <button class="poll-end-btn">End poll</button>
+                </div>
+              </div>
+              <div class="msg-action-bar">
+                <span>Verified device &middot; Megolm v1</span>
+                <span class="msg-key-hints">
+                  <span><span class="kbd">r</span> reply</span>
+                  <span><span class="kbd">t</span> thread</span>
+                  <span><span class="kbd">+</span> react</span>
+                  <span><span class="kbd">y</span> copy</span>
+                </span>
+              </div>
+            </div>
+          </article>
+
+          <div class="new-rule">New messages</div>
+
+          <article class="msg own">
+            <span class="hint-tag">sk</span>
+            <div class="msg-av" data-av="kai"></div>
+            <div class="msg-body-col">
+              <div class="msg-head">
+                <span class="msg-author">Kai</span>
+                <span class="msg-time">09:31</span>
+                <span class="msg-delivery">sent</span>
+              </div>
+              <div class="msg-text">
+                Voted vim-like. Also checked the new L-shaped navigator &mdash; keeping spaces in the top bar frees the whole left dock for nested subspaces.
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <!-- Single-Line Composer -->
+        <div class="composer-wrap">
+          <div class="composer-bar" id="g1-composer-bar" style="--acct-color: var(--account-1)">
+            <span class="hint-tag">sl</span>
+            <span class="composer-acct-rail"></span>
+            <span class="composer-lock" id="g1-composer-lock" title="End-to-end encrypted">
+              <svg class="ic ic-sm" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+            </span>
+            <span class="composer-typing-id" id="g1-typing-id">@kai:work.example</span>
+            <input
+              type="text"
+              class="composer-input"
+              id="g1-composer-input"
+              placeholder="Send encrypted as @kai:work.example to #rust-verus:work.example"
+              aria-label="Send encrypted as @kai:work.example to #rust-verus:work.example"
+            >
+            <div class="composer-tools">
+              <button class="composer-tool-btn" title="Formatting (Markdown)">
+                <svg class="ic" viewBox="0 0 24 24"><path d="M4 7V5h16v2"/><path d="M9 20h6"/><path d="M12 5v15"/></svg>
+              </button>
+              <button class="composer-tool-btn" title="Insert emoji">
+                <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><circle cx="9.2" cy="10" r="0.8" fill="currentColor"/><circle cx="14.8" cy="10" r="0.8" fill="currentColor"/></svg>
+              </button>
+              <button class="composer-tool-btn" title="Attach file (metadata stripped)">
+                <svg class="ic" viewBox="0 0 24 24"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+              </button>
+              <button class="composer-tool-btn send-btn" id="g1-send-btn" title="Send message (enter)">
+                <svg class="ic" viewBox="0 0 24 24"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Centre Tab Group 2 (Visible in Split & Multi-Account Mode) -->
+      <section class="tab-group" data-group="2" id="group-2" aria-label="Centre tab group 2">
+        <div class="group-tabs">
+          <button class="panel-tab active" style="--acct-color: var(--account-2)" title="Space: Field Notes · Account: @fox:onion.example (Tor)">
+            <span class="hint-tag">df</span>
+            <span class="tab-mini-av" data-av="fox"></span>
+            <span class="tab-name">#field-notes</span>
+            <span class="tab-meta-chip">TOR</span>
+          </button>
+          <button class="panel-tab" style="--acct-color: var(--account-1)">
+            <span class="hint-tag">dg</span>
+            <span class="tab-mini-av" data-av="kai"></span>
+            <span class="tab-name">Thread: WF-14</span>
+          </button>
+          <div class="group-tabs-right">
+            <span class="link-chip" title="Thread place of #rust-verus">&#x2190; threads</span>
+          </div>
+        </div>
+
+        <div class="room-header">
+          <div class="room-title-wrap">
+            <span class="room-title">#field-notes:onion.example</span>
+            <span class="room-acct-tag">
+              <span class="acct-swatch" style="--acct-color: var(--account-2)"></span>TOR
+            </span>
+          </div>
+          <span class="e2ee-pill unencrypted" title="This room is not end-to-end encrypted">
+            <svg class="ic ic-sm" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></svg>
+            Unencrypted
+          </span>
+          <span class="e2ee-pill tor">Tor &middot; isolated</span>
+        </div>
+
+        <div class="timeline" id="g2-timeline">
+          <div class="day-rule">Today &middot; 2026-12-08</div>
+
+          <article class="msg">
+            <div class="msg-av" data-av="sora"></div>
+            <div class="msg-body-col">
+              <div class="msg-head">
+                <span class="msg-author">Sora</span>
+                <span class="msg-time">08:54</span>
+              </div>
+              <div class="msg-text">
+                Tested the <code>.onion</code> homeserver login through <code>kyubi-tor</code>. Zero direct sockets recorded on the leak harness; DNS resolved over <code>socks5h</code>.
+              </div>
+            </div>
+          </article>
+
+          <article class="msg">
+            <div class="msg-av" data-av="nori"></div>
+            <div class="msg-body-col">
+              <div class="msg-head">
+                <span class="msg-author">Nori</span>
+                <span class="msg-time">09:14</span>
+              </div>
+              <div class="msg-text">
+                Guard rotation completed cleanly on circuit 2. Attached relay latency log after stripping local filenames.
+              </div>
+            </div>
+          </article>
+
+          <article class="msg">
+            <div class="msg-av" data-av="sora"></div>
+            <div class="msg-body-col">
+              <div class="msg-head">
+                <span class="msg-author">Sora</span>
+                <span class="msg-time">09:22</span>
+              </div>
+              <div class="msg-text">
+                Cross-checked the earlier encrypted archive snapshot too &mdash; history is readable once local pooling is on.
+              </div>
+              <div class="keypool-badge">
+                <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
+                <span>Decrypted via local key pool (WRK) &middot; acting asks first</span>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <!-- Single-Line Composer (Unencrypted room on Tor account) -->
+        <div class="composer-wrap">
+          <div class="composer-bar" id="g2-composer-bar" style="--acct-color: var(--account-2)">
+            <span class="hint-tag">dh</span>
+            <span class="composer-acct-rail"></span>
+            <span class="composer-lock unencrypted" title="Unencrypted room">
+              <svg class="ic ic-sm" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></svg>
+            </span>
+            <span class="composer-typing-id">@fox:onion.example</span>
+            <input
+              type="text"
+              class="composer-input"
+              id="g2-composer-input"
+              placeholder="Send unencrypted as @fox:onion.example to #field-notes:onion.example"
+              aria-label="Send unencrypted as @fox:onion.example to #field-notes:onion.example"
+            >
+            <div class="composer-tools">
+              <button class="composer-tool-btn" title="Formatting (Markdown)">
+                <svg class="ic" viewBox="0 0 24 24"><path d="M4 7V5h16v2"/><path d="M9 20h6"/><path d="M12 5v15"/></svg>
+              </button>
+              <button class="composer-tool-btn" title="Insert emoji">
+                <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><circle cx="9.2" cy="10" r="0.8" fill="currentColor"/><circle cx="14.8" cy="10" r="0.8" fill="currentColor"/></svg>
+              </button>
+              <button class="composer-tool-btn" title="Attach file (metadata stripped)">
+                <svg class="ic" viewBox="0 0 24 24"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+              </button>
+              <button class="composer-tool-btn send-btn" id="g2-send-btn" title="Send message (enter)">
+                <svg class="ic" viewBox="0 0 24 24"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Right Dock: Joined Members List (Follows focused panel by default, pinnable) -->
+    <aside class="members-dock" id="members-dock" aria-label="Joined members">
+      <div class="dock-head">
+        <h2>Members</h2>
+        <span class="dock-head-sub" id="members-count">7 joined</span>
+        <div class="dock-head-actions">
+          <button class="mini-btn" id="pin-members-btn" title="Follows focused room (click to pin)">
+            <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1Z"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="members-context-strip" id="members-ctx-strip">
+        <span class="acct-swatch" id="members-swatch" style="--acct-color: var(--account-1)"></span>
+        <span class="ctx-room" id="members-ctx-room">#rust-verus</span>
+        <span id="members-mode-tag">follows focus</span>
+      </div>
+      <div class="members-scroll" id="members-list"></div>
+    </aside>
+  </div>
+
+  <!-- Bottom Status Bar -->
+  <footer class="status-bar" aria-label="Status bar">
+    <span class="mode-pill">Timeline</span>
+    <span id="status-context">#rust-verus:work.example &middot; @kai:work.example</span>
+    <span class="status-keys">
+      <span><span class="kbd">space</span> menu</span>
+      <span><span class="kbd">f</span> hints</span>
+      <span><span class="kbd">ctrl-w v</span> split</span>
+    </span>
+    <div class="status-right">
+      <span class="acct-sync-item"><span class="acct-swatch" style="--acct-color: var(--account-1)"></span>WRK <span class="ok-txt">synced</span></span>
+      <span class="acct-sync-item"><span class="acct-swatch" style="--acct-color: var(--account-2)"></span>TOR <span class="ok-txt">2 circuits</span></span>
+      <span class="acct-sync-item"><span class="acct-swatch" style="--acct-color: var(--account-3)"></span>PRV <span class="ok-txt">synced</span></span>
+      <span id="status-theme-label">kyubi-dark</span>
+    </div>
+  </footer>
+
+  <!-- Command Palette Overlay -->
+  <div class="overlay-backdrop for-palette" id="palette-backdrop" role="dialog" aria-label="Command palette">
+    <div class="palette-box">
+      <div class="palette-query">
+        <svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <span>split<span class="caret"></span></span>
+        <span style="margin-left:auto;font-size:11.5px;color:var(--text-muted)">commands for Timeline</span>
+      </div>
+      <ul class="palette-list">
+        <li class="on"><span class="p-title"><mark>Split</mark> right</span><span class="p-grp">Window</span><span class="kbd">ctrl-w v</span></li>
+        <li><span class="p-title"><mark>Split</mark> below</span><span class="p-grp">Window</span><span class="kbd">ctrl-w s</span></li>
+        <li><span class="p-title"><mark>Split</mark> panel out to the right</span><span class="p-grp">Window</span><span class="kbd">ctrl-w shift-v</span></li>
+        <li><span class="p-title">Open selected room in new <mark>split</mark></span><span class="p-grp">Navigator</span><span class="kbd">v</span></li>
+        <li><span class="p-title">Sync navigator to focused pane</span><span class="p-grp">Navigator</span><span class="kbd">space n s</span></li>
+        <li><span class="p-title">Pin members dock to current room</span><span class="p-grp">Members</span><span class="kbd">space d p</span></li>
+      </ul>
+      <div class="palette-foot">
+        <span><span class="kbd">enter</span> run</span>
+        <span><span class="kbd">tab</span> complete</span>
+        <span><span class="kbd">esc</span> close</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Which-Key Overlay -->
+  <div class="which-key-sheet" role="dialog" aria-label="Pending key sequence">
+    <div class="wk-head">
+      <span class="kbd">space</span>
+      <span>waiting for next key</span>
+      <span class="wk-timer"><i></i></span>
+    </div>
+    <div class="wk-grid">
+      <div class="wk-item"><span class="kbd">o</span><span class="wk-group">Open panel</span></div>
+      <div class="wk-item"><span class="kbd">d</span><span class="wk-group">Docks</span></div>
+      <div class="wk-item"><span class="kbd">m</span><span class="wk-group">Move panel</span></div>
+      <div class="wk-item"><span class="kbd">l</span><span class="wk-group">Panel links</span></div>
+      <div class="wk-item"><span class="kbd">w</span><span class="wk-group">Layouts</span></div>
+      <div class="wk-item"><span class="kbd">space</span><span>Quick switcher</span></div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ==========================================================================
+   Bespoke Inline SVG Portrait & Emblem Avatars (Zero external requests)
+   ========================================================================== */
+const AVATARS = {
+  kai: `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+    <defs><linearGradient id="g-kai" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#224D78"/><stop offset="100%" stop-color="#142942"/></linearGradient></defs>
+    <rect width="64" height="64" fill="url(#g-kai)"/>
+    <circle cx="48" cy="14" r="16" fill="#6CB8F6" opacity="0.22"/>
+    <path d="M12 64c2-14 10-21 20-21s18 7 20 21Z" fill="#6CB8F6"/>
+    <circle cx="32" cy="27" r="11" fill="#F2D7C0"/>
+    <path d="M21 26c1-9 7-13 13-13 6 0 10 4 10 11-3-3-7-4-12-4-5 0-8 2-11 6Z" fill="#1E2734"/>
+  </svg>`,
+  fox: `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+    <defs><linearGradient id="g-fox" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#174D3C"/><stop offset="100%" stop-color="#0E2A22"/></linearGradient></defs>
+    <rect width="64" height="64" fill="url(#g-fox)"/>
+    <circle cx="16" cy="16" r="18" fill="#52C78E" opacity="0.2"/>
+    <polygon points="18,16 30,27 20,34" fill="#F27D2C"/>
+    <polygon points="46,16 34,27 44,34" fill="#C24E0E"/>
+    <polygon points="20,28 32,23 44,28 40,46 32,51 24,46" fill="#F27D2C"/>
+    <polygon points="20,28 32,37 24,46" fill="#F5EDE3"/>
+    <polygon points="44,28 32,37 40,46" fill="#E6D7C5"/>
+    <polygon points="29,44 35,44 32,48" fill="#181C22"/>
+  </svg>`,
+  ren: `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+    <defs><linearGradient id="g-ren" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#4A2D6E"/><stop offset="100%" stop-color="#221536"/></linearGradient></defs>
+    <rect width="64" height="64" fill="url(#g-ren)"/>
+    <circle cx="46" cy="48" r="18" fill="#C08AF4" opacity="0.22"/>
+    <path d="M13 64c2-13 9-20 19-20s17 7 19 20Z" fill="#C08AF4"/>
+    <circle cx="32" cy="27" r="10.5" fill="#EACAB4"/>
+    <path d="M21 29c0-11 5-17 11-17s11 6 11 17c-2-5-5-8-11-8s-9 3-11 8Z" fill="#2A1F36"/>
+  </svg>`,
+  mara: `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+    <rect width="64" height="64" fill="#462619"/>
+    <path d="M12 64c2-14 10-20 20-20s18 6 20 20Z" fill="#E87A4A"/>
+    <circle cx="32" cy="26" r="11" fill="#F3D4BD"/>
+    <path d="M19 32c0-13 6-20 13-20s13 7 13 20c-3-7-7-10-13-10s-10 3-13 10Z" fill="#3B2318"/>
+  </svg>`,
+  ines: `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+    <rect width="64" height="64" fill="#1C3D4A"/>
+    <path d="M12 64c2-14 10-20 20-20s18 6 20 20Z" fill="#3FC4BA"/>
+    <circle cx="32" cy="27" r="10.5" fill="#DFB89B"/>
+    <path d="M20 28c1-10 6-15 12-15s11 5 12 15c-4-4-8-6-12-6s-8 2-12 6Z" fill="#1D222B"/>
+  </svg>`,
+  sora: `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+    <rect width="64" height="64" fill="#263B28"/>
+    <path d="M12 64c2-14 10-20 20-20s18 6 20 20Z" fill="#7AC77C"/>
+    <circle cx="32" cy="27" r="10.5" fill="#F2D7C0"/>
+    <path d="M21 25c2-8 6-12 11-12 6 0 10 4 11 12-4-2-7-3-11-3s-7 1-11 3Z" fill="#2B302A"/>
+  </svg>`,
+  nori: `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+    <rect width="64" height="64" fill="#42341A"/>
+    <path d="M12 64c2-14 10-20 20-20s18 6 20 20Z" fill="#E5B342"/>
+    <circle cx="32" cy="27" r="10.5" fill="#E9C7AD"/>
+    <path d="M22 24c1-7 5-11 10-11s9 4 10 11c-3-2-6-3-10-3s-7 1-10 3Z" fill="#2E261A"/>
+  </svg>`,
+  tomas: `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+    <rect width="64" height="64" fill="#2D2D4F"/>
+    <path d="M12 64c2-14 10-20 20-20s18 6 20 20Z" fill="#919DFF"/>
+    <circle cx="32" cy="27" r="10.5" fill="#F4D8C3"/>
+    <path d="M21 25c2-7 6-11 11-11s9 4 11 11c-4-2-7-2-11-2s-7 0-11 2Z" fill="#323142"/>
+  </svg>`,
+  jun: `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+    <rect width="64" height="64" fill="#4D2437"/>
+    <path d="M12 64c2-14 10-20 20-20s18 6 20 20Z" fill="#F47EAE"/>
+    <circle cx="32" cy="27" r="10.5" fill="#F0D0B8"/>
+    <path d="M20 29c0-11 5-16 12-16s12 5 12 16c-3-5-7-7-12-7s-9 2-12 7Z" fill="#2D1D25"/>
+  </svg>`
+};
+
+/* ==========================================================================
+   Synthetic Multi-Account, Multi-Space Data Model
+   ========================================================================== */
+const ACCOUNTS = [
+  {
+    id: 'wrk',
+    label: 'Work',
+    tag: 'WRK',
+    mxid: '@kai:work.example',
+    color: 'var(--account-1)',
+    avatar: 'kai',
+    tor: false,
+    badge: { count: 4, mention: false },
+    spaces: [
+      {
+        id: 'matrix-core',
+        name: 'Matrix Core',
+        icon: 'M',
+        unread: 4,
+        mention: false,
+        rooms: [
+          { id: 'rust-verus', alias: '#rust-verus:work.example', name: 'rust-verus', encrypted: true, unread: 0, mention: 0, topic: 'Formal specs, Verus proofs & workspace architecture' },
+          { id: 'gpui-dev', alias: '#gpui-dev:work.example', name: 'gpui-dev', encrypted: true, unread: 4, mention: 0, topic: 'GPUI rendering, layout reconciliation & focus' }
+        ],
+        subspaces: [
+          {
+            id: 'sub-verif',
+            name: 'Verification',
+            collapsed: false,
+            rooms: [
+              { id: 'verus-proofs', alias: '#verus-proofs:work.example', name: 'verus-proofs', encrypted: true, unread: 0, mention: 0, topic: 'Proof obligations & Verus ledger' },
+              { id: 'mutants', alias: '#mutants:work.example', name: 'mutants', encrypted: false, unread: 2, mention: 0, topic: 'Spec mutation audits & coverage' }
+            ]
+          },
+          {
+            id: 'sub-infra',
+            name: 'Infrastructure',
+            collapsed: false,
+            rooms: [
+              { id: 'ci-gate', alias: '#ci-gate:work.example', name: 'ci-gate', encrypted: false, unread: 0, mention: 0, topic: 'Windows & Linux CI runners' },
+              { id: 'tor-harness', alias: '#tor-harness:work.example', name: 'tor-harness', encrypted: true, unread: 1, mention: 1, topic: 'Chutney private network & leak tests' }
+            ]
+          },
+          {
+            id: 'sub-archive',
+            name: 'Milestones M0–M5',
+            collapsed: true,
+            rooms: [
+              { id: 'm0-bootstrap', alias: '#m0-bootstrap:work.example', name: 'm0-bootstrap', encrypted: false, unread: 0, mention: 0, topic: 'Initial workspace setup' }
+            ]
+          }
+        ]
+      },
+      {
+        id: 'design-ops',
+        name: 'Design Ops',
+        icon: 'D',
+        unread: 1,
+        mention: true,
+        rooms: [
+          { id: 'design-review', alias: '#design-review:work.example', name: 'design-review', encrypted: true, unread: 1, mention: 1, topic: 'Design proposals, contrast & typography' },
+          { id: 'a11y-tree', alias: '#a11y-tree:work.example', name: 'a11y-tree', encrypted: true, unread: 0, mention: 0, topic: 'AccessKit roles & keyboard navigation' }
+        ],
+        subspaces: []
+      },
+      {
+        id: 'rust-guild',
+        name: 'Rust Guild',
+        icon: 'R',
+        unread: 0,
+        mention: false,
+        rooms: [
+          { id: 'async-sans-io', alias: '#async-sans-io:work.example', name: 'async-sans-io', encrypted: false, unread: 0, mention: 0, topic: 'Sans-IO state machines' }
+        ],
+        subspaces: []
+      }
+    ]
+  },
+  {
+    id: 'tor',
+    label: 'Field',
+    tag: 'TOR',
+    mxid: '@fox:onion.example',
+    color: 'var(--account-2)',
+    avatar: 'fox',
+    tor: true,
+    badge: { count: 1, mention: true },
+    spaces: [
+      {
+        id: 'field-notes',
+        name: 'Field Notes',
+        icon: 'F',
+        unread: 1,
+        mention: true,
+        rooms: [
+          { id: 'field-notes-room', alias: '#field-notes:onion.example', name: 'field-notes', encrypted: false, unread: 1, mention: 1, topic: 'Onion relay observations & leak audits' },
+          { id: 'arti-ops', alias: '#arti-ops:onion.example', name: 'arti-ops', encrypted: true, unread: 0, mention: 0, topic: 'Arti circuit isolation & guard rotation' }
+        ],
+        subspaces: [
+          {
+            id: 'sub-bridges',
+            name: 'Bridges & Transports',
+            collapsed: false,
+            rooms: [
+              { id: 'obfs4-pool', alias: '#obfs4-pool:onion.example', name: 'obfs4-pool', encrypted: true, unread: 0, mention: 0, topic: 'Pluggable transport configs' }
+            ]
+          }
+        ]
+      },
+      {
+        id: 'drop-space',
+        name: 'Drops',
+        icon: 'S',
+        unread: 0,
+        mention: false,
+        rooms: [
+          { id: 'drop-box', alias: '#drop-box:onion.example', name: 'drop-box', encrypted: true, unread: 0, mention: 0, topic: 'Encrypted attachment transfers' }
+        ],
+        subspaces: []
+      }
+    ]
+  },
+  {
+    id: 'prv',
+    label: 'Personal',
+    tag: 'PRV',
+    mxid: '@ren:home.example',
+    color: 'var(--account-3)',
+    avatar: 'ren',
+    tor: false,
+    badge: null,
+    spaces: [
+      {
+        id: 'village',
+        name: 'Village',
+        icon: 'V',
+        unread: 0,
+        mention: false,
+        rooms: [
+          { id: 'allotment', alias: '#allotment:home.example', name: 'allotment', encrypted: true, unread: 0, mention: 0, topic: 'Seed swaps & winter cover' },
+          { id: 'climbing', alias: '#climbing:home.example', name: 'climbing', encrypted: true, unread: 0, mention: 0, topic: 'Tuesday bouldering sessions' }
+        ],
+        subspaces: []
+      },
+      {
+        id: 'books',
+        name: 'Books & Tea',
+        icon: 'B',
+        unread: 0,
+        mention: false,
+        rooms: [
+          { id: 'reading-list', alias: '#reading-list:home.example', name: 'reading-list', encrypted: false, unread: 0, mention: 0, topic: 'Monthly picks' }
+        ],
+        subspaces: []
+      }
+    ]
+  }
+];
+
+const ROOM_MEMBERS = {
+  'rust-verus': {
+    roomAlias: '#rust-verus',
+    acctTag: 'WRK',
+    acctColor: 'var(--account-1)',
+    groups: [
+      { label: 'Admins', list: [
+        { name: 'Kai (you)', mxid: '@kai:work.example', av: 'kai', status: 'on', verified: true },
+        { name: 'Mara', mxid: '@mara:work.example', av: 'mara', status: 'on', verified: true }
+      ]},
+      { label: 'Joined', list: [
+        { name: 'Ren', mxid: '@ren:work.example', av: 'ren', status: 'on', verified: true },
+        { name: 'Ines', mxid: '@ines:work.example', av: 'ines', status: 'on', verified: true },
+        { name: 'Tomas', mxid: '@tomas:work.example', av: 'tomas', status: 'idle', verified: true },
+        { name: 'Jun', mxid: '@jun:work.example', av: 'jun', status: 'off', verified: false },
+        { name: 'Nori', mxid: '@nori:work.example', av: 'nori', status: 'off', verified: true }
+      ]}
+    ]
+  },
+  'field-notes-room': {
+    roomAlias: '#field-notes',
+    acctTag: 'TOR',
+    acctColor: 'var(--account-2)',
+    groups: [
+      { label: 'Admins', list: [
+        { name: 'Sora', mxid: '@sora:onion.example', av: 'sora', status: 'on', verified: true }
+      ]},
+      { label: 'Joined', list: [
+        { name: 'Fox (you)', mxid: '@fox:onion.example', av: 'fox', status: 'on', verified: true },
+        { name: 'Nori', mxid: '@nori:onion.example', av: 'nori', status: 'on', verified: true },
+        { name: 'Tomas', mxid: '@tomas:onion.example', av: 'tomas', status: 'idle', verified: false }
+      ]}
+    ]
+  }
+};
+
+/* ==========================================================================
+   Interactive State
+   ========================================================================== */
+const state = {
+  browsedAccount: 'wrk',
+  browsedSpace: 'matrix-core',
+  activeRoomG1: { accountId: 'wrk', spaceId: 'matrix-core', roomId: 'rust-verus', alias: '#rust-verus:work.example', name: 'rust-verus', encrypted: true, topic: 'Formal specs, Verus proofs & workspace architecture' },
+  activeRoomG2: { accountId: 'tor', spaceId: 'field-notes', roomId: 'field-notes-room', alias: '#field-notes:onion.example', name: 'field-notes', encrypted: false },
+  focusedGroup: 1,
+  layout: 'single',
+  membersPinned: false,
+  membersOpen: true,
+  filterText: ''
+};
+
+/* Hydrate static avatar containers */
+function hydrateAvatars(root = document) {
+  root.querySelectorAll('[data-av]').forEach(el => {
+    const key = el.getAttribute('data-av');
+    if (AVATARS[key]) el.innerHTML = AVATARS[key];
+  });
+}
+
+function getAccount(id) { return ACCOUNTS.find(a => a.id === id) || ACCOUNTS[0]; }
+function getSpace(acct, sid) { return acct.spaces.find(s => s.id === sid) || acct.spaces[0]; }
+
+function openAccountIds() {
+  const set = new Set([state.activeRoomG1.accountId]);
+  if (state.layout === 'split') set.add(state.activeRoomG2.accountId);
+  return set;
+}
+
+function openSpaceIdsForAccount(acctId) {
+  const set = new Set();
+  if (state.activeRoomG1.accountId === acctId) set.add(state.activeRoomG1.spaceId);
+  if (state.layout === 'split' && state.activeRoomG2.accountId === acctId) set.add(state.activeRoomG2.spaceId);
+  return set;
+}
+
+function openRoomIdsForAccount(acctId) {
+  const set = new Set();
+  if (state.activeRoomG1.accountId === acctId) set.add(state.activeRoomG1.roomId);
+  if (state.layout === 'split' && state.activeRoomG2.accountId === acctId) set.add(state.activeRoomG2.roomId);
+  return set;
+}
+
+function focusedPaneContext() {
+  return (state.layout === 'split' && state.focusedGroup === 2) ? state.activeRoomG2 : state.activeRoomG1;
+}
+
+/* ---------- Render Account Dock ---------- */
+function renderAccounts() {
+  const wrap = document.getElementById('acct-list');
+  const openAccts = openAccountIds();
+  wrap.innerHTML = ACCOUNTS.map((a, idx) => {
+    const isBrowsed = a.id === state.browsedAccount;
+    const hasPane = openAccts.has(a.id);
+    const tip = `${a.label} (${a.tag}) · ${a.mxid}${a.tor ? ' · Tor' : ''}${hasPane && !isBrowsed ? ' · open in split' : ''}`;
+    return `
+      <button class="acct-btn has-tip ${isBrowsed ? 'browsed' : ''} ${hasPane ? 'has-pane' : ''}"
+        style="--acct-color: ${a.color}"
+        data-acct="${a.id}"
+        data-tip="${tip}"
+        aria-label="${tip}"
+        aria-pressed="${isBrowsed}">
+        <span class="hint-tag">a${idx + 1}</span>
+        <span class="acct-avatar">${AVATARS[a.avatar]}</span>
+        ${a.badge ? `<span class="acct-badge ${a.badge.mention ? 'mention' : ''}">${a.badge.count}</span>` : ''}
+        ${a.tor ? `<span class="acct-route-pip" title="Tor isolated"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg></span>` : ''}
+      </button>
+    `;
+  }).join('');
+
+  wrap.querySelectorAll('[data-acct]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-acct');
+      state.browsedAccount = id;
+      const acct = getAccount(id);
+      state.browsedSpace = acct.spaces[0].id;
+      renderAll();
+    });
+  });
+}
+
+/* ---------- Render Top Space Tabs ---------- */
+function renderSpaceBar() {
+  const acct = getAccount(state.browsedAccount);
+  document.getElementById('browsing-swatch').style.setProperty('--acct-color', acct.color);
+  document.getElementById('browsing-tag').textContent = acct.tag;
+  document.getElementById('browsing-mxid').textContent = acct.mxid;
+
+  const focused = focusedPaneContext();
+  const unsynced = focused.accountId !== state.browsedAccount || focused.spaceId !== state.browsedSpace;
+  const syncBtn = document.getElementById('sync-nav-btn');
+  syncBtn.classList.toggle('unsynced', unsynced);
+  syncBtn.title = unsynced
+    ? `Navigator browsing ${acct.tag}; click to jump to focused pane (${focused.alias})`
+    : 'Navigator synced with focused pane';
+
+  const openSpaces = openSpaceIdsForAccount(acct.id);
+  const tabsEl = document.getElementById('space-tabs');
+  tabsEl.innerHTML = acct.spaces.map((sp, i) => {
+    const isActive = sp.id === state.browsedSpace;
+    const hasOpen = openSpaces.has(sp.id);
+    return `
+      <button class="space-tab ${isActive ? 'active' : ''} ${hasOpen ? 'has-open-pane' : ''}"
+        style="--acct-color: ${acct.color}"
+        role="tab"
+        aria-selected="${isActive}"
+        data-space="${sp.id}">
+        <span class="hint-tag">s${i + 1}</span>
+        <span class="space-tab-icon">${sp.icon}</span>
+        <span>${sp.name}</span>
+        ${sp.unread ? `<span class="pill-count ${sp.mention ? 'hl' : ''}">${sp.unread}</span>` : ''}
+      </button>
+    `;
+  }).join('');
+
+  tabsEl.querySelectorAll('[data-space]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.browsedSpace = btn.getAttribute('data-space');
+      renderAll();
+    });
+  });
+}
+
+/* ---------- Render Left Room & Subspace Treeview ---------- */
+function renderRoomTree() {
+  const acct = getAccount(state.browsedAccount);
+  const sp = getSpace(acct, state.browsedSpace);
+  const openRooms = openRoomIdsForAccount(acct.id);
+  const focused = focusedPaneContext();
+  const q = state.filterText.trim().toLowerCase();
+
+  let totalRooms = sp.rooms.length + sp.subspaces.reduce((n, s) => n + s.rooms.length, 0);
+  document.getElementById('tree-space-name').textContent = sp.name;
+  document.getElementById('tree-room-count').textContent = `${totalRooms} rooms`;
+
+  const roomRowHtml = (r) => {
+    if (q && !r.name.toLowerCase().includes(q)) return '';
+    const isFocusedRoom = focused.accountId === acct.id && focused.roomId === r.id;
+    const isOpen = openRooms.has(r.id);
+    return `
+      <button class="tree-room ${r.unread ? 'unread' : ''} ${isFocusedRoom ? 'active' : ''}"
+        style="--acct-color: ${acct.color}"
+        role="treeitem"
+        data-room-id="${r.id}">
+        <span class="room-sigil">${r.encrypted ? '#' : '&#x25CB;'}</span>
+        <span class="room-label">${r.name}</span>
+        ${isOpen && !isFocusedRoom ? `<span class="room-open-dot" title="Open in workspace"></span>` : ''}
+        ${r.mention ? `<span class="pill-count hl">${r.mention}</span>` : (r.unread ? `<span class="pill-count">${r.unread}</span>` : '')}
+        <span class="room-split-quick" data-split-room="${r.id}" title="Open in split (v)">
+          <svg class="ic ic-sm" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg>
+        </span>
+      </button>
+    `;
+  };
+
+  let html = sp.rooms.map(roomRowHtml).join('');
+  for (const sub of sp.subspaces) {
+    const childHtml = sub.rooms.map(roomRowHtml).join('');
+    if (q && !childHtml) continue;
+    const subUnread = sub.rooms.reduce((s, r) => s + r.unread, 0);
+    html += `
+      <div class="tree-subspace ${sub.collapsed && !q ? 'collapsed' : ''}" data-sub="${sub.id}">
+        <button class="tree-subspace-row" data-toggle-sub="${sub.id}" aria-expanded="${!sub.collapsed}">
+          <span class="tree-chevron">
+            <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+          </span>
+          <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${sub.name}</span>
+          ${sub.collapsed && subUnread ? `<span class="pill-count">${subUnread}</span>` : ''}
+        </button>
+        <div class="tree-children">${childHtml}</div>
+      </div>
+    `;
+  }
+
+  const treeEl = document.getElementById('room-tree');
+  treeEl.innerHTML = html || `<div style="padding:14px 8px;font-size:12px;color:var(--text-muted)">Nothing matches "${q}".</div>`;
+
+  treeEl.querySelectorAll('[data-toggle-sub]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const sid = btn.getAttribute('data-toggle-sub');
+      const sub = sp.subspaces.find(s => s.id === sid);
+      if (sub) { sub.collapsed = !sub.collapsed; renderRoomTree(); }
+    });
+  });
+
+  treeEl.querySelectorAll('[data-room-id]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      const splitTarget = e.target.closest('[data-split-room]');
+      const rid = btn.getAttribute('data-room-id');
+      const allRooms = [...sp.rooms, ...sp.subspaces.flatMap(s => s.rooms)];
+      const room = allRooms.find(r => r.id === rid);
+      if (!room) return;
+      if (splitTarget) {
+        setLayout('split');
+        state.focusedGroup = 1;
+      }
+      selectRoomInGroup1(acct, sp, room);
+      renderAll();
+    });
+  });
+}
+
+function selectRoomInGroup1(acct, sp, room) {
+  state.activeRoomG1 = {
+    accountId: acct.id,
+    spaceId: sp.id,
+    roomId: room.id,
+    alias: room.alias,
+    name: room.name,
+    encrypted: room.encrypted,
+    topic: room.topic
+  };
+  state.focusedGroup = 1;
+  document.getElementById('g1-room-title').textContent = room.alias;
+  document.getElementById('g1-room-topic').textContent = room.topic;
+  document.getElementById('g1-acct-tag').innerHTML = `<span class="acct-swatch" style="--acct-color: ${acct.color}"></span>${acct.tag}`;
+
+  const e2ee = document.getElementById('g1-e2ee');
+  e2ee.className = `e2ee-pill ${room.encrypted ? 'verified' : 'unencrypted'}`;
+  e2ee.innerHTML = room.encrypted
+    ? `<svg class="ic ic-sm" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Encrypted`
+    : `<svg class="ic ic-sm" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></svg>Unencrypted`;
+
+  const bar = document.getElementById('g1-composer-bar');
+  bar.style.setProperty('--acct-color', acct.color);
+  const lock = document.getElementById('g1-composer-lock');
+  lock.className = `composer-lock ${room.encrypted ? '' : 'unencrypted'}`;
+  lock.innerHTML = room.encrypted
+    ? `<svg class="ic ic-sm" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`
+    : `<svg class="ic ic-sm" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></svg>`;
+
+  const placeholder = `Send ${room.encrypted ? 'encrypted' : 'unencrypted'} as ${acct.mxid} to ${room.alias}`;
+  const input = document.getElementById('g1-composer-input');
+  input.placeholder = placeholder;
+  input.setAttribute('aria-label', placeholder);
+  document.getElementById('g1-typing-id').textContent = acct.mxid;
+
+  const firstTab = document.querySelector('#group-1 .panel-tab.active');
+  if (firstTab) {
+    firstTab.style.setProperty('--acct-color', acct.color);
+    firstTab.querySelector('.tab-name').textContent = `#${room.name}`;
+    firstTab.querySelector('.tab-mini-av').innerHTML = AVATARS[acct.avatar];
+  }
+}
+
+/* ---------- Render Right Members Dock ---------- */
+function renderMembers() {
+  const dock = document.getElementById('members-dock');
+  dock.classList.toggle('hidden', !state.membersOpen);
+  document.getElementById('toggle-members-btn').classList.toggle('active', state.membersOpen);
+
+  const ctx = state.membersPinned ? state.activeRoomG1 : focusedPaneContext();
+  const data = ROOM_MEMBERS[ctx.roomId] || ROOM_MEMBERS['rust-verus'];
+  const acct = getAccount(ctx.accountId);
+  const total = data.groups.reduce((n, g) => n + g.list.length, 0);
+
+  document.getElementById('members-count').textContent = `${total} joined`;
+  document.getElementById('members-swatch').style.setProperty('--acct-color', acct.color);
+  document.getElementById('members-ctx-room').textContent = `#${ctx.name}`;
+  document.getElementById('members-mode-tag').textContent = state.membersPinned ? 'pinned' : 'follows focus';
+  document.getElementById('pin-members-btn').classList.toggle('pinned', state.membersPinned);
+
+  const listEl = document.getElementById('members-list');
+  listEl.innerHTML = data.groups.map(g => `
+    <div class="member-group-label">
+      <span>${g.label}</span>
+      <span>${g.list.length}</span>
+    </div>
+    ${g.list.map(m => `
+      <button class="member-row" title="${m.mxid}">
+        <span class="member-av-wrap">
+          <span class="member-av">${AVATARS[m.av]}</span>
+          <span class="presence-dot ${m.status}"></span>
+        </span>
+        <span class="member-info">
+          <span class="member-name">${m.name}</span>
+          <span class="member-mxid">${m.mxid}</span>
+        </span>
+        <span class="member-shield ${m.verified ? '' : 'warn'}" title="${m.verified ? 'Verified identity' : 'Unverified device'}">
+          <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/>${m.verified ? '<path d="m9 12 2 2 4-4"/>' : '<path d="M12 8v4"/><circle cx="12" cy="15.5" r="0.6" fill="currentColor"/>'}</svg>
+        </span>
+      </button>
+    `).join('')}
+  `).join('');
+}
+
+/* ---------- Focus & Status ---------- */
+function renderFocusAndStatus() {
+  document.getElementById('group-1').classList.toggle('focused', state.focusedGroup === 1 || state.layout === 'single');
+  document.getElementById('group-2').classList.toggle('focused', state.focusedGroup === 2 && state.layout === 'split');
+  document.getElementById('toggle-split-btn').classList.toggle('active', state.layout === 'split');
+
+  const ctx = focusedPaneContext();
+  const acct = getAccount(ctx.accountId);
+  document.getElementById('status-context').textContent = `${ctx.alias} · ${acct.mxid}`;
+}
+
+function renderAll() {
+  renderAccounts();
+  renderSpaceBar();
+  renderRoomTree();
+  renderMembers();
+  renderFocusAndStatus();
+}
+
+/* ---------- Controls & Interactions ---------- */
+function setLayout(mode) {
+  state.layout = mode;
+  document.documentElement.setAttribute('data-layout', mode);
+  document.querySelectorAll('[data-set-layout]').forEach(b => b.classList.toggle('active', b.getAttribute('data-set-layout') === mode));
+  renderAll();
+}
+
+function setTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme);
+  document.querySelectorAll('[data-set-theme]').forEach(b => b.classList.toggle('active', b.getAttribute('data-set-theme') === theme));
+  const map = { dark: 'kyubi-dark', light: 'kyubi-light', 'hc-dark': 'kyubi-high-contrast-dark', 'hc-light': 'kyubi-high-contrast-light' };
+  document.getElementById('status-theme-label').textContent = map[theme] || theme;
+}
+
+function setOverlay(ov) {
+  document.documentElement.setAttribute('data-overlay', ov);
+  document.querySelectorAll('[data-set-overlay]').forEach(b => b.classList.toggle('active', b.getAttribute('data-set-overlay') === ov));
+}
+
+document.querySelectorAll('[data-set-layout]').forEach(b => b.addEventListener('click', () => setLayout(b.getAttribute('data-set-layout'))));
+document.querySelectorAll('[data-set-theme]').forEach(b => b.addEventListener('click', () => setTheme(b.getAttribute('data-set-theme'))));
+document.querySelectorAll('[data-set-overlay]').forEach(b => b.addEventListener('click', () => setOverlay(b.getAttribute('data-set-overlay'))));
+
+document.getElementById('toggle-split-btn').addEventListener('click', () => setLayout(state.layout === 'single' ? 'split' : 'single'));
+document.getElementById('toggle-members-btn').addEventListener('click', () => { state.membersOpen = !state.membersOpen; renderMembers(); });
+document.getElementById('pin-members-btn').addEventListener('click', () => { state.membersPinned = !state.membersPinned; renderMembers(); });
+
+document.getElementById('sync-nav-btn').addEventListener('click', () => {
+  const ctx = focusedPaneContext();
+  state.browsedAccount = ctx.accountId;
+  state.browsedSpace = ctx.spaceId;
+  renderAll();
+});
+
+document.getElementById('group-1').addEventListener('mousedown', () => {
+  if (state.focusedGroup !== 1) { state.focusedGroup = 1; renderAll(); }
+});
+document.getElementById('group-2').addEventListener('mousedown', () => {
+  if (state.focusedGroup !== 2) { state.focusedGroup = 2; renderAll(); }
+});
+
+document.getElementById('tree-filter-input').addEventListener('input', (e) => {
+  state.filterText = e.target.value;
+  renderRoomTree();
+});
+
+document.getElementById('collapse-all-btn').addEventListener('click', () => {
+  const acct = getAccount(state.browsedAccount);
+  const sp = getSpace(acct, state.browsedSpace);
+  const anyOpen = sp.subspaces.some(s => !s.collapsed);
+  sp.subspaces.forEach(s => { s.collapsed = anyOpen; });
+  renderRoomTree();
+});
+
+document.getElementById('open-palette-btn').addEventListener('click', () => setOverlay('palette'));
+document.getElementById('dock-palette-btn').addEventListener('click', () => setOverlay('palette'));
+document.getElementById('palette-backdrop').addEventListener('click', (e) => {
+  if (e.target.id === 'palette-backdrop') setOverlay('none');
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') setOverlay('none');
+});
+
+/* Interactive single-line composers with live local-echo send */
+function wireComposer(inputId, barId, sendBtnId, timelineId, senderName, avKey) {
+  const input = document.getElementById(inputId);
+  const bar = document.getElementById(barId);
+  const sendBtn = document.getElementById(sendBtnId);
+  const timeline = document.getElementById(timelineId);
+
+  const sync = () => bar.classList.toggle('has-text', input.value.trim().length > 0);
+  const send = () => {
+    const text = input.value.trim();
+    if (!text) return;
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    const el = document.createElement('article');
+    el.className = 'msg own';
+    el.innerHTML = `
+      <div class="msg-av">${AVATARS[avKey]}</div>
+      <div class="msg-body-col">
+        <div class="msg-head">
+          <span class="msg-author">${senderName}</span>
+          <span class="msg-time">${hh}:${mm}</span>
+          <span class="msg-delivery">sending…</span>
+        </div>
+        <div class="msg-text"></div>
+      </div>`;
+    el.querySelector('.msg-text').textContent = text;
+    timeline.appendChild(el);
+    timeline.scrollTop = timeline.scrollHeight;
+    input.value = '';
+    sync();
+    setTimeout(() => { el.querySelector('.msg-delivery').textContent = 'sent'; }, 400);
+  };
+
+  input.addEventListener('input', sync);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } });
+  sendBtn.addEventListener('click', send);
+}
+
+wireComposer('g1-composer-input', 'g1-composer-bar', 'g1-send-btn', 'g1-timeline', 'Kai', 'kai');
+wireComposer('g2-composer-input', 'g2-composer-bar', 'g2-send-btn', 'g2-timeline', 'Fox', 'fox');
+
+/* Interactive poll voting */
+document.querySelectorAll('[data-poll-opt]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    btn.parentElement.querySelectorAll('[data-poll-opt]').forEach(o => o.classList.remove('voted'));
+    btn.classList.add('voted');
+  });
+});
+
+/* Query string support for deterministic screenshots: ?theme=light&layout=split&overlay=none&frameless=1 */
+const params = new URLSearchParams(location.search);
+if (params.get('frameless') === '1') document.body.classList.add('frameless');
+if (params.get('theme')) setTheme(params.get('theme'));
+if (params.get('layout')) setLayout(params.get('layout'));
+if (params.get('overlay')) setOverlay(params.get('overlay'));
+
+hydrateAvatars();
+renderAll();
+</script>
+</body>
+</html>
