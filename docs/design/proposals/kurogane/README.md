@@ -39,6 +39,15 @@ still draws with the placeholder colours in
 | [themes/kyubi-high-contrast-dark.toml](themes/kyubi-high-contrast-dark.toml) | Candidate `kyubi-high-contrast-dark` AAA theme tokens |
 | [themes/kyubi-high-contrast-light.toml](themes/kyubi-high-contrast-light.toml) | Candidate `kyubi-high-contrast-light` AAA theme tokens |
 | [mockups/workspace.html](mockups/workspace.html) | Self-contained, offline interactive HTML mockup: default single-room layout, split multi-account layout, all four themes, live composers, collapsible subspaces, focus-following members dock and keyboard overlays |
+| [mockups/workspace-dark.png](mockups/workspace-dark.png) | Default single-room layout in `kyubi-dark` (`1440 × 928`) |
+| [mockups/workspace-light.png](mockups/workspace-light.png) | Default single-room layout in `kyubi-light` (`1440 × 928`) |
+| [mockups/workspace-hc-dark.png](mockups/workspace-hc-dark.png) | Default single-room layout in `kyubi-high-contrast-dark` (`1440 × 928`) |
+| [mockups/workspace-hc-light.png](mockups/workspace-hc-light.png) | Default single-room layout in `kyubi-high-contrast-light` (`1440 × 928`) |
+| [mockups/workspace-split-dark.png](mockups/workspace-split-dark.png) | Split multi-account layout in `kyubi-dark` (`1440 × 928`) |
+| [mockups/workspace-split-light.png](mockups/workspace-split-light.png) | Split multi-account layout in `kyubi-light` (`1440 × 928`) |
+| [mockups/workspace-palette-dark.png](mockups/workspace-palette-dark.png) | Command palette overlay in `kyubi-dark` (`1440 × 928`) |
+| [mockups/workspace-which-key-dark.png](mockups/workspace-which-key-dark.png) | Which-key overlay in `kyubi-dark` (`1440 × 928`) |
+| [mockups/workspace-hints-dark.png](mockups/workspace-hints-dark.png) | Hint mode over split multi-account layout in `kyubi-dark` (`1440 × 928`) |
 
 The HTML mockup loads nothing from the network. Open it directly from
 disk.
@@ -317,6 +326,23 @@ synthetic.
 - Query parameters fix a state for deterministic captures:
   `?theme=light&layout=split&overlay=none&frameless=1`.
 
+### Screenshots
+
+All nine frameless `1440 × 928` renders were captured from
+[mockups/workspace.html](mockups/workspace.html) on 2026-12-08:
+
+- Default layout: [dark](mockups/workspace-dark.png),
+  [light](mockups/workspace-light.png),
+  [high-contrast dark](mockups/workspace-hc-dark.png),
+  [high-contrast light](mockups/workspace-hc-light.png)
+- Split and multi-account layout:
+  [dark](mockups/workspace-split-dark.png),
+  [light](mockups/workspace-split-light.png)
+- Keyboard overlays:
+  [command palette](mockups/workspace-palette-dark.png),
+  [which-key](mockups/workspace-which-key-dark.png),
+  [hint mode](mockups/workspace-hints-dark.png)
+
 ## Who made what
 
 Made on 2026-12-08 in one Antigravity session in T3 Code on `master`.
@@ -324,6 +350,6 @@ Made on 2026-12-08 in one Antigravity session in T3 Code on `master`.
 | Part | Made by | How |
 |---|---|---|
 | Palette, contrast checks, four TOML themes | Gemini 4 Neon (`gemini-4-neon`, High) | Computed every WCAG 2.2 AA/AAA pair with an ephemeral Python script via `uv run` |
-| Interactive HTML mockup (`mockups/workspace.html`) | Gemini 4 Neon | Hand-written offline HTML, CSS, JS and inline SVG portraits/icons; visually inspected in dark, light and split modes through T3 Code's `html_preview` |
+| Interactive HTML mockup (`mockups/workspace.html`) and variant screenshots (`mockups/workspace-*.png`) | Gemini 4 Neon | Hand-written offline HTML, CSS, JS and inline SVG portraits/icons; nine frameless PNG captures rendered through T3 Code's `html_preview` |
 | Mascot and marks | Reused from Foxfire and Kitsune & Iron | References existing vector SVGs in the repository; no new raster assets added |
 | This README and `docs/design-language.md` updates | Gemini 4 Neon | Hand-written and checked with `just md-check` and `just reuse` |

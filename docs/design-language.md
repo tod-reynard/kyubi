@@ -79,7 +79,7 @@ Kurogane on 2026-12-08.
 | Themes | `kyubi-light`, `kyubi-dark` as CSS custom properties | All four, high contrast included, as TOML in the R7 theme-file shape | All four, high contrast included, as TOML in the R7 theme-file shape |
 | Extra tokens | `on_accent` (text on `accent` and `highlight_badge`) | None | `on_accent` (text on `accent` and `highlight_badge`) |
 | Radii | Panels 0, controls 4 px, overlays 8 px | Panels 0, keys 3 px, inputs 4 px, overlays 6 px | Panels 0, controls 4–8 px, account avatars 11 px, overlays 8 px |
-| Mockups | Two interactive HTML screens: the workspace with which-key, palette, switcher and hint mode, and a start panel with accounts and Tor; follow the system mode with a switch | One workspace screen per mode as HTML and PNG; the HTML fetches fonts from Google | One offline interactive HTML workspace switching default single-room and split multi-account views, all four themes, live composers, collapsible subspaces, focus-following members dock and overlays |
+| Mockups | Two interactive HTML screens: the workspace with which-key, palette, switcher and hint mode, and a start panel with accounts and Tor; follow the system mode with a switch | One workspace screen per mode as HTML and PNG; the HTML fetches fonts from Google | One offline interactive HTML workspace plus nine frameless PNG renders covering all four themes, default and split multi-account layouts, and the palette, which-key and hint overlays |
 | Editable sources | Every mark is SVG; the mascot has a generator | Only the monochrome mark is vector; the rest are generated raster images with no source | All referenced marks are SVG; inline SVG avatars and icons in the mockup |
 
 All three proposals keep panels square with 1 px dividers, frame the
