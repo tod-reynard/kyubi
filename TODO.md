@@ -3564,7 +3564,7 @@ What is left:
 
 ## Planned features and exploratory plans
 
-Research-backed proposals written on 2026-12-08 under
+Research-backed proposals written on 2026-12-08 and 2026-12-09 under
 [docs/plans/](docs/plans/README.md). Each item below is **proposed**
 (unbuilt; no accepted `D`-record changed and no new `Q`-numbers minted
 yet). Before starting implementation on any item, promote its candidate
@@ -3774,6 +3774,94 @@ user's choices as `D`-records.
       *Done when:* the user either records a decision not to support
       runtime plugins, or approves 3–5 motivating use cases and kicks
       off the Stage 1 WIT / `wasmi`-vs-`wasmtime` spike.
+
+- [ ] Optional hashed (or random) outbound attachment filenames
+      ([privacy-and-security.md](docs/privacy-and-security.md#file-names-bodies-and-generated-text),
+      [D15, D23](docs/architecture.md#decision-records)). *Problem:*
+      neutral outbound filenames (`image.png`, `image.jpg`) strip
+      original filename PII, but cause filename collisions when a
+      receiver saves multiple images from a room. *Intended outcome:*
+      add an optional switch beside metadata stripping (replacing or
+      extending `privacy.attachments.keep_filenames` with
+      `privacy.attachments.filename_mode` supporting `neutral`, `hash`,
+      `random` and `original`, default `neutral`, plus a per-send toggle
+      in `attachment_review.rs`). In `hash` mode, emit `<hex>.<ext>`
+      from a truncated lowercase hex digest (`blake3` 1.8.7 or `sha2`
+      0.11.1, both already locked) computed strictly over the
+      **processed output bytes** after stripping, orientation, re-encode
+      and any redaction — never the raw original bytes — keeping
+      `neutral` as the default because deterministic hashes make
+      duplicate sends linkable across rooms/accounts and fixed-length
+      hex names diverge from default `matrix-sdk` / Element filenames
+      (D23). *Done when:* `kyubi-core::attachment` (`AT-1`, `AT-2`) is
+      updated and proved so `hash`/`random` take shell-supplied bytes
+      and never read the original filename, emitting only
+      `[0-9a-f]{N}.<allow-listed-ext-or-bin>`, the setting and pre-send
+      review control ship with view tests, and a unit test checks the
+      digest reflects stripped output bytes rather than raw input bytes.
+
+- [ ] Unified privacy dashboard and same-homeserver startup deferral
+      ([plan](docs/plans/privacy-dashboard.md),
+      [privacy-and-security.md](docs/privacy-and-security.md#matrix-leak-controls),
+      [D6, D11, D15, D16, D22, D23, D25, D37, D46](docs/architecture.md#decision-records)).
+      *Problem:* exposed potential PII (carry-over public device display
+      names from prior clients or OAuth/MAS, stale or unverified
+      devices, previously set `m.tz` profile timezone, public profile
+      fields and per-room overrides, bound 3PIDs, homeserver-visible
+      IPs, relaxed privacy overrides, and cross-account linkage such as
+      two accounts sharing a homeserver, exit IP or room) is scattered
+      with no single audit panel or mitigation for same-homeserver
+      session timing overlap beyond D11 startup jitter.
+      *Intended outcome:* a dockable `ViewKind::PrivacyDashboard` panel
+      backed by a pure, verified `kyubi-core::privacy_audit` module
+      taking only opaque IDs and flags (`PA-1`..`PA-6`), reusing
+      `kyubi_core::device_name` (`DN-1`..`DN-8`) to flag and
+      clear/replace device names, offering one-click `m.tz` unset via
+      `Account::delete_profile_field(ProfileFieldName::TimeZone)`,
+      showing `GET /devices` `last_seen_ip` (zero third-party egress,
+      masked by default) plus an optional local offline GeoIP MMDB and
+      explicit single-account user-clicked IP check under D16 (noting
+      Tor's `per_destination` circuit difference), and adding
+      `accounts.start_mode` (`auto`, `paused`, `on_demand` with optional
+      idle auto-pause) plus optional mutually exclusive account groups
+      with a randomized cooldown gap. *Done when:* Phase 1 ships
+      verified core audit rules, the dashboard panel with named
+      `privacy::*` actions, zero PII/IPs in logs, a11y IDs and
+      snapshots, device name anonymization and `m.tz` unset tested
+      against mock servers, and Phase 2 (`paused`/`on_demand` and
+      exclusive groups) passes state-machine proofs and lifecycle tests
+      (offline GeoIP / D16 probe presets tracked as Phase 3).
+
+- [ ] Per-account VPN SOCKS5 proxy pools (Mullvad / IVPN / manual)
+      ([plan](docs/plans/per-account-vpn-proxies.md),
+      [D6, D15, D16, D20, D48](docs/architecture.md#decision-records)).
+      *Problem:* Tor accounts already get isolated per-account circuits
+      (`tor/kyubi-tor/src/main.rs:360`, `IsolateSOCKSAuth`), but users
+      who cannot use Tor (latency or exit blocks) lack a way to give
+      each account a distinct VPN exit IP over a single VPN tunnel the
+      way Mullvad Browser's random proxy mode does. *Intended outcome:*
+      first wire `Route::UserProxy` in `kyubi-net` (currently
+      `ClientError::RouteNotWired("user proxy")` at `src/lib.rs:236`)
+      using `socks5h://<ip>:<port>` numeric literals so DNS resolves at
+      the proxy and accounts fail closed when a VPN tunnel drops; then
+      add a provider-agnostic `proxy-pool` selector inside
+      `NetworkPolicy::Proxy` (`EG-6`, calls blocked per D48) that
+      assigns each account a sticky, verified-disjoint random exit
+      (`kyubi-core`, `PP-1`..`PP-4`, manual or on-restart rotation,
+      never per-request). Support manual imported lists first (covering
+      Mullvad `10.124.x.x:1080`, IVPN `10.1.x.x:1080`, separate local
+      `nym-socks5-client` instances, or user-run `wireproxy`), followed
+      by opt-in in-tunnel refresh adapters for Mullvad
+      (`api.mullvad.net/network/v1-beta1/socks-proxies` via
+      `10.64.0.1:1080`, `10.124.0.0/16` CIDR check) and IVPN (via
+      `10.1.0.1:1080`, `10.1.0.0/16` CIDR check) after D16 review; show
+      an explicit warning that the VPN provider still sees all accounts
+      behind one tunnel and that SOCKS5-over-VPN terminates tunnel
+      encryption at the entry node. *Done when:* `Route::UserProxy`
+      passes DNS-leak and fail-closed tests, `proxy-pool` disjointness
+      and CIDR proofs pass in Verus, `network::RerollProxyExit` and
+      manual pool import work in tests, and Mullvad/IVPN refresh
+      adapters pass D16 review and mock-fixture tests.
 
 ## Done
 
