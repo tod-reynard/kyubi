@@ -1,0 +1,319 @@
+# Plan: reconciling the navigator with free split panels
+
+Status: **proposed** (researched 2026-12-08). No code depends on this
+plan yet. Tracked in
+[TODO.md](../../TODO.md#planned-features-and-exploratory-plans).
+
+Terminology follows the glossary in
+[architecture.md](../architecture.md#glossary): **panel** (a leaf view
+instance, not "pane"), **tab group**, **region** (**centre** and left,
+right and bottom **docks**), **navigator** (**account rail**,
+**space tabs** and **room tree**), **target link** and **profile**.
+
+## Problem
+
+Two core decisions in Kyubi pull against each other visually and in
+daily use:
+
+- **[D38](../architecture.md#decision-records) (hierarchical
+  navigator):** an account rail selects one account, space tabs select
+  one space, and a room tree shows that space's rooms and subspaces.
+  That keeps dozens of spaces and rooms across several accounts
+  organized and makes the acting account unmistakable.
+- **[D17](../architecture.md#decision-records) (free tiling centre):**
+  the centre holds arbitrary split tab groups, and any panel can display
+  any `(account, room)` or thread at once — for example Account A's
+  `#ops` beside Account B's `#family` beside Account A's thread from a
+  third space.
+
+That creates three distinct sources of friction:
+
+1. **The containment illusion.** In Discord, Slack and Arc, clicking an
+   account or workspace tab treats the sidebar as a *container*: the
+   entire viewport switches to that account/space. In a split client, if
+   changing the account rail replaces the centre, multi-account splits
+   break. If it *does not* replace the centre, a visually connected
+   frame (like a space tab bar spanning above the centre) lies about
+   what is on screen: the top bar says `Work › Engineering` while the
+   focused panel shows `Personal › Home`.
+2. **Opaque split setup and landing target.** When the user clicks a
+   room in the room tree, it is ambiguous *when* a split gets created
+   versus *which* existing tab group gets replaced or receives a new
+   tab.
+3. **Disjoint navigation after splitting.** With three open splits
+   across two accounts, users lose track of (a) which rooms/accounts are
+   currently open on screen and (b) how to quickly jump the room tree to
+   the focused split's sibling rooms without re-drilling through account
+   and space tabs.
+
+Note on the existing Kurogane design proposal
+([kurogane/README.md](../design/proposals/kurogane/README.md),
+2026-12-08): Kurogane already introduced strong behavioural ideas
+(navigator-not-container, two-tier presence pips, focus-following
+members dock, explicit sync button), **but** its L-frame extends the top
+space tab bar across the full window above the centre stage. That visual
+shape still triggers the containment illusion unless the top bar is
+clearly segmented or replaced.
+
+## Options evaluated
+
+| Model | Prior art | Multi-account side by side (R4)? | Visual honesty (no mismatch) | Screen width efficiency (at 1440 px) | Keyboard ergonomics |
+|---|---|---|---|---|---|
+| **A. Account/space as container** (switching replaces centre) | Discord, Slack, Arc Spaces, tmux sessions | **No** (breaks R4) | High | High | Simple |
+| **B. Per-panel embedded navigator** (every split has its own space tabs + room tree) | Multiple side-by-side browser windows | Yes | High | **Poor** (two ~28 em trees consume ~720 px, leaving ~340 px per timeline) | Repetitive focus hops |
+| **C. Multi-select rail & space tabs** (Ctrl-click merges several accounts/spaces into one tree) | Multi-select filters in dashboards | Yes | Medium | High | **High cognitive load**; tree reshuffles on every toggle; brings back mixed list D38 rejected |
+| **D. Decoupled browser + "On screen" list + target beacon + split-first open** (recommended) | VS Code Explorer + *Open Editors*, Zed Project Panel, Obsidian *Reveal active file*, IntelliJ *Select Opened File*, Emacs `ace-window` | **Yes** | **High** (once navigator chrome does not wrap the centre!) | **High** | Strong; works identically at 1 or 6 panels |
+| **E. Named layout perspectives** (switch whole multi-split arrangements) | Obsidian Workspaces, Emacs `tabspaces`, Vivaldi Sessions | Yes (within a perspective) | High | High | Strong complement to D |
+
+Why **Model B** fails as the default yet remains valuable: on a 1440 px
+laptop, duplicating the room tree per split starves every timeline below
+comfortable 60–72 ch reading width. On a 3440 px ultrawide, however, two
+independent navigators are genuinely useful — and D17
+**already supports** opening a second `Navigator` panel and pointing its
+`Link::Target` at the right split (`space l t`). Keep Model B as an
+opt-in layout preset (`dual-navigator`), never the default.
+
+Why **Model C** fails: multi-selecting two accounts and three spaces
+forces the user to track a hidden boolean matrix of toggles and destroys
+spatial muscle memory in the room tree. When the user wants a
+cross-space or cross-account lookup, fuzzy search (`secondary-k` quick
+switcher) is faster than Ctrl-clicking tabs.
+
+## Recommended design: Model D + Model E
+
+Make the navigator unambiguously a **catalogue/browser** (like a file
+tree in Zed or VS Code), make the centre unambiguously a
+**stage of independent room panels**, and bridge the two with six
+concrete rules.
+
+### 1. Break the containment illusion in physical geometry
+
+The space tabs must visually belong to the **room tree**, never wrap
+over the **centre**. Compare the four viable layouts for the navigator's
+three parts:
+
+| Geometry | Description | Max visible spaces before scroll | Width cost | Containment illusion? |
+|---|---|---|---|---|
+| **G1. D38 single column** (current M6) | Account rail + horizontal space tabs inside 28 em left dock | 2–3 (observed clipped in `docs/screenshots/workspace.png`) | ~28 em | None |
+| **G2. Segmented top bar** (modified Kurogane L-frame) | Left account rail (`48–56 px`); top bar **split at the dock divider**: left side holds only the browsed account + space controls (or compact dropdown), right side holds *centre* perspective tabs / split controls — *not* space tabs spanning over splits | Compact if narrowed; wide only if extended over centre | ~26 em left + `38 px` top | **None** once split at divider |
+| **G3. Dual vertical rails + tree** (Discord-shaped left dock, **recommended default to prototype**) | `[Account rail 44–48 px] \| [Space rail 44–48 px] \| [Room tree 220–250 px]` all inside the left dock, full window height. Optional toggle widens the space rail to icon+label (`140 px`) | **12–20 vertically** without clipping, plus pinned icons (All, DMs, Unspaced) | ~316–344 px (collapsible or auto-hide!) | **None** — the entire navigator visibly sits in the left dock beside the free centre |
+| **G4. Account rail + space switcher header** | `[Account rail 44 px] \| [Space dropdown + pinned pills above room tree]` | Unlimited via searchable popover (`space s`) | ~280 px | None |
+
+**Recommendation:** prototype
+**G3 (dual vertical rails inside the left dock)** as the primary
+candidate, with **G4 (space switcher pill)** as an automatic compact
+fallback when the left dock narrows below ~22 em (or when a user hides
+the space rail for a single-space account). Why G3 wins over G1 and
+Kurogane's unsegmented L-frame:
+
+- Vertical icon/monogram rails with hover/focus labels and number hints
+  handle 15+ spaces cleanly with zero horizontal clipping.
+- Putting all three navigator columns *strictly inside the left dock*
+  leaves the top of the centre completely free for
+  **each tab group's own self-contained tab strip / breadcrumb**
+  (`[WRK] Engineering › #ops`), so the user never confuses
+  *what the navigator is browsing* with *what the centre is showing*.
+- Preserves D17's single-panel dock model: toggling or auto-hiding the
+  left dock collapses the whole browser in one keystroke (`space d h`),
+  and duplicating the navigator on an ultrawide still works cleanly.
+- Keeps the account rail **strictly visually distinct** from the space
+  rail: account markers use rounded squircles + colour bar + tag (`WRK`,
+  `PER`, Tor indicator); space markers use crisp monochrome/tinted icons
+  or 2-letter badges with subtle hairline separation.
+
+### 2. Separate "browsing" from "showing" (never switch the centre on rail/space click)
+
+- Clicking an account on the rail (`navigator::BrowseAccount`) or a
+  space (`navigator::ShowTab`) **only** updates what the room tree
+  lists. Every open centre panel stays untouched.
+- **Two-tier presence marks** on both rails answer two questions at
+  once:
+  1. *What am I browsing?* — full primary edge bar + filled highlight on
+     one account and one space (or pinned tab).
+  2. *What is live on screen right now?* — small secondary pip(s) in the
+     account's colour on every account and space that owns at least one
+     *visible* centre panel (and a dimmer hollow pip for background
+     tabs). Unread/mention badges sit on the opposite corner so presence
+     and unreads never collide.
+
+### 3. Add a collapsible "On screen" section at the top of the room tree
+
+Modelled directly on VS Code's **OPEN EDITORS** list:
+
+- **Hidden when only one panel is open** (zero clutter in simple use).
+- **Shown automatically once ≥ 2 panels exist** (collapsible, setting
+  `navigator.show_open_panels = "auto" | "always" | "never"`).
+- Lists every open centre panel grouped by tab group (`Group 1`,
+  `Group 2`), showing each panel's account colour swatch + tag,
+  room/thread name, unread dot and a close button (`x`).
+- Clicking/pressing `enter` focuses that panel; dragging or pressing
+  move keys reorders tabs across groups; clicking the group header sets
+  the navigator's **target link** (`Link::Target`) to that group!
+- Solves cross-account split awareness without merging room trees: you
+  can browse Account C's unspaced rooms while still seeing both Account
+  A and Account B's live panels pinned at the top.
+
+### 4. Make split creation and target landing effortless and obvious
+
+A user should never guess where the next room click lands, or memorize
+an obscure chord just to put two rooms side by side:
+
+1. **Live target beacon.** When the centre holds ≥ 2 tab groups and the
+   navigator is focused (or hovered over a room entry), highlight the
+   destination tab group's frame with `focus_ring` (distinct from the
+   focused group or labelled `← Opens here`). With 1 tab group, draw no
+   extra indicator.
+2. **Self-sufficient empty-split creation (`+ Split`).** Splitting a
+   room with `ctrl-w v` / `ctrl-w s` creates a duplicate of the current
+   room today; add `workspace::NewSplitRight` / `NewSplitDown` (plus a
+   quiet split icon in the centre tab bar) that opens a **new group
+   showing the start panel with an inline fuzzy room picker across all
+   profile accounts**! Opening a cross-account split then takes: *click
+   `+ Split` (or press `space w v`), type 3 letters, press `Enter`* —
+   the navigator does not even need to move.
+3. **Direct split actions from the room tree and quick switcher:**
+   - `enter` / click: open in target group (replaces preview, or focuses
+     if already open — D17 rule 1). Configurable
+     `navigator.click_action`: `"replace_active"` (Discord-like
+     single-room feel per group, swaps active tab unless pinned!),
+     `"preview"` (VS Code style, next click replaces preview until
+     interacted with), or `"new_tab"` (always add a tab). Note:
+     **`"preview"`** (current D17 design for `p`, extended to
+     single-click while double-click/`enter` commits) or
+     **`"replace_active"`** solves the tab-explosion problem for chat!
+   - `v` / `s` (or `alt-click` / `ctrl-click`, subtle hover split button
+     on the row, or `ctrl-v` / `ctrl-s` in the quick switcher): open
+     **directly in a new vertical/horizontal split** beside the target
+     group.
+   - **Open-into-group (`o` + hint label, or `1..9` chord)**: labels
+     every visible centre tab group with `a`, `b`, `c` (reusing
+     `kyubi-core` hint labels!) and drops the selected room straight
+     into that group (Emacs `ace-window` pattern).
+   - **Drag-and-drop drop zones (mouse convenience, mapped to the same
+     actions, D25)**: dragging a room entry from the tree over any
+     centre group lights up 5 zones (left/right/top/bottom edge = split
+     there; centre = open as tab / replace).
+4. **Every centre panel identifies itself when split.** When unsplit
+   with 1 tab, keep chrome calm (single room header naming account +
+   room + encryption). Once ≥ 2 panels or tabs exist, every tab group
+   shows its compact tab strip with per-tab account marker + room name +
+   subtle space breadcrumb in the header (`WRK · Engineering › #ops`),
+   plus the single-line composer's explicit account identity.
+
+### 5. Explicit navigator sync (`navigator.sync`), not jarring jumps
+
+Moving focus between `[Acct A: #ops | Acct B: #alerts]` to compare two
+messages must not yank the room tree back and forth by default.
+
+- **`navigator.sync = "manual"` (default):** focusing a centre panel
+  leaves the navigator alone. Whenever the focused panel differs from
+  the navigator's browsed `(account, space)`, a subtle crosshair button
+  in the navigator header (`navigator::RevealFocused`, `space n s`)
+  lights up (tooltip: *"Locate focused room in navigator"*). Triggering
+  it switches the account rail, selects the room's primary/inherited
+  space (or *Unspaced* / *DMs*), expands parent subspaces and scrolls
+  the room row into view.
+- **`navigator.sync = "follow_focus"` (opt-in):** automatically runs
+  `RevealFocused` whenever focus settles on a different room or thread
+  panel. (Never fires on preview glances.)
+- For rooms belonging to *multiple* spaces (allowed in Matrix), if the
+  navigator is already showing one of those spaces for that account,
+  `RevealFocused` keeps the current space instead of jumping away;
+  otherwise it picks the room's primary settings-inheritance space
+  (`SR-6` / canonical parent, decided deterministically in
+  `kyubi-core`).
+
+### 6. Named layout perspectives (Model E) as the workspace-switching layer
+
+Users who *want* Discord/Arc-style one-click context switches ("switch
+my whole window from Work to Personal, or to my Triage 3-split") should
+get **perspectives** (building directly on Kyubi's already-planned named
+saved layouts, `space w o` / `space w s`, `TODO.md` line 269):
+
+- Each perspective stores a full centre tree (with contexts, sealed
+  under D32 in session state) plus dock visibility.
+- Optional compact perspective switcher pills in the window header /
+  status line (`1: Triage`, `2: Work`, `3: Personal`) switch the
+  *entire* stage atomically, keeping drafts and sync streams alive
+  without tearing down accounts.
+- Unlike container-locked accounts, a single perspective freely mixes
+  accounts and spaces!
+
+## Impact on `kyubi-core` and existing decisions
+
+- **D17 (accepted):** completely preserved — four regions, verified
+  arena, `Link::Target`, open-existing, previews and thread places stay
+  intact.
+- **D38 (accepted in part):** refined to separate visual geometry (G3
+  dual vertical rails vs G1 single column) and add the `On screen`
+  section and `navigator::RevealFocused`.
+- **D59 (accepted):** preserved — space tabs/rail remain per-account (no
+  second merged cross-account `SpaceList` filter panel needed).
+- **New verified core functions (`kyubi-core::layout` /
+  `kyubi-core::room_list`):**
+  - `open_in_group(layout, group_id, context, mode)` (for `o` + hint
+    target and drag-and-drop zones, preserving `WF-1..WF-17` and
+    open-existing).
+  - `open_empty_split(layout, group_id, axis)` (adds a new sibling tab
+    group containing a `Start` panel with inline picker — preserves
+    `WF-9` start-panel invariant).
+  - `reveal_space(current_space, room_spaces, canonical_parent)` (keeps
+    current space when valid, else picks deterministic target tab).
+  - `rail_presence(layout, browsed_acct, browsed_space)` (computes the
+    two-tier browsing / visible / background-tab flags per account and
+    space without exposing identifiers).
+  - `click_open_mode` handling for `"replace_active"` vs `"preview"` vs
+    `"new_tab"` (honouring pinned tabs so `"replace_active"` never
+    clobbers a pinned panel!).
+
+## Phased implementation plan
+
+1. **Phase 1 — Interactive mockup check.** Add a variant/toggle to an
+   offline HTML mockup comparing **G3 (dual vertical rails)** vs
+   **G2 (segmented L-frame)** at both `1440 × 900` and `1024 × 720`,
+   with 1, 2 and 3 cross-account splits, the `On screen` section and the
+   live target beacon. Resolve layout choice alongside
+   [Q117](../open-questions.md#for-the-user).
+2. **Phase 2 — Core layout edits & presence model.** Add
+   `open_in_group`, `open_empty_split`, `reveal_space`, `rail_presence`
+   and pinned-tab protection in `kyubi-core` with Verus proofs.
+3. **Phase 3 — Navigator ergonomics in `kyubi-ui`.** Ship the chosen
+   rail geometry, two-tier presence pips, collapsible `On screen` list,
+   live target beacon, `navigator::RevealFocused` (`space n s`),
+   `navigator.sync`, `navigator.click_action`, inline picker on new
+   empty splits, `v`/`s` row hover buttons, and drag-and-drop split
+   zones (all backed by named actions + `kyubi-ctl` E2E tests).
+4. **Phase 4 — Named perspectives.** Build on the existing named-layout
+   TODO item (`space w o` / `space w s` / `space w r`) with optional
+   quick-switch session perspectives sealed under D32.
+
+## Candidate open questions
+
+1. Which physical navigator geometry do you prefer:
+   **G3 (dual vertical rails inside the left dock)**,
+   **G2 (segmented top bar + left account rail)**, or
+   **G4 (account rail + searchable space switcher dropdown)**?
+2. What should clicking / pressing `enter` on a room in the navigator do
+   by default inside a tab group: **open as a new tab** (current D17),
+   **open as a replaceable preview** (single-click preview, `enter` /
+   double-click keeps open), or **replace the active unpinned room**
+   (chat-client feel, keeping tab count low)?
+3. Should the `On screen` section in the room tree appear automatically
+   when ≥ 2 centre panels exist (`"auto"`), or stay opt-in?
+4. When drag-and-drop splits a room onto a centre edge, should a room
+   already open in another group *move* into that new split instead of
+   just focusing its old spot? (Recommended: yes on drag; `v`/`s`
+   focuses or moves explicitly.)
+
+## Sources
+
+- Local design records: [architecture.md](../architecture.md) (D8, D17,
+  D37, D38, D59),
+  [ui-and-keyboard.md](../ui-and-keyboard.md#the-workspace-model),
+  [design-language.md](../design-language.md),
+  [kurogane/README.md](../design/proposals/kurogane/README.md).
+- VS Code editor groups, preview mode & Open Editors pattern:
+  <https://code.visualstudio.com/docs/editing/getting-started/userinterface>
+- Sidebar navigation patterns & Slack dual-column teardown (checked
+  2026-12-08):
+  <https://www.setproduct.com/blog/sidebar-navigation-ui-design>

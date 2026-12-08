@@ -3562,6 +3562,195 @@ What is left:
       Left: ask upstream, or design an invitee-side fetch. Done when
       Q123 is answered and a T1a test invites with no shared room.
 
+## Planned features and exploratory plans
+
+Research-backed proposals written on 2026-12-08 under
+[docs/plans/](docs/plans/README.md). Each item below is **proposed**
+(unbuilt; no accepted `D`-record changed and no new `Q`-numbers minted
+yet). Before starting implementation on any item, promote its candidate
+questions to [open-questions.md](docs/open-questions.md) and record the
+user's choices as `D`-records.
+
+- [ ] Pre-send image redaction and censoring editor
+      ([plan](docs/plans/image-redaction-editor.md),
+      [privacy-and-security.md](docs/privacy-and-security.md#images),
+      [D16, D25](docs/architecture.md#decision-records)). *Problem:*
+      `kyubi-media` strips file metadata (`AT-1` to `AT-19`), not visual
+      secrets inside pixels (passwords, tokens, emails, taskbar clocks,
+      bystanders' faces). *Intended outcome:* a keyboard- and
+      mouse-driven pre-send editor launched from `attachment_review`
+      that flattens solid opaque boxes (default for text, because blur
+      and pixelation are recoverable), crops, and optional photo blur
+      (`image::imageops::fast_blur` in locked `image` 0.25.10) before
+      re-encoding, thumbnailing, blurhash and the `kamadak-exif`
+      re-parse, backed by verified integer geometry and forced re-encode
+      in `kyubi-core::redact`. Later phases add opt-in auto-detection
+      with checkable per-finding boxes and sticky exceptions: local
+      MIT-licensed YuNet faces (`rten` / `tract-onnx` spike), local
+      `ocrs` OCR fed into Kyubi's deterministic PII rules, optional
+      local grounding VLM in a no-network helper, and optional
+      explicitly confirmed, pre-masked remote scans (e.g. TypeSafe Jev
+      1.14 via hybrid OCR-span `noul`/`choice` with ZDR, plus optional
+      `box` + companion `noul` where enabled). *Done when:* Phase 1
+      ships manual solid/blur/mosaic/crop editing with verified core
+      rules, named `redact::*` actions, a11y/snapshot tests and golden
+      flattening tests showing originals never leak into outputs or
+      thumbnails (later auto-detection phases tracked separately once
+      their spikes and candidate decisions close).
+
+- [ ] Unified background tasks view and rate-limited batch queue
+      ([plan](docs/plans/background-tasks-view.md),
+      [D11, D17, D25, D46](docs/architecture.md#decision-records)).
+      *Problem:* long-running work (uploads, downloads, backup upload,
+      key export/import, `ffmpeg` conversions, model downloads, poll
+      backfills, account removal, Tor bootstrap and bulk room actions)
+      has no single place to inspect progress, see HTTP 429
+      `retry_after_ms` countdowns, or pause, cancel and retry.
+      *Intended outcome:* a verified sans-IO `kyubi-core::tasks` state
+      machine with honest capability flags (`can_pause`, `can_cancel`,
+      `can_retry`), per-account concurrency/backoff isolation (D11), a
+      compact status-line summary, an ordinary dockable `Tasks` panel
+      (default bottom dock) with `ProgressBar` a11y nodes and coarse
+      live-region announcements, and a per-account batch runner with
+      `RequestConfig::retry_limit(1)` so server rate limits surface
+      visibly. Note from locked `matrix-sdk` 0.20.0 (2026-12-08):
+      uploads expose `TransmissionProgress` and backup sync exposes
+      `UploadState`, while `Media::get_media_content` buffers whole
+      responses (streaming byte downloads require a `kyubi-net`
+      `bytes_stream` path). *Done when:* `kyubi-core::tasks` is
+      verified, the status indicator and `Tasks` panel are wired to
+      uploads, backup upload, key export/import, account removal and Tor
+      bootstrap with named `tasks::*` actions, view/a11y tests and a
+      mock-server test of HTTP 429 countdown, pause and cancel on a
+      batch job.
+
+- [ ] Reconcile the multi-account navigator with free split panels
+      ([plan](docs/plans/navigator-and-splits.md),
+      [D17, D38, D59](docs/architecture.md#decision-records),
+      [kurogane/README.md](docs/design/proposals/kurogane/README.md),
+      [Q117](docs/open-questions.md#for-the-user)). *Problem:* an
+      account rail, space tabs and room tree read like a single-focus
+      container, creating visual contradiction and unclear split setup
+      when D17 centre splits show rooms from several accounts and spaces
+      at once; D38's single-column dock also clips after 2–3 space tabs,
+      while extending space tabs over the centre triggers the
+      containment illusion. *Intended outcome:* keep the navigator
+      strictly decoupled inside its dock (prototype dual vertical rails
+      `G3` vs segmented top bar `G2` vs space switcher dropdown `G4`),
+      add two-tier presence pips (browsing vs live panel), add a
+      collapsible `"On screen"` section listing open panels by tab group
+      when ≥ 2 panels exist, highlight the destination group when the
+      navigator is focused/hovered, add empty-split creation with an
+      inline cross-account room picker plus `o` + hint group targeting
+      and drag-and-drop split zones, add explicit
+      `navigator::RevealFocused` (`space n s`) with optional
+      `navigator.sync = "follow_focus"`, and pair with named layout
+      perspectives. *Done when:* geometry and click-open mode are
+      chosen, `kyubi-core::layout` adds and verifies the new targeting,
+      empty-split, reveal and presence helpers, and the updated
+      navigator passes view tests and live `kyubi-ctl` split workflows.
+
+- [ ] Discord-grade threads: independent notifications, sidebar listing
+      and cross-room inbox ([plan](docs/plans/discord-grade-threads.md),
+      [features-and-mscs.md](docs/features-and-mscs.md#threads),
+      [D49, D53, D58, D60, D61](docs/architecture.md#decision-records)).
+      *Problem:* Matrix threads still hide inside rooms, lack per-thread
+      notification granularity (`FollowAll` vs `WatchQuiet` vs `Muted`),
+      and on servers without MSC4306 (stock Synapse, Tuwunel) or inside
+      muted rooms (whose `override` push rule beats MSC4306's
+      `postcontent` rule) a followed thread cannot trigger desktop
+      notifications under current `kyubi-core::thread_rules` (`TH-8`,
+      accepted D53). *Intended outcome:* add a 5-variant per-thread
+      policy (`Default`, `FollowAll`, `WatchQuiet`, `MentionsOnly`,
+      `Muted`) in sealed `Purpose::ThreadMemory` (`v2`) bridged to
+      MSC4306 where advertised; **supersede D53** once approved so
+      `FollowAll` notifies locally while still respecting account mute
+      (D66), DND and session-start window (D65/D69); show capped,
+      auto-collapsing active/pinned thread sub-items beneath rooms in
+      the navigator's room tree (no background `/threads` fan-out); let
+      threads open standalone in any split with
+      `threads::OpenParentRoom`; add a cross-room `ThreadInbox` panel
+      (`Following`, `Mentions`, `Other`) and `t:` quick-switcher prefix;
+      add local-only thread nicknames now and track MSC4360 and MSC4558
+      upstream. *Done when:* the D53 revision is recorded, updated
+      `thread_rules`/`notify` proofs pass, unopened-room sliding-sync
+      delivery is measured against Tuwunel and Synapse, and sidebar
+      threads, standalone thread panels and `ThreadInbox` pass view and
+      `kyubi-ctl` tests.
+
+- [ ] Internationalisation (i18n) and localisation (l10n)
+      ([plan](docs/plans/i18n-and-l10n.md),
+      [D15, D22, D23, D25](docs/architecture.md#decision-records)).
+      *Problem:* all UI strings are hardcoded English literals; bare
+      source-string extraction would fail on context collisions (such as
+      `"Cancel"`, `"Pin"`, `"Space"`), multi-form plurals, gender/case
+      and word order around inline GPUI elements. *Intended outcome:*
+      adopt semantic-ID **Project Fluent** (`.ftl`) with compile-time
+      checked accessors (`i18n-embed-fl`, `fluent-typed`, or a small
+      `fluent-syntax` codegen script) plus **ICU4X** (`icu` 2.4.x;
+      `Unicode-3.0` is already allowed in `deny.toml`) for locale-aware
+      dates, numbers, lists and collation, per-module `.ftl` domains,
+      `appearance.language` live switching and a `qps-ploc`
+      pseudolocale. Keep `kyubi-core` pure with typed enums (replacing
+      hardcoded `"New message"` in `notify.rs`), and keep `kyubi-matrix`
+      and `kyubi-net` independent of `kyubi-i18n` so outbound wire text
+      (`AT-5`), HTTP headers (no `Accept-Language`), log event names,
+      `accessibility_id`s and snapshot tags stay strictly fixed English.
+      *Done when:* the binding crate is chosen, `kyubi-i18n` and
+      `just l10n-check` land, every visible string in `kyubi-ui` and
+      `kyubi-feature-*` routes through `.ftl` (checked via `qps-ploc`),
+      a compile/dependency test blocks `kyubi-i18n` from `kyubi-matrix`,
+      and a11y tests pin `en`.
+
+- [ ] Runtime declarative theming beyond colours
+      ([plan](docs/plans/runtime-theming.md),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#theme-files-and-tokens),
+      [Q117, Q177](docs/open-questions.md#for-the-user)). *Problem:* the
+      existing theme table covers only semantic colours, while themes
+      should safely customise widget geometry and material at runtime
+      (rounded/squared/folder/pill tabs, flat vs faux-3D bevels, drop
+      shadows, 2-stop gradients, borders, panel gaps, density) from
+      TOML/JSONC/YAML files without code execution or network access.
+      *Intended outcome:* a three-layer versioned theme schema
+      (palette/semantic fills, global geometry/bevel/shadow/density/type
+      tokens, and curated `[widgets.*]` recipes) built on `gpui-pre`
+      0.3.14's native primitives — including GPU-rendered `inset: true`
+      `BoxShadow`s (`shaders.wgsl:1123` / `shaders.hlsl:996`) for
+      faux-3D bevels without per-side border colours — mapping into both
+      Kyubi's `WidgetKit` and `gpui-component` 0.11.0's
+      `SemanticThemeConfig`, with hot reload, cycle-checked `inherits`,
+      `theme.schema.json`, verified bounds clamping and anti-spoofing
+      opacity minimums (so themes cannot hide encryption shields,
+      key-pool badges or account markers), gradient-endpoint contrast
+      checks, and `theme::ResetToBuiltIn`. *Done when:* the three-layer
+      schema loads TOML/YAML/JSONC themes at runtime with verified core
+      clamping and contrast checks, at least two visually distinct
+      themes (flat and bevelled/compact) render cleanly in screenshot
+      tests, and invalid theme files fall back safely with diagnostics.
+
+- [ ] Exploratory: sandboxed plugin / extension system ("maybe")
+      ([plan](docs/plans/plugin-system.md),
+      [D5, D6, D10, D11, D15, D16, D20, D23, D37](docs/architecture.md#decision-records)).
+      *Problem:* decide whether and how third-party runtime extensions
+      could work in a pure-Rust, privacy-first, Tor-capable E2EE client
+      without breaking transport isolation or leaking keys/messages.
+      *Intended outcome:* **defer until after the first release** and
+      exhaust declarative options first (themes, keymaps, layouts,
+      slash-command templates, room filters, compiled-in `FeatureModule`
+      crates). Native dynamic libraries (`abi_stable`, `stabby`) are
+      rejected because they share process memory and OS sockets. If
+      runtime plugins are later chosen, target WebAssembly Component
+      Model + WIT (`wasmi` or `wasmtime`, the latter requiring
+      `Apache-2.0 WITH LLVM-exception` in `deny.toml`) inside a separate
+      network-denied `kyubi-plugin-host` helper process (D5 pattern),
+      rendering only bounded declarative `WidgetNode` ASTs, gated by
+      verified default-deny capabilities, per-account sandbox isolation,
+      hash pinning, `--no-plugins` safe mode and explicit taint warnings
+      whenever `read.room_messages` meets any egress capability.
+      *Done when:* the user either records a decision not to support
+      runtime plugins, or approves 3–5 motivating use cases and kicks
+      off the Stage 1 WIT / `wasmi`-vs-`wasmtime` spike.
+
 ## Done
 
 - [x] Continuous integration with the jobs and operating systems in
