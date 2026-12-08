@@ -1,44 +1,252 @@
 # Kyubi
 
-A desktop Matrix client, being designed:
+A keyboard-driven desktop Matrix client written in Rust with
+[GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) and
+a decision-making core formally verified with
+[Verus](https://github.com/verus-lang/verus).
 
-- written in Rust, with its decision-making core formally verified with
-  [Verus](https://github.com/verus-lang/verus);
-- a [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui)
-  interface of tiling panels, driven entirely from the keyboard; the
-  mouse is optional;
-- light and dark themes that follow the system by default;
-- several Matrix accounts online and usable at the same time, not a
-  switcher;
-- privacy first: no identifying device names, optional built-in Tor
-  routing per account, private receipts, and no telemetry;
-- threads, spaces and modern MSCs, each added as a self-contained
-  feature module;
-- configuration in the style of VS Code, with profiles and scopes down
-  to a single room, editable in the UI or in JSONC, YAML or TOML files
-  with schema validation;
-- views arranged freely in docks and a tiling centre, as in Zed, VS Code
-  or vim, linked so they still behave as one chat client;
-- built to be written by AI coding agents: testing and verification they
-  can run themselves, including driving the live app;
-- an experiment in how far formal verification reaches in a practical
-  application, with every attempt recorded.
+Kyubi runs several Matrix accounts online at once in a single window of
+freely tiled panels and docks, routes any account through a built-in
+[Arti](https://gitlab.torproject.org/tpo/core/arti) Tor helper, and adds
+Matrix features and MSCs as self-contained crates behind runtime gates.
+It is also an open experiment in how far AI-written Verus proofs reach
+in a practical desktop application, with every attempt and an
+independent audit recorded in the repository.
 
-The repository holds the design and, since milestone M0, an empty Cargo
-workspace with its checks (`just check`):
+![Two live Matrix accounts tiled side by side in Kyubi, with the navigator in the left dock, a pinned message, an inline MSC3381 poll, and per-panel account markers](docs/screenshots/workspace.png)
+
+*Multi-account tiled workspace captured from a live development build
+against a local throwaway homeserver (2026-12-08). The colours are
+provisional pending a design-language choice
+([docs/design-language.md](docs/design-language.md)).*
+
+## Current state
+
+As of 2026-12-08, Kyubi is under active development in milestone
+**M6 (first usable release)**
+([docs/milestones.md](docs/milestones.md)). Milestones M0 through M5 are
+complete: the workspace, GPUI shell, verified layout tree, multi-account
+Matrix actors, scoped settings, Tor helper, network-leak harness, and
+end-to-end encryption stack are all built and tested in CI on Linux and
+Windows.
+
+Kyubi is not packaged for daily end-user release yet. The visual theme
+is still provisional (two competing proposals, *Foxfire* and
+*Kitsune & Iron*, live in
+[docs/design-language.md](docs/design-language.md)), and several M6
+items remain open in [TODO.md](TODO.md).
+
+## Screenshots
+
+### Keyboard-driven command palette
+
+Every action in Kyubi is a named GPUI action reachable from the keymap,
+the fuzzy-ranked command palette (`:`), the `which-key` pending-key
+overlay, hint mode (`f`), and `kyubi-ctl do`.
+
+![Command palette open over the multi-account workspace, filtering split actions](docs/screenshots/command-palette.png)
+
+### Scoped settings editor
+
+Settings resolve across layered scopes (defaults, application, profile,
+account, space, room, policy, and `--set` overrides) and show where each
+effective value came from and which keys a narrower scope may not
+change.
+
+![Settings editor showing application, profile, and account scopes, max-scope rules, and effective value origins beside a live timeline](docs/screenshots/settings-editor.png)
+
+## Implemented features
+
+### Workspace, keyboard, and accessibility
+
+- **Tiled workspace (`kyubi-ui`, `kyubi-core::layout`).** Free tiling
+  centre plus left, right, and bottom docks: split, split-out, merge,
+  swap, rotate, flip axis, collapse, zoom, resize, equalize, tabs, and
+  directional focus movement. All layout state lives in `kyubi-core`;
+  `kyubi-ui` reconciles GPUI entities from it.
+- **Keyboard-first control.** Modal `vim-like` default keymap plus a
+  chord-only `standard` preset, fuzzy-ranked command palette (`:`),
+  `which-key` overlay for pending key sequences, and hint mode (`f`).
+- **Themes.** Built-in light and dark colour sets that follow the
+  operating system's appearance.
+- **Accessibility.** AccessKit roles, labels, `accessibility_id`s, and a
+  live-region announcer for screen readers, checked out of process in CI
+  against AT-SPI and tested on Windows with UIA and NVDA.
+
+### Multiple live accounts and encryption
+
+- **Simultaneous accounts (`kyubi-matrix`).** Each account runs its own
+  actor on `matrix-sdk` 0.20 with simplified sliding sync (MSC4186),
+  restored at startup on a jittered schedule so accounts do not connect
+  in lockstep.
+- **Navigator and per-panel context.** A single navigator holds an
+  account rail, space tabs, and room tree; every timeline, thread, and
+  settings panel is bound to its own account context with colour and
+  label markers, and sending-account checks ensure messages, receipts,
+  and typing notices leave only from the focused panel's account.
+- **End-to-end encryption.** Encrypted SQLite state and crypto stores
+  sealed with keys in the OS keyring (`keyring-core`), cross-signing,
+  interactive SAS emoji verification panel, key backup and recovery-key
+  display, and MSC4268 room-key history sharing on invite.
+- **Local key pool (`kyubi-core::key_pool`).** Own accounts in the same
+  profile can decrypt messages locally through each other's clients
+  without exporting or forwarding room keys over Matrix. Pooled messages
+  show a shared-key badge and require confirmation before replying,
+  quoting, reacting, pinning, or reporting.
+
+### Privacy and network isolation
+
+- **One HTTP constructor (`kyubi-net`).** Only `kyubi-net` builds a
+  `reqwest::Client`, taking `kyubi-core`'s `EgressPermit` by value;
+  clippy's `disallowed-methods` lint and a canary crate reject other
+  call sites. Every client uses explicit `.no_proxy()` or one SOCKS
+  endpoint, bundled Mozilla roots (`webpki-root-certs`) when OS
+  revocation fetches are disallowed, per-hop redirect checks, and
+  optional IPv4-only binding.
+- **Built-in Tor helper (`tor/kyubi-tor`, `tor/kyubi-socks`).** Separate
+  Cargo workspace embedding `arti-client` 0.48 behind a Verus-verified
+  local SOCKS5 bridge with per-account circuit isolation and fail-closed
+  routing for `tor` and `tor-external` accounts.
+- **Wire parity and leak checks.** No kyubi-specific device name,
+  User-Agent, or unstable identifier is sent on the wire; header and JA4
+  TLS ClientHello golden tests and an in-process network-leak harness
+  (`just leak-test`) check this in CI.
+- **Content and host privacy.** Attachment sniffing, metadata inventory,
+  image stripping, and pre-upload review dialog (`kyubi-media`);
+  rich-text HTML sanitization (`kyubi-core::rich_text`); screen-capture
+  exclusion enabled by default on Windows; concealed clipboard copies on
+  Windows; and redacted structured logs with an outline reader
+  (`kyubi logs`).
+
+### Scoped configuration
+
+- **Three formats (`kyubi-settings`).** JSONC, TOML, and YAML files with
+  lossless UI editing, JSON Schema validation, file watching, and
+  security-ordered tightening rules enforced by `kyubi-core::settings`.
+- **CLI inspection.** `kyubi config check`, `path`, `defaults`,
+  `schema`, and `get <key> [--explain] [--profile <name>]` read and
+  validate settings without starting the GUI or network.
+
+### Modular features and MSCs
+
+Five feature modules are built and linked by default behind
+`kyubi-feature-api`'s runtime gates (build, user flag, server
+capability, room power levels, and egress policy), alongside a generic
+fallback renderer and source viewer for unclaimed events:
+
+| Crate | Scope | Status |
+|---|---|---|
+| `kyubi-feature-spaces` | Spaces and space hierarchy (MSC1772, MSC2946), space browser, space child edits | Built and tested |
+| `kyubi-feature-threads` | Threads, threaded receipts, thread notifications, and subscriptions (MSC3440, MSC3771, MSC3773, MSC4306, MSC4308), thread panel and thread list | Built and tested |
+| `kyubi-feature-polls` | Polls (MSC3381), inline renderer, voting, creation dialog, encrypted poll support | Built and tested |
+| `kyubi-feature-pins` | Pinned events (`m.room.pinned_events`) and pinned-events list | Built and tested |
+| `kyubi-feature-reporting` | Reporting rooms, users, and events (MSC4151, MSC4260, MSC4277) | Built and tested |
+
+Core timeline support also includes replies, edits, reactions, rich text
+with `matrix:` and `matrix.to` links, a filterable room members view
+with Room v12 creator ordering (MSC4289), desktop notifications with
+do-not-disturb, and composer slash commands.
+
+### Formal verification
+
+All pure decision logic lives in `kyubi-core` and `tor/kyubi-socks`,
+which depend on `vstd` alone and do no I/O:
+
+- **39 verified components** across `kyubi-core` (38 modules: workspace
+  layout, settings resolver, key-pool policy, egress and network policy,
+  Matrix identifier and URI parsers, device names, log redactor, feature
+  gates, sending-account checks, notifications, timing schedules,
+  keyboard tools, rich-text sanitizer, attachments, account state,
+  storage, polls, threads, spaces, members, theme contrast, and more)
+  and `kyubi-socks` (SOCKS5 handshake parser and credential map).
+- **Zero trusted assumptions.** Both `trusted.rs` modules are empty.
+  Verification runs unfocused with `--no-cheating -V check-api-safety`,
+  and plain `cargo build` checks ghost erasure.
+- **Recorded experiment.** 89 entries in
+  [docs/verification-ledger.md](docs/verification-ledger.md) track proof
+  sizes, solver times, and Verus limitations. A 2026-12-06 audit
+  ([docs/audits/2026-12-06-verus.md](docs/audits/2026-12-06-verus.md))
+  measures what the proofs actually catch with seeded bugs and where
+  they fall short. Four shell crates (`kyubi-matrix`, `kyubi-settings`,
+  `kyubi-media`, `kyubi-tor`) are wired for verified islands.
+
+### Testing and live app automation
+
+- **`kyubi-ctl` and `kyubi-automation` (dev-only).** A local-socket
+  automation endpoint, compiled out of release builds and checked absent
+  by `just release-check`, lets agents and developers launch isolated
+  fixture sessions, inspect semantic snapshots, dispatch actions and
+  keystrokes, drive scripted Matrix peers, inspect the OS accessibility
+  tree, replay recordings, and capture screenshots.
+- **CI tiers.** GitHub Actions runs formatting, clippy (with the lint
+  canary), rustdoc, `cargo-deny`, unit/property/insta snapshot tests,
+  GPUI view tests, Verus verification, mock/real/GUI/leak end-to-end
+  tests against a throwaway `tuwunel` homeserver, fuzz smoke runs, and
+  release-artifact checks. A private `chutney` Tor tier runs locally
+  with `just e2e --tier tor`.
+
+## Still open
+
+Work remaining for M6 and beyond is tracked in [TODO.md](TODO.md) and
+[docs/open-questions.md](docs/open-questions.md). Notable gaps today:
+
+- Choosing a design language, replacing the provisional colour palette,
+  shipping platform icons and mascot art, and wiring live
+  `appearance.mode` overrides.
+- User keymap file loading, named/saved layouts, and palette entries for
+  actions that take arguments.
+- Remaining accessibility click handlers, splitters, masked password
+  login inputs, and Orca/VoiceOver passes.
+- User-configured HTTP/SOCKS proxy route wiring (currently refused
+  rather than falling back), passphrase fallback when no OS keyring is
+  available, HEIC/AVIF conversion via `ffmpeg`, and concealed clipboard
+  marking on macOS and Linux.
+- Post-first-release modules in
+  [docs/features-and-mscs.md](docs/features-and-mscs.md#roadmap):
+  MatrixRTC calls, image packs, live location, extended profiles, and
+  moderation/policy servers.
+
+## Building and checks
+
+The workspace pins **Rust 1.100.0** (edition 2024) in
+`rust-toolchain.toml` to match Verus `0.2026.11.22.1ce6a59`
+([docs/dependencies.md](docs/dependencies.md)). Development tasks run
+through [`just`](https://github.com/casey/just) and
+[`uv`](https://docs.astral.sh/uv/):
+
+```sh
+just quick        # Markdown, REUSE, rustfmt/verusfmt, clippy (both workspaces), Verus, erasure
+just verify       # cargo verus verify --no-cheating -V check-api-safety
+just check        # Full local suite: lint canary, clippy, rustdoc, cargo-deny, nextest, insta, Verus
+just e2e          # End-to-end tiers (mock, real tuwunel, GUI via kyubi-ctl, leak, private Tor)
+just leak-test    # In-process network-leak harness
+just dev-run      # Build automation binaries, seed throwaway tuwunel, launch isolated dev instance
+```
+
+Building the full GUI, `matrix-sdk`, and `arti` locally requires Visual
+Studio C++ Build Tools and NASM on Windows and takes ~10 GB of disk
+space. See [AGENTS.md](AGENTS.md#committing) and
+[docs/testing-and-automation.md](docs/testing-and-automation.md) for the
+local/CI workflow and `just ctl-fetch`.
+
+## Repository layout
 
 | Path | What it is |
 |---|---|
-| [docs/](docs/README.md) | The design record; start here |
-| [docs/open-questions.md](docs/open-questions.md) | Every open question |
-| [TODO.md](TODO.md) | Planned work |
-| [AGENTS.md](AGENTS.md) | How agents (and people) work in this repository |
-| [.agents/skills/](.agents/skills/) | Skills for coding agents: rust, verus, gpui, matrix-sdk |
-| [LICENSE](LICENSE) | GPL-3.0 |
+| `crates/` | Root Cargo workspace: `kyubi`, `kyubi-ui`, `kyubi-core`, `kyubi-matrix`, `kyubi-net`, `kyubi-media`, `kyubi-settings`, `kyubi-feature-api`, five `kyubi-feature-*` modules, `kyubi-platform`, vendored `gpui_tokio`, and dev-only automation/e2e crates |
+| `tor/` | Separate Cargo workspace for `kyubi-tor` (`arti-client`) and `kyubi-socks` (Verus-verified SOCKS5 parser) |
+| `fuzz/` | Nightly `cargo-fuzz` targets |
+| `lint-canary/` | Standalone crate checking that disallowed-method lints reject unauthorized network/sleep calls |
+| [docs/](docs/README.md) | Design record, architecture, decision records, verification specs, ledger, and dated research/audits |
+| [docs/open-questions.md](docs/open-questions.md) | Open questions numbered `Q1`, `Q2`, ... |
+| [TODO.md](TODO.md) | Open work and completed milestone evidence |
+| [AGENTS.md](AGENTS.md) | Rules and workflows for coding agents and contributors |
+| [.agents/skills/](.agents/skills/) | Project-neutral skills (`rust`, `verus`, `gpui`, `matrix-sdk`, `app-automation`) |
+| [LICENSE](LICENSE) | GNU General Public License, version 3 or later |
 
-The name is *kyūbi*, Japanese for "nine tails". There is an unrelated
-commercial Windows desktop app called Kyubi (kyubi.dev). The name was
-kept knowing that.
+The name is *kyūbi*, Japanese for "nine tails": one fox, many tails,
+many accounts. There is an unrelated commercial Windows desktop app
+called Kyubi (kyubi.dev); the name was kept knowing that.
 
 Copyright The Kyubi contributors. Kyubi is free software under the GNU
 General Public License, version 3 or later ([LICENSE](LICENSE)).
