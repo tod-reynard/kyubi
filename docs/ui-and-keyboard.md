@@ -2959,6 +2959,7 @@ kyubi's themes follow R7's three formats.
 | State | `accent`, `focus_ring`, `selection`, `hover`, `danger`, `warning`, `success` |
 | Matrix | `mention_highlight`, `unread_badge`, `highlight_badge`, `own_message`, `spoiler`, `shield_warning`, `shield_error` |
 | Accounts | `account_1` … `account_8`: accent colours for identity markers |
+| Users (proposed) | `user_colors`: ordered list of sender accent colours for display names and fallback avatars ([User colours](#user-colours)) |
 | Hints | `hint_label_background`, `hint_label_text` |
 
 Built-in themes: `kyubi-light`, `kyubi-dark`,
@@ -3037,6 +3038,46 @@ headers. The built-in themes' eight values are provisional until a
 design language is chosen ([Q117](open-questions.md#for-the-user)). The
 avatar waits on Q73. The semantic snapshot's rail carries each account's
 `colour` and `tag`.
+
+### User colours
+
+**Proposed (2026-12-09).** Each Matrix sender gets a deterministic
+colour chosen from the active theme's `user_colors` list and used for
+both their display name and their fallback avatar (initials when no
+avatar is set or `privacy.media.autoload` holds it back) in the timeline
+and member list.
+
+- **Stable input without leaking MXIDs to views.** Hash the sender's
+  MXID (`@localpart:server`), not their mutable display name, so a
+  display-name edit or collision never changes a person's colour. The
+  account actor computes a deterministic digest (such as truncated
+  `blake3`, already locked at `1.8.7`, never random-seeded
+  `DefaultHasher`) and attaches an opaque target seed (`UserColorSeed`,
+  for example an integer hue angle or target RGB triple) to
+  `TimelineRow` and `Member`, so no MXID ever crosses into `kyubi-ui`,
+  `kyubi-core`, `accessibility_id`s or snapshots.
+- **Mapping to the nearest colour in the theme's list.** Convert the
+  hash deterministically to a target point on the colour wheel (a hue
+  angle in `[0, 360)` or target RGB/chroma point) and pick the
+  **nearest** entry in the theme's `user_colors` list in
+  `kyubi-core::theme` using integer distance (circular hue distance or
+  weighted integer RGB distance, matching `theme.rs`'s no-float Verus
+  convention). Unlike `hash % len`, nearest-colour mapping keeps most
+  senders on the same or an adjacent hue when a user switches themes or
+  adds one swatch to a theme. Trade-off: an unbalanced theme palette
+  (for example five blues and one green) gives narrower slices to
+  clustered colours; themes should spread hues evenly, and an optional
+  `modulo` mode can be offered if uniform bucket counts are preferred
+  over cross-theme stability.
+- **Contrast and accessibility.** Every colour in `user_colors` is
+  checked by `kyubi-core::theme` (`BC-1` to `BC-5`) for 4.5:1 text
+  contrast against `background` and `surface` (WCAG 2.2 SC 1.4.3).
+  Fallback avatar initials pick whichever of `background` or `text`
+  yields higher contrast (at least 4.5:1) over that swatch. Under
+  high-contrast themes, sender names fall back to `text` unless every
+  entry meets 7:1. Keep `user_colors` distinct from `account_1` …
+  `account_8` where possible so own-account markers remain obvious;
+  colour is never the only identity cue (WCAG 2.2 SC 1.4.1).
 
 ## Accessibility
 

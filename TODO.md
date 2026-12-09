@@ -3869,6 +3869,119 @@ user's choices as `D`-records.
       manual pool import work in tests, and Mullvad/IVPN refresh
       adapters pass D16 review and mock-fixture tests.
 
+- [ ] Deterministic hashed user colours from theme palette
+      ([ui-and-keyboard.md](docs/ui-and-keyboard.md#user-colours),
+      [runtime-theming.md](docs/plans/runtime-theming.md),
+      [D15, D25](docs/architecture.md#decision-records)). *Problem:*
+      timeline display names, member list names and fallback avatars do
+      not yet colour senders consistently from the active theme.
+      *Intended outcome:* hash each sender's MXID inside the account
+      actor (using deterministic `blake3`, never exposing the MXID to
+      `kyubi-ui`, `kyubi-core`, a11y IDs or snapshots) to an opaque
+      target seed, and map it in `kyubi-core::theme` to the
+      **nearest colour** in the active theme's `user_colors` list using
+      integer hue/colour distance (so adding a swatch or switching
+      themes keeps most senders on the same or an adjacent hue; optional
+      `modulo` mode if preferred). Validate every `user_colors` entry
+      for 4.5:1 text contrast (`BC-1`..`BC-5`), pick highest-contrast
+      foreground text for fallback avatar initials, and apply
+      consistently in both the timeline and member list. *Done when:*
+      `user_colors` is added to theme tokens and `kyubi-core::theme`
+      contrast + nearest-colour proofs pass, `TimelineRow` and `Member`
+      carry opaque colour seeds without MXIDs, and timeline/member view
+      tests check display names and fallback avatars.
+
+- [ ] Performance at scale, DWIM input composition and CI benchmarks
+      ([plan](docs/plans/performance-and-responsiveness.md),
+      [D13, D15, D18](docs/architecture.md#decision-records)).
+      *Problem:* scaling to thousands of rooms, millions of users and
+      hundreds of events/sec on consumer hardware is blocked by concrete
+      hot paths already in tree: O(N^2) allocating `member_order`
+      (`crates/kyubi-core/src/members.rs:250-355`), full
+      `members_no_sync` SQLite reloads on every `m.room.member` event
+      (`kyubi-matrix/src/account/members.rs`), O(N^2) `keys::rank`
+      (`kyubi-core/src/keys.rs:982-1065`), one `Workspace::notify` per
+      `AccountEvent` (`kyubi-ui/src/workspace.rs:3499`), unbounded actor
+      channels and a fixed 200-room dynamic adapter window, plus no CI
+      benchmarks or explicit rule for composing fast keyboard sequences
+      under load without blocking UI frames. *Intended outcome:* add
+      deterministic Linux CI benchmarks (`gungraun` 0.20.1 in
+      `.github/workflows/bench.yml`) and local wall-clock and allocation
+      benchmarks (`divan` 0.1.21, `just bench`); replace `member_order`
+      and `keys::rank` with verified O(N log N) or top-K
+      implementations; move to bounded coalescing channels, frame-paced
+      draining, entity-scoped `cx.notify()`, debounced incremental
+      member deltas, viewport-paged room lists and bounded
+      timeline/image caches; classify actions into `SyncLocal`,
+      `OptimisticQueued` (per-panel bounded intent queue with
+      `kyubi-core::input_queue` `IQ-1`..`IQ-4` ensuring no cross-room or
+      destructive mis-fires) and `LatestWinsAsync` cancellation.
+      *Done when:* `just bench` and `.github/workflows/bench.yml` run
+      synthetic scale suites (5k rooms, 100k members, 500 events/sec),
+      `member_order` and `keys::rank` proofs pass at O(N log N), and
+      headless `#[gpui::test]` tests confirm coalesced redraws and
+      non-blocking DWIM key composition under background event flood.
+
+- [ ] Remappable scoped keybindings, `when` clauses, palette rebinding
+      and modern defaults
+      ([plan](docs/plans/keybindings-and-actions.md),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#keymap-files-feature-bindings-and-conflicts),
+      [D9, D25, D28, D50](docs/architecture.md#decision-records)).
+      *Problem:* only built-in `vim-like` / `standard` preset tables are
+      wired (`crates/kyubi-ui/src/keymap.rs`), user keymaps are outside
+      the scope resolver (no per-room bindings), palette rebinding is
+      not inline, and the `vim-like` default (`ctrl-w` window prefix,
+      `shift-d` redact) does not match desired browser/editor/chat
+      ergonomics. *Intended outcome:* build the TOML/JSONC/YAML keymap
+      loader and `keymap.schema.json` using locked `gpui-pre` 0.3.14's
+      native `KeyBindingContextPredicate` exposed as VS Code-style
+      `when` clauses (alias `context`) with `keys = [...]` multi-binding
+      and `action = false` unbind; integrate `[keymap]` into trusted
+      settings scopes (`application`, `profile`, `account`, pinned
+      `space`, `room`, `policy`) compiled via opaque `keymap_scope=s<n>`
+      context tags (zero rebuilds on focus change, no room IDs in
+      contexts); add inline key-capture rebinding with scope/`when`
+      picker and live `KT-12`..`KT-18` conflict preview inside the
+      command palette; propose a `modern` default preset (`ctrl-h/j/k/l`
+      panel focus, `secondary-w` close panel, `f4` and context-aware
+      `ctrl-b` sidebar vs composer bold, `i`/`escape` composer focus
+      with normal OS text editing, `j`/`k` item navigation, single-key
+      timeline actions `r`/`t`/`e`/`x` delete-with-reason/`u`/`s`
+      multi-select and configurable `l`/`h`/`d` quick reactions),
+      keeping `vim-like` and `standard` as opt-in presets (supersedes
+      D28 if approved). *Done when:* user and per-room keymap overrides
+      load with verified trusted-scope checks, inline palette rebinding
+      writes losslessly, and the chosen default preset passes
+      conflict-checker and view tests.
+
+- [ ] Configuration ergonomics: XDG directories, CLI path flags, TOML
+      default, full schemas and Vim `:make` validation
+      ([plan](docs/plans/configuration-ergonomics.md),
+      [configuration.md](docs/configuration.md),
+      [D9, D20, D26, D40](docs/architecture.md#decision-records)).
+      *Problem:* `directories` 6.0.0 ignores `XDG_*` on macOS/Windows,
+      only `--data-root` exists for CLI path overrides,
+      `settings.new_file_format` defaults to `jsonc` (`main.rs:240`)
+      instead of `toml`, `keymap`/`theme`/`layout` schemas and startup
+      schema writes are missing, and `kyubi config check` validates only
+      the installed store rather than arbitrary files or stdin buffers
+      with editor-friendly paths. *Intended outcome:* honour `XDG_*`
+      environment variables cross-platform (evaluating `etcetera`
+      0.11.0) and add `--config-dir`, `--data-dir`, `--cache-dir` and
+      `--config <file>` flags with precedence proved in
+      `kyubi-core::dirs`; switch default `settings.new_file_format` and
+      `kyubi config defaults` to `toml`; auto-write all JSON Schemas
+      (including `keymap`, `theme`, `layout`) on registry hash change
+      with `--print`/`--out`; extend `kyubi config check [FILE...]`
+      with `--kind`, `--lang`, `--stdin`, `--strict`, caller-relative
+      paths, `--format compact|pretty|json` (`miette` 7.6.0 for
+      `pretty`) and documented Vim `:make` / `errorformat` support.
+      *Done when:* `kyubi-core::dirs` proofs cover all new overrides,
+      TOML is the default for newly created files, all seven schemas
+      generate and validate TOML/JSONC/YAML, and `kyubi config check
+      <file>` tests pin exact `file:line:col: severity[code]: message`
+      quickfix output and exit codes.
+
 ## Done
 
 - [x] Continuous integration with the jobs and operating systems in
