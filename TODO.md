@@ -3814,14 +3814,18 @@ user's choices as `D`-records.
       session timing overlap beyond D11 startup jitter.
       *Intended outcome:* a dockable `ViewKind::PrivacyDashboard` panel
       backed by a pure, verified `kyubi-core::privacy_audit` module
-      taking only opaque IDs and flags (`PA-1`..`PA-6`), reusing
+      taking only opaque IDs and flags (`PA-1`..`PA-7`), reusing
       `kyubi_core::device_name` (`DN-1`..`DN-8`) to flag and
       clear/replace device names, offering one-click `m.tz` unset via
       `Account::delete_profile_field(ProfileFieldName::TimeZone)`,
       showing `GET /devices` `last_seen_ip` (zero third-party egress,
-      masked by default) plus an optional local offline GeoIP MMDB and
-      explicit single-account user-clicked IP check under D16 (noting
-      Tor's `per_destination` circuit difference), and adding
+      masked by default alongside ASN/ISP name) plus optional offline
+      country/ASN MMDB and VPN/datacenter CIDR lists (heuristic
+      residential-vs-hosting `IpClass` badge, optional
+      `privacy.expect_vpn` + `privacy.flagged_asns` warning, showing
+      `last_seen_ts` so stale records are not mistaken for active leaks)
+      and explicit single-account user-clicked IP check under D16
+      (noting Tor's `per_destination` circuit difference), and adding
       `accounts.start_mode` (`auto`, `paused`, `on_demand` with optional
       idle auto-pause) plus optional mutually exclusive account groups
       with a randomized cooldown gap. *Done when:* Phase 1 ships

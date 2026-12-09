@@ -170,12 +170,80 @@ Use a **two-tier model**:
 - **Country lookup without online GeoIP calls.** Never send any
   account's IP address to an online GeoIP API automatically. Resolve IPs
   to country codes locally using an optional **offline MMDB file** (for
-  example DB-IP Country Lite, CC BY 4.0, or user-supplied GeoLite2/MMDB;
+  example DB-IP Country Lite, CC BY 4.0, or IPinfo Lite, CC BY-SA 4.0;
   licence and download flow checked during D16 review, updated only on
   explicit user action with a hash check). Without an MMDB installed,
   show `"Country database not installed"` beside the IP (or the country
   returned by the explicit single-account check when the user clicked
   it).
+
+- **Residential vs hosting / VPN / Tor flag (heuristic quick check).**
+  Flagging whether `last_seen_ip` (or an explicit single-account probe
+  result) looks like a consumer ISP gives a fast visual signal when a
+  host VPN has dropped or bypassed traffic. Keep this classification
+  **strictly offline**: never submit `last_seen_ip` values to an online
+  IP-reputation API automatically, because doing so discloses each
+  account's homeserver-recorded address to a third party and links
+  multiple accounts queried from one host (D16, D11).
+
+  Checked on **2026-12-09**, free "Lite" MMDBs do *not* include a
+  hosting-vs-ISP flag:
+  - **DB-IP Lite** (CC BY 4.0) and **IPinfo Lite** (`ipinfo_lite.mmdb`,
+    ~22 MB, CC BY-SA 4.0) ship country and ASN (`asn`, `as_name`,
+    `as_domain`), not `as_type` or VPN/hosting flags (IPinfo reserves
+    those for paid Core/Plus tiers).
+  - **IP2Proxy LITE** covers only open proxies (`PUB`) in its free tier;
+    VPN, Tor exit and datacenter/hosting (`DCH`) require the commercial
+    edition.
+
+  Combine four optional local layers instead, mapping each IP to a
+  coarse `IpClass` enum (`KnownTorExit`, `KnownVpn`,
+  `DatacenterOrHosting`, `LikelyResidentialOrIsp`, `FlaggedHomeAsn`,
+  `MaskedOrPrivate`, `Unknown`):
+  1. **Offline ASN org label** (DB-IP ASN Lite or IPinfo Lite): showing
+     the ASN name lets the user recognise their own ISP immediately.
+     Mask `asn` and `as_name` behind `privacy::ToggleRevealIps`
+     alongside the IP address, because the ISP name is itself
+     identifying.
+  2. **Offline VPN / datacenter CIDR overlay**: match against an opt-in,
+     manually refreshed list such as `X4BNet/lists_vpn` (IPv4 and IPv6
+     `output/vpn/` and `output/datacenter/`, MIT-licensed lists
+     generated over IPLocate CC BY-SA 4.0 ASN data), optional Tor exit
+     addresses, and locally cached Mullvad/IVPN server lists when used.
+  3. **Pinned home-ASN warning (`privacy.flagged_asns`, optional):** let
+     the user mark their own home or mobile carrier ASN in encrypted
+     state (D32) to raise an immediate warning if any account appears on
+     it, without storing a literal home IP or relying on third-party VPN
+     list coverage.
+  4. **User-supplied commercial MMDB path (optional):** if the user
+     already licenses a local file with hosting/VPN flags (IPinfo
+     Core/Plus, MaxMind Anonymous IP, commercial IP2Proxy), let them
+     point kyubi at it on disk with zero built-in API calls.
+
+  Add a per-account toggle `privacy.expect_vpn` (account scope, default
+  `false`). When `false` on a `direct` account, `LikelyResidentialOrIsp`
+  renders as a neutral informational badge (`"Likely residential/ISP"`);
+  when `true`, `LikelyResidentialOrIsp` or `FlaggedHomeAsn` raises a
+  `High` finding (`ResidentialIpOnVpnAccount`,
+  `"Looks like a residential/ISP IP — check VPN"`). Label this as a
+  **heuristic**, not a guarantee:
+  - *Stale and local readings:* show `last_seen_ts` beside the badge so
+    an old pre-VPN record is not misread as an active leak, and classify
+    loopback/RFC 1918 addresses (e.g. a reverse proxy reporting
+    `127.0.0.1`) as `MaskedOrPrivate`, never residential.
+  - *False alarms (looks residential while VPN works):* new or small VPN
+    ranges missing from free CIDR lists (IPinfo notes 5–8% daily churn
+    in privacy-detection data), and residential-IP VPN add-ons, which
+    use ISP ASNs by design.
+  - *Missed warnings (looks like hosting while exposed):* corporate,
+    university or school egress proxies sometimes appear in VPN or
+    datacenter lists, and self-hosted proxies appear as hosting.
+  - *Authoritative provider checks:* when the user explicitly clicks
+    **"Check exit IP"** against their own VPN's endpoint (such as
+    `am.i.mullvad.net/json` or `api.ivpn.net/v4/geo-lookup`), prefer its
+    authoritative `mullvad_exit_ip` / `isIvpnServer` boolean over the
+    offline CIDR heuristic.
+
 - **VPN / Tor status detection rules:**
   - `tor`: show embedded `kyubi-tor` bootstrap state, isolated slot
     active, circuit ready vs failed-closed.
@@ -191,10 +259,14 @@ Use a **two-tier model**:
     account continues over the real interface. (Optional later hint:
     inspect local OS route/interface names heuristically only as an
     informational note, never as a safety guarantee.)
-- **Mask IPs by default.** Display IP addresses masked (for example
-  `198.51.•••.•••` or hidden until click / `privacy::ToggleRevealIps`)
-  so screenshots and shoulder-surfing do not expose them, while country
-  and route badge remain readable. Never log revealed IPs (D22).
+
+- **Mask IPs by default.** Display IP addresses, ASN numbers and ASN
+  organisation names masked (for example `198.51.•••.•••` or hidden
+  until click / `privacy::ToggleRevealIps`) so screenshots and
+  shoulder-surfing do not expose them, while country, coarse `IpClass`
+  badge (`Likely residential/ISP`, `Hosting/datacenter`, `Known VPN`,
+  `Known Tor exit`) and route badge remain readable. Never log revealed
+  IPs or ASNs (D22).
 
 ### 4. Cross-account linkage audit
 
@@ -322,6 +394,11 @@ Following [D15](../architecture.md#decision-records) and
     - `PA-6` (safe summary count): the status-bar warning badge count
       equals the exact count of unacknowledged `High` (or configured)
       findings.
+    - `PA-7` (residential IP on VPN-expected account): whenever an
+      account has `expect_vpn == true` and `ip_class` is
+      `LikelyResidentialOrIsp` or `FlaggedHomeAsn` (never
+      `MaskedOrPrivate` or `Unknown`), the audit emits a `High`
+      `ResidentialIpOnVpnAccount` finding.
 - **Shell (`kyubi-matrix` / `kyubi-app`):** maps local strings and
   optional `last_seen_ip` values to per-audit opaque `u32` IDs via an
   ephemeral in-memory map (dropped after building `AuditSnapshot`), runs
@@ -362,9 +439,10 @@ Following [D15](../architecture.md#decision-records) and
     the typed `FindingKind` variant (e.g.
     `privacy.finding.acct-1.unexpected-timezone`).
   - `Snapshot` exposes finding kinds, severities, counts, masked
-    booleans and `start_mode` enums — **never** IP addresses, country
-    names linked to real IPs in unmasked form, MXIDs, room IDs, device
-    display names, or 3PID strings.
+    booleans, coarse `IpClass` variants and `start_mode` enums —
+    **never** IP addresses, ASN numbers, ISP/org names, country names
+    linked to real IPs in unmasked form, MXIDs, room IDs, device display
+    names, or 3PID strings.
   - Tracing events (`privacy.audit_run`, `privacy.probe_requested`,
     `privacy.device_anonymized`, `privacy.timezone_unset`,
     `account.paused`, `account.resumed`) follow D22 outline logging with
@@ -384,12 +462,15 @@ Following [D15](../architecture.md#decision-records) and
    `kyubi-core::account_state` and actor manager, navigator paused pill,
    cached offline browsing, idle auto-pause timer, and mutually
    exclusive groups with randomized cooldown gap.
-3. **Phase 3 — Offline GeoIP and explicit single-account exit probe:**
-   D16 third-party egress review rows for any chosen probe URL and
-   optional offline MMDB download (pinned hash, manual update), country
-   labels beside `last_seen_ip`, and integration with the proposed VPN
-   proxy-pool status
-   ([per-account-vpn-proxies.md](per-account-vpn-proxies.md)).
+3. **Phase 3 — Offline GeoIP, IP-type heuristic and explicit
+   single-account exit probe:** D16 third-party egress review rows for
+   any chosen probe URL and optional offline database downloads (pinned
+   hash, manual update: country/ASN MMDB plus VPN/datacenter CIDR
+   overlay such as `X4BNet/lists_vpn`, or local user-supplied files),
+   country and `IpClass` badges beside `last_seen_ip` (with
+   `last_seen_ts`), `privacy.expect_vpn` + `privacy.flagged_asns`
+   warnings (`PA-7`), and integration with the proposed VPN proxy-pool
+   status ([per-account-vpn-proxies.md](per-account-vpn-proxies.md)).
 
 ## Candidate open questions
 
@@ -401,13 +482,19 @@ Not yet assigned `Q`-numbers in
 2. Which third-party IP check endpoint(s), if any, should ship as
    built-in presets (Tor Check, Mullvad `am.i.mullvad.net`, IVPN
    `geo-lookup`, or user-entered URL only) once reviewed under D16?
-3. Should kyubi support downloading an offline country MMDB in-app (CC
-   BY 4.0 DB-IP Lite with attribution) or only pointing at a
-   user-supplied `.mmdb` file path?
-4. For `accounts.start_mode = "on_demand"`, should idle auto-pause
+3. Should kyubi support downloading optional offline databases in-app
+   (DB-IP Lite country/ASN under CC BY 4.0, or IPinfo Lite under CC
+   BY-SA 4.0, plus `X4BNet/lists_vpn` CIDR lists), keeping CC BY-SA 4.0
+   data separate from the GPL-3.0-or-later binary, or only pointing at
+   user-supplied local file paths?
+4. Should `privacy.expect_vpn` be exposed only on `direct` accounts (to
+   flag `LikelyResidentialOrIsp` / `FlaggedHomeAsn` when a host VPN
+   fails), since `tor`, `tor-external` and `proxy-pool` already fail
+   closed?
+5. For `accounts.start_mode = "on_demand"`, should idle auto-pause
    default to off (stay connected once touched until manually paused or
    quit) or a timer such as 30 minutes?
-5. What default randomized cooldown window should mutually exclusive
+6. What default randomized cooldown window should mutually exclusive
    same-homeserver groups suggest (and should switching early require a
    confirmation dialog)?
 
@@ -425,3 +512,18 @@ Not yet assigned `Q`-numbers in
   `DN-8`), [docs/privacy-and-security.md](../privacy-and-security.md),
   [docs/architecture.md](../architecture.md) (`D6`, `D11`, `D15`, `D16`,
   `D22`, `D23`, `D25`, `D32`, `D37`, `D42`, `D46`, `D48`).
+- Offline IP / ASN / VPN-list databases checked 2026-12-09:
+  - DB-IP Lite (Country, City, ASN; CC BY 4.0):
+    <https://db-ip.com/db/lite.php>
+  - IPinfo Lite database (Country + ASN, CC BY-SA 4.0; `as_type` / VPN
+    flags in paid Core/Plus):
+    <https://ipinfo.io/developers/ipinfo-lite-database>,
+    <https://ipinfo.io/developers/database-types>,
+    <https://ipinfo.io/developers/terminology>
+  - IP2Proxy LITE (free tier lists open proxies `PUB` only; VPN/Tor/DCH
+    commercial): <https://lite.ip2location.com/ip2proxy-lite>
+  - `X4BNet/lists_vpn` (MIT lists/scripts over IPLocate CC BY-SA 4.0 ASN
+    data, IPv4 + IPv6 `vpn` and `datacenter` outputs):
+    <https://github.com/X4BNet/lists_vpn>
+  - Tor Bulk Exit List exporter:
+    <https://check.torproject.org/api/bulk>
