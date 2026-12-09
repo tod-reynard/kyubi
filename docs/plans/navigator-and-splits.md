@@ -23,8 +23,8 @@ daily use:
 - **[D17](../architecture.md#decision-records) (free tiling centre):**
   the centre holds arbitrary split tab groups, and any panel can display
   any `(account, room)` or thread at once — for example Account A's
-  `#ops` beside Account B's `#family` beside Account A's thread from a
-  third space.
+  `Release Ops` beside Account B's `Home Kitchen` beside Account A's
+  thread from a third space.
 
 That creates three distinct sources of friction:
 
@@ -103,7 +103,7 @@ three parts (revising the earlier draft after owner feedback on
 | Geometry | Description | Max visible spaces before scroll | Readable text space labels? | Width cost | Containment illusion? |
 |---|---|---|---|---|---|
 | **G1. D38 single column** (current M6) | Account rail + horizontal space tabs inside 28 em left dock | 2–3 (clipped in `docs/screenshots/workspace.png`) | Only 2–3 | ~28 em | None |
-| **G2. Horizontal account strip + single vertical space rail** (**preferred, 2026-12-08**) | Compact top chip row (`~36 px`, 2–9 accounts + `+` + sync) across the left dock, above `[Space rail 44–48 px \| Room tree 220–250 px]`. Optional toggle widens the space rail to icon+label (`~140 px`) | **12–20 vertically**, plus pinned icons (All, DMs, Unspaced) | Icon/monogram when narrow; **full text** when widened (~414 px) | **~275–300 px** narrow (~414 px expanded; collapsible / auto-hide) | **None** — everything stays strictly inside the left dock |
+| **G2. Horizontal account strip + single vertical space rail** (**preferred, 2026-12-08**) | Compact top avatar row (`~40 px`, 2–9 accounts as profile pictures or initials on MXID-hashed colours, no 3-letter tags, plus `+` and sync) across the left dock, above `[Space rail 44–48 px \| Room tree 220–250 px]`. Optional toggle widens the space rail to icon+label (`~168 px`) | **12–20 vertically**, plus pinned icons (All, DMs, Unspaced) | Icon/monogram when narrow; **full text** when widened (~408 px) | **~275–300 px** narrow (~408 px expanded; collapsible / auto-hide) | **None** — everything stays strictly inside the left dock |
 | **G3. Horizontal account strip + stacked text space list** | Same top account chip row over a resizable vertical split: scrollable text space list above room tree (zero icon rails) | 6–12 depending on split height | **Yes** | ~270 px | None |
 | **G4. Single accordion rail** | One vertical far-left rail; only the browsed account expands downward to show its space icons joined by a coloured line | 10–18 | Icon/monogram | ~280 px | None (switching accounts shifts icon positions vertically) |
 | **G5. Account strip + searchable space popover** (compact fallback) | Top account chip row + active space dropdown pill (`space s`) and pinned All/DM/Unspaced icons above room tree | Unlimited inside popover | **Yes** (inside popover) | ~260 px | None |
@@ -116,34 +116,36 @@ three parts (revising the earlier draft after owner feedback on
 left dock narrows below ~20 em:
 
 ```text
-+----------------------------------+----------------------+
-| [W] [P] [O] [+]           [sync] | Centre splits        |
-+------+---------------------------+                      |
-| All  | v On screen (if >= 2)     | [W] #ops | [P] #home |
-| DM   |   1: W #ops               |                      |
-| ---- |   2: P #home              |                      |
-| Eng  | v Engineering             |                      |
-| Ops  |   #general                |                      |
-| Sec  |   > infra (subspace)      |                      |
-| Soc  |   #random                 |                      |
-+------+---------------------------+----------------------+
++----------------------------------+------------------------------+
+| (K) (FX) (M) (SG) [+]     [sync] | Centre splits                |
++------+---------------------------+                              |
+| All  | v On screen (if >= 2)     | (K) Rust & Verus | (FX) Field|
+| DM   |   1: (K) Rust & Verus     |                  |  Notes    |
+| ---- |   2: (FX) Field Notes     |                  |           |
+| MC   | v Matrix Core             |                  |           |
+| OP   |   Rust & Verus            |                  |           |
+| SC   |   > Verification          |                  |           |
+| RG   |   GPUI Dev                |                  |           |
++------+---------------------------+------------------------------+
 ```
 
 Why `G2` fits best:
 
 - **Matches real cardinality.** Most users have 2–6 accounts (and up to
-  9 fit cleanly as compact avatar or 3-letter tag chips across a ~285 px
-  dock; 10+ wrap onto a second row or scroll horizontally) and 5–25
-  spaces per account (which need vertical space, not horizontal tabs).
+  8–9 fit cleanly as compact profile-picture avatars — or deterministic
+  initials on an MXID-hashed colour when no avatar is set, with no
+  3-letter tag — across a ~296 px dock; 10+ wrap onto a second row or
+  scroll horizontally) and 5–25 spaces per account (which need vertical
+  space, not horizontal tabs).
 - **One vertical rail, not two.** Avoids `G6`'s competing adjacent icon
   columns while keeping the familiar Element/Discord single-rail shape.
 - **Strictly inside the left dock.** Leaves the top of the centre clear
   for each tab group's own tab strip and breadcrumb
-  (`[WRK] Engineering › #ops`), so browsing state never looks like it
-  owns unrelated split panels.
+  (`(avatar) Matrix Core › Rust & Verus`), so browsing state never looks
+  like it owns unrelated split panels.
 - **Handles iconless spaces.** Because Matrix spaces often lack
   distinctive avatars (and avatars wait on Q73), a single toggle widens
-  the space rail to ~140 px icon+label rows (or opens `space s` fuzzy
+  the space rail to ~168 px icon+label rows (or opens `space s` fuzzy
   search), and every narrow entry carries a colour tint, monogram,
   tooltip, accessible label and keyboard hint.
 - **Preserves D17's single-panel dock model.** Hiding or auto-hiding the
@@ -174,12 +176,13 @@ horizontal text tabs inside ~280 px without becoming `G5`'s dropdown.
   - **Sectioned, never flat-shuffled:** when more than one account or
     space is selected, the room tree renders
     **one collapsible section header per selected `(account, space)`**
-    in stable rail order (e.g. `v [W] Engineering`, then
-    `v [W] Operations`, then `v [P] Home`). Toggling a second space on
-    appends its section without reshuffling rows inside the first! Every
-    room row stays one `(account, room)` entry with its account colour
-    swatch and tag (never merged across accounts, preserving D38 / Q16);
-    a room in two selected spaces appears under each section.
+    in stable rail order (e.g. `v (K) Matrix Core`, then
+    `v (K) Release Ops`, then `v (FX) Field Notes`). Toggling a second
+    space on appends its section without reshuffling rows inside the
+    first! Every room row stays one `(account, room)` entry with its
+    account avatar (profile picture or deterministic initials on an
+    MXID-hashed colour, never merged across accounts, preserving D38 /
+    Q16); a room in two selected spaces appears under each section.
   - **Per-account space scoping (preserves D59):** selected spaces are
     keyed by `(AcctRef, SpaceTab)`, never filtering one account's rooms
     by another account's space. Toggling an account *off* drops its
@@ -210,8 +213,9 @@ Modelled directly on VS Code's **OPEN EDITORS** list:
 - **Shown automatically once ≥ 2 panels exist** (collapsible, setting
   `navigator.show_open_panels = "auto" | "always" | "never"`).
 - Lists every open centre panel grouped by tab group (`Group 1`,
-  `Group 2`), showing each panel's account colour swatch + tag,
-  room/thread name, unread dot and a close button (`x`).
+  `Group 2`), showing each panel's account avatar (profile picture or
+  initials on its MXID-hashed colour), room/thread name, unread dot and
+  a close button (`x`).
 - Clicking/pressing `enter` focuses that panel; dragging or pressing
   move keys reorders tabs across groups; clicking the group header sets
   the navigator's **target link** (`Link::Target`) to that group!
@@ -286,11 +290,13 @@ an obscure chord just to put two rooms side by side:
    *only that group's* tab bar appears (with the preview tab
    italicized). Even with its tab bar hidden, every panel's own
    **room header** keeps all identity and target cues: account colour
-   bar + tag/label, room title + subtle space breadcrumb when split
-   (`WRK · Engineering › #ops`), encryption lock, incoming link chip
+   edge notch + avatar, room name + subtle space breadcrumb when split
+   (`Matrix Core › Rust & Verus`), encryption lock, incoming link chip
    (`← Nav` / `← threads`), a quiet pin/keep button showing whether the
    sole panel is a replaceable preview or kept, the member-list toggle,
-   and the single-line composer's explicit account identity.
+   and the single-line composer's explicit account MXID, encryption
+   state and full `#alias:host` (or room name when the room has no
+   canonical alias).
 
 ### 5. Explicit navigator sync (`navigator.sync`), not jarring jumps
 
@@ -315,32 +321,29 @@ messages must not yank the room tree back and forth by default.
   (`SR-6` / canonical parent, decided deterministically in
   `kyubi-core`).
 
-### 6. Per-panel member list (not a focus-following right dock)
+### 6. Per-panel inline member sidebar (not a focus-following right dock or overlay)
 
-Owner preference (**2026-12-08**): the member list belongs
-**inside each room panel** as a per-panel toggleable right sub-drawer
+Owner preference (**2026-12-08**, refined **2026-12-09**): the member
+list belongs **inside each room panel as an inline right sidebar**
 (`timeline::ToggleMembers`), **not** as a single shared right-dock
 sidebar that swaps contents whenever focus moves between splits
-(replacing Kurogane's focus-following right dock proposal).
+(replacing Kurogane's focus-following right dock proposal), and **not**
+as a floating overlay covering timeline messages.
 
-- **In a split view, each room panel owns its own member list.** Viewing
-  two rooms side by side can show both member lists simultaneously — no
-  jarring jump on focus change, direct side-by-side comparison of room
-  membership and verification shields, and zero ambiguity about which
-  account/room a member list represents
-  ([D11](../architecture.md#decision-records)).
-- **Independent toggle & narrow-width mitigation.** On a `1440 px`
-  window (`~285 px` left dock), two equal splits are `~575 px` wide
-  each; opening a `~210 px` inline member column inside *both* leaves
-  `~365 px` (`~45–50 ch`) per timeline. Each `Timeline` panel therefore
-  stores its own `members_open: bool` flag (persisted with the layout),
-  and when a panel's inner width drops below `TIMELINE_MIN + MEMBERS_W`
-  (e.g. `< 52 em`, computed in `kyubi-core` in whole text units like
-  D17's dock yield), its open member drawer renders either as a
-  **panel-local overlay** sliding over that panel's own right edge or
-  auto-collapses until toggled — still scoped strictly to that panel,
-  never shared across splits. On `1920 px+` / ultrawide monitors (or
-  single-room views), both member drawers sit comfortably inline beside
+- **In a split view, each room panel owns its own inline member
+  sidebar.** Viewing two rooms side by side can show both member lists
+  simultaneously — no jarring jump on focus change, direct side-by-side
+  comparison of room membership and verification shields, no occluded
+  messages, and zero ambiguity about which account/room a member list
+  represents ([D11](../architecture.md#decision-records)).
+- **Independent toggle & narrow-width handling.** Each `Timeline` panel
+  stores its own `members_open: bool` flag (persisted with the layout).
+  Opening the member sidebar narrows that panel's timeline inline
+  (`~180–200 px`); if a split feels too narrow on a laptop screen, the
+  user collapses that panel's member sidebar (`timeline::ToggleMembers`)
+  or hides the left navigator dock (`space d h`) rather than letting a
+  floating drawer cover message text. On `1920 px+` / ultrawide monitors
+  (or single-room views), member sidebars sit comfortably inline beside
   their timelines.
 - **Standalone `Members` view stays available.** Under D17, a user can
   still open a dedicated `ViewKind::Members` panel manually in a dock or
@@ -350,18 +353,19 @@ sidebar that swaps contents whenever focus moves between splits
 ### 7. Named layout perspectives (Model E) as the workspace-switching layer
 
 Users who *want* Discord/Arc-style one-click context switches ("switch
-my whole window from Work to Personal, or to my Triage 3-split") should
-get **perspectives** (building directly on Kyubi's already-planned named
+my whole window from one multi-split arrangement to another") can use
+**perspectives** (building directly on Kyubi's already-planned named
 saved layouts, `space w o` / `space w s`, `TODO.md` line 269):
 
 - Each perspective stores a full centre tree (with contexts, sealed
   under D32 in session state) plus dock visibility.
-- Optional compact perspective switcher pills in the window header /
-  status line (`1: Triage`, `2: Work`, `3: Personal`) switch the
-  *entire* stage atomically, keeping drafts and sync streams alive
-  without tearing down accounts.
-- Unlike container-locked accounts, a single perspective freely mixes
-  accounts and spaces!
+- Keyboard and palette driven (`space w o` / `space w s`) by default;
+  compact titlebar perspective pills stay **off by default** (opt-in
+  once the user saves layouts) so they do not clutter the window bar or
+  look like `D37` profile switchers.
+- Switching perspectives swaps the *entire* stage atomically, keeping
+  drafts and sync streams alive without tearing down accounts, and a
+  single perspective freely mixes accounts and spaces.
 
 ## Impact on `kyubi-core` and existing decisions
 
@@ -399,16 +403,15 @@ saved layouts, `space w o` / `space w s`, `TODO.md` line 269):
     it replaceable (`Preview`), while explicit keep (`KeepOpen`),
     double-click/`OpenTab`, move, link change, or a non-empty draft
     promotes it; tab-bar visibility (`panels.len() >= 2` when
-    `tabs.visibility == Auto`); and per-panel
-    `members_drawer_mode(panel_width_em, members_open)` returning
-    `Hidden | Inline | PanelOverlay` without breaking `CENTRE_MIN`.
+    `tabs.visibility == Auto`); and per-panel `members_open` inline
+    sidebar persistence (no floating overlay).
 
 ## Phased implementation plan
 
 1. **Phase 1 — Interactive mockup check.** Prototype
-   **G2 (horizontal account chips over a single vertical space rail)** —
-   testing both narrow icon/monogram mode (`44–48 px`) and expanded
-   icon+label mode (`~140 px`), plus `2`, `4` and `9` accounts — at
+   **G2 (horizontal account avatars over a single vertical space rail)**
+   — testing both narrow icon/monogram mode (`44–48 px`) and expanded
+   icon+label mode (`~168 px`), plus `2`, `4` and `9` accounts — at
    `1440 × 900` and `1024 × 720`, with 1, 2 and 3 cross-account splits,
    the `On screen` section and the live target beacon. Confirm alongside
    [Q117](../open-questions.md#for-the-user).
@@ -418,28 +421,28 @@ saved layouts, `space w o` / `space w s`, `TODO.md` line 269):
 3. **Phase 3 — Navigator ergonomics in `kyubi-ui`.**
    - *3a (core single-select):* ship `G2` rail geometry, VS Code-style
      single-click preview / double-click kept tabs (with single-panel
-     tab-bar hiding under `tabs.visibility = "auto"`), per-panel member
-     drawers (`timeline::ToggleMembers` + narrow-panel overlay yield),
-     two-tier presence pips, collapsible `On screen` list, live target
-     beacon, `navigator::RevealFocused` (`space n s`), `navigator.sync`,
-     inline picker on new empty splits, `v`/`s` row hover buttons, and
+     tab-bar hiding under `tabs.visibility = "auto"`), per-panel inline
+     member sidebars (`timeline::ToggleMembers`), two-tier presence
+     pips, collapsible `On screen` list, live target beacon,
+     `navigator::RevealFocused` (`space n s`), `navigator.sync`, inline
+     picker on new empty splits, `v`/`s` row hover buttons, and
      drag-and-drop split zones (all backed by named actions +
      `kyubi-ctl` E2E tests).
    - *3b (additive multi-select):* wire `ctrl-click` /
      `navigator::ToggleAccount` / `navigator::ToggleSpace`, grouped
-     `[tag] Space` section headers in the room tree, the active
+     `(avatar) Space` section headers in the room tree, the active
      multi-select clear pill and `escape` reset on top of the verified
      `BrowseSelection` set.
 4. **Phase 4 — Named perspectives.** Build on the existing named-layout
    TODO item (`space w o` / `space w s` / `space w r`) with optional
-   quick-switch session perspectives sealed under D32.
+   (off-by-default) titlebar perspective pills sealed under D32.
 
 ## Candidate open questions
 
-1. Should **G2**'s horizontal account chip strip *scroll* or *wrap* onto
-   a second row when a profile has more accounts than fit across the
-   left dock (e.g. > 8)? And should the vertical space rail support a
-   quick toggle between `44–48 px` icons/monograms and `~140 px`
+1. Should **G2**'s horizontal account avatar strip *scroll* or *wrap*
+   onto a second row when a profile has more accounts than fit across
+   the left dock (e.g. > 8)? And should the vertical space rail support
+   a quick toggle between `44–48 px` icons/monograms and `~168 px`
    icon+label rows (recommended: yes)? (Owner expressed preference for
    **G2** on 2026-12-08; formally record in a D38 update once mocked
    up.)
@@ -450,11 +453,10 @@ saved layouts, `space w o` / `space w s`, `TODO.md` line 269):
    promote it? And should single-clicking a room in the tree keep focus
    in the navigator (no automatic read receipt under D11 until
    clicking/entering the room) or move focus straight into the room?
-3. For the **per-panel member list** (owner preference, 2026-12-08):
-   when a split panel is narrower than `TIMELINE_MIN + MEMBERS_W` (e.g.
-   two splits on a 1440 px screen), should its open member list fall
-   back to a **panel-local overlay** on that panel's right edge, or stay
-   **inline** and let the user collapse it per panel?
+3. **Per-panel inline member sidebar (owner preference, 2026-12-09):**
+   keep the member list strictly as an
+   **inline sidebar inside each panel** (no floating overlay covering
+   messages), collapsed per panel by the user when a split is narrow.
 4. Should the `On screen` section in the room tree appear automatically
    when ≥ 2 centre panels exist (`"auto"`), or stay opt-in?
 5. When drag-and-drop splits a room onto a centre edge, should a room

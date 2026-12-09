@@ -3636,16 +3636,18 @@ user's choices as `D`-records.
       while extending space tabs over the centre triggers the
       containment illusion. *Intended outcome:* keep the navigator
       strictly decoupled inside the left dock using **G2** (owner
-      preference 2026-12-08: horizontal account chip strip across the
-      top of the left dock over a single vertical space rail beside the
-      room tree, with an optional expanded icon+label toggle and `G5`
-      searchable space popover fallback when narrow; rejects dual
-      vertical rails `G6` to avoid competing icon columns), allow
-      **optional additive multi-select** (`ctrl-click`,
+      preference 2026-12-08: horizontal account avatar strip across the
+      top of the left dock — showing each account's Matrix profile
+      picture or deterministic initials on an MXID-hashed colour with no
+      3-letter tag, owner preference 2026-12-09 — over a single vertical
+      space rail beside the room tree, with an optional expanded
+      icon+label toggle and `G5` searchable space popover fallback when
+      narrow; rejects dual vertical rails `G6` to avoid competing icon
+      columns), allow **optional additive multi-select** (`ctrl-click`,
       `navigator::ToggleAccount` / `ToggleSpace`) over a unified
       non-empty `BrowseSelection` set (plain click stays single-select;
-      multi-select groups rooms under collapsible `[tag] Space` section
-      headers in rail order without reshuffling, keys spaces by
+      multi-select groups rooms under collapsible `(avatar) Space`
+      section headers in rail order without reshuffling, keys spaces by
       `(AcctRef, SpaceTab)` per D59, unifies with D38's "all accounts"
       view, and resets on `escape` or clear pill), default to
       **VS Code-style preview tabs** (single-click replaces the preview
@@ -3655,24 +3657,24 @@ user's choices as `D`-records.
       **hide each tab group's tab bar when it holds only 1 panel**
       (`tabs.visibility = "auto"` so single-room and simple splits look
       like a standard Matrix client), embed the
-      **member list inside each room panel** (`timeline::ToggleMembers`,
-      showing two independent member lists in a split instead of a
-      focus-following right dock, with per-panel state and narrow-width
-      overlay/inline handling), add two-tier presence pips (browsing vs
-      live panel), add a collapsible `"On screen"` section listing open
-      panels by tab group when ≥ 2 panels exist, highlight the
-      destination group when the navigator is focused/hovered, add
-      empty-split creation with an inline cross-account room picker plus
-      `o` + hint group targeting and drag-and-drop split zones, add
-      explicit `navigator::RevealFocused` (`space n s`) with optional
-      `navigator.sync = "follow_focus"`, and pair with named layout
-      perspectives. *Done when:* G2 mockup details (account overflow,
-      rail expand toggle, preview promotion on draft/receipt focus,
-      narrow-panel member drawer behaviour) are confirmed (updating D38
-      and `ui-and-keyboard.md`), `kyubi-core::layout` adds and verifies
-      the new targeting, empty-split, preview, drawer-yield, reveal and
-      presence helpers, and the updated navigator passes view tests and
-      live `kyubi-ctl` split workflows.
+      **member list as an inline sidebar inside each room panel**
+      (`timeline::ToggleMembers`, owner preference 2026-12-09: always
+      inline rather than a focus-following right dock or floating
+      overlay, collapsed per panel when narrow), add two-tier presence
+      pips (browsing vs live panel), add a collapsible `"On screen"`
+      section listing open panels by tab group when ≥ 2 panels exist,
+      highlight the destination group when the navigator is
+      focused/hovered, add empty-split creation with an inline
+      cross-account room picker plus `o` + hint group targeting and
+      drag-and-drop split zones, add explicit `navigator::RevealFocused`
+      (`space n s`) with optional `navigator.sync = "follow_focus"`, and
+      keep named layout perspectives keyboard/palette-driven by default
+      (titlebar pills opt-in). *Done when:* G2 mockup details (account
+      overflow, rail expand toggle, preview promotion on draft/receipt
+      focus) are confirmed (updating D38 and `ui-and-keyboard.md`),
+      `kyubi-core::layout` adds and verifies the new targeting,
+      empty-split, preview, reveal and presence helpers, and the updated
+      navigator passes view tests and live `kyubi-ctl` split workflows.
 
 - [ ] Discord-grade threads: independent notifications, sidebar listing
       and cross-room inbox ([plan](docs/plans/discord-grade-threads.md),

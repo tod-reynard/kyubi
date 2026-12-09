@@ -789,12 +789,12 @@ html[data-style="iron98"] #left-dock {
 #left-dock.rail-popover { width: 256px; }
 #left-dock.hidden { display: none; }
 
-/* G2 horizontal account chip strip (~42 px) */
+/* G2 horizontal account avatar strip (~44 px) */
 .acct-strip {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 6px 7px;
+  gap: 6px;
+  padding: 6px 8px;
   background: var(--bg);
   border-bottom: 1px solid var(--divider);
   flex-shrink: 0;
@@ -804,34 +804,30 @@ html[data-style="iron98"] #left-dock {
 .acct-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 29px;
-  padding: 0 7px 0 5px;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 2px;
   border-radius: var(--r-acct);
   background: var(--surface);
-  border: 1px solid var(--divider);
-  color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 600;
-  font-family: var(--font-mono);
+  border: 1.5px solid transparent;
   position: relative;
   flex-shrink: 0;
-  transition: background 80ms ease;
+  transition: background 80ms ease, border-color 80ms ease;
 }
-.acct-chip:hover { background: var(--hover); color: var(--text); border-color: var(--border); }
+.acct-chip:hover { background: var(--hover); border-color: var(--border); }
 
 /* Primary cue: currently browsed account(s) */
 .acct-chip.browsing {
   background: var(--surface-raised);
-  color: var(--text);
   border-color: var(--acct-c, var(--accent));
 }
 .acct-chip.browsing::after {
   content: '';
   position: absolute;
-  left: 5px;
-  right: 5px;
-  bottom: -6px;
+  left: 4px;
+  right: 4px;
+  bottom: -7px;
   height: 2.5px;
   border-radius: 2px 2px 0 0;
   background: var(--acct-c, var(--accent));
@@ -839,25 +835,45 @@ html[data-style="iron98"] #left-dock {
 
 .acct-chip.paused {
   border-style: dashed;
+  border-color: var(--border);
   opacity: 0.78;
 }
+.acct-chip.paused.browsing {
+  border-color: var(--acct-c, var(--accent));
+  opacity: 0.95;
+}
 
-.acct-swatch {
-  width: 15px;
-  height: 15px;
-  border-radius: 4px;
+/* Account profile picture or deterministic initials on MXID-hashed colour */
+.acct-av {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 9px;
-  font-weight: 700;
-  color: #0E1213;
+  border-radius: 6px;
+  overflow: hidden;
   flex-shrink: 0;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #0E1213;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.16);
+  user-select: none;
 }
-html[data-theme="light"] .acct-swatch,
-html[data-theme="hc-light"] .acct-swatch,
-html[data-style="iron98"] .acct-swatch {
+.acct-av.is-pic {
+  box-shadow: inset 0 0 0 1.5px var(--acct-c, var(--border));
+}
+.acct-av svg { display: block; width: 100%; height: 100%; }
+html[data-theme="light"] .acct-av,
+html[data-theme="hc-light"] .acct-av,
+html[data-style="iron98"] .acct-av {
   color: #FFFFFF;
+}
+.acct-name-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--text);
+  white-space: nowrap;
 }
 
 /* Secondary cue: live on screen right now (visible centre panel vs background tab) */
@@ -1827,6 +1843,7 @@ html[data-style="irc"] .msg-body { display: inline; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
   font-size: 11px;
   font-weight: 700;
   color: #0E1213;
@@ -2044,10 +2061,13 @@ html[data-style="irc"] .msg-body { display: inline; }
   background: transparent;
   border: 0;
   outline: none;
-  font-size: 13px;
+  font-size: 12.6px;
   color: var(--text);
 }
-.composer-input::placeholder { color: var(--text-muted); font-size: 12.2px; }
+.composer-input::placeholder { color: var(--text-muted); font-size: 11.8px; }
+#centre-stage.is-split .composer-wrap { padding: 7px 10px 9px; }
+#centre-stage.is-split .composer-bar { gap: 6px; padding: 4px 6px 4px 8px; }
+#centre-stage.is-split .composer-input::placeholder { font-size: 10.6px; }
 .composer-icons {
   display: inline-flex;
   align-items: center;
@@ -2055,26 +2075,18 @@ html[data-style="irc"] .msg-body { display: inline; }
   flex-shrink: 0;
 }
 
-/* PER-PANEL member drawer (navigator-and-splits.md §6: inline OR panel-local overlay) */
+/* PER-PANEL inline member sidebar (navigator-and-splits.md §6: always inline inside each panel) */
 .member-drawer {
-  width: 204px;
+  width: 196px;
   flex-shrink: 0;
   background: var(--surface);
   border-left: 1px solid var(--divider);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  z-index: 6;
 }
-.member-drawer.overlay-mode {
-  position: absolute;
-  right: 0;
-  top: 0;
-  bottom: 0;
-  width: 206px;
-  background: var(--overlay);
-  border-left: 1px solid var(--border);
-  box-shadow: var(--shadow-drawer);
+#centre-stage.is-split .member-drawer {
+  width: 156px;
 }
 .md-head {
   padding: 8px 10px 6px;
@@ -2129,7 +2141,9 @@ html[data-style="irc"] .msg-body { display: inline; }
   font-weight: 700;
   color: #0E1213;
   flex-shrink: 0;
+  overflow: hidden;
 }
+.msg-avatar svg, .md-av svg { width: 100%; height: 100%; display: block; }
 .md-info { flex: 1; min-width: 0; }
 .md-name { font-size: 12px; font-weight: 550; line-height: 1.2; }
 .md-mxid { font-family: var(--font-mono); font-size: 9.8px; color: var(--text-muted); line-height: 1.2; }
@@ -2252,7 +2266,7 @@ html[data-style="iron98"] #bottom-dock {
 }
 .task-row {
   display: grid;
-  grid-template-columns: 18px 54px minmax(190px, 1.35fr) minmax(120px, 0.9fr) 184px 136px;
+  grid-template-columns: 18px 72px minmax(190px, 1.35fr) minmax(120px, 0.9fr) 184px 136px;
   align-items: center;
   gap: 10px;
   padding: 6px 6px;
@@ -2904,7 +2918,8 @@ const LOCALES = {
     unencrypted: 'Unencrypted',
     sendEnc: (mxid, room) => `Send encrypted as ${mxid} to ${room}`,
     sendUnenc: (mxid, room) => `Send unencrypted as ${mxid} to ${room}`,
-    pTriage: 'Triage', pWork: 'Work', pPersonal: 'Personal',
+    replyEnc: (mxid, room) => `Reply encrypted in thread as ${mxid} to ${room}`,
+    replyUnenc: (mxid, room) => `Reply unencrypted in thread as ${mxid} to ${room}`,
     unreadPlural: (n) => n === 1 ? '1 unread message' : `${n} unread messages`,
     pluralForm: (n) => n === 1 ? 'one' : 'other',
     tasksBtn: '3 tasks · 1 waiting (14s)',
@@ -2922,7 +2937,8 @@ const LOCALES = {
     unencrypted: 'Unverschlüsselt',
     sendEnc: (mxid, room) => `Verschlüsselt als ${mxid} an ${room} senden`,
     sendUnenc: (mxid, room) => `Unverschlüsselt als ${mxid} an ${room} senden`,
-    pTriage: 'Sichtung', pWork: 'Arbeit', pPersonal: 'Privat',
+    replyEnc: (mxid, room) => `Verschlüsselt im Thread als ${mxid} an ${room} antworten`,
+    replyUnenc: (mxid, room) => `Unverschlüsselt im Thread als ${mxid} an ${room} antworten`,
     unreadPlural: (n) => n === 1 ? '1 ungelesene Nachricht' : `${n} ungelesene Nachrichten`,
     pluralForm: (n) => n === 1 ? 'one' : 'other',
     tasksBtn: '3 Aufgaben · 1 wartet (14 s)',
@@ -2940,7 +2956,8 @@ const LOCALES = {
     unencrypted: 'Nieszyfrowany',
     sendEnc: (mxid, room) => `Wyślij szyfrowaną jako ${mxid} do ${room}`,
     sendUnenc: (mxid, room) => `Wyślij nieszyfrowaną jako ${mxid} do ${room}`,
-    pTriage: 'Przegląd', pWork: 'Praca', pPersonal: 'Prywatne',
+    replyEnc: (mxid, room) => `Odpowiedz szyfrowaną w wątku jako ${mxid} do ${room}`,
+    replyUnenc: (mxid, room) => `Odpowiedz nieszyfrowaną w wątku jako ${mxid} do ${room}`,
     unreadPlural: (n) => {
       if (n === 1) return '1 nieprzeczytana wiadomość';
       const m10 = n % 10, m100 = n % 100;
@@ -2968,7 +2985,8 @@ const LOCALES = {
     unencrypted: '暗号化なし',
     sendEnc: (mxid, room) => `${mxid} として ${room} へ暗号化送信`,
     sendUnenc: (mxid, room) => `${mxid} として ${room} へ平文送信`,
-    pTriage: 'トリアージ', pWork: '仕事', pPersonal: '個人',
+    replyEnc: (mxid, room) => `${mxid} として ${room} のスレッドへ暗号化返信`,
+    replyUnenc: (mxid, room) => `${mxid} として ${room} のスレッドへ平文返信`,
     unreadPlural: (n) => `未読メッセージ ${n} 件`,
     pluralForm: () => 'other',
     tasksBtn: 'タスク 3 件 · 待機 1 (14秒)',
@@ -2986,7 +3004,8 @@ const LOCALES = {
     unencrypted: '[!! Ûñéñĉŕýþţéð ~~ !!]',
     sendEnc: (mxid, room) => `[!! Šéñð éñĉŕýþţéð àš ${mxid} ţö ${room} ~~ !!]`,
     sendUnenc: (mxid, room) => `[!! Šéñð ûñéñĉŕýþţéð àš ${mxid} ţö ${room} ~~ !!]`,
-    pTriage: '[!! Ţŕîàĝé ~ !!]', pWork: '[!! Wöŕķ ~ !!]', pPersonal: '[!! Þéŕšöñàļ ~ !!]',
+    replyEnc: (mxid, room) => `[!! Ŕéþļý éñĉŕýþţéð àš ${mxid} ţö ${room} ~~ !!]`,
+    replyUnenc: (mxid, room) => `[!! Ŕéþļý ûñéñĉŕýþţéð àš ${mxid} ţö ${room} ~~ !!]`,
     unreadPlural: (n) => n === 1 ? '[!! 1 ûñŕéàð méššàĝé ~~ !!]' : `[!! ${n} ûñŕéàð méššàĝéš ~~ !!]`,
     pluralForm: (n) => n === 1 ? 'one' : 'other',
     tasksBtn: '[!! 3 ţàšķš · 1 wàîţîñĝ (14s) ~~ !!]',
@@ -2998,13 +3017,55 @@ const LOCALES = {
 
 /* ==========================================================================
    SYNTHETIC FIXTURE DATA (zero PII; RFC 5737 TEST-NET IPs; .example domains)
+   Two accounts have Matrix profile pictures; two have none and render
+   deterministic initials on colours hashed from their Matrix user ID.
    ========================================================================== */
+const AVATAR_SVGS = {
+  kai: `<svg viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="ak" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1E4B52"/><stop offset="1" stop-color="#11272D"/></linearGradient></defs><rect width="32" height="32" fill="url(#ak)"/><circle cx="16" cy="12.5" r="5.2" fill="#E8C6AE"/><path d="M10.8 11.4c.7-3.4 3-4.8 5.2-4.8 2.6 0 4.8 1.5 5.3 4.8-1.4-1.3-3.2-1.8-5.3-1.8-2 0-3.8.5-5.2 1.8z" fill="#2A2629"/><path d="M6.5 31c1-5.8 4.4-8.8 9.5-8.8s8.5 3 9.5 8.8z" fill="#5BC7C5"/><path d="M12.5 22.8l3.5 3.8 3.5-3.8" fill="none" stroke="#11272D" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+  mira: `<svg viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="am" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3C295A"/><stop offset="1" stop-color="#1F1733"/></linearGradient></defs><rect width="32" height="32" fill="url(#am)"/><circle cx="22.5" cy="9.5" r="4.2" fill="#F2CFA0"/><path d="M0 24.5 Q9 16.5 18 22.5 T32 20.5 L32 32 L0 32 Z" fill="#6F4CA8"/><path d="M0 27.5 Q12 22 22 26.5 T32 25 L32 32 L0 32 Z" fill="#BA92F5" opacity="0.65"/></svg>`,
+};
+
+const POL_LABEL = {
+  Default: 'Default',
+  FollowAll: 'All replies',
+  WatchQuiet: 'Quiet watch',
+  MentionsOnly: 'Mentions only',
+  Muted: 'Muted',
+};
+const POL_PILL = {
+  Default: 'Default',
+  FollowAll: 'All replies',
+  WatchQuiet: 'Quiet',
+  MentionsOnly: 'Mentions',
+  Muted: 'Muted',
+};
+
 const ACCOUNTS = [
-  { id: 'wrk', tag: 'WRK', label: 'Work', letter: 'K', mxid: '@kai:work.example', hs: 'work.example', colorVar: '--acct-1', route: 'direct', status: 'synced', statusText: 'direct', unread: 5, mention: true, startMode: 'auto', msc4306: true, expectVpn: true },
-  { id: 'tor', tag: 'TOR', label: 'Field', letter: 'F', mxid: '@fox:onion.example', hs: 'onion.example', colorVar: '--acct-2', route: 'tor', status: 'synced', statusText: '2 circuits', unread: 2, mention: false, startMode: 'auto', msc4306: false, expectVpn: false },
-  { id: 'prv', tag: 'PRV', label: 'Personal', letter: 'M', mxid: '@mira:home.example', hs: 'home.example', colorVar: '--acct-3', route: 'proxy-pool', status: 'synced', statusText: 'nl-ams', unread: 1, mention: false, startMode: 'auto', msc4306: true, expectVpn: false, exclGroup: 'hs-home-1' },
-  { id: 'alt', tag: 'ALT', label: 'Archive', letter: 'S', mxid: '@sage:home.example', hs: 'home.example', colorVar: '--acct-4', route: 'proxy-pool', status: 'paused', statusText: 'paused', unread: 0, mention: false, startMode: 'paused', msc4306: true, expectVpn: false, exclGroup: 'hs-home-1' },
+  { id: 'wrk', name: 'Kai', initials: 'KS', avatarKey: 'kai', mxid: '@kai:work.example', hs: 'work.example', colorVar: '--acct-1', route: 'direct', status: 'synced', statusText: 'direct', unread: 5, mention: true, startMode: 'auto', msc4306: true, expectVpn: true },
+  { id: 'tor', name: 'Fox', initials: 'FX', avatarKey: null, mxid: '@fox:onion.example', hs: 'onion.example', colorVar: '--acct-2', route: 'tor', status: 'synced', statusText: 'Tor · 2 circuits', unread: 2, mention: false, startMode: 'auto', msc4306: false, expectVpn: false },
+  { id: 'prv', name: 'Mira', initials: 'MR', avatarKey: 'mira', mxid: '@mira:home.example', hs: 'home.example', colorVar: '--acct-3', route: 'proxy-pool', status: 'synced', statusText: 'nl-ams', unread: 1, mention: false, startMode: 'auto', msc4306: true, expectVpn: false, exclGroup: 'hs-home-1' },
+  { id: 'alt', name: 'Sage', initials: 'SG', avatarKey: null, mxid: '@sage:home.example', hs: 'home.example', colorVar: '--acct-4', route: 'proxy-pool', status: 'paused', statusText: 'paused', unread: 0, mention: false, startMode: 'paused', msc4306: true, expectVpn: false, exclGroup: 'hs-home-1' },
 ];
+
+function acctAvatar(ac, size = 18) {
+  const rad = size >= 24 ? 6 : 4;
+  const fs = size >= 24 ? 10.5 : (size >= 18 ? 8.8 : 8);
+  const title = `${ac.name} (${ac.mxid})`;
+  if (ac.avatarKey && AVATAR_SVGS[ac.avatarKey]) {
+    return `<span class="acct-av is-pic" style="--acct-c:var(${ac.colorVar});width:${size}px;height:${size}px;border-radius:${rad}px;" title="${esc(title)}" aria-label="${esc(title)}">${AVATAR_SVGS[ac.avatarKey]}</span>`;
+  }
+  return `<span class="acct-av" style="background:var(${ac.colorVar});width:${size}px;height:${size}px;border-radius:${rad}px;font-size:${fs}px;" title="${esc(title)} · default initials from display name" aria-label="${esc(title)}">${esc(ac.initials)}</span>`;
+}
+
+function roomIcon(r) {
+  if (r.kind === 'dm') return `<span class="room-sigil" title="Direct message">${IC.dm}</span>`;
+  if (r.encrypted) return `<span class="room-sigil" title="Encrypted room">${IC.lock}</span>`;
+  return `<span class="room-sigil" title="Unencrypted room">${IC.globe}</span>`;
+}
+
+function roomComposerTarget(r) {
+  return r.alias || r.name;
+}
 
 const SPACES = [
   { acct: 'wrk', id: 'core', mono: 'MC', name: 'Matrix Core', unread: 5, mention: true },
@@ -3012,7 +3073,7 @@ const SPACES = [
   { acct: 'wrk', id: 'sec', mono: 'SC', name: 'Security Audits', unread: 0, mention: false },
   { acct: 'wrk', id: 'guild', mono: 'RG', name: 'Rust Guild', unread: 2, mention: false },
   { acct: 'wrk', id: 'design', mono: 'DS', name: 'Design Systems', unread: 0, mention: false },
-  { acct: 'tor', id: 'field', mono: 'FN', name: 'Field Notes', unread: 2, mention: false },
+  { acct: 'tor', id: 'field', mono: 'FO', name: 'Field Ops', unread: 2, mention: false },
   { acct: 'tor', id: 'relay', mono: 'RL', name: 'Relay Watch', unread: 0, mention: false },
   { acct: 'prv', id: 'home', mono: 'HM', name: 'Home & Friends', unread: 1, mention: false },
   { acct: 'prv', id: 'photo', mono: 'PH', name: 'Film Lab', unread: 0, mention: false },
@@ -3021,8 +3082,8 @@ const SPACES = [
 
 const ROOMS = {
   'wrk:rust-verus': {
-    key: 'wrk:rust-verus', acct: 'wrk', space: 'core', subspace: null,
-    name: 'rust-verus', alias: '#rust-verus:work.example', sigil: '#',
+    key: 'wrk:rust-verus', acct: 'wrk', space: 'core', subspace: null, kind: 'room',
+    name: 'Rust & Verus', alias: '#rust-verus:work.example',
     topic: 'Formal specs, Verus proofs & workspace arena', encrypted: true, unread: 0, mention: false,
     threads: [
       { id: 'th-wf14', title: 'Weight normalization after merge', localNick: 'WF-14 weight lemma', unread: 3, mention: true, policy: 'FollowAll', pinned: true, lastTs: '09:24', lastSender: 'Ren', snippet: 'Basis points stay pinned to 10_000 after sibling drop.' },
@@ -3052,8 +3113,8 @@ const ROOMS = {
     },
   },
   'wrk:gpui-dev': {
-    key: 'wrk:gpui-dev', acct: 'wrk', space: 'core', subspace: null,
-    name: 'gpui-dev', alias: '#gpui-dev:work.example', sigil: '#',
+    key: 'wrk:gpui-dev', acct: 'wrk', space: 'core', subspace: null, kind: 'room',
+    name: 'GPUI Dev', alias: '#gpui-dev:work.example',
     topic: 'GPUI 0.3.14 shaders, inset bevels & ListState', encrypted: true, unread: 4, mention: false,
     threads: [
       { id: 'th-bevel', title: 'Inset BoxShadow bevels in WGSL', localNick: null, unread: 2, mention: false, policy: 'FollowAll', pinned: false, lastTs: '09:05', lastSender: 'Jun', snippet: 'Zero extra wrapper divs needed for Win98 ridge frames.' },
@@ -3071,14 +3132,14 @@ const ROOMS = {
       ],
     },
   },
-  'wrk:verus-proofs': { key: 'wrk:verus-proofs', acct: 'wrk', space: 'core', subspace: 'Verification', name: 'verus-proofs', alias: '#verus-proofs:work.example', sigil: '#', topic: 'Proof tactics & trigger tuning', encrypted: true, unread: 0, mention: false, threads: [], extraThreads: 0, messages: [{ sender: 'Ren', init: 'R', color: '#BA92F5', time: '08:11', text: 'All 37 components green under <code>--no-cheating</code>.' }], members: { Joined: [{ name: 'Kai (you)', init: 'K', color: '#5BC7C5', mxid: '@kai:work.example', ver: 'ok' }, { name: 'Ren', init: 'R', color: '#BA92F5', mxid: '@ren:work.example', ver: 'ok' }] } },
-  'wrk:mutants': { key: 'wrk:mutants', acct: 'wrk', space: 'core', subspace: 'Verification', name: 'mutants', alias: '#mutants:work.example', sigil: '○', topic: 'Spec mutation audit logs', encrypted: false, unread: 2, mention: false, threads: [], extraThreads: 0, messages: [{ sender: 'Tomas', init: 'T', color: '#9FA6FF', time: '07:55', text: 'Mutation runner killed 19/19 synthetic regressions.' }], members: { Joined: [{ name: 'Tomas', init: 'T', color: '#9FA6FF', mxid: '@tomas:work.example', ver: 'ok' }] } },
-  'wrk:tor-harness': { key: 'wrk:tor-harness', acct: 'wrk', space: 'core', subspace: 'Infrastructure', name: 'tor-harness', alias: '#tor-harness:work.example', sigil: '#', topic: 'Chutney private Tor harness & leak probe', encrypted: true, unread: 1, mention: true, threads: [], extraThreads: 0, messages: [{ sender: 'Ines', init: 'I', color: '#5BC7C5', time: '08:30', mention: true, text: '<span class="mention-chip">@kai</span> leak harness reported zero ambient DNS queries on <code>socks5h://</code>.' }], members: { Joined: [{ name: 'Ines', init: 'I', color: '#5BC7C5', mxid: '@ines:work.example', ver: 'ok' }] } },
-  'wrk:ci-gate': { key: 'wrk:ci-gate', acct: 'wrk', space: 'core', subspace: 'Infrastructure', name: 'ci-gate', alias: '#ci-gate:work.example', sigil: '○', topic: 'D72 scratch branch gate status', encrypted: false, unread: 0, mention: false, threads: [], extraThreads: 0, messages: [{ sender: 'Mara', init: 'M', color: '#E6A078', time: '07:10', text: 'Linux and Windows runners both green in 4m 18s.' }], members: { Joined: [{ name: 'Mara', init: 'M', color: '#E6A078', mxid: '@mara:work.example', ver: 'ok' }] } },
-  'wrk:release': { key: 'wrk:release', acct: 'wrk', space: 'ops', subspace: null, name: 'releases', alias: '#releases:work.example', sigil: '#', topic: 'Release checklist & tagging', encrypted: true, unread: 1, mention: false, threads: [], extraThreads: 0, messages: [{ sender: 'Ines', init: 'I', color: '#5BC7C5', time: 'Yesterday', text: 'M6 live automation tests signed off.' }], members: { Joined: [{ name: 'Ines', init: 'I', color: '#5BC7C5', mxid: '@ines:work.example', ver: 'ok' }] } },
+  'wrk:verus-proofs': { key: 'wrk:verus-proofs', acct: 'wrk', space: 'core', subspace: 'Verification', kind: 'room', name: 'Verus Proofs', alias: null, topic: 'Proof tactics & trigger tuning', encrypted: true, unread: 0, mention: false, threads: [], extraThreads: 0, messages: [{ sender: 'Ren', init: 'R', color: '#BA92F5', time: '08:11', text: 'All 37 components green under <code>--no-cheating</code>.' }], members: { Joined: [{ name: 'Kai (you)', init: 'K', color: '#5BC7C5', mxid: '@kai:work.example', ver: 'ok' }, { name: 'Ren', init: 'R', color: '#BA92F5', mxid: '@ren:work.example', ver: 'ok' }] } },
+  'wrk:mutants': { key: 'wrk:mutants', acct: 'wrk', space: 'core', subspace: 'Verification', kind: 'room', name: 'Spec Mutants', alias: '#mutants:work.example', topic: 'Spec mutation audit logs', encrypted: false, unread: 2, mention: false, threads: [], extraThreads: 0, messages: [{ sender: 'Tomas', init: 'T', color: '#9FA6FF', time: '07:55', text: 'Mutation runner killed 19/19 synthetic regressions.' }], members: { Joined: [{ name: 'Tomas', init: 'T', color: '#9FA6FF', mxid: '@tomas:work.example', ver: 'ok' }] } },
+  'wrk:tor-harness': { key: 'wrk:tor-harness', acct: 'wrk', space: 'core', subspace: 'Infrastructure', kind: 'room', name: 'Tor Harness', alias: '#tor-harness:work.example', topic: 'Chutney private Tor harness & leak probe', encrypted: true, unread: 1, mention: true, threads: [], extraThreads: 0, messages: [{ sender: 'Ines', init: 'I', color: '#5BC7C5', time: '08:30', mention: true, text: '<span class="mention-chip">@kai</span> leak harness reported zero ambient DNS queries on <code>socks5h://</code>.' }], members: { Joined: [{ name: 'Ines', init: 'I', color: '#5BC7C5', mxid: '@ines:work.example', ver: 'ok' }] } },
+  'wrk:ci-gate': { key: 'wrk:ci-gate', acct: 'wrk', space: 'core', subspace: 'Infrastructure', kind: 'room', name: 'CI Gate', alias: '#ci-gate:work.example', topic: 'D72 scratch branch gate status', encrypted: false, unread: 0, mention: false, threads: [], extraThreads: 0, messages: [{ sender: 'Mara', init: 'M', color: '#E6A078', time: '07:10', text: 'Linux and Windows runners both green in 4m 18s.' }], members: { Joined: [{ name: 'Mara', init: 'M', color: '#E6A078', mxid: '@mara:work.example', ver: 'ok' }] } },
+  'wrk:release': { key: 'wrk:release', acct: 'wrk', space: 'ops', subspace: null, kind: 'room', name: 'Releases', alias: '#releases:work.example', topic: 'Release checklist & tagging', encrypted: true, unread: 1, mention: false, threads: [], extraThreads: 0, messages: [{ sender: 'Ines', init: 'I', color: '#5BC7C5', time: 'Yesterday', text: 'M6 live automation tests signed off.' }], members: { Joined: [{ name: 'Ines', init: 'I', color: '#5BC7C5', mxid: '@ines:work.example', ver: 'ok' }] } },
   'tor:field-notes': {
-    key: 'tor:field-notes', acct: 'tor', space: 'field', subspace: null,
-    name: 'field-notes', alias: '#field-notes:onion.example', sigil: '○',
+    key: 'tor:field-notes', acct: 'tor', space: 'field', subspace: null, kind: 'room',
+    name: 'Field Notes', alias: '#field-notes:onion.example',
     topic: 'Onion relay latency & circuit isolation checks', encrypted: false, unread: 0, mention: false,
     threads: [
       { id: 'th-onion', title: 'Guard rotation after 48 h idle', localNick: null, unread: 2, mention: false, policy: 'FollowAll', pinned: false, lastTs: '09:16', lastSender: 'Sora', snippet: 'Circuit 2 stayed isolated across both suspend cycles.' },
@@ -3087,7 +3148,7 @@ const ROOMS = {
     messages: [
       { sender: 'Sora', init: 'S', color: '#69C982', time: '08:54', text: 'Tested the <code>.onion</code> homeserver login through <code>kyubi-tor</code>. Zero direct sockets recorded on the leak harness; DNS resolved over <code>socks5h</code>.' },
       { sender: 'Nori', init: 'N', color: '#E6B543', time: '09:14', text: 'Guard rotation completed cleanly on circuit 2. Attached relay latency log after stripping local filenames.' },
-      { sender: 'Sora', init: 'S', color: '#69C982', time: '09:22', text: 'Cross-checked the earlier encrypted archive snapshot too — history is readable once local pooling is on.', keyPool: 'Decrypted via local key pool (WRK) — acting asks first (D46)' },
+      { sender: 'Sora', init: 'S', color: '#69C982', time: '09:22', text: 'Cross-checked the earlier encrypted archive snapshot too — history is readable once local pooling is on.', keyPool: 'Decrypted via local key pool (Kai) — acting asks first' },
     ],
     members: {
       Joined: [
@@ -3098,13 +3159,13 @@ const ROOMS = {
     },
   },
   'tor:sora-dm': {
-    key: 'tor:sora-dm', acct: 'tor', space: 'field', subspace: null,
-    name: 'Sora', alias: '@sora:onion.example', sigil: '@',
+    key: 'tor:sora-dm', acct: 'tor', space: 'field', subspace: null, kind: 'dm',
+    name: 'Sora', alias: '@sora:onion.example',
     topic: 'Direct message · isolated Tor slot #2', encrypted: true, unread: 2, mention: false,
     threads: [], extraThreads: 0,
     messages: [
-      { sender: 'Sora', init: 'S', color: '#69C982', time: '09:04', text: 'Uploaded the pre-redacted screenshot using <code>filename_mode = random</code> so two exports do not collide.' },
-      { sender: 'Sora', init: 'S', color: '#69C982', time: '09:07', text: 'Tuwunel still lacks MSC4306 here, so local <code>FollowAll</code> desktop pings are super handy.' },
+      { sender: 'Sora', init: 'S', color: '#69C982', time: '09:04', text: 'Uploaded the pre-redacted screenshot using random filenames so two exports do not collide.' },
+      { sender: 'Sora', init: 'S', color: '#69C982', time: '09:07', text: 'Tuwunel still lacks MSC4306 here, so local all-replies desktop pings are super handy.' },
     ],
     members: {
       Direct: [
@@ -3114,8 +3175,8 @@ const ROOMS = {
     },
   },
   'prv:family': {
-    key: 'prv:family', acct: 'prv', space: 'home', subspace: null,
-    name: 'home-kitchen', alias: '#home-kitchen:home.example', sigil: '#',
+    key: 'prv:family', acct: 'prv', space: 'home', subspace: null, kind: 'room',
+    name: 'Home Kitchen', alias: null,
     topic: 'Weekend dinners & train schedules', encrypted: true, unread: 1, mention: false,
     threads: [], extraThreads: 0,
     messages: [
@@ -3129,8 +3190,8 @@ const ROOMS = {
     },
   },
   'alt:receipts': {
-    key: 'alt:receipts', acct: 'alt', space: 'arch', subspace: null,
-    name: 'cold-notes', alias: '#cold-notes:home.example', sigil: '#',
+    key: 'alt:receipts', acct: 'alt', space: 'arch', subspace: null, kind: 'room',
+    name: 'Cold Notes', alias: null,
     topic: 'Cached offline copy — account paused', encrypted: true, unread: 0, mention: false,
     threads: [], extraThreads: 0,
     messages: [
@@ -3141,13 +3202,13 @@ const ROOMS = {
 };
 
 const THREAD_INBOX = [
-  { id: 'th-wf14', acct: 'wrk', roomKey: 'wrk:rust-verus', roomName: '#rust-verus', title: 'Weight normalization after merge', localNick: 'WF-14 weight lemma', tab: 'following', unread: 3, mention: true, policy: 'FollowAll', pinned: true, ts: '2m', who: 'Ren', snippet: 'Basis points stay pinned to 10_000; remainder lands on nearest surviving sibling.' },
-  { id: 'th-onion', acct: 'tor', roomKey: 'tor:field-notes', roomName: '#field-notes', title: 'Guard rotation after 48 h idle', localNick: null, tab: 'following', unread: 2, mention: false, policy: 'FollowAll', pinned: false, ts: '15m', who: 'Sora', snippet: 'Circuit 2 stayed isolated across both suspend cycles — non-MSC4306 local follow.' },
-  { id: 'th-bevel', acct: 'wrk', roomKey: 'wrk:gpui-dev', roomName: '#gpui-dev', title: 'Inset BoxShadow bevels in WGSL', localNick: null, tab: 'following', unread: 2, mention: false, policy: 'FollowAll', pinned: false, ts: '26m', who: 'Jun', snippet: 'Zero extra wrapper divs needed for Win98 ridge frames.' },
-  { id: 'th-island', acct: 'wrk', roomKey: 'wrk:rust-verus', roomName: '#rust-verus', title: 'kyubi-media island spec review', localNick: null, tab: 'following', unread: 1, mention: false, policy: 'WatchQuiet', pinned: false, ts: '40m', who: 'Mara', snippet: 'Added kamadak-exif zero-residue postcondition to the island boundary.' },
-  { id: 'th-rlimit', acct: 'wrk', roomKey: 'wrk:rust-verus', roomName: '#rust-verus', title: 'Windows CI rlimit flake on LR-4', localNick: null, tab: 'following', unread: 0, mention: false, policy: 'Default', pinned: false, ts: '1d', who: 'Tomas', snippet: 'Read — kept visible in Following so pending replies never vanish.' },
-  { id: 'th-other1', acct: 'prv', roomKey: 'prv:family', roomName: '#home-kitchen', title: 'Autumn cabin train tickets', localNick: null, tab: 'other', unread: 0, mention: false, policy: 'MentionsOnly', pinned: false, ts: '2d', who: 'Hana', snippet: 'Seen in local event cache; not subscribed.' },
-  { id: 'th-other2', acct: 'wrk', roomKey: 'wrk:release', roomName: '#releases', title: 'Deb / AppImage signing key rotation', localNick: null, tab: 'other', unread: 1, mention: false, policy: 'Muted', pinned: false, ts: '3d', who: 'Ines', snippet: 'Muted permanently — mentions will not re-subscribe.' },
+  { id: 'th-wf14', acct: 'wrk', roomKey: 'wrk:rust-verus', roomName: 'Rust & Verus', title: 'Weight normalization after merge', localNick: 'WF-14 weight lemma', tab: 'following', unread: 3, mention: true, policy: 'FollowAll', pinned: true, ts: '2m', who: 'Ren', snippet: 'Basis points stay pinned to 10_000; remainder lands on nearest surviving sibling.' },
+  { id: 'th-onion', acct: 'tor', roomKey: 'tor:field-notes', roomName: 'Field Notes', title: 'Guard rotation after 48 h idle', localNick: null, tab: 'following', unread: 2, mention: false, policy: 'FollowAll', pinned: false, ts: '15m', who: 'Sora', snippet: 'Circuit 2 stayed isolated across both suspend cycles — local desktop notifications.' },
+  { id: 'th-bevel', acct: 'wrk', roomKey: 'wrk:gpui-dev', roomName: 'GPUI Dev', title: 'Inset BoxShadow bevels in WGSL', localNick: null, tab: 'following', unread: 2, mention: false, policy: 'FollowAll', pinned: false, ts: '26m', who: 'Jun', snippet: 'Zero extra wrapper divs needed for Win98 ridge frames.' },
+  { id: 'th-island', acct: 'wrk', roomKey: 'wrk:rust-verus', roomName: 'Rust & Verus', title: 'kyubi-media island spec review', localNick: null, tab: 'following', unread: 1, mention: false, policy: 'WatchQuiet', pinned: false, ts: '40m', who: 'Mara', snippet: 'Added kamadak-exif zero-residue postcondition to the island boundary.' },
+  { id: 'th-rlimit', acct: 'wrk', roomKey: 'wrk:rust-verus', roomName: 'Rust & Verus', title: 'Windows CI rlimit flake on LR-4', localNick: null, tab: 'following', unread: 0, mention: false, policy: 'Default', pinned: false, ts: '1d', who: 'Tomas', snippet: 'Read — kept visible in Following so pending replies never vanish.' },
+  { id: 'th-other1', acct: 'prv', roomKey: 'prv:family', roomName: 'Home Kitchen', title: 'Autumn cabin train tickets', localNick: null, tab: 'other', unread: 0, mention: false, policy: 'MentionsOnly', pinned: false, ts: '2d', who: 'Hana', snippet: 'Seen in local event cache; not subscribed.' },
+  { id: 'th-other2', acct: 'wrk', roomKey: 'wrk:release', roomName: 'Releases', title: 'Deb / AppImage signing key rotation', localNick: null, tab: 'other', unread: 1, mention: false, policy: 'Muted', pinned: false, ts: '3d', who: 'Ines', snippet: 'Muted permanently — mentions will not re-subscribe.' },
 ];
 
 const THREAD_MESSAGES = {
@@ -3313,7 +3374,7 @@ function applyScenePreset(scene, opts = {}) {
     state.browsedSpaces = opts.multi ? ['wrk:core', 'tor:field'] : ['wrk:core'];
     state.groups = [
       { id: 'g1', tabs: [{ key: 'wrk:rust-verus', preview: false }, { key: 'tor:sora-dm', preview: true }], activeIdx: 0, membersOpen: false },
-      { id: 'g2', tabs: [{ key: 'tor:field-notes', preview: false }], activeIdx: 0, membersOpen: true },
+      { id: 'g2', tabs: [{ key: 'tor:field-notes', preview: false }], activeIdx: 0, membersOpen: !opts.multi },
     ];
     state.focusedGroup = 'g1';
     state.targetGroup = 'g1';
@@ -3427,14 +3488,7 @@ function renderTitlebar() {
       <span>kyubi</span>
       <span class="profile-tag" title="Active profile (D37)">daily</span>
     </div>
-    <span class="tb-sep"></span>
-    <nav class="perspectives" aria-label="Named layout perspectives">
-      <button class="persp-btn ${state.perspective === 1 ? 'active' : ''}" data-persp="1" title="Multi-account triage perspective"><span class="p-num">1</span>${esc(t.pTriage)}</button>
-      <button class="persp-btn ${state.perspective === 2 ? 'active' : ''}" data-persp="2" title="Single-room focus perspective"><span class="p-num">2</span>${esc(t.pWork)}</button>
-      <button class="persp-btn ${state.perspective === 3 ? 'active' : ''}" data-persp="3" title="Personal rooms perspective"><span class="p-num">3</span>${esc(t.pPersonal)}</button>
-      <button class="icon-btn" style="height:22px;min-width:22px;" title="Save current layout perspective (space w s)" data-open-overlay="palette">${IC.plus}</button>
-    </nav>
-    <button class="quick-jump" data-open-overlay="switcher" title="Quick switcher across all profile accounts & threads">
+    <button class="quick-jump" data-open-overlay="switcher" title="Quick switcher across all profile accounts &amp; threads">
       ${IC.search}
       <span class="qj-text truncate">${esc(t.jump)}</span>
       <span class="kbd">ctrl-k</span>
@@ -3446,7 +3500,7 @@ function renderTitlebar() {
       <button class="icon-btn ${state.scene === 'privacy' ? 'active' : 'alert'}" data-pb-scene="privacy" title="Privacy dashboard (space p d)">${IC.shield}<span class="mono" style="font-size:10px;font-weight:700;">2</span></button>
       <button class="icon-btn ${state.scene === 'vpn' ? 'active' : ''}" data-pb-scene="vpn" title="VPN SOCKS5 proxy pools">${IC.route}</button>
       <button class="icon-btn ${state.scene === 'theming' ? 'active' : ''}" data-pb-scene="theming" title="Runtime declarative themes">${IC.palette}</button>
-      <button class="icon-btn ${state.scene === 'i18n' ? 'active' : ''}" data-pb-scene="i18n" title="Language & localisation">${IC.globe}</button>
+      <button class="icon-btn ${state.scene === 'i18n' ? 'active' : ''}" data-pb-scene="i18n" title="Language &amp; localisation">${IC.globe}</button>
       <button class="icon-btn ${state.scene === 'plugins' ? 'active' : ''}" data-pb-scene="plugins" title="Plugins (exploratory)">${IC.puzzle}</button>
     </div>
     <div class="win-ctrls" aria-hidden="true">
@@ -3476,7 +3530,7 @@ function renderLeftDock() {
   const totalOpenPanels = state.groups.reduce((n, g) => n + g.tabs.length, 0);
   const showOnScreen = (state.scene === 'split' || state.scene === 'tasks') && totalOpenPanels >= 2;
 
-  // Horizontal account chip strip
+  // Horizontal account avatar strip (profile picture or deterministic initials on MXID-hashed colour)
   const chipsHtml = ACCOUNTS.map(a => {
     const browsing = state.browsedAccts.includes(a.id);
     const liveVis = pres.visAccts.has(a.id);
@@ -3485,11 +3539,10 @@ function renderLeftDock() {
       <button class="acct-chip ${browsing ? 'browsing' : ''} ${a.status === 'paused' ? 'paused' : ''}"
         style="--acct-c: var(${a.colorVar});"
         data-acct-chip="${a.id}"
-        title="${esc(a.label)} (${esc(a.mxid)}) · ${esc(a.statusText)} — click to browse, ctrl-click to multi-select">
+        title="${esc(a.name)} (${esc(a.mxid)}) · ${esc(a.statusText)} — click to browse, ctrl-click to multi-select">
         ${liveVis ? '<span class="acct-live-pip" title="Visible on screen"></span>' : ''}
         ${liveBg ? '<span class="acct-live-pip bg-tab" title="Open in background tab"></span>' : ''}
-        <span class="acct-swatch" style="background:var(${a.colorVar});">${esc(a.letter)}</span>
-        <span>${esc(a.tag)}</span>
+        ${acctAvatar(a, 24)}
         ${a.unread > 0 ? `<span class="acct-badge ${a.mention ? 'mention' : ''}">${a.unread}</span>` : ''}
       </button>
     `;
@@ -3506,11 +3559,11 @@ function renderLeftDock() {
       <button class="space-btn ${active ? 'active' : ''}"
         style="--sp-c: var(${acct.colorVar});"
         data-space-btn="${spKey}"
-        title="[${esc(acct.tag)}] ${esc(sp.name)} — click to browse, ctrl-click to multi-select">
+        title="${esc(acct.name)}: ${esc(sp.name)} — click to browse, ctrl-click to multi-select">
         ${live ? '<span class="space-live-pip"></span>' : ''}
         <span class="space-mono">${esc(sp.mono)}</span>
         <span class="space-label">${esc(sp.name)}</span>
-        ${state.browsedAccts.length > 1 && state.railMode === 'wide' ? `<span class="space-acct-tag">${esc(acct.tag)}</span>` : ''}
+        ${state.browsedAccts.length > 1 && state.railMode === 'wide' ? acctAvatar(acct, 15) : ''}
         ${sp.unread > 0 ? `<span class="space-unread ${sp.mention ? 'mention' : ''}">${sp.unread}</span>` : ''}
       </button>
     `;
@@ -3529,9 +3582,9 @@ function renderLeftDock() {
     const groupsMarkup = state.groups.map((g, gi) => {
       const isTarget = g.id === state.targetGroup;
       return `
-        <button class="os-group-hdr ${isTarget ? 'is-target' : ''}" data-set-target="${g.id}" title="Set navigator Link::Target to Group ${gi + 1}">
+        <button class="os-group-hdr ${isTarget ? 'is-target' : ''}" data-set-target="${g.id}" title="Set navigator landing target to Group ${gi + 1}">
           <span>Group ${gi + 1}</span>
-          <span class="mono">${isTarget ? '← Nav target' : 'set target'}</span>
+          <span class="mono">${isTarget ? '← Target' : 'set target'}</span>
         </button>
         ${g.tabs.map((tab, ti) => {
           const rm = ROOMS[tab.key];
@@ -3540,8 +3593,8 @@ function renderLeftDock() {
           const isFoc = g.id === state.focusedGroup && ti === g.activeIdx;
           return `
             <div class="os-row ${isFoc ? 'focused' : ''} ${tab.preview ? 'preview' : ''}" data-focus-tab="${g.id}:${ti}">
-              <span class="acct-pill" style="--acct-c:var(${ac.colorVar});"><span class="sw"></span>${esc(ac.tag)}</span>
-              <span class="os-name truncate">${esc(rm.sigil === '@' ? rm.name : '#' + rm.name)}</span>
+              ${acctAvatar(ac, 16)}
+              <span class="os-name truncate">${esc(rm.name)}</span>
               ${tab.preview ? '<span class="mono" style="font-size:9.5px;color:var(--text-muted);">prev</span>' : ''}
               <button class="os-close" data-close-tab="${g.id}:${ti}" title="Close panel">×</button>
             </div>
@@ -3580,14 +3633,14 @@ function renderLeftDock() {
       const isFoc = foc && foc.key === r.key && (state.scene === 'single' || state.scene === 'split' || state.scene === 'tasks');
       const hasTh = r.threads && r.threads.length > 0;
       const thOpen = hasTh && state.expandedThreads[r.key];
-      const showTag = state.browsedAccts.length > 1;
+      const showAv = state.browsedAccts.length > 1;
       return `
         <div class="room-row ${r.unread ? 'unread' : ''} ${isFoc ? 'active' : ''}"
           data-open-room="${r.key}"
           title="Click: preview tab · Double-click: kept tab · v: split right">
-          <span class="room-sigil">${esc(r.sigil)}</span>
+          ${roomIcon(r)}
           <span class="room-name truncate">${esc(r.name)}</span>
-          ${showTag ? `<span class="room-tag" style="color:var(${ac.colorVar});">${esc(ac.tag)}</span>` : ''}
+          ${showAv ? acctAvatar(ac, 15) : ''}
           ${hasTh ? `<button class="mini-act" style="border:0;background:transparent;width:15px;height:15px;" data-toggle-th="${r.key}" title="Toggle active threads">${thOpen ? IC.chevD : IC.chevR}</button>` : ''}
           ${r.unread ? `<span class="count-pill hide-on-hover ${r.mention ? 'mention' : ''}">${r.unread}</span>` : ''}
           <span class="room-hover-acts">
@@ -3601,9 +3654,9 @@ function renderLeftDock() {
               const pol = state.threadPolicies[th.id] || th.policy;
               const isAct = state.scene === 'threads' && state.selectedThread === th.id;
               return `
-                <div class="thread-sub ${isLast ? 'last' : ''} ${th.unread ? 'unread' : ''} ${isAct ? 'active' : ''}" data-open-thread="${th.id}" title="${esc(th.localNick ? `${th.localNick} (local nickname)` : th.title)} · policy: ${esc(pol)}">
+                <div class="thread-sub ${isLast ? 'last' : ''} ${th.unread ? 'unread' : ''} ${isAct ? 'active' : ''}" data-open-thread="${th.id}" title="${esc(th.localNick ? `${th.localNick} (local nickname)` : th.title)} · ${esc(POL_LABEL[pol] || pol)}">
                   ${th.pinned ? `<span class="thread-pol-ico" title="Pinned">${IC.pin}</span>` : ''}
-                  ${pol === 'WatchQuiet' ? `<span class="thread-pol-ico" title="WatchQuiet (mentions only)">${IC.eye}</span>` : ''}
+                  ${pol === 'WatchQuiet' ? `<span class="thread-pol-ico" title="Quiet watch (mentions only)">${IC.eye}</span>` : ''}
                   <span class="truncate" style="flex:1;">${esc(th.localNick || th.title)}</span>
                   ${th.unread ? `<span class="count-pill ${th.mention ? 'mention' : ''}" style="min-width:15px;height:14px;font-size:9px;">${th.unread}</span>` : ''}
                 </div>
@@ -3621,7 +3674,7 @@ function renderLeftDock() {
           <span>Paused (offline)</span>
           <span class="st-tag st-muted">cached</span>
         </div>
-        <span>Exclusive group <span class="mono">hs-home-1</span> with PRV. Zero network sockets open.</span>
+        <span>Exclusive group with Mira on home.example. Zero network sockets open.</span>
         <div><button class="btn btn-sm" data-pb-scene="privacy">Switch with cooldown</button></div>
       </div>
     ` : '';
@@ -3630,7 +3683,7 @@ function renderLeftDock() {
       <div class="tree-section">
         ${isMulti ? `
           <div class="tree-sec">
-            <span class="acct-pill" style="--acct-c:var(${ac.colorVar});"><span class="sw"></span>${esc(ac.tag)}</span>
+            ${acctAvatar(ac, 16)}
             <span class="truncate">${esc(sp.name)}</span>
             <span class="sec-right">${rooms.length}</span>
           </div>
@@ -3656,8 +3709,9 @@ function renderLeftDock() {
   dock.innerHTML = `
     <div class="acct-strip" role="tablist" aria-label="Accounts in profile daily">
       ${chipsHtml}
+      <button class="icon-btn" style="width:26px;height:26px;" title="Add account">${IC.plus}</button>
       <div class="acct-strip-right">
-        <button class="icon-btn ${isOutOfSync ? 'sync-lit' : ''}" style="height:25px;min-width:24px;" data-act="reveal-focused" title="Locate focused room in navigator (space n s)">${IC.crosshair}</button>
+        <button class="icon-btn ${isOutOfSync ? 'sync-lit' : ''}" style="height:26px;min-width:26px;" data-act="reveal-focused" title="Locate focused room in navigator (space n s)">${IC.crosshair}</button>
       </div>
     </div>
     <div class="g5-bar">
@@ -3668,8 +3722,8 @@ function renderLeftDock() {
       <button class="icon-btn" data-act="cycle-rail" title="Restore vertical space rail">${IC.expand}</button>
     </div>
     ${state.g5Open && state.railMode === 'popover' ? `
-      <div class="g5-popover" role="dialog" aria-label="Space switcher (G5 fallback)">
-        <div style="font-size:11px;color:var(--text-muted);padding:2px 6px 5px;">G5 narrow-dock space popover (<span class="mono">space s</span>)</div>
+      <div class="g5-popover" role="dialog" aria-label="Space switcher">
+        <div style="font-size:11px;color:var(--text-muted);padding:2px 6px 5px;">Space switcher (<span class="mono">space s</span>)</div>
         ${visibleSpaces.map(sp => {
           const k = `${sp.acct}:${sp.id}`;
           return `<div class="es-row ${state.browsedSpaces.includes(k) ? 'sel' : ''}" data-space-btn="${k}"><span class="space-mono">${esc(sp.mono)}</span><span style="flex:1;">${esc(sp.name)}</span>${sp.unread ? `<span class="count-pill ${sp.mention ? 'mention' : ''}">${sp.unread}</span>` : ''}</div>`;
@@ -3678,14 +3732,14 @@ function renderLeftDock() {
     ` : ''}
     <div class="nav-split">
       <div class="space-rail" aria-label="Spaces for selected account">
-        <button class="space-btn" title="All rooms (${esc(headAcct.tag)})" data-act="select-all-accts">${IC.home}<span class="space-label">All accounts</span></button>
+        <button class="space-btn" title="All accounts" data-act="select-all-accts">${IC.home}<span class="space-label">All accounts</span></button>
         <button class="space-btn" title="Direct messages" data-open-room="tor:sora-dm">${IC.dm}<span class="space-label">Direct messages</span></button>
-        <button class="space-btn ${state.scene === 'threads' ? 'active' : ''}" style="--sp-c:var(--link);" title="Thread Inbox across profile (space o h)" data-pb-scene="threads">${IC.thread}<span class="space-label">Thread inbox</span><span class="space-unread mention">8</span></button>
+        <button class="space-btn ${state.scene === 'threads' ? 'active' : ''}" style="--sp-c:var(--link);" title="Thread inbox (space o h)" data-pb-scene="threads">${IC.thread}<span class="space-label">Thread inbox</span><span class="space-unread mention">8</span></button>
         <button class="space-btn" title="Unspaced rooms" data-open-room="prv:family">${IC.tray}<span class="space-label">Unspaced</span></button>
         <div class="sr-rule"></div>
         ${spacesHtml}
         <div class="rail-footer">
-          <button class="icon-btn" data-act="cycle-rail" title="Cycle space rail: narrow 48px / wide 142px / G5 popover">
+          <button class="icon-btn" data-act="cycle-rail" title="Cycle space rail: narrow / wide / popover">
             ${state.railMode === 'wide' ? IC.collapse : IC.expand}
           </button>
         </div>
@@ -3693,7 +3747,7 @@ function renderLeftDock() {
       <div class="tree-col">
         <div class="tree-head">
           <span class="tree-head-title truncate">${esc(headTitle)}</span>
-          <span class="tree-head-meta mono">${esc(isMulti ? 'grouped' : headAcct.tag)}</span>
+          <span class="tree-head-meta">${esc(isMulti ? 'grouped' : headAcct.name)}</span>
         </div>
         ${isMulti ? `
           <div class="multi-pill-bar">
@@ -3726,9 +3780,10 @@ function renderMessagesHtml(msgs, t) {
     if (m.unreadRule) {
       return `<div class="day-rule unread">${esc(t.newMsgs)}</div>`;
     }
+    const picSvg = m.sender === 'Kai' ? AVATAR_SVGS.kai : (m.sender === 'Mira' ? AVATAR_SVGS.mira : null);
     return `
       <div class="msg-row ${m.own ? 'own' : ''} ${m.selected ? 'selected' : ''} ${m.mention ? 'mention' : ''}">
-        <span class="msg-avatar" style="background:${m.color};">${esc(m.init)}</span>
+        <span class="msg-avatar" style="background:${m.color};">${picSvg || esc(m.init)}</span>
         <div class="msg-content">
           <div class="msg-head">
             <span class="msg-sender">${esc(m.sender)}</span>
@@ -3785,28 +3840,24 @@ function renderMessagesHtml(msgs, t) {
   }).join('');
 }
 
-function renderMemberDrawer(room, isOverlay, groupId) {
+function renderMemberDrawer(room, groupId) {
   const t = T();
   const groups = Object.entries(room.members || {});
   const total = groups.reduce((n, [, list]) => n + list.length, 0);
-  const ac = acctById(room.acct);
   return `
-    <aside class="member-drawer ${isOverlay ? 'overlay-mode' : ''}" aria-label="Room members for ${esc(room.name)}">
+    <aside class="member-drawer" aria-label="Room members for ${esc(room.name)}">
       <div class="md-head">
         <span>${esc(t.members)} <span class="mono" style="color:var(--text-muted);font-weight:500;">${total}</span></span>
-        <span class="md-mode-tag" title="${isOverlay ? 'Panel narrower than 52 em — panel-local overlay' : 'Panel wide — inline sub-drawer'}">${isOverlay ? 'overlay' : 'inline'}</span>
-        ${groupId ? `<button class="icon-btn" style="height:20px;min-width:20px;" data-toggle-members="${groupId}" title="Close this panel's member list">${IC.x}</button>` : ''}
-      </div>
-      <div style="padding:4px 10px;border-bottom:1px solid var(--divider);font-size:10.8px;color:var(--text-muted);display:flex;align-items:center;gap:5px;">
-        <span class="sb-dot" style="--acct-c:var(${ac.colorVar});"></span>
-        <span class="truncate">Scoped to ${esc(room.sigil === '@' ? room.name : '#' + room.name)}</span>
+        ${groupId ? `<button class="icon-btn" style="height:20px;min-width:20px;" data-toggle-members="${groupId}" title="Hide this panel's member sidebar">${IC.x}</button>` : ''}
       </div>
       <div class="md-scroll">
         ${groups.map(([role, list]) => `
           <div class="md-role"><span>${esc(role)}</span><span class="mono">${list.length}</span></div>
-          ${list.map(u => `
+          ${list.map(u => {
+            const picSvg = u.mxid === '@kai:work.example' ? AVATAR_SVGS.kai : (u.mxid === '@mira:home.example' ? AVATAR_SVGS.mira : null);
+            return `
             <div class="md-row">
-              <span class="md-av" style="background:${u.color};">${esc(u.init)}</span>
+              <span class="md-av" style="background:${u.color};">${picSvg || esc(u.init)}</span>
               <div class="md-info">
                 <div class="md-name truncate">${esc(u.name)}</div>
                 <div class="md-mxid truncate">${esc(u.mxid)}</div>
@@ -3815,7 +3866,8 @@ function renderMemberDrawer(room, isOverlay, groupId) {
                 ${u.ver === 'ok' ? IC.shieldOk : IC.shieldWarn}
               </span>
             </div>
-          `).join('')}
+          `;
+          }).join('')}
         `).join('')}
       </div>
     </aside>
@@ -3845,17 +3897,16 @@ function renderSplitWorkspace() {
     const sp = SPACES.find(x => x.acct === room.acct && x.id === room.space);
     const focused = g.id === state.focusedGroup;
     const isTarget = g.id === state.targetGroup;
-    // Key rule from navigator-and-splits.md §4.4: hide tab bar on single-panel groups!
     const showTabs = state.tabsVisibility === 'always' || g.tabs.length >= 2;
-    const memberOverlay = isSplit; // narrow split panel yields to panel-local overlay (< 52 em)
-    const ph = room.encrypted ? t.sendEnc(ac.mxid, room.alias) : t.sendUnenc(ac.mxid, room.alias);
+    const target = roomComposerTarget(room);
+    const ph = room.encrypted ? t.sendEnc(ac.mxid, target) : t.sendUnenc(ac.mxid, target);
 
     return `
       <section class="tab-group ${focused ? 'focused' : ''} ${isSplit && state.showBeacon && isTarget ? 'target-beacon' : ''}"
-        style="--panel-c:var(${ac.colorVar});"
+        style="--panel-c:var(${ac.colorVar});${isSplit && g.membersOpen ? 'flex:1.28;' : ''}"
         data-focus-group="${g.id}"
         aria-label="Tab group ${gi + 1}: ${esc(room.name)}">
-        ${isSplit && state.showBeacon && isTarget ? '<span class="beacon-tag">← Opens here (Link::Target)</span>' : ''}
+        ${isSplit && state.showBeacon && isTarget ? '<span class="beacon-tag">← Opens here</span>' : ''}
         ${showTabs ? `
           <div class="group-tabs" role="tablist">
             ${g.tabs.map((tb, ti) => {
@@ -3867,9 +3918,8 @@ function renderSplitWorkspace() {
                   data-focus-tab="${g.id}:${ti}"
                   data-keep-tab="${g.id}:${ti}"
                   title="${tb.preview ? 'Preview tab (italic) — double-click to keep open' : 'Kept tab'}">
-                  <span class="sb-dot" style="--acct-c:var(${rac.colorVar});"></span>
-                  <span class="g-tab-title truncate">${esc(r.sigil === '@' ? r.name : '#' + r.name)}</span>
-                  <span class="g-tab-tag">${esc(rac.tag)}</span>
+                  ${acctAvatar(rac, 16)}
+                  <span class="g-tab-title truncate">${esc(r.name)}</span>
                   ${tb.preview ? '<span style="font-size:9.5px;color:var(--text-muted);font-style:normal;">preview</span>' : ''}
                   <button class="g-tab-close" data-close-tab="${g.id}:${ti}" aria-label="Close tab">×</button>
                 </div>
@@ -3882,12 +3932,11 @@ function renderSplitWorkspace() {
         ` : ''}
         <div class="panel-header">
           <div class="ph-title-wrap">
-            <span class="acct-pill" style="--acct-c:var(${ac.colorVar});"><span class="sw"></span>${esc(ac.tag)}</span>
+            ${acctAvatar(ac, 20)}
             ${isSplit && sp ? `<span class="ph-crumb">${esc(sp.name)} ›</span>` : ''}
-            <span class="ph-title ${activeTab.preview ? 'preview' : ''}">${esc(room.sigil === '@' ? room.name : '#' + room.name)}</span>
+            <span class="ph-title ${activeTab.preview ? 'preview' : ''}">${esc(room.name)}</span>
             ${!isSplit ? `<span class="ph-sub">${esc(room.topic)}</span>` : ''}
           </div>
-          ${!showTabs && isSplit && !isTarget ? '<span class="link-chip" title="Single-panel group hides its tab bar (tabs.visibility = auto)">1 tab · bar hidden</span>' : ''}
           ${activeTab.preview && !showTabs ? `<button class="btn btn-sm" data-promote-tab="${g.id}:${g.activeIdx}" title="Promote preview to kept tab (shift-p)">${IC.pin} Keep</button>` : ''}
           <span class="enc-badge ${room.encrypted ? '' : 'unenc'}">
             ${room.encrypted ? IC.lock : IC.unlock}
@@ -3895,7 +3944,7 @@ function renderSplitWorkspace() {
           </span>
           <div class="ph-right">
             <button class="icon-btn" data-pb-scene="threads" title="Open threads in ${esc(room.name)}">${IC.thread}</button>
-            <button class="icon-btn ${g.membersOpen ? 'active' : ''}" data-toggle-members="${g.id}" title="Toggle this panel's own member list (timeline::ToggleMembers)">${IC.members}</button>
+            <button class="icon-btn ${g.membersOpen ? 'active' : ''}" data-toggle-members="${g.id}" title="Toggle this panel's member sidebar">${IC.members}</button>
             ${!isSplit ? `<button class="icon-btn" data-act="split-right-empty" title="Open new empty split (space w v)">${IC.split}</button>` : ''}
           </div>
         </div>
@@ -3911,14 +3960,14 @@ function renderSplitWorkspace() {
                 <span class="composer-sender-chip">${esc(ac.mxid)}</span>
                 <input class="composer-input" data-cinput="${g.id}:${room.key}" type="text" placeholder="${esc(ph)}" aria-label="${esc(ph)}">
                 <div class="composer-icons">
-                  <button class="icon-btn" data-pb-scene="redact" title="Attach image & open pre-send redaction editor">${IC.clip}</button>
+                  <button class="icon-btn" data-pb-scene="redact" title="Attach image &amp; open pre-send redaction editor">${IC.clip}</button>
                   <button class="icon-btn" title="Insert emoji">${IC.smile}</button>
                   <button class="icon-btn" data-csend="${g.id}:${room.key}" title="Send message (Enter)">${IC.send}</button>
                 </div>
               </div>
             </div>
           </div>
-          ${g.membersOpen ? renderMemberDrawer(room, memberOverlay, g.id) : ''}
+          ${g.membersOpen ? renderMemberDrawer(room, g.id) : ''}
         </div>
         ${state.showDnd && gi === 1 ? `
           <div class="dnd-overlay" aria-label="Drag-and-drop 5-zone split preview">
@@ -3950,9 +3999,9 @@ function renderSplitWorkspace() {
             <input type="text" value="home" readonly aria-label="Inline room picker filter">
             <span class="kbd">enter</span>
           </div>
-          <div class="es-row sel" data-fill-empty="prv:family"><span class="acct-pill" style="--acct-c:var(--acct-3);"><span class="sw"></span>PRV</span><span>#home-kitchen</span><span class="mono" style="margin-left:auto;font-size:10px;color:var(--text-muted);">Home</span></div>
-          <div class="es-row" data-fill-empty="wrk:gpui-dev"><span class="acct-pill" style="--acct-c:var(--acct-1);"><span class="sw"></span>WRK</span><span>#gpui-dev</span><span class="mono" style="margin-left:auto;font-size:10px;color:var(--text-muted);">Matrix Core</span></div>
-          <div class="es-row" data-fill-empty="tor:sora-dm"><span class="acct-pill" style="--acct-c:var(--acct-2);"><span class="sw"></span>TOR</span><span>@sora</span><span class="mono" style="margin-left:auto;font-size:10px;color:var(--text-muted);">Direct</span></div>
+          <div class="es-row sel" data-fill-empty="prv:family">${acctAvatar(acctById('prv'), 16)}<span>Home Kitchen</span><span style="margin-left:auto;font-size:10.5px;color:var(--text-muted);">Home &amp; Friends</span></div>
+          <div class="es-row" data-fill-empty="wrk:gpui-dev">${acctAvatar(acctById('wrk'), 16)}<span>GPUI Dev</span><span style="margin-left:auto;font-size:10.5px;color:var(--text-muted);">Matrix Core</span></div>
+          <div class="es-row" data-fill-empty="tor:sora-dm">${acctAvatar(acctById('tor'), 16)}<span>Sora</span><span style="margin-left:auto;font-size:10.5px;color:var(--text-muted);">Direct</span></div>
           <div class="es-row" data-pb-scene="threads"><span class="st-tag st-info">t:</span><span>Weight normalization after merge</span></div>
         </div>
       </div>
@@ -3977,57 +4026,57 @@ function renderBottomTasks() {
   const tasks = [
     {
       id: 't1', group: 'active', acct: 'wrk', title: 'Uploading attachment (a4f9c281e0b37d16.png)',
-      sub: '#rust-verus · TransmissionProgress · SendQueue',
+      sub: 'Rust & Verus · Send queue · uploading',
       kind: 'bytes', pct: 48, right: '18.4 / 38.2 MiB · 2.4 MiB/s',
       state: state.taskPaused.t1 ? 'paused' : 'running',
       caps: { pause: true, cancel: true, retry: false, jump: true },
     },
     {
       id: 't2', group: 'active', acct: 'wrk', title: 'Leaving 12 rooms (batch queue)',
-      sub: 'retry_limit(1) · HTTP 429 M_LIMIT_EXCEEDED',
+      sub: 'Rate-limited by server (HTTP 429) · automatic retry',
       kind: 'items', pct: 42, right: state.taskPaused.t2 ? 'Paused at 5 / 12' : `Rate-limited: ${state.taskCountdown} s · 5 / 12`,
       state: state.taskPaused.t2 ? 'paused' : 'backoff',
       caps: { pause: true, cancel: true, retryFailed: true },
       expandable: true,
       children: [
-        { name: '#old-triage-2024', st: 'Done', cls: 'st-ok' },
-        { name: '#legacy-sync-v3', st: 'Done', cls: 'st-ok' },
-        { name: '#archive-design-drafts', st: 'Failed (M_UNKNOWN)', cls: 'st-err' },
-        { name: '#events-spring', st: 'Waiting (429 backoff)', cls: 'st-warn' },
+        { name: 'Old Triage 2024', st: 'Done', cls: 'st-ok' },
+        { name: 'Legacy Sync v3', st: 'Done', cls: 'st-ok' },
+        { name: 'Archive Design Drafts', st: 'Failed (server error)', cls: 'st-err' },
+        { name: 'Spring Events', st: 'Waiting (429 backoff)', cls: 'st-warn' },
         { name: '… 7 remaining pending items', st: 'Pending', cls: 'st-muted' },
       ],
     },
     {
       id: 't3', group: 'active', acct: 'prv', title: 'Key backup upload',
-      sub: 'SDK steady-state loop · observe-only (no pause/cancel)',
+      sub: 'Auto backup · observe-only (no pause/cancel)',
       kind: 'items', pct: 65, right: '1,420 / 2,180 keys',
       state: 'running',
       caps: { pause: false, cancel: false, retry: false },
     },
     {
       id: 't4', group: 'active', acct: 'tor', title: 'Device display-name anonymization',
-      sub: 'Multi-account staggered fan-out (D11 timing jitter)',
+      sub: 'Staggered across accounts (timing jitter)',
       kind: 'items', pct: 0, right: 'Jitter wait: 3 s · 0 / 2',
       state: 'backoff',
       caps: { pause: true, cancel: true, retry: false },
     },
     {
-      id: 't5', group: 'active', acct: 'app', title: 'ffmpeg HEIC → PNG decode',
-      sub: 'Private temp file · -enable_drefs 0 · D52',
+      id: 't5', group: 'active', acct: 'app', title: 'HEIC → PNG decode (ffmpeg)',
+      sub: 'Local conversion · private temp file · remote refs disabled',
       kind: 'indet', pct: 0, right: 'Indeterminate',
       state: 'running',
       caps: { pause: false, cancel: true, retry: false },
     },
     {
       id: 't6', group: 'failed', acct: 'app', title: 'Download ocrs recognition weights (18.6 MiB)',
-      sub: 'Explicit ThirdParty download · SHA-256 mismatch',
+      sub: 'Explicit third-party download · SHA-256 mismatch',
       kind: 'bytes', pct: 100, right: 'Checksum failed',
       state: 'failed',
       caps: { pause: false, cancel: false, retry: true },
     },
     {
       id: 't7', group: 'finished', acct: 'app', title: 'Tor helper bootstrap (kyubi-tor · arti 0.48)',
-      sub: 'Isolated slots registered · shared guard set (Q35)',
+      sub: 'Isolated circuits registered · shared guard set',
       kind: 'bytes', pct: 100, right: '100% · completed 08:41',
       state: 'done',
       caps: { pause: false, cancel: false, retry: false },
@@ -4058,21 +4107,22 @@ function renderBottomTasks() {
       </div>
       <span class="tb-sep"></span>
       <div class="chip-tabs">
-        ${[['all', 'All'], ['wrk', 'WRK'], ['tor', 'TOR'], ['prv', 'PRV'], ['app', 'App']].map(([k, lbl]) =>
-          `<button class="chip-tab ${state.taskAcct === k ? 'active' : ''}" data-task-acct="${k}">${lbl}</button>`
-        ).join('')}
+        ${[['all', 'All'], ['wrk', 'Kai'], ['tor', 'Fox'], ['prv', 'Mira'], ['app', 'App']].map(([k, lbl]) => {
+          const av = (k !== 'all' && k !== 'app') ? acctAvatar(acctById(k), 14) : '';
+          return `<button class="chip-tab ${state.taskAcct === k ? 'active' : ''}" data-task-acct="${k}">${av}${lbl}</button>`;
+        }).join('')}
       </div>
       <div style="margin-left:auto;display:inline-flex;gap:5px;align-items:center;">
-        <span class="mono" style="font-size:10px;color:var(--text-muted);">Per-account isolated queues (D11)</span>
-        <button class="btn btn-sm" data-task-filter="active" title="tasks::ClearFinished (shift-c)">Clear finished</button>
+        <span style="font-size:10.5px;color:var(--text-muted);">Per-account isolated queues</span>
+        <button class="btn btn-sm" data-task-filter="active" title="Clear finished (shift-c)">Clear finished</button>
         <button class="icon-btn" data-act="toggle-tasks" title="Hide bottom dock">${IC.x}</button>
       </div>
     </div>
     <div class="task-list">
       ${rows.map(r => {
         const ownerHtml = r.acct === 'app'
-          ? '<span class="st-tag st-muted">APP</span>'
-          : `<span class="acct-pill" style="--acct-c:var(${acctById(r.acct).colorVar});"><span class="sw"></span>${acctById(r.acct).tag}</span>`;
+          ? '<span class="st-tag st-muted">App</span>'
+          : `<span class="acct-name-cell">${acctAvatar(acctById(r.acct), 16)}<span>${esc(acctById(r.acct).name)}</span></span>`;
         const fillCls = r.kind === 'indet' ? 'indet' : (r.state === 'backoff' || r.state === 'paused' ? 'warn' : (r.state === 'failed' ? 'err' : (r.state === 'done' ? 'ok' : '')));
         return `
           <div class="task-row">
@@ -4100,7 +4150,7 @@ function renderBottomTasks() {
             <div class="task-children">
               ${r.children.map(ch => `
                 <div class="tc-row">
-                  <span class="mono" style="min-width:210px;color:var(--text);">${esc(ch.name)}</span>
+                  <span style="min-width:210px;color:var(--text);">${esc(ch.name)}</span>
                   <span class="st-tag ${ch.cls}">${esc(ch.st)}</span>
                 </div>
               `).join('')}
@@ -4127,24 +4177,26 @@ function renderThreadsScene() {
     return true;
   });
 
+  const t = T();
   const active = THREAD_INBOX.find(x => x.id === state.selectedThread) || THREAD_INBOX[0];
   const activeAc = acctById(active.acct);
+  const parentRoom = ROOMS[active.roomKey];
+  const parentEncrypted = parentRoom ? parentRoom.encrypted : true;
   const activePol = state.threadPolicies[active.id] || active.policy;
   const msgs = THREAD_MESSAGES[active.id] || THREAD_MESSAGES['th-wf14'];
   const polMeta = [
-    ['Default', 'Follows server MSC4306 or participated rule', 'Auto-resub on @mention'],
-    ['FollowAll', 'Notify on every reply (overrides room mentions-only)', activeAc.msc4306 ? 'MSC4306 PUT /subscription' : 'Local-only while Kyubi runs'],
+    ['Default', 'Follows server subscription or participated rule', 'Re-subscribes on @mention'],
+    ['FollowAll', 'Notify on every reply (overrides mentions-only room)', activeAc.msc4306 ? 'Synced with server (MSC4306)' : 'Local desktop alerts while Kyubi runs'],
     ['WatchQuiet', 'Sidebar & unread badge; ping on @mention only', 'Stays quiet after mention'],
-    ['MentionsOnly', 'Hidden from sidebar unless unread mention or pinned', 'Auto-resub on @mention'],
+    ['MentionsOnly', 'Hidden from sidebar unless unread mention or pinned', 'Re-subscribes on @mention'],
     ['Muted', 'Permanent mute; adds 0 to room unread badge', 'Never re-subscribes'],
   ];
 
   const polBadge = (p) => {
-    if (p === 'FollowAll') return '<span class="st-tag st-ok">All</span>';
-    if (p === 'WatchQuiet') return '<span class="st-tag st-info">Quiet</span>';
-    if (p === 'Muted') return '<span class="st-tag st-muted">Muted</span>';
-    if (p === 'MentionsOnly') return '<span class="st-tag st-muted">@only</span>';
-    return '<span class="st-tag st-muted">Default</span>';
+    const lbl = POL_PILL[p] || POL_LABEL[p] || 'Default';
+    if (p === 'FollowAll') return `<span class="st-tag st-ok">${esc(lbl)}</span>`;
+    if (p === 'WatchQuiet') return `<span class="st-tag st-info">${esc(lbl)}</span>`;
+    return `<span class="st-tag st-muted">${esc(lbl)}</span>`;
   };
 
   stage.innerHTML = `
@@ -4155,7 +4207,7 @@ function renderThreadsScene() {
           <span class="ph-sub">All accounts in profile daily</span>
         </div>
         <button class="btn btn-sm ${state.inboxUnreadOnly ? 'btn-primary' : ''}" data-act="toggle-inbox-unread" title="Filter unread only (u)">Unread only</button>
-        <button class="btn btn-sm" title="Start a new topic thread (threads::NewThread)">${IC.plus} New thread</button>
+        <button class="btn btn-sm" title="Start a new topic thread">${IC.plus} New thread</button>
       </div>
       <div class="view-toolbar">
         <div class="chip-tabs" role="tablist">
@@ -4175,15 +4227,15 @@ function renderThreadsScene() {
             <div class="inbox-row ${it.id === active.id ? 'selected' : ''}" data-open-thread="${it.id}">
               <div style="flex:1;min-width:0;">
                 <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;flex-wrap:wrap;">
-                  <span class="acct-pill" style="--acct-c:var(${ac.colorVar});"><span class="sw"></span>${esc(ac.tag)}</span>
-                  <span class="mono" style="font-size:11px;color:var(--text-muted);">${esc(it.roomName)}</span>
-                  ${!ac.msc4306 ? '<span class="st-tag st-warn" title="Server lacks MSC4306 — local desktop policy only">no MSC4306</span>' : ''}
+                  ${acctAvatar(ac, 16)}
+                  <span style="font-size:11.2px;color:var(--text-muted);font-weight:500;">${esc(it.roomName)}</span>
+                  ${!ac.msc4306 ? '<span class="st-tag st-warn" title="Server lacks MSC4306 — local desktop policy only">local only</span>' : ''}
                   ${it.pinned ? `<span style="color:var(--accent);display:inline-flex;" title="Pinned to room tree">${IC.pin}</span>` : ''}
                   <span style="margin-left:auto;font-family:var(--font-mono);font-size:10.5px;color:var(--text-muted);">${esc(it.ts)}</span>
                 </div>
                 <div style="font-weight:650;font-size:12.8px;color:var(--text);display:flex;align-items:center;gap:6px;">
                   <span class="truncate">${esc(it.localNick || it.title)}</span>
-                  ${it.localNick ? '<span class="st-tag st-muted" title="Local-only nickname sealed in Purpose::ThreadMemory (D23)">local name</span>' : ''}
+                  ${it.localNick ? '<span class="st-tag st-muted" title="Local-only nickname stored encrypted on this device">local name</span>' : ''}
                 </div>
                 <div class="truncate" style="font-size:11.8px;color:var(--text-muted);margin-top:2px;">
                   <strong style="color:var(--text);font-weight:550;">${esc(it.who)}:</strong> ${esc(it.snippet)}
@@ -4205,48 +4257,48 @@ function renderThreadsScene() {
     <section class="tab-group focused" style="--panel-c:var(${activeAc.colorVar});flex:1.15;">
       <div class="panel-header">
         <div class="ph-title-wrap">
-          <span class="acct-pill" style="--acct-c:var(${activeAc.colorVar});"><span class="sw"></span>${esc(activeAc.tag)}</span>
+          ${acctAvatar(activeAc, 18)}
           <span class="ph-crumb">${esc(active.roomName)} ›</span>
           <span class="ph-title truncate">${esc(active.localNick || active.title)}</span>
         </div>
         <button class="btn btn-sm" data-pb-scene="single" title="Open parent room at root event (g p)">Parent room</button>
-        <button class="btn btn-sm ${state.policyMenuOpen ? 'btn-primary' : ''}" data-act="toggle-pol-menu">${IC.bell} ${esc(activePol)}</button>
+        <button class="btn btn-sm ${state.policyMenuOpen ? 'btn-primary' : ''}" data-act="toggle-pol-menu">${IC.bell} ${esc(POL_LABEL[activePol] || activePol)}</button>
       </div>
       ${state.policyMenuOpen ? `
         <div class="policy-popover" role="menu" aria-label="Per-thread notification policy">
           <div style="display:flex;align-items:center;justify-content:space-between;padding:3px 8px 6px;border-bottom:1px solid var(--divider);font-size:11.5px;font-weight:650;">
-            <span>Thread policy (4-level)</span>
-            <span class="mono" style="font-size:10px;color:var(--text-muted);">Purpose::ThreadMemory</span>
+            <span>Thread notifications</span>
+            <span style="font-size:10px;color:var(--text-muted);font-weight:450;">Saved locally (encrypted)</span>
           </div>
           ${polMeta.map(([k, desc, wire]) => `
             <button class="pol-opt ${activePol === k ? 'active' : ''}" data-set-pol="${active.id}:${k}">
               <span style="color:${activePol === k ? 'var(--accent)' : 'var(--text-muted)'};margin-top:1px;">${activePol === k ? '◉' : '○'}</span>
               <span style="flex:1;">
-                <span style="font-weight:650;display:block;color:var(--text);">${esc(k)}</span>
+                <span style="font-weight:650;display:block;color:var(--text);">${esc(POL_LABEL[k])}</span>
                 <span style="font-size:10.8px;color:var(--text-muted);display:block;line-height:1.3;">${esc(desc)}</span>
-                <span class="mono" style="font-size:9.7px;color:var(--link);">${esc(wire)}</span>
+                <span style="font-size:10px;color:var(--link);">${esc(wire)}</span>
               </span>
             </button>
           `).join('')}
           <div class="pol-hint">
             ${activeAc.msc4306
-              ? 'Server advertises MSC4306. Account mute (D66), DND and session-start window still override FollowAll.'
+              ? 'Server supports MSC4306 thread subscriptions. Account mute, Do Not Disturb and session-start window still override All replies.'
               : 'Desktop notifications active while Kyubi is running; this server lacks MSC4306 thread subscriptions for other devices.'}
           </div>
         </div>
       ` : ''}
       <div style="padding:5px 14px;background:var(--code-bg);border-bottom:1px solid var(--divider);font-size:11.2px;color:var(--text-muted);display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
         <span>Standalone thread panel (parent room does not need to be open)</span>
-        <span style="margin-left:auto;">Root snippet: <em>${esc(active.title)}</em> · <span class="mono">D61 ReceiptPermit(thread)</span></span>
+        <span style="margin-left:auto;">Root: <em>${esc(active.title)}</em> · Threaded read receipts</span>
       </div>
       <div class="timeline-scroll">
         <div class="day-rule">Today · 2026-12-09</div>
-        ${renderMessagesHtml(msgs, T())}
+        ${renderMessagesHtml(msgs, t)}
       </div>
       <div class="composer-wrap">
         <div class="composer-bar">
-          <span style="color:var(--success);display:inline-flex;">${IC.lock}</span>
-          <input class="composer-input" type="text" placeholder="Reply in thread as ${esc(activeAc.mxid)} (${esc(active.roomName)})">
+          <span style="color:${parentEncrypted ? 'var(--success)' : 'var(--warning)'};display:inline-flex;">${parentEncrypted ? IC.lock : IC.unlock}</span>
+          <input class="composer-input" type="text" placeholder="${esc((parentEncrypted ? t.replyEnc : t.replyUnenc)(activeAc.mxid, parentRoom ? roomComposerTarget(parentRoom) : active.roomName))}">
           <div class="composer-icons">
             <button class="icon-btn" data-pb-scene="redact" title="Attach image">${IC.clip}</button>
             <button class="icon-btn" title="Send threaded reply">${IC.send}</button>
@@ -4270,9 +4322,9 @@ function renderRedactOverlay() {
     original: '2026-12-09_terminal_kai.png',
   };
   const fnameNotes = {
-    neutral: 'Default — matches Element / matrix-sdk (D23). May collide on download.',
+    neutral: 'Default — matches Element / matrix-sdk. May collide on download.',
     hash: 'Truncated BLAKE3 of processed bytes only. Identical processed sends share a name across rooms/accounts.',
-    random: '16 random hex chars from OS CSPRNG. No collisions or duplicate-send links; narrows D23 set.',
+    random: '16 random hex chars from OS CSPRNG. No collisions or duplicate-send links; narrows anonymity set.',
     original: 'Exposes local filename on the wire (username & date). Avoid for sensitive accounts.',
   };
 
@@ -4300,9 +4352,9 @@ function renderRedactOverlay() {
       <div class="redact-modal">
         <div class="panel-header" style="--panel-c:var(--acct-1);">
           <div class="ph-title-wrap">
-            <span class="acct-pill" style="--acct-c:var(--acct-1);"><span class="sw"></span>WRK</span>
+            ${acctAvatar(acctById('wrk'), 20)}
             <span class="ph-title">Pre-send image redaction</span>
-            <span class="ph-sub">1920 × 1200 sRGB · attachment_review → kyubi-core::redact</span>
+            <span class="ph-sub">1920 × 1200 sRGB · Pre-send review</span>
           </div>
           <span class="st-tag st-ok">EXIF / XMP / ICC stripped</span>
           <span class="st-tag st-info">Re-encode forced (${activeCount} masks)</span>
@@ -4433,7 +4485,7 @@ function renderRedactOverlay() {
             </div>
 
             <div style="padding:7px 12px;border-top:1px solid var(--divider);font-size:10.5px;color:var(--text-muted);">
-              No raw OCR strings enter AccessKit labels, snapshots or logs (D22).
+              No detected text enters accessibility labels, snapshots or logs.
             </div>
           </aside>
         </div>
@@ -4449,7 +4501,7 @@ function renderRedactOverlay() {
             <span class="mono" style="font-size:11.2px;padding:2px 7px;background:var(--code-bg);border:1px solid var(--divider);border-radius:4px;color:${state.redactFilenameMode === 'original' ? 'var(--danger)' : 'var(--link)'};">${esc(fnameExamples[state.redactFilenameMode])}</span>
           </div>
           <div style="display:flex;align-items:center;gap:8px;margin-left:auto;">
-            <span class="mono" style="font-size:10.2px;color:var(--success);">kamadak-exif clean · RedactionPermit #8e4c</span>
+            <span style="font-size:10.6px;color:var(--success);font-weight:550;">Metadata clean · Flattened copy verified</span>
             <button class="btn" data-pb-scene="single">Cancel</button>
             <button class="btn btn-primary" data-pb-scene="single">Flatten &amp; attach</button>
           </div>
@@ -4472,10 +4524,10 @@ function renderPrivacyScene() {
   const highCount = 1 + (state.privTzUnset ? 0 : 1);
 
   const ipRoutes = [
-    { acct: 'wrk', route: 'direct', hsIp: rev ? '198.51.100.42' : '198.51.•••.•••', ts: '09:30 (2m ago)', cc: 'DE', asn: rev ? 'AS64500 Example Telecom ISP' : 'AS••••• (masked ISP)', cls: 'Likely residential/ISP', clsTag: 'st-err', expectVpn: true, note: 'expect_vpn = true → High finding (PA-7). Verify host VPN.' },
-    { acct: 'tor', route: 'tor (arti)', hsIp: rev ? '203.0.113.19' : '203.0.•••.•••', ts: '09:22 (10m ago)', cc: 'SE', asn: rev ? 'AS64512 Example Exit Relay' : 'AS••••• (masked org)', cls: 'Known Tor exit', clsTag: 'st-ok', expectVpn: false, note: 'Isolated slot ready. External check uses a separate exit circuit (D16).' },
-    { acct: 'prv', route: 'proxy-pool', hsIp: rev ? '203.0.113.88' : '203.0.•••.•••', ts: '09:15 (17m ago)', cc: 'NL', asn: rev ? 'AS64513 Example VPN Mesh' : 'AS••••• (masked org)', cls: 'Known VPN', clsTag: 'st-ok', expectVpn: false, note: 'Mullvad nl-ams-wg-001 (10.124.0.93:1080) · fail-closed.' },
-    { acct: 'alt', route: 'proxy-pool', hsIp: 'Hidden (paused)', ts: '2026-12-02', cc: 'SE', asn: '—', cls: 'Masked / offline', clsTag: 'st-muted', expectVpn: false, note: 'Zero sockets open; offline exclusive group hs-home-1.' },
+    { acct: 'wrk', route: 'Direct', hsIp: rev ? '198.51.100.42' : '198.51.•••.•••', ts: '09:30 (2m ago)', cc: 'DE', asn: rev ? 'AS64500 Example Telecom ISP' : 'AS••••• (masked ISP)', cls: 'Likely residential/ISP', clsTag: 'st-err', expectVpn: true, note: 'VPN expected for this account — verify host VPN.' },
+    { acct: 'tor', route: 'Embedded Tor', hsIp: rev ? '203.0.113.19' : '203.0.•••.•••', ts: '09:22 (10m ago)', cc: 'SE', asn: rev ? 'AS64512 Example Exit Relay' : 'AS••••• (masked org)', cls: 'Known Tor exit', clsTag: 'st-ok', expectVpn: false, note: 'Isolated circuit ready. Exit check uses a separate exit circuit.' },
+    { acct: 'prv', route: 'VPN proxy pool', hsIp: rev ? '203.0.113.88' : '203.0.•••.•••', ts: '09:15 (17m ago)', cc: 'NL', asn: rev ? 'AS64513 Example VPN Mesh' : 'AS••••• (masked org)', cls: 'Known VPN', clsTag: 'st-ok', expectVpn: false, note: 'Mullvad nl-ams-wg-001 (10.124.0.93:1080) · fail-closed.' },
+    { acct: 'alt', route: 'VPN proxy pool', hsIp: 'Hidden (paused)', ts: '2026-12-02', cc: 'SE', asn: '—', cls: 'Masked / offline', clsTag: 'st-muted', expectVpn: false, note: 'Zero sockets open; exclusive group hs-home-1.' },
   ];
 
   stage.innerHTML = `
@@ -4483,19 +4535,20 @@ function renderPrivacyScene() {
       <div class="panel-header">
         <div class="ph-title-wrap">
           <span class="ph-title">Privacy dashboard</span>
-          <span class="ph-sub">Zero automatic third-party egress · kyubi-core::privacy_audit</span>
+          <span class="ph-sub">Zero automatic third-party egress · local privacy audit</span>
         </div>
         <span class="st-tag st-err">${highCount} High</span>
         <span class="st-tag st-warn">3 Medium</span>
         <span class="st-tag st-info">2 Info</span>
         <button class="btn btn-sm ${rev ? 'btn-warn' : ''}" data-act="toggle-reveal-ips">${rev ? IC.eyeOff : IC.eye} ${rev ? 'Mask IPs & ASNs' : 'Reveal IPs'}</button>
-        <button class="btn btn-sm" title="privacy::RefreshLocalAudit — zero network traffic">${IC.refresh} Local audit</button>
+        <button class="btn btn-sm" title="Refresh local audit — zero network traffic">${IC.refresh} Local audit</button>
       </div>
       <div class="view-toolbar">
         <div class="chip-tabs">
-          ${[['all', 'All accounts (daily)'], ['wrk', 'WRK'], ['tor', 'TOR'], ['prv', 'PRV'], ['alt', 'ALT']].map(([k, l]) =>
-            `<button class="chip-tab ${state.privAcct === k ? 'active' : ''}" data-priv-acct="${k}">${l}</button>`
-          ).join('')}
+          ${[['all', 'All accounts (daily)'], ['wrk', 'Kai'], ['tor', 'Fox'], ['prv', 'Mira'], ['alt', 'Sage']].map(([k, l]) => {
+            const av = k !== 'all' ? acctAvatar(acctById(k), 14) : '';
+            return `<button class="chip-tab ${state.privAcct === k ? 'active' : ''}" data-priv-acct="${k}">${av}${l}</button>`;
+          }).join('')}
         </div>
         <span class="tb-sep"></span>
         <div class="chip-tabs">
@@ -4503,8 +4556,8 @@ function renderPrivacyScene() {
             `<button class="chip-tab ${state.privSev === k ? 'active' : ''}" data-priv-sev="${k}">${l}</button>`
           ).join('')}
         </div>
-        <span class="mono" style="margin-left:auto;font-size:10.3px;color:var(--text-muted);">
-          ${rev ? 'Auto-remasks on focus loss · never logged (D22)' : 'IPs & ASNs masked by default'}
+        <span style="margin-left:auto;font-size:10.5px;color:var(--text-muted);">
+          ${rev ? 'Auto-remasks on focus loss · never logged' : 'IPs & ASNs masked by default'}
         </span>
       </div>
 
@@ -4513,18 +4566,18 @@ function renderPrivacyScene() {
         <div class="sec-block">
           <div class="sec-head">
             <h3>Per-account network route, IP and country</h3>
-            <span>Homeserver <span class="mono">last_seen_ip</span> + offline IPinfo Lite MMDB &amp; X4BNet CIDR lists (heuristic, not a guarantee)</span>
+            <span>Homeserver last-seen IP + offline IPinfo Lite MMDB &amp; X4BNet CIDR lists (heuristic, not a guarantee)</span>
           </div>
           <table class="data-table">
             <thead>
               <tr>
                 <th>Account</th>
-                <th>Route policy</th>
-                <th>Homeserver last_seen_ip</th>
+                <th>Route</th>
+                <th>Homeserver last seen</th>
                 <th>Country</th>
                 <th>Offline IP class (heuristic)</th>
                 <th>ASN org</th>
-                <th style="text-align:right;">Explicit D16 check</th>
+                <th style="text-align:right;">Exit check</th>
               </tr>
             </thead>
             <tbody>
@@ -4532,8 +4585,8 @@ function renderPrivacyScene() {
                 const ac = acctById(r.acct);
                 return `
                   <tr>
-                    <td><span class="acct-pill" style="--acct-c:var(${ac.colorVar});"><span class="sw"></span>${ac.tag}</span></td>
-                    <td class="mono" style="font-size:11.2px;">${esc(r.route)}</td>
+                    <td><span class="acct-name-cell">${acctAvatar(ac, 18)}<span>${esc(ac.name)}</span></span></td>
+                    <td style="font-size:11.5px;">${esc(r.route)}</td>
                     <td>
                       <div class="mono" style="font-size:11.4px;">${esc(r.hsIp)}</div>
                       <div style="font-size:10.3px;color:var(--text-muted);">${esc(r.ts)}</div>
@@ -4547,7 +4600,7 @@ function renderPrivacyScene() {
                     <td style="text-align:right;">
                       ${r.acct === 'alt'
                         ? '<span class="mono" style="font-size:10.5px;color:var(--text-disabled);">offline</span>'
-                        : `<button class="btn btn-sm" title="Single-account explicit check through kyubi-net (D16)">Check exit IP</button>`}
+                        : `<button class="btn btn-sm" title="Explicit single-account exit check through this account's route">Check exit IP</button>`}
                     </td>
                   </tr>
                 `;
@@ -4555,9 +4608,9 @@ function renderPrivacyScene() {
             </tbody>
           </table>
           <div style="display:flex;align-items:center;gap:12px;margin-top:7px;font-size:11px;color:var(--text-muted);flex-wrap:wrap;">
-            <span>Pinned home-ASN warning (<span class="mono">privacy.flagged_asns</span>, sealed D32): <strong style="color:var(--text);">${state.privFlagHomeAsn ? '1 ASN watched' : 'off'}</strong></span>
+            <span>Pinned home-ASN watch (encrypted local config): <strong style="color:var(--text);">${state.privFlagHomeAsn ? '1 ASN watched' : 'off'}</strong></span>
             <span>·</span>
-            <span>Loopback / RFC 1918 reverse-proxy IPs map to <span class="mono">MaskedOrPrivate</span>, never residential.</span>
+            <span>Loopback / private reverse-proxy IPs map to <strong>Masked / private</strong>, never residential.</span>
             <button class="btn btn-sm" style="margin-left:auto;" data-pb-scene="vpn">Configure VPN proxy pools</button>
           </div>
         </div>
@@ -4566,29 +4619,29 @@ function renderPrivacyScene() {
         <div class="sec-block">
           <div class="sec-head">
             <h3>Cross-account linkage &amp; same-homeserver separation</h3>
-            <span>Compared via ephemeral opaque IDs in <span class="mono">kyubi-core::privacy_audit</span></span>
+            <span>Evaluated locally without sharing identifiers</span>
           </div>
           <div class="audit-row">
             <div class="audit-bar" style="background:var(--warning);"></div>
             <div class="audit-body">
               <div class="audit-title">
                 <span class="st-tag st-warn">Medium</span>
-                <span>Same homeserver (<span class="mono">PA-1</span>): PRV and ALT share one server</span>
-                <span class="acct-pill" style="--acct-c:var(--acct-3);"><span class="sw"></span>PRV</span>
-                <span class="acct-pill" style="--acct-c:var(--acct-4);"><span class="sw"></span>ALT</span>
+                <span>Same homeserver: Mira and Sage share one server</span>
+                ${acctAvatar(acctById('prv'), 16)}
+                ${acctAvatar(acctById('alt'), 16)}
               </div>
-              <div class="audit-desc">Startup jitter alone does not hide overlapping /sync loops, laptop sleep/wake gaps or typing pauses. Visible to: <strong>homeserver operator</strong>.</div>
+              <div class="audit-desc">Startup jitter alone does not hide overlapping sync loops, laptop sleep/wake gaps or typing pauses. Visible to: <strong>homeserver operator</strong>.</div>
               <div class="audit-meta">
-                <span>Exclusive group <span class="mono">hs-home-1</span> active (<span class="mono">PA-4</span>): <strong>PRV Live</strong> · <strong>ALT Paused</strong> · randomized cooldown <strong>18 min</strong> (alternating rapidly still creates anti-correlation).</span>
+                <span>Exclusive group <span class="mono">hs-home-1</span> active: <strong>Mira Live</strong> · <strong>Sage Paused</strong> · randomized cooldown <strong>18 min</strong> (alternating rapidly still creates anti-correlation).</span>
               </div>
             </div>
             <div class="audit-acts">
-              <select class="pb-select" style="background:var(--surface-raised);color:var(--text);border-color:var(--divider);" aria-label="ALT start mode" data-start-mode="alt">
-                <option value="paused" ${state.privStartModes.alt === 'paused' ? 'selected' : ''}>ALT: paused</option>
-                <option value="on_demand" ${state.privStartModes.alt === 'on_demand' ? 'selected' : ''}>ALT: on_demand (30m)</option>
-                <option value="auto" ${state.privStartModes.alt === 'auto' ? 'selected' : ''}>ALT: auto</option>
+              <select class="pb-select" style="background:var(--surface-raised);color:var(--text);border-color:var(--divider);" aria-label="Sage start mode" data-start-mode="alt">
+                <option value="paused" ${state.privStartModes.alt === 'paused' ? 'selected' : ''}>Sage: Paused</option>
+                <option value="on_demand" ${state.privStartModes.alt === 'on_demand' ? 'selected' : ''}>Sage: On demand (30m)</option>
+                <option value="auto" ${state.privStartModes.alt === 'auto' ? 'selected' : ''}>Sage: Auto-connect</option>
               </select>
-              <button class="btn btn-sm">Switch to ALT</button>
+              <button class="btn btn-sm">Switch to Sage</button>
             </div>
           </div>
           <div class="audit-row">
@@ -4596,9 +4649,9 @@ function renderPrivacyScene() {
             <div class="audit-body">
               <div class="audit-title">
                 <span class="st-tag st-info">Info</span>
-                <span>Local key pooling active inside profile <span class="mono">daily</span> (D46)</span>
+                <span>Local key pooling active inside profile <span class="mono">daily</span></span>
               </div>
-              <div class="audit-desc">Decrypts locally without copying Megolm keys. Replying, quoting, reacting, pinning or reporting a pooled message asks first. Move unlinkable identities to separate profiles (D37).</div>
+              <div class="audit-desc">Decrypts locally without copying Megolm keys. Replying, quoting, reacting, pinning or reporting a pooled message asks first. Move unlinkable identities to separate profiles.</div>
             </div>
             <div class="audit-acts"><button class="btn btn-sm">Profile settings</button></div>
           </div>
@@ -4616,7 +4669,7 @@ function renderPrivacyScene() {
                 <div class="audit-bar" style="background:var(--warning);"></div>
                 <div class="audit-body">
                   <div class="audit-title"><span class="st-tag st-warn">Medium</span><span>OAuth/MAS device display name exposed</span></div>
-                  <div class="audit-desc">Flagged by <span class="mono">device_name::check_typed</span> on <strong>WRK</strong>: contains browser/OS string from earlier web login.</div>
+                  <div class="audit-desc">Flagged on <strong>Kai</strong>: contains browser/OS string from earlier web login.</div>
                 </div>
                 <div class="audit-acts">
                   <button class="btn btn-sm btn-primary" data-act="clear-mas">Clear name</button>
@@ -4626,14 +4679,14 @@ function renderPrivacyScene() {
             ` : `
               <div class="audit-row">
                 <div class="audit-bar" style="background:var(--success);"></div>
-                <div class="audit-body"><div class="audit-title"><span class="st-tag st-ok">Ok</span><span>All WRK device names cleared or neutral</span></div></div>
+                <div class="audit-body"><div class="audit-title"><span class="st-tag st-ok">Ok</span><span>All Kai device names cleared or neutral</span></div></div>
               </div>
             `}
             <div class="audit-row">
               <div class="audit-bar" style="background:var(--warning);"></div>
               <div class="audit-body">
                 <div class="audit-title"><span class="st-tag st-warn">Medium</span><span>1 stale unverified session (114 days)</span></div>
-                <div class="audit-desc"><strong>PRV</strong> · Last seen 2026-08-17. Remove via UIAA or OAuth management URL.</div>
+                <div class="audit-desc"><strong>Mira</strong> · Last seen 2026-08-17. Remove via account settings or OAuth management URL.</div>
               </div>
               <div class="audit-acts"><button class="btn btn-sm btn-danger">Remove</button></div>
             </div>
@@ -4649,22 +4702,22 @@ function renderPrivacyScene() {
               <div class="audit-row">
                 <div class="audit-bar" style="background:var(--danger);"></div>
                 <div class="audit-body">
-                  <div class="audit-title"><span class="st-tag st-err">High</span><span>Carry-over <span class="mono">m.tz</span> timezone on server (<span class="mono">PA-3</span>)</span></div>
-                  <div class="audit-desc"><strong>WRK</strong> publishes an IANA zone while <span class="mono">publish_timezone = false</span>. Pinpoints city/region.</div>
+                  <div class="audit-title"><span class="st-tag st-err">High</span><span>Carry-over timezone (<span class="mono">m.tz</span>) on server</span></div>
+                  <div class="audit-desc"><strong>Kai</strong> publishes an IANA timezone while timezone publishing is off. Pinpoints city/region.</div>
                 </div>
                 <div class="audit-acts"><button class="btn btn-sm btn-primary" data-act="unset-tz">Unset m.tz</button></div>
               </div>
             ` : `
               <div class="audit-row">
                 <div class="audit-bar" style="background:var(--success);"></div>
-                <div class="audit-body"><div class="audit-title"><span class="st-tag st-ok">Ok</span><span><span class="mono">m.tz</span> removed via <span class="mono">delete_profile_field</span></span></div></div>
+                <div class="audit-body"><div class="audit-title"><span class="st-tag st-ok">Ok</span><span>Timezone (<span class="mono">m.tz</span>) removed from server profile</span></div></div>
               </div>
             `}
             <div class="audit-row">
               <div class="audit-bar" style="background:var(--link);"></div>
               <div class="audit-body">
                 <div class="audit-title"><span class="st-tag st-info">Info</span><span>1 bound email 3PID · identity server unset</span></div>
-                <div class="audit-desc"><strong>WRK</strong>: <span class="mono">${rev ? 'kai@work.example' : 'k•••@w•••.example'}</span> (sole password-recovery address). 2 per-room profile overrides found.</div>
+                <div class="audit-desc"><strong>Kai</strong>: <span class="mono">${rev ? 'kai@work.example' : 'k•••@w•••.example'}</span> (sole password-recovery address). 2 per-room profile overrides found.</div>
               </div>
               <div class="audit-acts"><button class="btn btn-sm">Inspect</button></div>
             </div>
@@ -4681,8 +4734,8 @@ function renderPrivacyScene() {
             <div class="audit-row">
               <div class="audit-bar" style="background:var(--warning);"></div>
               <div class="audit-body">
-                <div class="audit-title"><span class="st-tag st-warn">Medium</span><span>Public read receipts (<span class="mono">m.read</span>) enabled in 1 room</span></div>
-                <div class="audit-desc"><strong>WRK</strong> · <span class="mono">#releases</span> overrides <span class="mono">privacy.receipts = private</span>.</div>
+                <div class="audit-title"><span class="st-tag st-warn">Medium</span><span>Public read receipts enabled in 1 room</span></div>
+                <div class="audit-desc"><strong>Kai</strong> · <strong>Releases</strong> overrides private read receipts.</div>
               </div>
               <div class="audit-acts"><button class="btn btn-sm" data-act="restore-read">Restore safe default</button></div>
             </div>
@@ -4690,8 +4743,8 @@ function renderPrivacyScene() {
           <div class="audit-row">
             <div class="audit-bar" style="background:var(--success);"></div>
             <div class="audit-body">
-              <div class="audit-title"><span class="st-tag st-ok">Ok</span><span>Windows screen-capture exclusion on (D42) · File logging off (D22) · Calls pinned off for proxied accounts (D48)</span></div>
-              <div class="audit-desc">Attachment <span class="mono">filename_mode = hash</span> note: deterministic content hashes link identical processed files across rooms.</div>
+              <div class="audit-title"><span class="st-tag st-ok">Ok</span><span>Windows screen-capture exclusion on · File logging off · Calls disabled for proxied accounts</span></div>
+              <div class="audit-desc">Outbound attachment filename mode is set to content hash: identical processed files share a name across rooms.</div>
             </div>
           </div>
         </div>
@@ -4708,11 +4761,11 @@ function renderVpnScene() {
   stage.className = '';
   const rev = state.vpnRevealIps;
   const policies = [
-    ['tor', 'Embedded Tor', 'Isolated arti handle per account (D6). Fails closed.'],
-    ['tor-external', 'External Tor', 'Random SOCKS5 credentials (IsolateSOCKSAuth).'],
+    ['tor', 'Embedded Tor', 'Isolated Tor handle per account. Fails closed.'],
+    ['tor-external', 'External Tor', 'Random SOCKS5 credentials per account.'],
     ['proxy', 'Static proxy', 'Single explicit socks5h://<ip>:<port> URL.'],
     ['proxy-pool', 'VPN proxy pool', 'Sticky, disjoint internal SOCKS5 exits per account.'],
-    ['direct', 'Direct', 'no_proxy() — relies on host VPN if any.'],
+    ['direct', 'Direct', 'No proxy — relies on host VPN if any.'],
   ];
 
   stage.innerHTML = `
@@ -4720,9 +4773,9 @@ function renderVpnScene() {
       <div class="panel-header">
         <div class="ph-title-wrap">
           <span class="ph-title">Network routing &amp; VPN proxy pools</span>
-          <span class="ph-sub">Provider-agnostic Route::UserProxy · NetworkPolicy::Proxy (EG-6)</span>
+          <span class="ph-sub">Provider-agnostic per-account SOCKS5 proxy pools</span>
         </div>
-        <span class="st-tag st-warn">Non-anonymous · calls blocked (D48)</span>
+        <span class="st-tag st-warn">Non-anonymous · calls disabled</span>
         <span class="st-tag st-ok">socks5h:// remote DNS only</span>
         <button class="btn btn-sm" data-act="toggle-vpn-ips">${rev ? IC.eyeOff : IC.eye} ${rev ? 'Mask IPs' : 'Reveal IPs'}</button>
       </div>
@@ -4731,7 +4784,7 @@ function renderVpnScene() {
         <div class="notice-strip warn">
           <span style="color:var(--warning);flex-shrink:0;">${IC.warn}</span>
           <div>
-            <strong>Honest threat model:</strong> VPN SOCKS5 proxy pools separate exit IPs seen by homeservers and fail closed when the tunnel drops, <strong>but your VPN provider still sees every account through one tunnel</strong>. The entry server terminates WireGuard and sees destination hostnames (SNI / SOCKS5 target) unless combined with WireGuard multihop. Rejected when <span class="mono">network.require_tor = true</span>.
+            <strong>Honest threat model:</strong> VPN SOCKS5 proxy pools separate exit IPs seen by homeservers and fail closed when the tunnel drops, <strong>but your VPN provider still sees every account through one tunnel</strong>. The entry server terminates WireGuard and sees destination hostnames (SNI / SOCKS5 target) unless combined with WireGuard multihop. Rejected when Tor-only mode is enabled.
           </div>
         </div>
 
@@ -4751,7 +4804,7 @@ function renderVpnScene() {
           <div class="notice-strip err" style="align-items:center;">
             <span style="color:var(--danger);flex-shrink:0;">${IC.warn}</span>
             <div style="flex:1;">
-              <strong>Fail-closed on WRK:</strong> Proxy exit <span class="mono">ch-zur-wg-002</span> unreachable (<span class="mono">PP-3</span> — never falls back to <span class="mono">direct</span> or gateway). Tunnel gateway <span class="mono">10.1.0.1:1080</span> still responds, so only this relay is offline.
+              <strong>Fail-closed on Kai:</strong> Proxy exit <span class="mono">ch-zur-wg-002</span> unreachable — never falls back to direct or gateway. Tunnel gateway <span class="mono">10.1.0.1:1080</span> still responds, so only this relay is offline.
             </div>
             <button class="btn btn-sm btn-primary" data-act="reroll-offline">Re-roll offline relay</button>
           </div>
@@ -4759,14 +4812,14 @@ function renderVpnScene() {
 
         <div class="sec-block">
           <div class="sec-head">
-            <h3>Sticky disjoint account assignments (<span class="mono">PP-1</span>, <span class="mono">PP-2</span>)</h3>
-            <span>Drawn without replacement in <span class="mono">kyubi-core::egress</span> — never rotated per request</span>
+            <h3>Sticky disjoint account assignments</h3>
+            <span>Drawn without replacement — never rotated per request</span>
           </div>
           <div style="display:flex;align-items:center;gap:10px;padding:7px 0 9px;font-size:11.6px;flex-wrap:wrap;">
             <span>Rotation:</span>
             <div class="chip-tabs">
-              <button class="chip-tab ${state.vpnRotate === 'manual' ? 'active' : ''}" data-vpn-rot="manual">manual (default)</button>
-              <button class="chip-tab ${state.vpnRotate === 'on_restart' ? 'active' : ''}" data-vpn-rot="on_restart">on_restart</button>
+              <button class="chip-tab ${state.vpnRotate === 'manual' ? 'active' : ''}" data-vpn-rot="manual">Manual (default)</button>
+              <button class="chip-tab ${state.vpnRotate === 'on_restart' ? 'active' : ''}" data-vpn-rot="on_restart">On restart</button>
             </div>
             <span class="tb-sep"></span>
             <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
@@ -4798,7 +4851,7 @@ function renderVpnScene() {
                 const cidr = row.provider === 'mullvad' ? '10.124.0.0/16' : '10.1.0.0/16';
                 return `
                   <tr>
-                    <td><span class="acct-pill" style="--acct-c:var(${ac.colorVar});"><span class="sw"></span>${ac.tag}</span></td>
+                    <td><span class="acct-name-cell">${acctAvatar(ac, 18)}<span>${esc(ac.name)}</span></span></td>
                     <td class="mono">${esc(row.provider)}</td>
                     <td class="mono" style="font-weight:600;">${esc(row.relay)}</td>
                     <td><span class="mono">${esc(row.country)}</span> · ${esc(row.city)}</td>
@@ -4918,7 +4971,7 @@ function renderThemingScene() {
             <pre class="code-block" style="margin-top:8px;font-size:10.9px;">${esc(tomlSnippets[state.style])}</pre>
           </div>
           <div>
-            <div class="sec-head"><h3>Contrast &amp; anti-spoofing validator</h3><span class="mono">BC-1..BC-5</span></div>
+            <div class="sec-head"><h3>Contrast &amp; anti-spoofing validator</h3><span>Contrast audit</span></div>
             <table class="data-table" style="margin-top:4px;font-size:11.3px;">
               <thead><tr><th>Pair / stop</th><th>Ratio</th><th>Result</th></tr></thead>
               <tbody>
@@ -4940,12 +4993,12 @@ function renderThemingScene() {
 
     <section class="tab-group" style="--panel-c:var(--acct-1);flex:0.85;">
       <div class="group-tabs">
-        <div class="g-tab active" style="--tab-c:var(--acct-1);"><span class="sb-dot" style="--acct-c:var(--acct-1);"></span><span>#rust-verus</span><span class="g-tab-tag">WRK</span></div>
-        <div class="g-tab preview" style="--tab-c:var(--acct-2);"><span class="sb-dot" style="--acct-c:var(--acct-2);"></span><span class="g-tab-title">Sora</span><span class="g-tab-tag">TOR</span></div>
+        <div class="g-tab active" style="--tab-c:var(--acct-1);">${acctAvatar(acctById('wrk'), 15)}<span>Rust &amp; Verus</span></div>
+        <div class="g-tab preview" style="--tab-c:var(--acct-2);">${acctAvatar(acctById('tor'), 15)}<span class="g-tab-title">Sora</span></div>
       </div>
       <div class="panel-header">
         <div class="ph-title-wrap">
-          <span class="acct-pill" style="--acct-c:var(--acct-1);"><span class="sw"></span>WRK</span>
+          ${acctAvatar(acctById('wrk'), 18)}
           <span class="ph-title">Live preview</span>
         </div>
         <span class="enc-badge">${IC.lock} Encrypted</span>
@@ -4956,7 +5009,7 @@ function renderThemingScene() {
       <div class="composer-wrap">
         <div class="composer-bar">
           <span style="color:var(--success);display:inline-flex;">${IC.lock}</span>
-          <input class="composer-input" type="text" placeholder="Press any button in Iron 98 for 1 px shift_y press…" readonly>
+          <input class="composer-input" type="text" placeholder="${esc(T().sendEnc(acctById('wrk').mxid, roomComposerTarget(previewRoom)))}" readonly>
           <button class="btn btn-sm">Send</button>
         </div>
       </div>
@@ -4982,7 +5035,7 @@ function renderI18nScene() {
           <span class="ph-title">Internationalisation &amp; localisation</span>
           <span class="ph-sub">Project Fluent (.ftl) + ICU4X 2.4 · compile-time checked semantic IDs</span>
         </div>
-        <span class="st-tag st-ok">Wire barrier enforced (D23 / AT-5)</span>
+        <span class="st-tag st-ok">Wire barrier enforced</span>
       </div>
       <div class="view-toolbar">
         <span style="font-size:11.6px;font-weight:600;">Live UI locale (<span class="mono">appearance.language</span>):</span>
@@ -5053,9 +5106,9 @@ room-unread-count = { $count -&gt;
         <div class="grid-3">
           <div class="opt-tile" style="cursor:default;">
             <div class="opt-tile-title"><span>SOV inline GPUI (Element) slots</span><span class="st-tag st-info">no slicing</span></div>
-            <div class="opt-tile-sub" style="margin-top:6px;line-height:1.8;">
-              <div><strong>en:</strong> Sent by <span class="acct-pill" style="--acct-c:var(--acct-1);"><span class="sw"></span>WRK</span> in <span class="mono">#rust-verus</span></div>
-              <div><strong>ja:</strong> <span class="mono">#rust-verus</span> で <span class="acct-pill" style="--acct-c:var(--acct-1);"><span class="sw"></span>WRK</span> が送信</div>
+            <div class="opt-tile-sub" style="margin-top:6px;line-height:1.9;">
+              <div><strong>en:</strong> Sent by <span class="acct-name-cell" style="display:inline-flex;vertical-align:middle;">${acctAvatar(acctById('wrk'), 15)}<span>Kai</span></span> in <strong>Rust &amp; Verus</strong></div>
+              <div><strong>ja:</strong> <strong>Rust &amp; Verus</strong> で <span class="acct-name-cell" style="display:inline-flex;vertical-align:middle;">${acctAvatar(acctById('wrk'), 15)}<span>Kai</span></span> が送信</div>
             </div>
           </div>
           <div class="opt-tile" style="cursor:default;">
@@ -5117,7 +5170,7 @@ function renderPluginsScene() {
         <div class="sec-block">
           <div class="sec-head">
             <h3>Installed local WASM components</h3>
-            <span>Manual local install only — no marketplace or auto-updater (D16)</span>
+            <span>Manual local install only — no marketplace or auto-updater</span>
           </div>
           <table class="data-table">
             <thead><tr><th>Component</th><th>Isolation</th><th>RAM / Fuel</th><th>State</th></tr></thead>
@@ -5132,8 +5185,8 @@ function renderPluginsScene() {
                 <td><span class="st-tag st-ok">Active</span></td>
               </tr>
               <tr>
-                <td><strong>standup-summarizer</strong><div class="mono" style="font-size:10px;color:var(--text-muted);">per-account sandbox (D11)</div></td>
-                <td class="mono" style="font-size:10.6px;">2 instances (WRK, PRV)</td>
+                <td><strong>standup-summarizer</strong><div class="mono" style="font-size:10px;color:var(--text-muted);">per-account sandbox</div></td>
+                <td style="font-size:11px;">2 instances (Kai, Mira)</td>
                 <td>
                   <span class="meter-bar"><span class="meter-fill" style="width:52%;"></span></span>
                   <span class="mono" style="font-size:10px;color:var(--text-muted);"> 19 / 50 ms budget</span>
@@ -5218,7 +5271,7 @@ function renderPluginsScene() {
         }).join('')}
 
         <div style="margin-top:12px;padding:8px 10px;background:var(--code-bg);border:1px solid var(--divider);border-radius:var(--r-control);font-size:10.8px;color:var(--text-muted);line-height:1.42;">
-          <strong style="color:var(--text);">Never exposed to any plugin:</strong> <span class="mono">matrix_sdk::Client</span>, Megolm/Olm stores, OS keyring, OAuth tokens, Tor SOCKS credentials, raw filesystem, unredacted log buffer, or other profiles' accounts (D37).
+          <strong style="color:var(--text);">Never exposed to any plugin:</strong> <span class="mono">matrix_sdk::Client</span>, Megolm/Olm stores, OS keyring, OAuth tokens, Tor SOCKS credentials, raw filesystem, unredacted log buffer, or other profiles' accounts.
         </div>
       </div>
     </section>
@@ -5233,14 +5286,14 @@ function renderStatusbar() {
   const foc = focusedRoom();
   const ac = acctById(foc.acct);
   const ctxLabel = {
-    single: 'Timeline', split: 'Timeline', threads: 'ThreadInbox',
-    redact: 'ImageRedact', tasks: 'Tasks', privacy: 'PrivacyDashboard',
-    vpn: 'NetworkSettings', theming: 'ThemeStudio', i18n: 'LocaleSettings', plugins: 'PluginManager',
+    single: 'Timeline', split: 'Timeline', threads: 'Thread inbox',
+    redact: 'Image redaction', tasks: 'Tasks', privacy: 'Privacy',
+    vpn: 'Network', theming: 'Themes', i18n: 'Language', plugins: 'Plugins',
   }[state.scene] || 'Workspace';
 
   document.getElementById('statusbar').innerHTML = `
     <span class="ctx-badge">${esc(ctxLabel)}</span>
-    <span class="mono truncate" style="color:var(--text);">${esc(foc.alias)}</span>
+    <span class="truncate" style="color:var(--text);font-weight:550;">${esc(foc.alias || foc.name)}</span>
     <span class="mono" style="color:var(--text-muted);">${esc(ac.mxid)}</span>
     <span style="display:inline-flex;gap:6px;align-items:center;">
       <span><span class="kbd">space</span> menu</span>
@@ -5251,9 +5304,8 @@ function renderStatusbar() {
     <button class="sb-pill err" data-pb-scene="privacy" title="Open privacy dashboard (space p d)">${IC.shield} ${esc(t.privacyBtn)}</button>
     <div class="sb-right">
       ${ACCOUNTS.map(a => `
-        <span class="sb-acct" style="color:${a.status === 'paused' ? 'var(--text-disabled)' : 'var(--text-muted)'};">
-          <span class="sb-dot" style="--acct-c:var(${a.colorVar});${a.status === 'paused' ? 'opacity:0.45;' : ''}"></span>
-          <strong style="color:${a.status === 'paused' ? 'var(--text-muted)' : 'var(--text)'};">${esc(a.tag)}</strong>
+        <span class="sb-acct" style="color:${a.status === 'paused' ? 'var(--text-disabled)' : 'var(--text-muted)'};${a.status === 'paused' ? 'opacity:0.6;' : ''}" title="${esc(a.name)} (${esc(a.mxid)}) · ${esc(a.statusText)}">
+          ${acctAvatar(a, 14)}
           <span>${esc(a.statusText)}</span>
         </span>
       `).join('')}
@@ -5315,13 +5367,14 @@ function renderOverlays() {
           <div style="padding:4px 0;">
             ${THREAD_INBOX.slice(0, 4).map((th, i) => {
               const ac = acctById(th.acct);
+              const pol = state.threadPolicies[th.id] || th.policy;
               return `
                 <div class="pal-row ${i === 0 ? 'sel' : ''}" data-open-thread="${th.id}">
                   <div style="display:flex;align-items:center;gap:8px;min-width:0;">
-                    <span class="acct-pill" style="--acct-c:var(${ac.colorVar});"><span class="sw"></span>${ac.tag}</span>
+                    ${acctAvatar(ac, 18)}
                     <div style="min-width:0;">
                       <div class="truncate" style="font-weight:600;">${esc(th.localNick || th.title)}</div>
-                      <div class="pal-id">${esc(th.roomName)} · ${esc(th.policy)} · last ${esc(th.ts)}</div>
+                      <div class="pal-id">${esc(th.roomName)} · ${esc(POL_LABEL[pol] || pol)} · last ${esc(th.ts)}</div>
                     </div>
                   </div>
                   ${th.unread ? `<span class="count-pill ${th.mention ? 'mention' : ''}">${th.unread}</span>` : ''}
@@ -5335,22 +5388,22 @@ function renderOverlays() {
   } else if (state.overlay === 'whichkey') {
     const groups = [
       ['w v', 'New empty split right'],
-      ['w s', 'Save layout perspective'],
-      ['w o', 'Open perspective'],
+      ['w s', 'Save layout'],
+      ['w o', 'Open saved layout'],
       ['d h', 'Toggle left dock'],
       ['n s', 'Reveal focused room'],
       ['n m', 'Toggle multi-select'],
-      ['o h', 'Open Thread Inbox'],
-      ['o t', 'Open Tasks dock'],
+      ['o h', 'Open thread inbox'],
+      ['o t', 'Open tasks dock'],
       ['p d', 'Privacy dashboard'],
       ['p r', 'Toggle reveal IPs'],
-      ['l t', 'Point target link'],
+      ['l t', 'Point target split'],
       ['s', 'Space switcher popover'],
     ];
     root.innerHTML = `
       <div class="whichkey-box" role="dialog" aria-label="Which-key menu">
         <div style="display:flex;align-items:center;justify-content:space-between;font-size:12px;">
-          <div><span class="kbd" style="background:var(--accent);color:var(--on-accent);border-color:var(--accent);">space</span> <strong style="margin-left:6px;">Leader menu</strong> <span style="color:var(--text-muted);margin-left:6px;">1 s timeout · vim-like preset (D28)</span></div>
+          <div><span class="kbd" style="background:var(--accent);color:var(--on-accent);border-color:var(--accent);">space</span> <strong style="margin-left:6px;">Leader menu</strong> <span style="color:var(--text-muted);margin-left:6px;">1 s timeout · vim-like preset</span></div>
           <button class="icon-btn" data-close-overlay="1">${IC.x}</button>
         </div>
         <div class="wk-grid">
@@ -5360,7 +5413,7 @@ function renderOverlays() {
     `;
   } else if (state.overlay === 'hints') {
     const tags = [
-      ['aa', 52, 20], ['ab', 52, 76], ['ac', 52, 132], ['ad', 52, 188],
+      ['aa', 52, 20], ['ab', 52, 58], ['ac', 52, 96], ['ad', 52, 134],
       ['ns', 52, 266], ['sa', 98, 12], ['st', 170, 12], ['sm', 218, 12],
       ['r1', 166, 62], ['r2', 194, 62], ['th', 222, 82],
       ['a', 86, 330], ['b', 86, 860], ['ma', 86, 780], ['mb', 86, 1360],
@@ -5445,8 +5498,8 @@ function sendComposer(spec) {
   const rm = ROOMS[rkey];
   const ac = acctById(rm.acct);
   rm.messages.push({
-    sender: ac.label === 'Work' ? 'Kai' : (ac.label === 'Field' ? 'Fox' : (ac.label === 'Personal' ? 'Mira' : 'Sage')),
-    init: ac.letter,
+    sender: ac.name,
+    init: ac.initials,
     color: `var(${ac.colorVar})`,
     time: '09:34',
     own: true,
@@ -5462,7 +5515,7 @@ function sendComposer(spec) {
 }
 
 document.addEventListener('click', (e) => {
-  const el = e.target.closest('[data-pb-scene],[data-persp],[data-open-overlay],[data-close-overlay],[data-act],[data-acct-chip],[data-space-btn],[data-open-room],[data-split-room],[data-toggle-th],[data-toggle-sub],[data-open-thread],[data-focus-tab],[data-close-tab],[data-set-target],[data-toggle-members],[data-promote-tab],[data-fill-empty],[data-focus-group],[data-csend],[data-task-filter],[data-task-acct],[data-toggle-tpause],[data-inbox-tab],[data-set-pol],[data-sel-rf],[data-toggle-rf],[data-fname-mode],[data-priv-acct],[data-priv-sev],[data-vpn-pol],[data-vpn-rot],[data-reroll-row],[data-pick-theme],[data-pick-style],[data-pick-locale],[data-toggle-cap]');
+  const el = e.target.closest('[data-pb-scene],[data-open-overlay],[data-close-overlay],[data-act],[data-acct-chip],[data-space-btn],[data-open-room],[data-split-room],[data-toggle-th],[data-toggle-sub],[data-open-thread],[data-focus-tab],[data-close-tab],[data-set-target],[data-toggle-members],[data-promote-tab],[data-fill-empty],[data-focus-group],[data-csend],[data-task-filter],[data-task-acct],[data-toggle-tpause],[data-inbox-tab],[data-set-pol],[data-sel-rf],[data-toggle-rf],[data-fname-mode],[data-priv-acct],[data-priv-sev],[data-vpn-pol],[data-vpn-rot],[data-reroll-row],[data-pick-theme],[data-pick-style],[data-pick-locale],[data-toggle-cap]');
   if (!el) return;
 
   if (el.dataset.closeOverlay && (e.target === el || el.tagName === 'BUTTON' || el.classList.contains('pal-row'))) {
@@ -5478,22 +5531,6 @@ document.addEventListener('click', (e) => {
   }
   if (el.dataset.openOverlay) {
     state.overlay = state.overlay === el.dataset.openOverlay ? 'none' : el.dataset.openOverlay;
-    render();
-    return;
-  }
-  if (el.dataset.persp) {
-    const p = Number(el.dataset.persp);
-    state.perspective = p;
-    if (p === 1) applyScenePreset('split');
-    else if (p === 2) applyScenePreset('single');
-    else {
-      state.scene = 'single';
-      state.browsedAccts = ['prv'];
-      state.browsedSpaces = ['prv:home'];
-      state.groups = [{ id: 'g1', tabs: [{ key: 'prv:family', preview: false }], activeIdx: 0, membersOpen: true }];
-      state.focusedGroup = 'g1'; state.targetGroup = 'g1';
-    }
-    state.perspective = p;
     render();
     return;
   }
