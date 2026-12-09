@@ -1,0 +1,532 @@
+# Proposal: Suzuri
+
+One of the competing design-language proposals listed in
+[design-language.md](../../../design-language.md); none has been chosen
+([Q117](../../../open-questions.md#for-the-user)). *Suzuri* (硯,
+Japanese inkstone) introduces a new mineral-basalt palette paired with
+seal amber-copper and kingfisher teal, and updates Kyubi's full UI
+architecture for all nine exploratory plans written on 2026-12-08 and
+2026-12-09 under [docs/plans/](../../../plans/README.md), alongside
+optional hashed and random attachment filenames in
+[privacy-and-security.md](../../../privacy-and-security.md#file-names-bodies-and-generated-text).
+
+Status: **proposed**, 2026-12-09. No code depends on it, no accepted
+decision record has been amended, and no candidate question from the
+exploratory plans has been assigned a `Q`-number yet. The workspace
+still draws with the placeholder colours in
+`crates/kyubi-ui/src/theme.rs`.
+
+## Contents
+
+- [Files](#files)
+- [The idea](#the-idea)
+- [How each new plan appears in the UI](#how-each-new-plan-appears-in-the-ui)
+- [Mascot and marks](#mascot-and-marks)
+- [Colour](#colour)
+- [Type](#type)
+- [Chrome rules](#chrome-rules)
+- [Mockup and screenshots](#mockup-and-screenshots)
+- [Who made what](#who-made-what)
+
+## Files
+
+| Path | What it is |
+|---|---|
+| [themes/kyubi-dark.toml](themes/kyubi-dark.toml) | Candidate `kyubi-dark` semantic tokens (WCAG 2.2 AA) |
+| [themes/kyubi-light.toml](themes/kyubi-light.toml) | Candidate `kyubi-light` semantic tokens (WCAG 2.2 AA) |
+| [themes/kyubi-high-contrast-dark.toml](themes/kyubi-high-contrast-dark.toml) | Candidate `kyubi-high-contrast-dark` semantic tokens (WCAG 2.2 AAA) |
+| [themes/kyubi-high-contrast-light.toml](themes/kyubi-high-contrast-light.toml) | Candidate `kyubi-high-contrast-light` semantic tokens (WCAG 2.2 AAA) |
+| [themes/suzuri-floating-cards.toml](themes/suzuri-floating-cards.toml) | Illustrative child theme overriding radii, panel gap and bubble messages via `inherits` ([runtime-theming.md](../../../plans/runtime-theming.md)) |
+| [themes/iron-98.toml](themes/iron-98.toml) | Illustrative faux-3D bevel child theme using GPUI 0.3.14 `inset: true` shadows, folder tabs and a 2-stop gradient header |
+| [mockups/workspace.html](mockups/workspace.html) | Self-contained, offline interactive HTML mockup covering all ten workspace and plan scenes, all four colour themes, four live runtime style recipes, live locale switching and keyboard overlays |
+| [mockups/workspace-dark.png](mockups/workspace-dark.png) | Default single room, G2 navigator, auto-hidden tab bar, inline per-panel members (`kyubi-dark`, `1440 × 900`) |
+| [mockups/workspace-light.png](mockups/workspace-light.png) | Default single room in `kyubi-light` (`1440 × 900`) |
+| [mockups/workspace-hc-dark.png](mockups/workspace-hc-dark.png) | Default single room in `kyubi-high-contrast-dark` (`1440 × 900`) |
+| [mockups/workspace-hc-light.png](mockups/workspace-hc-light.png) | Default single room in `kyubi-high-contrast-light` (`1440 × 900`) |
+| [mockups/workspace-split-dark.png](mockups/workspace-split-dark.png) | Multi-account split with `On screen` list, preview tab bar, hidden single-panel tab bar, target beacon and panel-local overlay member drawer |
+| [mockups/workspace-split-multi.png](mockups/workspace-split-multi.png) | Widened `170 px` icon+label vertical space rail and additive `ctrl-click` multi-select (`WRK` + `TOR` grouped sections) |
+| [mockups/workspace-threads-dark.png](mockups/workspace-threads-dark.png) | Sidebar thread branches, cross-room `ThreadInbox`, standalone `Thread` panel and open 4-level/5-variant policy menu |
+| [mockups/workspace-redact-dark.png](mockups/workspace-redact-dark.png) | Pre-send image redaction editor (solid, blur, mosaic, crop, blur-on-text warning, local/remote scan actions) and outbound filename mode selector |
+| [mockups/workspace-tasks-dark.png](mockups/workspace-tasks-dark.png) | Bottom-dock unified `Tasks` view with HTTP 429 countdown, expanded batch rows and honest capability controls |
+| [mockups/workspace-privacy-dark.png](mockups/workspace-privacy-dark.png) | `PrivacyDashboard` with masked IPs/ASNs, offline residential-vs-hosting `IpClass` badges, same-homeserver controls and settings diff |
+| [mockups/workspace-vpn-dark.png](mockups/workspace-vpn-dark.png) | Account network routing and sticky disjoint VPN SOCKS5 `proxy-pool` manager with fail-closed offline relay banner |
+| [mockups/workspace-theming-cards.png](mockups/workspace-theming-cards.png) | Live `ThemeStudio` transforming the window into the `suzuri-floating-cards` recipe |
+| [mockups/workspace-theming-iron98.png](mockups/workspace-theming-iron98.png) | Live `ThemeStudio` transforming the window into the `iron-98` bevel recipe, showing the gradient-endpoint contrast warning |
+| [mockups/workspace-i18n-pl.png](mockups/workspace-i18n-pl.png) | Live Project Fluent + ICU4X localisation workbench switched to Polish (`pl`) with the fixed-English wire barrier |
+| [mockups/workspace-plugins-dark.png](mockups/workspace-plugins-dark.png) | Exploratory post-1.0 WASM plugin manager, SHA-256 update pin, live toxic-combination taint warning and declarative `WidgetNode` preview |
+
+The HTML mockup makes zero network requests and opens directly from
+disk. All names, homeservers (`.example`), hashes, tokens and IP
+addresses (RFC 5737 `TEST-NET-2` / `TEST-NET-3` and private tunnel
+ranges) are synthetic.
+
+## The idea
+
+Earlier proposals explored cool blue-grey iron (Foxfire), warm soot and
+cream washi (Kitsune & Iron), and neutral blue-slate graphite
+(Kurogane). Suzuri shifts the neutral ground to
+**mineral basalt inkstone** in dark mode (`#111415` / `#171B1D`) and
+**cool stone-ash paper** in light mode (`#E7ECEC` / `#F7F9F9`), keeping
+the undertone quiet enough that all eight account colours remain
+distinct.
+
+Rather than pairing orange with standard sky blue, Suzuri pairs
+**seal amber-copper** (`#EA742E` dark, `#BA450B` light) for focus,
+active rules and mentions with **kingfisher teal** (`#5BC7C5` dark,
+`#0D6A6D` light) for links, references and keyboard selection (`#1B3336`
+dark, `#D5ECEC` light). Cool selection stays visually separate from warm
+`@mention` highlights (`#362216` dark, `#FBE7D6` light).
+
+Structurally, Suzuri resolves the two layout points where
+[navigator-and-splits.md](../../../plans/navigator-and-splits.md)
+departs from [Kurogane](../kurogane/README.md):
+
+1. It moves the entire navigator back **inside the left dock** using
+   geometry **G2** (horizontal account chip strip above a single
+   vertical space rail beside the room tree), removing the full-width
+   top space bar that created a containment illusion over cross-account
+   splits.
+2. It replaces the single focus-following right members dock with an
+   **independent toggleable member drawer inside each room panel**,
+   rendering inline when wide and as a panel-local overlay when a split
+   narrows below `52 em`.
+
+## How each new plan appears in the UI
+
+### 1. Navigator and splits ([plan](../../../plans/navigator-and-splits.md))
+
+- **Window bar (`36 px`, window-level only):** monochrome *kamon* mark,
+  profile pill (`daily`), Model E **named layout perspective pills**
+  (`1 Triage`, `2 Work`, `3 Personal`, `+`), global quick-jump
+  (`ctrl-k`), dock/view icon toggles and window controls. Zero space
+  tabs cross above the centre.
+- **G2 left dock (`296 px` narrow / `408 px` wide / `256 px` G5):**
+  - *Top horizontal account chip strip (`42 px`):* rounded-square letter
+    swatch + 3-letter tag (`WRK`, `TOR`, `PRV`, `ALT` dashed-paused),
+    corner presence pips (solid for visible centre panel, hollow for
+    background tab), top-right unread/mention badge on the opposite
+    corner, and a crosshair `navigator::RevealFocused` button
+    (`space n s`) that lights up in copper when the focused panel
+    differs from the browsed `(account, space)`.
+  - *Single vertical space rail (`48 px` narrow, toggleable to `170 px`
+    icon+label rows, or collapsed into the `G5` dropdown popover):*
+    pinned shortcuts (All accounts, Direct messages, Thread inbox,
+    Unspaced) above tinted space monograms with primary left edge bars
+    for browsing and small presence pips for live panels.
+  - *Optional additive multi-select (`ctrl-click`):* unifies single
+    account, custom subset and all-accounts inside `BrowseSelection`.
+    Selected spaces stay keyed by `(account, space)` (D59) and render as
+    **distinct collapsible section headers** with a `Reset ×` pill
+    (`Escape`), never flat-shuffled.
+  - *Collapsible `On screen` section:* hidden when one panel is open;
+    shown automatically at two or more panels, grouped by tab group
+    (`Group 1`, `Group 2`) with one-click `Link::Target` assignment.
+- **Auto-hidden tab bars & VS Code-style preview tabs:** any tab group
+  holding only one panel hides its tab bar (`tabs.visibility = "auto"`),
+  even inside a split view. Multi-tab groups display a `32 px` tab strip
+  with **preview tabs italicized**. Single-click previews; double-click,
+  `KeepOpen` or typing a draft promotes in place. When two or more
+  groups exist, a live `← Opens here (Link::Target)` target beacon marks
+  the landing group.
+- **Per-panel member drawer (`timeline::ToggleMembers`):** lives inside
+  each room panel's right edge (`inline` in single view, `overlay`
+  sliding over only that panel in narrow splits), so two split rooms can
+  show independent member lists at once without jumping on focus.
+- **Empty split & DnD zones:** interactive mockup controls exercise the
+  inline fuzzy picker on new empty splits (`+ Split`) and the 5-zone
+  drag-and-drop split overlay.
+
+![Default single-room layout in kyubi-dark](mockups/workspace-dark.png)
+
+![Multi-account split with preview tabs, target beacon and overlay members](mockups/workspace-split-dark.png)
+
+![Widened vertical space rail with additive multi-select sections](mockups/workspace-split-multi.png)
+
+### 2. Discord-grade Matrix threads ([plan](../../../plans/discord-grade-threads.md))
+
+- **Room-tree thread branches:** rooms with active visible threads grow
+  subtle `├` / `└` sub-items capped by `threads.sidebar_max_per_room`,
+  showing pinned/quiet icons, local nicknames, unread badges and a
+  `N more threads…` link to the thread list.
+- **Cross-room `ThreadInbox` (`space o h`):** `Following` (keeping read
+  threads visible, with an `Unread only` `u` toggle), `Mentions`, and
+  `Other` tabs, showing account chips, non-MSC4306 hints, policy tags
+  (`All` / `Quiet` / `Muted` / `@only` / `Default`), and single-key
+  triage hints (`m`, `shift-p`, `shift-m`, `v`).
+- **Standalone `Thread` panel & 5-variant policy menu:** opens beside
+  any room without requiring the parent room open; displays a breadcrumb
+  (`#rust-verus › WF-14 weight lemma`), `local name` badge (sealed in
+  `Purpose::ThreadMemory`, zero wire event, D23), `Parent room` (`g p`)
+  jump, and a policy popover explaining local-only delivery when a
+  server lacks MSC4306. Note: local desktop notifications without
+  MSC4306 would supersede D53 once approved.
+
+![Cross-room thread inbox, standalone thread panel and policy popover](mockups/workspace-threads-dark.png)
+
+### 3. Pre-send image redaction editor & hashed filenames ([plan](../../../plans/image-redaction-editor.md), [privacy-and-security.md](../../../privacy-and-security.md#file-names-bodies-and-generated-text))
+
+- **Modal editor launched from `attachment_review` (`e`):** zoomable
+  canvas painting raw decoded bytes (keeping GPUI's `NullHttpClient`)
+  with interactive solid opaque boxes (default, optional bucketed width
+  padding), photo blur/mosaic, ellipse/rectangle shapes, taskbar crop
+  region, keyboard geometry hints (`b`, `c`, `m`, `o`, `h/j/k/l`), and a
+  `Compare original` (`p`) toggle.
+- **Checkable findings sidebar:** opt-in scan buttons (*Faces (YuNet)*,
+  *Text (local OCR)*, *Prompt local VLM…*, and an explicitly marked
+  cloud *Jev (ZDR)…* button noting that manual solid boxes are flattened
+  first on a metadata-stripped copy), confidence threshold slider
+  respecting **sticky user toggles** (`pinned`), per-finding style
+  pickers, pixel sizes with zero raw secret text in AccessKit, and a
+  high-visibility warning banner whenever `Blur` or `Mosaic` is chosen
+  on a text/OCR finding.
+- **Outbound filename mode footer:** interactive toggle across `neutral`
+  (`image.png`), `hash` (`a4f9c281e0b37d16.png`, truncated BLAKE3 of
+  *processed* output bytes with duplicate-send note), `random`
+  (`7e21b804d5c9a3f0.png`), and `original` (flagged red), beside the
+  `kamadak-exif` clean status and `RedactionPermit` digest.
+
+![Pre-send image redaction editor and outbound filename bar](mockups/workspace-redact-dark.png)
+
+### 4. Unified background tasks view ([plan](../../../plans/background-tasks-view.md))
+
+- **Status-line pill (`kyubi.status.tasks`):** quiet amber summary
+  (`3 tasks · 1 waiting (14s)`) opening the bottom dock (`space o t`).
+- **Bottom-dock `Tasks` panel (`ViewKind::Tasks`):** `Active` / `Failed`
+  / `Finished` / `All` and per-account filter chips; isolated
+  per-account rows showing
+  **only the controls backed by real `TaskCapabilities`**:
+  - byte-progress attachment upload with Pause/Cancel (`SendQueue`);
+  - expandable batch job (`Leaving 12 rooms`) with HTTP 429
+    `M_LIMIT_EXCEEDED` countdown (`14 s`), per-room child outcomes and
+    `Retry 1` (failed-only);
+  - SDK key backup upload marked `observe-only` (no fake pause/cancel);
+  - staggered multi-account rename showing D11 `TimingJitter` wait;
+  - indeterminate `ffmpeg` HEIC decode (D52) with Cancel only.
+
+![Bottom-dock background tasks view with HTTP 429 countdown](mockups/workspace-tasks-dark.png)
+
+### 5. Privacy dashboard ([plan](../../../plans/privacy-dashboard.md))
+
+- **Zero automatic third-party egress:** opens with homeserver-reported
+  `last_seen_ip` and local settings checks, plus a `Reveal IPs` toggle
+  (`privacy::ToggleRevealIps`) masking both IP addresses and ASN
+  organisation names by default (auto-remasks on focus loss).
+- **Five structured hairline-ruled sections:**
+  1. *Per-account network route, IP and country:* `last_seen_ip` with
+     `last_seen_ts`, offline country code,
+     **offline `IpClass` heuristic badges** (`Likely residential/ISP`,
+     `Known Tor exit`, `Known VPN`, `Masked / offline`) raising a `High`
+     `PA-7` finding on `WRK` when `privacy.expect_vpn = true`,
+     `privacy.flagged_asns` notice, and explicit single-account
+     `Check exit IP` buttons (noting Tor's separate `per_destination`
+     circuit).
+  2. *Cross-account linkage & same-homeserver controls:* `PA-1` same
+     homeserver row pairing `PRV` (`Live`) and `ALT` (`Paused`) inside
+     mutually exclusive group `hs-home-1` (`PA-4`, randomized `18 min`
+     cooldown gap), `accounts.start_mode` selector (`paused`,
+     `on_demand`, `auto`), and D46 local key-pool note.
+  3. *Devices & sessions:* MAS/OAuth browser display name flagged by
+     `device_name::check_typed` with `Clear name` and `Batch` actions;
+     stale 114-day unverified session.
+  4. *Public profile & bound 3PIDs:* carry-over `m.tz` (`PA-3`) with
+     one-click `Unset m.tz`; masked bound email with recovery warning.
+  5. *Privacy posture:* relaxed room overrides (`m.read`) with
+     `Restore safe default`, plus Windows Recall screen-capture status
+     (D42) and hashed filename linkage note.
+
+![Privacy dashboard showing masked IPs, offline IP class heuristic and exclusive group controls](mockups/workspace-privacy-dark.png)
+
+### 6. Per-account VPN SOCKS5 proxy pools ([plan](../../../plans/per-account-vpn-proxies.md))
+
+- **Policy selector & honest threat-model strip:** chooses between
+  `tor`, `tor-external`, `proxy`, `proxy-pool` and `direct`, explicitly
+  stating that one VPN provider still sees every account and the entry
+  hop observes SNI/SOCKS5 targets unless combined with WireGuard
+  multihop. Shows `Non-anonymous · calls blocked (D48)` and
+  `socks5h:// remote DNS only`.
+- **Fail-closed offline relay banner (`PP-3`):** shows when an assigned
+  relay drops while the internal gateway (`10.1.0.1:1080`) still
+  answers, refusing fallback to `direct` and offering an explicit
+  `Re-roll offline relay` action.
+- **Sticky disjoint assignments table (`PP-1`, `PP-2`):** rotation mode
+  (`manual` vs `on_restart`), `Prefer distinct countries`, country
+  allowlist tags, masked numeric `socks5h://<ip>:1080` literals, subnet
+  CIDR check badges (`10.124.0.0/16`, `10.1.0.0/16`), and per-row
+  interactive `Re-roll`.
+- **Pool sources:** Mullvad in-tunnel refresh (`10.64.0.1:1080`), IVPN
+  in-tunnel refresh (`10.1.0.1:1080`), and zero-egress manual file
+  import (`nym-socks5-client` / `wireproxy` loopback pools).
+
+![Per-account VPN SOCKS5 proxy pool settings and fail-closed banner](mockups/workspace-vpn-dark.png)
+
+### 7. Runtime declarative theming ([plan](../../../plans/runtime-theming.md))
+
+- **Live `ThemeStudio` panel:** lets users pick any of the four built-in
+  Layer-1 colour themes and switch
+  **live across four Layer-2/Layer-3 structural recipes**
+  (`Flush inkstone`, `Floating cards`, `Iron 98 faux-3D bevel`,
+  `Compact IRC`) — repainting the entire mockup window immediately
+  without writing code or shaders.
+- **TOML source & gradient-aware validator (`BC-1..BC-5`):** displays
+  the active declarative snippet alongside WCAG 2.2 checks, including
+  both endpoints of `iron-98`'s focused title-bar gradient (`#0A246A` at
+  `14.25:1` AAA vs `#A6CAF0` at `1.70:1` non-blocking warning).
+- **Anti-spoofing hard clamps & rescue:** documents minimum
+  `alpha >= 0.85` on security/identity slots (`shield_warning`,
+  `shield_error`, `focus_ring`, E2EE locks, key-pool badge, account
+  markers) and offers a `Reset to built-in` (`theme::ResetToBuiltIn`)
+  rescue button.
+
+![Runtime ThemeStudio showcasing the Floating Cards recipe](mockups/workspace-theming-cards.png)
+
+![Runtime ThemeStudio showcasing the Iron 98 bevel recipe and gradient contrast warning](mockups/workspace-theming-iron98.png)
+
+### 8. Internationalisation and localisation ([plan](../../../plans/i18n-and-l10n.md))
+
+- **Live locale switcher (`appearance.language`):** switches between
+  English (`en`), German (`de`), Polish (`pl`), Japanese (`ja`) and the
+  CI **pseudolocale (`qps-ploc`)** (`[!! ... ~~ !!]` with ~35% width
+  expansion), repainting the real window bar, navigator placeholders and
+  status bar live.
+- **Semantic ID & CLDR plural workbench:** interactive `$count` slider
+  exercising Polish `one` / `few` / `many` rules (`1 wiadomość`,
+  `3 wiadomości`, `5 wiadomości`), alongside split homographs
+  (`dialog-account-remove-cancel` vs `tasks-row-cancel-upload`).
+- **Static UI vs wire barrier (`kyubi-matrix ↛ kyubi-i18n`):** table
+  contrasting localised chrome and AccessKit labels against
+  fixed-English wire output (`"The poll has ended."`, `image.png`),
+  omitted `Accept-Language`, and stable ASCII action/log IDs.
+- **SOV inline GPUI `(Element)` slots, bidi marks & RTL note:** shows
+  natural `ja` word order around account chips without string slicing, a
+  toggle revealing Unicode `U+2068` / `U+2069` isolate marks, and an
+  explicit `spike pending` card for RTL layout on `gpui-pre 0.3.14`.
+
+![Fluent and ICU4X localisation panel live-switched to Polish](mockups/workspace-i18n-pl.png)
+
+### 9. Plugin system — exploratory ([plan](../../../plans/plugin-system.md))
+
+- **Explicitly framed as deferred post-1.0:** header tag
+  (`Exploratory · post-1.0`) and opening notice pointing to Stage 0
+  declarative options (themes, keymaps, perspectives, slash templates,
+  predicate filters, `kyubi-feature-*` modules) before running
+  third-party code.
+- **Sandboxed `kyubi-plugin-host` table:** RAM (`16 MiB` cap) and fuel
+  (`50 ms` budget) meters, per-account sandbox instantiation count
+  (D11), `--no-plugins` safe mode note, and manual local install only
+  (zero marketplace egress).
+- **SHA-256 update-pinning card:** shows a component auto-disabled when
+  its `.wasm` digest changes on disk, surfacing newly requested hosts.
+- **Interactive Capability & Taint Gate (`kyubi-core::plugin`):**
+  default-deny toggles that raise a live red
+  **confined-deputy toxic combination warning** whenever
+  `read.room_messages` is paired with `net.http` or `write.send_event`.
+- **Bounded `WidgetNode` AST preview:** custom event card painted by the
+  host `WidgetKit` inside dashed row boundaries (`depth 3/8`,
+  `nodes 7/64`), showing that plugins never hold raw GPUI handles or
+  spoof encryption shields.
+
+![Exploratory WASM plugin manager and live toxic-combination taint gate](mockups/workspace-plugins-dark.png)
+
+## Mascot and marks
+
+Suzuri reuses the repository's editable vector SVG marks rather than
+adding raster-only assets
+([design-language.md, Choosing](../../../design-language.md#choosing)):
+
+- **Mascot:** Foxfire's seeded painterly SVG
+  ([foxfire/brand/kyubi-mascot.svg](../foxfire/brand/kyubi-mascot.svg),
+  generated by `kyubi-mascot.py`) for empty states and documentation.
+- **App icon:** Foxfire's faceted nine-tail SVG
+  ([foxfire/brand/kyubi-icon.svg](../foxfire/brand/kyubi-icon.svg)) at
+  48 px to 1024 px, paired with Kitsune & Iron's monochrome coiled
+  *kamon* SVG
+  ([kitsune-iron/brand/kyubi-icon-mono.svg](../kitsune-iron/brand/kyubi-icon-mono.svg))
+  at 16 px to 32 px for the window corner, tray icon and high-contrast
+  surfaces (tinted via `currentColor` using `accent`).
+- **Logotype:** Foxfire's vector wordmark
+  ([foxfire/brand/kyubi-logotype.svg](../foxfire/brand/kyubi-logotype.svg)).
+
+All marks stay local-only
+([D23](../../../architecture.md#decision-records)).
+
+## Colour
+
+Suzuri provides all four built-in themes as TOML files under `themes/`,
+adding three tokens beyond the base table in
+[ui-and-keyboard.md](../../../ui-and-keyboard.md#theme-files-and-tokens):
+
+- `on_accent` (text painted over `accent` and `highlight_badge`,
+  matching Foxfire and Kurogane);
+- `bevel_light` and `bevel_dark` (optional Layer-1 defaults for paired
+  0-blur inset `BoxShadow` bevels proposed in
+  [runtime-theming.md](../../../plans/runtime-theming.md)).
+
+| Token | `kyubi-dark` | `kyubi-light` | `kyubi-high-contrast-dark` | `kyubi-high-contrast-light` |
+|---|---|---|---|---|
+| `background` | `#111415` | `#E7ECEC` | `#07090A` | `#EBF0F0` |
+| `surface` | `#171B1D` | `#F7F9F9` | `#0D1011` | `#FFFFFF` |
+| `surface_raised` | `#1F2427` | `#FFFFFF` | `#151A1C` | `#FFFFFF` |
+| `overlay` | `#252B2E` | `#FFFFFF` | `#1A2023` | `#FFFFFF` |
+| `border` | `#717E84` | `#6F7C81` | `#9CAAB0` | `#4C585D` |
+| `divider` | `#293034` | `#D3DCDC` | `#364045` | `#B0BDC2` |
+| `bevel_light` | `#394348` | `#FFFFFF` | `#5A6970` | `#FFFFFF` |
+| `bevel_dark` | `#0A0C0D` | `#8A969B` | `#000000` | `#4C585D` |
+| `text` | `#EDF1F1` | `#151A1C` | `#FFFFFF` | `#080B0C` |
+| `text_muted` | `#9CAAB0` | `#4B585E` | `#C9D6DB` | `#2F3B40` |
+| `text_disabled` | `#5F6C72` | `#849297` | `#89989F` | `#57656B` |
+| `link` | `#5BC7C5` | `#0D6A6D` | `#7CE8E6` | `#05474A` |
+| `code_background` | `#131719` | `#EDF2F2` | `#0A0D0E` | `#E9EFEF` |
+| `accent` | `#EA742E` | `#BA450B` | `#FF934A` | `#8F2F03` |
+| `on_accent` | `#1A0B03` | `#FFFFFF` | `#07090A` | `#FFFFFF` |
+| `focus_ring` | `#FF9552` | `#BA450B` | `#FFB378` | `#8F2F03` |
+| `selection` | `#1B3336` | `#D5ECEC` | `#123438` | `#D3ECEC` |
+| `hover` | `#21272B` | `#E6ECEC` | `#1A2225` | `#E2EAEA` |
+| `danger` | `#FF7E85` | `#B81D2B` | `#FFA5AB` | `#870B18` |
+| `warning` | `#E8B944` | `#805500` | `#FFD56B` | `#573700` |
+| `success` | `#53CA8A` | `#176C40` | `#7CE8AE` | `#094A29` |
+| `mention_highlight` | `#362216` | `#FBE7D6` | `#361D0B` | `#FDE6D2` |
+| `unread_badge` | `#2D363A` | `#DCE4E5` | `#222C30` | `#DCE5E6` |
+| `highlight_badge` | `#EA742E` | `#BA450B` | `#FF934A` | `#8F2F03` |
+| `own_message` | `#1B2023` | `#F0F4F4` | `#121719` | `#F2F6F6` |
+| `spoiler` | `#313B40` | `#C8D3D5` | `#2B363B` | `#B7C4C7` |
+| `shield_warning` | `#E8B944` | `#805500` | `#FFD56B` | `#573700` |
+| `shield_error` | `#FF7E85` | `#B81D2B` | `#FFA5AB` | `#870B18` |
+| `account_1` | `#5BC7C5` | `#0D6A6D` | `#7CE8E6` | `#05474A` |
+| `account_2` | `#69C982` | `#176C40` | `#86E89F` | `#094A29` |
+| `account_3` | `#BA92F5` | `#7439AE` | `#D9B5FF` | `#521A87` |
+| `account_4` | `#E6B543` | `#805500` | `#FFD56B` | `#573700` |
+| `account_5` | `#6EB4F5` | `#195D9E` | `#9AD0FF` | `#0A3F73` |
+| `account_6` | `#F280A8` | `#B22B64` | `#FFA8C8` | `#821244` |
+| `account_7` | `#9FA6FF` | `#404DC2` | `#B9C0FF` | `#243096` |
+| `account_8` | `#EB7B62` | `#A93B1F` | `#FF9D85` | `#7B210B` |
+| `hint_label_background` | `#FDE6C4` | `#1D130D` | `#FFE8B8` | `#080B0C` |
+| `hint_label_text` | `#1E120A` | `#FDE6C4` | `#07090A` | `#FFF0CE` |
+
+### Contrast
+
+Computed on 2026-12-09 with the WCAG 2.2 relative-luminance formula
+across all ten surfaces for text tokens (`background`, `surface`,
+`surface_raised`, `overlay`, `code_background`, `hover`, `selection`,
+`mention_highlight`, `own_message`, `unread_badge`) and all four base
+surfaces for UI and account tokens (`background`, `surface`,
+`surface_raised`, `overlay`). Computed, not verified.
+
+| Token | Standard target | Dark min | Light min | HC target | HC Dark min | HC Light min |
+|---|---|---|---|---|---|---|
+| `text` | 4.5:1 | 10.85 | 13.60 | 7.0:1 | 13.34 | 15.41 |
+| `text_muted` | 4.5:1 | 5.17 | 5.70 | 7.0:1 | 8.97 | 9.01 |
+| `link` | 4.5:1 | 6.13 | 4.93 | 7.0:1 | 9.24 | 8.17 |
+| `danger` | 4.5:1 | 5.04 | 5.01 | 7.0:1 | 7.13 | 7.84 |
+| `warning` | 4.5:1 | 6.74 | 5.06 | 7.0:1 | 9.52 | 8.40 |
+| `success` | 4.5:1 | 5.99 | 5.00 | 7.0:1 | 8.90 | 8.10 |
+| `border` | 3.0:1 | 3.43 | 3.61 | 4.5:1 | 6.90 | 6.38 |
+| `accent` | 3.0:1 | 4.81 | 4.46 | 4.5:1 | 7.47 | 7.09 |
+| `focus_ring` | 3.0:1 | 6.61 | 4.46 | 4.5:1 | 9.39 | 7.09 |
+| `account_1` … `account_8` | 3.0:1 | 5.15 | 5.14 | 4.5:1 | 8.17 | 8.61 |
+| `on_accent` (on `accent`) | 4.5:1 | 6.44 | 5.32 | 7.0:1 | 9.05 | 8.15 |
+| `hint_label_text` (on `hint_label_background`) | 4.5:1 | 15.09 | 15.02 | 7.0:1 | 16.61 | 17.50 |
+
+For the illustrative `iron-98.toml` child theme, `#FFFFFF` text on the
+focused header gradient `{ from = "#0A246A", to = "#A6CAF0" }` scores
+`14.25:1` on the left stop and `1.70:1` on the right stop (non-blocking
+diagnostic under `runtime-theming.md`).
+
+## Type
+
+Recommended bundled pair
+([Q116](../../../open-questions.md#for-the-user)): **Source Sans 3**
+(OFL-1.1) and **JetBrains Mono** (OFL-1.1), chosen for broad Latin
+Extended, Cyrillic and Greek coverage supporting
+[i18n-and-l10n.md](../../../plans/i18n-and-l10n.md) and unambiguous
+glyphs in Matrix IDs, hashes and IP addresses. Both licence strings
+should be checked against upstream release archives before bundling.
+Offline mockups fall back to system fonts (`Segoe UI Variable Text`,
+`SF Pro Text`, `Cascadia Mono`, `SF Mono`) with zero network fetches.
+
+| Role | Family | Size | Weight | Line height |
+|---|---|---|---|---|
+| Panel title | Sans | 13.5 px | 650 | 1.35 |
+| Message body | Sans | 13.5 px | 400 | 1.48 (`max-width: 760 px`) |
+| Room tree entry | Sans | 12.6 px | 400 / 600 active | 1.35 |
+| Thread sub-item | Sans | 11.7 px | 400 / 600 active | 1.30 |
+| Tabs, member rows | Sans | 12 px | 500 / 600 active | 1.30 |
+| Timestamps, MXIDs, hashes, IPs | Mono | 10.5–11.5 px | 400–600 | 1.35 (`tabular-nums`) |
+| Keycaps, hint labels | Mono | 10–10.5 px | 600–800 | 1.0–1.3 |
+
+## Chrome rules
+
+- **Sentence case throughout.** Section headings, badges, filter tabs
+  and table headers use sentence case rather than tracked all-caps
+  labels.
+- **Warm copper for focus, cool teal for selection.** When two or more
+  tab groups are open, the focused group gets a `1 px` `accent` frame
+  and a `2 px` `accent` active-tab top bar; the navigator's landing
+  target adds a `focus_ring` inset beacon when hovered or pointed. Room
+  tree selection and timeline row selection use cool `selection` +
+  `link` edge rules so they stay distinct from warm `mention_highlight`
+  rows.
+- **Colour is never the sole account signal.** Account markers always
+  pair their swatch (`account_1..8`) with a text tag (`WRK`, `TOR`,
+  `PRV`, `ALT`). On light, high-contrast light and `iron-98` themes,
+  swatch letters flip to `#FFFFFF` for legible contrast over dark
+  saturated swatches.
+- **Shape distinguishes hierarchy.** Account chips use `7 px` rounded
+  squares (`4 px` inner swatch); people in timelines and member drawers
+  use circles (`999 px`). Under runtime theming (`iron-98`, `cards`),
+  the same semantic elements stay distinguished while adopting the
+  active recipe's radii.
+- **Quiet structure inside data panels.** Privacy, VPN proxy pool,
+  tasks, i18n and plugin panels rely on `1 px` `divider` rules, thin
+  left severity bars and tabular columns rather than stacking shadowed
+  cards around every row.
+- **Anti-spoofing minimums.** Security indicators (`shield_warning`,
+  `shield_error`, E2EE lock badges, D46 key-pool notices,
+  sending-account rails) stay visible above `0.85` opacity across every
+  runtime theme.
+
+## Mockup and screenshots
+
+Open [mockups/workspace.html](mockups/workspace.html) directly in any
+modern browser:
+
+- Switch across all **10 scenes** (`Default`, `Splits & Nav`, `Threads`,
+  `Image Redact`, `Tasks`, `Privacy`, `VPN Pools`, `Theming`,
+  `i18n / l10n`, `Plugins (maybe)`), **4 built-in colour themes**,
+  **4 runtime style recipes**, and **4 keyboard overlays**
+  (`Command palette`, `Quick switcher (t:)`, `Which-key`, `Hints`).
+- Click account chips and vertical space tiles to browse;
+  **`ctrl-click` (or `cmd-click`)** to additively multi-select accounts
+  or spaces into grouped sections (`Escape` resets).
+- Single-click a room to open an italicized **preview tab**;
+  double-click the room or tab (or send a message in its single-line
+  composer) to promote it to a kept tab. Toggle independent per-panel
+  member drawers in any split.
+- Cycle the G2 space rail between narrow (`48 px`), wide (`170 px`
+  icon+label) and the `G5` dropdown popover.
+- Toggle mask styles, threshold slider (preserving pinned sticky
+  toggles), crop, `Compare original` and outbound filename mode inside
+  `Image Redact`; toggle `Reveal IPs` and quick remediations inside
+  `Privacy`; re-roll exits inside `VPN Pools`; switch live locales and
+  move the CLDR plural slider inside `i18n / l10n`; toggle capabilities
+  inside `Plugins (maybe)` to trigger or clear the toxic-combination
+  taint warning.
+- Query parameters pin any state deterministically for screenshots:
+  `?scene=split&theme=dark&style=flush&rail=wide&multi=1&locale=en&overlay=none&frameless=1`.
+
+Additional theme renders captured at `1440 × 900`:
+
+- [kyubi-light](mockups/workspace-light.png)
+- [kyubi-high-contrast-dark](mockups/workspace-hc-dark.png)
+- [kyubi-high-contrast-light](mockups/workspace-hc-light.png)
+
+## Who made what
+
+Made on 2026-12-09 in one Antigravity session in T3 Code on `master`.
+
+| Part | Made by | How |
+|---|---|---|
+| Palette, WCAG 2.2 AA/AAA contrast script, four built-in TOML themes and two child runtime-theme examples | Gemini 4 Neon (XHigh) | Computed every token pair (and `iron-98` gradient endpoints) with an ephemeral Python script via `uv run` |
+| Interactive offline HTML mockup (`mockups/workspace.html`) covering all nine exploratory plans | Gemini 4 Neon (XHigh) | Hand-written self-contained HTML, CSS, JS and inline SVG icons/screenshot with zero remote fetches |
+| Fifteen `1440 × 900` frameless PNG captures (`mockups/workspace-*.png`) | Gemini 4 Neon (XHigh) | Rendered deterministically via headless Chrome (`?frameless=1`) and inspected visually across all scenes |
+| Mascot and marks | Reused from Foxfire and Kitsune & Iron | References existing editable vector SVGs in the repository; no new raster assets added |
+| This README and `docs/design-language.md` updates | Gemini 4 Neon (XHigh) | Hand-written and checked with `just md-check`, `just skills-check` and `just reuse` |
