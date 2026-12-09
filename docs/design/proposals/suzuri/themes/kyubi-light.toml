@@ -1,0 +1,63 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Candidate values for Kyubi's built-in light theme ("Suzuri" — light mode).
+# From the Suzuri proposal (docs/design/proposals/suzuri); none is chosen yet.
+# Tokens follow docs/ui-and-keyboard.md#theme-files-and-tokens, plus `on_accent`
+# and optional `bevel_light` / `bevel_dark` from docs/plans/runtime-theming.md.
+# Checked against WCAG 2.2 SC 1.4.3 (>= 4.5:1 text) and SC 1.4.11 (>= 3.0:1 UI).
+
+schema_version = 1
+name = "kyubi-light"
+display_name = "Kyubi Light (Suzuri)"
+mode = "light"
+
+[surfaces]
+background = "#E7ECEC"      # Cool mineral paper: space rail, top bar, recessed dock chrome
+surface = "#F7F9F9"         # Studio kozo sheet: timeline reading canvas and room tree
+surface_raised = "#FFFFFF"  # Crisp elevated sheet: composer bar, active tabs, cards
+overlay = "#FFFFFF"         # Floating surfaces: palette, which-key, popovers, dialogs
+border = "#6F7C81"          # Control outlines (>= 3.61:1 on background)
+divider = "#D3DCDC"         # Hairline 1 px seams between regions and groups
+bevel_light = "#FFFFFF"     # Optional top-left inset bevel highlight (runtime-theming.md)
+bevel_dark = "#8A969B"      # Optional bottom-right inset bevel shadow (runtime-theming.md)
+
+[text]
+text = "#151A1C"            # Pine-soot sumi: primary reading ink (>= 13.60:1 across all surfaces)
+text_muted = "#4B585E"      # Stone slate: metadata, timestamps, placeholders (>= 5.70:1)
+text_disabled = "#849297"   # Unavailable actions and disabled labels
+link = "#0D6A6D"            # Deep kingfisher teal: links and references (>= 4.93:1)
+code_background = "#EDF2F2" # Subtle recessed fill for inline code and fenced blocks
+
+[state]
+accent = "#BA450B"          # Kiln seal-copper: focused group frame, active tab rule (>= 4.46:1)
+on_accent = "#FFFFFF"       # Pure white ink on accent and highlight badges (5.32:1)
+focus_ring = "#BA450B"      # Kiln seal-copper: 2 px keyboard focus ring and target beacon (>= 4.46:1)
+selection = "#D5ECEC"       # Soft kingfisher tint: selected list or timeline row
+hover = "#E6ECEC"           # Quiet mineral wash on pointer hover
+danger = "#B81D2B"          # Deep cinnabar: errors, toxic-taint warnings, high findings (>= 5.01:1)
+warning = "#805500"         # Burnished ochre: unverified shields, backoff, key-pool (>= 5.06:1)
+success = "#176C40"         # Deep pine jade: verified E2EE shields, Tor ready (>= 5.00:1)
+
+[matrix]
+mention_highlight = "#FBE7D6" # Warm copper wash for @mentions (distinct from cool selection)
+unread_badge = "#DCE4E5"      # Quiet pewter counter pill (13.60:1 with `text`)
+highlight_badge = "#BA450B"   # Mention counter pill (5.32:1 with `on_accent`)
+own_message = "#F0F4F4"       # Subtle tint for own timeline rows
+spoiler = "#C8D3D5"           # Masked spoiler block fill
+shield_warning = "#805500"    # Unverified device or pooled-key notice
+shield_error = "#B81D2B"      # Decryption failure or identity mismatch
+
+[accounts]
+account_1 = "#0D6A6D"       # Deep kingfisher teal (distinct from copper accent, >= 5.34:1)
+account_2 = "#176C40"       # Deep pine jade (>= 5.41:1)
+account_3 = "#7439AE"       # Royal wisteria (>= 5.99:1)
+account_4 = "#805500"       # Burnished ochre (>= 5.47:1)
+account_5 = "#195D9E"       # Slate cobalt (>= 5.68:1)
+account_6 = "#B22B64"       # Deep camellia (>= 5.14:1)
+account_7 = "#404DC2"       # Deep periwinkle (>= 5.76:1)
+account_8 = "#A93B1F"       # Rust oxide (>= 5.28:1)
+
+[hints]
+hint_label_background = "#1D130D" # Deep soot ink hint tag
+hint_label_text = "#FDE6C4"       # Warm cream ink (15.02:1)

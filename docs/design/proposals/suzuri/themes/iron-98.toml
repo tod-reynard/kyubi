@@ -1,0 +1,77 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Illustrative faux-3D bevelled retro child theme (docs/plans/runtime-theming.md).
+# Exercises GPUI 0.3.14's paired 0-blur `inset: true` BoxShadow bevels, folder
+# tabs, tactile `shift_y` pressed buttons, and a 2-stop linear-gradient header.
+# Note: `#FFFFFF` over the right gradient stop (`#A6CAF0`) fails WCAG AA
+# (1.70:1), demonstrating the gradient both-endpoint diagnostic check.
+
+schema_version = 1
+name = "iron-98"
+display_name = "Iron 98 (Bevel)"
+mode = "light"
+inherits = "kyubi-light"
+
+[surfaces]
+background = "#B8B5AD"
+surface = "#D4D0C8"
+surface_raised = "#DFDBD2"
+overlay = "#D4D0C8"
+border = "#404040"
+divider = "#808080"
+bevel_light = "#FFFFFF"
+bevel_dark = "#404040"
+
+[state]
+accent = "#0A246A"
+on_accent = "#FFFFFF"
+focus_ring = "#0A246A"
+selection = "#C7D8EE"
+
+[radii]
+panel = 0
+tab = [2, 2, 0, 0]
+space_tab = 0
+control = 0
+input = 0
+badge = 0
+avatar_account = 2
+avatar_user = 2
+overlay = 0
+
+[borders]
+divider_width = 1
+control_width = 1
+focus_width = 2
+style = "solid"
+bevel = "raised"
+
+[density]
+panel_gap = 4
+tab_height = 28
+composer_height = 36
+
+[widgets.panel]
+variant = "bevel"
+focus_style = "header_bar"
+
+[widgets.panel.header_focused]
+fill = { gradient = 90, from = "#0A246A", to = "#A6CAF0" }
+text = "#FFFFFF"
+
+[widgets.tab]
+variant = "folder"
+bevel = "raised"
+
+[widgets.button]
+variant = "bevel"
+bevel = "raised"
+
+[widgets.button.active]
+bevel = "sunken"
+shift_y = 1
+
+[widgets.input]
+variant = "sunken"
+bevel = "sunken"

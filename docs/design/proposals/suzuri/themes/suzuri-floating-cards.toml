@@ -1,0 +1,52 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Illustrative three-layer child theme using docs/plans/runtime-theming.md.
+# Inherits all semantic colour tokens from Suzuri's `kyubi-dark` and alters
+# only structural geometry, spacing, and per-widget recipes.
+
+schema_version = 1
+name = "suzuri-floating-cards"
+display_name = "Suzuri Floating Cards"
+mode = "dark"
+inherits = "kyubi-dark"
+
+[radii]
+panel = 10
+tab = [7, 7, 0, 0]
+space_tab = 10
+control = 7
+input = 9
+badge = 999
+avatar_account = 10
+avatar_user = 999
+overlay = 12
+message_bubble = 10
+
+[density]
+panel_gap = 8
+row_pad_x = 10
+row_pad_y = 6
+tab_height = 34
+composer_height = 42
+tree_indent = 16
+message_gap = 10
+message_max_ch = 70
+
+[widgets.panel]
+variant = "card"
+focus_style = "frame"
+
+[widgets.tab]
+variant = "underline"
+active_indicator = "top"
+indicator_width = 2
+
+[widgets.room_row]
+variant = "pill"
+
+[widgets.message]
+variant = "bubbles"
+own_align = "left"
+show_avatars = true
+timestamp_position = "header"

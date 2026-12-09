@@ -1,0 +1,61 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Candidate values for Kyubi's high-contrast dark theme ("Suzuri" — AAA).
+# From the Suzuri proposal (docs/design/proposals/suzuri); none is chosen yet.
+# Checked against WCAG 2.2 AAA (>= 7.0:1 text, >= 4.5:1 UI).
+
+schema_version = 1
+name = "kyubi-high-contrast-dark"
+display_name = "Kyubi High Contrast Dark (Suzuri)"
+mode = "dark"
+
+[surfaces]
+background = "#07090A"
+surface = "#0D1011"
+surface_raised = "#151A1C"
+overlay = "#1A2023"
+border = "#9CAAB0"          # >= 6.90:1 on overlay
+divider = "#364045"
+bevel_light = "#5A6970"
+bevel_dark = "#000000"
+
+[text]
+text = "#FFFFFF"            # >= 13.34:1 across all surfaces
+text_muted = "#C9D6DB"      # >= 8.97:1
+text_disabled = "#89989F"
+link = "#7CE8E6"            # >= 9.24:1
+code_background = "#0A0D0E"
+
+[state]
+accent = "#FF934A"          # >= 7.47:1 on overlay
+on_accent = "#07090A"       # 9.05:1 on accent
+focus_ring = "#FFB378"      # >= 9.39:1 on overlay
+selection = "#123438"
+hover = "#1A2225"
+danger = "#FFA5AB"          # >= 7.13:1
+warning = "#FFD56B"         # >= 9.52:1
+success = "#7CE8AE"         # >= 8.90:1
+
+[matrix]
+mention_highlight = "#361D0B"
+unread_badge = "#222C30"
+highlight_badge = "#FF934A"
+own_message = "#121719"
+spoiler = "#2B363B"
+shield_warning = "#FFD56B"
+shield_error = "#FFA5AB"
+
+[accounts]
+account_1 = "#7CE8E6"       # >= 11.41:1
+account_2 = "#86E89F"       # >= 11.03:1
+account_3 = "#D9B5FF"       # >= 9.42:1
+account_4 = "#FFD56B"       # >= 11.75:1
+account_5 = "#9AD0FF"       # >= 10.07:1
+account_6 = "#FFA8C8"       # >= 9.17:1
+account_7 = "#B9C0FF"       # >= 9.45:1
+account_8 = "#FF9D85"       # >= 8.17:1
+
+[hints]
+hint_label_background = "#FFE8B8"
+hint_label_text = "#07090A"       # 16.61:1
