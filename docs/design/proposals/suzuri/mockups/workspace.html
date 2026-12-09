@@ -1526,17 +1526,60 @@ html[data-style="iron98"] .acct-av {
 #centre-stage {
   flex: 1;
   min-height: 0;
+  min-width: 0;
   display: flex;
   gap: var(--panel-gap);
   position: relative;
 }
 
+.split-node {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  gap: var(--panel-gap);
+  position: relative;
+}
+.split-node.axis-row { flex-direction: row; }
+.split-node.axis-col { flex-direction: column; }
+
+.split-resizer {
+  position: relative;
+  flex-shrink: 0;
+  background: var(--divider);
+  z-index: 6;
+  transition: background 0.1s;
+}
+.split-node.axis-row > .split-resizer {
+  width: 1px;
+  cursor: col-resize;
+}
+.split-node.axis-row > .split-resizer::after {
+  content: '';
+  position: absolute;
+  top: 0; bottom: 0; left: -3px; right: -3px;
+}
+.split-node.axis-col > .split-resizer {
+  height: 1px;
+  cursor: row-resize;
+}
+.split-node.axis-col > .split-resizer::after {
+  content: '';
+  position: absolute;
+  left: 0; right: 0; top: -3px; bottom: -3px;
+}
+.split-resizer:hover, .split-resizer.dragging { background: var(--accent); }
+html[data-style="cards"] .split-resizer { background: transparent; }
+html[data-style="cards"] .split-resizer:hover,
+html[data-style="cards"] .split-resizer.dragging { background: var(--accent); }
+
 /* ==========================================================================
    TAB GROUP & PANEL CHROME (auto-hidden tab bar when group.tabs.length === 1)
    ========================================================================== */
 .tab-group {
-  flex: 1;
+  flex: 1 1 0;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   background: var(--surface);
@@ -1545,9 +1588,6 @@ html[data-style="iron98"] .acct-av {
   position: relative;
   overflow: hidden;
   border: 1px solid transparent;
-}
-.tab-group + .tab-group {
-  border-left: 1px solid var(--divider);
 }
 html[data-style="cards"] .tab-group,
 html[data-style="iron98"] .tab-group {
@@ -2156,6 +2196,53 @@ html[data-style="irc"] .msg-body { display: inline; }
 .md-info { flex: 1; min-width: 0; }
 .md-name { font-size: 12px; font-weight: 550; line-height: 1.2; }
 .md-mxid { font-family: var(--font-mono); font-size: 9.8px; color: var(--text-muted); line-height: 1.2; }
+
+.g-tab[draggable="true"] { cursor: grab; }
+.g-tab.dragging, .room-row.dragging, .os-row.dragging { opacity: 0.48; }
+.g-tab.drop-before { box-shadow: inset 2.5px 0 0 var(--accent); }
+.g-tab.drop-after { box-shadow: inset -2.5px 0 0 var(--accent); }
+.group-tabs.drop-append { box-shadow: inset 0 -2px 0 var(--accent); background: var(--accent-wash); }
+.panel-header[draggable="true"] { cursor: grab; }
+.panel-header[draggable="true"] button { cursor: pointer; }
+#app-window.is-dragging .tab-group { user-select: none; }
+
+/* Live 5-zone drag-and-drop split preview overlay */
+.dnd-live-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 24;
+  pointer-events: none;
+}
+.dnd-preview-rect {
+  position: absolute;
+  border: 2px solid var(--accent);
+  background: var(--accent-wash);
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  transition: all 0.08s ease-out;
+}
+.dnd-preview-rect[data-zone="top"]    { top: 4px; left: 4px; right: 4px; height: calc(50% - 6px); }
+.dnd-preview-rect[data-zone="bottom"] { bottom: 4px; left: 4px; right: 4px; height: calc(50% - 6px); }
+.dnd-preview-rect[data-zone="left"]   { top: 4px; bottom: 4px; left: 4px; width: calc(50% - 6px); }
+.dnd-preview-rect[data-zone="right"]  { top: 4px; bottom: 4px; right: 4px; width: calc(50% - 6px); }
+.dnd-preview-rect[data-zone="center"] { inset: 6px; border-color: var(--link); background: var(--link-wash); }
+.dnd-preview-pill {
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 11.4px;
+  font-weight: 650;
+  box-shadow: var(--shadow-overlay);
+  white-space: nowrap;
+}
+.dnd-preview-rect[data-zone="center"] .dnd-preview-pill {
+  background: var(--link);
+  color: var(--on-accent);
+}
 
 /* 5-zone drag-and-drop split overlay demo */
 .dnd-overlay {
@@ -2872,6 +2959,7 @@ const IC = {
   shieldWarn: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8L13 3.8v3.9c0 3.1-2.1 5.6-5 6.5-2.9-.9-5-3.4-5-6.5V3.8L8 1.8z"/><path d="M8 5.2v3.1M8 10.9h.01"/></svg>',
   members: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5.5" r="2.3"/><path d="M2 13c.4-2.2 2-3.4 4-3.4s3.6 1.2 4 3.4"/><circle cx="11.4" cy="6.2" r="1.7"/><path d="M11.6 9.8c1.4.2 2.4 1.2 2.7 2.8"/></svg>',
   split: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M8 2.5v11"/></svg>',
+  splitH: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M2 8h12"/></svg>',
   sidebar: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M6 2.5v11"/></svg>',
   tasks: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M2 10h12"/><path d="M5 6.3h6"/></svg>',
   thread: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2v-7z"/><path d="M5.2 6.8h5.6"/></svg>',
@@ -3190,6 +3278,7 @@ const ROOMS = {
     threads: [], extraThreads: 0,
     messages: [
       { sender: 'Hana', init: 'H', color: '#F280A8', time: '08:19', text: 'Bringing sourdough and roasted squash around 18:30.' },
+      { sender: 'Mira', init: 'M', color: '#BA92F5', time: '08:24', own: true, status: 'sent', text: 'Perfect — I will put the soup on at 17:45. See you both at the station!' },
     ],
     members: {
       Joined: [
@@ -3267,15 +3356,16 @@ const state = {
   collapsedSubspaces: {},
   expandedThreads: { 'wrk:rust-verus': true, 'wrk:gpui-dev': false, 'tor:field-notes': true },
 
-  // Layout groups for single & split scenes
-  groups: [
-    { id: 'g1', tabs: [{ key: 'wrk:rust-verus', preview: false }], activeIdx: 0, membersOpen: true },
-  ],
+  // Recursive layout tree for single, vertical, horizontal & nested splits
+  layout: {
+    type: 'group', id: 'g1',
+    tabs: [{ key: 'wrk:rust-verus', preview: false }],
+    activeIdx: 0, membersOpen: true, empty: false,
+  },
   focusedGroup: 'g1',
   targetGroup: 'g1',
   showBeacon: false,
   showDnd: false,
-  showEmptySplit: false,
   tabsVisibility: 'auto',
 
   // Threads scene
@@ -3357,11 +3447,142 @@ const state = {
   plugHashApproved: false,
 };
 
+let nextGroupSeq = 20;
+const genGroupId = () => `g${nextGroupSeq++}`;
+
+function makeGroup(id, tabs, opts = {}) {
+  return {
+    type: 'group',
+    id: id || genGroupId(),
+    tabs: tabs || [],
+    activeIdx: opts.activeIdx || 0,
+    membersOpen: !!opts.membersOpen,
+    empty: !!opts.empty,
+  };
+}
+
+function makeSplit(axis, children, weights) {
+  return {
+    type: 'split',
+    axis, // 'row' = side-by-side columns, 'col' = stacked horizontal split
+    children,
+    weights: weights && weights.length === children.length ? weights.slice() : children.map(() => 1),
+  };
+}
+
+function allGroups(node = state.layout, out = []) {
+  if (!node) return out;
+  if (node.type === 'group') out.push(node);
+  else if (node.type === 'split') node.children.forEach(ch => allGroups(ch, out));
+  return out;
+}
+
+function findGroup(id, node = state.layout) {
+  if (!node) return null;
+  if (node.type === 'group') return node.id === id ? node : null;
+  for (const ch of node.children) {
+    const found = findGroup(id, ch);
+    if (found) return found;
+  }
+  return null;
+}
+
+function nodeAtPath(path, node = state.layout) {
+  if (!path || path === 'root') return node;
+  const parts = path.split('.').slice(1);
+  let cur = node;
+  for (const p of parts) {
+    if (!cur || cur.type !== 'split') return null;
+    cur = cur.children[Number(p)];
+  }
+  return cur;
+}
+
+function normalizeNode(node) {
+  if (!node) return null;
+  if (node.type === 'group') {
+    if (!node.empty && node.tabs.length === 0) return null;
+    if (node.tabs.length > 0) {
+      node.empty = false;
+      node.activeIdx = Math.max(0, Math.min(node.activeIdx, node.tabs.length - 1));
+    } else {
+      node.activeIdx = 0;
+    }
+    return node;
+  }
+  const kids = [];
+  const wts = [];
+  for (let i = 0; i < node.children.length; i++) {
+    const norm = normalizeNode(node.children[i]);
+    if (!norm) continue;
+    const w = node.weights && node.weights[i] > 0 ? node.weights[i] : 1;
+    if (norm.type === 'split' && norm.axis === node.axis) {
+      const subSum = norm.weights.reduce((a, b) => a + b, 0) || 1;
+      norm.children.forEach((sc, si) => {
+        kids.push(sc);
+        wts.push(w * ((norm.weights[si] || 1) / subSum));
+      });
+    } else {
+      kids.push(norm);
+      wts.push(w);
+    }
+  }
+  if (kids.length === 0) return null;
+  if (kids.length === 1) return kids[0];
+  return { type: 'split', axis: node.axis, children: kids, weights: wts };
+}
+
+function normalizeLayout() {
+  state.layout = normalizeNode(state.layout) || makeGroup('g1', [{ key: 'wrk:rust-verus', preview: false }]);
+  const gs = allGroups();
+  if (!gs.some(g => g.id === state.focusedGroup)) state.focusedGroup = gs[0].id;
+  if (!gs.some(g => g.id === state.targetGroup)) state.targetGroup = gs[0].id;
+}
+
+function replaceGroupNode(targetId, replacer, node = state.layout) {
+  if (!node) return null;
+  if (node.type === 'group') {
+    return node.id === targetId ? replacer(node) : node;
+  }
+  return {
+    type: 'split',
+    axis: node.axis,
+    children: node.children.map(ch => replaceGroupNode(targetId, replacer, ch)),
+    weights: node.weights.slice(),
+  };
+}
+
+function splitTargetGroup(targetId, axis, side, newGroup) {
+  const realTarget = findGroup(targetId) ? targetId : allGroups()[0].id;
+  state.layout = replaceGroupNode(realTarget, (orig) => {
+    const pair = side === 'before' ? [newGroup, orig] : [orig, newGroup];
+    return makeSplit(axis, pair, [1, 1]);
+  });
+  normalizeLayout();
+}
+
+function flipParentSplit(groupId, node = state.layout) {
+  if (!node || node.type !== 'split') return false;
+  if (node.children.some(ch => ch.type === 'group' && ch.id === groupId)) {
+    node.axis = node.axis === 'row' ? 'col' : 'row';
+    return true;
+  }
+  for (const ch of node.children) {
+    if (flipParentSplit(groupId, ch)) return true;
+  }
+  return false;
+}
+
+function equalizeSplits(node = state.layout) {
+  if (!node || node.type !== 'split') return;
+  node.weights = node.children.map(() => 1);
+  node.children.forEach(equalizeSplits);
+}
+
 function applyScenePreset(scene, opts = {}) {
   state.scene = scene;
   state.tasksOpen = (scene === 'tasks');
   state.showDnd = false;
-  state.showEmptySplit = false;
   state.showBeacon = false;
   state.g5Open = false;
 
@@ -3370,9 +3591,7 @@ function applyScenePreset(scene, opts = {}) {
     state.railMode = opts.rail || 'narrow';
     state.browsedAccts = ['wrk'];
     state.browsedSpaces = ['wrk:core'];
-    state.groups = [
-      { id: 'g1', tabs: [{ key: 'wrk:rust-verus', preview: false }], activeIdx: 0, membersOpen: true },
-    ];
+    state.layout = makeGroup('g1', [{ key: 'wrk:rust-verus', preview: false }], { membersOpen: true });
     state.focusedGroup = 'g1';
     state.targetGroup = 'g1';
     state.expandedThreads = { 'wrk:rust-verus': true, 'wrk:gpui-dev': false, 'tor:field-notes': false };
@@ -3381,13 +3600,35 @@ function applyScenePreset(scene, opts = {}) {
     state.railMode = opts.rail || 'narrow';
     state.browsedAccts = opts.multi ? ['wrk', 'tor'] : ['wrk'];
     state.browsedSpaces = opts.multi ? ['wrk:core', 'tor:field'] : ['wrk:core'];
-    state.groups = [
-      { id: 'g1', tabs: [{ key: 'wrk:rust-verus', preview: false }, { key: 'tor:sora-dm', preview: true }], activeIdx: 0, membersOpen: false },
-      { id: 'g2', tabs: [{ key: 'tor:field-notes', preview: false }], activeIdx: 0, membersOpen: !opts.multi },
-    ];
-    state.focusedGroup = 'g1';
-    state.targetGroup = 'g1';
-    state.showBeacon = true;
+    if (opts.layout === 'nested') {
+      // 3-panel nested vertical + horizontal split across Kai, Fox and Mira
+      state.layout = makeSplit('row', [
+        makeGroup('g1', [{ key: 'wrk:rust-verus', preview: false }, { key: 'tor:sora-dm', preview: true }]),
+        makeSplit('col', [
+          makeGroup('g2', [{ key: 'tor:field-notes', preview: false }]),
+          makeGroup('g3', [{ key: 'prv:family', preview: false }]),
+        ], [1, 1]),
+      ], [1.05, 1]);
+      state.focusedGroup = 'g3';
+      state.targetGroup = 'g1';
+      state.showBeacon = false;
+    } else if (opts.layout === 'horiz') {
+      state.layout = makeSplit('col', [
+        makeGroup('g1', [{ key: 'wrk:rust-verus', preview: false }]),
+        makeGroup('g2', [{ key: 'tor:field-notes', preview: false }]),
+      ], [1, 1]);
+      state.focusedGroup = 'g1';
+      state.targetGroup = 'g1';
+      state.showBeacon = true;
+    } else {
+      state.layout = makeSplit('row', [
+        makeGroup('g1', [{ key: 'wrk:rust-verus', preview: false }, { key: 'tor:sora-dm', preview: true }]),
+        makeGroup('g2', [{ key: 'tor:field-notes', preview: false }], { membersOpen: !opts.multi }),
+      ], opts.multi ? [1, 1] : [1, 1.28]);
+      state.focusedGroup = 'g1';
+      state.targetGroup = 'g1';
+      state.showBeacon = true;
+    }
     state.expandedThreads = { 'wrk:rust-verus': false, 'tor:field-notes': false };
   } else if (scene === 'threads') {
     state.perspective = 1;
@@ -3399,20 +3640,19 @@ function applyScenePreset(scene, opts = {}) {
     state.perspective = 1;
     state.browsedAccts = ['wrk'];
     state.browsedSpaces = ['wrk:core'];
-    state.groups = [
-      { id: 'g1', tabs: [{ key: 'wrk:rust-verus', preview: false }], activeIdx: 0, membersOpen: false },
-      { id: 'g2', tabs: [{ key: 'tor:field-notes', preview: false }], activeIdx: 0, membersOpen: false },
-    ];
+    state.layout = makeSplit('row', [
+      makeGroup('g1', [{ key: 'wrk:rust-verus', preview: false }]),
+      makeGroup('g2', [{ key: 'tor:field-notes', preview: false }]),
+    ], [1, 1]);
     state.focusedGroup = 'g1';
     state.targetGroup = 'g1';
     state.tasksOpen = true;
   } else if (scene === 'redact') {
     state.browsedAccts = ['wrk'];
     state.browsedSpaces = ['wrk:core'];
-    state.groups = [
-      { id: 'g1', tabs: [{ key: 'wrk:rust-verus', preview: false }], activeIdx: 0, membersOpen: true },
-    ];
+    state.layout = makeGroup('g1', [{ key: 'wrk:rust-verus', preview: false }], { membersOpen: true });
     state.focusedGroup = 'g1';
+    state.targetGroup = 'g1';
   }
 }
 
@@ -3434,12 +3674,17 @@ function hydrateFromQuery() {
   const scene = q.get('scene') || 'single';
   const rail = q.get('rail');
   const multi = q.get('multi') === '1';
-  applyScenePreset(SCENES.some(s => s.id === scene) ? scene : 'single', { rail, multi });
+  const layout = q.get('layout') || '';
+  applyScenePreset(SCENES.some(s => s.id === scene) ? scene : 'single', { rail, multi, layout });
 
   if (rail && ['narrow', 'wide', 'popover'].includes(rail)) state.railMode = rail;
   if (q.get('g5') === '1') state.g5Open = true;
   if (q.get('dnd') === '1') state.showDnd = true;
-  if (q.get('empty') === '1') state.showEmptySplit = true;
+  if (q.get('empty') === '1') {
+    const ng = makeGroup(genGroupId(), [], { empty: true });
+    splitTargetGroup(state.focusedGroup, 'row', 'after', ng);
+    state.focusedGroup = ng.id;
+  }
   if (q.get('reveal') === '1') state.revealIps = true;
   if (q.get('compare') === '1') state.redactCompare = true;
   if (q.get('polmenu') === '0') state.policyMenuOpen = false;
@@ -3453,7 +3698,7 @@ function visibleLivePresence() {
   const visAccts = new Set(), bgAccts = new Set();
   const visSpaces = new Set(), bgSpaces = new Set();
   if (state.scene === 'single' || state.scene === 'split' || state.scene === 'tasks' || state.scene === 'redact') {
-    state.groups.forEach(g => {
+    allGroups().forEach(g => {
       g.tabs.forEach((tab, idx) => {
         const rm = ROOMS[tab.key];
         if (!rm) return;
@@ -3470,7 +3715,8 @@ function visibleLivePresence() {
 }
 
 function focusedRoom() {
-  const g = state.groups.find(x => x.id === state.focusedGroup) || state.groups[0];
+  const gs = allGroups();
+  const g = findGroup(state.focusedGroup) || gs[0];
   if (!g || !g.tabs[g.activeIdx]) return ROOMS['wrk:rust-verus'];
   return ROOMS[g.tabs[g.activeIdx].key] || ROOMS['wrk:rust-verus'];
 }
@@ -3538,8 +3784,9 @@ function renderLeftDock() {
   const foc = focusedRoom();
   const isOutOfSync = foc && (!state.browsedAccts.includes(foc.acct) || !state.browsedSpaces.includes(`${foc.acct}:${foc.space}`));
   const isMulti = state.browsedAccts.length > 1 || state.browsedSpaces.length > 1;
-  const totalOpenPanels = state.groups.reduce((n, g) => n + g.tabs.length, 0);
-  const showOnScreen = (state.scene === 'split' || state.scene === 'tasks') && totalOpenPanels >= 2;
+  const groups = allGroups();
+  const totalOpenPanels = groups.reduce((n, g) => n + (g.empty ? 1 : g.tabs.length), 0);
+  const showOnScreen = (state.scene === 'single' || state.scene === 'split' || state.scene === 'tasks') && (groups.length >= 2 || totalOpenPanels >= 2);
 
   // Horizontal account avatar strip (profile picture or deterministic initials on MXID-hashed colour)
   const chipsHtml = ACCOUNTS.map(a => {
@@ -3590,20 +3837,29 @@ function renderLeftDock() {
   // "On screen" Open Editors section
   let onScreenHtml = '';
   if (showOnScreen) {
-    const groupsMarkup = state.groups.map((g, gi) => {
+    const groupsMarkup = groups.map((g, gi) => {
       const isTarget = g.id === state.targetGroup;
       return `
         <button class="os-group-hdr ${isTarget ? 'is-target' : ''}" data-set-target="${g.id}" title="Set navigator landing target to Group ${gi + 1}">
           <span>Group ${gi + 1}</span>
           <span class="mono">${isTarget ? '← Target' : 'set target'}</span>
         </button>
-        ${g.tabs.map((tab, ti) => {
+        ${g.empty ? `
+          <div class="os-row ${g.id === state.focusedGroup ? 'focused' : ''}" data-focus-group="${g.id}">
+            <span class="os-name truncate" style="color:var(--text-muted);font-style:italic;">New split</span>
+            <button class="os-close" data-close-group="${g.id}" title="Close empty split">×</button>
+          </div>
+        ` : g.tabs.map((tab, ti) => {
           const rm = ROOMS[tab.key];
           if (!rm) return '';
           const ac = acctById(rm.acct);
           const isFoc = g.id === state.focusedGroup && ti === g.activeIdx;
           return `
-            <div class="os-row ${isFoc ? 'focused' : ''} ${tab.preview ? 'preview' : ''}" data-focus-tab="${g.id}:${ti}">
+            <div class="os-row ${isFoc ? 'focused' : ''} ${tab.preview ? 'preview' : ''}"
+              draggable="true"
+              data-drag-tab="${g.id}:${ti}:${tab.key}"
+              data-focus-tab="${g.id}:${ti}"
+              title="Click to focus · drag onto any panel to move or split">
               ${acctAvatar(ac, 16)}
               <span class="os-name truncate">${esc(rm.name)}</span>
               ${tab.preview ? '<span class="mono" style="font-size:9.5px;color:var(--text-muted);">prev</span>' : ''}
@@ -3647,15 +3903,18 @@ function renderLeftDock() {
       const showAv = state.browsedAccts.length > 1;
       return `
         <div class="room-row ${r.unread ? 'unread' : ''} ${isFoc ? 'active' : ''}"
+          draggable="true"
+          data-drag-room="${r.key}"
           data-open-room="${r.key}"
-          title="Click: preview tab · Double-click: kept tab · v: split right">
+          title="Click: preview tab · Double-click: kept tab · Drag onto any panel edge to split · v / s: split right / below">
           ${roomIcon(r)}
           <span class="room-name truncate">${esc(r.name)}</span>
           ${showAv ? acctAvatar(ac, 15) : ''}
           ${hasTh ? `<button class="mini-act" style="border:0;background:transparent;width:15px;height:15px;" data-toggle-th="${r.key}" title="Toggle active threads">${thOpen ? IC.chevD : IC.chevR}</button>` : ''}
           ${r.unread ? `<span class="count-pill hide-on-hover ${r.mention ? 'mention' : ''}">${r.unread}</span>` : ''}
           <span class="room-hover-acts">
-            <button class="mini-act" data-split-room="${r.key}" title="Open in vertical split (v)">v</button>
+            <button class="mini-act" data-split-room-row="${r.key}" title="Open in vertical split right (v)">v</button>
+            <button class="mini-act" data-split-room-col="${r.key}" title="Open in horizontal split below (s)">s</button>
           </span>
         </div>
         ${thOpen ? `
@@ -3887,48 +4146,90 @@ function renderMemberDrawer(room, groupId) {
 
 function renderSplitWorkspace() {
   const stage = document.getElementById('centre-stage');
-  const isSplit = state.groups.length >= 2 || state.showEmptySplit;
+  const groups = allGroups();
+  const isSplit = groups.length >= 2;
   stage.className = isSplit ? 'is-split' : '';
   const t = T();
 
   const splitControlsHtml = (state.scene === 'split' && !state.frameless) ? `
-    <div style="position:absolute;left:50%;bottom:54px;transform:translateX(-50%);z-index:18;display:inline-flex;align-items:center;gap:4px;padding:4px 6px;background:var(--overlay);border:1px solid var(--border);border-radius:var(--r-overlay);box-shadow:var(--shadow-overlay);font-size:11px;">
-      <button class="btn btn-sm ${state.browsedAccts.length > 1 ? 'btn-primary' : ''}" data-act="toggle-demo-multi">Multi-select (ctrl-click)</button>
+    <div style="position:absolute;left:50%;bottom:54px;transform:translateX(-50%);z-index:18;display:inline-flex;align-items:center;gap:4px;padding:4px 6px;background:var(--overlay);border:1px solid var(--border);border-radius:var(--r-overlay);box-shadow:var(--shadow-overlay);font-size:11px;flex-wrap:wrap;max-width:96%;">
+      <button class="btn btn-sm" data-act="preset-nested" title="3-panel nested vertical + horizontal split">Nested H+V</button>
+      <button class="btn btn-sm" data-act="preset-horiz" title="Top/bottom horizontal split">Horizontal</button>
+      <button class="btn btn-sm ${state.browsedAccts.length > 1 ? 'btn-primary' : ''}" data-act="toggle-demo-multi">Multi-select</button>
       <button class="btn btn-sm ${state.railMode === 'wide' ? 'btn-primary' : ''}" data-act="set-rail-wide">Wide rail</button>
-      <button class="btn btn-sm ${state.railMode === 'popover' ? 'btn-primary' : ''}" data-act="set-rail-g5">G5 popover</button>
-      <button class="btn btn-sm ${state.showEmptySplit ? 'btn-primary' : ''}" data-act="toggle-empty-split">+ Empty split</button>
-      <button class="btn btn-sm ${state.showDnd ? 'btn-primary' : ''}" data-act="toggle-dnd">DnD zones</button>
+      <button class="btn btn-sm" data-act="split-right-empty" title="Open empty split right (space w v)">+ Right</button>
+      <button class="btn btn-sm" data-act="split-down-empty" title="Open empty split below (space w s)">+ Below</button>
+      <button class="btn btn-sm" data-act="flip-split" title="Flip parent split axis (ctrl-w shift-x)">Flip</button>
+      <button class="btn btn-sm ${state.showDnd ? 'btn-primary' : ''}" data-act="toggle-dnd" title="Toggle static 5-zone DnD preview (real drag-and-drop always active)">DnD preview</button>
     </div>
   ` : '';
 
-  const groupsHtml = state.groups.map((g, gi) => {
+  const renderGroupLeaf = (g, weight) => {
+    const gi = groups.indexOf(g);
+    const focused = g.id === state.focusedGroup;
+    const isTarget = g.id === state.targetGroup;
+    const flexStyle = `flex:${weight} 1 0;`;
+
+    if (g.empty || g.tabs.length === 0) {
+      return `
+        <section class="tab-group ${focused ? 'focused' : ''}"
+          style="${flexStyle}--panel-c:var(--accent);"
+          data-group-id="${g.id}"
+          data-focus-group="${g.id}"
+          aria-label="New split panel">
+          <div class="panel-header">
+            <div class="ph-title-wrap">
+              <span class="ph-title">New split</span>
+              <span class="ph-sub">Pick or drop a room here</span>
+            </div>
+            <button class="icon-btn" data-close-group="${g.id}" title="Close empty split">${IC.x}</button>
+          </div>
+          <div class="empty-split">
+            <div class="empty-split-card">
+              <div style="font-size:12.5px;font-weight:650;margin-bottom:8px;">Open a room or drag one onto this panel</div>
+              <div class="tree-filter-box" style="height:30px;margin-bottom:8px;">
+                ${IC.search}
+                <input type="text" value="home" readonly aria-label="Inline room picker filter">
+                <span class="kbd">enter</span>
+              </div>
+              <div class="es-row sel" data-fill-empty="${g.id}:prv:family">${acctAvatar(acctById('prv'), 16)}<span>Home Kitchen</span><span style="margin-left:auto;font-size:10.5px;color:var(--text-muted);">Home &amp; Friends</span></div>
+              <div class="es-row" data-fill-empty="${g.id}:wrk:gpui-dev">${acctAvatar(acctById('wrk'), 16)}<span>GPUI Dev</span><span style="margin-left:auto;font-size:10.5px;color:var(--text-muted);">Matrix Core</span></div>
+              <div class="es-row" data-fill-empty="${g.id}:tor:sora-dm">${acctAvatar(acctById('tor'), 16)}<span>Sora</span><span style="margin-left:auto;font-size:10.5px;color:var(--text-muted);">Direct</span></div>
+              <div class="es-row" data-pb-scene="threads"><span class="st-tag st-info">t:</span><span>Weight normalization after merge</span></div>
+            </div>
+          </div>
+        </section>
+      `;
+    }
+
     const activeTab = g.tabs[g.activeIdx] || g.tabs[0];
     const room = ROOMS[activeTab.key];
     const ac = acctById(room.acct);
     const sp = SPACES.find(x => x.acct === room.acct && x.id === room.space);
-    const focused = g.id === state.focusedGroup;
-    const isTarget = g.id === state.targetGroup;
     const showTabs = state.tabsVisibility === 'always' || g.tabs.length >= 2;
     const target = roomComposerTarget(room);
     const ph = room.encrypted ? t.sendEnc(ac.mxid, target) : t.sendUnenc(ac.mxid, target);
 
     return `
       <section class="tab-group ${focused ? 'focused' : ''} ${isSplit && state.showBeacon && isTarget ? 'target-beacon' : ''}"
-        style="--panel-c:var(${ac.colorVar});${isSplit && g.membersOpen ? 'flex:1.28;' : ''}"
+        style="${flexStyle}--panel-c:var(${ac.colorVar});"
+        data-group-id="${g.id}"
         data-focus-group="${g.id}"
         aria-label="Tab group ${gi + 1}: ${esc(room.name)}">
         ${isSplit && state.showBeacon && isTarget ? '<span class="beacon-tag">← Opens here</span>' : ''}
         ${showTabs ? `
-          <div class="group-tabs" role="tablist">
+          <div class="group-tabs" role="tablist" data-tabbar-group="${g.id}">
             ${g.tabs.map((tb, ti) => {
               const r = ROOMS[tb.key];
               const rac = acctById(r.acct);
               return `
                 <div class="g-tab ${ti === g.activeIdx ? 'active' : ''} ${tb.preview ? 'preview' : ''}"
                   style="--tab-c:var(${rac.colorVar});"
+                  draggable="true"
+                  data-drag-tab="${g.id}:${ti}:${tb.key}"
                   data-focus-tab="${g.id}:${ti}"
                   data-keep-tab="${g.id}:${ti}"
-                  title="${tb.preview ? 'Preview tab (italic) — double-click to keep open' : 'Kept tab'}">
+                  title="${tb.preview ? 'Preview tab (italic) — double-click to keep, drag to move or split' : 'Kept tab — drag to move or split'}">
                   ${acctAvatar(rac, 16)}
                   <span class="g-tab-title truncate">${esc(r.name)}</span>
                   ${tb.preview ? '<span style="font-size:9.5px;color:var(--text-muted);font-style:normal;">preview</span>' : ''}
@@ -3941,7 +4242,10 @@ function renderSplitWorkspace() {
             </div>
           </div>
         ` : ''}
-        <div class="panel-header">
+        <div class="panel-header"
+          draggable="true"
+          data-drag-tab="${g.id}:${g.activeIdx}:${room.key}"
+          title="Drag header onto another panel's edge to split or move">
           <div class="ph-title-wrap">
             ${acctAvatar(ac, 20)}
             ${isSplit && sp ? `<span class="ph-crumb">${esc(sp.name)} ›</span>` : ''}
@@ -3956,7 +4260,9 @@ function renderSplitWorkspace() {
           <div class="ph-right">
             <button class="icon-btn" data-pb-scene="threads" title="Open threads in ${esc(room.name)}">${IC.thread}</button>
             <button class="icon-btn ${g.membersOpen ? 'active' : ''}" data-toggle-members="${g.id}" title="Toggle this panel's member sidebar">${IC.members}</button>
-            ${!isSplit ? `<button class="icon-btn" data-act="split-right-empty" title="Open new empty split (space w v)">${IC.split}</button>` : ''}
+            <button class="icon-btn" data-split-group-right="${g.id}" title="Split right (space w v)">${IC.split}</button>
+            <button class="icon-btn" data-split-group-down="${g.id}" title="Split below (space w s)">${IC.splitH}</button>
+            ${isSplit && !showTabs ? `<button class="icon-btn" data-close-group="${g.id}" title="Close panel">${IC.x}</button>` : ''}
           </div>
         </div>
         <div class="panel-inner">
@@ -3981,45 +4287,30 @@ function renderSplitWorkspace() {
           ${g.membersOpen ? renderMemberDrawer(room, g.id) : ''}
         </div>
         ${state.showDnd && gi === 1 ? `
-          <div class="dnd-overlay" aria-label="Drag-and-drop 5-zone split preview">
-            <div class="dnd-zone" style="grid-column:1/4;">Split top</div>
-            <div class="dnd-zone">Split left</div>
-            <div class="dnd-zone">Open as tab</div>
-            <div class="dnd-zone hot">Split right ⊕</div>
-            <div class="dnd-zone" style="grid-column:1/4;">Split bottom</div>
+          <div class="dnd-live-overlay" aria-label="Drag-and-drop split bottom preview">
+            <div class="dnd-preview-rect" data-zone="bottom">
+              <span class="dnd-preview-pill">Split bottom — Home Kitchen</span>
+            </div>
           </div>
         ` : ''}
       </section>
     `;
-  }).join('');
+  };
 
-  const emptySplitHtml = state.showEmptySplit ? `
-    <section class="tab-group focused" style="--panel-c:var(--accent);flex:0.82;">
-      <div class="panel-header">
-        <div class="ph-title-wrap">
-          <span class="ph-title">New split</span>
-          <span class="ph-sub">Start panel · all profile accounts</span>
-        </div>
-        <button class="icon-btn" data-act="toggle-empty-split">${IC.x}</button>
-      </div>
-      <div class="empty-split">
-        <div class="empty-split-card">
-          <div style="font-size:12.5px;font-weight:650;margin-bottom:8px;">Open a room or thread here</div>
-          <div class="tree-filter-box" style="height:30px;margin-bottom:8px;">
-            ${IC.search}
-            <input type="text" value="home" readonly aria-label="Inline room picker filter">
-            <span class="kbd">enter</span>
-          </div>
-          <div class="es-row sel" data-fill-empty="prv:family">${acctAvatar(acctById('prv'), 16)}<span>Home Kitchen</span><span style="margin-left:auto;font-size:10.5px;color:var(--text-muted);">Home &amp; Friends</span></div>
-          <div class="es-row" data-fill-empty="wrk:gpui-dev">${acctAvatar(acctById('wrk'), 16)}<span>GPUI Dev</span><span style="margin-left:auto;font-size:10.5px;color:var(--text-muted);">Matrix Core</span></div>
-          <div class="es-row" data-fill-empty="tor:sora-dm">${acctAvatar(acctById('tor'), 16)}<span>Sora</span><span style="margin-left:auto;font-size:10.5px;color:var(--text-muted);">Direct</span></div>
-          <div class="es-row" data-pb-scene="threads"><span class="st-tag st-info">t:</span><span>Weight normalization after merge</span></div>
-        </div>
-      </div>
-    </section>
-  ` : '';
+  const renderNode = (node, path, weight) => {
+    if (node.type === 'group') return renderGroupLeaf(node, weight);
+    const parts = [];
+    node.children.forEach((ch, idx) => {
+      if (idx > 0) {
+        parts.push(`<div class="split-resizer" data-resizer="${path}:${idx - 1}" title="Drag to resize · double-click to equalize"></div>`);
+      }
+      const w = node.weights && node.weights[idx] > 0 ? node.weights[idx] : 1;
+      parts.push(renderNode(ch, `${path}.${idx}`, w));
+    });
+    return `<div class="split-node axis-${node.axis}" data-split-path="${path}" style="flex:${weight} 1 0;">${parts.join('')}</div>`;
+  };
 
-  stage.innerHTML = groupsHtml + emptySplitHtml + splitControlsHtml;
+  stage.innerHTML = renderNode(state.layout, 'root', 1) + splitControlsHtml;
 }
 
 /* ==========================================================================
@@ -5398,16 +5689,16 @@ function renderOverlays() {
     `;
   } else if (state.overlay === 'whichkey') {
     const groups = [
-      ['w v', 'New empty split right'],
-      ['w s', 'Save layout'],
-      ['w o', 'Open saved layout'],
+      ['w v', 'New split right'],
+      ['w s', 'New split below'],
+      ['w x', 'Flip split axis'],
+      ['w =', 'Equalize splits'],
       ['d h', 'Toggle left dock'],
       ['n s', 'Reveal focused room'],
       ['n m', 'Toggle multi-select'],
       ['o h', 'Open thread inbox'],
       ['o t', 'Open tasks dock'],
       ['p d', 'Privacy dashboard'],
-      ['p r', 'Toggle reveal IPs'],
       ['l t', 'Point target split'],
       ['s', 'Space switcher popover'],
     ];
@@ -5475,8 +5766,9 @@ function openRoomInTarget(roomKey, keepOpen) {
   if (state.scene !== 'single' && state.scene !== 'split' && state.scene !== 'tasks') {
     state.scene = 'single';
   }
+  const gs = allGroups();
   // Open-existing check (D17 rule 1)
-  for (const g of state.groups) {
+  for (const g of gs) {
     const idx = g.tabs.findIndex(t => t.key === roomKey);
     if (idx !== -1) {
       g.activeIdx = idx;
@@ -5486,19 +5778,157 @@ function openRoomInTarget(roomKey, keepOpen) {
       return;
     }
   }
-  const tg = state.groups.find(g => g.id === state.targetGroup) || state.groups[0];
-  const prevIdx = tg.tabs.findIndex(t => t.preview);
-  if (!keepOpen && prevIdx !== -1) {
-    tg.tabs[prevIdx] = { key: roomKey, preview: true };
-    tg.activeIdx = prevIdx;
-  } else if (!keepOpen && tg.tabs.length === 1 && tg.tabs[0].preview) {
-    tg.tabs[0] = { key: roomKey, preview: true };
+  const tg = findGroup(state.targetGroup) || gs[0];
+  if (tg.empty) {
+    tg.empty = false;
+    tg.tabs = [{ key: roomKey, preview: !keepOpen }];
     tg.activeIdx = 0;
   } else {
-    tg.tabs.push({ key: roomKey, preview: !keepOpen });
-    tg.activeIdx = tg.tabs.length - 1;
+    const prevIdx = tg.tabs.findIndex(t => t.preview);
+    if (!keepOpen && prevIdx !== -1) {
+      tg.tabs[prevIdx] = { key: roomKey, preview: true };
+      tg.activeIdx = prevIdx;
+    } else if (!keepOpen && tg.tabs.length === 1 && tg.tabs[0].preview) {
+      tg.tabs[0] = { key: roomKey, preview: true };
+      tg.activeIdx = 0;
+    } else {
+      tg.tabs.push({ key: roomKey, preview: !keepOpen });
+      tg.activeIdx = tg.tabs.length - 1;
+    }
   }
   state.focusedGroup = tg.id;
+  render();
+}
+
+function openRoomInSplit(roomKey, axis, side = 'after', targetId = state.targetGroup) {
+  if (!ROOMS[roomKey]) return;
+  state.scene = 'split';
+  const ng = makeGroup(genGroupId(), [{ key: roomKey, preview: false }]);
+  splitTargetGroup(targetId, axis, side, ng);
+  state.focusedGroup = ng.id;
+  render();
+}
+
+function openEmptySplit(axis, targetId = state.focusedGroup) {
+  state.scene = 'split';
+  const ng = makeGroup(genGroupId(), [], { empty: true });
+  splitTargetGroup(targetId, axis, 'after', ng);
+  state.focusedGroup = ng.id;
+  render();
+}
+
+function closeTabOrGroup(gid, ti) {
+  const g = findGroup(gid);
+  if (!g) return;
+  if (g.empty || ti === null || ti === undefined) {
+    if (allGroups().length > 1) {
+      g.empty = false;
+      g.tabs = [];
+      normalizeLayout();
+    }
+  } else {
+    g.tabs.splice(Number(ti), 1);
+    if (g.tabs.length === 0) {
+      if (allGroups().length > 1) normalizeLayout();
+      else g.tabs.push({ key: 'wrk:rust-verus', preview: false });
+    } else {
+      g.activeIdx = Math.min(g.activeIdx, g.tabs.length - 1);
+    }
+  }
+  normalizeLayout();
+  render();
+}
+
+function handleDropOnGroup(payload, targetGroupId, zone, insertTabIdx = null) {
+  if (!payload || !payload.roomKey || !ROOMS[payload.roomKey]) return;
+  const target = findGroup(targetGroupId);
+  if (!target) return;
+
+  const isTabDrag = payload.kind === 'tab';
+  const srcGroup = isTabDrag ? findGroup(payload.fromGroupId) : null;
+
+  // Prevent no-op self-edge split when dragging the lone tab of target onto target's edge
+  if (zone !== 'center' && zone !== 'tab' && isTabDrag && srcGroup && srcGroup.id === target.id && srcGroup.tabs.length <= 1) {
+    return;
+  }
+
+  if (zone === 'center' || zone === 'tab') {
+    if (target.empty) {
+      target.empty = false;
+      target.tabs = [{ key: payload.roomKey, preview: false }];
+      target.activeIdx = 0;
+      if (isTabDrag && srcGroup && srcGroup.id !== target.id) {
+        const si = srcGroup.tabs.findIndex(t => t.key === payload.roomKey);
+        if (si !== -1) srcGroup.tabs.splice(si, 1);
+      }
+      state.focusedGroup = target.id;
+      normalizeLayout();
+      render();
+      return;
+    }
+
+    // Reordering within the same group
+    if (isTabDrag && srcGroup && srcGroup.id === target.id) {
+      const fromIdx = srcGroup.tabs.findIndex(t => t.key === payload.roomKey);
+      if (fromIdx === -1) return;
+      if (zone === 'tab' && insertTabIdx !== null) {
+        const [moved] = target.tabs.splice(fromIdx, 1);
+        moved.preview = false;
+        const adj = insertTabIdx > fromIdx ? insertTabIdx - 1 : insertTabIdx;
+        const clamped = Math.max(0, Math.min(adj, target.tabs.length));
+        target.tabs.splice(clamped, 0, moved);
+        target.activeIdx = clamped;
+      } else {
+        target.activeIdx = fromIdx;
+        target.tabs[fromIdx].preview = false;
+      }
+      state.focusedGroup = target.id;
+      render();
+      return;
+    }
+
+    // Moving from another group or dragging from room tree
+    if (isTabDrag && srcGroup) {
+      const si = srcGroup.tabs.findIndex(t => t.key === payload.roomKey);
+      if (si !== -1) srcGroup.tabs.splice(si, 1);
+    } else {
+      // If dragging a room already open in another group, move it to avoid duplicate tabs
+      for (const g of allGroups()) {
+        if (g.id === target.id) continue;
+        const oi = g.tabs.findIndex(t => t.key === payload.roomKey);
+        if (oi !== -1) g.tabs.splice(oi, 1);
+      }
+    }
+
+    const existing = target.tabs.findIndex(t => t.key === payload.roomKey);
+    if (existing !== -1) {
+      target.tabs[existing].preview = false;
+      target.activeIdx = existing;
+    } else {
+      const idx = (zone === 'tab' && insertTabIdx !== null)
+        ? Math.max(0, Math.min(insertTabIdx, target.tabs.length))
+        : target.tabs.length;
+      target.tabs.splice(idx, 0, { key: payload.roomKey, preview: false });
+      target.activeIdx = idx;
+    }
+    state.focusedGroup = target.id;
+    normalizeLayout();
+    render();
+    return;
+  }
+
+  // Edge zones: 'left' | 'right' -> axis 'row', 'top' | 'bottom' -> axis 'col'
+  const axis = (zone === 'left' || zone === 'right') ? 'row' : 'col';
+  const side = (zone === 'left' || zone === 'top') ? 'before' : 'after';
+
+  if (isTabDrag && srcGroup) {
+    const si = srcGroup.tabs.findIndex(t => t.key === payload.roomKey);
+    if (si !== -1) srcGroup.tabs.splice(si, 1);
+  }
+  const ng = makeGroup(genGroupId(), [{ key: payload.roomKey, preview: false }]);
+  state.scene = 'split';
+  splitTargetGroup(target.id, axis, side, ng);
+  state.focusedGroup = ng.id;
   render();
 }
 
@@ -5518,7 +5948,7 @@ function sendComposer(spec) {
     text: esc(inp.value.trim()),
   });
   // Typing/sending promotes preview tab! (navigator-and-splits.md §4.3)
-  const g = state.groups.find(x => x.id === gid);
+  const g = findGroup(gid);
   if (g && g.tabs[g.activeIdx]) g.tabs[g.activeIdx].preview = false;
   render();
   const sc = document.querySelector(`[data-tl="${gid}"]`);
@@ -5526,7 +5956,7 @@ function sendComposer(spec) {
 }
 
 document.addEventListener('click', (e) => {
-  const el = e.target.closest('[data-pb-scene],[data-open-overlay],[data-close-overlay],[data-act],[data-acct-chip],[data-space-btn],[data-open-room],[data-split-room],[data-toggle-th],[data-toggle-sub],[data-open-thread],[data-focus-tab],[data-close-tab],[data-set-target],[data-toggle-members],[data-promote-tab],[data-fill-empty],[data-focus-group],[data-csend],[data-task-filter],[data-task-acct],[data-toggle-tpause],[data-inbox-tab],[data-set-pol],[data-sel-rf],[data-toggle-rf],[data-fname-mode],[data-priv-acct],[data-priv-sev],[data-vpn-pol],[data-vpn-rot],[data-reroll-row],[data-pick-theme],[data-pick-style],[data-pick-locale],[data-toggle-cap]');
+  const el = e.target.closest('[data-pb-scene],[data-open-overlay],[data-close-overlay],[data-act],[data-acct-chip],[data-space-btn],[data-open-room],[data-split-room-row],[data-split-room-col],[data-split-group-right],[data-split-group-down],[data-close-group],[data-toggle-th],[data-toggle-sub],[data-open-thread],[data-focus-tab],[data-close-tab],[data-set-target],[data-toggle-members],[data-promote-tab],[data-fill-empty],[data-focus-group],[data-csend],[data-task-filter],[data-task-acct],[data-toggle-tpause],[data-inbox-tab],[data-set-pol],[data-sel-rf],[data-toggle-rf],[data-fname-mode],[data-priv-acct],[data-priv-sev],[data-vpn-pol],[data-vpn-rot],[data-reroll-row],[data-pick-theme],[data-pick-style],[data-pick-locale],[data-toggle-cap]');
   if (!el) return;
 
   if (el.dataset.closeOverlay && (e.target === el || el.tagName === 'BUTTON' || el.classList.contains('pal-row'))) {
@@ -5597,13 +6027,29 @@ document.addEventListener('click', (e) => {
     render();
     return;
   }
-  if (el.dataset.splitRoom) {
+  if (el.dataset.splitRoomRow) {
     e.stopPropagation();
-    const k = el.dataset.splitRoom;
-    state.scene = 'split';
-    state.groups.push({ id: 'g' + (state.groups.length + 1), tabs: [{ key: k, preview: false }], activeIdx: 0, membersOpen: false });
-    state.focusedGroup = state.groups[state.groups.length - 1].id;
-    render();
+    openRoomInSplit(el.dataset.splitRoomRow, 'row', 'after');
+    return;
+  }
+  if (el.dataset.splitRoomCol) {
+    e.stopPropagation();
+    openRoomInSplit(el.dataset.splitRoomCol, 'col', 'after');
+    return;
+  }
+  if (el.dataset.splitGroupRight) {
+    e.stopPropagation();
+    openEmptySplit('row', el.dataset.splitGroupRight);
+    return;
+  }
+  if (el.dataset.splitGroupDown) {
+    e.stopPropagation();
+    openEmptySplit('col', el.dataset.splitGroupDown);
+    return;
+  }
+  if (el.dataset.closeGroup) {
+    e.stopPropagation();
+    closeTabOrGroup(el.dataset.closeGroup, null);
     return;
   }
   if (el.dataset.openRoom) {
@@ -5620,29 +6066,19 @@ document.addEventListener('click', (e) => {
   if (el.dataset.closeTab) {
     e.stopPropagation();
     const [gid, ti] = el.dataset.closeTab.split(':');
-    const g = state.groups.find(x => x.id === gid);
-    if (!g) return;
-    g.tabs.splice(Number(ti), 1);
-    if (g.tabs.length === 0) {
-      if (state.groups.length > 1) state.groups = state.groups.filter(x => x.id !== gid);
-      else g.tabs.push({ key: 'wrk:rust-verus', preview: false });
-    }
-    g.activeIdx = Math.min(g.activeIdx, g.tabs.length - 1);
-    state.focusedGroup = state.groups[0].id;
-    state.targetGroup = state.groups[0].id;
-    render();
+    closeTabOrGroup(gid, Number(ti));
     return;
   }
   if (el.dataset.focusTab) {
     const [gid, ti] = el.dataset.focusTab.split(':');
-    const g = state.groups.find(x => x.id === gid);
+    const g = findGroup(gid);
     if (g) { g.activeIdx = Number(ti); state.focusedGroup = gid; }
     render();
     return;
   }
   if (el.dataset.promoteTab) {
     const [gid, ti] = el.dataset.promoteTab.split(':');
-    const g = state.groups.find(x => x.id === gid);
+    const g = findGroup(gid);
     if (g && g.tabs[Number(ti)]) g.tabs[Number(ti)].preview = false;
     render();
     return;
@@ -5655,16 +6091,23 @@ document.addEventListener('click', (e) => {
   }
   if (el.dataset.toggleMembers) {
     e.stopPropagation();
-    const g = state.groups.find(x => x.id === el.dataset.toggleMembers);
+    const g = findGroup(el.dataset.toggleMembers);
     if (g) g.membersOpen = !g.membersOpen;
     render();
     return;
   }
   if (el.dataset.fillEmpty) {
-    state.showEmptySplit = false;
-    state.groups.push({ id: 'g' + (state.groups.length + 1), tabs: [{ key: el.dataset.fillEmpty, preview: false }], activeIdx: 0, membersOpen: false });
-    state.focusedGroup = state.groups[state.groups.length - 1].id;
-    render();
+    const firstColon = el.dataset.fillEmpty.indexOf(':');
+    const gid = el.dataset.fillEmpty.slice(0, firstColon);
+    const rkey = el.dataset.fillEmpty.slice(firstColon + 1);
+    const g = findGroup(gid);
+    if (g && ROOMS[rkey]) {
+      g.empty = false;
+      g.tabs = [{ key: rkey, preview: false }];
+      g.activeIdx = 0;
+      state.focusedGroup = g.id;
+      render();
+    }
     return;
   }
   if (el.dataset.csend) { sendComposer(el.dataset.csend); return; }
@@ -5747,8 +6190,11 @@ document.addEventListener('click', (e) => {
   }
   else if (act === 'set-rail-wide') { state.railMode = state.railMode === 'wide' ? 'narrow' : 'wide'; render(); }
   else if (act === 'set-rail-g5') { state.railMode = state.railMode === 'popover' ? 'narrow' : 'popover'; state.g5Open = state.railMode === 'popover'; render(); }
-  else if (act === 'toggle-empty-split') { state.showEmptySplit = !state.showEmptySplit; render(); }
-  else if (act === 'split-right-empty') { state.scene = 'split'; state.showEmptySplit = true; render(); }
+  else if (act === 'preset-nested') { applyScenePreset('split', { layout: 'nested' }); render(); }
+  else if (act === 'preset-horiz') { applyScenePreset('split', { layout: 'horiz' }); render(); }
+  else if (act === 'split-right-empty') { openEmptySplit('row'); }
+  else if (act === 'split-down-empty') { openEmptySplit('col'); }
+  else if (act === 'flip-split') { flipParentSplit(state.focusedGroup); normalizeLayout(); render(); }
   else if (act === 'toggle-dnd') { state.showDnd = !state.showDnd; render(); }
   else if (act === 'toggle-batch-exp') { state.taskBatchExpanded = !state.taskBatchExpanded; render(); }
   else if (act === 'toggle-inbox-unread') { state.inboxUnreadOnly = !state.inboxUnreadOnly; render(); }
@@ -5777,14 +6223,249 @@ document.addEventListener('click', (e) => {
 });
 
 document.addEventListener('dblclick', (e) => {
+  const resizer = e.target.closest('[data-resizer]');
+  if (resizer) {
+    const [path] = resizer.dataset.resizer.split(':');
+    const sp = nodeAtPath(path);
+    if (sp && sp.type === 'split') { equalizeSplits(sp); render(); }
+    return;
+  }
   const rm = e.target.closest('[data-open-room]');
   if (rm) { openRoomInTarget(rm.dataset.openRoom, true); return; }
   const tb = e.target.closest('[data-keep-tab]');
   if (tb) {
     const [gid, ti] = tb.dataset.keepTab.split(':');
-    const g = state.groups.find(x => x.id === gid);
+    const g = findGroup(gid);
     if (g && g.tabs[Number(ti)]) { g.tabs[Number(ti)].preview = false; render(); }
   }
+});
+
+/* ==========================================================================
+   REAL HTML5 DRAG-AND-DROP (rooms, tabs, On screen rows & panel headers)
+   ========================================================================== */
+let dragState = null;
+
+function clearLiveDndUi() {
+  document.querySelectorAll('.dnd-live-overlay[data-live="1"]').forEach(el => el.remove());
+  document.querySelectorAll('.g-tab.drop-before, .g-tab.drop-after').forEach(el => {
+    el.classList.remove('drop-before', 'drop-after');
+  });
+  document.querySelectorAll('.group-tabs.drop-append').forEach(el => {
+    el.classList.remove('drop-append');
+  });
+}
+
+function computeDropZone(groupEl, clientX, clientY) {
+  if (groupEl.querySelector('.empty-split')) return 'center';
+  const body = groupEl.querySelector('.panel-inner') || groupEl;
+  const r = body.getBoundingClientRect();
+  if (r.width <= 0 || r.height <= 0) return 'center';
+  const rx = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
+  const ry = Math.max(0, Math.min(1, (clientY - r.top) / r.height));
+  const dTop = ry, dBot = 1 - ry, dLeft = rx, dRight = 1 - rx;
+  const minD = Math.min(dTop, dBot, dLeft, dRight);
+  if (minD >= 0.26) return 'center';
+  if (minD === dTop) return 'top';
+  if (minD === dBot) return 'bottom';
+  if (minD === dLeft) return 'left';
+  return 'right';
+}
+
+function showLiveDndOverlay(groupEl, zone, label) {
+  let ov = groupEl.querySelector('.dnd-live-overlay[data-live="1"]');
+  if (!ov) {
+    clearLiveDndUi();
+    ov = document.createElement('div');
+    ov.className = 'dnd-live-overlay';
+    ov.dataset.live = '1';
+    ov.innerHTML = '<div class="dnd-preview-rect"><span class="dnd-preview-pill"></span></div>';
+    groupEl.appendChild(ov);
+  }
+  const rect = ov.firstElementChild;
+  const pill = rect.firstElementChild;
+  const titles = {
+    top: `Split top — ${label}`,
+    bottom: `Split bottom — ${label}`,
+    left: `Split left — ${label}`,
+    right: `Split right — ${label}`,
+    center: `Open in group — ${label}`,
+  };
+  rect.dataset.zone = zone;
+  pill.textContent = titles[zone] || label;
+}
+
+document.addEventListener('dragstart', (e) => {
+  if (e.target.closest('button, input, select, textarea')) {
+    e.preventDefault();
+    return;
+  }
+  const tabEl = e.target.closest('[data-drag-tab]');
+  const roomEl = !tabEl ? e.target.closest('[data-drag-room]') : null;
+  if (!tabEl && !roomEl) return;
+
+  let payload = null;
+  let sourceEl = null;
+  if (tabEl) {
+    const parts = tabEl.dataset.dragTab.split(':');
+    const fromGroupId = parts[0];
+    const tabIdx = Number(parts[1]);
+    const roomKey = parts.slice(2).join(':');
+    payload = { kind: 'tab', fromGroupId, tabIdx, roomKey };
+    sourceEl = tabEl;
+  } else if (roomEl) {
+    payload = { kind: 'room', roomKey: roomEl.dataset.dragRoom };
+    sourceEl = roomEl;
+  }
+  if (!payload || !ROOMS[payload.roomKey]) return;
+
+  dragState = {
+    payload,
+    label: ROOMS[payload.roomKey].name,
+    sourceEl,
+    overGroupId: null,
+    overZone: null,
+    insertTabIdx: null,
+  };
+  if (e.dataTransfer) {
+    e.dataTransfer.effectAllowed = 'move';
+    try { e.dataTransfer.setData('text/plain', JSON.stringify(payload)); } catch (_) {}
+  }
+  const win = document.getElementById('app-window');
+  if (win) win.classList.add('is-dragging');
+  if (sourceEl) sourceEl.classList.add('dragging');
+});
+
+document.addEventListener('dragover', (e) => {
+  if (!dragState) return;
+  const groupEl = e.target.closest('.tab-group[data-group-id]');
+  if (!groupEl) {
+    clearLiveDndUi();
+    dragState.overGroupId = null;
+    dragState.overZone = null;
+    dragState.insertTabIdx = null;
+    return;
+  }
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+
+  const gid = groupEl.dataset.groupId;
+  const tabBar = e.target.closest('.group-tabs[data-tabbar-group]');
+  if (tabBar && groupEl.contains(tabBar)) {
+    clearLiveDndUi();
+    const tabTarget = e.target.closest('.g-tab[data-focus-tab]');
+    if (tabTarget && tabBar.contains(tabTarget)) {
+      const tr = tabTarget.getBoundingClientRect();
+      const after = e.clientX > tr.left + tr.width / 2;
+      tabTarget.classList.add(after ? 'drop-after' : 'drop-before');
+      const [, tiStr] = tabTarget.dataset.focusTab.split(':');
+      dragState.overGroupId = gid;
+      dragState.overZone = 'tab';
+      dragState.insertTabIdx = Number(tiStr) + (after ? 1 : 0);
+    } else {
+      tabBar.classList.add('drop-append');
+      const gObj = findGroup(gid);
+      dragState.overGroupId = gid;
+      dragState.overZone = 'tab';
+      dragState.insertTabIdx = gObj ? gObj.tabs.length : 0;
+    }
+    return;
+  }
+
+  const zone = computeDropZone(groupEl, e.clientX, e.clientY);
+  dragState.overGroupId = gid;
+  dragState.overZone = zone;
+  dragState.insertTabIdx = null;
+  showLiveDndOverlay(groupEl, zone, dragState.label);
+});
+
+document.addEventListener('dragleave', (e) => {
+  if (!dragState) return;
+  const stage = document.getElementById('centre-stage');
+  if (stage && !stage.contains(e.relatedTarget)) {
+    clearLiveDndUi();
+  }
+});
+
+document.addEventListener('drop', (e) => {
+  if (!dragState) return;
+  const groupEl = e.target.closest('.tab-group[data-group-id]');
+  if (!groupEl) return;
+  e.preventDefault();
+
+  const gid = dragState.overGroupId || groupEl.dataset.groupId;
+  const zone = dragState.overZone || computeDropZone(groupEl, e.clientX, e.clientY);
+  const insertIdx = dragState.insertTabIdx;
+  const payload = dragState.payload;
+
+  clearLiveDndUi();
+  if (dragState.sourceEl) dragState.sourceEl.classList.remove('dragging');
+  dragState = null;
+  const win = document.getElementById('app-window');
+  if (win) win.classList.remove('is-dragging');
+
+  handleDropOnGroup(payload, gid, zone, insertIdx);
+});
+
+document.addEventListener('dragend', () => {
+  clearLiveDndUi();
+  if (dragState && dragState.sourceEl) dragState.sourceEl.classList.remove('dragging');
+  dragState = null;
+  const win = document.getElementById('app-window');
+  if (win) win.classList.remove('is-dragging');
+});
+
+/* ==========================================================================
+   POINTER-BASED SPLIT DIVIDER RESIZING (horizontal & vertical)
+   ========================================================================== */
+let resizeState = null;
+
+document.addEventListener('pointerdown', (e) => {
+  const handle = e.target.closest('[data-resizer]');
+  if (!handle) return;
+  const [path, idxStr] = handle.dataset.resizer.split(':');
+  const idx = Number(idxStr);
+  const sp = nodeAtPath(path);
+  const splitEl = handle.parentElement;
+  if (!sp || sp.type !== 'split' || !splitEl) return;
+
+  const rect = splitEl.getBoundingClientRect();
+  const isRow = sp.axis === 'row';
+  const totalPx = isRow ? rect.width : rect.height;
+  if (totalPx <= 0) return;
+
+  e.preventDefault();
+  handle.classList.add('dragging');
+  const totalWeight = sp.weights.reduce((a, b) => a + b, 0) || 1;
+  const childEls = [...splitEl.children].filter(c => !c.classList.contains('split-resizer'));
+  resizeState = {
+    handle, sp, idx, isRow, totalPx, totalWeight,
+    startPos: isRow ? e.clientX : e.clientY,
+    wA: sp.weights[idx],
+    wB: sp.weights[idx + 1],
+    elA: childEls[idx],
+    elB: childEls[idx + 1],
+  };
+});
+
+document.addEventListener('pointermove', (e) => {
+  if (!resizeState) return;
+  const { sp, idx, isRow, totalPx, totalWeight, startPos, wA, wB, elA, elB } = resizeState;
+  const deltaPx = (isRow ? e.clientX : e.clientY) - startPos;
+  const deltaW = (deltaPx / totalPx) * totalWeight;
+  const pairSum = wA + wB;
+  const minW = Math.min(pairSum * 0.18, totalWeight * 0.15);
+  const nextA = Math.max(minW, Math.min(pairSum - minW, wA + deltaW));
+  const nextB = pairSum - nextA;
+  sp.weights[idx] = nextA;
+  sp.weights[idx + 1] = nextB;
+  if (elA) elA.style.flex = `${nextA} 1 0`;
+  if (elB) elB.style.flex = `${nextB} 1 0`;
+});
+
+document.addEventListener('pointerup', () => {
+  if (!resizeState) return;
+  resizeState.handle.classList.remove('dragging');
+  resizeState = null;
 });
 
 document.addEventListener('input', (e) => {
