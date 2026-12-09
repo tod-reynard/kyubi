@@ -32,6 +32,9 @@ sources (`gpui-pre` 0.3.14, `gpui-component` 0.11.0, `matrix-sdk`
 | [Plugin system (maybe)](plugin-system.md) | Exploratory evaluation of native dylibs, WASM Component Model (WIT), embedded scripting and out-of-process RPC | `kyubi-core::plugin` capability & taint/non-interference gate (if adopted) | Must uphold D6, D11, D16, D20, D23, D37; deferred behind declarative options |
 | [Privacy dashboard](privacy-dashboard.md) | Unified audit panel for public device display names, `m.tz` timezone, 3PIDs, per-account IP/country checks, cross-account linkage and same-homeserver `paused`/`on_demand` startup controls | `kyubi-core::privacy_audit` pure ID-based findings, exclusive-group state invariant, D11-paced refresh | Reuses `device_name` (`DN-1`..`DN-8`); upholds D6, D11, D16, D22, D23, D25, D37, D46 |
 | [Per-account VPN proxies](per-account-vpn-proxies.md) | Evaluation of Mullvad Browser random SOCKS5 mode and five other privacy VPNs, plus a provider-agnostic sticky disjoint `proxy-pool` on top of `Route::UserProxy` | `kyubi-core::egress` disjoint pool assignment, CIDR validation and fail-closed checks (`PP-1`..`PP-4`) | Confirms D6 Tor isolation; stays inside `NetworkPolicy::Proxy` (`EG-6`, D16, D20, D48) |
+| [Performance and responsiveness](performance-and-responsiveness.md) | Scale plan for thousands of rooms, millions of users and hundreds of events/sec, DWIM non-blocking input composition, and deterministic CI benchmarks (`gungraun` + `divan`) | Replace O(N^2) `member_order` and `keys::rank` with verified O(N log N); `kyubi-core::input_queue` (`IQ-1`..`IQ-4`) | Preserves D13 sliding sync, D15 core purity and D18 sans-IO boundaries |
+| [Keybindings and actions](keybindings-and-actions.md) | Fully remappable scoped keybindings (per room via opaque `keymap_scope`), inline palette rebinding, VS Code-style `when` clauses on GPUI's native parser, multi-binding and modern defaults | `kyubi-core::settings` trusted-scope gate; `kyubi-core::keys` conflict checks (`KT-12`..`KT-18`) | **Supersedes D28** if `modern` becomes default (retains `vim-like` and `standard` presets); extends D9, D25 |
+| [Configuration ergonomics](configuration-ergonomics.md) | Cross-platform XDG directories, granular CLI path flags, TOML default format, complete JSON Schemas and standalone `kyubi config check <file>` with Vim `:make` output | `kyubi-core::dirs` precedence rules (`DR-1`..`DR-6`) | Keeps D9/D40 three-format parity and D20 no-env-network rule; changes default `new_file_format` to `toml` |
 
 ## Reading order and connections
 
@@ -50,5 +53,14 @@ sources (`gpui-pre` 0.3.14, `gpui-component` 0.11.0, `matrix-sdk`
   settings from the attachment pipeline (including proposed hashed
   filenames in
   [privacy-and-security.md](../privacy-and-security.md#file-names-bodies-and-generated-text)).
+- **Keybindings and actions** depends on **Configuration ergonomics**
+  for TOML defaults, scoped settings resolution, and
+  `keymap.schema.json` validation, and pairs with
+  **Performance and responsiveness** for DWIM input composition under
+  load; batch delete on multi-selected messages (`s`, `x`) queues
+  through the **Background tasks view**.
+- **Runtime theming** carries the theme's `user_colors` list used for
+  MXID-hashed sender display names and fallback avatars
+  ([ui-and-keyboard.md](../ui-and-keyboard.md#user-colours)).
 - Every open tracking entry lives in
   [TODO.md](../../TODO.md#planned-features-and-exploratory-plans).

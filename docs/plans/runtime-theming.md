@@ -123,6 +123,9 @@ inherits = "kyubi-light"  # optional; built-in or another local theme name
   `hover`, `danger`, `warning`, `success`, `mention_highlight`,
   `unread_badge`, `highlight_badge`, `own_message`, `spoiler`,
   `shield_warning`, `shield_error`, `account_1..account_8`,
+  `user_colors` (list of sender display-name and fallback-avatar
+  swatches; hashed MXIDs map to the nearest entry in `user_colors`, see
+  [ui-and-keyboard.md](../ui-and-keyboard.md#user-colours)),
   `hint_label_background`, `hint_label_text`), plus optional
   `bevel_light` and `bevel_dark` defaults.
 - Fill-capable surface slots accept **either** a colour string
@@ -319,9 +322,10 @@ CSS:
 
 1. **Phase 1 — Colour theme loader + verified contrast (existing M6
    path).** Finish Q117 + `kyubi_core::theme::contrast_findings`
-   (`BC-1..BC-5`); implement `<config>/themes/*.{toml|yaml|jsonc}`
-   loading, `inherits` resolution, `theme.schema.json`, hot reload and
-   `theme::ResetToBuiltIn`.
+   (`BC-1..BC-5`, including `user_colors` 4.5:1 checks and deterministic
+   nearest-swatch sender-colour selection); implement
+   `<config>/themes/*.{toml|yaml|jsonc}` loading, `inherits` resolution,
+   `theme.schema.json`, hot reload and `theme::ResetToBuiltIn`.
 2. **Phase 2 — Global structural tokens (`[radii]`, `[borders]`,
    `[shadows]`, `[density]`, `[typography]`, `[motion]`).** Expand
    `kyubi_core::theme` with integer bounds clamping and bevel-to-shadow
