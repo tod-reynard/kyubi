@@ -3564,12 +3564,13 @@ What is left:
 
 ## Planned features and exploratory plans
 
-Research-backed proposals written on 2026-12-08 and 2026-12-09 under
-[docs/plans/](docs/plans/README.md). Each item below is **proposed**
-(unbuilt; no accepted `D`-record changed and no new `Q`-numbers minted
-yet). Before starting implementation on any item, promote its candidate
-questions to [open-questions.md](docs/open-questions.md) and record the
-user's choices as `D`-records.
+Research-backed proposals written between 2026-12-08 and 2026-12-10
+under [docs/plans/](docs/plans/README.md). Each item below is
+**proposed** (unbuilt; no accepted `D`-record changed and no new
+`Q`-numbers minted yet). Before starting implementation on any item,
+promote its candidate questions to
+[open-questions.md](docs/open-questions.md) and record the user's
+choices as `D`-records.
 
 - [ ] Pre-send image redaction and censoring editor
       ([plan](docs/plans/image-redaction-editor.md),
@@ -3981,6 +3982,45 @@ user's choices as `D`-records.
       generate and validate TOML/JSONC/YAML, and `kyubi config check
       <file>` tests pin exact `file:line:col: severity[code]: message`
       quickfix output and exit codes.
+
+- [ ] On-device data security: hardened keyrings, first-class passphrase
+      mode, optional auto-lock, memory protection and full SQLite DB
+      encryption ([plan](docs/plans/on-device-data-security.md),
+      [privacy-and-security.md](docs/privacy-and-security.md#at-rest),
+      [D14, D22, D25, D32, D35](docs/architecture.md#decision-records)).
+      *Problem:* Windows Credential Manager and unsandboxed Linux Secret
+      Service do not isolate keys per app; macOS uses the legacy Login
+      Keychain instead of Data Protection Keychain; passphrase mode
+      (`keys.enc`) is unbuilt and returns an error at startup
+      (`crates/kyubi/src/main.rs:476-481`); there is no lock or
+      auto-lock; process dump/attach hardening (`PR_SET_DUMPABLE`, WER
+      no-heap, process DACL) and locked secret buffers are unwired; and
+      locked `matrix-sdk-sqlite` 0.20.0 value-level encryption leaves
+      plaintext millisecond event timestamps (`events.timestamp`), media
+      access times (`media.last_access`), thread subscription statuses,
+      row counts, value sizes and unencrypted `set_custom_value` rows on
+      disk without `PRAGMA secure_delete = ON`. *Intended outcome:*
+      upgrade macOS signed bundles to Data Protection Keychain
+      (`protected`), move Linux to `oo7` 0.7.3 (Secret Portal isolation
+      in Flatpak/Snap), and add optional Windows CNG TPM wrapping; build
+      first-class passphrase mode (`KYK1` `<data>/keys.enc`, RFC 9106
+      Argon2id, optional keyfiles, zero-re-encrypt rotation and
+      `keyring <-> passphrase` migration); add optional auto-lock proved
+      in `kyubi-core::lock` (`LK-1`..`LK-8`) with OS sleep/screen-lock
+      hooks and clean `Client::pause().await` + actor/key teardown; wire
+      per-platform process hardening (`kyubi-platform::harden_process`,
+      including Windows `OWNER RIGHTS` `S-1-3-4` process DACL after a UI
+      Automation spike) and `SecretBuf` (`mlock`/`VirtualLock`,
+      `MADV_DONTDUMP`, `MADV_WIPEONFORK`, opt-in `memfd_secret`); and
+      adopt SQLite3MultipleCiphers (`sqlite3mc-src`, ChaCha20-Poly1305,
+      `SQLITE_TEMP_STORE=3`, `SQLITE_DEFAULT_SECURE_DELETE=1`, zero
+      OpenSSL) via upstream `on_connect`/`bundled-sqlite3mc` or an
+      audited fail-closed `sqlite3_auto_extension` bridge. *Done when:*
+      Phase 0–4 spikes pass (Windows `S-1-3-4` DACL vs GPUI/NVDA, `oo7`
+      parity, `sqlite3mc` WAL/migration benchmark), `kyubi-core::lock`
+      and extended `kyubi-core::storage` proofs pass in Verus, and
+      T1a/e2e tests verify passphrase unlock/migration, cryptographic
+      lock teardown, and opaque SQLite files on disk.
 
 ## Done
 

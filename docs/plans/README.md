@@ -1,7 +1,7 @@
 # Exploratory plans
 
 Research-backed design plans for features beyond the current M6 scope,
-written on **2026-12-08** and **2026-12-09**. Everything in this
+written between **2026-12-08** and **2026-12-10**. Everything in this
 directory is **proposed**: no code depends on these documents yet, no
 accepted decision record in
 [architecture.md](../architecture.md#decision-records) has been amended,
@@ -35,6 +35,7 @@ sources (`gpui-pre` 0.3.14, `gpui-component` 0.11.0, `matrix-sdk`
 | [Performance and responsiveness](performance-and-responsiveness.md) | Scale plan for thousands of rooms, millions of users and hundreds of events/sec, DWIM non-blocking input composition, and deterministic CI benchmarks (`gungraun` + `divan`) | Replace O(N^2) `member_order` and `keys::rank` with verified O(N log N); `kyubi-core::input_queue` (`IQ-1`..`IQ-4`) | Preserves D13 sliding sync, D15 core purity and D18 sans-IO boundaries |
 | [Keybindings and actions](keybindings-and-actions.md) | Fully remappable scoped keybindings (per room via opaque `keymap_scope`), inline palette rebinding, VS Code-style `when` clauses on GPUI's native parser, multi-binding and modern defaults | `kyubi-core::settings` trusted-scope gate; `kyubi-core::keys` conflict checks (`KT-12`..`KT-18`) | **Supersedes D28** if `modern` becomes default (retains `vim-like` and `standard` presets); extends D9, D25 |
 | [Configuration ergonomics](configuration-ergonomics.md) | Cross-platform XDG directories, granular CLI path flags, TOML default format, complete JSON Schemas and standalone `kyubi config check <file>` with Vim `:make` output | `kyubi-core::dirs` precedence rules (`DR-1`..`DR-6`) | Keeps D9/D40 three-format parity and D20 no-env-network rule; changes default `new_file_format` to `toml` |
+| [On-device data security](on-device-data-security.md) | Stronger per-platform OS keyrings (macOS Data Protection Keychain, Linux `oo7` Secret Portal, Windows optional TPM wrap), first-class passphrase mode (`keys.enc`), optional auto-lock, per-platform memory hardening and full SQLite page encryption (`SQLite3MultipleCiphers`) | `kyubi-core::lock` state machine & `UnlockedPermit` (`LK-1`..`LK-8`); `kyubi-core::storage` KDF bounds, migration & SQLite path gate (`ST-18`..`ST-21`) | Extends D14, D22, D25, D32, D35; preserves D5 two-workspace split |
 
 ## Reading order and connections
 
@@ -62,5 +63,9 @@ sources (`gpui-pre` 0.3.14, `gpui-component` 0.11.0, `matrix-sdk`
 - **Runtime theming** carries the theme's `user_colors` list used for
   MXID-hashed sender display names and fallback avatars
   ([ui-and-keyboard.md](../ui-and-keyboard.md#user-colours)).
+- **On-device data security** complements the **Privacy dashboard**
+  (which can surface key-storage mode, lock strength and full-DB
+  encryption status) and depends on **Performance and responsiveness**
+  benchmarks before evaluating any hardened global allocator.
 - Every open tracking entry lives in
   [TODO.md](../../TODO.md#planned-features-and-exploratory-plans).
