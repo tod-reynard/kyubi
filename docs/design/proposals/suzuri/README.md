@@ -43,9 +43,9 @@ still draws with the placeholder colours in
 | [mockups/workspace-light.png](mockups/workspace-light.png) | Default single room in `kyubi-light` (`1440 × 900`) |
 | [mockups/workspace-hc-dark.png](mockups/workspace-hc-dark.png) | Default single room in `kyubi-high-contrast-dark` (`1440 × 900`) |
 | [mockups/workspace-hc-light.png](mockups/workspace-hc-light.png) | Default single room in `kyubi-high-contrast-light` (`1440 × 900`) |
-| [mockups/workspace-split-dark.png](mockups/workspace-split-dark.png) | Multi-account split with `On screen` list, preview tab bar, hidden single-panel tab bar, target beacon and panel-local overlay member drawer |
-| [mockups/workspace-split-multi.png](mockups/workspace-split-multi.png) | Widened `170 px` icon+label vertical space rail and additive `ctrl-click` multi-select (`WRK` + `TOR` grouped sections) |
-| [mockups/workspace-threads-dark.png](mockups/workspace-threads-dark.png) | Sidebar thread branches, cross-room `ThreadInbox`, standalone `Thread` panel and open 4-level/5-variant policy menu |
+| [mockups/workspace-split-dark.png](mockups/workspace-split-dark.png) | Multi-account split with `On screen` list, preview tab bar, hidden single-panel tab bar, target beacon and inline per-panel member sidebar |
+| [mockups/workspace-split-multi.png](mockups/workspace-split-multi.png) | Widened `170 px` icon+label vertical space rail and additive `ctrl-click` multi-select (two accounts' spaces grouped as sections) |
+| [mockups/workspace-threads-dark.png](mockups/workspace-threads-dark.png) | Sidebar thread branches, cross-room `ThreadInbox`, standalone `Thread` panel and open plain-English notification policy menu (`All replies`, `Quiet watch`, `Mentions only`, `Muted`, `Default`) |
 | [mockups/workspace-redact-dark.png](mockups/workspace-redact-dark.png) | Pre-send image redaction editor (solid, blur, mosaic, crop, blur-on-text warning, local/remote scan actions) and outbound filename mode selector |
 | [mockups/workspace-tasks-dark.png](mockups/workspace-tasks-dark.png) | Bottom-dock unified `Tasks` view with HTTP 429 countdown, expanded batch rows and honest capability controls |
 | [mockups/workspace-privacy-dark.png](mockups/workspace-privacy-dark.png) | `PrivacyDashboard` with masked IPs/ASNs, offline residential-vs-hosting `IpClass` badges, same-homeserver controls and settings diff |
@@ -82,32 +82,37 @@ Structurally, Suzuri resolves the two layout points where
 departs from [Kurogane](../kurogane/README.md):
 
 1. It moves the entire navigator back **inside the left dock** using
-   geometry **G2** (horizontal account chip strip above a single
+   geometry **G2** (horizontal account avatar strip above a single
    vertical space rail beside the room tree), removing the full-width
    top space bar that created a containment illusion over cross-account
    splits.
 2. It replaces the single focus-following right members dock with an
-   **independent toggleable member drawer inside each room panel**,
-   rendering inline when wide and as a panel-local overlay when a split
-   narrows below `52 em`.
+   **independent inline member sidebar inside each room panel**, toggled
+   per panel (`timeline::ToggleMembers`) and collapsed when a split is
+   narrow so it never floats over messages.
 
 ## How each new plan appears in the UI
 
 ### 1. Navigator and splits ([plan](../../../plans/navigator-and-splits.md))
 
 - **Window bar (`36 px`, window-level only):** monochrome *kamon* mark,
-  profile pill (`daily`), Model E **named layout perspective pills**
-  (`1 Triage`, `2 Work`, `3 Personal`, `+`), global quick-jump
-  (`ctrl-k`), dock/view icon toggles and window controls. Zero space
-  tabs cross above the centre.
+  profile pill (`daily`), global quick-jump (`ctrl-k`), dock/view icon
+  toggles and window controls. Named layout perspectives stay
+  keyboard/palette-driven (`space w s`, `space w o`), keeping titlebar
+  pills off by default so they are never confused with D37 profiles.
+  Zero space tabs cross above the centre.
 - **G2 left dock (`296 px` narrow / `408 px` wide / `256 px` G5):**
-  - *Top horizontal account chip strip (`42 px`):* rounded-square letter
-    swatch + 3-letter tag (`WRK`, `TOR`, `PRV`, `ALT` dashed-paused),
-    corner presence pips (solid for visible centre panel, hollow for
-    background tab), top-right unread/mention badge on the opposite
-    corner, and a crosshair `navigator::RevealFocused` button
-    (`space n s`) that lights up in copper when the focused panel
-    differs from the browsed `(account, space)`.
+  - *Top horizontal account avatar strip (`44 px`):* `32 × 32 px`
+    rounded-square account avatars showing each account's Matrix profile
+    picture (`avatar_url`) or, when unset, deterministic initials from
+    the display name on a colour hashed from the MXID — with no 3-letter
+    tag badges (`WRK`, `TOR`, `PRV`, `ALT`). Each tile carries a corner
+    presence pip (solid for a visible centre panel, hollow for a
+    background tab), a top-right unread/mention badge on the opposite
+    corner, a `+` button to add an account, and a crosshair
+    `navigator::RevealFocused` button (`space n s`) that lights up in
+    copper when the focused panel differs from the browsed
+    `(account, space)`.
   - *Single vertical space rail (`48 px` narrow, toggleable to `170 px`
     icon+label rows, or collapsed into the `G5` dropdown popover):*
     pinned shortcuts (All accounts, Direct messages, Thread inbox,
@@ -120,25 +125,34 @@ departs from [Kurogane](../kurogane/README.md):
     (`Escape`), never flat-shuffled.
   - *Collapsible `On screen` section:* hidden when one panel is open;
     shown automatically at two or more panels, grouped by tab group
-    (`Group 1`, `Group 2`) with one-click `Link::Target` assignment.
+    (`Group 1`, `Group 2`) with one-click target assignment.
+- **Real Matrix room names & explicit composer targets:** room trees,
+  tabs and headers show plain Matrix room names (`m.room.name`, such as
+  `Rust & Verus` or `Home Kitchen`) with a lock/globe/DM icon rather
+  than IRC-style `#kebab-case` names. Every single-line composer
+  placeholder states encryption state, full sender MXID and canonical
+  alias with `:host` (for example,
+  `Send encrypted as @kai:work.example to #rust-verus:work.example`),
+  falling back to the room name when a room has no canonical alias.
 - **Auto-hidden tab bars & VS Code-style preview tabs:** any tab group
   holding only one panel hides its tab bar (`tabs.visibility = "auto"`),
   even inside a split view. Multi-tab groups display a `32 px` tab strip
   with **preview tabs italicized**. Single-click previews; double-click,
   `KeepOpen` or typing a draft promotes in place. When two or more
-  groups exist, a live `← Opens here (Link::Target)` target beacon marks
-  the landing group.
-- **Per-panel member drawer (`timeline::ToggleMembers`):** lives inside
-  each room panel's right edge (`inline` in single view, `overlay`
-  sliding over only that panel in narrow splits), so two split rooms can
-  show independent member lists at once without jumping on focus.
+  groups exist, a live `← Opens here` target beacon marks the landing
+  group.
+- **Per-panel inline member sidebar (`timeline::ToggleMembers`):** lives
+  strictly inline on each room panel's right edge (never floating over
+  message text), so two split rooms can show independent member lists at
+  once without jumping on focus, and narrow panels collapse the sidebar
+  individually.
 - **Empty split & DnD zones:** interactive mockup controls exercise the
   inline fuzzy picker on new empty splits (`+ Split`) and the 5-zone
   drag-and-drop split overlay.
 
 ![Default single-room layout in kyubi-dark](mockups/workspace-dark.png)
 
-![Multi-account split with preview tabs, target beacon and overlay members](mockups/workspace-split-dark.png)
+![Multi-account split with preview tabs, target beacon and inline per-panel member sidebar](mockups/workspace-split-dark.png)
 
 ![Widened vertical space rail with additive multi-select sections](mockups/workspace-split-multi.png)
 
@@ -150,16 +164,19 @@ departs from [Kurogane](../kurogane/README.md):
   `N more threads…` link to the thread list.
 - **Cross-room `ThreadInbox` (`space o h`):** `Following` (keeping read
   threads visible, with an `Unread only` `u` toggle), `Mentions`, and
-  `Other` tabs, showing account chips, non-MSC4306 hints, policy tags
-  (`All` / `Quiet` / `Muted` / `@only` / `Default`), and single-key
-  triage hints (`m`, `shift-p`, `shift-m`, `v`).
-- **Standalone `Thread` panel & 5-variant policy menu:** opens beside
-  any room without requiring the parent room open; displays a breadcrumb
-  (`#rust-verus › WF-14 weight lemma`), `local name` badge (sealed in
-  `Purpose::ThreadMemory`, zero wire event, D23), `Parent room` (`g p`)
-  jump, and a policy popover explaining local-only delivery when a
-  server lacks MSC4306. Note: local desktop notifications without
-  MSC4306 would supersede D53 once approved.
+  `Other` tabs, showing account avatars, local-only hints when a server
+  lacks MSC4306, plain-English policy badges (`All replies` / `Quiet` /
+  `Mentions` / `Muted` / `Default`), and single-key triage hints (`m`,
+  `shift-p`, `shift-m`, `v`).
+- **Standalone `Thread` panel & plain-English policy menu:** opens
+  beside any room without requiring the parent room open; displays a
+  breadcrumb (`Rust & Verus › WF-14 weight lemma`), `local name` badge
+  (sealed in `Purpose::ThreadMemory`, zero wire event, D23),
+  `Parent room` (`g p`) jump, an explicit encrypted/unencrypted thread
+  composer with `:host`, and a policy popover using natural labels
+  (`Default`, `All replies`, `Quiet watch`, `Mentions only`, `Muted`)
+  rather than code identifiers. Note: local desktop notifications
+  without MSC4306 would supersede D53 once approved.
 
 ![Cross-room thread inbox, standalone thread panel and policy popover](mockups/workspace-threads-dark.png)
 
@@ -183,7 +200,7 @@ departs from [Kurogane](../kurogane/README.md):
   (`image.png`), `hash` (`a4f9c281e0b37d16.png`, truncated BLAKE3 of
   *processed* output bytes with duplicate-send note), `random`
   (`7e21b804d5c9a3f0.png`), and `original` (flagged red), beside the
-  `kamadak-exif` clean status and `RedactionPermit` digest.
+  metadata-clean and flattened-copy verification status.
 
 ![Pre-send image redaction editor and outbound filename bar](mockups/workspace-redact-dark.png)
 
@@ -216,23 +233,23 @@ departs from [Kurogane](../kurogane/README.md):
      `last_seen_ts`, offline country code,
      **offline `IpClass` heuristic badges** (`Likely residential/ISP`,
      `Known Tor exit`, `Known VPN`, `Masked / offline`) raising a `High`
-     `PA-7` finding on `WRK` when `privacy.expect_vpn = true`,
+     `PA-7` finding on Kai when `privacy.expect_vpn = true`,
      `privacy.flagged_asns` notice, and explicit single-account
      `Check exit IP` buttons (noting Tor's separate `per_destination`
      circuit).
   2. *Cross-account linkage & same-homeserver controls:* `PA-1` same
-     homeserver row pairing `PRV` (`Live`) and `ALT` (`Paused`) inside
+     homeserver row pairing Mira (`Live`) and Sage (`Paused`) inside
      mutually exclusive group `hs-home-1` (`PA-4`, randomized `18 min`
-     cooldown gap), `accounts.start_mode` selector (`paused`,
-     `on_demand`, `auto`), and D46 local key-pool note.
+     cooldown gap), `accounts.start_mode` selector (`Paused`,
+     `On demand (30m)`, `Auto-connect`), and D46 local key-pool note.
   3. *Devices & sessions:* MAS/OAuth browser display name flagged by
      `device_name::check_typed` with `Clear name` and `Batch` actions;
      stale 114-day unverified session.
   4. *Public profile & bound 3PIDs:* carry-over `m.tz` (`PA-3`) with
      one-click `Unset m.tz`; masked bound email with recovery warning.
-  5. *Privacy posture:* relaxed room overrides (`m.read`) with
-     `Restore safe default`, plus Windows Recall screen-capture status
-     (D42) and hashed filename linkage note.
+  5. *Privacy posture:* relaxed room overrides (`m.read` on `Releases`)
+     with `Restore safe default`, plus Windows Recall screen-capture
+     status (D42) and hashed filename linkage note.
 
 ![Privacy dashboard showing masked IPs, offline IP class heuristic and exclusive group controls](mockups/workspace-privacy-dark.png)
 
@@ -242,16 +259,16 @@ departs from [Kurogane](../kurogane/README.md):
   `tor`, `tor-external`, `proxy`, `proxy-pool` and `direct`, explicitly
   stating that one VPN provider still sees every account and the entry
   hop observes SNI/SOCKS5 targets unless combined with WireGuard
-  multihop. Shows `Non-anonymous · calls blocked (D48)` and
+  multihop. Shows `Non-anonymous · calls disabled` and
   `socks5h:// remote DNS only`.
 - **Fail-closed offline relay banner (`PP-3`):** shows when an assigned
   relay drops while the internal gateway (`10.1.0.1:1080`) still
   answers, refusing fallback to `direct` and offering an explicit
   `Re-roll offline relay` action.
 - **Sticky disjoint assignments table (`PP-1`, `PP-2`):** rotation mode
-  (`manual` vs `on_restart`), `Prefer distinct countries`, country
-  allowlist tags, masked numeric `socks5h://<ip>:1080` literals, subnet
-  CIDR check badges (`10.124.0.0/16`, `10.1.0.0/16`), and per-row
+  (`Manual (default)` vs `On restart`), `Prefer distinct countries`,
+  country allowlist tags, masked numeric `socks5h://<ip>:1080` literals,
+  subnet CIDR check badges (`10.124.0.0/16`, `10.1.0.0/16`), and per-row
   interactive `Re-roll`.
 - **Pool sources:** Mullvad in-tunnel refresh (`10.64.0.1:1080`), IVPN
   in-tunnel refresh (`10.1.0.1:1080`), and zero-egress manual file
@@ -297,9 +314,10 @@ departs from [Kurogane](../kurogane/README.md):
   fixed-English wire output (`"The poll has ended."`, `image.png`),
   omitted `Accept-Language`, and stable ASCII action/log IDs.
 - **SOV inline GPUI `(Element)` slots, bidi marks & RTL note:** shows
-  natural `ja` word order around account chips without string slicing, a
-  toggle revealing Unicode `U+2068` / `U+2069` isolate marks, and an
-  explicit `spike pending` card for RTL layout on `gpui-pre 0.3.14`.
+  natural `ja` word order around account avatars and room names without
+  string slicing, a toggle revealing Unicode `U+2068` / `U+2069` isolate
+  marks, and an explicit `spike pending` card for RTL layout on
+  `gpui-pre 0.3.14`.
 
 ![Fluent and ICU4X localisation panel live-switched to Polish](mockups/workspace-i18n-pl.png)
 
@@ -465,16 +483,29 @@ Offline mockups fall back to system fonts (`Segoe UI Variable Text`,
   tree selection and timeline row selection use cool `selection` +
   `link` edge rules so they stay distinct from warm `mention_highlight`
   rows.
-- **Colour is never the sole account signal.** Account markers always
-  pair their swatch (`account_1..8`) with a text tag (`WRK`, `TOR`,
-  `PRV`, `ALT`). On light, high-contrast light and `iron-98` themes,
-  swatch letters flip to `#FFFFFF` for legible contrast over dark
-  saturated swatches.
-- **Shape distinguishes hierarchy.** Account chips use `7 px` rounded
-  squares (`4 px` inner swatch); people in timelines and member drawers
-  use circles (`999 px`). Under runtime theming (`iron-98`, `cards`),
-  the same semantic elements stay distinguished while adopting the
-  active recipe's radii.
+- **Avatar-first account identity (no 3-letter tags).** Account identity
+  relies on each account's Matrix profile picture (`avatar_url`),
+  falling back to deterministic initials from the display name (or
+  localpart) on a colour hashed from the MXID when unset. Colour is
+  never the sole signal: avatars pair with full MXIDs in composers,
+  status bar tooltips and detail tables instead of repeating 3-letter
+  tag badges (`WRK`, `TOR`, `PRV`, `ALT`) across every tab and header.
+  On light, high-contrast light and `iron-98` themes, fallback initials
+  flip to `#FFFFFF` for legible contrast over dark saturated tiles.
+- **Shape distinguishes hierarchy.** Account avatars in the G2 strip and
+  chrome use rounded squares (`7 px` radius in the strip, `4 px`
+  inline); people in timelines and member sidebars use circles
+  (`999 px`). Under runtime theming (`iron-98`, `cards`), the same
+  semantic elements stay distinguished while adopting the active
+  recipe's radii.
+- **Plain-English chrome and authentic Matrix identifiers.** User-facing
+  controls avoid leaked internal identifiers (for example,
+  `All replies`, `Quiet watch` and `Mentions only` rather than
+  `FollowAll`, `WatchQuiet`, `MentionsOnly`; no `PA-7`, `PP-3` or
+  `Link::Target` codes in ordinary labels). Navigation shows real Matrix
+  `m.room.name` values without fake `#kebab-case` prefixes, while
+  composers show encryption status, sender MXID and canonical
+  `#alias:host` (or room name when no alias exists).
 - **Quiet structure inside data panels.** Privacy, VPN proxy pool,
   tasks, i18n and plugin panels rely on `1 px` `divider` rules, thin
   left severity bars and tabular columns rather than stacking shadowed
@@ -499,8 +530,8 @@ modern browser:
   or spaces into grouped sections (`Escape` resets).
 - Single-click a room to open an italicized **preview tab**;
   double-click the room or tab (or send a message in its single-line
-  composer) to promote it to a kept tab. Toggle independent per-panel
-  member drawers in any split.
+  composer) to promote it to a kept tab. Toggle independent inline
+  per-panel member sidebars in any split.
 - Cycle the G2 space rail between narrow (`48 px`), wide (`170 px`
   icon+label) and the `G5` dropdown popover.
 - Toggle mask styles, threshold slider (preserving pinned sticky
