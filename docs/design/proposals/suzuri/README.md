@@ -96,11 +96,11 @@ departs from [Kurogane](../kurogane/README.md):
 ### 1. Navigator and splits ([plan](../../../plans/navigator-and-splits.md))
 
 - **Window bar (`36 px`, window-level only):** monochrome *kamon* mark,
-  profile pill (`daily`), global quick-jump (`ctrl-k`), dock/view icon
-  toggles and window controls. Named layout perspectives stay
-  keyboard/palette-driven (`space w s`, `space w o`), keeping titlebar
-  pills off by default so they are never confused with D37 profiles.
-  Zero space tabs cross above the centre.
+  profile pill (`daily`), window-centered global quick-jump (`ctrl-k`),
+  dock/view icon toggles and window controls. Named layout perspectives
+  stay keyboard/palette-driven (`space w s`, `space w o`), keeping
+  titlebar pills off by default so they are never confused with D37
+  profiles. Zero space tabs cross above the centre.
 - **G2 left dock (`296 px` narrow / `408 px` wide / `256 px` G5):**
   - *Top horizontal account avatar strip (`44 px`):* `32 × 32 px`
     rounded-square account avatars showing each account's Matrix profile
