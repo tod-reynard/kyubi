@@ -276,9 +276,12 @@ an obscure chord just to put two rooms side by side:
      `kyubi-core` hint labels!) and drops the selected room straight
      into that group (Emacs `ace-window` pattern).
    - **Drag-and-drop drop zones (mouse convenience, mapped to the same
-     actions, D25)**: dragging a room entry from the tree over any
-     centre group lights up 5 zones (left/right/top/bottom edge = split
-     there; centre = open as tab / replace).
+     actions, D25)**: dragging a room entry from the tree, an
+     `On screen` item, a tab, or a single-panel header (when its tab bar
+     is auto-hidden) over any centre group lights up 5 zones (top/bottom
+     edge = horizontal split; left/right edge = vertical split; centre
+     or tab bar = open as tab / reorder). Dropping onto an empty split
+     fills it directly.
 4. **Hide the tab bar on single-panel groups (default `"auto"`).** A tab
    group displaying **only 1 panel** hides its tab bar entirely — both
    when unsplit *and* inside each side of a split view

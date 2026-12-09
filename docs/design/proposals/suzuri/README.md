@@ -43,7 +43,8 @@ still draws with the placeholder colours in
 | [mockups/workspace-light.png](mockups/workspace-light.png) | Default single room in `kyubi-light` (`1440 × 900`) |
 | [mockups/workspace-hc-dark.png](mockups/workspace-hc-dark.png) | Default single room in `kyubi-high-contrast-dark` (`1440 × 900`) |
 | [mockups/workspace-hc-light.png](mockups/workspace-hc-light.png) | Default single room in `kyubi-high-contrast-light` (`1440 × 900`) |
-| [mockups/workspace-split-dark.png](mockups/workspace-split-dark.png) | Multi-account split with `On screen` list, preview tab bar, hidden single-panel tab bar, target beacon and inline per-panel member sidebar |
+| [mockups/workspace-split-dark.png](mockups/workspace-split-dark.png) | Multi-account vertical split with `On screen` list, preview tab bar, hidden single-panel tab bar, target beacon and inline per-panel member sidebar |
+| [mockups/workspace-split-nested.png](mockups/workspace-split-nested.png) | Nested vertical and horizontal split across three live accounts (`Kai` left, `Fox` top-right, `Mira` bottom-right), showing `On screen` grouping and per-panel composers |
 | [mockups/workspace-split-multi.png](mockups/workspace-split-multi.png) | Widened `170 px` icon+label vertical space rail and additive `ctrl-click` multi-select (two accounts' spaces grouped as sections) |
 | [mockups/workspace-threads-dark.png](mockups/workspace-threads-dark.png) | Sidebar thread branches, cross-room `ThreadInbox`, standalone `Thread` panel and open plain-English notification policy menu (`All replies`, `Quiet watch`, `Mentions only`, `Muted`, `Default`) |
 | [mockups/workspace-redact-dark.png](mockups/workspace-redact-dark.png) | Pre-send image redaction editor (solid, blur, mosaic, crop, blur-on-text warning, local/remote scan actions) and outbound filename mode selector |
@@ -146,13 +147,22 @@ departs from [Kurogane](../kurogane/README.md):
   message text), so two split rooms can show independent member lists at
   once without jumping on focus, and narrow panels collapse the sidebar
   individually.
-- **Empty split & DnD zones:** interactive mockup controls exercise the
-  inline fuzzy picker on new empty splits (`+ Split`) and the 5-zone
-  drag-and-drop split overlay.
+- **Arbitrary vertical, horizontal and nested splits + live
+  drag-and-drop:** every panel header carries both **Split right**
+  (`space w v`) and **Split below** (`space w s`) controls (and room
+  rows expose `v` / `s` on hover), building a recursive layout tree of
+  side-by-side and top/bottom splits with resizable dividers
+  (double-click to equalize). Dragging any room row, `On screen` entry,
+  tab or single-panel header over another panel lights up a live 5-zone
+  drop preview (`Split top`, `Split bottom`, `Split left`,
+  `Split right`, `Open in group`) and rearranges or splits the tree on
+  drop; dragging into a tab bar reorders or moves tabs directly.
 
 ![Default single-room layout in kyubi-dark](mockups/workspace-dark.png)
 
 ![Multi-account split with preview tabs, target beacon and inline per-panel member sidebar](mockups/workspace-split-dark.png)
+
+![Nested vertical and horizontal split across three live accounts](mockups/workspace-split-nested.png)
 
 ![Widened vertical space rail with additive multi-select sections](mockups/workspace-split-multi.png)
 
@@ -530,8 +540,11 @@ modern browser:
   or spaces into grouped sections (`Escape` resets).
 - Single-click a room to open an italicized **preview tab**;
   double-click the room or tab (or send a message in its single-line
-  composer) to promote it to a kept tab. Toggle independent inline
-  per-panel member sidebars in any split.
+  composer) to promote it to a kept tab. Drag rooms, tabs, `On screen`
+  items or panel headers onto any panel's top, bottom, left, right or
+  centre drop zone to build vertical, horizontal or nested splits, and
+  drag split dividers to resize (double-click to equalize). Toggle
+  independent inline per-panel member sidebars in any split.
 - Cycle the G2 space rail between narrow (`48 px`), wide (`170 px`
   icon+label) and the `G5` dropdown popover.
 - Toggle mask styles, threshold slider (preserving pinned sticky
@@ -542,7 +555,7 @@ modern browser:
   inside `Plugins (maybe)` to trigger or clear the toxic-combination
   taint warning.
 - Query parameters pin any state deterministically for screenshots:
-  `?scene=split&theme=dark&style=flush&rail=wide&multi=1&locale=en&overlay=none&frameless=1`.
+  `?scene=split&layout=nested&theme=dark&style=flush&rail=wide&multi=1&locale=en&overlay=none&frameless=1`.
 
 Additional theme renders captured at `1440 × 900`:
 
@@ -558,6 +571,6 @@ Made on 2026-12-09 in one Antigravity session in T3 Code on `master`.
 |---|---|---|
 | Palette, WCAG 2.2 AA/AAA contrast script, four built-in TOML themes and two child runtime-theme examples | Gemini 4 Neon (XHigh) | Computed every token pair (and `iron-98` gradient endpoints) with an ephemeral Python script via `uv run` |
 | Interactive offline HTML mockup (`mockups/workspace.html`) covering all nine exploratory plans | Gemini 4 Neon (XHigh) | Hand-written self-contained HTML, CSS, JS and inline SVG icons/screenshot with zero remote fetches |
-| Fifteen `1440 × 900` frameless PNG captures (`mockups/workspace-*.png`) | Gemini 4 Neon (XHigh) | Rendered deterministically via headless Chrome (`?frameless=1`) and inspected visually across all scenes |
+| Sixteen `1440 × 900` frameless PNG captures (`mockups/workspace-*.png`) | Gemini 4 Neon (XHigh) | Rendered deterministically via headless Chrome (`?frameless=1`) and inspected visually across all scenes |
 | Mascot and marks | Reused from Foxfire and Kitsune & Iron | References existing editable vector SVGs in the repository; no new raster assets added |
 | This README and `docs/design-language.md` updates | Gemini 4 Neon (XHigh) | Hand-written and checked with `just md-check`, `just skills-check` and `just reuse` |
