@@ -535,7 +535,8 @@ html.frameless #proposal-bar { display: none; }
 /* Slim full-width window bar: ONLY window-level items (zero space tabs!) */
 #titlebar {
   height: 36px;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: 8px;
   padding: 0 10px;
@@ -548,12 +549,20 @@ html.frameless #proposal-bar { display: none; }
 .win-brand {
   display: inline-flex;
   align-items: center;
+  justify-self: start;
   gap: 7px;
   font-weight: 650;
   font-size: 12.5px;
   letter-spacing: -0.01em;
   color: var(--text);
   padding-right: 4px;
+}
+
+.tb-right {
+  display: inline-flex;
+  align-items: center;
+  justify-self: end;
+  gap: 8px;
 }
 
 .win-brand svg { color: var(--accent); flex-shrink: 0; }
@@ -610,7 +619,7 @@ html.frameless #proposal-bar { display: none; }
 .persp-btn.active .p-num { color: var(--accent); opacity: 1; }
 
 .quick-jump {
-  margin: 0 auto;
+  justify-self: center;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -3493,20 +3502,22 @@ function renderTitlebar() {
       <span class="qj-text truncate">${esc(t.jump)}</span>
       <span class="kbd">ctrl-k</span>
     </button>
-    <div class="tb-actions">
-      <button class="icon-btn ${state.leftDockOpen ? 'active' : ''}" data-act="toggle-dock" title="Toggle left navigator dock (space d h)">${IC.sidebar}</button>
-      <button class="icon-btn ${state.scene === 'split' ? 'active' : ''}" data-pb-scene="${state.scene === 'split' ? 'single' : 'split'}" title="Split stage (space w v)">${IC.split}</button>
-      <button class="icon-btn ${state.tasksOpen ? 'active' : ''}" data-act="toggle-tasks" title="Toggle bottom Tasks dock (space o t)">${IC.tasks}</button>
-      <button class="icon-btn ${state.scene === 'privacy' ? 'active' : 'alert'}" data-pb-scene="privacy" title="Privacy dashboard (space p d)">${IC.shield}<span class="mono" style="font-size:10px;font-weight:700;">2</span></button>
-      <button class="icon-btn ${state.scene === 'vpn' ? 'active' : ''}" data-pb-scene="vpn" title="VPN SOCKS5 proxy pools">${IC.route}</button>
-      <button class="icon-btn ${state.scene === 'theming' ? 'active' : ''}" data-pb-scene="theming" title="Runtime declarative themes">${IC.palette}</button>
-      <button class="icon-btn ${state.scene === 'i18n' ? 'active' : ''}" data-pb-scene="i18n" title="Language &amp; localisation">${IC.globe}</button>
-      <button class="icon-btn ${state.scene === 'plugins' ? 'active' : ''}" data-pb-scene="plugins" title="Plugins (exploratory)">${IC.puzzle}</button>
-    </div>
-    <div class="win-ctrls" aria-hidden="true">
-      <span class="win-ctrl">${IC.min}</span>
-      <span class="win-ctrl">${IC.max}</span>
-      <span class="win-ctrl close">${IC.x}</span>
+    <div class="tb-right">
+      <div class="tb-actions">
+        <button class="icon-btn ${state.leftDockOpen ? 'active' : ''}" data-act="toggle-dock" title="Toggle left navigator dock (space d h)">${IC.sidebar}</button>
+        <button class="icon-btn ${state.scene === 'split' ? 'active' : ''}" data-pb-scene="${state.scene === 'split' ? 'single' : 'split'}" title="Split stage (space w v)">${IC.split}</button>
+        <button class="icon-btn ${state.tasksOpen ? 'active' : ''}" data-act="toggle-tasks" title="Toggle bottom Tasks dock (space o t)">${IC.tasks}</button>
+        <button class="icon-btn ${state.scene === 'privacy' ? 'active' : 'alert'}" data-pb-scene="privacy" title="Privacy dashboard (space p d)">${IC.shield}<span class="mono" style="font-size:10px;font-weight:700;">2</span></button>
+        <button class="icon-btn ${state.scene === 'vpn' ? 'active' : ''}" data-pb-scene="vpn" title="VPN SOCKS5 proxy pools">${IC.route}</button>
+        <button class="icon-btn ${state.scene === 'theming' ? 'active' : ''}" data-pb-scene="theming" title="Runtime declarative themes">${IC.palette}</button>
+        <button class="icon-btn ${state.scene === 'i18n' ? 'active' : ''}" data-pb-scene="i18n" title="Language &amp; localisation">${IC.globe}</button>
+        <button class="icon-btn ${state.scene === 'plugins' ? 'active' : ''}" data-pb-scene="plugins" title="Plugins (exploratory)">${IC.puzzle}</button>
+      </div>
+      <div class="win-ctrls" aria-hidden="true">
+        <span class="win-ctrl">${IC.min}</span>
+        <span class="win-ctrl">${IC.max}</span>
+        <span class="win-ctrl close">${IC.x}</span>
+      </div>
     </div>
   `;
 }
