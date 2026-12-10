@@ -247,7 +247,7 @@ MXID, a room ID or a homeserver name.
   tor/                           arti directory cache
   accounts/<acct-id>/            matrix-sdk event-cache and media stores; other
                                  disposable caches
-  logs/                          opt-in log files, redacted
+  logs/                          opt-in log files, redacted and encrypted (D74)
 ```
 
 `acct-id` is `acct-` followed by a random UUID. The account key, and the
@@ -839,7 +839,9 @@ fields, recorded inside per-account spans keyed by `acct-id`.
 - **JSON Lines output.** The sink writes one JSON object per event:
   time, level, target, event name, span fields and fields. Every value
   passes through the verified redactor first (D15), and nothing is
-  written to disk unless `privacy.logs.to_file` is on.
+  written to disk unless `privacy.logs.to_file` is on. When on, log
+  files on disk are encrypted at rest and `kyubi logs` authenticates
+  through the active key storage ([D74](#decision-records)).
 - **An outline for agents.** `kyubi logs` prints, for a log file, every
   record's time, level, event name and the names and types of its
   fields, and none of their values. An agent uses it to find what
@@ -2045,3 +2047,29 @@ within about a second, which links them (D11), where one schedule keeps
 each start independent. The skill's option of a version kept in the
 registry was not needed. When an account whose sync failed starts again
 is not decided ([Q227](open-questions.md#for-the-user)).
+
+### D74. Opt-in log files are encrypted at rest, `kyubi logs` authenticates through the active key storage, and in-memory logs share process memory hardening (accepted)
+
+The owner chose it on 2026-12-10. When `privacy.logs.to_file` is on, log
+files written under `<cache>/logs/` are encrypted at rest in addition to
+passing through the verified redactor (D22, D33, D36); when it is off
+(the default), nothing is written to disk. Reading an on-disk log file
+with `kyubi logs` authenticates through whatever gate the installation's
+active key storage requires (for example, the Kyubi passphrase, macOS
+Touch ID, Windows Hello or TPM prompt, or the OS keyring), while keeping
+D22's outline-first output (no field values unless `--show FIELD` with
+the user's permission). `kyubi-ctl` is a development-only testing
+internal (D25, D26) and stays unencrypted over the local automation
+socket unless a test is specifically exercising log encryption.
+In-memory logs (`LogRing`, the redactor's per-run tag key and
+pre-redaction scratch buffers) receive the same memory hardening as the
+rest of kyubi (process dump/attach hardening, locked key pages,
+zeroization on eviction and clearing on lock).
+
+Reason: redacted plain-text log files still reveal exact millisecond
+activity timelines (`time_ms`), per-`acct-id` usage cadence, event
+names, numeric and boolean fields, and arbitrary non-identifier strings
+emitted by dependencies, which undercuts at-rest metadata protection.
+Gating `kyubi logs` on the active key storage matches the protection of
+every other state file kyubi writes (D32) without burdening dev-only
+`kyubi-ctl` test runs.

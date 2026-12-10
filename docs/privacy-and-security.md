@@ -2797,7 +2797,7 @@ everything below, and nothing on this list is shared between accounts
 | Stores | Its own matrix-sdk store directory and cache path, opened with `sqlite_store_with_config_and_cache_path` (D4) |
 | Keys | Its own random store key, and its session in the keyring under its `acct-id` (D14) |
 | Media | Its own cache under `<data>/accounts/<acct-id>/media/`, and its own GPUI `ImageCache` entity. Cache keys are (account, mxc). No image is shared across accounts, even when two accounts see the same `mxc://` URI |
-| Logs | A per-account tracing span keyed by `acct-id`, whose fields appear in every JSON Lines record inside it (D22). Log files, if enabled, are separate per account |
+| Logs | A per-account tracing span keyed by `acct-id`, whose fields appear in every JSON Lines record inside it (D22). Log files, if enabled, are separate per account and encrypted at rest (D74) |
 | Timing | An independent random start delay; receipts and typing only from the focused account; no fan-out (D11, proposed) |
 | Keys between accounts | Never copied, locally or over Matrix. Within one profile, an account that cannot decrypt an event has another signed-in account decrypt it in that account's own client, and shows the result with a shared-key badge (D46, `key_pool.enabled`, on by default; [accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool)). Each account's store and backup hold only its own keys. Accounts in different profiles never pool. Replying to, quoting or reacting to a pooled message asks first, because it can link the accounts |
 | Sending | The composer header always shows which account sends ([architecture.md](architecture.md#data-flow)), so a message is not sent from the wrong identity |
@@ -3103,24 +3103,34 @@ read by outline without seeing their values.
   layer and the same redactor, but their names are whatever the
   dependency gives them.
 - **Where records go.** By default only into an in-memory ring buffer of
-  a fixed number of records, shown in the log view. In a development
-  build, `kyubi-ctl logs` reads the same buffer through the automation
-  endpoint (D25, inventory row 30). `privacy.logs.to_file` (application
-  scope, default `false`) also writes the records as JSON Lines files
+  a fixed number of records, shown in the log view. In-memory logs
+  receive the same memory hardening as the rest of kyubi
+  ([D74](architecture.md#decision-records)): process dump and attach
+  hardening, locked memory for the redactor's per-run tag key, zeroized
+  pre-redaction scratch buffers, and zeroization on ring eviction and
+  lock. In a development build, `kyubi-ctl logs` reads the same buffer
+  through the automation endpoint (D25, inventory row 30) without
+  requiring log encryption, except in tests specifically exercising log
+  encryption (D74). `privacy.logs.to_file` (application scope, default
+  `false`) also writes the records as **encrypted** JSON Lines files
   under `<cache>/logs/`, one file per `acct-id` plus one for the
-  application, so no file name contains an identifier (D23). Nothing
-  reaches the disk while it is `false`.
-- **The `kyubi logs` outline.** `kyubi logs` reads a log file, or the
-  running app's ring buffer, and prints for each record its time, level,
-  target and event name, and the names and JSON types of its span fields
-  and fields. It never prints a value. An agent uses the outline to find
-  what happened, when and in which account's span, without reading
-  content. How the command reaches the ring buffer of a running release
-  build is not designed: a listening socket there would need its own
-  exception to fail-closed rule 5, which D19 granted, and D25 keeps,
-  only for the `automation` feature. Until that is settled, `kyubi logs`
-  on a release build reads files only, and in a development build
-  `kyubi-ctl logs` reaches the buffer through the automation endpoint.
+  application, so no file name contains an identifier (D23) and no
+  activity timestamps, event names or dependency text sit in clear on
+  disk (D74). Nothing reaches the disk while it is `false`.
+- **The `kyubi logs` outline.** `kyubi logs` reads an encrypted log
+  file, authenticating through whatever gate the active key storage
+  requires (the Kyubi passphrase, Windows Hello or TPM prompt, macOS
+  Touch ID, or the OS keyring; D74), and prints for each record its
+  time, level, target and event name, and the names and JSON types of
+  its span fields and fields. It never prints a value. An agent uses the
+  outline to find what happened, when and in which account's span,
+  without reading content. How the command reaches the ring buffer of a
+  running release build is not designed: a listening socket there would
+  need its own exception to fail-closed rule 5, which D19 granted, and
+  D25 keeps, only for the `automation` feature. Until that is settled,
+  `kyubi logs` on a release build reads encrypted files only, and in a
+  development build `kyubi-ctl logs` reaches the buffer through the
+  automation endpoint.
 - **Values by name, with permission.** `kyubi logs --show FIELD` prints
   the values of the named field only. An agent uses it only with the
   user's permission for the task. `kyubi-ctl logs --show` follows the
@@ -3348,7 +3358,7 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | `notifications.content` | `generic` | room | replace\* | P |
 | `notifications.images` | `false` | room | replace\* | P |
 | `privacy.at_rest.key_storage` | `keyring`, with automatic passphrase fallback | application | replace | D14 (details P) |
-| `privacy.logs.to_file` | `false`; when `true`, JSON Lines files under `<cache>/logs/` | application | replace | D22 (P) |
+| `privacy.logs.to_file` | `false`; when `true`, encrypted redacted JSON Lines files under `<cache>/logs/` | application | replace | D22 (P), D74 |
 | Fixed: log redaction | Always on. Every string value passes the verified redactor before a record is stored, so the former `privacy.logs.redact` switch is dropped; `kyubi logs` shows names and types, and values only by name with permission | n/a | n/a | D22 (P) |
 | `privacy.screen_capture.exclude` | `true` on Windows, `false` elsewhere; `true` in the built-in "private" profile | profile | replace | D42 |
 | `privacy.clipboard.mark_messages` | `false`; secrets are always marked | room | replace\* | P |

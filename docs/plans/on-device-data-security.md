@@ -12,7 +12,7 @@ Kyubi already encrypts every `matrix-sdk-sqlite` store with a random
 `session.enc` and thread memory with XChaCha20-Poly1305 (`KYS1`,
 [D32](../architecture.md#decision-records)), and keeps identifiers out
 of filenames and keyring entry names
-([D23](../architecture.md#decision-records)). Five material gaps remain
+([D23](../architecture.md#decision-records)). Six material gaps remain
 between that baseline and strong on-device protection:
 
 1. **OS keyrings provide weak or zero same-user isolation as currently
@@ -102,6 +102,28 @@ between that baseline and strong on-device protection:
      hand-rolling a custom encrypting Rust VFS, bundling OpenSSL on
      Windows for SQLCipher, or adopting a Whisker-style archive-on-lock
      vault as Kyubi's default backend.
+6. **Opt-in log files were previously planned as plain-text JSON Lines,
+   and in-memory log buffers lack key/scratch hardening.**
+   ([D74](../architecture.md#decision-records), **decided** 2026-12-10.)
+   Even after verified D22/D33 redaction, plain-text `<cache>/logs/`
+   files would still expose millisecond activity timelines (`time_ms`),
+   per-`acct-id` usage cadence, event names, numeric/boolean fields, and
+   non-identifier dependency text. Meanwhile, `crates/kyubi/src/logs.rs`
+   keeps `Redactor.key` in an unzeroized `[u8; 32]` and allocates
+   unzeroized pre-redaction scratch strings.
+   - *Recommendation:* Keep `privacy.logs.to_file = false` by default.
+     When enabled, write framed 256-bit `XChaCha20-Poly1305` streams
+     (`KYL1`, keyed from `StateKey` via domain-separated BLAKE3, zero
+     new crates, post-quantum symmetric) under `<cache>/logs/`. Gate
+     `kyubi logs <file>` on whatever authentication the active key
+     storage requires (passphrase, Windows Hello/TPM, macOS Touch ID, or
+     OS keyring) while keeping D22 outline-first output. Leave dev-only
+     `kyubi-ctl logs` unencrypted over the local automation socket
+     unless a test specifically exercises log encryption. Harden
+     in-memory logs with process hardening (Section 4.1), `SecretBuf`
+     for `Redactor.key`, zeroized pre-redaction scratch and evicted
+     `LogRing` records, and full ring wipe plus tag-key rotation on
+     lock.
 
 ## Threat model and honest limits
 
@@ -110,9 +132,9 @@ Every recommendation below maps to a concrete adversary from
 
 | Adversary | What this plan improves | What still cannot be guaranteed |
 |---|---|---|
-| **Offline disk thief** (powered-off disk, stolen backup, cloud sync of `<data>`) | Passphrase mode removes reliance on the OS login password; full SQLite encryption eliminates plaintext event/media timestamps, table row counts, value lengths and BLAKE3 room/contact grouping; `PRAGMA secure_delete = ON` clears deleted SQLite pages | Account count (`acct-*` directories), coarse DB sizes and WAL modification times; plaintext `<config>` files (D32); SSD wear-levelling blocks and OS swap/hibernation files (use full-disk encryption) |
+| **Offline disk thief** (powered-off disk, stolen backup, cloud sync of `<data>`) | Passphrase mode removes reliance on the OS login password; full SQLite encryption eliminates plaintext event/media timestamps, table row counts, value lengths and BLAKE3 room/contact grouping; encrypted opt-in log files (`KYL1`, D74) hide `<cache>/logs/` activity timelines, event names and dependency text; `PRAGMA secure_delete = ON` clears deleted SQLite pages | Account count (`acct-*` directories), coarse DB and log file sizes and modification times; plaintext `<config>` files (D32); SSD wear-levelling blocks and OS swap/hibernation files (use full-disk encryption) |
 | **Other local OS users** | Wires startup `0700` + owner check (Q159) on Unix and protected DACL checks (ST-1) on Windows across `<config>`, `<data>`, `<cache>`; adds `PR_SET_DUMPABLE` and process DACL hardening | Administrator / `root` accounts can always take ownership or read kernel memory |
-| **Casual walk-away / unlocked desktop** | Auto-lock (idle, screen lock, sleep) and manual `app::Lock` clear UI, drop keys and stop actors | In plain OS keyring mode without biometric/passphrase re-auth, locking is UI-only; someone with a shell as your user can still read the keyring |
+| **Casual walk-away / unlocked desktop** | Auto-lock (idle, screen lock, sleep) and manual `app::Lock` clear UI, drop keys, wipe `LogRing` and rotate the redactor tag key, and stop actors | In plain OS keyring mode without biometric/passphrase re-auth, locking is UI-only; someone with a shell as your user can still read the keyring |
 | **Unsandboxed third-party app running as the same OS user** | Passphrase mode keeps keys off the OS keyring while locked; macOS Data Protection Keychain isolates keys by code-signed access group; Flatpak + `oo7` isolates via Secret Portal; Linux `PR_SET_DUMPABLE` and Windows `OWNER RIGHTS` process DACL block casual `ptrace`/`ReadProcessMemory`; `SetProcessMitigationPolicy` blocks global DLL hooks | **Malware with arbitrary code execution as your user remains out of scope once unlocked.** Same-user malware can replace an unsigned binary on disk, attach before startup hardening, log keystrokes, or steal decrypted messages from `matrix-sdk` / GPUI heap memory while unlocked |
 
 ## Current baseline in Kyubi
@@ -152,6 +174,14 @@ Checked in repository sources on **2026-12-10**:
 - **Platform crate (`crates/kyubi-platform/`):** Holds Windows
   owner-only DACLs and detached child spawning (D35), with no process
   hardening, memory locking, or OS sleep/lock listeners yet.
+- **Logging (`crates/kyubi/src/logs.rs`,
+  `crates/kyubi-ui/src/logs.rs`):** `RingLayer` runs every string
+  through `kyubi-core::redact` and pushes records to an in-memory
+  `LogRing` (4,096 records). File writing for `privacy.logs.to_file` is
+  not wired yet (`to_json` is `#[cfg(test)]`), `kyubi logs <file>`
+  currently parses plain JSON Lines, `Redactor.key` is an unzeroized
+  `[u8; 32]`, and `Collect::record_debug` / `Redactor::redact` allocate
+  unzeroized pre-redaction scratch strings.
 
 ---
 
@@ -471,10 +501,16 @@ Key properties of `KYK1`:
     failures (e.g., 2s -> 5s -> 15s) and report a generic error
     ("Passphrase did not unlock Kyubi's key store") without leaking
     account existence.
-  - **CLI subcommands (`kyubi config ...`, `kyubi logs ...`):** Need
-    neither `keys.enc` nor the OS keyring (`<config>` is plain text per
-    D32 and logs are already redacted per D22), so they work without
-    prompting.
+  - **CLI subcommands:**
+    - `kyubi config ...` needs neither `keys.enc` nor the OS keyring
+      (`<config>` stays plain text per D32), so it works without
+      prompting.
+    - `kyubi logs <file>`
+      **authenticates through the active key storage** per D74—prompting
+      for the passphrase (and optional keyfiles) in passphrase mode,
+      triggering Windows Hello/TPM or macOS Touch ID when enabled, or
+      reading the OS keyring—to obtain `StateKey` and decrypt `KYL1` log
+      files before printing the D22 outline (Section 6.2).
 - **Passphrase rotation (`security::ChangePassphrase`):** Re-prompts for
   current passphrase, verifies against `keys.enc`, derives a new KEK
   with a fresh 16-byte salt and fresh 24-byte nonce, re-writes
@@ -587,9 +623,16 @@ cryptographic lock):
      connection pool before `drop(actor)` runs.
    - Drop `AccountActor`, `Client` (and its `StoreCipher` and
      `OlmMachine`), `StoreKey`, `StoredSession`, and `KeyPool` members.
-5. **Drop `AccountBook`, `StateKey`, `PassphraseStore` (KEK + all
-   `StoreKey`s), and the in-process SQLite page-key table** (Section 5),
-   zeroizing every `SecretBuf` and closing any `memfd_secret` fd.
+5. **Flush and close encrypted logs, wipe in-memory logs, and drop all
+   keys:**
+   - If `privacy.logs.to_file` is active, flush any pending records into
+     a `Final` `KYL1` frame, close the file handles, and zeroize every
+     active log `FileKey` and `LogRootKey` (Section 6.1).
+   - Clear and zeroize `LogRing` and drop `Redactor`'s locked BLAKE3 tag
+     key (rotating to a fresh key on unlock; Section 6.4).
+   - Drop `AccountBook`, `StateKey`, `PassphraseStore` (KEK + all
+     `StoreKey`s), and the in-process SQLite page-key table (Section 5),
+     zeroizing every `SecretBuf` and closing any `memfd_secret` fd.
 6. **Put `kyubi-tor` into `dormant` or stop it** (zero active circuits
    while locked; avoids background network traffic revealing presence
    while locked).
@@ -733,7 +776,8 @@ active so debuggers and `kyubi-ctl` continue to work):
 ### 4.2 Tier 2: Locked secret buffers (`kyubi-platform::secret_mem`)
 
 Kyubi's own long-lived secrets (`StateKey`, `StoreKey`s, `Passphrase`
-KEK, SOCKS credentials, temporary recovery keys) total only a few
+KEK, `Redactor`'s 32-byte BLAKE3 tag key, `LogRootKey` and active `KYL1`
+`FileKey`s, SOCKS credentials, temporary recovery keys) total only a few
 hundred bytes to a few kilobytes—small enough to fit comfortably inside
 unprivileged per-process memory-lock limits (Linux default
 `RLIMIT_MEMLOCK` is typically 64 KiB to 8 MiB).
@@ -789,12 +833,15 @@ matches D35 and avoids an extra unsafe crate):
      (kernel `get_user_pages` rejects it); copy into a transient
      `Zeroizing` stack buffer only if a syscall ever needed it (none of
      Kyubi's pure-Rust AEAD/KDF calls do).
-5. **Input buffer hygiene:** Wrap GPUI passphrase/recovery-key
-   submission strings in `Zeroizing<String>`, clear the text-input
-   entity immediately on submit/cancel/lock, and wipe temporary
-   serialization buffers (`serde_json::to_vec` inside `registry.rs` and
-   `session.rs` already use `Zeroizing`—keep that invariant across all
-   new callers).
+5. **Input and logging scratch buffer hygiene:** Wrap GPUI
+   passphrase/recovery-key submission strings in `Zeroizing<String>`,
+   clear the text-input entity immediately on submit/cancel/lock, wipe
+   temporary serialization buffers (`serde_json::to_vec` inside
+   `registry.rs` and `session.rs` already use `Zeroizing`—keep that
+   invariant across all new callers), wrap pre-redaction logging buffers
+   (`Collect::record_debug` and `Redactor::redact` in
+   `crates/kyubi/src/logs.rs`) in `Zeroizing`, and zeroize `LogRing`
+   records on eviction and lock (Section 6.4).
 
 ### 4.3 Tier 3: Global allocator hardening (evaluated, not default)
 
@@ -966,9 +1013,178 @@ rows and temporary query sorts stop leaving plaintext residue on disk.
 
 ---
 
-## 6. Provisional settings, actions, logs and verification plan
+## 6. Encrypted opt-in log files and hardened in-memory logs (D74)
 
-### 6.1 Provisional settings (application scope)
+[D74](../architecture.md#decision-records) (**decided** 2026-12-10)
+requires that when `privacy.logs.to_file` is enabled, on-disk log files
+are encrypted at rest, `kyubi logs` authenticates through whatever gate
+the active key storage requires, `kyubi-ctl` stays unencrypted unless
+testing log encryption itself, and in-memory logs share Kyubi's memory
+hardening. The concrete file format, CLI flow and memory hygiene below
+are **proposed**.
+
+### 6.1 On-disk log format: `KYL1` framed AEAD stream
+
+`privacy.logs.to_file` stays `false` by default (nothing reaches disk).
+When enabled, Kyubi writes redacted JSON Lines inside framed
+`XChaCha20-Poly1305` streams under `<cache>/logs/` (`app.log.enc` and
+`<acct-id>.log.enc`, keeping D23 identifier-free file names). Framing
+lets logs flush incrementally and survive a mid-run crash without losing
+earlier records:
+
+```text
+File header (40 bytes):
+Offset  Size  Field
+0       4     Magic: b"KYL1"
+4       1     Format version: 1
+5       1     Mode: 1 = symmetric StateKey-derived FileKey
+                    (2 reserved for optional future hybrid PQ sealed header)
+6       2     Reserved: 0x0000
+8       16    Random stream_id (unique per file; stops cross-file splicing)
+24      16    Random file_salt (unique per file; derives distinct FileKey)
+
+Key derivation (Mode 1, pure 256-bit symmetric — post-quantum safe, zero new crates):
+  LogRootKey = blake3::derive_key("kyubi log root v1", state_key)
+  FileKey    = blake3::keyed_hash(&LogRootKey, header[0..40])
+
+Repeated frames until EOF (each flushed atomically):
+Offset  Size       Field
+0       1          frame_kind: 0x01 = Data, 0x02 = Final (clean close/lock/rotation)
+1       4          frame_len: u32 LE (ciphertext + 16-byte tag; 16..=1_048_576)
+5       8          frame_seq: u64 LE (strictly 0, 1, 2, ...; stops drop/reorder)
+13      24         Random 24-byte XChaCha20-Poly1305 XNonce
+37      frame_len  XChaCha20-Poly1305 ciphertext + Poly1305 tag
+                   AAD = header[0..40] || frame_kind || frame_seq || frame_len
+                   Plaintext = one or more UTF-8 redacted JSON Lines records
+```
+
+Key properties of `KYL1`:
+
+1. **Zero new crypto dependencies and full PQ symmetry:** Uses only
+   already-locked `chacha20poly1305`, `blake3` and `getrandom`, keeping
+   256-bit symmetric keys across the entire at-rest stack (unlike a bare
+   X25519 public-key log header, which would weaken the post-quantum
+   posture).
+2. **Crash resilience without silent tampering:** Every flushed frame
+   authenticates independently. If Kyubi crashes mid-write, frames
+   `0..k-1` decrypt cleanly and `kyubi logs` reports an incomplete
+   trailing frame at EOF (or missing `Final` marker) on stderr rather
+   than losing earlier diagnostics. Any interior authentication failure,
+   skipped or reordered `frame_seq`, `frame_len` outside bounds,
+   cross-file spliced frame, or data after a `Final` frame fails closed.
+3. **Fail-closed before unlock and while locked:** Under passphrase or
+   biometric-gated key storage, `StateKey` is absent before unlock and
+   after cryptographic lock. During those windows Kyubi **never** writes
+   plain-text fallback logs: pre-unlock records buffer in `LogRing` and
+   flush into the encrypted `KYL1` file once unlocked; on lock, active
+   log files write a `Final` frame, close, and zeroize their `FileKey`s.
+   (If pre-unlock disk crash logging is ever required later, `mode = 2`
+   can add a hybrid PQ `ML-KEM-768 + X25519` sealed ephemeral `FileKey`
+   header whose private key lives with `StateKey`.)
+4. **One key hierarchy across removed accounts:** Deriving `FileKey`
+   from `StateKey` (rather than per-account `StoreKey`) lets
+   `kyubi logs <file>` open any rotated or post-account-removal log file
+   with a single authentication prompt while still isolating every file
+   with its own `stream_id` and `FileKey`.
+5. **Panic hook crash reports:** Keep the local panic hook
+   ([privacy-and-security.md](../privacy-and-security.md#crash-dumps))
+   scoped to redacted panic message and symbolized backtrace exported
+   from the log view rather than writing unencrypted diagnostic dumps on
+   exit.
+
+### 6.2 Authenticated `kyubi logs` CLI
+
+`kyubi logs <file> [--show FIELD...]` loads `<config>` (and checks for
+`<data>/keys.enc`) and opens the **same `SecretStore` path** as `kyubi`
+to retrieve `StateKey`:
+
+- **Passphrase mode (`keys.enc`):** Prompts on the controlling TTY with
+  echo disabled (plus optional `--keyfile <path>` and
+  `--passphrase-fd <n>` for scripted use; never a `--passphrase <value>`
+  argument that appears in process listings). Runs Argon2id, opens
+  `keys.enc`, derives `LogRootKey`, and immediately zeroizes the
+  passphrase, KEK and `StateKey`.
+- **Windows TPM / Windows Hello (`windows_tpm_wrap` with high-protection
+  UI):** Calls `NCryptDecrypt` on `<data>/keys.tpm.enc`, triggering the
+  Windows Hello fingerprint/PIN or TPM prompt automatically.
+- **macOS Data Protection Keychain (`RequireUserPresence`):** Calls
+  `protected::Store::get(StateKey)`, triggering Touch ID, Apple Watch or
+  device passcode via `SecAccessControl`.
+- **Linux `oo7` / dedicated Secret Service collection:** Unlocks the
+  collection through the Secret Service prompt if locked, or reads the
+  app-private secret inside Flatpak.
+- **Plain OS keyring:** Reads `StateKey` from the active keyring backend
+  (no extra prompt beyond the logged-in OS session).
+
+Once decrypted, `kyubi logs` still enforces D22's outline-first rule:
+only timestamps, levels, targets, event names and field names/JSON types
+print by default; `--show FIELD` prints stored redacted values only when
+explicitly requested with the user's permission.
+
+### 6.3 `kyubi-ctl` testing boundary
+
+`kyubi-ctl` is strictly a development-only testing internal (compiled
+out of release builds via `compile_error!`, gated on `--automation` and
+an isolated harness root with synthetic fixture accounts per D25/D26):
+
+- `kyubi-ctl logs` continues reading the in-memory `LogRing` over the
+  local owner-only automation socket (authenticated by the discovery
+  token) without encrypting or re-authenticating every log call.
+- Dedicated unit and e2e tests for log encryption (`KYL1` round-trip,
+  crash-truncated tail, interior tamper/reorder rejection, pre-unlock
+  buffering, lock-time close, and `kyubi logs` authentication prompts)
+  exercise the real encrypted path using synthetic fixture keys and
+  passphrases, never real user key storage.
+
+### 6.4 Hardening in-memory logs (`LogRing` and `Redactor`)
+
+In-memory logs receive the same three-tier hardening posture as the rest
+of Kyubi (Section 4):
+
+1. **Tier 1 (process hardening):** `kyubi-platform::harden_process()`
+   automatically covers `LogRing`, `Redactor` and `kyubi-tor` stderr
+   wrappers against core dumps, WER heap dumps and casual same-user
+   `ptrace` / `ReadProcessMemory`.
+2. **Locked `Redactor` tag key:** Today `Redactor.key`
+   (`crates/kyubi/src/logs.rs:38`) is an ordinary `[u8; 32]` that is
+   never zeroized. If an attacker obtains both `Redactor.key` and any
+   `<kind::tag>` output, they can dictionary-test guessed MXIDs or room
+   IDs offline. Move `Redactor.key` into `Arc<SecretBuf<[u8; 32]>>`
+   (page-locked, `MADV_DONTDUMP`, `MADV_WIPEONFORK`, zeroized on drop)
+   and rotate it on every cryptographic lock/unlock cycle.
+3. **Zeroized pre-redaction scratch buffers:** In
+   `crates/kyubi/src/logs.rs`, `Collect::record_debug` (`:109`) formats
+   unredacted debug output into a plain `String`, and `Redactor::redact`
+   (`:74`) copies the unredacted input into a plain `Vec<u8>`. Wrap both
+   in `Zeroizing<String>` / `Zeroizing<Vec<u8>>` so unredacted tracing
+   values are wiped as soon as `apply` finishes.
+4. **Zeroize-on-evict and clear-on-lock for `LogRing`:** Implement
+   zeroization on `Record` string fields (when records roll off the
+   4,096-entry cap or drop) and clear-and-zeroize the entire `LogRing`
+   during cryptographic lock (Section 3.3).
+5. **Honest `RLIMIT_MEMLOCK` boundary:** Reserve `mlock`/`memfd_secret`
+   for fixed small keys (`Redactor.key`, `LogRootKey`, `FileKey`s)
+   rather than locking 4,096 variable-length heap records (which can
+   exceed Linux's default 64 KiB unprivileged `RLIMIT_MEMLOCK`).
+
+### 6.5 Verified core checks (`kyubi-core::storage` / `kyubi-core::logs`)
+
+Keep `KYL1` framing decisions in `kyubi-core` (D15):
+
+- `ST-22`: Validate `KYL1` header (`magic`, `version`, `mode`) and per-
+  frame invariants (`TAG_LEN <= frame_len <= MAX_LOG_FRAME_LEN`,
+  strictly monotonic `frame_seq == expected_seq`, `Final` terminates the
+  stream and rejects subsequent frames, EOF mid-frame classifies as
+  `TruncatedTail` rather than valid data).
+- `ST-23`: Fail-closed log-file write gate: writing to `<cache>/logs/`
+  is permitted iff `to_file && log_key_present` (never falls back to
+  plain text before unlock or while locked).
+
+---
+
+## 7. Provisional settings, actions, logs and verification plan
+
+### 7.1 Provisional settings (application scope)
 
 | Key | Values | Merge | Default | Notes |
 |---|---|---|---|---|
@@ -981,7 +1197,7 @@ rows and temporary query sorts stop leaving plaintext residue on disk.
 | `privacy.at_rest.secret_memory` | `mlock`, `memfd-secret` | `replace` | `mlock` | Linux only for `memfd-secret`; forces `lock_on_sleep` check |
 | `privacy.at_rest.full_db_encryption` | `bool` | `tighten-only` (`true` safer) | `true` (once Phase 4 lands) | Controls SQLite3MC page-level encryption |
 
-### 6.2 Named GPUI actions and accessibility (D25)
+### 7.2 Named GPUI actions and accessibility (D25)
 
 Every user-facing operation ships as a named action with key binding,
 command-palette entry, `kyubi-ctl do` support, AccessKit role/label, and
@@ -997,7 +1213,7 @@ zero-identifier `Snapshot`:
 - `security::ResetLocalData` — destructive recovery when passphrase is
   forgotten (typed confirmation required).
 
-### 6.3 Pinned D22 log events (names and field types only, zero secrets)
+### 7.3 Pinned D22 log events (names and field types only, zero secrets)
 
 - `storage.passphrase_opened` (`kdf_m_kib: u64`, `kdf_t: u64`,
   `keyfiles: bool`)
@@ -1008,17 +1224,19 @@ zero-identifier `Snapshot`:
 - `storage.process_hardened` (`core_disabled: bool`,
   `dumpable_off: bool`, `dacl_hardened: bool`, `mitigations_ok: bool`)
 - `storage.db_page_migrated` (`store: str`, `ok: bool`)
+- `logs.file_opened` (`stream_mode: u64`)
+- `logs.file_closed` (`frames: u64`)
 - `app.locked` (`reason: str`, `strength: str`)
 - `app.unlocked` (`accounts: u64`)
 
-### 6.4 Phased implementation order
+### 7.4 Phased implementation order
 
 | Phase | Deliverables | Dependencies & spikes |
 |---|---|---|
-| **Phase 0 (Wire existing M2/M6 gaps)** | Wire startup `0700` + owner check (Q159) and Windows DACL check (ST-1) on `<config>`, `<data>`, `<cache>`; wire `kyubi-platform::harden_process` (`RLIMIT_CORE`, `PR_SET_DUMPABLE`, WER flags + `WerAddExcludedApplication`); wire `Client::pause().await` in `actor.rs` shutdown; wire `session/windows.enc` | Low risk; mostly closes existing items in `TODO.md` |
-| **Phase 1 (First-class Passphrase mode)** | `KYK1` `keys.enc` reader/writer + `PassphraseStore` + `kyubi-core::storage` `ST-18`..`ST-21` proofs; onboarding choice; `LockScreen` startup unlock gate; `ChangePassphrase` & `MigrateKeyStorage`; optional keyfiles | Uses already-pinned `argon2` 0.6.0 and `chacha20poly1305` 0.11.0 |
-| **Phase 2 (Auto-lock)** | `kyubi-core::lock` (`LK-1`..`LK-8`); `app::Lock` action; inactivity timer; Windows/macOS/Linux (`systemd-logind` delay lock) sleep & screen-lock monitors; full actor/cache/UI teardown on lock | Depends on Phase 1 for cryptographic unlock |
-| **Phase 3 (Keyring upgrades & memory hardening)** | macOS Data Protection Keychain (`protected` + signed `.app` migration); Linux `oo7` 0.7.3 + Flatpak manifest; Windows `OWNER RIGHTS` process DACL + safe `SetProcessMitigationPolicy` + optional CNG TPM wrap; `kyubi-platform::secret_mem` (`SecretBuf`, `mlock`, `MADV_DONTDUMP`, `MADV_WIPEONFORK`, opt-in `memfd_secret`) | Spikes: (a) Windows process DACL with `S-1-3-4` vs GPUI/Direct3D11 + NVDA/Narrator UI Automation; (b) `oo7` attribute parity with existing `zbus-secret-service-keyring-store` entries and BSD build check; (c) Windows CNG TPM `NCrypt` + `NCRYPT_UI_FORCE_HIGH_PROTECTION_FLAG` UX |
+| **Phase 0 (Wire existing M2/M6 gaps)** | Wire startup `0700` + owner check (Q159) and Windows DACL check (ST-1) on `<config>`, `<data>`, `<cache>`; wire `kyubi-platform::harden_process` (`RLIMIT_CORE`, `PR_SET_DUMPABLE`, WER flags + `WerAddExcludedApplication`); wire `Client::pause().await` in `actor.rs` shutdown; wire `session/windows.enc`; wrap `Collect::record_debug` / `Redactor::redact` scratch buffers and `LogRing` eviction in `Zeroizing` | Low risk; mostly closes existing items in `TODO.md` |
+| **Phase 1 (First-class Passphrase mode & encrypted opt-in logs)** | `KYK1` `keys.enc` reader/writer + `PassphraseStore` + `kyubi-core::storage` `ST-18`..`ST-23` proofs; onboarding choice; `LockScreen` startup unlock gate; `ChangePassphrase` & `MigrateKeyStorage`; optional keyfiles; `KYL1` encrypted `privacy.logs.to_file` sink and authenticated `kyubi logs <file>` CLI (D74) | Uses already-pinned `argon2` 0.6.0, `blake3` and `chacha20poly1305` 0.11.0 |
+| **Phase 2 (Auto-lock)** | `kyubi-core::lock` (`LK-1`..`LK-8`); `app::Lock` action; inactivity timer; Windows/macOS/Linux (`systemd-logind` delay lock) sleep & screen-lock monitors; full actor/cache/UI/`LogRing` teardown, `KYL1` `Final` flush and `Redactor` key rotation on lock | Depends on Phase 1 for cryptographic unlock |
+| **Phase 3 (Keyring upgrades & memory hardening)** | macOS Data Protection Keychain (`protected` + signed `.app` migration); Linux `oo7` 0.7.3 + Flatpak manifest; Windows `OWNER RIGHTS` process DACL + safe `SetProcessMitigationPolicy` + optional CNG TPM wrap (including `kyubi logs` OS auth prompts); `kyubi-platform::secret_mem` (`SecretBuf` for keys and `Redactor.key`, `mlock`, `MADV_DONTDUMP`, `MADV_WIPEONFORK`, opt-in `memfd_secret`) | Spikes: (a) Windows process DACL with `S-1-3-4` vs GPUI/Direct3D11 + NVDA/Narrator UI Automation; (b) `oo7` attribute parity with existing `zbus-secret-service-keyring-store` entries and BSD build check; (c) Windows CNG TPM `NCrypt` + `NCRYPT_UI_FORCE_HIGH_PROTECTION_FLAG` UX |
 | **Phase 4 (Full SQLite database encryption)** | Spike `sqlite3mc-src` 207.1.0 + `sqlite3_auto_extension` + `sqlite3_key_v2` (ChaCha20-Poly1305, `SQLITE_TEMP_STORE=3`, `SQLITE_DEFAULT_SECURE_DELETE=1`) against `kyubi-matrix` T1a/e2e tests; benchmark double-encryption vs page-only; upstream `on_connect` to `matrix-sdk-sqlite` and `bundled-sqlite3mc` to `libsqlite3-sys`; ship automatic migration for existing stores | Spike before D-record for `[patch.crates-io]` on `libsqlite3-sys` (if upstreaming has not landed yet); confirm `deny.toml` licences and Windows MSVC + Linux CI compilation |
 
 ## Candidate questions to settle before promoting
@@ -1055,6 +1273,12 @@ These are not yet assigned `Q`-numbers in
    encryption is active, should Kyubi keep `matrix-sdk-sqlite`'s
    `StoreCipher` enabled alongside it (recommended if overhead stays
    small) or disable `StoreCipher` to save ~10–15% DB size?
+7. **Pre-unlock log records (`KYL1` mode 1 vs future mode 2):** Is
+   keeping pre-unlock startup events in `LogRing` until unlocked (pure
+   symmetric `KYL1` mode 1, zero new crypto crates, full PQ symmetry)
+   sufficient, or do we eventually want a `KYL1` mode 2 hybrid PQ
+   (`ML-KEM-768 + X25519`) sealed-box header so crashes occurring before
+   unlock can also write encrypted frames to disk?
 
 ## Sources checked (2026-12-10)
 
