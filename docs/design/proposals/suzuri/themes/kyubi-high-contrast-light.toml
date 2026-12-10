@@ -56,6 +56,38 @@ account_6 = "#821244"       # >= 8.61:1
 account_7 = "#243096"       # >= 9.42:1
 account_8 = "#7B210B"       # >= 8.84:1
 
+[users]
+# 24 evenly-spaced hues (15° HSV steps, OKLCH-balanced) for MXID-hashed sender
+# display names and fallback avatars (docs/ui-and-keyboard.md#user-colours).
+# Every swatch meets >= 8.15:1 on `background`/`surface` and >= 7.58:1 (AAA)
+# across all reading surfaces, enabling coloured sender names in high contrast.
+user_colors = [
+  "#751E1E", #   0° carmine rose
+  "#752307", #  15° vermilion coral
+  "#663300", #  30° terracotta
+  "#543F00", #  45° amber ochre
+  "#454500", #  60° citrine gold
+  "#374A00", #  75° olive chartreuse
+  "#284F00", #  90° moss meadow
+  "#144F00", # 105° leaf green
+  "#0B520B", # 120° fern green
+  "#005214", # 135° emerald pine
+  "#005229", # 150° jade sage
+  "#004F3B", # 165° mint viridian
+  "#004C4C", # 180° seafoam teal
+  "#004961", # 195° glacier cyan
+  "#034180", # 210° cerulean sky
+  "#243C82", # 225° azure cobalt
+  "#373782", # 240° periwinkle
+  "#45327D", # 255° iris indigo
+  "#512D75", # 270° amethyst violet
+  "#5A296B", # 285° wisteria purple
+  "#632663", # 300° orchid plum
+  "#692157", # 315° magenta berry
+  "#701F48", # 330° camellia pink
+  "#751C32", # 345° crimson blush
+]
+
 [hints]
 hint_label_background = "#080B0C"
 hint_label_text = "#FFF0CE"       # 17.50:1
