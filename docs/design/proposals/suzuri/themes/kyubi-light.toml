@@ -58,6 +58,38 @@ account_6 = "#B22B64"       # Deep camellia (>= 5.14:1)
 account_7 = "#404DC2"       # Deep periwinkle (>= 5.76:1)
 account_8 = "#A93B1F"       # Rust oxide (>= 5.28:1)
 
+[users]
+# 24 evenly-spaced hues (15° HSV steps, OKLCH-balanced) for MXID-hashed sender
+# display names and fallback avatars (docs/ui-and-keyboard.md#user-colours).
+# Every swatch meets >= 5.15:1 on `background`/`surface` and >= 4.98:1 across
+# all reading surfaces (`own_message`, `hover`, `selection`, `mention_highlight`).
+user_colors = [
+  "#9C3535", #   0° carmine rose
+  "#993B1C", #  15° vermilion coral
+  "#8F4700", #  30° terracotta
+  "#755902", #  45° amber ochre
+  "#636300", #  60° citrine gold
+  "#4E6900", #  75° olive chartreuse
+  "#3B6E09", #  90° moss meadow
+  "#2E6E18", # 105° leaf green
+  "#227022", # 120° fern green
+  "#12702A", # 135° emerald pine
+  "#007038", # 150° jade sage
+  "#006E52", # 165° mint viridian
+  "#006B6B", # 180° seafoam teal
+  "#00678A", # 195° glacier cyan
+  "#175EA6", # 210° cerulean sky
+  "#3D58A8", # 225° azure cobalt
+  "#5151A8", # 240° periwinkle
+  "#614BA3", # 255° iris indigo
+  "#704699", # 270° amethyst violet
+  "#7C428F", # 285° wisteria purple
+  "#853D85", # 300° orchid plum
+  "#8C3B78", # 315° magenta berry
+  "#943565", # 330° camellia pink
+  "#99344D", # 345° crimson blush
+]
+
 [hints]
 hint_label_background = "#1D130D" # Deep soot ink hint tag
 hint_label_text = "#FDE6C4"       # Warm cream ink (15.02:1)

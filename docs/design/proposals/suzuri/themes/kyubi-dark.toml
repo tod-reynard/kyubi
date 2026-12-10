@@ -58,6 +58,38 @@ account_6 = "#F280A8"       # Camellia pink (>= 5.76:1)
 account_7 = "#9FA6FF"       # Periwinkle (>= 6.40:1)
 account_8 = "#EB7B62"       # Kiln coral (>= 5.15:1)
 
+[users]
+# 24 evenly-spaced hues (15° HSV steps, OKLCH-balanced) for MXID-hashed sender
+# display names and fallback avatars (docs/ui-and-keyboard.md#user-colours).
+# Every swatch meets >= 7.08:1 on `background`/`surface` and >= 5.45:1 across
+# all reading surfaces (`own_message`, `hover`, `selection`, `mention_highlight`).
+user_colors = [
+  "#ED8A8A", #   0° carmine rose
+  "#ED8D6D", #  15° vermilion coral
+  "#E3984D", #  30° terracotta
+  "#C9A740", #  45° amber ochre
+  "#B2B24B", #  60° citrine gold
+  "#A0B858", #  75° olive chartreuse
+  "#8FBA65", #  90° moss meadow
+  "#81BD6D", # 105° leaf green
+  "#77BF77", # 120° fern green
+  "#6DC282", # 135° emerald pine
+  "#59C28D", # 150° jade sage
+  "#3FC4A3", # 165° mint viridian
+  "#08C2C2", # 180° seafoam teal
+  "#37BAE6", # 195° glacier cyan
+  "#68B0F7", # 210° cerulean sky
+  "#8CA7FA", # 225° azure cobalt
+  "#A0A0FA", # 240° periwinkle
+  "#B19BF2", # 255° iris indigo
+  "#BE95E8", # 270° amethyst violet
+  "#CC90E0", # 285° wisteria purple
+  "#D68DD6", # 300° orchid plum
+  "#DB8CC8", # 315° magenta berry
+  "#E68AB8", # 330° camellia pink
+  "#EB88A1", # 345° crimson blush
+]
+
 [hints]
 hint_label_background = "#FDE6C4" # Warm mulberry cream hint tag
 hint_label_text = "#1E120A"       # Deep sumi ink (15.09:1)

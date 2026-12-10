@@ -29,6 +29,35 @@ on_accent = "#FFFFFF"
 focus_ring = "#0A246A"
 selection = "#C7D8EE"
 
+[users]
+# Tuned for classic grey chrome (`#B8B5AD` / `#D4D0C8`), >= 4.77:1 on all surfaces.
+user_colors = [
+  "#781D1D", #   0° carmine rose
+  "#752105", #  15° vermilion coral
+  "#663300", #  30° terracotta
+  "#543F00", #  45° amber ochre
+  "#454500", #  60° citrine gold
+  "#374A00", #  75° olive chartreuse
+  "#264C00", #  90° moss meadow
+  "#144F00", # 105° leaf green
+  "#024F02", # 120° fern green
+  "#004F14", # 135° emerald pine
+  "#004F28", # 150° jade sage
+  "#004C39", # 165° mint viridian
+  "#004C4C", # 180° seafoam teal
+  "#004961", # 195° glacier cyan
+  "#004182", # 210° cerulean sky
+  "#223B85", # 225° azure cobalt
+  "#373782", # 240° periwinkle
+  "#45327D", # 255° iris indigo
+  "#512B78", # 270° amethyst violet
+  "#5C276E", # 285° wisteria purple
+  "#632463", # 300° orchid plum
+  "#6B2058", # 315° magenta berry
+  "#701D47", # 330° camellia pink
+  "#751A31", # 345° crimson blush
+]
+
 [radii]
 panel = 0
 tab = [2, 2, 0, 0]

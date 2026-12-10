@@ -1880,10 +1880,52 @@ html[data-style="cards"] .msg-row {
 html[data-style="cards"] .msg-row.selected { background: var(--selection); border-color: var(--link); }
 html[data-style="cards"] .msg-row.mention { background: var(--mention-bg); border-color: var(--accent-line); }
 
-html[data-style="irc"] .msg-avatar { display: none; }
+html[data-style="irc"] .user-swatch-strip {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  gap: 2px;
+  margin-top: 7px;
+  padding: 4px;
+  background: var(--code-bg);
+  border: 1px solid var(--divider);
+  border-radius: var(--r-control);
+}
+.user-swatch-cell {
+  height: 18px;
+  border-radius: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 700;
+}
+
+.msg-avatar { display: none; }
 html[data-style="irc"] .msg-row { gap: 6px; max-width: none; }
 html[data-style="irc"] .msg-head { display: inline; margin-right: 6px; }
 html[data-style="irc"] .msg-body { display: inline; }
+
+.user-swatch-strip {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  gap: 2px;
+  margin-top: 7px;
+  padding: 4px;
+  background: var(--code-bg);
+  border: 1px solid var(--divider);
+  border-radius: var(--r-control);
+}
+.user-swatch-cell {
+  height: 18px;
+  border-radius: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 700;
+}
 
 .msg-avatar {
   width: 28px;
@@ -3164,6 +3206,128 @@ function roomComposerTarget(r) {
   return r.alias || r.name;
 }
 
+/* ==========================================================================
+   USER COLOURS (docs/ui-and-keyboard.md#user-colours)
+   24 evenly-spaced hues (15° steps) per theme; deterministic MXID hash maps
+   to the nearest hue swatch, and fallback avatar initials pick whichever of
+   `background` or `text` yields higher contrast over the swatch.
+   ========================================================================== */
+const THEME_USER_PALETTES = {
+  dark: {
+    bg: '#111415', text: '#EDF1F1', minLabel: '7.08:1', grade: 'AAA',
+    colors: [
+      '#ED8A8A', '#ED8D6D', '#E3984D', '#C9A740', '#B2B24B', '#A0B858',
+      '#8FBA65', '#81BD6D', '#77BF77', '#6DC282', '#59C28D', '#3FC4A3',
+      '#08C2C2', '#37BAE6', '#68B0F7', '#8CA7FA', '#A0A0FA', '#B19BF2',
+      '#BE95E8', '#CC90E0', '#D68DD6', '#DB8CC8', '#E68AB8', '#EB88A1',
+    ],
+  },
+  light: {
+    bg: '#E7ECEC', text: '#151A1C', minLabel: '5.15:1', grade: 'AA',
+    colors: [
+      '#9C3535', '#993B1C', '#8F4700', '#755902', '#636300', '#4E6900',
+      '#3B6E09', '#2E6E18', '#227022', '#12702A', '#007038', '#006E52',
+      '#006B6B', '#00678A', '#175EA6', '#3D58A8', '#5151A8', '#614BA3',
+      '#704699', '#7C428F', '#853D85', '#8C3B78', '#943565', '#99344D',
+    ],
+  },
+  'hc-dark': {
+    bg: '#07090A', text: '#FFFFFF', minLabel: '10.31:1', grade: 'AAA',
+    colors: [
+      '#FFB2B2', '#FFB69E', '#FFBA75', '#E6C86E', '#D1D175', '#C0D67C',
+      '#B2DB88', '#A5DE92', '#9BDE9B', '#90E0A4', '#7FE3B1', '#6DE3C5',
+      '#5FE3E3', '#6BDAFF', '#9ECFFF', '#B8C9FF', '#B8B8FF', '#C9B8FF',
+      '#DBB8FF', '#E8B4FA', '#F2AEF2', '#FCACE8', '#FFADD6', '#FFB2C6',
+    ],
+  },
+  'hc-light': {
+    bg: '#EBF0F0', text: '#080B0C', minLabel: '8.15:1', grade: 'AAA',
+    colors: [
+      '#751E1E', '#752307', '#663300', '#543F00', '#454500', '#374A00',
+      '#284F00', '#144F00', '#0B520B', '#005214', '#005229', '#004F3B',
+      '#004C4C', '#004961', '#034180', '#243C82', '#373782', '#45327D',
+      '#512D75', '#5A296B', '#632663', '#692157', '#701F48', '#751C32',
+    ],
+  },
+  iron98: {
+    bg: '#B8B5AD', text: '#111111', minLabel: '4.77:1', grade: 'AA',
+    colors: [
+      '#781D1D', '#752105', '#663300', '#543F00', '#454500', '#374A00',
+      '#264C00', '#144F00', '#024F02', '#004F14', '#004F28', '#004C39',
+      '#004C4C', '#004961', '#004182', '#223B85', '#373782', '#45327D',
+      '#512B78', '#5C276E', '#632463', '#6B2058', '#701D47', '#751A31',
+    ],
+  },
+};
+
+function activeUserPalette() {
+  const key = state.style === 'iron98' ? 'iron98' : state.theme;
+  return THEME_USER_PALETTES[key] || THEME_USER_PALETTES.dark;
+}
+
+function hexToRgbTuple(hex) {
+  const s = hex.replace('#', '');
+  return [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16)];
+}
+
+function relLum(hex) {
+  const [r, g, b] = hexToRgbTuple(hex).map(v => {
+    const c = v / 255;
+    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrastRatio(a, b) {
+  const la = relLum(a), lb = relLum(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+function rgbHueInt(hex) {
+  const [r, g, b] = hexToRgbTuple(hex);
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  if (d === 0) return 0;
+  let h60;
+  if (mx === r) h60 = ((g - b) * 60) / d;
+  else if (mx === g) h60 = 120 + ((b - r) * 60) / d;
+  else h60 = 240 + ((r - g) * 60) / d;
+  return ((Math.round(h60) % 360) + 360) % 360;
+}
+
+function mxidTargetHue(mxid) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < mxid.length; i++) {
+    h ^= mxid.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b);
+  h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35);
+  h ^= h >>> 16;
+  return (h >>> 0) % 360;
+}
+
+function pickAvatarInk(swatch, bg, text) {
+  return contrastRatio(swatch, bg) >= contrastRatio(swatch, text) ? bg : text;
+}
+
+function userColorFor(mxid) {
+  const pal = activeUserPalette();
+  const target = mxidTargetHue(mxid || '@unknown:example');
+  let bestIdx = 0;
+  let bestDist = 361;
+  for (let i = 0; i < pal.colors.length; i++) {
+    const sh = rgbHueInt(pal.colors[i]);
+    const diff = Math.abs(sh - target);
+    const dist = Math.min(diff, 360 - diff);
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestIdx = i;
+    }
+  }
+  const color = pal.colors[bestIdx];
+  return { color, ink: pickAvatarInk(color, pal.bg, pal.text), hue: target, idx: bestIdx };
+}
+
 const SPACES = [
   { acct: 'wrk', id: 'core', mono: 'MC', name: 'Matrix Core', unread: 5, mention: true },
   { acct: 'wrk', id: 'ops', mono: 'OP', name: 'Release Ops', unread: 1, mention: false },
@@ -3189,23 +3353,23 @@ const ROOMS = {
     ],
     extraThreads: 3,
     messages: [
-      { sender: 'Mara', init: 'M', color: '#E6A078', time: '09:12', text: 'Pushed the arena proof for <code>close_panel</code> in <code>kyubi-core::layout</code>. Every region stays disjoint, and closing a thread place clears its link instead of dangling.', code: `<span class="kw">pub fn</span> close_panel(&amp;<span class="kw">mut</span> self, id: <span class="ty">PanelId</span>) -&gt; <span class="ty">Result</span>&lt;(), <span class="ty">LayoutError</span>&gt;\n  <span class="kw">ensures</span>\n    self.well_formed(),\n    <span class="kw">forall</span>|p| self.has(p) &lt;==&gt; old(self).has(p) &amp;&amp; p != id,` },
-      { sender: 'Ren', init: 'R', color: '#BA92F5', time: '09:18', text: 'Verified cleanly in 38 s with zero additions to <code>trusted.rs</code>. Started a thread on basis-point weight normalization after <code>merge</code>.', threadBtn: { id: 'th-wf14', count: 4, last: '09:24' }, reacts: [{ lbl: '+1', n: 3, mine: true }, { lbl: 'verus', n: 2, mine: false }] },
-      { sender: 'Ines', init: 'I', color: '#5BC7C5', time: '09:26', selected: true, mention: true, replyTo: { who: 'Ren', text: 'Verified cleanly in 38 s with zero additions to trusted.rs.' }, text: '<span class="mention-chip">@kai</span> quick check before we land the G2 navigator spec — which preview promotion trigger do you want as default?', poll: { q: 'When should a preview tab become kept?', opts: [{ t: 'Double-click, KeepOpen, or typing a draft', pct: 67, n: 4, chosen: true }, { t: 'Explicit double-click / KeepOpen only', pct: 22, n: 2 }, { t: 'Immediately when focus enters panel', pct: 11, n: 1 }], total: 7 } },
+      { sender: 'Mara', mxid: '@mara:work.example', init: 'M', time: '09:12', text: 'Pushed the arena proof for <code>close_panel</code> in <code>kyubi-core::layout</code>. Every region stays disjoint, and closing a thread place clears its link instead of dangling.', code: `<span class="kw">pub fn</span> close_panel(&amp;<span class="kw">mut</span> self, id: <span class="ty">PanelId</span>) -&gt; <span class="ty">Result</span>&lt;(), <span class="ty">LayoutError</span>&gt;\n  <span class="kw">ensures</span>\n    self.well_formed(),\n    <span class="kw">forall</span>|p| self.has(p) &lt;==&gt; old(self).has(p) &amp;&amp; p != id,` },
+      { sender: 'Ren', mxid: '@ren:work.example', init: 'R', time: '09:18', text: 'Verified cleanly in 38 s with zero additions to <code>trusted.rs</code>. Started a thread on basis-point weight normalization after <code>merge</code>.', threadBtn: { id: 'th-wf14', count: 4, last: '09:24' }, reacts: [{ lbl: '+1', n: 3, mine: true }, { lbl: 'verus', n: 2, mine: false }] },
+      { sender: 'Ines', mxid: '@ines:work.example', init: 'I', time: '09:26', selected: true, mention: true, replyTo: { who: 'Ren', mxid: '@ren:work.example', text: 'Verified cleanly in 38 s with zero additions to trusted.rs.' }, text: '<span class="mention-chip">@kai</span> quick check before we land the G2 navigator spec — which preview promotion trigger do you want as default?', poll: { q: 'When should a preview tab become kept?', opts: [{ t: 'Double-click, KeepOpen, or typing a draft', pct: 67, n: 4, chosen: true }, { t: 'Explicit double-click / KeepOpen only', pct: 22, n: 2 }, { t: 'Immediately when focus enters panel', pct: 11, n: 1 }], total: 7 } },
       { unreadRule: true },
-      { sender: 'Kai', init: 'K', color: '#6EB4F5', time: '09:31', own: true, status: 'sent', text: 'Voted for draft-to-promote. Single-clicking rooms to read stays clean with zero tab bar when only one panel is open.' },
+      { sender: 'Kai', mxid: '@kai:work.example', init: 'K', time: '09:31', own: true, status: 'sent', text: 'Voted for draft-to-promote. Single-clicking rooms to read stays clean with zero tab bar when only one panel is open.' },
     ],
     members: {
       Admins: [
-        { name: 'Kai (you)', init: 'K', color: '#5BC7C5', mxid: '@kai:work.example', ver: 'ok' },
-        { name: 'Mara', init: 'M', color: '#E6A078', mxid: '@mara:work.example', ver: 'ok' },
+        { name: 'Kai', init: 'K', mxid: '@kai:work.example', ver: 'ok' },
+        { name: 'Mara', init: 'M', mxid: '@mara:work.example', ver: 'ok' },
       ],
       Joined: [
-        { name: 'Ren', init: 'R', color: '#BA92F5', mxid: '@ren:work.example', ver: 'ok' },
-        { name: 'Ines', init: 'I', color: '#5BC7C5', mxid: '@ines:work.example', ver: 'ok' },
-        { name: 'Tomas', init: 'T', color: '#9FA6FF', mxid: '@tomas:work.example', ver: 'ok' },
-        { name: 'Jun', init: 'J', color: '#E6B543', mxid: '@jun:work.example', ver: 'warn' },
-        { name: 'Nori', init: 'N', color: '#69C982', mxid: '@nori:work.example', ver: 'ok' },
+        { name: 'Ren', init: 'R', mxid: '@ren:work.example', ver: 'ok' },
+        { name: 'Ines', init: 'I', mxid: '@ines:work.example', ver: 'ok' },
+        { name: 'Tomas', init: 'T', mxid: '@tomas:work.example', ver: 'ok' },
+        { name: 'Jun', init: 'J', mxid: '@jun:work.example', ver: 'warn' },
+        { name: 'Nori', init: 'N', mxid: '@nori:work.example', ver: 'ok' },
       ],
     },
   },
@@ -3218,22 +3382,22 @@ const ROOMS = {
     ],
     extraThreads: 0,
     messages: [
-      { sender: 'Jun', init: 'J', color: '#E6B543', time: '08:42', text: 'Confirmed <code>inset: true</code> shadows compile in both <code>shaders.wgsl:1123</code> and <code>shaders.hlsl:996</code> on <code>gpui-pre 0.3.14</code>.' },
-      { sender: 'Mara', init: 'M', color: '#E6A078', time: '09:02', text: 'Double-stacking paired 0-blur inset shadows at <code>±1 px</code> and <code>±2 px</code> paints crisp classic bevels with no custom shaders.' },
+      { sender: 'Jun', mxid: '@jun:work.example', init: 'J', time: '08:42', text: 'Confirmed <code>inset: true</code> shadows compile in both <code>shaders.wgsl:1123</code> and <code>shaders.hlsl:996</code> on <code>gpui-pre 0.3.14</code>.' },
+      { sender: 'Mara', mxid: '@mara:work.example', init: 'M', time: '09:02', text: 'Double-stacking paired 0-blur inset shadows at <code>±1 px</code> and <code>±2 px</code> paints crisp classic bevels with no custom shaders.' },
     ],
     members: {
-      Admins: [{ name: 'Kai (you)', init: 'K', color: '#5BC7C5', mxid: '@kai:work.example', ver: 'ok' }],
+      Admins: [{ name: 'Kai', init: 'K', mxid: '@kai:work.example', ver: 'ok' }],
       Joined: [
-        { name: 'Jun', init: 'J', color: '#E6B543', mxid: '@jun:work.example', ver: 'warn' },
-        { name: 'Mara', init: 'M', color: '#E6A078', mxid: '@mara:work.example', ver: 'ok' },
+        { name: 'Jun', init: 'J', mxid: '@jun:work.example', ver: 'warn' },
+        { name: 'Mara', init: 'M', mxid: '@mara:work.example', ver: 'ok' },
       ],
     },
   },
-  'wrk:verus-proofs': { key: 'wrk:verus-proofs', acct: 'wrk', space: 'core', subspace: 'Verification', kind: 'room', name: 'Verus Proofs', alias: null, topic: 'Proof tactics & trigger tuning', encrypted: true, unread: 0, mention: false, threads: [], extraThreads: 0, messages: [{ sender: 'Ren', init: 'R', color: '#BA92F5', time: '08:11', text: 'All 37 components green under <code>--no-cheating</code>.' }], members: { Joined: [{ name: 'Kai (you)', init: 'K', color: '#5BC7C5', mxid: '@kai:work.example', ver: 'ok' }, { name: 'Ren', init: 'R', color: '#BA92F5', mxid: '@ren:work.example', ver: 'ok' }] } },
-  'wrk:mutants': { key: 'wrk:mutants', acct: 'wrk', space: 'core', subspace: 'Verification', kind: 'room', name: 'Spec Mutants', alias: '#mutants:work.example', topic: 'Spec mutation audit logs', encrypted: false, unread: 2, mention: false, threads: [], extraThreads: 0, messages: [{ sender: 'Tomas', init: 'T', color: '#9FA6FF', time: '07:55', text: 'Mutation runner killed 19/19 synthetic regressions.' }], members: { Joined: [{ name: 'Tomas', init: 'T', color: '#9FA6FF', mxid: '@tomas:work.example', ver: 'ok' }] } },
-  'wrk:tor-harness': { key: 'wrk:tor-harness', acct: 'wrk', space: 'core', subspace: 'Infrastructure', kind: 'room', name: 'Tor Harness', alias: '#tor-harness:work.example', topic: 'Chutney private Tor harness & leak probe', encrypted: true, unread: 1, mention: true, threads: [], extraThreads: 0, messages: [{ sender: 'Ines', init: 'I', color: '#5BC7C5', time: '08:30', mention: true, text: '<span class="mention-chip">@kai</span> leak harness reported zero ambient DNS queries on <code>socks5h://</code>.' }], members: { Joined: [{ name: 'Ines', init: 'I', color: '#5BC7C5', mxid: '@ines:work.example', ver: 'ok' }] } },
-  'wrk:ci-gate': { key: 'wrk:ci-gate', acct: 'wrk', space: 'core', subspace: 'Infrastructure', kind: 'room', name: 'CI Gate', alias: '#ci-gate:work.example', topic: 'D72 scratch branch gate status', encrypted: false, unread: 0, mention: false, threads: [], extraThreads: 0, messages: [{ sender: 'Mara', init: 'M', color: '#E6A078', time: '07:10', text: 'Linux and Windows runners both green in 4m 18s.' }], members: { Joined: [{ name: 'Mara', init: 'M', color: '#E6A078', mxid: '@mara:work.example', ver: 'ok' }] } },
-  'wrk:release': { key: 'wrk:release', acct: 'wrk', space: 'ops', subspace: null, kind: 'room', name: 'Releases', alias: '#releases:work.example', topic: 'Release checklist & tagging', encrypted: true, unread: 1, mention: false, threads: [], extraThreads: 0, messages: [{ sender: 'Ines', init: 'I', color: '#5BC7C5', time: 'Yesterday', text: 'M6 live automation tests signed off.' }], members: { Joined: [{ name: 'Ines', init: 'I', color: '#5BC7C5', mxid: '@ines:work.example', ver: 'ok' }] } },
+  'wrk:verus-proofs': { key: 'wrk:verus-proofs', acct: 'wrk', space: 'core', subspace: 'Verification', kind: 'room', name: 'Verus Proofs', alias: null, topic: 'Proof tactics & trigger tuning', encrypted: true, unread: 0, mention: false, threads: [], extraThreads: 0, messages: [{ sender: 'Ren', mxid: '@ren:work.example', init: 'R', time: '08:11', text: 'All 37 components green under <code>--no-cheating</code>.' }], members: { Joined: [{ name: 'Kai', init: 'K', mxid: '@kai:work.example', ver: 'ok' }, { name: 'Ren', init: 'R', mxid: '@ren:work.example', ver: 'ok' }] } },
+  'wrk:mutants': { key: 'wrk:mutants', acct: 'wrk', space: 'core', subspace: 'Verification', kind: 'room', name: 'Spec Mutants', alias: '#mutants:work.example', topic: 'Spec mutation audit logs', encrypted: false, unread: 2, mention: false, threads: [], extraThreads: 0, messages: [{ sender: 'Tomas', mxid: '@tomas:work.example', init: 'T', time: '07:55', text: 'Mutation runner killed 19/19 synthetic regressions.' }], members: { Joined: [{ name: 'Tomas', init: 'T', mxid: '@tomas:work.example', ver: 'ok' }] } },
+  'wrk:tor-harness': { key: 'wrk:tor-harness', acct: 'wrk', space: 'core', subspace: 'Infrastructure', kind: 'room', name: 'Tor Harness', alias: '#tor-harness:work.example', topic: 'Chutney private Tor harness & leak probe', encrypted: true, unread: 1, mention: true, threads: [], extraThreads: 0, messages: [{ sender: 'Ines', mxid: '@ines:work.example', init: 'I', time: '08:30', mention: true, text: '<span class="mention-chip">@kai</span> leak harness reported zero ambient DNS queries on <code>socks5h://</code>.' }], members: { Joined: [{ name: 'Ines', init: 'I', mxid: '@ines:work.example', ver: 'ok' }] } },
+  'wrk:ci-gate': { key: 'wrk:ci-gate', acct: 'wrk', space: 'core', subspace: 'Infrastructure', kind: 'room', name: 'CI Gate', alias: '#ci-gate:work.example', topic: 'D72 scratch branch gate status', encrypted: false, unread: 0, mention: false, threads: [], extraThreads: 0, messages: [{ sender: 'Mara', mxid: '@mara:work.example', init: 'M', time: '07:10', text: 'Linux and Windows runners both green in 4m 18s.' }], members: { Joined: [{ name: 'Mara', init: 'M', mxid: '@mara:work.example', ver: 'ok' }] } },
+  'wrk:release': { key: 'wrk:release', acct: 'wrk', space: 'ops', subspace: null, kind: 'room', name: 'Releases', alias: '#releases:work.example', topic: 'Release checklist & tagging', encrypted: true, unread: 1, mention: false, threads: [], extraThreads: 0, messages: [{ sender: 'Ines', mxid: '@ines:work.example', init: 'I', time: 'Yesterday', text: 'M6 live automation tests signed off.' }], members: { Joined: [{ name: 'Ines', init: 'I', mxid: '@ines:work.example', ver: 'ok' }] } },
   'tor:field-notes': {
     key: 'tor:field-notes', acct: 'tor', space: 'field', subspace: null, kind: 'room',
     name: 'Field Notes', alias: '#field-notes:onion.example',
@@ -3243,15 +3407,15 @@ const ROOMS = {
     ],
     extraThreads: 0,
     messages: [
-      { sender: 'Sora', init: 'S', color: '#69C982', time: '08:54', text: 'Tested the <code>.onion</code> homeserver login through <code>kyubi-tor</code>. Zero direct sockets recorded on the leak harness; DNS resolved over <code>socks5h</code>.' },
-      { sender: 'Nori', init: 'N', color: '#E6B543', time: '09:14', text: 'Guard rotation completed cleanly on circuit 2. Attached relay latency log after stripping local filenames.' },
-      { sender: 'Sora', init: 'S', color: '#69C982', time: '09:22', text: 'Cross-checked the earlier encrypted archive snapshot too — history is readable once local pooling is on.', keyPool: 'Decrypted via local key pool (Kai) — acting asks first' },
+      { sender: 'Sora', mxid: '@sora:onion.example', init: 'S', time: '08:54', text: 'Tested the <code>.onion</code> homeserver login through <code>kyubi-tor</code>. Zero direct sockets recorded on the leak harness; DNS resolved over <code>socks5h</code>.' },
+      { sender: 'Nori', mxid: '@nori:onion.example', init: 'N', time: '09:14', text: 'Guard rotation completed cleanly on circuit 2. Attached relay latency log after stripping local filenames.' },
+      { sender: 'Sora', mxid: '@sora:onion.example', init: 'S', time: '09:22', text: 'Cross-checked the earlier encrypted archive snapshot too — history is readable once local pooling is on.', keyPool: 'Decrypted via local key pool (Kai) — acting asks first' },
     ],
     members: {
       Joined: [
-        { name: 'Fox (you)', init: 'F', color: '#69C982', mxid: '@fox:onion.example', ver: 'ok' },
-        { name: 'Sora', init: 'S', color: '#69C982', mxid: '@sora:onion.example', ver: 'ok' },
-        { name: 'Nori', init: 'N', color: '#E6B543', mxid: '@nori:onion.example', ver: 'warn' },
+        { name: 'Fox', init: 'F', mxid: '@fox:onion.example', ver: 'ok' },
+        { name: 'Sora', init: 'S', mxid: '@sora:onion.example', ver: 'ok' },
+        { name: 'Nori', init: 'N', mxid: '@nori:onion.example', ver: 'warn' },
       ],
     },
   },
@@ -3261,13 +3425,13 @@ const ROOMS = {
     topic: 'Direct message · isolated Tor slot #2', encrypted: true, unread: 2, mention: false,
     threads: [], extraThreads: 0,
     messages: [
-      { sender: 'Sora', init: 'S', color: '#69C982', time: '09:04', text: 'Uploaded the pre-redacted screenshot using random filenames so two exports do not collide.' },
-      { sender: 'Sora', init: 'S', color: '#69C982', time: '09:07', text: 'Tuwunel still lacks MSC4306 here, so local all-replies desktop pings are super handy.' },
+      { sender: 'Sora', mxid: '@sora:onion.example', init: 'S', time: '09:04', text: 'Uploaded the pre-redacted screenshot using random filenames so two exports do not collide.' },
+      { sender: 'Sora', mxid: '@sora:onion.example', init: 'S', time: '09:07', text: 'Tuwunel still lacks MSC4306 here, so local all-replies desktop pings are super handy.' },
     ],
     members: {
       Direct: [
-        { name: 'Fox (you)', init: 'F', color: '#69C982', mxid: '@fox:onion.example', ver: 'ok' },
-        { name: 'Sora', init: 'S', color: '#69C982', mxid: '@sora:onion.example', ver: 'ok' },
+        { name: 'Fox', init: 'F', mxid: '@fox:onion.example', ver: 'ok' },
+        { name: 'Sora', init: 'S', mxid: '@sora:onion.example', ver: 'ok' },
       ],
     },
   },
@@ -3277,13 +3441,13 @@ const ROOMS = {
     topic: 'Weekend dinners & train schedules', encrypted: true, unread: 1, mention: false,
     threads: [], extraThreads: 0,
     messages: [
-      { sender: 'Hana', init: 'H', color: '#F280A8', time: '08:19', text: 'Bringing sourdough and roasted squash around 18:30.' },
-      { sender: 'Mira', init: 'M', color: '#BA92F5', time: '08:24', own: true, status: 'sent', text: 'Perfect — I will put the soup on at 17:45. See you both at the station!' },
+      { sender: 'Hana', mxid: '@hana:home.example', init: 'H', time: '08:19', text: 'Bringing sourdough and roasted squash around 18:30.' },
+      { sender: 'Mira', mxid: '@mira:home.example', init: 'M', time: '08:24', own: true, status: 'sent', text: 'Perfect — I will put the soup on at 17:45. See you both at the station!' },
     ],
     members: {
       Joined: [
-        { name: 'Mira (you)', init: 'M', color: '#BA92F5', mxid: '@mira:home.example', ver: 'ok' },
-        { name: 'Hana', init: 'H', color: '#F280A8', mxid: '@hana:home.example', ver: 'ok' },
+        { name: 'Mira', init: 'M', mxid: '@mira:home.example', ver: 'ok' },
+        { name: 'Hana', init: 'H', mxid: '@hana:home.example', ver: 'ok' },
       ],
     },
   },
@@ -3293,9 +3457,9 @@ const ROOMS = {
     topic: 'Cached offline copy — account paused', encrypted: true, unread: 0, mention: false,
     threads: [], extraThreads: 0,
     messages: [
-      { sender: 'Sage', init: 'S', color: '#E6B543', time: '2026-12-02', text: 'Recovery kit checksum confirmed. Account paused between monthly checks to separate timing from @mira.' },
+      { sender: 'Sage', mxid: '@sage:home.example', init: 'S', time: '2026-12-02', text: 'Recovery kit checksum confirmed. Account paused between monthly checks to separate timing from @mira.' },
     ],
-    members: { Joined: [{ name: 'Sage (you)', init: 'S', color: '#E6B543', mxid: '@sage:home.example', ver: 'ok' }] },
+    members: { Joined: [{ name: 'Sage', init: 'S', mxid: '@sage:home.example', ver: 'ok' }] },
   },
 };
 
@@ -3311,14 +3475,14 @@ const THREAD_INBOX = [
 
 const THREAD_MESSAGES = {
   'th-wf14': [
-    { sender: 'Ren', init: 'R', color: '#BA92F5', time: '09:18', root: true, text: 'Weight normalization after <code>merge</code> when three children drop to two — should rounding bias go left or toward nearest surviving sibling?' },
-    { sender: 'Kai', init: 'K', color: '#5BC7C5', time: '09:20', own: true, text: 'Nearest surviving sibling keeps <code>LT-6</code> invariant symmetric across horizontal and vertical splits.' },
-    { sender: 'Mara', init: 'M', color: '#E6A078', time: '09:22', text: 'Agreed. Remember to clamp each child weight to <code>&gt;= MIN_WEIGHT_BP</code> before distributing the remainder.' },
-    { sender: 'Ren', init: 'R', color: '#BA92F5', time: '09:24', mention: true, text: '<span class="mention-chip">@kai</span> basis points stay pinned to <code>10_000</code>; remainder lands on nearest surviving sibling. Re-running <code>just verify</code> now.' },
+    { sender: 'Ren', mxid: '@ren:work.example', init: 'R', time: '09:18', root: true, text: 'Weight normalization after <code>merge</code> when three children drop to two — should rounding bias go left or toward nearest surviving sibling?' },
+    { sender: 'Kai', mxid: '@kai:work.example', init: 'K', time: '09:20', own: true, text: 'Nearest surviving sibling keeps <code>LT-6</code> invariant symmetric across horizontal and vertical splits.' },
+    { sender: 'Mara', mxid: '@mara:work.example', init: 'M', time: '09:22', text: 'Agreed. Remember to clamp each child weight to <code>&gt;= MIN_WEIGHT_BP</code> before distributing the remainder.' },
+    { sender: 'Ren', mxid: '@ren:work.example', init: 'R', time: '09:24', mention: true, text: '<span class="mention-chip">@kai</span> basis points stay pinned to <code>10_000</code>; remainder lands on nearest surviving sibling. Re-running <code>just verify</code> now.' },
   ],
   'th-onion': [
-    { sender: 'Sora', init: 'S', color: '#69C982', time: '09:08', root: true, text: 'Tracking whether embedded <code>arti</code> rotates guard handles after a 48-hour laptop sleep.' },
-    { sender: 'Sora', init: 'S', color: '#69C982', time: '09:16', text: 'Circuit 2 stayed isolated across both suspend cycles. Homeserver lacks MSC4306 so desktop alerts run locally.' },
+    { sender: 'Sora', mxid: '@sora:onion.example', init: 'S', time: '09:08', root: true, text: 'Tracking whether embedded <code>arti</code> rotates guard handles after a 48-hour laptop sleep.' },
+    { sender: 'Sora', mxid: '@sora:onion.example', init: 'S', time: '09:16', text: 'Circuit 2 stayed isolated across both suspend cycles. Homeserver lacks MSC4306 so desktop alerts run locally.' },
   ],
 };
 
@@ -4050,18 +4214,20 @@ function renderMessagesHtml(msgs, t) {
     if (m.unreadRule) {
       return `<div class="day-rule unread">${esc(t.newMsgs)}</div>`;
     }
-    const picSvg = m.sender === 'Kai' ? AVATAR_SVGS.kai : (m.sender === 'Mira' ? AVATAR_SVGS.mira : null);
+    const picSvg = m.mxid === '@kai:work.example' ? AVATAR_SVGS.kai : (m.mxid === '@mira:home.example' ? AVATAR_SVGS.mira : null);
+    const uc = userColorFor(m.mxid || m.sender);
+    const replyUc = m.replyTo && m.replyTo.mxid ? userColorFor(m.replyTo.mxid) : null;
     return `
       <div class="msg-row ${m.own ? 'own' : ''} ${m.selected ? 'selected' : ''} ${m.mention ? 'mention' : ''}">
-        <span class="msg-avatar" style="background:${m.color};">${picSvg || esc(m.init)}</span>
+        <span class="msg-avatar" style="background:${uc.color};color:${uc.ink};">${picSvg || esc(m.init)}</span>
         <div class="msg-content">
           <div class="msg-head">
-            <span class="msg-sender">${esc(m.sender)}</span>
+            <span class="msg-sender" style="color:${uc.color};">${esc(m.sender)}</span>
             <span class="msg-time">${esc(m.time)}</span>
             ${m.root ? '<span class="st-tag st-info">thread root</span>' : ''}
             ${m.status ? `<span class="msg-status">${esc(m.status)}</span>` : ''}
           </div>
-          ${m.replyTo ? `<div class="reply-quote"><strong>${esc(m.replyTo.who)}</strong><span class="truncate">${esc(m.replyTo.text)}</span></div>` : ''}
+          ${m.replyTo ? `<div class="reply-quote"><strong${replyUc ? ` style="color:${replyUc.color};"` : ''}>${esc(m.replyTo.who)}</strong><span class="truncate">${esc(m.replyTo.text)}</span></div>` : ''}
           <div class="msg-body">${m.text}</div>
           ${m.code ? `<pre class="code-block">${m.code}</pre>` : ''}
           ${m.threadBtn ? `
@@ -4125,11 +4291,12 @@ function renderMemberDrawer(room, groupId) {
           <div class="md-role"><span>${esc(role)}</span><span class="mono">${list.length}</span></div>
           ${list.map(u => {
             const picSvg = u.mxid === '@kai:work.example' ? AVATAR_SVGS.kai : (u.mxid === '@mira:home.example' ? AVATAR_SVGS.mira : null);
+            const uc = userColorFor(u.mxid);
             return `
             <div class="md-row">
-              <span class="md-av" style="background:${u.color};">${picSvg || esc(u.init)}</span>
+              <span class="md-av" style="background:${uc.color};color:${uc.ink};">${picSvg || esc(u.init)}</span>
               <div class="md-info">
-                <div class="md-name truncate">${esc(u.name)}</div>
+                <div class="md-name truncate" style="color:${uc.color};">${esc(u.name)}</div>
                 <div class="md-mxid truncate">${esc(u.mxid)}</div>
               </div>
               <span style="color:${u.ver === 'ok' ? 'var(--success)' : 'var(--shield-warning)'};flex-shrink:0;" title="${u.ver === 'ok' ? 'Verified cross-signed identity' : 'Unverified session'}">
@@ -5204,13 +5371,14 @@ function renderThemingScene() {
   stage.className = 'is-split';
 
   const tomlSnippets = {
-    flush: `schema_version = 1\nname = "kyubi-dark"\nmode = "dark"\n\n[surfaces]\nbackground = "#111415"\nsurface = "#171B1D"\naccent = "#EA742E"\nlink = "#5BC7C5"\n\n[radii]\npanel = 0\ntab = 0\ncontrol = 5\n\n[density]\npanel_gap = 0\n\n[widgets.panel]\nvariant = "flush"\nfocus_style = "frame"`,
+    flush: `schema_version = 1\nname = "kyubi-dark"\nmode = "dark"\n\n[surfaces]\nbackground = "#111415"\nsurface = "#171B1D"\naccent = "#EA742E"\nlink = "#5BC7C5"\n\n[users]\nuser_colors = ["#ED8A8A", "#ED8D6D", …] # 24 hues\n\n[widgets.panel]\nvariant = "flush"\nfocus_style = "frame"`,
     cards: `schema_version = 1\nname = "suzuri-floating-cards"\ninherits = "kyubi-dark"\n\n[radii]\npanel = 10\ntab = [7, 7, 0, 0]\ncontrol = 7\nbadge = 999\n\n[density]\npanel_gap = 8\n\n[widgets.panel]\nvariant = "card"\n\n[widgets.message]\nvariant = "bubbles"`,
     iron98: `schema_version = 1\nname = "iron-98"\ninherits = "kyubi-light"\n\n[borders]\nbevel = "raised"  # paired 0-blur inset shadows\n\n[radii]\npanel = 0\ntab = [2, 2, 0, 0]\ncontrol = 0\n\n[widgets.panel.header_focused]\nfill = { gradient = 90, from = "#0A246A", to = "#A6CAF0" }\ntext = "#FFFFFF"\n\n[widgets.button.active]\nbevel = "sunken"\nshift_y = 1`,
     irc: `schema_version = 1\nname = "compact-irc"\ninherits = "kyubi-dark"\n\n[density]\npanel_gap = 0\nrow_pad_y = 2\ntab_height = 26\ncomposer_height = 34\n\n[widgets.message]\nvariant = "irc_compact"\nshow_avatars = false\ntimestamp_position = "inline"`,
   };
 
   const previewRoom = ROOMS['wrk:rust-verus'];
+  const uPal = activeUserPalette();
 
   stage.innerHTML = `
     <section class="tab-group focused" style="--panel-c:var(--accent);flex:1.15;">
@@ -5244,6 +5412,16 @@ function renderThemingScene() {
                 <div style="font-size:11.6px;font-weight:650;">${esc(lbl)}</div>
               </button>
             `).join('')}
+          </div>
+          <div style="display:flex;align-items:baseline;justify-content:space-between;margin-top:10px;font-size:11.2px;color:var(--text-muted);">
+            <span><strong style="color:var(--text);">User colours</strong> (<span class="mono">user_colors</span> · 24 hues, 15° steps) — nearest swatch from MXID hash</span>
+            <span class="mono">min ${esc(uPal.minLabel)} (${esc(uPal.grade)})</span>
+          </div>
+          <div class="user-swatch-strip" aria-label="24 theme user colours">
+            ${uPal.colors.map((hx, idx) => {
+              const ink = pickAvatarInk(hx, uPal.bg, uPal.text);
+              return `<span class="user-swatch-cell" style="background:${hx};color:${ink};" title="${idx * 15}° · ${hx}">A</span>`;
+            }).join('')}
           </div>
         </div>
 
@@ -5281,6 +5459,7 @@ function renderThemingScene() {
                 <tr><td class="mono">text_muted / surface</td><td class="mono">5.17:1+</td><td><span class="st-tag st-ok">AA</span></td></tr>
                 <tr><td class="mono">link / unread_badge</td><td class="mono">6.13:1</td><td><span class="st-tag st-ok">AA</span></td></tr>
                 <tr><td class="mono">on_accent / accent</td><td class="mono">6.44:1</td><td><span class="st-tag st-ok">AA</span></td></tr>
+                <tr><td class="mono">user_colors (24)</td><td class="mono">${esc(uPal.minLabel)}+</td><td><span class="st-tag st-ok">${esc(uPal.grade)}</span></td></tr>
                 <tr><td class="mono">iron98 stop[0] #0A246A</td><td class="mono">14.25:1</td><td><span class="st-tag st-ok">AAA</span></td></tr>
                 <tr><td class="mono">iron98 stop[1] #A6CAF0</td><td class="mono">1.70:1</td><td><span class="st-tag st-warn">Warn</span></td></tr>
               </tbody>
@@ -5940,8 +6119,8 @@ function sendComposer(spec) {
   const ac = acctById(rm.acct);
   rm.messages.push({
     sender: ac.name,
+    mxid: ac.mxid,
     init: ac.initials,
-    color: `var(${ac.colorVar})`,
     time: '09:34',
     own: true,
     status: 'local echo',

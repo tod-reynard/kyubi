@@ -8,12 +8,14 @@ seal amber-copper and kingfisher teal, and updates Kyubi's full UI
 architecture for all nine exploratory plans written on 2026-12-08 and
 2026-12-09 under [docs/plans/](../../../plans/README.md), alongside
 optional hashed and random attachment filenames in
-[privacy-and-security.md](../../../privacy-and-security.md#file-names-bodies-and-generated-text).
+[privacy-and-security.md](../../../privacy-and-security.md#file-names-bodies-and-generated-text)
+and deterministic sender colours in
+[ui-and-keyboard.md](../../../ui-and-keyboard.md#user-colours).
 
-Status: **proposed**, 2026-12-09. No code depends on it, no accepted
-decision record has been amended, and no candidate question from the
-exploratory plans has been assigned a `Q`-number yet. The workspace
-still draws with the placeholder colours in
+Status: **proposed**, 2026-12-09 (updated 2026-12-10). No code depends
+on it, no accepted decision record has been amended, and no candidate
+question from the exploratory plans has been assigned a `Q`-number yet.
+The workspace still draws with the placeholder colours in
 `crates/kyubi-ui/src/theme.rs`.
 
 ## Contents
@@ -146,7 +148,9 @@ departs from [Kurogane](../kurogane/README.md):
   strictly inline on each room panel's right edge (never floating over
   message text), so two split rooms can show independent member lists at
   once without jumping on focus, and narrow panels collapse the sidebar
-  individually.
+  individually. Member names and fallback avatars use each sender's
+  MXID-hashed `user_colors` entry and show clean display names without
+  `(you)` suffixes.
 - **Arbitrary vertical, horizontal and nested splits + live
   drag-and-drop:** every panel header carries both **Split right**
   (`space w v`) and **Split below** (`space w s`) controls (and room
@@ -294,9 +298,11 @@ departs from [Kurogane](../kurogane/README.md):
   (`Flush inkstone`, `Floating cards`, `Iron 98 faux-3D bevel`,
   `Compact IRC`) — repainting the entire mockup window immediately
   without writing code or shaders.
-- **TOML source & gradient-aware validator (`BC-1..BC-5`):** displays
-  the active declarative snippet alongside WCAG 2.2 checks, including
-  both endpoints of `iron-98`'s focused title-bar gradient (`#0A246A` at
+- **TOML source, `user_colors` strip & gradient-aware validator
+  (`BC-1..BC-5`):** displays the active theme's 24-swatch `user_colors`
+  ring (`15°` hue steps) and declarative TOML snippet alongside WCAG 2.2
+  checks — including `user_colors` AA/AAA contrast floors and both
+  endpoints of `iron-98`'s focused title-bar gradient (`#0A246A` at
   `14.25:1` AAA vs `#A6CAF0` at `1.70:1` non-blocking warning).
 - **Anti-spoofing hard clamps & rescue:** documents minimum
   `alpha >= 0.85` on security/identity slots (`shield_warning`,
@@ -380,7 +386,10 @@ All marks stay local-only
 ## Colour
 
 Suzuri provides all four built-in themes as TOML files under `themes/`,
-adding three tokens beyond the base table in
+filling the proposed `[users]` `user_colors` list from
+[User colours](../../../ui-and-keyboard.md#user-colours) with 24
+evenly-spaced hues (`15°` HSV steps, OKLCH-balanced) and adding three
+extra tokens beyond the base table in
 [ui-and-keyboard.md](../../../ui-and-keyboard.md#theme-files-and-tokens):
 
 - `on_accent` (text painted over `accent` and `highlight_badge`,
@@ -430,14 +439,56 @@ adding three tokens beyond the base table in
 | `hint_label_background` | `#FDE6C4` | `#1D130D` | `#FFE8B8` | `#080B0C` |
 | `hint_label_text` | `#1E120A` | `#FDE6C4` | `#07090A` | `#FFF0CE` |
 
+### User colours (`[users].user_colors`)
+
+Every built-in theme — plus the grey-chrome `iron-98.toml` child theme —
+defines **24 evenly-spaced hues** placed at exact `15°` HSV intervals
+(`0°`, `15°`, …, `345°`) and balanced in OKLCH lightness and chroma.
+Even `15°` spacing ensures nearest-hue lookup in `kyubi-core::theme`
+gives every swatch an equal `1/24` slice of the colour wheel with zero
+bucket bias and keeps each sender on the same hue when switching between
+dark, light, high-contrast and child themes. None of the 24 entries
+duplicates `account_1` … `account_8` in any theme.
+
+| Hue | Name | `kyubi-dark` | `kyubi-light` | `kyubi-high-contrast-dark` | `kyubi-high-contrast-light` | `iron-98` |
+|---|---|---|---|---|---|---|
+| `0°` | Carmine rose | `#ED8A8A` | `#9C3535` | `#FFB2B2` | `#751E1E` | `#781D1D` |
+| `15°` | Vermilion coral | `#ED8D6D` | `#993B1C` | `#FFB69E` | `#752307` | `#752105` |
+| `30°` | Terracotta | `#E3984D` | `#8F4700` | `#FFBA75` | `#663300` | `#663300` |
+| `45°` | Amber ochre | `#C9A740` | `#755902` | `#E6C86E` | `#543F00` | `#543F00` |
+| `60°` | Citrine gold | `#B2B24B` | `#636300` | `#D1D175` | `#454500` | `#454500` |
+| `75°` | Olive chartreuse | `#A0B858` | `#4E6900` | `#C0D67C` | `#374A00` | `#374A00` |
+| `90°` | Moss meadow | `#8FBA65` | `#3B6E09` | `#B2DB88` | `#284F00` | `#264C00` |
+| `105°` | Leaf green | `#81BD6D` | `#2E6E18` | `#A5DE92` | `#144F00` | `#144F00` |
+| `120°` | Fern green | `#77BF77` | `#227022` | `#9BDE9B` | `#0B520B` | `#024F02` |
+| `135°` | Emerald pine | `#6DC282` | `#12702A` | `#90E0A4` | `#005214` | `#004F14` |
+| `150°` | Jade sage | `#59C28D` | `#007038` | `#7FE3B1` | `#005229` | `#004F28` |
+| `165°` | Mint viridian | `#3FC4A3` | `#006E52` | `#6DE3C5` | `#004F3B` | `#004C39` |
+| `180°` | Seafoam teal | `#08C2C2` | `#006B6B` | `#5FE3E3` | `#004C4C` | `#004C4C` |
+| `195°` | Glacier cyan | `#37BAE6` | `#00678A` | `#6BDAFF` | `#004961` | `#004961` |
+| `210°` | Cerulean sky | `#68B0F7` | `#175EA6` | `#9ECFFF` | `#034180` | `#004182` |
+| `225°` | Azure cobalt | `#8CA7FA` | `#3D58A8` | `#B8C9FF` | `#243C82` | `#223B85` |
+| `240°` | Periwinkle | `#A0A0FA` | `#5151A8` | `#B8B8FF` | `#373782` | `#373782` |
+| `255°` | Iris indigo | `#B19BF2` | `#614BA3` | `#C9B8FF` | `#45327D` | `#45327D` |
+| `270°` | Amethyst violet | `#BE95E8` | `#704699` | `#DBB8FF` | `#512D75` | `#512B78` |
+| `285°` | Wisteria purple | `#CC90E0` | `#7C428F` | `#E8B4FA` | `#5A296B` | `#5C276E` |
+| `300°` | Orchid plum | `#D68DD6` | `#853D85` | `#F2AEF2` | `#632663` | `#632463` |
+| `315°` | Magenta berry | `#DB8CC8` | `#8C3B78` | `#FCACE8` | `#692157` | `#6B2058` |
+| `330°` | Camellia pink | `#E68AB8` | `#943565` | `#FFADD6` | `#701F48` | `#701D47` |
+| `345°` | Crimson blush | `#EB88A1` | `#99344D` | `#FFB2C6` | `#751C32` | `#751A31` |
+
 ### Contrast
 
-Computed on 2026-12-09 with the WCAG 2.2 relative-luminance formula
-across all ten surfaces for text tokens (`background`, `surface`,
-`surface_raised`, `overlay`, `code_background`, `hover`, `selection`,
-`mention_highlight`, `own_message`, `unread_badge`) and all four base
-surfaces for UI and account tokens (`background`, `surface`,
-`surface_raised`, `overlay`). Computed, not verified.
+Computed on 2026-12-09 (with `user_colors` added and checked on
+2026-12-10) using the WCAG 2.2 relative-luminance formula across all ten
+surfaces for text tokens (`background`, `surface`, `surface_raised`,
+`overlay`, `code_background`, `hover`, `selection`, `mention_highlight`,
+`own_message`, `unread_badge`), all four base surfaces for UI and
+account tokens (`background`, `surface`, `surface_raised`, `overlay`),
+and both base (`background`, `surface`) and reading surfaces
+(`own_message`, `hover`, `selection`, `mention_highlight`,
+`surface_raised`, `overlay`) for all 24 `user_colors`. Computed, not
+verified.
 
 | Token | Standard target | Dark min | Light min | HC target | HC Dark min | HC Light min |
 |---|---|---|---|---|---|---|
@@ -451,13 +502,22 @@ surfaces for UI and account tokens (`background`, `surface`,
 | `accent` | 3.0:1 | 4.81 | 4.46 | 4.5:1 | 7.47 | 7.09 |
 | `focus_ring` | 3.0:1 | 6.61 | 4.46 | 4.5:1 | 9.39 | 7.09 |
 | `account_1` … `account_8` | 3.0:1 | 5.15 | 5.14 | 4.5:1 | 8.17 | 8.61 |
+| `user_colors` (24 hues, on `background` / `surface`) | 4.5:1 | 7.08 | 5.15 | 7.0:1 | 10.31 | 8.15 |
+| `user_colors` (24 hues, all reading surfaces) | 4.5:1 | 5.45 | 4.98 | 7.0:1 | 7.20 | 7.58 |
+| `user_colors` fallback initials (`background` or `text`) | 4.5:1 | 7.55 | 5.15 | 7.0:1 | 10.77 | 8.15 |
 | `on_accent` (on `accent`) | 4.5:1 | 6.44 | 5.32 | 7.0:1 | 9.05 | 8.15 |
 | `hint_label_text` (on `hint_label_background`) | 4.5:1 | 15.09 | 15.02 | 7.0:1 | 16.61 | 17.50 |
 
-For the illustrative `iron-98.toml` child theme, `#FFFFFF` text on the
-focused header gradient `{ from = "#0A246A", to = "#A6CAF0" }` scores
-`14.25:1` on the left stop and `1.70:1` on the right stop (non-blocking
-diagnostic under `runtime-theming.md`).
+Because every entry in `kyubi-high-contrast-dark` and
+`kyubi-high-contrast-light` clears `7.0:1` (AAA) across every reading
+surface, sender display names stay coloured under both high-contrast
+themes instead of collapsing to plain `text`. For the illustrative
+`iron-98.toml` child theme, all 24 `user_colors` score at least `4.77:1`
+across its classic grey surfaces (`#B8B5AD` / `#D4D0C8` / `#DFDBD2` /
+`#C7D8EE`) and fallback initials, while `#FFFFFF` text on the focused
+header gradient `{ from = "#0A246A", to = "#A6CAF0" }` scores `14.25:1`
+on the left stop and `1.70:1` on the right stop (non-blocking diagnostic
+under `runtime-theming.md`).
 
 ## Type
 
@@ -502,6 +562,16 @@ Offline mockups fall back to system fonts (`Segoe UI Variable Text`,
   tag badges (`WRK`, `TOR`, `PRV`, `ALT`) across every tab and header.
   On light, high-contrast light and `iron-98` themes, fallback initials
   flip to `#FFFFFF` for legible contrast over dark saturated tiles.
+- **Deterministic sender colours & clean member lists.** Following
+  [User colours](../../../ui-and-keyboard.md#user-colours), each
+  sender's MXID (`@localpart:server`) is hashed in the account actor
+  into an opaque `UserColorSeed` (so no MXID crosses into `kyubi-ui`,
+  `kyubi-core`, AccessKit or snapshots) and mapped to the nearest hue in
+  the active theme's 24-swatch `user_colors` list. Both timeline sender
+  display names (including quoted reply authors), member list display
+  names and circular fallback avatars use that same swatch, picking
+  whichever of `background` or `text` yields higher contrast for avatar
+  initials. Member lists display plain names without `(you)` suffixes.
 - **Shape distinguishes hierarchy.** Account avatars in the G2 strip and
   chrome use rounded squares (`7 px` radius in the strip, `4 px`
   inline); people in timelines and member sidebars use circles
@@ -565,7 +635,8 @@ Additional theme renders captured at `1440 × 900`:
 
 ## Who made what
 
-Made on 2026-12-09 in one Antigravity session in T3 Code on `master`.
+Made on 2026-12-09 (updated 2026-12-10 for `user_colors` and clean
+member lists) in one Antigravity session in T3 Code on `master`.
 
 | Part | Made by | How |
 |---|---|---|
