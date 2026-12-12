@@ -209,6 +209,10 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     the room is named at every content level and in the title, and a
     room of unknown encryption follows the setting as an encrypted one
     does.
+  - [Q266](docs/open-questions.md#for-the-user), the log redactor
+    ([§6](docs/verification.md#6-log-redactor), LR-9): a room ID with a
+    domain still spans a localpart with spaces, bytes from `0x80` up
+    belong to a span, and punctuation does not end one.
 
   Done when each is confirmed or changed, with the change recorded in
   its document and, where a specification changes, in a ledger entry.
@@ -1914,6 +1918,21 @@ What M6 built is under Done. What is left of the rules in
       next, and the owner's word on the readings
       ([Q265](docs/open-questions.md#for-the-user)).
 
+      The log redactor, specified and frozen on 2026-12-12
+      ([verification.md §6](docs/verification.md#6-log-redactor), LR-9;
+      ledger entry "Log redactor (where an opaque ID's span ends)"):
+      `free_ok` and `is_residue` read `opaque_span_ok`, the span of an
+      opaque ID that ends at the first space or control byte. `find` and
+      `apply` keep their signatures and contracts, so the shell changes
+      nothing. Not proved: `find` still takes the text after a `!` or a
+      `$` up to the next NUL. Left: for the verus-prover,
+      `longest_opaque` and `longest_free` (at a `!` the longer of a room
+      ID with a domain and the span), the no-residue proof in
+      `redact/residue.rs` and the seven lemmas of LR-9, then the mutants
+      the ledger entry plans. Then the test of the third item from here,
+      and the owner's word on
+      [Q266](docs/open-questions.md#for-the-user).
+
 - [ ] Tests of the two refused hops and of another server's media that
       do not come from the specification (EG-25 to EG-27,
       [D77](docs/architecture.md#decision-records)), by neither Verus
@@ -1949,6 +1968,22 @@ What M6 built is under Done. What is left of the rules in
       `settings_as_read`; and `posted_text`'s title with a room, with
       and without labels. Done when the tests fail on the bodies of the
       frozen spec, pass on the proved ones, and the row in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      says so.
+
+- [ ] A test of where an opaque ID's span ends that does not come from
+      the specification (LR-9,
+      [D77](docs/architecture.md#decision-records)), by neither Verus
+      role. Wanted, beside the log corpus of the `kyubi` binary: values
+      with a `!` or a `$` before a space, before each control byte, at
+      the end of the value and before a visible byte; opaque IDs of
+      every length up to 255 bytes and beyond; bytes from `0x80` up
+      after a sigil; and room IDs with a domain whose localpart holds a
+      space; each against the spans worked out with the standard
+      library's searches, and `failed! retrying in 5s` coming out as it
+      went in. Done when the test fails on the frozen spec's `find`,
+      which still spans to the next NUL, passes on the proved one, and
+      the row in
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
       says so.
 

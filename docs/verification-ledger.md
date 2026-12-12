@@ -17917,3 +17917,125 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   said what no longer holds. `notifications.show_encrypted_text` and
   `notifications.show_room` are not registered: the shell task adds them
   to `kyubi-settings` and to configuration.md's registry.
+
+### 2026-12-12, Log redactor (where an opaque ID's span ends), not verified
+
+- **Component and properties**:
+  [6. Log redactor](verification.md#6-log-redactor), in
+  `kyubi-core::redact`. Attempted: LR-9, the span of an opaque room or
+  event ID ends at the first space or control byte, for the owner's
+  answer to Q114 (D78). It supersedes LR-4 in part and the reading of
+  2026-11-30 that such a span reaches to the next NUL. Specified and
+  frozen; not proved. LR-1 to LR-3 and LR-5 to LR-8 keep their
+  statements; `find` and `apply` keep their signatures and their
+  `ensures`, whose `spec_find` and `residue_free` read the two changed
+  definitions, `free_ok` and `is_residue`.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-fable-5-2`, as the verus-specifier (D71)
+  in a T3 Code child task (Claude Code harness) in a git worktree of its
+  own; the same session as the entry "Keyboard tools (hint rows)" of
+  this date, with the same setting (reasoning effort 80, the task being
+  delegated) and the same single review of the plan by the harness's
+  advisor tool. No switch of model. No verus-prover has worked on this
+  yet.
+- **Size**: 13 spec lines, 164 proof lines and 9 exec lines added, by
+  the script and the method of the entry "Keyboard tools (hint rows)",
+  over `redact.rs`, `redact/pattern.rs`, `redact/render.rs` and
+  `redact/residue.rs`. The exec lines are import lines; no line of an
+  exec body changed. The proof lines are the seven lemmas' statements,
+  whose bodies are empty, and the restated contract of the private
+  `longest_opaque`.
+- **Effort**: the same agent session. The change was written as edit
+  scripts while the gate ran on the network decisions. One run of the
+  gate on the frozen spec, about 6 min 30 s by the times of its logs:
+  3,592 verified and 29 errors, where the commit before gives 3,594 and
+  20. The nine new errors are body obligations. Two are exec:
+  `longest_opaque` and `longest_free`, which keep the old rule. Two
+  are old proofs that the restated helpers no longer carry: an
+  assertion in `lemma_no_opaque`, and the precondition of its two
+  calls in `lemma_laid_out_no_residue`. Five are lemmas with empty
+  bodies (`lemma_lr9_where_an_opaque_span_ends`,
+  `lemma_lr9_a_room_id_with_a_domain_is_a_match`,
+  `lemma_lr9_spans_in_values`,
+  `lemma_lr9_no_sigil_before_a_visible_byte`,
+  `lemma_lr9_the_text_of_q114_is_kept`). Of the gate's 47 error
+  lines, 44 are postconditions, one that assertion and two that
+  precondition; none is an error of names or types.
+  `lemma_lr9_what_an_opaque_span_is` and
+  `lemma_lr9_what_lr4_gives_up` verified with empty bodies. The
+  other stages of `just quick` were run apiece and passed.
+- **Exec bugs a failed proof exposed**: none yet. The exec obligations
+  that fail are the old rule in `longest_opaque` and `longest_free`.
+- **Second statements**: LR-9 is defined by `opaque_span_ok`
+  (`is_span_end`), which `free_ok` and `is_residue` read. It is stated
+  again by seven lemmas. `lemma_lr9_what_an_opaque_span_is`: the span
+  written out in bytes, and its relation to the opaque form of component
+  4. `lemma_lr9_where_an_opaque_span_ends`: over the longest match of a
+  kind, when there is one and where it ends.
+  `lemma_lr9_a_room_id_with_a_domain_is_a_match`: a match of kind
+  `room` and of kind `event` in cases, and the longest match against
+  both forms. `lemma_lr9_spans_in_values`: six short values with
+  their spans. `lemma_lr9_the_text_of_q114_is_kept`: the answer's own
+  example, through `spec_find` and `spec_apply`.
+  `lemma_lr9_no_sigil_before_a_visible_byte`: what `residue_free`
+  says of a `!` and a `$`, over the output's bytes.
+  `lemma_lr9_what_lr4_gives_up`: the relation between LR-4's residue
+  as it stood and LR-9's.
+- **Mutants**: planned by the specifier; the prover runs them once the
+  proof stands. Slips, each a change to an exec body alone: (1)
+  `longest_opaque` stops at NUL only, which is the body as it stands;
+  (2) it stops at a space and not at a tab or another control byte; (3)
+  it does not stop at `0x7F`; (4) it stops at every byte from `0x80` up;
+  (5) at a `!`, `longest_free` returns the span and does not look for a
+  room ID with a domain, so `!a b:example.org` is cut at the space; (6)
+  the cap is 256 bytes. Misreadings, each applied to `opaque_span_ok`
+  and the bodies together: (7) a space ends a span and control bytes do
+  not, which `lemma_lr9_what_an_opaque_span_is` and the tab of
+  `lemma_lr9_spans_in_values` must reject; (8) the span ends at any byte
+  that is not a letter, a digit or one of a few signs, which the `é` of
+  `lemma_lr9_spans_in_values` must reject; (9) a room ID with a domain
+  ends at a space too, which
+  `lemma_lr9_a_room_id_with_a_domain_is_a_match` must reject; (10) a `!`
+  or `$` before a space is a span of one byte, so
+  `failed<room::..> retrying`, which
+  `lemma_lr9_the_text_of_q114_is_kept` and
+  `lemma_lr9_where_an_opaque_span_ends` must reject; (11) the residue
+  keeps LR-4's opaque form while the span is cut, which makes `apply`'s
+  `residue_free` unprovable on `! x`, the frozen spec's own check that
+  the two definitions moved together. Run so far: (1), which is the
+  frozen spec's failing body.
+- **Second check**: none yet. The log corpus test of the `kyubi` binary
+  has no value with a `!` or a `$` before a space. The test that does
+  not come from this specification is an open item of
+  [TODO.md](../TODO.md), for neither Verus role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: not reviewed by a person. Component 6 is on the
+  high-stakes list: the owner has not read the changed definitions,
+  which the specifier's report quotes with `find`'s and `apply`'s
+  `ensures`. Before writing `is_residue` the specifier checked by hand
+  that `apply`'s `residue_free` can still hold: a `!` left before a
+  space cannot join a later placeholder into a room ID with a domain,
+  because a placeholder's first `:` is followed by a second, and it
+  cannot stand before a placeholder, a marker or a visible copied byte,
+  because then a match started at it. The readings the answer leaves
+  open are in verification.md for the owner, as Q266, the first of them
+  a question: a room ID with a domain still spans a localpart that holds
+  spaces.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: nothing new. The logging layer calls `find` and
+  `apply` as before.
+- **Notes**: until the proof lands, `find` spans to the next NUL as
+  before, and the gate on `kyubi-core` fails. Two private helpers were
+  restated with the spec, since their old statements name the form that
+  changed: `longest_opaque`'s contract, and the hypothesis of
+  `lemma_no_opaque` in `redact/residue.rs`, which was false of the new
+  output (`! x` holds an opaque ID of component 4's grammar). The prover
+  will also need `lemma_no_delimited` for the sigil `!`, where today it
+  takes `@` and `#`: until now a room ID with a domain was ruled out as
+  an opaque ID. `lemma_lr5_no_part_of_a_tag_is_an_identifier` keeps its
+  statement over `room_id_ok` and `event_id_ok`, which is the stronger
+  one.

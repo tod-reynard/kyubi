@@ -107,7 +107,7 @@ attempt, successful or not, is recorded in
 | 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-40 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does; under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit`; a row is taken up on its first sight in a run and never again; an account that starts, or whose key stream lagged, is asked for exactly the waiting rows it is a candidate for; a result stays exactly while a permit would still be issued to its decrypter; a row waits exactly while neither the account's own decryption nor the pool shows it, and the account's own decryption comes first; the pool is on only where `key_pool.enabled` was read as `true`; the selection rests on messages and undecryptable rows; an account whose access token the server rejected is never a candidate; one ask names the candidates in their order, each once, and ends when the row no longer waits or no candidate is left; when the pool turns on for a profile exactly the waiting rows of its accounts are asked again; a rejected token is forgotten only when the actor stops; a stopped requester loses exactly its own rows ([D46](architecture.md#decision-records)) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-15 | Accepted exactly when the spec grammar holds; round-trip; a Matrix link names only identifiers that their own parsers accept, and a link kyubi writes reads back as what it was written from; both writers write an identifier with the encoding ruma's writers use ([D23](architecture.md#decision-records)) |
 | 5 | Device-name generator and typed-name checker | `kyubi-core::device_name` | DN-1 to DN-13 | Used only when the user asks for a name: generated names come only from fixed word lists and alphabet; a typed name containing a listed local string is flagged ([D23](architecture.md#decision-records)); a typed name is sent only with the core's permit: never an empty name, a name of white space alone or one of more than 64 bytes, and a flagged name only when the user confirmed that very name (DN-9 to DN-13, specified and proved on 2026-12-12, not yet asked by the shell) |
-| 6 | Log redactor span finder | `kyubi-core::redact` | LR-1 to LR-7 | In every log value, every identifier or secret the grammar matches is replaced by its kind and a caller-supplied tag; bounded output per value ([D22](architecture.md#decision-records)) |
+| 6 | Log redactor span finder | `kyubi-core::redact` | LR-1 to LR-9 | In every log value, every identifier or secret the grammar matches is replaced by its kind and a caller-supplied tag; bounded output per value ([D22](architecture.md#decision-records)) |
 | 7 | SOCKS5 subset parser and credential map | `kyubi-socks` | SX-1 to SX-11 | Reads no more than declared lengths; only authorised credentials map to an account ([D6](architecture.md#decision-records)) |
 | 8 | Gate evaluation | `kyubi-core::gate` | GT-1 to GT-13 | A feature module is active only when all four checks pass, never with a transport beyond HTTP on a Tor account, and sends the identifiers of its server tier ([D10](architecture.md#decision-records)) |
 | 9 | Sending-account checks | `kyubi-core::send` | SA-1 to SA-15 | Receipts and typing notices come only from the focused panel's account, and a read receipt names the thread on screen; a message is sent only by the account bound to its context, and never without a confirmation that is due; a privacy setting that cannot be read gives the private receipt and no typing notice, and an unread `composer.confirm_send` sends nothing; one send waits behind a panel's confirmation, and a send that arrives while it waits is refused and never takes its place ([D11](architecture.md#decision-records), [D61](architecture.md#decision-records), [D70](architecture.md#decision-records)) |
@@ -4178,7 +4178,15 @@ recursion on the scan position, and
   equal, ASCII case-insensitively and at hostname boundaries, to an
   admissible known server name. This holds only if the placeholder and
   its neighbours cannot combine into a new match, so it constrains the
-  placeholder design.
+  placeholder design. *Superseded in part on 2026-12-12 by LR-9:* for an
+  event ID and for a room ID without a domain, what the parsers accept
+  is every `$` or `!` followed by one or more bytes that are not NUL.
+  The owner's answer to Q114 ends the span of such an ID at the first
+  space or control byte, so text like `! retrying`, which the room ID
+  parser accepts, can now stay in the output. LR-9 says what stays out
+  for these two kinds. The rest of this property stands as written: user
+  IDs, room aliases, room IDs with a domain, `mxc` URIs, secrets and
+  known server names.
 - LR-5. Tags. `Tag::new` returns `Ok` exactly for 4 to 16 bytes of
   `[0-9a-f]`, so no tag can itself form an identifier.
 - LR-6. Bounded output. The output for one value is at most
@@ -4201,6 +4209,32 @@ recursion on the scan position, and
   matches at `i` the leftmost, longest rule of LR-1 applies across every
   kind. With no kept name, `find`'s spans are those of the other kinds
   alone.
+- LR-9. Where an opaque ID's span ends (added 2026-12-12 for the owner's
+  answer to [Q114](open-questions.md#for-the-user),
+  [D78](architecture.md#decision-records); it supersedes LR-4 in part,
+  and the reading of 2026-11-30 that such a span reaches to the next
+  NUL; specified by the verus-specifier and frozen, ledger entry "Log
+  redactor (where an opaque ID's span ends)"; not proved yet, so until
+  it is `find` still takes the text after a `!` or a `$` up to the next
+  NUL). The answer: "a span of an opaque room or event ID ends at the
+  first space or control byte, so `failed! retrying in 5s` keeps its
+  text; LR-4 still holds, as each `!x` and `$x` starts a span." An
+  opaque ID is an event ID or a room ID without a domain. Its span is
+  its sigil and one or more bytes, none of them a space (`0x20`) or a
+  control byte (`0x00` to `0x1F`, and `0x7F`), in at most 255 bytes.
+  Under the leftmost, longest rule of LR-1 such a span starts at each
+  `!` and each `$` whose next byte is neither, and it ends before the
+  first space or control byte, at the end of the value, or at 255 bytes.
+  A `!` or a `$` that stands before a space or a control byte, or at the
+  end of the value, starts no such span and is copied (LR-3). A room ID
+  with a domain keeps component 4's grammar and is a match whatever its
+  localpart holds; at a `!` the longer of the two forms is the span. For
+  these two kinds, no residue (LR-4) now reads: no substring of the
+  output is a room ID with a domain, and none is the span of an opaque
+  ID. So in the output every `!` and every `$` is the last byte or
+  stands before a space or a control byte. `find` and `apply` keep their
+  signatures and their `ensures`; `free_ok` and `is_residue`, which
+  those name, are what changed.
 
 Readings fixed by proof (2026-11-30, ledger entry "Log redactor"):
 
@@ -4226,6 +4260,62 @@ Readings fixed by proof (2026-11-30, ledger entry "Log redactor"):
 - A room or event ID span reaches to the next NUL or 255 bytes, so a `!`
   or `$` in ordinary text swallows what follows it
   ([Q114](open-questions.md#for-the-user)).
+  *Superseded on 2026-12-12 by LR-9:* the span of an opaque ID ends at
+  the first space or control byte.
+
+LR-9 is stated a second time, apart from `opaque_span_ok` and the two
+definitions that use it ([D77](architecture.md#decision-records)):
+
+- `lemma_lr9_what_an_opaque_span_is`: the span written out in bytes
+  (each above `0x20`, none `0x7F`); a span is an opaque ID of component
+  4's grammar; such an ID with no space and no control byte in it is a
+  span whole; and ten bytes with what each is.
+- `lemma_lr9_where_an_opaque_span_ends`, over the longest match of a
+  kind: at a `$`, and at a `!` where no room ID with a domain starts,
+  there is a match exactly when the next byte is neither a space nor a
+  control byte, and the longest one ends at the first such byte, the end
+  of the value or 255 bytes.
+- `lemma_lr9_a_room_id_with_a_domain_is_a_match`: what a match of kind
+  `room` and of kind `event` is, in cases, and that the longest match at
+  a `!` is no shorter than either form.
+- `lemma_lr9_spans_in_values`: six short values with their spans
+  (`see !abc now`, `$a b`, a `!` before a space, a `$` before a tab, a
+  `$` before the two bytes of `é`, and a `0x7F` inside).
+- `lemma_lr9_the_text_of_q114_is_kept`: `failed! retrying in 5s` has no
+  match at any byte and no span, and `apply` writes it unchanged.
+- `lemma_lr9_no_sigil_before_a_visible_byte`: what no residue says of
+  the two sigils, over the bytes of the output.
+- `lemma_lr9_what_lr4_gives_up`, a relation between LR-4 as it stood and
+  LR-9: every residue of LR-9 is text the room ID or the event ID parser
+  accepts; the texts those parsers accept that are no residue any more
+  are exactly the opaque IDs with a space or a control byte after the
+  sigil; and `!`, a space and `r` are one.
+
+Readings made on 2026-12-12 for LR-9 where the answer was silent, for
+the owner to confirm ([Q266](open-questions.md#for-the-user)):
+
+- **A room ID with a domain is not changed.** Its localpart may hold a
+  space, as a historical user ID's may, so `failed! retrying at 12:30`
+  is still one span from the `!` to the `30`: a `!`, a localpart, `:`
+  and a server name. The answer names opaque IDs, and cutting this form
+  too would be a second relaxation of LR-4. Whether its localpart should
+  end at a space as well is the question.
+- **Space and control byte, as bytes.** A space is the byte `0x20`. A
+  control byte is `0x00` to `0x1F`, or `0x7F`. Every byte from `0x80` up
+  belongs to a span: the redactor reads bytes (LR-7), so a no-break
+  space or a C1 control written in UTF-8 does not end a span, and
+  neither does a letter outside ASCII.
+- **Nothing else ends a span.** Punctuation belongs to it: of
+  `!important;` the span is the whole word with its `;`, and `$HOME/bin`
+  is one span. Only `!` and `$` before a space, a control byte or the
+  end of the value stay readable.
+- **An opaque ID that holds a space is redacted up to the space.** The
+  specification's grammar allows such an ID; the text after the space
+  stays in the log. This is the part of LR-4 the answer gives up, and
+  `lemma_lr9_what_lr4_gives_up` states it.
+- **The other forms are not changed**: the percent-encoded forms, whose
+  bytes were visible ASCII already, user IDs, room aliases, `mxc` URIs
+  and the secret patterns.
 
 **Not proved.** That the pattern list catches every kind of PII: display
 names, room names and message bodies have no pattern and must never be
@@ -12952,7 +13042,7 @@ island lands.
 | Key-pool policy | `kyubi-matrix` | Random profiles, account states and settings against a naive reference written from accounts-and-crypto.md's prose; integration tests with two `Client`s against a mock homeserver that the coordinator asks only the returned candidates, in order, calls `get_encryption_info` before `decrypt_event`, never asks an account of another profile, drops pooled rows when the setting turns off or the decrypting account locks, asks for confirmation on reply, quote and react and never on a receipt, that a row refused for sender trust is never pooled, and that a pooled attempt makes no backup request under `encryption.backup_download` `once`, nor under `once-and-per-message` with the proposed mapping |
 | Identifier parsers | `kyubi-matrix` | Differential testing against ruma's parsers on random and corpus inputs, with disagreements reviewed and recorded; the spec appendix's own examples. Built for Matrix links (2026-12-05, `tests/matrix_uri.rs`): the appendix's twelve examples, the reason each refusal gets, `format` read back, and percent-decoded bytes accepted exactly when the standard library calls them UTF-8. Built for the `matrix.to` writer (2026-12-05, `tests/matrix_to.rs`): links to users, aliases, rooms and events with every list of routing servers, each compared with the text ruma's `MatrixToUri` writes and read back by both parsers. Built for ID-15 (2026-12-07, the same file): the same identifiers and routing servers written by `format`, each compared with the text ruma's `MatrixUri` writes and read back by both parsers; an action written after the routing servers; `=`, `+` and `!` as themselves, an IPv6 routing server as it stands, and `%` as `%25` where ruma leaves it. Built for the parsers (2026-12-07, `tests/uri_differential.rs`, compiled locally and first run in CI): `parse_link` against ruma's `MatrixUri::parse` and `MatrixToUri::parse` on the specification's examples, which both read alike; on 4,000 links generated with a fixed seed from identifiers, routing servers and actions in the forms both read (percent-encoding chosen byte by byte, the drafts' type names, an authority, a fragment), which both must accept and read as built; and on four mutants of each (one or two characters inserted, deleted or replaced), which both must read alike wherever both accept them, but for an action kyubi drops. Mutants one parser alone accepts are counted, not checked one by one. The disagreements found by reading both parsers' source are recorded in section 4, each with an example the test holds to its recorded answer |
 | Device names | `kyubi-matrix` | Every output over many index pairs is in the reviewed word lists; typed names built from a seeded MXID, host name and user name in mixed case are flagged. Not yet for DN-9 to DN-13: their test is an open item ([TODO.md](../TODO.md)), to be written with `rename_step`'s call and by neither Verus role ([D77](architecture.md#decision-records)) |
-| Log redactor | `kyubi` (the binary's log setup) | A corpus of realistic log values with seeded identifiers and tokens; a recording sink showing that every value of every JSON Lines record (fields, span fields, message) passed through the redactor and every name came out unchanged; nothing seeded survives in any value; placeholders stay readable; no event or field name in the registry matches component 4's grammars |
+| Log redactor | `kyubi` (the binary's log setup) | A corpus of realistic log values with seeded identifiers and tokens; a recording sink showing that every value of every JSON Lines record (fields, span fields, message) passed through the redactor and every name came out unchanged; nothing seeded survives in any value; placeholders stay readable; no event or field name in the registry matches component 4's grammars. Not built for LR-9 (where an opaque ID's span ends, 2026-12-12): values with a `!` or a `$` before a space, each control byte, the end of the value and a visible byte, opaque IDs of every length to 255 bytes and beyond, and room IDs with a domain whose localpart holds a space, each against spans worked out with the standard library's searches; an open item of [TODO.md](../TODO.md) for neither Verus role |
 | kyubi-socks | `kyubi-tor` | Handshake bytes recorded from reqwest's SOCKS5 client as fixtures; random and truncated inputs; a fuzz target on `feed` |
 | Gate evaluation | `kyubi-feature-api` | Server fact tables (spec version only, stable flag only, unstable flag only, a flag advertised `false`, a Tor account) against the flowchart in features-and-mscs.md |
 | Sending-account checks | `kyubi-matrix`; `kyubi-ui` and the actor once the wiring exists | Built: every focus state and every send command of a small universe against references written from the prose of ui-and-keyboard.md's focus rules and accounts-and-crypto.md's send rules, with the thread of D61; for SA-9 to SA-12 (2026-12-05), every command under every outcome of reading `composer.confirm_send` in a session that has and has not confirmed a send, the run of a `first-in-session` session, and every outcome of reading a privacy setting under both kinds of permit with a notice on nowhere, in the room and in another; for SA-13 and SA-14, in `kyubi-ui` (`receipts::tests`), a watch stepped through new rows, a refocus, a reactivation, a draft typed, emptied and left for another account's room, and permits not taken; for SA-15 (2026-12-06, changed 2026-12-07 for D70), a run of sends that arrive in turn with none answered, where the first one waits throughout and every later one was refused once, and a send after the answer is held. With the wiring ([TODO.md](../TODO.md)): the focus scenarios as a `kyubi-ui` view test, and an actor test that a mismatched or relation-crossing send is refused |

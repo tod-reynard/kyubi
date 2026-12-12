@@ -1828,6 +1828,25 @@ document in brackets at the end of an entry is the one that raised it.
   room's text is shown at `full`, and the room is not named.
   [verification.md, accounts-and-crypto.md]
 
+- **Q266. Should a room ID with a domain end at a space in logs too?**
+  The answer to Q114 ends the span of an opaque room or event ID at the
+  first space or control byte, and the redactor's rule for it is
+  specified ([verification.md §6](verification.md#6-log-redactor), LR-9,
+  2026-12-12; not proved yet). A room ID with a domain, `!`, a
+  localpart, `:` and a server name, was left as it is: its localpart may
+  hold spaces, as the specification allows, so
+  `failed! retrying at 12:30` is still one span from the `!` to the
+  `30`, and only a `!` with no such tail after it keeps its text. Should
+  that localpart end at a space or control byte as well, which keeps
+  more of a log readable and redacts less of a room ID that really holds
+  a space? The same could be asked of a historical user ID and of a room
+  alias, whose localparts may hold spaces too. Readings made with LR-9,
+  to confirm: (1) a space is the byte `0x20` and a control byte is
+  `0x00` to `0x1F` or `0x7F`, so bytes from `0x80` up, a no-break space
+  in UTF-8 among them, belong to a span. (2) Punctuation does not end a
+  span: `$HOME/bin` is one span. (3) An opaque ID that really holds a
+  space is redacted only up to the space. [verification.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

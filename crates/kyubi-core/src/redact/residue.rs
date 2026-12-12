@@ -874,8 +874,8 @@ proof fn lemma_no_match_outside(
     assert(!match_at(s, known, p, e, kind, fresh_at(spans, 0, false, p)));
 }
 
-/// No event ID and no room ID is in the output: `$` or `!` and a byte that is
-/// not NUL.
+/// LR-9. No span of an opaque ID is in the output: `$` or `!` and a byte that
+/// is neither a space nor a control byte.
 proof fn lemma_no_opaque(
     s: Seq<u8>,
     known: Seq<Seq<u8>>,
@@ -889,7 +889,7 @@ proof fn lemma_no_opaque(
     requires
         ctx(s, known, spans, o, g),
         0 <= a < b <= o.len(),
-        opaque_ok(o.subrange(a, b), sigil),
+        opaque_span_ok(o.subrange(a, b), sigil),
         sigil == b'$' || sigil == b'!',
     ensures
         false,
