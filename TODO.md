@@ -1890,11 +1890,11 @@ What M6 built is under Done. What is left of the rules in
       another server's media)"): `HopRefusals` has a fifth flag,
       `off_onion`; an isolated slot's `other_host` counts trailing dots;
       `MediaItem` holds `own_server` and `other_servers`; and
-      `own_media_server` is new. Not proved: `redirect_hop` and
-      `media_loads` still answer by the old rules, and
-      `own_media_server` is a stub that answers no. Left: for the
-      verus-prover, the three bodies and the lemmas, then the mutants
-      the ledger entry plans. For the shell: the setting
+      `own_media_server` is new. Proved by the verus-prover the same day
+      (ledger entry "Network decisions (two more refused hops, another
+      server's media), verified"): the three bodies and the lemmas.
+      Left: the mutants the ledger entry plans, which under D84 the
+      independent mutation pass runs, not the prover. For the shell: the setting
       `privacy.media.autoload_other_servers` (**`true`**, `false`; room
       scope; `replace`; ordered `false` ⊑ `true`) in `kyubi-settings`
       and in configuration.md's registry; `kyubi-net`'s `HopRefused`
@@ -1912,12 +1912,12 @@ What M6 built is under Done. What is left of the rules in
       `spec_shows_body` takes the setting, `NotifySettings` and `Shown`
       hold `encrypted_text` and `show_room`, `EventFacts` holds
       `room_name`, a `Notification` holds `room`, `NotifyReads` holds
-      the two reads, and `posted_text`'s title holds the room. Not
-      proved: `decide_notification` still shows no text of an encrypted
-      room and names no room, `settings_as_read` reads neither setting
-      and fills in fixed values, and `posted_text` writes no room. Left:
-      for the verus-prover, the three bodies and the lemmas, then the
-      mutants the ledger entry plans. For the shell: the settings
+      the two reads, and `posted_text`'s title holds the room. Proved
+      by the verus-prover the same day (ledger entry "Notification
+      decision (the text of an encrypted room and the room's name are
+      settings), verified"): the three bodies and the lemmas. Left: the
+      mutants the ledger entry plans, which under D84 the independent
+      mutation pass runs, not the prover. For the shell: the settings
       `notifications.show_encrypted_text` (**`true`**, `false`; room
       scope; `replace`; ordered `false` ⊑ `true`) and
       `notifications.show_room` (**`false`**, `true`; room scope;
@@ -1944,12 +1944,13 @@ What M6 built is under Done. What is left of the rules in
       `free_ok` and `is_residue` read `opaque_span_ok`, the span of an
       opaque ID that ends at the first space or control byte. `find` and
       `apply` keep their signatures and contracts, so the shell changes
-      nothing. Not proved: `find` still takes the text after a `!` or a
-      `$` up to the next NUL. Left: for the verus-prover,
+      nothing. Proved by the verus-prover the same day (ledger entry "Log
+      redactor (where an opaque ID's span ends), verified"):
       `longest_opaque` and `longest_free` (at a `!` the longer of a room
       ID with a domain and the span), the no-residue proof in
-      `redact/residue.rs` and the seven lemmas of LR-9, then the mutants
-      the ledger entry plans. Then the test of the third item from here,
+      `redact/residue.rs` and the seven lemmas of LR-9. Left: the
+      mutants the ledger entry plans, which under D84 the independent
+      mutation pass runs, not the prover. Then the test of the third item from here,
       and the owner's word on
       [Q266](docs/open-questions.md#for-the-user).
 
@@ -2024,11 +2025,12 @@ What M6 built is under Done. What is left of the rules in
       ([verification.md §15](docs/verification.md#15-keyboard-tools),
       KT-19; ledger entry "Keyboard tools (hint rows)"): `reads_before`
       orders by rows, `HintTarget` holds the bottom edge, and `kyubi-ui`
-      passes it (`workspace/hints.rs`). Not proved: `hint_labels` still
-      orders by the top edge and then the left edge. Left: for the
-      verus-prover, the private `comes_before` and `reading_order` by
-      rows and the four lemmas of KT-19, then the mutants the ledger
-      entry plans; the test of the next item; and the owner's word on
+      passes it (`workspace/hints.rs`). Proved by the verus-prover the
+      same day (ledger entry "Keyboard tools (hint rows), verified"):
+      the private `comes_before` and `reading_order` by rows and the
+      four lemmas of KT-19. Left: the mutants the ledger entry plans,
+      which under D84 the independent mutation pass runs, not the
+      prover; the test of the next item; and the owner's word on
       the readings ([Q263](docs/open-questions.md#for-the-user)).
 
       The layout, specified and frozen on 2026-12-12
@@ -2040,11 +2042,12 @@ What M6 built is under Done. What is left of the rules in
       reads the workspace's profile; and `insert_within`,
       `split_within`, `replace_context_within`,
       `open_thread_tab_within`, `from_nested_within`, `prune_within`,
-      `apply_layout_within` and `restore_session_within` are new. Not
-      proved: those eight are stubs that refuse everything, and the
-      lemmas of LT-49 to LT-51 have no proof. Left: for the
-      verus-prover, the eight bodies and the lemmas, then the mutants
-      the ledger entry plans. For the shell: `kyubi-ui` makes every
+      `apply_layout_within` and `restore_session_within` are new. Proved
+      by the verus-prover the same day (ledger entry "Workspace and
+      layout tree (the workspace holds its profile), verified"): the
+      eight bodies and the lemmas of LT-49 to LT-51. Left: the mutants
+      the ledger entry plans, which under D84 the independent mutation
+      pass runs, not the prover. For the shell: `kyubi-ui` makes every
       workspace with `ProfileRef::new(0)` today
       (`workspace.rs`), and is to make each with its window's profile;
       its calls of `open`, `insert`, `split`, `replace_context`,

@@ -1924,12 +1924,12 @@ On 2026-12-12 the owner answered
 window's profile, no edit carries a panel to another window, and every
 edit that adds a panel, the loaders among them, is checked against the
 workspace's own profile. LT-48 to LT-51, below, are that change,
-specified and frozen and not proved yet (ledger entry "Workspace and
-layout tree (the workspace holds its profile)"). LT-47 is the number of
-another change of the same days. `transfer` and `transfer_within` are
-removed, with LT-25. `open_within` reads the workspace's profile and
-verifies as committed; the four other checked edits and the four checked
-loaders are stubs that refuse everything.
+specified and frozen, and proved the same day (ledger entry "Workspace
+and layout tree (the workspace holds its profile), verified"). LT-47 is
+the number of another change of the same days. `transfer` and
+`transfer_within` are removed, with LT-25. `open_within` reads the
+workspace's profile and verifies as committed; the four other checked
+edits and the four checked loaders are stubs that refuse everything.
 
 *Sketch (as specified on 2026-12-07; the second sketch replaces its two
 edits):*
@@ -2048,25 +2048,25 @@ checked ones ([TODO.md](../TODO.md)).
   the new ones once `close_account(a)` ran in it: its panels in the old
   profile's windows are closed, and nothing brings one back.
 - LT-48. The workspace holds its profile (added 2026-12-12 for the
-  owner's answer to Q195; not proved yet). A `Layout` holds the profile
-  of its window: `single` and the loaders that make a workspace from a
-  description take it, `apply_layout` and `shape_only` give the new
-  workspace the old one's, and `profile()` reads it. No edit changes it.
-  No edit moves a panel from one workspace to another (LT-25 is
+  owner's answer to Q195; proved the same day). A `Layout` holds the
+  profile of its window: `single` and the loaders that make a workspace
+  from a description take it, `apply_layout` and `shape_only` give the
+  new workspace the old one's, and `profile()` reads it. No edit changes
+  it. No edit moves a panel from one workspace to another (LT-25 is
   withdrawn), so a panel's account enters a workspace only through an
   edit or a loader that is handed its facts.
 - LT-49. The checked edits (added 2026-12-12; it supersedes LT-44's
-  `open_within` and `transfer_within`; not proved yet). `open_within`,
-  `insert_within`, `split_within`, `replace_context_within` and
-  `open_thread_tab_within` take the registry's rows and read the
-  workspace's own profile. Each answers `OtherProfile` and changes
-  nothing exactly when the facts it is handed are not admitted there,
-  before any other refusal, and also when the edit would make no panel
-  and only focus one that shows the context already. Otherwise it is the
-  plain edit, with its result and its refusals. After one that
-  succeeded, every account the workspace names it named before, or it is
-  the account the new panel is bound to.
-- LT-50. The checked loaders (added 2026-12-12; not proved yet).
+  `open_within` and `transfer_within`; proved the same day).
+  `open_within`, `insert_within`, `split_within`,
+  `replace_context_within` and `open_thread_tab_within` take the
+  registry's rows and read the workspace's own profile. Each answers
+  `OtherProfile` and changes nothing exactly when the facts it is handed
+  are not admitted there, before any other refusal, and also when the
+  edit would make no panel and only focus one that shows the context
+  already. Otherwise it is the plain edit, with its result and its
+  refusals. After one that succeeded, every account the workspace names
+  it named before, or it is the account the new panel is bound to.
+- LT-50. The checked loaders (added 2026-12-12; proved the same day).
   `from_nested_within`, `prune_within`, `apply_layout_within` and
   `restore_session_within` are the loaders followed by the check of what
   they made. The loader's own refusals come first. Then the answer is
@@ -2082,12 +2082,13 @@ checked ones ([TODO.md](../TODO.md)).
   fallback, and not about a region it did not use. Nothing is dropped or
   repaired for the profile.
 - LT-51. Within its profile (added 2026-12-12; it supersedes LT-45's
-  conclusion; not proved yet). A workspace is *within its profile* when
-  it is confined (LT-45) to its own. A workspace of one start panel is.
-  A workspace a checked loader gives is. And a workspace that is stays
-  so through a checked edit that succeeded, and through `close_account`
-  (LT-46). This holds of a workspace that is made and edited through the
-  checked forms: the plain forms are public and ask nothing.
+  conclusion; proved the same day). A workspace is *within its profile*
+  when it is confined (LT-45) to its own. A workspace of one start panel
+  is. A workspace a checked loader gives is. And a workspace that is
+  stays so through a checked edit that succeeded, and through
+  `close_account` (LT-46). This holds of a workspace that is made and
+  edited through the checked forms: the plain forms are public and ask
+  nothing.
 
 The lemmas of LT-45 and LT-46 are stated over what `open`, `transfer`
 and `close_account` promise when they succeed, written as
@@ -4408,27 +4409,27 @@ recursion on the scan position, and
   [D78](architecture.md#decision-records); it supersedes LR-4 in part,
   and the reading of 2026-11-30 that such a span reaches to the next
   NUL; specified by the verus-specifier and frozen, ledger entry "Log
-  redactor (where an opaque ID's span ends)"; not proved yet, so until
-  it is `find` still takes the text after a `!` or a `$` up to the next
-  NUL). The answer: "a span of an opaque room or event ID ends at the
-  first space or control byte, so `failed! retrying in 5s` keeps its
-  text; LR-4 still holds, as each `!x` and `$x` starts a span." An
-  opaque ID is an event ID or a room ID without a domain. Its span is
-  its sigil and one or more bytes, none of them a space (`0x20`) or a
-  control byte (`0x00` to `0x1F`, and `0x7F`), in at most 255 bytes.
-  Under the leftmost, longest rule of LR-1 such a span starts at each
-  `!` and each `$` whose next byte is neither, and it ends before the
-  first space or control byte, at the end of the value, or at 255 bytes.
-  A `!` or a `$` that stands before a space or a control byte, or at the
-  end of the value, starts no such span and is copied (LR-3). A room ID
-  with a domain keeps component 4's grammar and is a match whatever its
-  localpart holds; at a `!` the longer of the two forms is the span. For
-  these two kinds, no residue (LR-4) now reads: no substring of the
-  output is a room ID with a domain, and none is the span of an opaque
-  ID. So in the output every `!` and every `$` is the last byte or
-  stands before a space or a control byte. `find` and `apply` keep their
-  signatures and their `ensures`; `free_ok` and `is_residue`, which
-  those name, are what changed.
+  redactor (where an opaque ID's span ends)"; proved by the verus-prover
+  the same day, ledger entry "Log redactor (where an opaque ID's span
+  ends), verified"). The answer: "a span of an opaque room or event ID
+  ends at the first space or control byte, so `failed! retrying in 5s`
+  keeps its text; LR-4 still holds, as each `!x` and `$x` starts a
+  span." An opaque ID is an event ID or a room ID without a domain. Its
+  span is its sigil and one or more bytes, none of them a space (`0x20`)
+  or a control byte (`0x00` to `0x1F`, and `0x7F`), in at most 255
+  bytes. Under the leftmost, longest rule of LR-1 such a span starts at
+  each `!` and each `$` whose next byte is neither, and it ends before
+  the first space or control byte, at the end of the value, or at 255
+  bytes. A `!` or a `$` that stands before a space or a control byte, or
+  at the end of the value, starts no such span and is copied (LR-3). A
+  room ID with a domain keeps component 4's grammar and is a match
+  whatever its localpart holds; at a `!` the longer of the two forms is
+  the span. For these two kinds, no residue (LR-4) now reads: no
+  substring of the output is a room ID with a domain, and none is the
+  span of an opaque ID. So in the output every `!` and every `$` is the
+  last byte or stands before a space or a control byte. `find` and
+  `apply` keep their signatures and their `ensures`; `free_ok` and
+  `is_residue`, which those name, are what changed.
 
 Readings fixed by proof (2026-11-30, ledger entry "Log redactor"):
 
@@ -5237,10 +5238,10 @@ On 2026-12-12 the owner's answer to
 ([D78](architecture.md#decision-records)): whether the `full` level
 shows the decrypted text of an encrypted room, and whether a
 notification names its room. NT-21 to NT-24, below, are specified and
-frozen and not proved yet (ledger entry "Notification decision (the text
-of an encrypted room and the room's name are settings)"). Until they
-are, the decision shows no text of an encrypted room and names no room,
-as before, and `settings_as_read` reads neither setting.
+frozen, and were proved the same day (ledger entry "Notification
+decision (the text of an encrypted room and the room's name are
+settings), verified"). The shell does not pass the two settings yet
+([TODO.md](../TODO.md)).
 
 *Sketch (as verified):*
 
@@ -5531,15 +5532,15 @@ shown for the event.
   mute as a plain value, per account, as they did before D66.
 - NT-21. The text of an encrypted room (added 2026-12-12 for the owner's
   answer to Q136; it supersedes NT-2's "never for an encrypted room";
-  not proved yet). `NotifySettings` gains `encrypted_text`, the resolved
-  `notifications.show_encrypted_text` of the event's (account, room): a
-  new boolean of room scope whose default is `true`. At `full`, the text
-  of an event of an encrypted room is shown exactly when that setting is
-  on for every account the notification names; a `Shown` record keeps
-  what its account's context allowed, as it keeps the level. Below
-  `full` no text is shown, as before, and outside an encrypted room the
-  setting is not read. So with the setting off the decision is NT-2 as
-  it was.
+  proved the same day). `NotifySettings` gains `encrypted_text`, the
+  resolved `notifications.show_encrypted_text` of the event's (account,
+  room): a new boolean of room scope whose default is `true`. At `full`,
+  the text of an event of an encrypted room is shown exactly when that
+  setting is on for every account the notification names; a `Shown`
+  record keeps what its account's context allowed, as it keeps the
+  level. Below `full` no text is shown, as before, and outside an
+  encrypted room the setting is not read. So with the setting off the
+  decision is NT-2 as it was.
 - NT-22. The room's name (added 2026-12-12 for the same answer; not
   proved yet). `EventFacts` gains `room_name`, the name of the event's
   room as a notification could show it, and the answer gains `room`. A
@@ -5548,16 +5549,16 @@ shown for the event.
   account the notification names, and the room has a name. The name is
   the event's own `room_name`, which passes through and is never
   compared. The content level plays no part.
-- NT-23. The two settings as read (added 2026-12-12; not proved yet).
-  `NotifyReads` gains the reads of the two settings, and
+- NT-23. The two settings as read (added 2026-12-12; proved the same
+  day). `NotifyReads` gains the reads of the two settings, and
   `settings_as_read` takes them by NT-12's rule: a failed read of either
   reports nothing, a value read is used as read, and with nothing to
   read each takes its registered default, the text of an encrypted room
   shown and the room not named.
 - NT-24. The title with a room (added 2026-12-12; it supersedes NT-15's
-  "and nothing else"; not proved yet). Where a notification names its
-  room, `posted_text` puts the room's name in the title: alone where the
-  title shows no label, and behind the labels, a colon and a space
+  "and nothing else"; proved the same day). Where a notification names
+  its room, `posted_text` puts the room's name in the title: alone where
+  the title shows no label, and behind the labels, a colon and a space
   otherwise. Where it names none the title is NT-15's. The body is
   unchanged.
 
@@ -6187,9 +6188,9 @@ policy yet ([TODO.md](../TODO.md)).
 On 2026-12-12 the owner's answer to
 [Q119](open-questions.md#for-the-user) refused two of the hops these
 rules left followed ([D78](architecture.md#decision-records)). EG-25 and
-EG-26, below, are specified and frozen and not proved yet (ledger entry
-"Network decisions (two more refused hops, another server's media)"), so
-until they are `redirect_hop` answers by EG-16 to EG-20 as they stood.
+EG-26, below, are specified and frozen, and were proved the same day
+(ledger entry "Network decisions (two more refused hops, another
+server's media), verified").
 
 *Sketch (as verified on 2026-12-01; `off_onion` as specified on
 2026-12-12):*
@@ -6254,10 +6255,10 @@ passes `None` for a URL that does not split because it has no host.
   the hop is followed exactly when no flag is set. Since 2026-12-12
   there are five flags, EG-25's `off_onion` among them.
 - EG-25. No plain hop off an onion host (added 2026-12-12 for the
-  owner's answer to Q119; not proved yet). A hop from `http` on a host
-  that ends in `.onion` to `http` on another host is refused, on every
-  route and wherever the hop stands in its chain, and the refusal says
-  so with a flag of its own, `off_onion`. The request to the onion
+  owner's answer to Q119; proved the same day). A hop from `http` on a
+  host that ends in `.onion` to `http` on another host is refused, on
+  every route and wherever the hop stands in its chain, and the refusal
+  says so with a flag of its own, `off_onion`. The request to the onion
   service was encrypted by Tor; the next one would be plain HTTP to a
   host the service chose. The rule reads the two schemes and the two
   hosts and nothing else, and the two hosts are compared as NP-1
@@ -6272,12 +6273,12 @@ passes `None` for a URL that does not split because it has no host.
   too, which the leak harness relies on.
 - EG-26. On an isolated slot a trailing dot makes another host (added
   2026-12-12 for the same answer; it supersedes EG-17's comparison of
-  hosts; not proved yet). On the route `Tor(PerDestination)` the current
-  and the next host are one host exactly when they are the same bytes
-  with `A` to `Z` folded: every trailing dot is counted. So a hop from
-  `host` to `host.` is refused there, and so is the hop back. The rule
-  refuses every hop EG-17 refused, since two hosts that are the same
-  bytes are one host without their trailing dots too. Along a chain
+  hosts; proved the same day). On the route `Tor(PerDestination)` the
+  current and the next host are one host exactly when they are the same
+  bytes with `A` to `Z` folded: every trailing dot is counted. So a hop
+  from `host` to `host.` is refused there, and so is the hop back. The
+  rule refuses every hop EG-17 refused, since two hosts that are the
+  same bytes are one host without their trailing dots too. Along a chain
   every hop of which was followed on that route, every URL's host is the
   first one's, dots and all. Every other rule compares as before: the
   `.onion` tests of EG-16 and EG-25, EG-25's "another host" and EG-21's
@@ -6628,9 +6629,8 @@ verify as specified.
 On 2026-12-12 the owner's answer to
 [Q160](open-questions.md#for-the-user) made the item's server an input
 ([D78](architecture.md#decision-records)). EG-27, below, is specified
-and frozen and not proved yet (the same ledger entry as EG-25 and
-EG-26), so until it is `media_loads` reads neither of its two new facts
-and answers by EG-24 as it stood.
+and frozen, and was proved the same day (the same ledger entries as
+EG-25 and EG-26).
 
 *Sketch (as specified; `own_server`, `other_servers` and
 `own_media_server` on 2026-12-12):*
@@ -6680,11 +6680,11 @@ pub fn own_media_server(item_server: &[u8], account_server: &[u8]) -> (own: bool
   the account's own server, and for another server's only where its
   setting is on.
 - EG-27. Another server's media (added 2026-12-12 for the owner's answer
-  to Q160; not proved yet). `MediaItem` gains two facts: `own_server`,
-  whether the item's server is the account's own, and `other_servers`,
-  what reading `privacy.media.autoload_other_servers` gave for the
-  item's room. That setting is new: a boolean of room scope whose
-  default is `true`, so that another server's media loads as the
+  to Q160; proved the same day). `MediaItem` gains two facts:
+  `own_server`, whether the item's server is the account's own, and
+  `other_servers`, what reading `privacy.media.autoload_other_servers`
+  gave for the item's room. That setting is new: a boolean of room scope
+  whose default is `true`, so that another server's media loads as the
   account's own does unless the user turns it off, globally or for a
   profile, an account, a space or a room. Without a click, an item that
   another server hosts loads only where the setting was read as on, and
@@ -7419,8 +7419,8 @@ only; its targets are tab groups and timeline rows so far
 ([TODO.md](../TODO.md)). On 2026-12-12 the reading order of hint targets
 changed for the owner's answer to Q145
 ([D79](architecture.md#decision-records)): KT-19, below, is specified
-and frozen, and not proved yet, so until it is `hint_labels` still
-orders by the top edge and then the left edge.
+and frozen, and was proved the same day (ledger entry "Keyboard tools
+(hint rows), verified"): `hint_labels` orders by rows.
 
 *As verified (2026-12-05), hint mode:*
 
@@ -7536,16 +7536,17 @@ mode)"), each for the owner to confirm:
 **Hint rows** (added 2026-12-12 for
 [D79](architecture.md#decision-records), the owner's answer to
 [Q145](open-questions.md#for-the-user); specified by the verus-specifier
-and frozen, ledger entry "Keyboard tools (hint rows)"; not proved yet).
-The answer: "Hint targets are grouped into rows (targets whose vertical
-extents overlap read as one row), rows go top to bottom, and targets go
-left to right within a row." KT-5 itself stands: the labels follow
-reading order. What changes is the reading order of hint targets, which
-the reading of 2026-12-05 took from tab groups. A row needs the bottom
-edge of a target's bounds, so `HintTarget` gains it, and `kyubi-ui`
-passes it since this date. `hint_labels` keeps its signature and its
-`ensures`; `labels_ok` orders by `reads_before`, whose definition is the
-one that changed.
+and frozen, ledger entry "Keyboard tools (hint rows)"; proved by the
+verus-prover the same day, ledger entry "Keyboard tools (hint rows),
+verified"). The answer: "Hint targets are grouped into rows (targets
+whose vertical extents overlap read as one row), rows go top to bottom,
+and targets go left to right within a row." KT-5 itself stands: the
+labels follow reading order. What changes is the reading order of hint
+targets, which the reading of 2026-12-05 took from tab groups. A row
+needs the bottom edge of a target's bounds, so `HintTarget` gains it,
+and `kyubi-ui` passes it since this date. `hint_labels` keeps its
+signature and its `ensures`; `labels_ok` orders by `reads_before`, whose
+definition is the one that changed.
 
 *Sketch (as specified):*
 

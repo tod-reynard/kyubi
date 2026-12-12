@@ -541,11 +541,13 @@ impl Layout {
             is_other_profile(r) <==> !spec_admits(homes@, old(self)@.profile, facts.accounts),
             final(self)@.profile == old(self)@.profile,
     {
-        // A stub (D77): the code and its proof are the verus-prover's. It
-        // reads its arguments so that the build without Verus has no
-        // unused one.
-        let _ = (self.profile, facts, group, index, homes);
-        Err(ProfileError::OtherProfile)
+        if !admits(homes, self.profile, facts.accounts) {
+            return Err(ProfileError::OtherProfile);
+        }
+        match self.insert(facts, group, index) {
+            Ok(p) => Ok(p),
+            Err(e) => Err(ProfileError::Edit(e)),
+        }
     }
 
     /// Puts a new tab group holding a new panel with `facts` beside
@@ -595,9 +597,13 @@ impl Layout {
             is_other_profile(r) <==> !spec_admits(homes@, old(self)@.profile, facts.accounts),
             final(self)@.profile == old(self)@.profile,
     {
-        // A stub (D77), as `insert_within`'s.
-        let _ = (self.profile, group, axis, side, facts, homes);
-        Err(ProfileError::OtherProfile)
+        if !admits(homes, self.profile, facts.accounts) {
+            return Err(ProfileError::OtherProfile);
+        }
+        match self.split(group, axis, side, facts) {
+            Ok(p) => Ok(p),
+            Err(e) => Err(ProfileError::Edit(e)),
+        }
     }
 
     /// Replaces `panel` by a new panel with `facts`, as
@@ -640,9 +646,13 @@ impl Layout {
             is_other_profile(r) <==> !spec_admits(homes@, old(self)@.profile, facts.accounts),
             final(self)@.profile == old(self)@.profile,
     {
-        // A stub (D77), as `insert_within`'s.
-        let _ = (self.profile, panel, facts, homes);
-        Err(ProfileError::OtherProfile)
+        if !admits(homes, self.profile, facts.accounts) {
+            return Err(ProfileError::OtherProfile);
+        }
+        match self.replace_context(panel, facts) {
+            Ok(p) => Ok(p),
+            Err(e) => Err(ProfileError::Edit(e)),
+        }
     }
 
     /// Opens the thread with `facts` from timeline `from` as a tab of the
@@ -684,9 +694,13 @@ impl Layout {
             is_other_profile(r) <==> !spec_admits(homes@, old(self)@.profile, facts.accounts),
             final(self)@.profile == old(self)@.profile,
     {
-        // A stub (D77), as `insert_within`'s.
-        let _ = (self.profile, from, facts, homes);
-        Err(ProfileError::OtherProfile)
+        if !admits(homes, self.profile, facts.accounts) {
+            return Err(ProfileError::OtherProfile);
+        }
+        match self.open_thread_tab(from, facts) {
+            Ok(p) => Ok(p),
+            Err(e) => Err(ProfileError::Edit(e)),
+        }
     }
 
     /// The workspace a description means, of profile `profile`, as
@@ -733,9 +747,31 @@ impl Layout {
             // LT-51. What it gives holds only its profile's accounts.
             r matches Ok(l) ==> spec_confined(l@, homes@, profile),
     {
-        // A stub (D77), as `insert_within`'s.
-        let _ = (d, start, profile, homes);
-        Err(ProfileLoadError::OtherProfile)
+        match Layout::from_nested(d, start, profile) {
+            Err(e) => Err(ProfileLoadError::Load(e)),
+            Ok(l) => {
+                proof {
+                    lemma_lt50_a_description_is_admitted_as_its_tables_are(
+                        d@,
+                        l@.now,
+                        homes@,
+                        profile,
+                    );
+                    lemma_lt51_a_fresh_workspace_is_confined_as_its_panels_are(
+                        l@,
+                        start,
+                        homes@,
+                        profile,
+                        arbitrary(),
+                    );
+                }
+                if l.all_panels_admitted(homes, profile) {
+                    Ok(l)
+                } else {
+                    Err(ProfileLoadError::OtherProfile)
+                }
+            },
+        }
     }
 
     /// The workspace a preset means without the panels whose view is
@@ -789,9 +825,33 @@ impl Layout {
             // LT-51.
             r matches Ok(l) ==> spec_confined(l@, homes@, profile),
     {
-        // A stub (D77), as `insert_within`'s.
-        let _ = (d, unavailable, start, profile, homes);
-        Err(ProfileLoadError::OtherProfile)
+        match Layout::prune(d, unavailable, start, profile) {
+            Err(e) => Err(ProfileLoadError::Load(e)),
+            Ok(l) => {
+                proof {
+                    lemma_lt50_a_pruned_workspace_is_admitted_as_what_stays(
+                        l@,
+                        d@,
+                        unavailable@,
+                        start,
+                        homes@,
+                        profile,
+                    );
+                    lemma_lt51_a_fresh_workspace_is_confined_as_its_panels_are(
+                        l@,
+                        start,
+                        homes@,
+                        profile,
+                        arbitrary(),
+                    );
+                }
+                if l.all_panels_admitted(homes, profile) {
+                    Ok(l)
+                } else {
+                    Err(ProfileLoadError::OtherProfile)
+                }
+            },
+        }
     }
 
     /// The workspace that replaces this one when layout `d` is applied, as
@@ -844,9 +904,43 @@ impl Layout {
             // LT-51.
             r matches Ok(l) ==> spec_confined(l@, homes@, self@.profile),
     {
-        // A stub (D77), as `insert_within`'s.
-        let _ = (self.profile, d, homes);
-        Err(ProfileLoadError::OtherProfile)
+        proof {
+            use_type_invariant(self);
+            lemma_focused_panel_is_live(self@.now);
+            lemma_lt51_a_fresh_workspace_is_confined_as_its_panels_are(
+                self@,
+                self@.start,
+                homes@,
+                self@.profile,
+                arbitrary(),
+            );
+        }
+        match self.apply_layout(d) {
+            Err(e) => Err(ProfileLoadError::Load(e)),
+            Ok(l) => {
+                proof {
+                    lemma_lt50_an_applied_layout_is_admitted_as_its_parts(
+                        self@,
+                        l@,
+                        d@,
+                        homes@,
+                        self@.profile,
+                    );
+                    lemma_lt51_a_fresh_workspace_is_confined_as_its_panels_are(
+                        l@,
+                        self@.start,
+                        homes@,
+                        self@.profile,
+                        arbitrary(),
+                    );
+                }
+                if l.all_panels_admitted(homes, self.profile) {
+                    Ok(l)
+                } else {
+                    Err(ProfileLoadError::OtherProfile)
+                }
+            },
+        }
     }
 
     /// The workspace of a session file, of profile `profile`, and what was
@@ -899,9 +993,79 @@ impl Layout {
             // LT-51.
             r matches Ok(x) ==> spec_confined(x.0@, homes@, profile),
     {
-        // A stub (D77), as `insert_within`'s.
-        let _ = (d, fallback, start, profile, homes);
-        Err(ProfileLoadError::OtherProfile)
+        let (l, rep) = Layout::restore_session(d, fallback, start, profile);
+        proof {
+            lemma_restored_is_admitted_as_its_descriptions(
+                l@,
+                rep.case,
+                rep.rejected@,
+                d@,
+                fallback@,
+                start,
+                homes@,
+                profile,
+            );
+            lemma_lt51_a_fresh_workspace_is_confined_as_its_panels_are(
+                l@,
+                start,
+                homes@,
+                profile,
+                arbitrary(),
+            );
+        }
+        if l.all_panels_admitted(homes, profile) {
+            Ok((l, rep))
+        } else {
+            Err(ProfileLoadError::OtherProfile)
+        }
+    }
+
+    /// Whether every panel of the workspace's arrangement is admitted in a
+    /// window of profile `profile` (LT-50).
+    fn all_panels_admitted(&self, homes: &[AccountHome], profile: ProfileRef) -> (r: bool)
+        ensures
+            r == arrangement_admitted(self@.now, homes@, profile),
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        let ids = self.arena.panel_ids();
+        let mut i: usize = 0;
+        while i < ids.len()
+            invariant
+                i <= ids@.len(),
+                self.arena.repr_ok(),
+                self@.now == self.arena@,
+                forall|p: PanelId| ids@.contains(p) <==> self@.now.info.contains_key(p),
+                forall|k: int|
+                    0 <= k < i ==> spec_admits(
+                        homes@,
+                        profile,
+                        self@.now.info[#[trigger] ids@[k]].facts.accounts,
+                    ),
+            decreases ids@.len() - i,
+        {
+            proof {
+                assert(ids@.contains(ids@[i as int]));
+            }
+            let facts = self.arena.panel_facts(ids[i]);
+            if !admits(homes, profile, facts.accounts) {
+                return false;
+            }
+            i += 1;
+        }
+        proof {
+            assert forall|q: PanelId| #[trigger] self@.now.info.contains_key(q) implies spec_admits(
+                homes@,
+                profile,
+                self@.now.info[q].facts.accounts,
+            ) by {
+                assert(ids@.contains(q));
+                let k = choose|k: int| 0 <= k < ids@.len() && ids@[k] == q;
+                assert(spec_admits(homes@, profile, self@.now.info[ids@[k]].facts.accounts));
+            }
+        }
+        true
     }
 }
 
@@ -1077,6 +1241,36 @@ pub proof fn lemma_lt49_an_insert_names_no_new_account(
     ensures
         forall|a: AcctRef| #[trigger] spec_names(w2, a) ==> spec_names(w, a) || bound_to(facts, a),
 {
+    assert forall|a: AcctRef| #[trigger] spec_names(w2, a) implies spec_names(w, a) || bound_to(
+        facts,
+        a,
+    ) by {
+        // A panel of the new arrangement is one of the old one's, with its
+        // facts, or the inserted panel, with `facts` (`insert_post`); an
+        // arrangement of the undo stack is one it held, or the old one.
+        if exists|i: int| 0 <= i < w2.closed.len() && bound_to((#[trigger] w2.closed[i]).facts, a) {
+            let i = choose|i: int|
+                0 <= i < w2.closed.len() && bound_to((#[trigger] w2.closed[i]).facts, a);
+            lemma_closed_all_names(w.closed, Seq::empty(), a, i);
+        }
+        if exists|i: int| 0 <= i < w2.jumps.len() && bound_to(#[trigger] w2.jumps[i], a) {
+            let i = choose|i: int| 0 <= i < w2.jumps.len() && bound_to(#[trigger] w2.jumps[i], a);
+            lemma_jumps_after_names(w.jumps, w.jump_at, w2.now, a, i);
+        }
+        if arrangement_names(w2.now, a) {
+            let q = choose|q: PanelId| #[trigger]
+                w2.now.info.contains_key(q) && bound_to(w2.now.info[q].facts, a);
+            if q != p {
+                assert(w.now.info.contains_key(q));
+                assert(arrangement_names(w.now, a));
+            }
+        }
+        if exists|i: int| 0 <= i < w2.undo.len() && arrangement_names(#[trigger] w2.undo[i], a) {
+            let i = choose|i: int|
+                0 <= i < w2.undo.len() && arrangement_names(#[trigger] w2.undo[i], a);
+            lemma_push_bounded_names(w.undo, w.now, a, i);
+        }
+    }
 }
 
 /// LT-49. A split names no new account: every account the workspace names
@@ -1119,6 +1313,55 @@ pub proof fn lemma_lt49_a_replaced_context_names_no_new_account(
     ensures
         forall|a: AcctRef| #[trigger] spec_names(w2, a) ==> spec_names(w, a) || bound_to(facts, a),
 {
+    let m = w.now;
+    assert forall|a: AcctRef| #[trigger] spec_names(w2, a) implies spec_names(w, a) || bound_to(
+        facts,
+        a,
+    ) by {
+        // When the context is open its panel is focused and no panel's
+        // facts change. Otherwise the new panel, with `facts`, takes the
+        // place of `panel`, which goes to the closed list; every other
+        // panel keeps its facts (`replaced_post`).
+        if found(m, facts.context) is None {
+            if exists|i: int|
+                0 <= i < w2.closed.len() && bound_to((#[trigger] w2.closed[i]).facts, a) {
+                let i = choose|i: int|
+                    0 <= i < w2.closed.len() && bound_to((#[trigger] w2.closed[i]).facts, a);
+                let entries = entry_seq(close_entry(m, panel));
+                lemma_closed_all_names(w.closed, entries, a, i);
+                if exists|k: int|
+                    0 <= k < entries.len() && bound_to((#[trigger] entries[k]).facts, a) {
+                    assert(m.info.contains_key(panel) && bound_to(m.info[panel].facts, a));
+                    assert(arrangement_names(m, a));
+                }
+            }
+            if exists|i: int|
+                0 <= i < w2.undo.len() && arrangement_names(#[trigger] w2.undo[i], a) {
+                let i = choose|i: int|
+                    0 <= i < w2.undo.len() && arrangement_names(#[trigger] w2.undo[i], a);
+                lemma_push_bounded_names(w.undo, w.now, a, i);
+            }
+        }
+        if exists|i: int| 0 <= i < w2.jumps.len() && bound_to(#[trigger] w2.jumps[i], a) {
+            let i = choose|i: int| 0 <= i < w2.jumps.len() && bound_to(#[trigger] w2.jumps[i], a);
+            lemma_jumps_after_names(w.jumps, w.jump_at, w2.now, a, i);
+        }
+        if arrangement_names(w2.now, a) {
+            let q = choose|q: PanelId| #[trigger]
+                w2.now.info.contains_key(q) && bound_to(w2.now.info[q].facts, a);
+            if found(m, facts.context) is None {
+                if q != n {
+                    assert(swapped(m, panel, n, facts).info.contains_key(q));
+                    assert(m.info.contains_key(q));
+                    assert(arrangement_names(m, a));
+                }
+            } else {
+                assert(m.info.contains_key(q));
+                assert(m.info[q].facts == w2.now.info[q].facts);
+                assert(arrangement_names(m, a));
+            }
+        }
+    }
 }
 
 /// LT-49. A thread tab names no new account: every account the workspace
@@ -1138,6 +1381,67 @@ pub proof fn lemma_lt49_a_thread_tab_names_no_new_account(
     ensures
         forall|a: AcctRef| #[trigger] spec_names(w2, a) ==> spec_names(w, a) || bound_to(facts, a),
 {
+    let m = w.now;
+    let plan = thread_tab_plan(m, from);
+    assert forall|a: AcctRef| #[trigger] spec_names(w2, a) implies spec_names(w, a) || bound_to(
+        facts,
+        a,
+    ) by {
+        // When the context is open its panel is focused and no panel's
+        // facts change. Otherwise the thread's panel, with `facts`, is made
+        // where the plan says, in place of the panel it replaces, which
+        // goes to the closed list; every other panel keeps its facts.
+        if found(m, facts.context) is None {
+            if exists|i: int|
+                0 <= i < w2.closed.len() && bound_to((#[trigger] w2.closed[i]).facts, a) {
+                let i = choose|i: int|
+                    0 <= i < w2.closed.len() && bound_to((#[trigger] w2.closed[i]).facts, a);
+                let entries = entry_seq(thread_tab_closes(m, from, facts));
+                lemma_closed_all_names(w.closed, entries, a, i);
+                if exists|k: int|
+                    0 <= k < entries.len() && bound_to((#[trigger] entries[k]).facts, a) {
+                    match plan {
+                        OpenPlan::Replace(u) => {
+                            assert(m.info.contains_key(u) && bound_to(m.info[u].facts, a));
+                            assert(arrangement_names(m, a));
+                        },
+                        _ => {},
+                    }
+                }
+            }
+            if exists|i: int|
+                0 <= i < w2.undo.len() && arrangement_names(#[trigger] w2.undo[i], a) {
+                let i = choose|i: int|
+                    0 <= i < w2.undo.len() && arrangement_names(#[trigger] w2.undo[i], a);
+                lemma_push_bounded_names(w.undo, w.now, a, i);
+            }
+        }
+        if exists|i: int| 0 <= i < w2.jumps.len() && bound_to(#[trigger] w2.jumps[i], a) {
+            let i = choose|i: int| 0 <= i < w2.jumps.len() && bound_to(#[trigger] w2.jumps[i], a);
+            lemma_jumps_after_names(w.jumps, w.jump_at, w2.now, a, i);
+        }
+        if arrangement_names(w2.now, a) {
+            let q = choose|q: PanelId| #[trigger]
+                w2.now.info.contains_key(q) && bound_to(w2.now.info[q].facts, a);
+            if found(m, facts.context) is None {
+                if q != p {
+                    match plan {
+                        OpenPlan::Replace(u) => {
+                            assert(m.info.contains_key(q));
+                        },
+                        _ => {
+                            assert(m.info.contains_key(q));
+                        },
+                    }
+                    assert(arrangement_names(m, a));
+                }
+            } else {
+                assert(m.info.contains_key(q));
+                assert(m.info[q].facts == w2.now.info[q].facts);
+                assert(arrangement_names(m, a));
+            }
+        }
+    }
 }
 
 /// LT-45. A window stays within its profile through an admitted open: a
@@ -1211,6 +1515,24 @@ pub proof fn lemma_lt50_a_description_is_admitted_as_its_tables_are(
         // With nothing to prune, `pruned_admitted` asks about every panel.
         pruned_admitted(d, Seq::empty(), homes, window) <==> desc_admitted(d, homes, window),
 {
+    let e = described(d);
+    if desc_admitted(d, homes, window) {
+        lemma_described_admitted(d, e, homes, window);
+    }
+    if arrangement_admitted(e, homes, window) {
+        assert forall|r: Region, i: int|
+            0 <= i < region_desc(d, r).panels.len() implies spec_admits(
+            homes,
+            window,
+            (#[trigger] region_desc(d, r).panels[i]).facts.accounts,
+        ) by {
+            lemma_desc_panel_at(d, r, i);
+        }
+    }
+    if loaded_now(m, d) {
+        lemma_loaded_now_info(m, d);
+        assert(arrangement_admitted(m, homes, window) == arrangement_admitted(e, homes, window));
+    }
 }
 
 /// LT-50. What `prune` makes is admitted as the panels that stay are:
@@ -1265,6 +1587,105 @@ pub proof fn lemma_lt50_an_applied_layout_is_admitted_as_its_parts(
             w.now.info[w.now.focused_panel()].facts.accounts,
         ) ==> arrangement_admitted(l.now, homes, window),
 {
+    let f = w.now.info[w.now.focused_panel()].facts;
+    let base = choose|base: LayoutModel| #[trigger]
+        loaded_now(base, d) && if carries_focus(w, base) {
+            &&& l.next_panel == panel_count(d) + 1
+            &&& exists|first: NodeId| #[trigger]
+                super::local::first_in_reading(base, Region::Centre, first) && summon_post(
+                    base,
+                    l.now,
+                    f,
+                    Some((first, usize::MAX)),
+                    l.now.focused_panel(),
+                    panel_count(d) as nat,
+                )
+        } else {
+            l.now == base && l.next_panel == panel_count(d)
+        };
+    lemma_loaded_now_info(base, d);
+    let e = described(d);
+    reveal(LayoutModel::panels_core);
+    assert(e.panels_core());
+    if carries_focus(w, base) {
+        let first = choose|first: NodeId| #[trigger]
+            super::local::first_in_reading(base, Region::Centre, first) && summon_post(
+                base,
+                l.now,
+                f,
+                Some((first, usize::MAX)),
+                l.now.focused_panel(),
+                panel_count(d) as nat,
+            );
+        let p = l.now.focused_panel();
+        let plan = summon_plan(base, f, Some((first, usize::MAX)));
+        assert(made_post(base, l.now, f, plan, p, panel_count(d) as nat));
+        // The carried panel replaces only a start panel.
+        match plan {
+            OpenPlan::Replace(u) => {
+                assert(base.info[u].facts.role is Start);
+            },
+            _ => {},
+        }
+        if arrangement_admitted(l.now, homes, window) {
+            assert forall|r: Region, i: int|
+                0 <= i < region_desc(d, r).panels.len() implies spec_admits(
+                homes,
+                window,
+                (#[trigger] region_desc(d, r).panels[i]).facts.accounts,
+            ) by {
+                lemma_desc_panel_at(d, r, i);
+                let q = panel_id(panel_base(d, r) + i);
+                assert(e.panel_core(q));
+                if base.info[q].facts.role !is Start {
+                    match plan {
+                        OpenPlan::Replace(u) => {
+                            assert(q != u);
+                            assert(l.now.info.contains_key(q));
+                        },
+                        _ => {
+                            assert(l.now.info.contains_key(q));
+                        },
+                    }
+                    assert(l.now.info[q].facts == base.info[q].facts);
+                }
+            }
+        }
+        if desc_admitted(d, homes, window) && spec_admits(homes, window, f.accounts) {
+            lemma_described_admitted(d, base, homes, window);
+            assert forall|q: PanelId| #[trigger] l.now.info.contains_key(q) implies spec_admits(
+                homes,
+                window,
+                l.now.info[q].facts.accounts,
+            ) by {
+                if q != p {
+                    match plan {
+                        OpenPlan::Replace(u) => {
+                            assert(base.info.contains_key(q));
+                        },
+                        _ => {
+                            assert(base.info.contains_key(q));
+                        },
+                    }
+                    assert(l.now.info[q].facts == base.info[q].facts);
+                }
+            }
+        }
+    } else {
+        if arrangement_admitted(l.now, homes, window) {
+            assert forall|r: Region, i: int|
+                0 <= i < region_desc(d, r).panels.len() implies spec_admits(
+                homes,
+                window,
+                (#[trigger] region_desc(d, r).panels[i]).facts.accounts,
+            ) by {
+                lemma_desc_panel_at(d, r, i);
+            }
+        }
+        if desc_admitted(d, homes, window) {
+            lemma_described_admitted(d, base, homes, window);
+        }
+    }
 }
 
 /// LT-51. A workspace that was just made names what its arrangement does:
@@ -1287,6 +1708,47 @@ pub proof fn lemma_lt51_a_fresh_workspace_is_confined_as_its_panels_are(
         spec_confined(w, homes, window) ==> arrangement_admitted(w.now, homes, window),
         is_single(w, start) ==> !spec_names(w, a) && spec_confined(w, homes, window),
 {
+    if spec_confined(w, homes, window) {
+        assert forall|q: PanelId| #[trigger] w.now.info.contains_key(q) implies spec_admits(
+            homes,
+            window,
+            w.now.info[q].facts.accounts,
+        ) by {
+            match w.now.info[q].facts.accounts {
+                PanelAccounts::One(b) => {
+                    assert(arrangement_names(w.now, b));
+                    assert(spec_names(w, b));
+                },
+                _ => {},
+            }
+        }
+    }
+    if fresh(w, start) && arrangement_admitted(w.now, homes, window) {
+        assert forall|b: AcctRef| #[trigger] spec_names(w, b) implies spec_at_home(
+            homes,
+            b,
+            window,
+        ) by {
+            let q = choose|q: PanelId| #[trigger]
+                w.now.info.contains_key(q) && bound_to(w.now.info[q].facts, b);
+            assert(spec_admits(homes, window, w.now.info[q].facts.accounts));
+        }
+    }
+    if is_single(w, start) {
+        assert forall|b: AcctRef| #[trigger] arrangement_names(w.now, b) implies false by {
+            let q = choose|q: PanelId| #[trigger]
+                w.now.info.contains_key(q) && bound_to(w.now.info[q].facts, b);
+            assert(q == w.now.focused_panel());
+        }
+        assert(!spec_names(w, a));
+        assert forall|b: AcctRef| #[trigger] spec_names(w, b) implies spec_at_home(
+            homes,
+            b,
+            window,
+        ) by {
+            assert(!arrangement_names(w.now, b));
+        }
+    }
 }
 
 /// LT-51, by where an account is named. In a workspace within a profile,
@@ -1325,6 +1787,30 @@ pub proof fn lemma_lt51_within_its_profile_by_where_an_account_is_named(
             a,
         ) ==> spec_at_home(homes, a, window),
 {
+    if w.now.info.contains_key(q) && bound_to(w.now.info[q].facts, a) {
+        assert(arrangement_names(w.now, a));
+        assert(spec_names(w, a));
+    }
+    if 0 <= i < w.closed.len() && bound_to(w.closed[i].facts, a) {
+        assert(spec_names(w, a));
+    }
+    if 0 <= i < w.jumps.len() && bound_to(w.jumps[i], a) {
+        assert(spec_names(w, a));
+    }
+    if 0 <= i < w.undo.len() && w.undo[i].info.contains_key(q) && bound_to(
+        w.undo[i].info[q].facts,
+        a,
+    ) {
+        assert(arrangement_names(w.undo[i], a));
+        assert(spec_names(w, a));
+    }
+    if 0 <= i < w.redo.len() && w.redo[i].info.contains_key(q) && bound_to(
+        w.redo[i].info[q].facts,
+        a,
+    ) {
+        assert(arrangement_names(w.redo[i], a));
+        assert(spec_names(w, a));
+    }
 }
 
 /// LT-46. A closed account is named nowhere: after `close_account(a)` the
@@ -1424,6 +1910,186 @@ proof fn lemma_focused_panel_is_live(m: LayoutModel)
         m.info.contains_key(m.focused_panel()),
 {
     reveal(LayoutModel::tree_wf);
+}
+
+/// An arrangement of the undo stack after `x` was pushed names an account
+/// only when one it held did, or `x`.
+proof fn lemma_push_bounded_names(undo: Seq<LayoutModel>, x: LayoutModel, a: AcctRef, i: int)
+    requires
+        0 <= i < push_bounded(undo, x).len(),
+        arrangement_names(push_bounded(undo, x)[i], a),
+    ensures
+        (exists|k: int| 0 <= k < undo.len() && arrangement_names(#[trigger] undo[k], a))
+            || arrangement_names(x, a),
+{
+    if undo.len() >= UNDO_MAX {
+        if i < undo.len() - 1 {
+            assert(push_bounded(undo, x)[i] == undo[i + 1]);
+        }
+    } else if i < undo.len() {
+        assert(push_bounded(undo, x)[i] == undo[i]);
+    }
+}
+
+/// An arrangement loaded from a description has the panels the
+/// description means.
+proof fn lemma_loaded_now_info(m: LayoutModel, d: LayoutSpec)
+    requires
+        loaded_now(m, d),
+    ensures
+        m.info == described(d).info,
+{
+}
+
+/// Entry `i` of region `r`'s panel table is the panel of index
+/// `panel_base(d, r) + i` of the arrangement the description means.
+proof fn lemma_desc_panel_at(d: LayoutSpec, r: Region, i: int)
+    requires
+        sizes_ok(d),
+        0 <= i < region_desc(d, r).panels.len(),
+    ensures
+        described(d).info.contains_key(panel_id(panel_base(d, r) + i)),
+        described(d).info[panel_id(panel_base(d, r) + i)].facts == region_desc(
+            d,
+            r,
+        ).panels[i].facts,
+{
+    let k = panel_base(d, r) + i;
+    assert(panel_region_of(d, k) == r);
+    assert(panel_id(k).spec_raw() == k);
+}
+
+/// The panels a description means are admitted when the entries of its
+/// tables are, and so are those of an arrangement with the same panels.
+/// No index need be in range: every panel the description means is an
+/// entry of one of its tables.
+proof fn lemma_described_admitted(
+    d: LayoutSpec,
+    m: LayoutModel,
+    homes: Seq<AccountHome>,
+    window: ProfileRef,
+)
+    requires
+        m.info == described(d).info,
+        desc_admitted(d, homes, window),
+    ensures
+        arrangement_admitted(m, homes, window),
+{
+    assert forall|q: PanelId| #[trigger] m.info.contains_key(q) implies spec_admits(
+        homes,
+        window,
+        m.info[q].facts.accounts,
+    ) by {
+        let k = q.spec_raw() as int;
+        let r = panel_region_of(d, k);
+        let i = k - panel_base(d, r);
+        assert(0 <= i < region_desc(d, r).panels.len());
+        assert(m.info[q] == desc_panel(d, k));
+        assert(spec_admits(homes, window, region_desc(d, r).panels[i].facts.accounts));
+    }
+}
+
+/// A merge of two descriptions whose tables hold only admitted panels
+/// holds only admitted panels: each region's panels are those of one of
+/// them, with their facts.
+proof fn lemma_merged_admitted(
+    d: LayoutSpec,
+    f: LayoutSpec,
+    mask: (bool, bool, bool, bool),
+    plain: bool,
+    homes: Seq<AccountHome>,
+    window: ProfileRef,
+)
+    requires
+        desc_admitted(d, homes, window),
+        desc_admitted(f, homes, window),
+    ensures
+        desc_admitted(merged(d, f, mask, plain), homes, window),
+{
+    let m = merged(d, f, mask, plain);
+    assert forall|r: Region, i: int| 0 <= i < region_desc(m, r).panels.len() implies spec_admits(
+        homes,
+        window,
+        (#[trigger] region_desc(m, r).panels[i]).facts.accounts,
+    ) by {
+        match r {
+            Region::Centre => {},
+            Region::Left => {},
+            Region::Right => {},
+            Region::Bottom => {},
+        }
+        assert(region_desc(m, r) == merged_region(d, f, mask, plain, r));
+        if kept(mask, r) {
+            assert(region_desc(m, r).panels[i].facts == region_desc(d, r).panels[i].facts);
+            assert(spec_admits(homes, window, region_desc(d, r).panels[i].facts.accounts));
+        } else {
+            assert(region_desc(m, r).panels[i].facts == region_desc(f, r).panels[i].facts);
+            assert(spec_admits(homes, window, region_desc(f, r).panels[i].facts.accounts));
+        }
+    }
+}
+
+/// What `restore_session` gives was just made, and every panel of it is
+/// admitted when every panel of both descriptions is; a session that is
+/// well formed is loaded as written, so its panels are admitted exactly
+/// when its tables are.
+proof fn lemma_restored_is_admitted_as_its_descriptions(
+    l: WorkspaceModel,
+    case: SessionCase,
+    rejected: Seq<(Region, LoadError)>,
+    d: LayoutSpec,
+    f: LayoutSpec,
+    start: ContextKey,
+    homes: Seq<AccountHome>,
+    window: ProfileRef,
+)
+    requires
+        session_restored(l, case, rejected, d, f, start),
+    ensures
+        fresh(l, start) || is_single(l, start),
+        desc_admitted(d, homes, window) && desc_admitted(f, homes, window) ==> arrangement_admitted(
+            l.now,
+            homes,
+            window,
+        ),
+        desc_wf(d) ==> (arrangement_admitted(l.now, homes, window) <==> desc_admitted(
+            d,
+            homes,
+            window,
+        )),
+{
+    let mask = passing(d, f);
+    let main = merged(d, f, mask, false);
+    let plain = merged(d, f, mask, true);
+    let both = desc_admitted(d, homes, window) && desc_admitted(f, homes, window);
+    if desc_wf(d) {
+        lemma_lt50_a_description_is_admitted_as_its_tables_are(d, l.now, homes, window);
+    } else if any_kept(mask) {
+        if desc_wf(main) {
+            if both {
+                lemma_merged_admitted(d, f, mask, false, homes, window);
+                lemma_loaded_now_info(l.now, main);
+                lemma_described_admitted(main, l.now, homes, window);
+            }
+        } else if both {
+            lemma_merged_admitted(d, f, mask, true, homes, window);
+            lemma_loaded_now_info(l.now, plain);
+            lemma_described_admitted(plain, l.now, homes, window);
+        }
+    } else if desc_wf(f) {
+        if both {
+            lemma_loaded_now_info(l.now, f);
+            lemma_described_admitted(f, l.now, homes, window);
+        }
+    } else {
+        assert forall|q: PanelId| #[trigger] l.now.info.contains_key(q) implies spec_admits(
+            homes,
+            window,
+            l.now.info[q].facts.accounts,
+        ) by {
+            assert(q == l.now.focused_panel());
+        }
+    }
 }
 
 /// An entry of the jump list after an edit that left arrangement `now`

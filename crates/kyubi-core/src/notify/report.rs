@@ -543,6 +543,8 @@ pub fn settings_as_read(reads: NotifyReads, muted: bool, do_not_disturb: bool) -
     let show_account = read_or(reads.show_account, true);
     let from_own_accounts = read_or(reads.from_own_accounts, false);
     let threads_notify = read_or(reads.threads_notify, ThreadNotify::Subscribed);
+    let encrypted_text = read_or(reads.encrypted_text, true);
+    let show_room = read_or(reads.show_room, false);
     match (enabled, content, images, show_account, from_own_accounts, threads_notify) {
         (
             Some(enabled),
@@ -551,25 +553,25 @@ pub fn settings_as_read(reads: NotifyReads, muted: bool, do_not_disturb: bool) -
             Some(show_account),
             Some(from_own_accounts),
             Some(threads_notify),
-        ) => Some(
-            AsRead {
-                settings: NotifySettings {
-                    enabled,
-                    content,
-                    images,
-                    show_account,
-                    from_own_accounts,
-                    // A stub (D77): the two settings of NT-23 are not read
-                    // here, and each holds one fixed value. The code and
-                    // its proof are the verus-prover's.
-                    encrypted_text: true,
-                    show_room: false,
-                    muted,
-                    do_not_disturb,
+        ) => match (encrypted_text, show_room) {
+            (Some(encrypted_text), Some(show_room)) => Some(
+                AsRead {
+                    settings: NotifySettings {
+                        enabled,
+                        content,
+                        images,
+                        show_account,
+                        from_own_accounts,
+                        encrypted_text,
+                        show_room,
+                        muted,
+                        do_not_disturb,
+                    },
+                    threads_notify,
                 },
-                threads_notify,
-            },
-        ),
+            ),
+            _ => None,
+        },
         _ => None,
     }
 }
@@ -713,6 +715,18 @@ pub fn posted_text(notification: &Notification<'_>, labels: &[Option<String>]) -
             any = true;
         }
         at += 1;
+    }
+    // NT-24. The room's name, behind the labels where there are any.
+    if let Some(name) = notification.room {
+        proof {
+            if shown.len() == 0 {
+                assert(Seq::<char>::empty() + name@ == name@);
+            }
+        }
+        if any {
+            title.push_str(": ");
+        }
+        title.push_str(name);
     }
     let mut body = String::new();
     if let Some(name) = notification.sender {
@@ -992,6 +1006,19 @@ pub proof fn lemma_nt24_the_title_with_a_room(labels: Seq<Seq<char>>, name: Seq<
         spec_title(Seq::empty(), Some("Den"@)) == "Den"@,
         spec_title(seq!["work"@], None) == "work"@,
 {
+    let two = seq!["work"@, "home"@];
+    assert(two.drop_last() =~= seq!["work"@]);
+    assert(spec_joined(seq!["work"@]) == "work"@);
+    assert(two.last() == "home"@);
+    assert(spec_joined(two) == spec_joined(two.drop_last()) + ", "@ + two.last());
+    reveal_strlit("work");
+    reveal_strlit("home");
+    reveal_strlit(", ");
+    reveal_strlit(": ");
+    reveal_strlit("Den");
+    reveal_strlit("work, home: Den");
+    assert(spec_joined(two) == "work"@ + ", "@ + "home"@);
+    assert("work"@ + ", "@ + "home"@ + ": "@ + "Den"@ =~= "work, home: Den"@);
 }
 
 /// NT-13. The thread rules apply to replies in threads only, the room's

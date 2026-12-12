@@ -791,8 +791,8 @@ proof fn lemma_plain_stretch(
     lemma_copied_stretch(s, spans, o, g, a, b);
 }
 
-/// A match starts with a byte that is not NUL, and a match of another kind
-/// or a known name starts where it starts.
+/// A match starts with a byte that is neither a space nor a control byte,
+/// and a match of another kind or a known name starts where it starts.
 proof fn lemma_match_start(s: Seq<u8>, known: Seq<Seq<u8>>, i: int, e: int, kind: Kind, fresh: bool)
     requires
         match_at(s, known, i, e, kind, fresh),
@@ -800,6 +800,7 @@ proof fn lemma_match_start(s: Seq<u8>, known: Seq<Seq<u8>>, i: int, e: int, kind
     ensures
         0 <= i < s.len(),
         s[i] != 0,
+        !is_span_end(s[i]),
         starts_free(s, i) || starts_name(s, known, i),
 {
     let x = s.subrange(i, e);
@@ -835,8 +836,9 @@ proof fn lemma_match_start(s: Seq<u8>, known: Seq<Seq<u8>>, i: int, e: int, kind
     }
 }
 
-/// The `k`-th span starts within the input with a byte that is not NUL, and
-/// a match of another kind or a known name starts where it starts.
+/// The `k`-th span starts within the input with a byte that is neither a
+/// space nor a control byte, and a match of another kind or a known name
+/// starts where it starts.
 proof fn lemma_span_start(s: Seq<u8>, known: Seq<Seq<u8>>, spans: Seq<SpanModel>, k: int)
     requires
         spans_ok(s, known, spans),
@@ -845,6 +847,7 @@ proof fn lemma_span_start(s: Seq<u8>, known: Seq<Seq<u8>>, spans: Seq<SpanModel>
     ensures
         0 <= spans[k].start < s.len(),
         s[spans[k].start] != 0,
+        !is_span_end(s[spans[k].start]),
         starts_free(s, spans[k].start) || starts_name(s, known, spans[k].start),
 {
     let m = spans[k];
@@ -911,11 +914,11 @@ proof fn lemma_no_opaque(
         let k = choose|k: int| #![trigger spans[k]] 0 <= k < spans.len() && spans[k].start == p + 1;
         lemma_span_start(s, known, spans, k);
     }
-    assert(p + 1 < s.len() && s[p + 1] != 0);
+    assert(p + 1 < s.len() && !is_span_end(s[p + 1]));
     let x = s.subrange(p, p + 2);
     assert(x[0] == s[p]);
     assert(x[1] == s[p + 1]);
-    assert(opaque_ok(x, sigil));
+    assert(opaque_span_ok(x, sigil));
     let kind = if sigil == b'$' {
         Kind::Event
     } else {
@@ -941,7 +944,7 @@ proof fn lemma_no_delimited(
         ctx(s, known, spans, o, g),
         0 <= a < b <= o.len(),
         delimited_ok(o.subrange(a, b), sigil),
-        sigil == b'@' || sigil == b'#',
+        sigil == b'@' || sigil == b'#' || sigil == b'!',
     ensures
         false,
 {
@@ -980,8 +983,10 @@ proof fn lemma_no_delimited(
     let p = g[a];
     let kind = if sigil == b'@' {
         Kind::User
-    } else {
+    } else if sigil == b'#' {
         Kind::Alias
+    } else {
+        Kind::Room
     };
     assert(free_at(s, p, p + (b - a), kind));
     lemma_no_match_outside(s, known, spans, p, p + (b - a), kind);
@@ -1210,13 +1215,13 @@ proof fn lemma_laid_out_no_residue(
         if room_alias_ok(w) {
             lemma_no_delimited(s, known, spans, o, g, a, b, b'#');
         }
-        if room_id_ok(w) {
-            if room_id_has_domain(w) {
-                lemma_delimited_is_opaque(w, b'!');
-            }
+        if room_id_has_domain(w) {
+            lemma_no_delimited(s, known, spans, o, g, a, b, b'!');
+        }
+        if opaque_span_ok(w, b'!') {
             lemma_no_opaque(s, known, spans, o, g, a, b, b'!');
         }
-        if event_id_ok(w) {
+        if opaque_span_ok(w, b'$') {
             lemma_no_opaque(s, known, spans, o, g, a, b, b'$');
         }
         if mxc_uri_ok(w) {
