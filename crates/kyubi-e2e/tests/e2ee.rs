@@ -204,6 +204,7 @@ impl Account {
             receive_from: how.receive_from,
             room_settings: None,
             notify: None,
+            facts_timer: None,
         };
         let (handle, events) = actor::start_with(acct, client, writer, options)
             .await

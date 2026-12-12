@@ -90,6 +90,7 @@ mod gate;
 mod state;
 
 use gate::GateInputs;
+pub use gate::{FactsTimer, SERVER_FACTS_PERIOD};
 pub use state::{AccountState, StateCell, Stepped, state_name};
 
 /// A command from the UI.
@@ -557,6 +558,12 @@ pub struct Options {
     /// facts (D62, `super::notify`); none, and the account reports no
     /// [`AccountEvent::Notification`].
     pub notify: Option<ProfileIds>,
+    /// The timer of the account's periodic reading of its server facts,
+    /// with the seed drawn for that account and that timer (D11,
+    /// [features-and-mscs.md, When the gate is re-evaluated](../../../../docs/features-and-mscs.md#when-the-gate-is-re-evaluated));
+    /// none, and the facts are read only at the other triggers. The account
+    /// manager gives every account one.
+    pub facts_timer: Option<FactsTimer>,
 }
 
 /// How a [`Command::Paginate`] ended.
@@ -1292,7 +1299,12 @@ pub async fn start_prepared(
             invites: PendingInvites::empty(),
             next_key: 0,
             seat,
-            gate: GateInputs::new(recovered_rx, acct, options.room_settings.clone()),
+            gate: GateInputs::new(
+                recovered_rx,
+                acct,
+                options.room_settings.clone(),
+                options.facts_timer,
+            ),
             hierarchies: Hierarchies::default(),
             spaces,
             pins,
@@ -1485,6 +1497,10 @@ async fn serve(mut actor: Actor) {
                 continue;
             }
             Some(()) = actor.gate.recovered.recv() => {
+                actor.refresh_server_facts().await;
+                continue;
+            }
+            () = gate::facts_due(&mut actor.gate.timer) => {
                 actor.refresh_server_facts().await;
                 continue;
             }

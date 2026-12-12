@@ -39,8 +39,8 @@ use tokio::sync::{mpsc, oneshot};
 use tracing::Instrument as _;
 
 use super::actor::{
-    self, AccountEvent, AccountState, ActorHandle, Pending, SessionWriter, StartError, StateCell,
-    Waited,
+    self, AccountEvent, AccountState, ActorHandle, FactsTimer, Pending, SessionWriter, StartError,
+    StateCell, Waited,
 };
 use super::notify::ProfileInterners;
 use super::removal::{RemovalPlaces, step_name, ticket_acct};
@@ -115,6 +115,9 @@ pub enum AddError {
     /// The runtime dropped the task.
     #[error("the login task ended without an answer")]
     Dropped,
+    /// No seed could be drawn for the account's server-facts timer.
+    #[error("no random seed for the account's timer")]
+    Seed(#[source] StoreError),
 }
 
 /// Told each server name an account brings, for the log redactor's known
@@ -181,7 +184,9 @@ impl std::fmt::Debug for Restored {
 }
 
 /// Where a restore's seeds come from: the OS random source in the app,
-/// [`crate::storage::keys::random_seed`]; a test gives its own.
+/// [`crate::storage::keys::random_seed`]; a test gives its own. Each
+/// starting account takes two in the registry's order: its start delay's,
+/// then its server-facts timer's.
 pub type Seeds = Box<dyn FnMut() -> Result<u64, StoreError> + Send>;
 
 /// Adds and starts accounts on the tokio runtime it was given, and holds
@@ -363,9 +368,10 @@ impl Manager {
     /// Restores the registry's accounts (accounts-and-crypto.md, Restoring
     /// at startup): lists every entry in `order`, each in the state the core
     /// gives it (AS-9), the keys read only for an enabled entry, and answers
-    /// the list. Every account the core put in `Starting` gets one seed from
-    /// `seeds`, and one `startup_schedule` call over all of them gives each
-    /// its delay (D11). Each account then waits its delay, counted from the
+    /// the list. Every account the core put in `Starting` gets two seeds from
+    /// `seeds`, one for its start delay and one for its server-facts timer,
+    /// and one `startup_schedule` call over the first ones gives each its
+    /// delay (D11). Each account then waits its delay, counted from the
     /// schedule's start, before anything of it is built: its connect gate is
     /// asked (AS-11), its client built from the store's `/versions` answer,
     /// so without the network too (Q71), its session restored and its actor
@@ -519,6 +525,8 @@ struct Start {
     session: StoredSession,
     pending: Pending,
     state: StateCell,
+    /// The account's server-facts timer, with its own seed.
+    facts_timer: FactsTimer,
 }
 
 /// The core's name for an account.
@@ -584,7 +592,9 @@ async fn restore_all(
         let (AccountState::Starting, Some((key, session))) = (first, keys) else {
             continue;
         };
-        let Ok(seed) = seeds() else {
+        // One seed for the start delay, one for the server-facts timer
+        // (D11): neither depends on the other or on another account's.
+        let (Ok(seed), Ok(timer_seed)) = (seeds(), seeds()) else {
             tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "seed");
             let _stepped = state.stopped();
             continue;
@@ -601,6 +611,7 @@ async fn restore_all(
                 session,
                 pending,
                 state,
+                facts_timer: FactsTimer::with_seed(timer_seed),
             },
         );
     }
@@ -657,6 +668,7 @@ async fn start_restored(
         session,
         mut pending,
         state,
+        facts_timer,
     } = start;
     if pending.hold(&state, tokio::time::sleep_until(at)).await.0 == Waited::Stopped {
         return;
@@ -737,6 +749,7 @@ async fn start_restored(
         receive_from: shared.receive_from,
         room_settings: shared.room_settings.clone(),
         notify: Some(shared.notify.profile(&entry.profile)),
+        facts_timer: Some(facts_timer),
     };
     if actor::start_prepared(pending, state.clone(), client, writer, options)
         .await
@@ -766,6 +779,8 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         notify,
     } = shared;
     let harness: &[UrlParts] = &harness;
+    // Drawn first, so a failed draw leaves nothing behind.
+    let facts_timer = FactsTimer::draw().map_err(AddError::Seed)?;
     let acct = AcctId::new_random();
     let key_store = Arc::clone(&store);
     let key = tokio::task::spawn_blocking(move || StoreKey::create(key_store.as_ref(), acct))
@@ -843,6 +858,7 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         receive_from,
         room_settings,
         notify: Some(notify.profile(&login.profile)),
+        facts_timer: Some(facts_timer),
     };
     let (handle, events) = match actor::start_with(acct, client, writer, options).await {
         Ok(started) => started,

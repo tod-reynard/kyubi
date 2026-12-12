@@ -20,8 +20,10 @@ use kyubi_core::account_state::AccountState;
 use kyubi_core::network::Environment;
 use kyubi_core::timing::{Draw, startup_schedule};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, Command, Events};
-use kyubi_matrix::account::manager::{Manager, PasswordLogin, RestoreInputs, Restored, Seeds};
-use kyubi_matrix::account::url_parts;
+use kyubi_matrix::account::manager::{
+    ClientSettings, Manager, PasswordLogin, RestoreInputs, Restored, Seeds,
+};
+use kyubi_matrix::account::{BackupDownload, Threading, url_parts};
 use kyubi_matrix::storage::{
     AccountBook, AcctId, DEFAULT_PROFILE, NetworkPolicy, Registry, SecretName, SecretStore,
     StateKey, StoreError, StoreKey, StoredSession,
@@ -228,7 +230,7 @@ async fn as9_entries_start_paused_locked_or_starting_and_only_starting_ones_wait
         accounts: HashMap::new(),
     });
     let mut listed: Vec<Restored> = manager
-        .restore_with(seeds(vec![1]))
+        .restore_with(seeds(vec![1, 11]))
         .await
         .expect("the list");
     let order: Vec<(AcctId, AccountState, Option<u32>)> =
@@ -324,9 +326,10 @@ async fn two_accounts_of_one_start_wait_as_one_schedule_call_says() {
     // Before the call, so no step can come sooner than its wait after it:
     // the schedule starts once the keys were read.
     let begun = tokio::time::Instant::now();
-    // The seeds are drawn in the registry's order.
+    // The seeds are drawn in the registry's order, two an account: its start
+    // delay's, then its server-facts timer's.
     let listed = manager
-        .restore_with(seeds(vec![seed_a, seed_b]))
+        .restore_with(seeds(vec![seed_a, 7, seed_b, 9]))
         .await
         .expect("the list");
     assert_eq!(listed.len(), 2);
@@ -459,7 +462,10 @@ async fn an_added_account_restores_offline_with_its_stored_rooms() {
             max_secs: 0,
             accounts: HashMap::new(),
         });
-    let mut listed = second.restore_with(seeds(vec![3])).await.expect("the list");
+    let mut listed = second
+        .restore_with(seeds(vec![3, 4]))
+        .await
+        .expect("the list");
     assert_eq!(listed.len(), 1);
     let restored = &mut listed[0];
     assert_eq!(restored.acct, acct);
@@ -489,4 +495,105 @@ async fn an_added_account_restores_offline_with_its_stored_rooms() {
         !states.contains(&AccountState::Stopped) && !states.contains(&AccountState::Unsupported),
         "the client was built and the actor started"
     );
+}
+
+/// Whether a sliding-sync request `server` received asked for the MSC4308
+/// thread subscriptions extension.
+async fn asked_for_thread_subscriptions(server: &MatrixMockServer) -> bool {
+    server
+        .server()
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter(|r| r.url.path().ends_with("simplified_msc3575/sync"))
+        .filter_map(|r| serde_json::from_slice::<serde_json::Value>(&r.body).ok())
+        .any(|body| {
+            body["extensions"]["io.element.msc4308.thread_subscriptions"]["enabled"].as_bool()
+                == Some(true)
+        })
+}
+
+/// The restore builds each account's client with the settings resolved in
+/// the account's own context, not the profile's (TODO.md, threads at
+/// restore): an account added while the manager's threading, the window's
+/// profile's, is off syncs without the thread subscriptions extension, and
+/// restored with its own resolution, subscriptions on, its client asks for
+/// it from a server that advertises `org.matrix.msc4306`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restored_account_builds_its_client_with_its_own_threading() {
+    let temp = Temp::new("threading");
+    let store = Arc::new(MemoryStore::default());
+    let server = MatrixMockServer::new().await;
+    server
+        .mock_versions()
+        .with_simplified_sliding_sync()
+        .with_thread_subscriptions()
+        .ok()
+        .mount()
+        .await;
+    server.mock_login().ok().mount().await;
+    server.mock_who_am_i().ok().mount().await;
+    server.mock_sliding_sync().ok_json(one_room()).mount().await;
+    let homeserver = server.uri();
+
+    let first = manager(&temp, &store, std::slice::from_ref(&homeserver));
+    let started = first
+        .add_password(PasswordLogin {
+            homeserver: homeserver.clone(),
+            user: "restore".to_owned(),
+            password: "synthetic".to_owned(),
+            profile: DEFAULT_PROFILE.to_owned(),
+        })
+        .await
+        .expect("answered")
+        .expect("the account is added");
+    let acct = started.acct;
+    let mut events = started.events;
+    tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            if let AccountEvent::Rooms(_) = events.recv().await.expect("the actor runs") {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("the account syncs");
+    assert!(
+        !asked_for_thread_subscriptions(&server).await,
+        "the profile's threading has no subscriptions"
+    );
+    let (done, stopped) = oneshot::channel();
+    started
+        .handle
+        .command(Command::Stop { done })
+        .expect("the actor runs");
+    stopped.await.expect("the actor stopped");
+    drop((events, started.handle, first));
+
+    let own = ClientSettings {
+        backup_download: BackupDownload::Once,
+        threading: Threading::On {
+            subscriptions: true,
+        },
+    };
+    let second =
+        manager(&temp, &store, std::slice::from_ref(&homeserver)).with_restore(RestoreInputs {
+            max_secs: 0,
+            accounts: HashMap::from([(acct, own)]),
+        });
+    let listed = second
+        .restore_with(seeds(vec![3, 4]))
+        .await
+        .expect("the list");
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].state, AccountState::Starting);
+    tokio::time::timeout(Duration::from_secs(60), async {
+        while !asked_for_thread_subscriptions(&server).await {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("the restored client asks for thread subscriptions");
+    drop(listed);
 }

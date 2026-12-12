@@ -11,11 +11,14 @@
 //! `kyubi-core`'s types and asks the core which modules are active (D15).
 
 use std::collections::HashMap;
+use std::num::NonZeroU32;
+use std::time::Duration;
 
 use kyubi_core::gate::SettingsMemo;
 use matrix_sdk::Client;
 use tokio::sync::{broadcast, mpsc, watch};
 use tokio::task::JoinHandle;
+use tokio::time::{Interval, MissedTickBehavior};
 use tracing::Instrument as _;
 
 use super::{AccountEvent, Actor};
@@ -24,7 +27,76 @@ use crate::account::room_settings::{self, RoomInputs, RoomSettingValues, RoomSet
 use crate::account::rows::RoomKey;
 use crate::account::services::{ServiceCtx, ServiceStart};
 use crate::log_events;
+use crate::storage::StoreError;
 use crate::storage::secrets::AcctId;
+
+/// How often an account's actor reads its server facts again, in seconds:
+/// one day, the lifetime matrix-sdk gives its cached `/versions` answer
+/// (`TtlValue::STALE_THRESHOLD` in matrix-sdk-common 0.20.0, `ttl.rs`
+/// L47, read 2026-12-07). Suggested, not decided: the period is open as
+/// [Q235](../../../../../docs/open-questions.md#for-the-user)
+/// ([features-and-mscs.md, When the gate is re-evaluated](../../../../../docs/features-and-mscs.md#when-the-gate-is-re-evaluated)).
+pub const SERVER_FACTS_PERIOD: NonZeroU32 = NonZeroU32::new(86_400).expect("a day is not zero");
+
+/// An account's timer for reading its server facts again: a seed drawn for
+/// that account and that timer, and the period. The first reading comes
+/// `kyubi_core::timing::phase_in(seed, period)` seconds after the actor
+/// starts, and one more each period after it (TM-7, D11): no other
+/// account's timer enters its phase.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FactsTimer {
+    /// The seed the phase is computed from.
+    pub seed: u64,
+    /// The period, in seconds: [`SERVER_FACTS_PERIOD`] except in a test.
+    pub period: NonZeroU32,
+}
+
+impl FactsTimer {
+    /// The timer of [`SERVER_FACTS_PERIOD`] with a fresh seed from the OS
+    /// random number generator.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Random`] when the OS gives no randomness. No fixed seed
+    /// takes its place, which would give every account the same phase.
+    pub fn draw() -> Result<Self, StoreError> {
+        Ok(Self::with_seed(crate::storage::keys::random_seed()?))
+    }
+
+    /// The timer of [`SERVER_FACTS_PERIOD`] with `seed`.
+    #[must_use]
+    pub fn with_seed(seed: u64) -> Self {
+        Self {
+            seed,
+            period: SERVER_FACTS_PERIOD,
+        }
+    }
+
+    /// The interval that fires at the timer's phase, counted from now, and
+    /// then once a period. A tick that comes late moves the next ones with
+    /// it rather than firing the missed ones at once.
+    fn interval(self) -> Interval {
+        let period = self.period.get();
+        let phase = kyubi_core::timing::phase_in(self.seed, period);
+        let mut interval = tokio::time::interval_at(
+            tokio::time::Instant::now() + Duration::from_secs(u64::from(phase)),
+            Duration::from_secs(u64::from(period)),
+        );
+        interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        interval
+    }
+}
+
+/// Waits for the periodic reading's next tick (`GateInputs::timer`);
+/// without a timer, never ends.
+pub(super) async fn facts_due(timer: &mut Option<Interval>) {
+    match timer {
+        Some(timer) => {
+            let _at = timer.tick().await;
+        }
+        None => std::future::pending().await,
+    }
+}
 
 /// One running service.
 struct Running {
@@ -36,6 +108,9 @@ struct Running {
 pub(super) struct GateInputs {
     /// Signals from the sync-state task that sync recovered.
     pub(super) recovered: mpsc::UnboundedReceiver<()>,
+    /// The timer of the periodic reading; none, and the facts are read only
+    /// on the other triggers.
+    pub(super) timer: Option<Interval>,
     /// The inputs of the last [`super::Command::RefreshServerFacts`]: no
     /// facts are read before the UI has sent one.
     facts_inputs: Option<(kyubi_core::egress::NetworkPolicy, Vec<String>)>,
@@ -59,9 +134,11 @@ impl GateInputs {
         recovered: mpsc::UnboundedReceiver<()>,
         acct: AcctId,
         lookups: Option<RoomSettingsLookups>,
+        timer: Option<FactsTimer>,
     ) -> Self {
         Self {
             recovered,
+            timer: timer.map(FactsTimer::interval),
             facts_inputs: None,
             last_facts: None,
             room_watches: HashMap::new(),

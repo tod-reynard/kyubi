@@ -681,8 +681,10 @@ What M6 built is under Done. What is left of the rules in
   - each account's weekly rotation of a dehydrated device and its
     periodic refresh of the server's facts take their offset from
     `phase_in`, with a seed drawn for that account and that timer. The
-    refresh has no period yet
-    ([features-and-mscs.md](docs/features-and-mscs.md#when-the-gate-is-re-evaluated)).
+    refresh is built since 2026-12-07 (M6 R10-B; see Done, "The periodic
+    server-facts refresh"), with a suggested period of a day
+    ([Q235](docs/open-questions.md#for-the-user)). Left: the dehydrated
+    device's rotation, which waits on dehydrated devices themselves.
 
   Done when no shell code computes a delay, an order or a phase itself,
   and a test shows two accounts of one start or one fan-out getting
@@ -2254,12 +2256,19 @@ registries, flag macro, widget-kit trait), the freeze in
 ([features-and-mscs.md](docs/features-and-mscs.md#the-featuremodule-trait)).
 What is left:
 
-- [ ] The periodic server-facts refresh
-      ([When the gate is re-evaluated](docs/features-and-mscs.md#when-the-gate-is-re-evaluated)).
-      Missing: the period, which the design does not name, and a random
-      seed per actor for the phase, which `kyubi_core::timing::delay_in`
-      turns into a delay (D11). Done when each actor refreshes on its
-      own phase and a test shows two accounts' phases differ.
+- [ ] A capability at its spec default reads as not advertised.
+      `kyubi_matrix::account::facts::server_facts` reads the keys a
+      module's gate names from ruma's `Capabilities` serialized again,
+      and ruma leaves a capability out when it has its default value
+      (`m.change_password` with `enabled: true`: `skip_serializing_if =
+      "ChangePasswordCapability::is_default"`, ruma-client-api 0.26.0
+      `src/discovery/get_capabilities.rs` L83-L88 and L330, read
+      2026-12-07). A gate that names such a capability would see it
+      missing where the server allows it. No module of this release names
+      a capability, so nothing is gated wrongly yet; found by the timer
+      test of 2026-12-07 (`facts.rs`), which pins the current reading.
+      Done when every named key reads as the server answered it,
+      `m.change_password` at `true` included, with a test.
 
 - [ ] A timeline rebuilt for a new claim set keeps its place: restore
       the scroll anchor by event ID once the timeline panel has its
@@ -2631,17 +2640,29 @@ What is left:
     `restore_inputs` resolves `encryption.backup_download`,
     `features.threads` and `threads.subscriptions` in each registry
     account's `Context::Account`, after `set_account` registered it, and
-    `Manager::restore` builds each client with them. Left: a test whose
-    account layer differs from its profile's. Done when that test
-    passes.
+    `Manager::restore` builds each client with them. Tested since
+    2026-12-07 (M6 R10-B), by CI only (`just quick` runs no test):
+    `kyubi`'s
+    `tests::the_restore_resolves_threading_in_each_accounts_own_context`
+    (one account's layer turns subscriptions on, another's turns threads
+    off, while the profile and the window's context keep threads on
+    without subscriptions) and `kyubi-matrix`'s
+    `restore::a_restored_account_builds_its_client_with_its_own_threading`
+    (an account added with the manager's threading off syncs without the
+    MSC4308 extension, and restored with its own resolution,
+    subscriptions on, asks for it). Case (2) stays: it waits on Q47's
+    reopen.
   - MSC4308: tested since 2026-12-06 (M6 S5a). `kyubi-matrix`'s
     `threads::the_sync_asks_for_thread_subscriptions_exactly_where_they_are_on`
     (mock server) runs the room list's sliding sync, the SDK path the
     actor's `SyncService` uses, and finds
     `io.element.msc4308.thread_subscriptions` enabled in the request
     exactly when the client has subscriptions and the server advertises
-    `org.matrix.msc4306`. Left: the same through the actor's own
-    `SyncService` start.
+    `org.matrix.msc4306`. Through the actor's own `SyncService` start
+    since 2026-12-07 (M6 R10-B): `restore.rs`'s
+    `a_restored_account_builds_its_client_with_its_own_threading` sees
+    an actor whose client has threading off sync without the extension,
+    and the restored actor whose client has subscriptions ask for it.
   - `participated` comes from the root and latest reply being the user's
     own and from replies the user sent through kyubi or saw in an open
     thread timeline; the bundled `current_user_participated` is not
@@ -5644,3 +5665,32 @@ choices as `D`-records.
       `crates/kyubi-matrix/tests/removal_effects.rs`
       (`removing_an_entry_keeps_the_others`); the failed start itself has
       no test, as no mock makes `start_with` fail.
+
+- [x] The periodic server-facts refresh
+      ([When the gate is re-evaluated](docs/features-and-mscs.md#when-the-gate-is-re-evaluated)).
+      Missing: the period, which the design does not name, and a random
+      seed per actor for the phase, which `kyubi_core::timing::delay_in`
+      turns into a delay (D11). Done when each actor refreshes on its
+      own phase and a test shows two accounts' phases differ.
+
+      Shipped 2026-12-07 (M6 R10-B): `actor::Options::facts_timer` gives
+      each actor a `FactsTimer`, a seed and a period; the actor's loop
+      reads the server facts again `kyubi_core::timing::phase_in(seed,
+      period)` seconds after it started and once a period after that
+      (`tokio::time::interval_at`, a late tick delays the next ones
+      rather than bunching them). The period is `SERVER_FACTS_PERIOD`,
+      one day, a suggestion that
+      [Q235](docs/open-questions.md#for-the-user) leaves to the owner.
+      The account manager draws the seed for that account and that
+      timer: at login from the OS (`FactsTimer::draw`; a failed draw is
+      `AddError::Seed`), and at restore as the second of each starting
+      account's two seeds, after its start delay's (a failed draw stops
+      the account, as for the start seed). Evidence, run by CI only
+      (`just quick` runs no test): `kyubi-matrix`'s
+      `facts::each_account_reads_its_server_facts_again_at_its_own_phase`
+      (two actors started together on a 6 s period with seeds whose
+      phases are 1 s and 4 s; each one's timer reading, seen as a changed
+      `/capabilities` answer, comes no sooner than its phase and less
+      than 2.5 s past it), and the restore tests in
+      `crates/kyubi-matrix/tests/restore.rs`, which now hand two seeds
+      an account.

@@ -1991,6 +1991,7 @@ mitigations in this document:
 | Explicit multi-account actions ("leave with all my accounts", mutual cross-verification) | Run one account at a time, separated by independent random delays. Never in the same instant. |
 | Key pool | Sends nothing, so needs no delay ([D46][dr]). With `encryption.backup_download` at `once`, a pooled decryption never fetches from the decrypting account's backup ([Backups and their download](#backups-and-their-download)). The residual key request was accepted ([Q121](open-questions.md#for-the-user), 2026-12-02). |
 | Dehydrated-device rotation | A weekly timer per account, with a random per-account offset. |
+| Server-facts refresh | A timer per account, with a random per-account phase from `phase_in` (built 2026-12-07). The period is a day, a suggestion ([Q235](open-questions.md#for-the-user); [features-and-mscs.md](features-and-mscs.md#when-the-gate-is-re-evaluated)). |
 | Sign out everywhere, remove account | One account per action. Never fanned out. |
 | Pausing and resuming | Resuming several accounts at once staggers them with random start delays. |
 | Reconnecting after a network outage | `SyncService`'s offline mode, which brings every account back within about a second, is not used ([Q72](open-questions.md#settled-by-a-test-or-prototype), [D73][dr]). Restarting each actor after its own delay waits on a core decision of when (TODO.md, timed delays). |

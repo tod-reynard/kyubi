@@ -992,6 +992,78 @@ mod tests {
         assert!(inputs.accounts.is_empty());
     }
 
+    /// The restore resolves `features.threads` and `threads.subscriptions`
+    /// in each account's own context (TODO.md, threads at restore): one
+    /// account's layer turns subscriptions on where its profile has them
+    /// off, another's turns threads off, and the window's context, which a
+    /// new login takes, keeps the profile's values.
+    #[cfg(feature = "feature-threads")]
+    #[test]
+    fn the_restore_resolves_threading_in_each_accounts_own_context() {
+        use kyubi_settings::edit::EditOp;
+        use kyubi_settings::write::{Edit, Target};
+
+        let set = |target: Target, key: &str, value: bool| Edit {
+            target,
+            condition: None,
+            key: key.to_owned(),
+            op: EditOp::Set(serde_json::Value::Bool(value)),
+        };
+        let dir = std::env::temp_dir().join(format!("kyubi-threading-{}", std::process::id()));
+        let mut settings = load_settings(&dir).expect("an empty config loads");
+        let subscribed = kyubi_matrix::storage::AcctId::new_random().to_string();
+        let unthreaded = kyubi_matrix::storage::AcctId::new_random().to_string();
+        for acct in [&subscribed, &unthreaded] {
+            settings.set_account(
+                acct,
+                AccountInfo {
+                    profile: kyubi_core::settings::DEFAULT_PROFILE.to_owned(),
+                    network: kyubi_core::egress::NetworkPolicy::Direct,
+                },
+            );
+        }
+        let profile = || Target::Profile(kyubi_core::settings::DEFAULT_PROFILE.to_owned());
+        for edit in [
+            set(profile(), THREADS_FLAG, true),
+            set(profile(), THREADS_SUBSCRIPTIONS, false),
+            set(
+                Target::Account(subscribed.clone()),
+                THREADS_SUBSCRIPTIONS,
+                true,
+            ),
+            set(Target::Account(unthreaded.clone()), THREADS_FLAG, false),
+        ] {
+            settings.write(&edit).expect("the layer is written");
+        }
+
+        assert_eq!(
+            resolved_threading(&settings, &window_context()),
+            Threading::On {
+                subscriptions: false
+            },
+            "the profile's values"
+        );
+        let inputs = restore_inputs(&settings, &[subscribed.clone(), unthreaded.clone()])
+            .expect("the accounts restore");
+        let threading = |acct: &str| {
+            let id = kyubi_matrix::storage::AcctId::parse(acct).expect("an acct-id");
+            inputs.accounts.get(&id).map(|s| s.threading)
+        };
+        assert_eq!(
+            threading(&subscribed),
+            Some(Threading::On {
+                subscriptions: true
+            }),
+            "the account's own subscriptions"
+        );
+        assert_eq!(
+            threading(&unthreaded),
+            Some(Threading::Off),
+            "the account's own flag"
+        );
+        let _removed = std::fs::remove_dir_all(&dir);
+    }
+
     /// `config` takes `--data-root` before or after its subcommand.
     #[test]
     fn config_subcommands_parse() {
