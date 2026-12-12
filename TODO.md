@@ -3637,37 +3637,50 @@ choices as `D`-records.
       headless `#[gpui::test]` tests confirm coalesced redraws and
       non-blocking DWIM key composition under background event flood.
 
-- [ ] Remappable scoped keybindings, `when` clauses, palette rebinding
-      and modern defaults
+- [ ] Remappable scoped keybindings, `when` clauses, palette rebinding,
+      base keymaps and full Vim/Helix modal modes
       ([plan](docs/plans/keybindings-and-actions.md),
       [ui-and-keyboard.md](docs/ui-and-keyboard.md#keymap-files-feature-bindings-and-conflicts),
       [D9, D25, D28, D50](docs/architecture.md#decision-records)).
       *Problem:* only built-in `vim-like` / `standard` preset tables are
       wired (`crates/kyubi-ui/src/keymap.rs`), user keymaps are outside
       the scope resolver (no per-room bindings), palette rebinding is
-      not inline, and the `vim-like` default (`ctrl-w` window prefix,
-      `shift-d` redact) does not match desired browser/editor/chat
-      ergonomics. *Intended outcome:* build the TOML/JSONC/YAML keymap
-      loader and `keymap.schema.json` using locked `gpui-pre` 0.3.14's
-      native `KeyBindingContextPredicate` exposed as VS Code-style
-      `when` clauses (alias `context`) with `keys = [...]` multi-binding
-      and `action = false` unbind; integrate `[keymap]` into trusted
-      settings scopes (`application`, `profile`, `account`, pinned
-      `space`, `room`, `policy`) compiled via opaque `keymap_scope=s<n>`
-      context tags (zero rebuilds on focus change, no room IDs in
-      contexts); add inline key-capture rebinding with scope/`when`
-      picker and live `KT-12`..`KT-18` conflict preview inside the
-      command palette; propose a `modern` default preset (`ctrl-h/j/k/l`
-      panel focus, `secondary-w` close panel, `f4` and context-aware
-      `ctrl-b` sidebar vs composer bold, `i`/`escape` composer focus
-      with normal OS text editing, `j`/`k` item navigation, single-key
-      timeline actions `r`/`t`/`e`/`x` delete-with-reason/`u`/`s`
-      multi-select and configurable `l`/`h`/`d` quick reactions),
-      keeping `vim-like` and `standard` as opt-in presets (supersedes
-      D28 if approved). *Done when:* user and per-room keymap overrides
-      load with verified trusted-scope checks, inline palette rebinding
-      writes losslessly, and the chosen default preset passes
-      conflict-checker and view tests.
+      not inline, the current `vim-like` preset copies Vim's `ctrl-w`
+      splits without real modal composer editing, there is no Helix mode
+      or base keymaps for VS Code / Emacs / tmux / Discord-style users,
+      and the default bindings do not match desired browser, editor and
+      chat ergonomics. *Intended outcome:* build the TOML/JSONC/YAML
+      keymap loader and `keymap.schema.json` using locked `gpui-pre`
+      0.3.14's native `KeyBindingContextPredicate` exposed as VS
+      Code-style `when` clauses (alias `context`) with `keys = [...]`
+      multi-binding and `action = false` unbind; integrate `[keymap]`
+      into trusted settings scopes (`application`, `profile`, `account`,
+      pinned `space`, `room`, `policy`) compiled via opaque
+      `keymap_scope=s<n>` context tags (zero rebuilds on focus change,
+      no room IDs in contexts); add inline key-capture rebinding with
+      scope/`when` picker and live `KT-12`..`KT-18` conflict preview
+      inside the command palette; adopt a Zed-style orthogonal split of
+      `keymap.base` (`kyubi` proposed default, `vscode`, `chat`
+      replacing `standard`, `emacs`, `tmux` with configurable prefix,
+      optional `i3`, `none`) plus mutually exclusive `keymap.modal`
+      (`none`, full `vim`, `helix`) and `keymap.modal_scope`
+      (`everywhere` or `composer_only`), backed by a verified
+      `kyubi-core::modal` state machine (`MD-1`..`MD-5`) driving locked
+      `gpui-base` 0.11.0's `TextareaState`
+      (`set_selected_range_with_direction`, `range_to_bounds` cursor
+      overlay, optional `add_selection` for Helix multi-cursors). In the
+      `Kyubi` default base: `ctrl-h/j/k/l` panel focus, `secondary-w`
+      close panel, `f4` and context-aware `ctrl-b` sidebar vs composer
+      bold, `i`/`escape` composer focus with normal OS text editing,
+      `j`/`k` item navigation, `enter` reply, `r` offline fuzzy emoji
+      reaction menu (`emojis` 0.9.1), `o` open media/link, `t` thread,
+      `e` edit, `x` delete-with-reason, `u` user info, `s` multi-select
+      and configurable `l`/`h`/`d` quick reactions (supersedes D28 and
+      refines D50 if approved). *Done when:* user and per-room keymap
+      overrides load with verified trusted-scope checks, inline palette
+      rebinding writes losslessly, the `Kyubi` base and fuzzy reaction
+      menu pass conflict-checker and view tests, and `kyubi-core::modal`
+      passes Verus proofs and composer modal tests for Vim and Helix.
 
 - [ ] Configuration ergonomics: XDG directories, CLI path flags, TOML
       default, full schemas and Vim `:make` validation
