@@ -169,7 +169,8 @@ weekly, arti monthly). Treat recall as stale:
   decrypts through the holding account's own client within one profile
   under `KeyPoolPermit`. Never export, import or forward keys between
   local accounts (except MSC4268 history sharing on invite). Replying,
-  quoting, reacting, pinning or reporting a pooled message asks first.
+  quoting, reacting, pinning or reporting a pooled message asks first
+  unless the room's `key_pool.confirm` is `allow` (D80).
 - **The workspace is core data**
   ([D8, D17](docs/architecture.md#decision-records)). Regions, layout
   trees, panels, docks and links live in `kyubi-core`; `kyubi-ui`

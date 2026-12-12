@@ -1270,7 +1270,7 @@ which it holds. A simpler alternative for the first counterexample,
 making every `@` and `#` a span, was not taken because it redacts more
 ordinary text.
 
-### D37. Accounts belong to profiles (accepted)
+### D37. Accounts belong to profiles (accepted; cross-window edits superseded by D79 on 2026-12-12)
 
 The owner chose it on 2026-12-01 (the follow-up to Q5 and Q23). Each
 account belongs to exactly one **profile**, recorded in the account
@@ -1483,7 +1483,7 @@ configuration file read by release builds would be exactly that. A
 feature is absent from the shipping binary, which
 `cargo tree -p kyubi -e features` shows.
 
-### D46. Own accounts pool their keys locally; keys are never copied (accepted)
+### D46. Own accounts pool their keys locally; keys are never copied (accepted; always asking superseded by D80 on 2026-12-12)
 
 The owner chose it on 2026-12-02, answering Q21 and Q70. It replaces
 D12's local copy between crypto stores; D12's MSC4268 history sharing on
@@ -1709,7 +1709,7 @@ Reason: view source is the design's first tool for telling the user what
 an unsupported event was, and module rows need row actions (voting,
 ending a poll) bound to keys like any other row (D25).
 
-### D56. Pinning or reporting a pooled row asks first (accepted)
+### D56. Pinning or reporting a pooled row asks first (accepted; always asking superseded by D80 on 2026-12-12)
 
 The owner chose it on 2026-12-03, answering Q130. Pinning a row the key
 pool decrypted puts its event ID in room state every member sees, and
@@ -2195,3 +2195,33 @@ Reason: the owner's choices. Holding the profile in the workspace takes
 one argument the shell could get wrong out of every edit, and with no
 move between windows a panel's account can only enter a window through
 an edit that checks it.
+
+### D80. The owner's answers of 2026-12-12 to Q138, Q140, Q141, Q161, Q162, Q179, Q186 and Q187 (accepted)
+
+The owner answered on 2026-12-12 (open-questions.md has each answer):
+
+- **Pooled rows.** Unpinning a pooled row and reporting its sender ask
+  first, as built, and whether acting on a pooled row asks at all is a
+  room-scope setting, `key_pool.confirm` (`ask` by default, or `allow`),
+  covering every action D46 and D56 name (Q138). This supersedes D46's
+  and D56's rule that such an action always asks.
+- **Polls.** A poll's end sends what Element X sends, once its source is
+  read (Q140). A failed back-fill is asked for again as PL-20 to PL-24
+  specify, and also when the account's sync comes back after it was
+  offline (Q179).
+- **Attachments.** A failed re-parse is never sent (Q141, as built). A
+  type kyubi has no parser for is a parsed item with an `Unknown`
+  finding the user may confirm (Q186). A video always needs a
+  confirmation (Q161). The re-encode runs the keep list over its own
+  output, and benign headers such as JFIF's are not findings (Q187).
+- **Saved files.** `saved_name` takes seven more shell-interpreted
+  extensions and cleans the rest of the name: separators, control and
+  bidirectional characters, reserved device names and length (Q162).
+
+Reason: the owner's choices. A confirmation is a default the user may
+turn off, as kyubi's other privacy prompts are settings; the poll text
+follows D23; the attachment answers keep a file kyubi cannot read whole
+from going out unseen while letting the user send it knowingly. KS-24,
+AT-5, AT-9, AT-10, AT-19 and PL-20 to PL-24 change, so each goes through
+the verus-specifier and the verus-prover (D71, D77) before the shell
+reads the new setting.

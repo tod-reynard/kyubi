@@ -1747,6 +1747,25 @@ What M6 built is under Done. What is left of the rules in
       ledger entries, and tests show a row-ordered hint labelling and a
       refused panel of another profile.
 
+- [ ] The owner's answers to Q138, Q140, Q161, Q162, Q179, Q186 and Q187
+      in the core and the shell
+      ([D80](docs/architecture.md#decision-records)). Spec changes for
+      the verus-specifier, then the verus-prover (D71, D77): KS-24's
+      `needs_confirmation` reads `key_pool.confirm` (Q138); AT-9 and
+      AT-10 (or AT-6) have a video always need a confirmation (Q161);
+      AT-19's `saved_name` takes the seven extensions and cleans the
+      name (Q162); PL-20 to PL-24 also ask again when sync returns
+      (Q179); the benign parts of a keep list are not findings (Q187).
+      Read Element X's source for a poll end's text and match AT-5's
+      table to it (Q140). Shell: register `key_pool.confirm` (room
+      scope, `ask` default, tag `security`) in `kyubi-settings` and pass
+      it to the core; `kyubi-media` reports a type with no parser as
+      parsed with an `Unknown` finding (Q186) and runs the JPEG keep
+      list over the re-encoder's output (Q187); the poll actor asks
+      again when sync returns. Done when each changed component verifies
+      with 0 errors and its ledger entry, the setting is registered and
+      read, and tests show each answer's behaviour.
+
 ## Testing and automation
 
 - [ ] `kyubi-ctl fixture login`'s matches, for the verus-specifier (M6
