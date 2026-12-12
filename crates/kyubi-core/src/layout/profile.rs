@@ -759,7 +759,7 @@ proof fn lemma_focused_panel_is_live(m: LayoutModel)
 /// An entry of the jump list after an edit that left arrangement `now`
 /// names an account only when an entry of the list before did, or a panel
 /// of `now`.
-proof fn lemma_jumps_after_names(
+pub(crate) proof fn lemma_jumps_after_names(
     jumps: Seq<PanelFacts>,
     at: nat,
     now: LayoutModel,

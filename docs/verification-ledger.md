@@ -15741,22 +15741,23 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     (xhigh) did not apply: the harness ran it with a reasoning-effort
     setting of 40. No switch of model, and no escalation to the
     specifier: every frozen statement was proved as written. The
-    harness's advisor tool (claude-fable-5-2) was called twice. The
-    first call came before any proof was written, after the reading. Its
-    answer is kept only in encrypted form in the session's transcript,
-    and the session's context was compacted before this entry was
-    written, so what it said is not recorded here; the work that
-    followed it checked the foreign commit the rebase had carried and
-    the build directory of the focused runs. The second call came after
-    this proof and MB-8's, with the mutants of both half run and LT-47's
-    proof drafted in a copy of the tree. Of this entry it said: to say
-    that the mutants were applied to the bodies as first written, with a
-    `match` where `?` now stands; to take the gate's count for this
-    commit from the stages on the committed tree, not from the mutant
-    runs' copy; to give the advisor calls' number correctly; and to keep
-    the three commits of the task (these proofs, the owner's answers,
-    LT-47) apart in the files they share. All of it was taken up. The
-    same session proved MB-8 (the next entry).
+    harness's advisor tool (claude-fable-5-2) was called twice before
+    this entry's commit, and once more before LT-47's (that entry's
+    Proof line). The first call came before any proof was written, after
+    the reading. Its answer is kept only in encrypted form in the
+    session's transcript, and the session's context was compacted before
+    this entry was written, so what it said is not recorded here; the
+    work that followed it checked the foreign commit the rebase had
+    carried and the build directory of the focused runs. The second call
+    came after this proof and MB-8's, with the mutants of both half run
+    and LT-47's proof drafted in a copy of the tree. Of this entry it
+    said: to say that the mutants were applied to the bodies as first
+    written, with a `match` where `?` now stands; to take the gate's
+    count for this commit from the stages on the committed tree, not
+    from the mutant runs' copy; to give the advisor calls' number
+    correctly; and to keep the three commits of the task (these proofs,
+    the owner's answers, LT-47) apart in the files they share. All of it
+    was taken up. The same session proved MB-8 (the next entry).
 
 - **Size**: 23 exec lines and 177 proof lines (45 spec, 132 proof, which
   are the functions' clauses and the lemmas' statements), ratio 7.7: 15
@@ -15888,7 +15889,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   that is not recursive, and the prover's hint in `lemma_ct13_cases`,
   `reveal_with_fuel(spec_login_among, 4)`, needs a recursive one. The
   hint was adapted for that mutant (a `reveal`, and fuel on the misread
-  search) and the run repeated. Where each was rejected:
+  search) and the run repeated. Verus reports at most a few errors in a
+  function (`--multiple-errors`, 2 by default), so the places named
+  below are those a run reported, and a clause not named may fail too.
+  Where each was rejected:
   - CT-13's slips: the state test without its negation, and the state
     not read, at the `ensures` of `login_kept`, the prover's helper,
     which states `spec_login_kept`; the frozen clause on the state of
@@ -16140,9 +16144,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     keeps its place" (written with the key read as the old index, which
     the signature does not pass) at the clause on the place, both
     clauses of the first lemma, the second lemma and the first and
-    second case (the third, whose key is the old index, passes), and
-    also at the `ensures` of `lemma_mb8_the_only_place`, the prover's
-    helper.
+    second case, and also at the `ensures` of
+    `lemma_mb8_the_only_place`, the prover's helper.
 
   No mutant survived, so none goes back to the specifier.
 
@@ -16202,7 +16205,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   selected member is no longer listed, and a selection a filter dropped
   does not come back.
 
-### 2026-12-12, Workspace and layout tree (an open that leaves focus), not verified
+### 2026-12-12, Workspace and layout tree (an open that leaves focus), verified
 
 - **Component and properties**:
   [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
@@ -16230,6 +16233,23 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   whose body is a stub that refuses with `OtherProfile` and changes
   nothing ([D77](architecture.md#decision-records)), and the three
   lemmas. So the property does not hold of its function yet.
+
+  Proved by the verus-prover the same day, on top of the frozen spec and
+  without changing it (M6 task 2A), after the owner confirmed the
+  readings: `open_background` and the three lemmas, so LT-47 is proved.
+  Not proved: none. The body adds a tab with the arena's `add_panel`,
+  after the tab the group shows and without activating it, or takes the
+  start panel's place with `replace_panel` and repairs the links with
+  `fix_links`, and commits an edit that makes one panel; it does not use
+  LT-3's `insert` (Notes). The proof adds the private specification
+  function `background_made`, the arrangement the plan makes, and nine
+  private lemmas: `lemma_edge_leaf_is_a_group`,
+  `lemma_least_showing_exists`, `lemma_found_none`, `lemma_found_alone`,
+  `lemma_background_records`, `lemma_background_made_wf`,
+  `lemma_background_keeps_focus`, `lemma_background_made_post` and
+  `lemma_one_undo_step`. One change outside the module: in `profile.rs`
+  the private `lemma_jumps_after_names` became `pub(crate)`, so that the
+  third lemma can call it; its statement and proof are as they were.
 
 - **Kind**: core (`kyubi-core`).
 
@@ -16277,13 +16297,59 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     little earlier, on reading its own planned mutants: "the new tab
     goes last" would have passed too.
 
-  - Proof: not started.
+  - Proof: claude-opus-5-5, as the verus-prover
+    ([D71](architecture.md#decision-records)), in the session of this
+    task's first entry, whose Proof line gives the harness, the
+    reasoning-effort setting of 40 and the advisor's calls; begun once
+    the owner's answer to Q251 had reached the session. No switch of
+    model, and no escalation to the specifier: every frozen statement
+    was proved as written. The advisor's second call came with this
+    proof drafted in a copy of the tree, and gave for it the rule by
+    which the misreadings below were judged: an error in one of the
+    prover's helper lemmas counts as a rejection only where the failing
+    conjunct, shown with `--expand-errors`, is a copy of a frozen
+    clause; an error at the body's assertion of the arrangement made, or
+    in the lemma of its well-formedness, means that the mutant was not
+    carried into the proof, and it is repaired and run again. It was
+    taken up. A third call came with this entry's files written and
+    checked, before the commit. It said:
+    - that the misreading "the centre's first group" was not shown
+      rejected: its runs failed the equivalences on `NoPlace` and
+      `Exhausted` in the direction that needs the first lemma, which the
+      mutant's body did not call before its refusals, and the helpers'
+      hints failed before the copy of `g == default_group(m)` was
+      reached. The hints were carried into the mutant and the run
+      repeated (Mutants);
+    - that Verus reports at most a few errors in a function, so a clause
+      of such a function is not shown to pass by its absence. Two such
+      claims, here and in MB-8's entry, were taken out;
+    - to scope the first entry's count of advisor calls, to say in the
+      commit message how the formatting was run, and, after the commit,
+      to check with `git range-diff` that the rebase leaves the
+      frozen-spec commits as they are, and to run every stage again.
+
+    All of it was taken up.
 
 - **Size**: 57 exec lines and 262 proof lines (94 spec, 168 proof),
   ratio 4.6: 40 exec lines in `background.rs` (the imports, the error
   type, the signature and the stub), 2 in `layout.rs` and 15 in
   `fmt.rs`, the `Debug` of the error and of the plan. Counted by the
   script of this task's first entry.
+
+  The proof added 40 exec lines and 309 proof lines and took out 3 lines
+  (the stub's `let _` and its refusal, and the old import line),
+  non-blank lines that are not comments, counted from the diff against
+  the frozen-spec commit by a script that sorts: a line is proof inside
+  a `proof fn` or `spec fn`, a proof block, a `let ghost`, a loop's
+  `invariant` or `decreases`, and exec otherwise. The exec lines are the
+  body of `open_background` (33) and seven import lines, three for the
+  body and four that bring in, under `cfg(verus_only)`, what the proof
+  calls. The proof lines are the body's proof blocks, `background_made`,
+  the nine private lemmas and the bodies of the three frozen ones; the
+  largest is `lemma_background_made_post` (70 lines with its statement,
+  which restates the frozen clauses on a panel made for the body's
+  proof). Nineteen lines of comments were added. In `profile.rs` one
+  line changed, a visibility.
 
 - **Effort**: the session of this task's first entry; this specification
   was committed at about 11:05 UTC, about 45 minutes after the second,
@@ -16304,7 +16370,37 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     sentence in the Markdown (Model and effort), the three that read
     Markdown after it. The Rust files were the same, by their hashes.
 
+  The proof: the session of this task's first entry, after its other two
+  proofs; times are the logs'. The work ran in a copy of the tree with a
+  build directory of its own, made at 12:39 UTC, so that the stages of
+  the first commit could run in the worktree meanwhile. Runs,
+  `cargo verus focus -p kyubi-core -- --verify-only-module layout::background`:
+  - the first run with the body and lemmas written: 13 verified and 1
+    error at 12:59, in `lemma_background_keeps_focus`, which asked for a
+    tab of the landing group before calling the lemma that makes it a
+    group. Reordered: 13 and 1 at 13:05, the same lemma, whose tab
+    needed the group's well-formedness (`lemma_node`) first; 14 and 0 at
+    13:14;
+  - the trim, in three rounds of at most one removed hint per function,
+    so that each error names its hint: round A at 13:20 (10 and 4: four
+    hints were needed and went back, five went), round B at 13:26 (11
+    and 3: three went back, three went), round C at 13:32 (13 and 1: its
+    two removals verified, but `lemma_background_made_post`, which the
+    round did not touch, failed). That lemma alone with
+    `--expand-errors` at 13:38 showed the failing conjunct, that the
+    group holds the panel, without a witness: round A's removal of
+    `assert(m2.tabs(g)[0] == p)` there had verified by chance, and the
+    assert went back. 14 and 0 at 13:44;
+  - the mutants, one focused run each with `--expand-errors`, from 13:44
+    to 15:10, the last five of them the reruns of adapted ones
+    (Mutants);
+  - the stages of `just quick` apiece on the tree as committed, from
+    14:14 to 14:40 (Notes).
+
 - **Exec bugs a failed proof exposed**: none. No body is written.
+
+  The proof: none. The body verified at its first run; the failures were
+  in the prover's helper lemmas.
 
 - **Second statements**: LT-47:
   - the literal clauses of `open_background`'s `ensures`, which do not
@@ -16343,8 +16439,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   with its records, long to write out as a specification's term. The
   independent test (Second check) is to hold drawn workspaces.
 
-- **Mutants**: planned, for the verus-prover to apply once the body is
-  written; the specifier ran none.
+- **Mutants**: planned by the specifier, who ran none, and run by the
+  verus-prover on 2026-12-12. Verus rejected all sixteen (results after
+  the plan).
   - Slips in the body: the new tab made the active one; the tab inserted
     at the active index, so that the group shows it; the profile check
     left out; the edit recorded as an edit that keeps the panel set (no
@@ -16374,12 +16471,76 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     - "a counter that is spent is asked before the place": the
       equivalences on `NoPlace` and `Exhausted` reject it.
 
+  Run by the verus-prover, each in a focused run of `layout::background`
+  with `--expand-errors` over the copy of the tree, on the body as
+  committed; "the new tab goes last" and "first" were run as two
+  mutants. Verus rejected all sixteen. A misreading that changed where
+  the panel lands or its place also had to be carried into the prover's
+  helper lemmas that restate the arrangement made (`background_made` in
+  `lemma_background_records`, the place in the hints of
+  `lemma_background_keeps_focus` and `lemma_background_made_post`).
+  Without that, three of them failed only in those helpers or at a hint
+  and proved nothing. Those three, and the fourth that moves the landing
+  group, were run again adapted (the fourth twice), and the adapted runs
+  are the ones counted. As in the first entry, the places named are
+  those a run reported (`--multiple-errors`). Where each was rejected:
+  - the slips: the new tab made the active one, and the tab inserted at
+    the active index, at the body's assertion that the arrangement made
+    is `background_made`, which the contract's
+    `pushed(w, background_tab(..), ..)` and its clauses on the tab's
+    place and on the tab the group shows exclude; the profile check left
+    out, at the contract's arm for `OtherProfile`; no undo step, at the
+    contract and at the clauses on the undo and redo stacks; the start
+    panel recorded as closed, at the contract, and at `commit`'s
+    precondition that no closed panel is a start panel; the focused
+    panel's mark (an ordinary open's `Preview`, written behind a guard
+    for `set_mark`'s precondition), at the contract, and at that
+    precondition, which the guard did not let Verus show;
+  - "focus stays" read as the focused group: at the copies, in the
+    helpers, of the frozen clauses on the focused panel and on the tab
+    the group shows;
+  - "a focused start panel is replaced": at the equivalence on
+    `NoPlace`. The call of `lemma_background_keeps_focus` also fails its
+    precondition, which is the helper's. The run reports no failure of
+    the clause on the focused panel, which the plan named; with the
+    helper's statement assumed, the run does not test it;
+  - "an open context is revealed": at the clauses on the focused panel
+    and its record, on the zoom, and that an answer naming a panel that
+    was there changes nothing, and at the second lemma. The third lemma
+    fails too, because the misread arm for an open context, written as
+    `w2 == w || w2 == replaced(w, w2.now)`, leaves the new arrangement
+    free; that failure is not counted;
+  - "the most recently focused group of any region" (written as the
+    focused group): at the copy of the clause that the group is in the
+    centre;
+  - "the centre's first group": at the copy of `g == default_group(m)`,
+    the only conjunct of `lemma_background_made_post` that failed, in a
+    third run whose hints hold for the mutant's group (the body calls
+    the first lemma before its refusals, and the helpers show the
+    centre's first group to be a tab group). The equivalences on
+    `NoPlace` and `Exhausted` failed in all three runs, also with the
+    first lemma called; whether the direction that fails is a genuine
+    one the runs do not show, so they are not counted;
+  - "the open clears the links of its group": at the copy of the clause
+    that no link is dropped where no start panel left;
+  - "the profile is asked after the lookup": at the equivalences on
+    `OtherProfile` and on an answer naming a panel that was there. The
+    third lemma, which the plan named, does not reject it: an answer
+    that changes nothing names no account;
+  - "the new tab goes last": at the copy of the clause on the tab's
+    place; "first", with the active index moved so that the group shows
+    the tab it showed: at the copy of the clause that the active index
+    is as it was;
+  - "a counter that is spent is asked before the place": at the
+    equivalences on `NoPlace` and `Exhausted`.
+
+  No mutant survived, so none goes back to the specifier.
+
 - **Second check**: none yet. The row "A background open (LT-47)" of
   [Property tests in the shell](verification.md#property-tests-in-the-shell)
   is an open item of [TODO.md](../TODO.md), to be written with the
   shell's call (plan task 12B) and by neither Verus role. Until it
-  exists the property, once proved, is verified against an unchecked
-  specification.
+  exists the property is verified against an unchecked specification.
 
 - **Human help**: none.
 
@@ -16443,7 +16604,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   not met", on the clause that the focused panel's record is the same:
   it indexes the panel records by the focused panel, which the stub
   cannot show to be recorded. The workspace's invariant says it is, so a
-  body that calls on the invariant meets the recommendation.
+  body that calls on the invariant meets the recommendation. The proved
+  body does: the gate on the proof's commit prints no such note.
 
   `BackgroundPlan` is a specification's type. It is exported from
   `layout` and has a `Debug` that prints its name alone, as
@@ -16456,3 +16618,19 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   clears a zoom on another group (`insert_post`, `insert_frame`). LT-47
   allows none of the three, so the body needs a step of its own that
   adds a tab and leaves them alone.
+
+  The prover's answer: the body adds the tab with the arena's
+  `add_panel`, after the tab the group shows and with the group's active
+  index as it was, or in the start panel's group replaces the panel with
+  `replace_panel` and repairs the links with `fix_links`; then it
+  commits as an edit that pushes. None of `insert`'s three effects
+  happens.
+
+  The proof's commit holds the proof and its records. With it the gate
+  on `kyubi-core` gives 3,628 verified and 0 errors, where the commit of
+  the owner's answers before it gave 3,615 and 4, the four items above.
+  The other stages passed on the tree committed: `md-check`,
+  `skills-check`, `reuse`, `fmt-check`, clippy on both workspaces with
+  warnings denied, the gates of `kyubi-socks` (124 verified),
+  `kyubi-settings` and `kyubi-media`, the scan of public functions and
+  the erasure build.

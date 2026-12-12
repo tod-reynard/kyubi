@@ -102,7 +102,7 @@ attempt, successful or not, is recorded in
 
 | # | Component | Crate and module | Property IDs | Main guarantee |
 |---|---|---|---|---|
-| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-47 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified on 2026-12-12, its readings confirmed by the owner the same day in [Q251](open-questions.md#for-the-user), not yet proved) |
+| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-47 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified and proved on 2026-12-12, its readings confirmed by the owner the same day in [Q251](open-questions.md#for-the-user); the shell does not ask it yet) |
 | 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-21 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)) |
 | 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-40 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does; under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit`; a row is taken up on its first sight in a run and never again; an account that starts, or whose key stream lagged, is asked for exactly the waiting rows it is a candidate for; a result stays exactly while a permit would still be issued to its decrypter; a row waits exactly while neither the account's own decryption nor the pool shows it, and the account's own decryption comes first; the pool is on only where `key_pool.enabled` was read as `true`; the selection rests on messages and undecryptable rows; an account whose access token the server rejected is never a candidate; one ask names the candidates in their order, each once, and ends when the row no longer waits or no candidate is left; when the pool turns on for a profile exactly the waiting rows of its accounts are asked again; a rejected token is forgotten only when the actor stops; a stopped requester loses exactly its own rows ([D46](architecture.md#decision-records)) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-15 | Accepted exactly when the spec grammar holds; round-trip; a Matrix link names only identifiers that their own parsers accept, and a link kyubi writes reads back as what it was written from; both writers write an identifier with the encoding ruma's writers use ([D23](architecture.md#decision-records)) |
@@ -2018,10 +2018,12 @@ not be opened, and the request leaves a notice ([TODO.md](../TODO.md),
 for what arrives unasked. It is a separate edit and not a kind of
 `open`: no panel opens it, so it follows no target link and makes no
 mark, and `open`'s proved contract is as it was. Specified by the
-verus-specifier in the new submodule `layout::background`, and frozen:
-its body is a stub ([D77](architecture.md#decision-records)), and the
-code, its proof and the proofs of the three lemmas are the
-verus-prover's. Nothing calls it yet.
+verus-specifier in the new submodule `layout::background`, and frozen
+([D77](architecture.md#decision-records)); the verus-prover wrote its
+body and proved it and the three lemmas the same day, against the frozen
+spec, so LT-47 is verified. The body adds a tab without activating it,
+or takes a start panel's place, through steps of its own and not through
+LT-3's `insert`, which activates the tab it adds. Nothing calls it yet.
 
 **The owner confirmed LT-47's readings on 2026-12-12
 ([Q251](open-questions.md#for-the-user)).** The design says that the
@@ -2035,7 +2037,7 @@ not focused is replaced, as in a new window, whose default layout
 focuses the room list in the left dock. How the view draws attention to
 a new tab that is out of sight is still open in Q251.
 
-*Sketch (as frozen):*
+*Sketch (as verified):*
 
 ```rust
 pub enum BackgroundError { OtherProfile, StartPanel, NoPlace, Exhausted }
@@ -2334,9 +2336,7 @@ the facts it passes are those of the panel the event is to show, and the
 rows and the profile the ones LT-44 needs; that its views follow the
 workspace without moving focus, since the layout's focus is the group
 and which element of a panel holds the keyboard is GPUI's; and that a
-tab made out of sight is shown to the user in some way. The code and the
-proofs of `open_background` and of its three lemmas are not written: the
-frozen-spec commit leaves them failing for the verus-prover.
+tab made out of sight is shown to the user in some way.
 
 **Effort.** 1,400 to 2,100 exec lines; 4,800 to 9,500 proof lines; 9 to
 14 weeks (raised on 2026-11-29 from 1,000 to 1,500, 3,500 to 7,000 and 7
