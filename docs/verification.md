@@ -102,7 +102,7 @@ attempt, successful or not, is recorded in
 
 | # | Component | Crate and module | Property IDs | Main guarantee |
 |---|---|---|---|---|
-| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-47 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified on 2026-12-12, not yet proved and awaiting [Q251](open-questions.md#for-the-user)) |
+| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-47 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified on 2026-12-12, its readings confirmed by the owner the same day in [Q251](open-questions.md#for-the-user), not yet proved) |
 | 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-21 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)) |
 | 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-40 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does; under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit`; a row is taken up on its first sight in a run and never again; an account that starts, or whose key stream lagged, is asked for exactly the waiting rows it is a candidate for; a result stays exactly while a permit would still be issued to its decrypter; a row waits exactly while neither the account's own decryption nor the pool shows it, and the account's own decryption comes first; the pool is on only where `key_pool.enabled` was read as `true`; the selection rests on messages and undecryptable rows; an account whose access token the server rejected is never a candidate; one ask names the candidates in their order, each once, and ends when the row no longer waits or no candidate is left; when the pool turns on for a profile exactly the waiting rows of its accounts are asked again; a rejected token is forgotten only when the actor stops; a stopped requester loses exactly its own rows ([D46](architecture.md#decision-records)) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-15 | Accepted exactly when the spec grammar holds; round-trip; a Matrix link names only identifiers that their own parsers accept, and a link kyubi writes reads back as what it was written from; both writers write an identifier with the encoding ruma's writers use ([D23](architecture.md#decision-records)) |
@@ -2023,18 +2023,17 @@ its body is a stub ([D77](architecture.md#decision-records)), and the
 code, its proof and the proofs of the three lemmas are the
 verus-prover's. Nothing calls it yet.
 
-**LT-47 awaits the owner's answer to
-[Q251](open-questions.md#for-the-user).** The design says that the panel
-opens in the background and that focus does not move; where the panel
-lands, what it may replace and whether the edit can be undone are the
-specifier's readings, listed below. The one a user would meet: a start
-panel that is focused refuses the open with `NoPlace`, so a request that
-arrives while the user is on the start panel still leaves its notice and
-opens no panel. A start panel that is not focused is replaced, as in a
-new window, whose default layout focuses the room list in the left dock.
-The shell's call waits for the answer, since the call is what would turn
-a reading into behaviour; an answer that differs replaces the
-frozen-spec commit, and a proof with it.
+**The owner confirmed LT-47's readings on 2026-12-12
+([Q251](open-questions.md#for-the-user)).** The design says that the
+panel opens in the background and that focus does not move; where the
+panel lands, what it may replace and whether the edit can be undone were
+the specifier's readings, listed below, and they stand. The one a user
+would meet: a start panel that is focused refuses the open with
+`NoPlace`, so a request that arrives while the user is on the start
+panel still leaves its notice and opens no panel. A start panel that is
+not focused is replaced, as in a new window, whose default layout
+focuses the room list in the left dock. How the view draws attention to
+a new tab that is out of sight is still open in Q251.
 
 *Sketch (as frozen):*
 
@@ -2134,7 +2133,7 @@ shell asks only for a request the verification component still holds
 opens the same context, `open` focuses the panel made here (LT-19).
 
 Where the design did not speak, these readings were made on 2026-12-12
-for LT-47, for the owner to confirm
+for LT-47, and the owner confirmed them the same day
 ([Q251](open-questions.md#for-the-user)). The design says only that the
 panel "may be in the background when the request arrives", and
 [TODO.md](../TODO.md) asked for "the focused panel and group unchanged
@@ -11609,8 +11608,8 @@ the list changes and is dropped when the member is no longer listed"
 ([ui-and-keyboard.md](ui-and-keyboard.md#views)), which is what the view
 does since 2026-12-07, and [TODO.md](../TODO.md) left "none, its
 neighbour by the old order, or the first" for the specifier. These
-readings were made on 2026-12-12, for the owner to confirm
-([Q250](open-questions.md#for-the-user)):
+readings were made on 2026-12-12, and the owner confirmed them the same
+day ([Q250](open-questions.md#for-the-user)):
 
 - Dropped means nothing is selected. The timeline list moves a selection
   whose row is gone to the nearest row that stood after it, or else

@@ -1642,6 +1642,12 @@ document in brackets at the end of an entry is the one that raised it.
   view remember the member while a filter hides it? [verification.md,
   ui-and-keyboard.md]
 
+  *Answered by the user, 2026-12-12:* yes, both as specified. A selected
+  member that is no longer listed leaves nothing selected, and a
+  selection a filter dropped does not come back when the filter is
+  cleared. No change: MB-8 stands as frozen, and was proved the same
+  day.
+
 - **Q251. Where does a panel go that the app opens without the user's
   action, and what may it change?** The design opens an account's
   verification panel when a request arrives, "in the background", and
@@ -1667,6 +1673,16 @@ document in brackets at the end of an entry is the one that raised it.
   collapsed group, or behind a zoom, is out of sight; how the view draws
   attention to it is not designed. [verification.md, ui-and-keyboard.md,
   accounts-and-crypto.md]
+
+  *Answered by the user, 2026-12-12, in part:* the specifier's readings
+  stand ("sounds good"). The panel becomes a tab of the centre's most
+  recently focused group and is not activated; it takes a start panel's
+  place only when that start panel is not focused; on a focused start
+  panel the open is refused and only the notice shows; a context that is
+  open already is left as it is; and the open is an undo step. No
+  change: LT-47 stands as frozen, and its proof and the shell's call no
+  longer wait. Still open: (5), how the view draws attention to a new
+  tab that is out of sight.
 
 ## Settled by a test or prototype
 

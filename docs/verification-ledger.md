@@ -16197,7 +16197,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   committed tree, as in this task's first entry.
 
   The proof is in the commit of the entry before, whose Notes give the
-  gate and the stages.
+  gate and the stages. The owner confirmed the reading the same day
+  ([Q250](open-questions.md#for-the-user)): nothing is selected when the
+  selected member is no longer listed, and a selection a filter dropped
+  does not come back.
 
 ### 2026-12-12, Workspace and layout tree (an open that leaves focus), not verified
 
@@ -16421,14 +16424,14 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   did not make, that its views follow without moving the keyboard, and
   that a tab made out of sight is shown to the user in some way.
 
-- **Notes**: awaiting the owner's answer to
-  [Q251](open-questions.md#for-the-user). Where the panel lands, that a
-  focused start panel refuses the open and that the edit is an undo step
-  are the specifier's readings. A request that arrives while the user is
-  on the start panel is refused and still leaves its notice; in a new
-  window, where the room list in the left dock is focused, the start
-  panel is replaced. The shell's call waits for the answer, and an
-  answer that differs replaces the frozen-spec commit and a proof of it.
+- **Notes**: the frozen-spec commit awaited the owner's answer to
+  [Q251](open-questions.md#for-the-user), and the owner confirmed the
+  readings the same day, after it. Where the panel lands, that a focused
+  start panel refuses the open and that the edit is an undo step are the
+  specifier's readings, and they stand. A request that arrives while the
+  user is on the start panel is refused and still leaves its notice; in
+  a new window, where the room list in the left dock is focused, the
+  start panel is replaced.
 
   The frozen-spec commit fails `just verify` on purpose. The gate on
   `kyubi-core` gives 3,601 verified and 12 errors, where the commit
