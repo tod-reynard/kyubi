@@ -1893,6 +1893,18 @@ What M6 built is under Done. What is left of the rules in
       landing on the screen's top and bottom rows and a page whose rows
       came before its answer going on loading.
 
+- [ ] Run the first independent mutation pass (D84) over the components
+      specified or changed since D77 (2026-12-12): CT-13, CT-14, MB-8,
+      LT-47, KV-13 to KV-16, AT-20 to AT-23, DN-9 to DN-13, KT-19, EG-25
+      to EG-27, NT-21 to NT-24, LR-9, LT-48 to LT-51, and those of later
+      batches that have landed by then. By an agent that is neither role
+      for them, from the design documents and the frozen specifications
+      only, with its own misreadings and slips beside the planned ones
+      (docs/implementation/verus.md, Checking a spec by mutating it).
+      Done when each component's mutants are run and recorded in a
+      ledger entry of the pass, and every survivor has gone to the
+      verus-specifier as a `TODO.md` item or a fixed spec.
+
 ## Testing and automation
 
 - [ ] `kyubi-ctl fixture login`'s matches, for the verus-specifier (M6

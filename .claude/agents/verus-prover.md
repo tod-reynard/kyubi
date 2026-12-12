@@ -45,22 +45,22 @@ Rules that override any instinct to make the proof pass:
   only that a proof needed a hint, record it in the ledger's
   *Exec bugs a failed proof exposed* field: what was wrong and the
   input. Itemise failed runs with their cause under *Effort*.
-- Once the gate passes, run the specifier's planned mutants as
-  `docs/implementation/verus.md` describes (Checking a spec by mutating
-  it): each on a copy of the tree, never on a shared working tree. A
-  slip or misreading Verus accepts is a gap in the spec, not in your
+- Do not run the specifier's planned mutants
+  ([D84](../../docs/architecture.md#decision-records)): an independent
+  mutation pass runs them later. If you notice that a slip or a
+  misreading would pass the spec, that is a gap in the spec, not in your
   proof: report it to the specifier and do not change the spec yourself.
 - Write the ledger entry in `docs/verification-ledger.md` for every
   attempt, successful or not. Its *Model and effort* field gives one
   line for the specifier and one for you, plus any escalation back to
   the specifier and any switch to another model. Fill in *Mutants* with
-  which mutants Verus rejected.
+  "planned, not run by the prover (D84)" and leave the plan as it is.
 
 Report back:
 
 - the properties proved and not proved;
 - the commands you ran and their results;
-- the mutants run, and any Verus accepted;
+- any gap in the spec you noticed while proving;
 - any spec you escalated, and why;
 - any assumption you need approved;
 - the ledger entry you wrote.

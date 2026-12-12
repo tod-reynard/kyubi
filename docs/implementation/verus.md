@@ -1220,9 +1220,11 @@ that every other statement named. What that means in kyubi:
 - **Roles** ([D71](../architecture.md#decision-records)). The
   `verus-specifier` writes each property's second statement and its
   planned mutants, with exec bodies as stubs; the `verus-prover` writes
-  the code and proofs, then runs the mutants. A misreading Verus accepts
-  goes back to the specifier. Neither writes the property test that
-  checks the spec; that is shell work, from the design documents.
+  the code and proofs and does not run the mutants; an independent
+  mutation pass does ([D84](../architecture.md#decision-records)). A
+  misreading Verus accepts goes back to the specifier. Neither writes
+  the property test that checks the spec; that is shell work, from the
+  design documents.
 - **Second statements.** Every property ID has one: an extra `ensures`
   clause in literal terms, a lemma in values, the design's worked
   examples as `assert`s, or a relational property. The property section
@@ -1254,8 +1256,15 @@ that every other statement named. What that means in kyubi:
 
 ### Checking a spec by mutating it
 
-The prover runs the specifier's planned mutants once the gate passes,
-each on a copy of the tree, never on a shared working tree or worktree:
+The independent mutation pass
+([D84](../architecture.md#decision-records)) runs every few
+specification batches and before a milestone's exit, over the components
+specified or changed since the last pass. Its agent is neither the
+component's specifier nor its prover and reads only the design documents
+and the frozen specification, never the proofs. It writes its own
+misreadings of the design and slips of the bodies, adds the specifier's
+planned ones, and runs each on a copy of the tree, never on a shared
+working tree or worktree:
 
 1. Make a copy outside the repository:
    `git archive HEAD | tar -x -C <dir>`. Its `target` is its own, so its
@@ -1478,7 +1487,8 @@ then check the kyubi items:
   listed in [What kyubi trusts](../verification.md#what-kyubi-trusts);
 - the commit adds its ledger entry, failed attempts included;
 - each new or changed property ID has its second statement, named in
-  verification.md, and the ledger records which mutants Verus rejected;
+  verification.md, and the ledger records the planned mutants (run by
+  the independent pass, D84);
 - the component's property-test row names a test that exists, or a
   `TODO.md` item for it;
 - for a high-stakes component, *Spec review* says whether the owner has
