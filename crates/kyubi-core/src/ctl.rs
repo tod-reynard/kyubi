@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What `kyubi-ctl` decides over plain data: which instance a call talks
-//! to, whether a `wait` condition holds, and whether a dialog blocks.
+//! to, whether a `wait` condition holds, whether a dialog blocks, and
+//! which account a `fixture login` made.
 //!
 //! Component 35 of [verification.md](../../../docs/verification.md),
-//! properties CT-1 to CT-12. `kyubi-ctl` is the development tool agents
+//! properties CT-1 to CT-14. `kyubi-ctl` is the development tool agents
 //! drive kyubi with
 //! ([testing-and-automation.md](../../../docs/testing-and-automation.md#subcommands)).
 //! It reads flags, the environment, discovery files and the app's answers,
@@ -26,6 +27,9 @@
 //! - [`find_panel`] finds the panel a ref names in a snapshot's layout, for
 //!   `do --panel` and `snapshot --panel`: the panel of the ref's number,
 //!   when the ref names no view or that panel's view (CT-12).
+//! - [`login_known`] finds the account an earlier `fixture login` of a user
+//!   made, and [`login_made`] says whether a new login's account syncs
+//!   (CT-13, CT-14).
 //!
 //! Text is given as its UTF-8 bytes and compared byte for byte. Nothing
 //! here holds a Matrix identifier: the refs are the automation aliases the
@@ -261,6 +265,69 @@ pub closed spec fn spec_find_panel(
     }
 }
 
+/// CT-13. Whether a listed account is one an earlier login made and the
+/// user still has: it has the recorded `acct-id`, byte for byte, and its
+/// state is not `removed`.
+pub closed spec fn spec_login_kept(seen: LoginSeen<'_>, id: Seq<u8>) -> bool {
+    seen.id@ == id && seen.state@ != seq![b'r', b'e', b'm', b'o', b'v', b'e', b'd']
+}
+
+/// CT-13. The place of the first account among the first `n` of a snapshot
+/// that an earlier login made under the `acct-id` `id` and the user still
+/// has, or none when none of them is such a one.
+pub closed spec fn spec_login_among(accounts: Seq<LoginSeen<'_>>, id: Seq<u8>, n: nat) -> Option<
+    int,
+>
+    decreases n,
+{
+    if n == 0 || n > accounts.len() {
+        None
+    } else {
+        let before = spec_login_among(accounts, id, (n - 1) as nat);
+        if before is Some {
+            before
+        } else if spec_login_kept(accounts[n - 1], id) {
+            Some(n - 1)
+        } else {
+            None
+        }
+    }
+}
+
+/// CT-13. The account an earlier `fixture login` of a user made, by its
+/// place in a snapshot's list: the first listed account that has the
+/// recorded `acct-id` and is not `removed`. None when nothing is recorded,
+/// and none when the snapshot lists no such account.
+pub closed spec fn spec_login_known(
+    accounts: Seq<LoginSeen<'_>>,
+    recorded: Option<&[u8]>,
+) -> Option<int> {
+    match recorded {
+        Some(id) => spec_login_among(accounts, id@, accounts.len()),
+        None => None,
+    }
+}
+
+/// CT-14. The account a login made, by its place in a snapshot's list: the
+/// one at the place `before`, the number of accounts listed before the
+/// login was asked for, once the snapshot lists an account there and its
+/// state is `syncing`. None until then.
+pub closed spec fn spec_login_made(accounts: Seq<LoginSeen<'_>>, before: usize) -> Option<int> {
+    if before < accounts.len() && accounts[before as int].state@ == seq![
+        b's',
+        b'y',
+        b'n',
+        b'c',
+        b'i',
+        b'n',
+        b'g',
+    ] {
+        Some(before as int)
+    } else {
+        None
+    }
+}
+
 /// What `KYUBI_DATA_ROOT` holds in the call's environment.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum EnvRoot {
@@ -414,6 +481,15 @@ pub struct PanelSeen<'a> {
     pub id: u64,
     /// Its view, by the name the snapshot writes.
     pub view: &'a [u8],
+}
+
+/// One account of a snapshot, as `fixture login` reads it.
+#[derive(Clone, Copy)]
+pub struct LoginSeen<'a> {
+    /// Its `acct-id`, the `id` the snapshot writes.
+    pub id: &'a [u8],
+    /// Its state, by the name the snapshot writes.
+    pub state: &'a [u8],
 }
 
 /// The dialogs of a tree.
@@ -973,6 +1049,83 @@ pub fn find_panel(panels: &[PanelSeen<'_>], id: u64, view: Option<&[u8]>) -> (fo
     }
 }
 
+/// Finds the account an earlier `fixture login` of a user made, in a
+/// snapshot read after the app settled. `accounts` holds the snapshot's
+/// accounts in its order, each with its `acct-id` and its state; `recorded`
+/// is the `acct-id` that login recorded for the user in this root, if one
+/// did.
+///
+/// CT-13: the answer is the place of the first listed account that has the
+/// recorded `acct-id`, byte for byte, and whose state is not `removed`. It
+/// is none when nothing is recorded, when no listed account has the
+/// `acct-id`, and when every listed account that has it is `removed`: an
+/// account removed in this session is not the user's any more, and the
+/// login is made again. The account found may be in any other state, so
+/// finding it does not say that it syncs (CT-6 says that). The function has
+/// no precondition and never panics.
+pub fn login_known(accounts: &[LoginSeen<'_>], recorded: Option<&[u8]>) -> (known: Option<usize>)
+    ensures
+        known matches Some(at) ==> spec_login_known(accounts@, recorded) == Some(at as int),
+        known is None ==> spec_login_known(accounts@, recorded) is None,
+        // Nothing recorded finds nothing.
+        recorded is None ==> known is None,
+        // The account found has the recorded `acct-id` and is not
+        // `removed`, and no account listed before it is such a one.
+        known matches Some(at) ==> (recorded matches Some(id) && {
+            &&& at < accounts@.len()
+            &&& accounts@[at as int].id@ == id@
+            &&& accounts@[at as int].state@ != seq![b'r', b'e', b'm', b'o', b'v', b'e', b'd']
+            &&& forall|j: int|
+                0 <= j < at ==> !((#[trigger] accounts@[j]).id@ == id@ && accounts@[j].state@
+                    != seq![b'r', b'e', b'm', b'o', b'v', b'e', b'd'])
+        }),
+        // None is answered for a record only when no listed account is
+        // such a one.
+        known is None ==> (recorded matches Some(id) ==> forall|j: int|
+            0 <= j < accounts@.len() ==> !((#[trigger] accounts@[j]).id@ == id@
+                && accounts@[j].state@ != seq![b'r', b'e', b'm', b'o', b'v', b'e', b'd'])),
+{
+    // A stub (D77): the code and its proof are the verus-prover's. It reads
+    // its arguments so that the build without Verus has no unused one.
+    let _ = (accounts, recorded);
+    None
+}
+
+/// Says whether a login made its account, in a snapshot read after
+/// `fixture login` asked the app to add it. `accounts` holds that
+/// snapshot's accounts in its order; `before` is the number of accounts the
+/// snapshot read before the request listed.
+///
+/// CT-14: the account the login made is the one at the place `before`, the
+/// first past the old list. The answer is that place exactly when the
+/// snapshot lists an account there and its state is `syncing`, byte for
+/// byte, and none otherwise: while the list has not grown, and while the
+/// account there is in another state. It is never another place. The
+/// function has no precondition and never panics.
+pub fn login_made(accounts: &[LoginSeen<'_>], before: usize) -> (made: Option<usize>)
+    ensures
+        made matches Some(at) ==> spec_login_made(accounts@, before) == Some(at as int),
+        made is None ==> spec_login_made(accounts@, before) is None,
+        // The login is made exactly when the account at the first new
+        // place syncs.
+        made is Some <==> before < accounts@.len() && accounts@[before as int].state@ == seq![
+            b's',
+            b'y',
+            b'n',
+            b'c',
+            b'i',
+            b'n',
+            b'g',
+        ],
+        // And the answer is that place and no other.
+        made matches Some(at) ==> at == before,
+{
+    // A stub (D77): the code and its proof are the verus-prover's. It reads
+    // its arguments so that the build without Verus has no unused one.
+    let _ = (accounts, before);
+    None
+}
+
 /// CT-1. The order of the sources: `--data-root` alone names its
 /// directory; any name, or `launch`, takes the named root whatever the
 /// environment holds; a `KYUBI_DATA_ROOT` with a value is read only by a
@@ -1355,6 +1508,150 @@ pub proof fn lemma_ct12_the_focus_matches_a_ref_that_finds_the_focused_panel(
     ensures
         spec_focus_matches(seen, FocusRef::Panel { id, view }) <==> id == seen.panel
             && spec_find_panel(panels, id, view) is Some,
+{
+}
+
+/// CT-13. What `login_known`'s rule answers. Nothing recorded finds
+/// nothing. The account found has the recorded `acct-id` and is not
+/// `removed`, and it is the first listed that is such a one; and there is
+/// none exactly when no listed account is. So a removed entry neither
+/// counts nor hides a later one, and the state of the account found is
+/// otherwise not read.
+pub proof fn lemma_ct13_the_account_an_earlier_login_made(
+    accounts: Seq<LoginSeen<'_>>,
+    recorded: Option<&[u8]>,
+)
+    ensures
+        recorded is None ==> spec_login_known(accounts, recorded) is None,
+        recorded matches Some(id) ==> {
+            &&& spec_login_known(accounts, recorded) matches Some(at) ==> {
+                &&& 0 <= at < accounts.len()
+                &&& accounts[at].id@ == id@
+                &&& accounts[at].state@ != seq![b'r', b'e', b'm', b'o', b'v', b'e', b'd']
+                &&& forall|j: int|
+                    0 <= j < at ==> !((#[trigger] accounts[j]).id@ == id@ && accounts[j].state@
+                        != seq![b'r', b'e', b'm', b'o', b'v', b'e', b'd'])
+            }
+            &&& spec_login_known(accounts, recorded) is None <==> forall|j: int|
+                0 <= j < accounts.len() ==> !((#[trigger] accounts[j]).id@ == id@
+                    && accounts[j].state@ != seq![b'r', b'e', b'm', b'o', b'v', b'e', b'd'])
+        },
+{
+}
+
+/// CT-13 in seven lists written out. `id` is the recorded `acct-id` and
+/// `other` another one; `removed`, `starting` and `syncing` are those
+/// states' names.
+pub proof fn lemma_ct13_cases<'a>(
+    id: &'a [u8],
+    other: &'a [u8],
+    removed: &'a [u8],
+    starting: &'a [u8],
+    syncing: &'a [u8],
+)
+    requires
+        id@ != other@,
+        removed@ == seq![b'r', b'e', b'm', b'o', b'v', b'e', b'd'],
+        starting@ == seq![b's', b't', b'a', b'r', b't', b'i', b'n', b'g'],
+        syncing@ == seq![b's', b'y', b'n', b'c', b'i', b'n', b'g'],
+    ensures
+// The account is found while it starts: found does not mean that
+// it syncs.
+
+        spec_login_known(seq![LoginSeen { id, state: starting }], Some(id)) == Some(0int),
+        // A removed account is not the user's.
+        spec_login_known(seq![LoginSeen { id, state: removed }], Some(id)) is None,
+        // A removed entry does not hide the live one listed after it.
+        spec_login_known(
+            seq![LoginSeen { id, state: removed }, LoginSeen { id, state: syncing }],
+            Some(id),
+        ) == Some(1int),
+        // Another account is not found, whatever its state.
+        spec_login_known(seq![LoginSeen { id: other, state: syncing }], Some(id)) is None,
+        // Nothing recorded finds nothing, also beside an account that
+        // syncs.
+        spec_login_known(seq![LoginSeen { id, state: syncing }], None) is None,
+        // Of two that count the first listed is the answer, after an
+        // account of another id.
+        spec_login_known(
+            seq![
+                LoginSeen { id: other, state: syncing },
+                LoginSeen { id, state: starting },
+                LoginSeen { id, state: syncing },
+            ],
+            Some(id),
+        ) == Some(1int),
+        // A snapshot that lists no account finds none.
+        spec_login_known(Seq::<LoginSeen<'a>>::empty(), Some(id)) is None,
+{
+}
+
+/// CT-14. What `login_made`'s rule answers: the place `before` and no
+/// other, exactly when the snapshot lists an account there whose state is
+/// `syncing`. No account at another place is read: two snapshots that agree
+/// at the place `before`, or that both list nothing there, get the same
+/// answer.
+pub proof fn lemma_ct14_the_account_a_login_made(
+    accounts: Seq<LoginSeen<'_>>,
+    other: Seq<LoginSeen<'_>>,
+    before: usize,
+)
+    ensures
+        spec_login_made(accounts, before) is Some <==> before < accounts.len()
+            && accounts[before as int].state@ == seq![b's', b'y', b'n', b'c', b'i', b'n', b'g'],
+        spec_login_made(accounts, before) matches Some(at) ==> at == before,
+        before >= accounts.len() ==> spec_login_made(accounts, before) is None,
+        before < accounts.len() && before < other.len() && other[before as int].state@
+            == accounts[before as int].state@ ==> spec_login_made(other, before) == spec_login_made(
+            accounts,
+            before,
+        ),
+{
+}
+
+/// CT-14 in six lists written out, for a login asked for when the snapshot
+/// listed one account. `id` and `added` are two `acct-id`s; `starting` and
+/// `syncing` are those states' names.
+pub proof fn lemma_ct14_cases<'a>(
+    id: &'a [u8],
+    added: &'a [u8],
+    starting: &'a [u8],
+    syncing: &'a [u8],
+)
+    requires
+        starting@ == seq![b's', b't', b'a', b'r', b't', b'i', b'n', b'g'],
+        syncing@ == seq![b's', b'y', b'n', b'c', b'i', b'n', b'g'],
+    ensures
+// The list has not grown: the earlier account syncs, and that is
+// not the new one.
+
+        spec_login_made(seq![LoginSeen { id, state: syncing }], 1) is None,
+        // The new account is listed and starts.
+        spec_login_made(
+            seq![LoginSeen { id, state: syncing }, LoginSeen { id: added, state: starting }],
+            1,
+        ) is None,
+        // The new account syncs.
+        spec_login_made(
+            seq![LoginSeen { id, state: syncing }, LoginSeen { id: added, state: syncing }],
+            1,
+        ) == Some(1int),
+        // It syncs while the earlier account does not.
+        spec_login_made(
+            seq![LoginSeen { id, state: starting }, LoginSeen { id: added, state: syncing }],
+            1,
+        ) == Some(1int),
+        // A later account that syncs is not it.
+        spec_login_made(
+            seq![
+                LoginSeen { id, state: syncing },
+                LoginSeen { id: added, state: starting },
+                LoginSeen { id, state: syncing },
+            ],
+            1,
+        ) is None,
+        // The first login of a root: nothing was listed before it.
+        spec_login_made(seq![LoginSeen { id: added, state: syncing }], 0) == Some(0int),
 {
 }
 
