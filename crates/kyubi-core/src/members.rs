@@ -420,9 +420,26 @@ pub fn selection_after(listed: &[u64], selected: Option<u64>) -> (place: Option<
         place is None ==> forall|j: int|
             0 <= j < listed@.len() ==> selected != Some(#[trigger] listed@[j]),
 {
-    // A stub (D77): the code and its proof are the verus-prover's. It reads
-    // its arguments so that the build without Verus has no unused one.
-    let _ = (listed, selected);
+    let key = selected?;
+    let mut at: usize = 0;
+    while at < listed.len()
+        invariant
+            selected == Some(key),
+            at <= listed@.len(),
+            forall|j: int| 0 <= j < at ==> (#[trigger] listed@[j]) != key,
+        decreases listed.len() - at,
+    {
+        if listed[at] == key {
+            proof {
+                lemma_mb8_key_place_among_the_first(listed@, key, listed@.len());
+            }
+            return Some(at);
+        }
+        at += 1;
+    }
+    proof {
+        lemma_mb8_key_place_among_the_first(listed@, key, listed@.len());
+    }
     None
 }
 
@@ -635,6 +652,10 @@ pub proof fn lemma_mb8_the_selection_stays_on_its_member(listed: Seq<u64>, selec
         spec_selection_after(listed, selected) is None <==> forall|j: int|
             0 <= j < listed.len() ==> selected != Some(#[trigger] listed[j]),
 {
+    match selected {
+        Some(key) => lemma_mb8_key_place_among_the_first(listed, key, listed.len()),
+        None => {},
+    }
 }
 
 /// MB-8, what a change of the list does to the selection. Where each
@@ -659,6 +680,41 @@ pub proof fn lemma_mb8_the_selection_follows_its_member(listed: Seq<u64>, at: in
         spec_selection_after(listed.remove(other).insert(other, listed[other]), Some(listed[at]))
             == Some(at),
 {
+    let key = listed[at];
+    lemma_mb8_the_only_place(listed, key, at);
+    // Without another member, the key is at the place `at` moves to, and
+    // at no other.
+    let fewer = listed.remove(other);
+    listed.remove_ensures(other);
+    let moved = if other < at {
+        at - 1
+    } else {
+        at
+    };
+    assert forall|j: int| 0 <= j < fewer.len() && j != moved implies #[trigger] fewer[j] != key by {
+        let from = if j < other {
+            j
+        } else {
+            j + 1
+        };
+        assert(fewer[j] == listed[from]);
+    }
+    lemma_mb8_the_only_place(fewer, key, moved);
+    // Without the selected member, no place holds the key.
+    let without = listed.remove(at);
+    listed.remove_ensures(at);
+    assert forall|j: int| 0 <= j < without.len() implies #[trigger] without[j] != key by {
+        let from = if j < at {
+            j
+        } else {
+            j + 1
+        };
+        assert(without[j] == listed[from]);
+    }
+    lemma_mb8_key_place_among_the_first(without, key, without.len());
+    // Putting the other member back gives the whole list.
+    fewer.insert_ensures(other, listed[other]);
+    assert(fewer.insert(other, listed[other]) =~= listed);
 }
 
 /// MB-8 in seven lists written out, the members' keys as numbers.
@@ -683,6 +739,40 @@ pub proof fn lemma_mb8_cases()
         // A key listed twice: the first place is the answer.
         spec_selection_after(seq![9u64, 8, 7, 8], Some(8u64)) == Some(1int),
 {
+    reveal_with_fuel(spec_key_place, 5);
+}
+
+/// MB-8, by induction over the first `n` members: the place found among
+/// them holds the key and is the first that does, and there is none
+/// exactly when none of them holds it.
+proof fn lemma_mb8_key_place_among_the_first(listed: Seq<u64>, key: u64, n: nat)
+    requires
+        n <= listed.len(),
+    ensures
+        spec_key_place(listed, key, n) is None <==> forall|j: int|
+            0 <= j < n ==> #[trigger] listed[j] != key,
+        spec_key_place(listed, key, n) matches Some(at) ==> {
+            &&& 0 <= at < n
+            &&& listed[at] == key
+            &&& forall|j: int| 0 <= j < at ==> #[trigger] listed[j] != key
+        },
+    decreases n,
+{
+    if n > 0 {
+        lemma_mb8_key_place_among_the_first(listed, key, (n - 1) as nat);
+    }
+}
+
+/// MB-8. A key that one place holds, and no other, is found at that place.
+proof fn lemma_mb8_the_only_place(listed: Seq<u64>, key: u64, at: int)
+    requires
+        0 <= at < listed.len(),
+        listed[at] == key,
+        forall|j: int| 0 <= j < listed.len() && j != at ==> #[trigger] listed[j] != key,
+    ensures
+        spec_selection_after(listed, Some(key)) == Some(at),
+{
+    lemma_mb8_key_place_among_the_first(listed, key, listed.len());
 }
 
 /// The empty filter matches every name.
