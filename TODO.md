@@ -2753,8 +2753,8 @@ What is left:
       place or none: the selection is dropped, as the design says and
       the view does, and neither a neighbour nor the first member is
       selected in its stead, so the keys listed before are not an input.
-      Whether that is wanted is
-      [Q250](docs/open-questions.md#for-the-user).
+      The owner confirmed that reading the same day
+      ([Q250](docs/open-questions.md#for-the-user)).
 
       Done by the verus-prover (plan task 2A, 2026-12-12): the body of
       `selection_after` and the proofs of its three lemmas, against the
@@ -3346,31 +3346,27 @@ What is left:
       tab of the centre's most recently focused group that is not
       activated, or in the place of a start panel that is not focused.
       It refuses a focused start panel's group with `NoPlace`. "Where
-      the account's panels are" is not an input. The readings are
-      [Q251](docs/open-questions.md#for-the-user).
+      the account's panels are" is not an input.
 
-      **It awaits the owner's answer to
-      [Q251](docs/open-questions.md#for-the-user)**: where the panel
+      The owner confirmed the readings on 2026-12-12
+      ([Q251](docs/open-questions.md#for-the-user)): where the panel
       lands, that a focused start panel refuses the open (so a request
       that arrives while the user is on the start panel still gets the
-      notice and no panel), and that the edit is an undo step are the
-      specifier's readings, not the design's. The shell's call waits for
-      the answer.
-      An answer that differs replaces the frozen-spec commit and a proof
-      of it.
+      notice and no panel), and that the edit is an undo step stand as
+      specified. How the view draws attention to a new tab that is out
+      of sight is still open there.
 
-      Open for the verus-prover (plan task 2A), sensibly once Q251 is
-      answered: the body of `open_background`, a stub that refuses, and
+      Open for the verus-prover (plan task 2A): the body of
+      `open_background`, a stub that refuses, and
       the proofs of `lemma_lt47_a_background_panel_lands_in_the_centre`,
       `lemma_lt47_a_repeated_background_open_makes_nothing` and
       `lemma_lt47_a_background_open_keeps_a_window_to_its_profile`, with
       the mutants the ledger entry plans.
 
-      Open for the shell (plan task 12B), not before Q251 is answered:
-      an arriving verification request asks `open_background` with the
-      registry's rows and the window's profile, which no call of
-      `kyubi-ui` passes yet (the item on profiles above), and leaves the
-      notice on a refusal.
+      Open for the shell (plan task 12B): an arriving verification
+      request asks `open_background` with the registry's rows and the
+      window's profile, which no call of `kyubi-ui` passes yet (the item
+      on profiles above), and leaves the notice on a refusal.
 
       Open, by neither Verus role
       ([D77](docs/architecture.md#decision-records)): the independent
