@@ -19350,7 +19350,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   functions by reading them, and reported no mismatch; that is a review,
   not a proof.
 
-### 2026-12-12, Key-pool policy (the confirmation as a setting), not verified
+### 2026-12-12, Key-pool policy (the confirmation as a setting), verified
 
 - **Component and properties**:
   [3. Key-pool policy](verification.md#3-key-pool-policy), in
@@ -19363,9 +19363,19 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   and two lemmas are new, and `needs_confirmation`, its specification
   function and every other item of the module are as they were, so KS-17
   to KS-40 keep their statements and their proofs.
+
+  Proved by the verus-prover the same day (M6 task 4P1), against the
+  frozen spec and without changing it: the body of `asks_first`, so
+  KS-41 is proved, under the readings specified (Q284). Not proved:
+  none. The body asks `needs_confirmation` and answers `false` under a
+  value read as `allow`, which it tests with `matches!`. No helper, no
+  hint and no change to the lemmas, which were accepted as committed.
+
 - **Kind**: core (`kyubi-core`).
+
 - **Versions**: Verus `0.2026.11.22.1ce6a59`,
   `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
 - **Model and effort**: `claude-fable-5-2`, as the verus-specifier (D71)
   in a T3 Code child task (Claude Code harness) in a git worktree of its
   own: milestone M6, task 4S1, the first of its specifications. The
@@ -19381,8 +19391,36 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `allow` and for a failed and an unread setting; to check that a stub
   that always asks and one that never asks both fail; to say how fresh
   the read must be; and to restate the lemma of KS-33 that names
-  `spec_needs_confirmation`. All of it was taken up. No verus-prover has
-  worked on this yet.
+  `spec_needs_confirmation`. All of it was taken up.
+
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71) in a T3 Code
+    child task (Claude Code harness) in a git worktree of its own:
+    milestone M6, task 4P1, which proved this entry and the next two.
+    The session was a delegated task told to read the agent definition
+    and act as it, so the definition's effort (xhigh) did not apply: the
+    harness ran it with a reasoning-effort setting of 15. No switch of
+    model, and no escalation to the specifier: every frozen statement
+    was proved as written. The harness's advisor tool was called twice.
+    The first call came before the first edit, with the three specs
+    read. It said: to prove the three components in this order; for
+    `asks_first`, to call `needs_confirmation` and test the setting with
+    `matches!` rather than compare the enum; for the room list, to build
+    the add's answer on `space_edit_permit` and `parent_offered` and
+    leave the proved body alone; for the poll, TM-9's lemma and two
+    inductions over the run; to stop and report after three failed
+    approaches to one obligation; and, for the records, to give the
+    effort setting the session shows, durations from the clock, the
+    Mutants field as D84 has it, and to keep each commit to its own
+    component's sections. All of it was taken up, but for a gate run on
+    the trees of the first two commits apiece (Notes). The second call
+    came after the three commits. It said: to count its calls here; to
+    say what was written by 22:32, six bodies and the proofs of two
+    lemmas, not three bodies; to word a clippy refusal that no run
+    showed as expected, not seen; to update Q284 to Q286, which still
+    said "not proved yet"; and to tell the parent that the first two
+    commits were not gated as their own trees. All of it was taken up,
+    in corrections folded into the three commits.
+
 - **Size**: 10 spec lines, 91 proof lines and 26 exec lines added, over
   `key_pool.rs` and `fmt.rs`, counted by a script over the formatted
   source as the lines the change adds that are neither blank nor
@@ -19392,6 +19430,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   lines are `asks_first`'s clauses and the two lemmas' statements, whose
   bodies are empty. The exec lines are the two enums, their `Debug`
   lines and the stub.
+
+  The proof replaced the stub's lines with 2 exec lines in
+  `key_pool.rs`, and added no proof line, counted by a script of the
+  prover's of the same kind (not committed).
+
 - **Effort**: one session, begun at 20:56 UTC, for the task's
   specifications; the first edit of the tree came at about 21:07 UTC,
   after the reading and the advisor's review. Runs:
@@ -19400,7 +19443,28 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     the stub, on two postconditions; both lemmas were accepted with
     empty bodies;
   - the gate on the frozen spec (Notes).
-- **Exec bugs a failed proof exposed**: none. No body is written.
+
+  The proof, in the prover's session, begun at 22:29 UTC with the merge
+  of the frozen specs; the six bodies, the proofs of the two lemmas that
+  wanted one and the poll's two private lemmas were written by 22:32,
+  after the reading and the advisor's first call. Its runs, for this
+  entry and the next two, each with its own log:
+  - a focused run of `key_pool` with `--no-cheating`, 22:33 to 22:36,
+    which built the dependencies and then stopped without verifying
+    anything: `cargo verus focus` refuses `--verify-only-module` beside
+    `--no-cheating`;
+  - a focused run of `key_pool`, `room_list` and `poll::retry`, 22:36 to
+    22:39: 229 verified, 0 errors, every body and proof as first
+    written;
+  - the erasure build of `kyubi-core` with warnings denied, 22:39 to
+    22:40, passed;
+  - a focused run of `room_list` after one line of the next entry's body
+    was rewritten for clippy, 22:40 to 22:43: 56 verified, 0 errors;
+  - `just fmt`, 22:43 to 22:46, and `just quick` on the tree of the
+    three proofs (Notes).
+
+- **Exec bugs a failed proof exposed**: none. No run failed on a body.
+
 - **Second statements**: KS-41 is defined by `spec_asks_first`, which
   `asks_first`'s contract names. It is stated again in that contract:
   the rule over the three arguments in literal terms (the seven actions,
@@ -19413,6 +19477,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `allow` answer alike, and over KS-33's bookkeeping an action asks
   exactly when the pool shows the row, the action is no receipt and the
   read is not `allow`.
+
 - **Mutants**: planned by the specifier, for the independent mutation
   pass (D84); the specifier ran none but the first, which is the stub.
   Slips, each a change to `asks_first`'s body once it is written: (1) it
@@ -19433,14 +19498,22 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   must reject; (12) the setting is read as on for a hidden or a waiting
   row, which the last clause of
   `lemma_ks41_the_setting_only_takes_asking_away` must reject.
+
+  Planned, not run by the prover (D84): the plan above stands as the
+  specifier wrote it, for the independent mutation pass.
+
 - **Second check**: none yet for KS-41. The row "Key-pool policy" of
   verification.md's *Property tests in the shell* names tests of the
   confirmation written for KS-24. The exhaustive test of `asks_first`
   that does not come from this specification is an open item of
   [TODO.md](../TODO.md), for neither Verus role (D77).
+
 - **Human help**: none.
+
 - **Unsupported features met**: none.
+
 - **Trusted assumptions added**: none.
+
 - **Spec review**: not reviewed by a person. Component 3 is on the
   high-stakes list: the owner has not read `asks_first`'s `ensures`,
   which the specifier's report quotes. Checked against the answer to
@@ -19451,10 +19524,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   each of which holds the action, the row's provenance and the room at
   the call. Four readings the answer leaves open are in verification.md
   for the owner, as Q284.
+
 - **Upgrade breakage**: none yet.
+
 - **Left unverified**: the shell's part, none of which is built: the
   setting's registration, the read for the action's room, and the move
   of the five calls. All open in [TODO.md](../TODO.md).
+
 - **Notes**: the frozen-spec commit fails `just verify` on purpose. The
   gate on `kyubi-core` gives 3,685 verified and 1 error, the stub's
   postconditions (21:23 to 21:29). The commit before was not run again:
@@ -19466,7 +19542,23 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   every time" and configuration.md's settings table still state the rule
   before D80; they change with the shell's part.
 
-### 2026-12-12, Room list (a space child's parent), not verified
+  The proof's commit: `just quick` on the tree of the three proofs, this
+  entry's and the next two's (22:46 to 22:56), gave on `kyubi-core`
+  3,707 verified and 0 errors, where the frozen specs gave 3,697 and 8:
+  the eight obligations and the prover's two private lemmas of the
+  poll's entry. Every stage the recipe chose passed: `just md-check`,
+  `just skills-check`, `just reuse`, the format check of the changed
+  files, the scan of public functions (0 findings), clippy on the root
+  workspace with warnings denied (no warning in its log), the gates of
+  `kyubi-settings` and `kyubi-media`, and the erasure build of
+  `kyubi-core`; it skipped `tor/` and `kyubi-socks`, which nothing
+  changed reads. The three proofs are three commits, one a component,
+  made from that one tree: the gate was not run on the trees of the
+  first two commits apiece, which would hold the later components' stubs
+  and so fail on them, as the frozen specs did. The ledger entries were
+  written after that run, and `just fast` ran again on them.
+
+### 2026-12-12, Room list (a space child's parent), verified
 
 - **Component and properties**:
   [14. Room list](verification.md#14-room-list), in
@@ -19482,9 +19574,25 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `spec_add` and two lemmas are new, and `space_edit_permit`,
   `SpaceEditPermit` and every other item of the module are as they were,
   so RL-7 to RL-20 keep their statements and their proofs.
+
+  Proved by the verus-prover the same day (M6 task 4P1), against the
+  frozen spec and without changing it: the bodies of `parent_offered`
+  and `space_add_permit`, so RL-21 and RL-22 are proved, under the
+  readings specified (Q285). Not proved: none. `parent_offered` answers
+  `false` with no report and otherwise compares the report's account
+  with `AcctRef::same` and applies the module's `may_edit` (RL-7's
+  rule). `space_add_permit` refuses `Space` when `space_edit_permit`
+  gives no permit, whose body is as it was, then `Parent` when the
+  parent was asked for and `parent_offered` answers `false`, and builds
+  the permit with its two ghost fields; the type invariant is met where
+  it is built. No helper, no hint and no change to the lemmas, which
+  were accepted as committed.
+
 - **Kind**: core (`kyubi-core`).
+
 - **Versions**: Verus `0.2026.11.22.1ce6a59`,
   `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
 - **Model and effort**: `claude-fable-5-2`, as the verus-specifier (D71)
   in the session of the entry "Key-pool policy (the confirmation as a
   setting)" above (task 4S1, its second specification), at the harness's
@@ -19496,12 +19604,22 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   that the actor takes the second event's room from it; to give the
   dialog's offer a core function and a lemma that the permit agrees with
   it; and to read a missing level as RL-18 does. All of it was taken up.
-  No verus-prover has worked on this yet.
+
+  - Proof: `claude-opus-5-5`, as the verus-prover; harness, effort (15)
+    and advisor call as in the prover's line of the entry "Key-pool
+    policy (the confirmation as a setting)" above. No escalation to the
+    specifier.
+
 - **Size**: 37 spec lines, 107 proof lines and 89 exec lines added, over
   `room_list.rs` and `fmt.rs`, counted as in the entry above. The proof
   lines are the two functions' clauses, the accessors' and the two
   lemmas' statements, whose bodies are empty. The exec lines are the two
   enums, the permit, its accessors, the `Debug` lines and the two stubs.
+
+  The proof replaced the stubs' lines with 21 exec lines in
+  `room_list.rs`, and added no proof line, counted as in the prover's
+  part of the entry above.
+
 - **Effort**: within the same session. The code was drafted on a copy of
   the crate's sources outside the repository while the gate of the entry
   above ran, and put in the tree at 21:36 UTC. Runs:
@@ -19509,8 +19627,15 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     `--verify-module room_list`, 1 min 31 s: 54 verified and 2 errors,
     the two stubs; both lemmas and the permit's accessors were accepted,
     the lemmas with empty bodies;
-  - the gate on the frozen spec (Notes).
-- **Exec bugs a failed proof exposed**: none. The two bodies are stubs.
+  - the gate on the frozen spec (Notes). The proof: in the session and
+    the runs of the prover's part of the entry above. Both bodies were
+    accepted as first written; the run of 22:40 to 22:43 checked the one
+    line rewritten after it, a `match` over `space_edit_permit`'s answer
+    that clippy was expected to refuse (`redundant_pattern_matching`; no
+    clippy run saw that form), now `is_none()`.
+
+- **Exec bugs a failed proof exposed**: none. No run failed on a body.
+
 - **Second statements**: RL-21 is defined by `spec_parent_allowed`,
   which `parent_offered`'s contract names; it is stated again in that
   contract over the report's own fields (joined, and either a creator
@@ -19522,6 +19647,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   permit's type invariant states it a third time for the token itself;
   and `lemma_rl22_the_add_agrees_with_the_offers` relates the answer to
   RL-15's and RL-21's.
+
 - **Mutants**: planned by the specifier, for the independent mutation
   pass (D84); the specifier ran none but the stubs. Slips: (1)
   `parent_offered` answers `true` with no report; (2) it does not
@@ -19538,12 +19664,20 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   lemma's cases with a report of the child room must reject; (12) a
   missing level in the child room allows the event, which the last case
   of `lemma_rl21_cases` must reject.
+
+  Planned, not run by the prover (D84): the plan above stands as the
+  specifier wrote it, for the independent mutation pass.
+
 - **Second check**: none yet. The tests that do not come from this
   specification are an open item of [TODO.md](../TODO.md), for neither
   Verus role (D77).
+
 - **Human help**: none.
+
 - **Unsupported features met**: none.
+
 - **Trusted assumptions added**: none.
+
 - **Spec review**: not reviewed by a person. Checked against the answer
   to Q146 and D81 (only `m.space.child` unless the option is ticked; the
   option only where the account's level in the child room allows the
@@ -19556,10 +19690,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   that the add has a permit type of its own where the task's brief says
   the `SpaceEditPermit` may name the second event, are the ones a reader
   should look at.
+
 - **Upgrade breakage**: none yet.
+
 - **Left unverified**: the shell's part, none of which is built: the
   report of the child room, the dialog's option, and the actor's own
   sends of the two state events. All open in [TODO.md](../TODO.md).
+
 - **Notes**: the frozen-spec commit fails `just verify` on purpose. The
   gate on `kyubi-core` gives 3,693 verified and 3 errors (21:42 to
   21:47): the two stubs here and the stub of the entry above, and
@@ -19574,7 +19711,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   matrix-sdk-ui's `add_child_to_space`, which writes the parent where
   the account's power allows.
 
-### 2026-12-12, Poll tally (a back-fill asked for again when sync comes back), not verified
+  The proof's commit: see the Notes of the entry above.
+
+### 2026-12-12, Poll tally (a back-fill asked for again when sync comes back), verified
 
 - **Component and properties**:
   [26. Poll tally](verification.md#26-poll-tally), in `kyubi-core::poll`
@@ -19591,9 +19730,34 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   lemmas are new, and `BackfillWatch`'s fields and four steps, the
   specification functions and the lemmas of PL-20 to PL-25 are as they
   were, so they keep their statements and their proofs.
+
+  Proved by the verus-prover the same day (M6 task 4P1), against the
+  frozen spec and without changing it: the bodies of `sync_returned`,
+  `BackfillWatch::returned` and `BackfillWatch::back_due`, and the
+  proofs of `lemma_pl26_a_return_gives_a_wait` and
+  `lemma_pl28_five_retries_and_one_a_return`, so PL-26 to PL-28 are
+  proved, under the readings specified (Q286). Not proved: none.
+  `sync_returned` tests the two states with `matches!`. `returned` gives
+  no wait for a complete poll, and otherwise `delay_in(seed, 0, 30)`
+  with the watch's number, with TM-9's lemma
+  (`lemma_tm9_delay_is_the_seed_modulo_the_span`) in a `proof` block for
+  the clause on the seed's remainder; `lemma_pl26_a_return_gives_a_wait`
+  calls the same lemma. `back_due` is `due`'s body with the number and
+  the sync state in place of the failure. The proof of
+  `lemma_pl28_five_retries_and_one_a_return` adds two private lemmas, by
+  induction over the run: `lemma_walk_retries_follow_failures`, PL-24's
+  `lemma_retries_follow_failures` over `spec_backfill_walk` (a return's
+  wait asks only from a failed back-fill and leaves the failures as they
+  were, so its invariant holds), and `lemma_walk_run_grows`, that the
+  number never goes down along the run, from
+  `lemma_pl27_a_return_wait_asks_once` at each step. The lemma unfolds
+  the step a return's wait asked at with one assertion.
+
 - **Kind**: core (`kyubi-core`).
+
 - **Versions**: Verus `0.2026.11.22.1ce6a59`,
   `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
 - **Model and effort**: `claude-fable-5-2`, as the verus-specifier (D71)
   in the session of the entry "Key-pool policy (the confirmation as a
   setting)" above (task 4S1, its third specification), at the harness's
@@ -19608,23 +19772,43 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   carrying the back-fill's number; to state PL-24 again as five and at
   most one a return; to walk a return's wait racing a failure's wait and
   a return's wait that is over after sync dropped; and to mark "not when
-  sync resumes" superseded. All of it was taken up. No verus-prover has
-  worked on this yet.
+  sync resumes" superseded. All of it was taken up.
+
+  - Proof: `claude-opus-5-5`, as the verus-prover; harness, effort (15)
+    and advisor call as in the prover's line of the entry "Key-pool
+    policy (the confirmation as a setting)" above. No escalation to the
+    specifier.
+
 - **Size**: 65 spec lines, 90 proof lines and 45 exec lines added, over
   `poll/retry.rs`, `poll.rs` and `fmt.rs`, counted as in the entry
   "Key-pool policy (the confirmation as a setting)". The proof lines are
   the three functions' clauses and the three lemmas' statements, whose
   bodies are empty. The exec lines are `ReturnWait`, the ghost
   `BackfillStep`, the `Debug` lines, the re-exports and the three stubs.
+
+  The proof replaced the stubs' lines with 13 exec lines and added 53
+  proof lines (the `proof` block in `returned`, the two lemmas' bodies
+  and the two private lemmas) in `poll/retry.rs`, counted as in the
+  prover's part of the entry "Key-pool policy (the confirmation as a
+  setting)".
+
 - **Effort**: within the same session. The code was drafted on a copy of
   the crate's sources outside the repository while the gates of the two
   entries above ran, and put in the tree at 21:52 UTC. Runs:
   - one run of the release's `verus` binary on the copy's `lib.rs` with
     `--verify-module poll::retry`, 2 min 27 s: 22 verified and 5 errors,
     the three stubs and two of the lemmas (Notes);
-  - the gate on the frozen spec (Notes).
-- **Exec bugs a failed proof exposed**: none. The three bodies are
-  stubs.
+  - the gate on the frozen spec (Notes). The proof: in the session and
+    the runs of the prover's part of the entry "Key-pool policy (the
+    confirmation as a setting)". The bodies and the proofs were accepted
+    as first written. After `just fmt`, `back_due`'s test was split into
+    two `let`s so that verusfmt would not break it across five lines;
+    verusfmt alone was run on the file after that, and the gate of
+    `just quick` checked it (Notes).
+
+- **Exec bugs a failed proof exposed**: none. No run failed on a body or
+  a proof.
+
 - **Second statements**: PL-26 is defined by `spec_sync_returned` and
   `spec_backfill_returned`; the two contracts state it again in literal
   terms (sync runs now and was offline; a wait exactly for a poll that
@@ -19636,6 +19820,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `lemma_pl28_five_retries_and_one_a_return`, over `spec_backfill_walk`,
   which runs the four earlier steps through PL-24's own
   `spec_backfill_after`.
+
 - **Mutants**: planned by the specifier, for the independent mutation
   pass (D84); the specifier ran none but the stubs. Slips: (1)
   `sync_returned` also answers `true` after `Error`; (2) it answers
@@ -19654,12 +19839,20 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   clause on two waits that asked must reject; (15) any error counts as
   offline, which the second line of `lemma_pl26_a_return_gives_a_wait`
   must reject.
+
+  Planned, not run by the prover (D84): the plan above stands as the
+  specifier wrote it, for the independent mutation pass.
+
 - **Second check**: none yet. The tests that do not come from this
   specification are an open item of [TODO.md](../TODO.md), for neither
   Verus role (D77).
+
 - **Human help**: none.
+
 - **Unsupported features met**: none.
+
 - **Trusted assumptions added**: none.
+
 - **Spec review**: not reviewed by a person. Checked against the answer
   to Q179 and D80 (the five waits and the vote's retry stand; the actor
   also asks when the account's sync comes back after it was offline,
@@ -19670,10 +19863,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   answer leaves open are in verification.md for the owner, as Q286; the
   first two, that only a network error is "offline" and that the wait is
   between none and 30 seconds, are the ones a reader should look at.
+
 - **Upgrade breakage**: none yet.
+
 - **Left unverified**: the shell's part, none of which is built: the
   call of `sync_returned`, the step for each watch, the timers and their
   reports. All open in [TODO.md](../TODO.md).
+
 - **Notes**: the frozen-spec commit fails `just verify` on purpose. The
   gate on `kyubi-core` gives 3,697 verified and 8 errors (21:56 to
   22:00): the three stubs and two lemmas here, and the three stubs of
@@ -19693,3 +19889,6 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   tree as committed and passed (the commit's message names them). Until
   the shell calls them, a return of sync asks for nothing, as before the
   answer.
+
+  The proof's commit: see the Notes of the entry "Key-pool policy (the
+  confirmation as a setting)".

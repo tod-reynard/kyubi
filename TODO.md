@@ -2230,9 +2230,10 @@ What M6 built is under Done. What is left of the rules in
       ([verification.md §3](docs/verification.md#3-key-pool-policy),
       KS-41; ledger entry "Key-pool policy (the confirmation as a
       setting)"): `asks_first(action, row, confirm)` beside
-      `needs_confirmation`, with `PoolConfirm` and `ConfirmRead`. Not
-      proved: its body is a stub that always asks. Left: for the
-      verus-prover, the body. For the shell: `key_pool.confirm`
+      `needs_confirmation`, with `PoolConfirm` and `ConfirmRead`.
+      Proved by the verus-prover the same day, the spec unchanged: the
+      body asks `needs_confirmation` and is false under a value read as
+      `allow`. Left, for the shell: `key_pool.confirm`
       (**`ask`**, `allow`; room scope; ordered `ask` ⊑ `allow`, asking
       the safe end; tag `security`) in `kyubi-settings`
       and in configuration.md's registry; the read for the action's
@@ -2256,11 +2257,10 @@ What M6 built is under Done. What is left of the rules in
       to PL-28; ledger entry "Poll tally (a back-fill asked for again
       when sync comes back)"): `sync_returned(last, now)`,
       `BackfillWatch::returned(seed)`, which may give a `ReturnWait`,
-      and `BackfillWatch::back_due(run, now)`. Not proved: the three
-      bodies are stubs (no return, no wait, no ask), and two of the
-      three lemmas want proofs. Left: for the verus-prover, the bodies
+      and `BackfillWatch::back_due(run, now)`. Proved by the
+      verus-prover the same day, the spec unchanged: the three bodies
       and the proofs of `lemma_pl26_a_return_gives_a_wait` and
-      `lemma_pl28_five_retries_and_one_a_return`. For the shell
+      `lemma_pl28_five_retries_and_one_a_return`. Left, for the shell
       (`kyubi_matrix::account`): ask `sync_returned` in the actor's
       state step beside `refresh_due`; on `true` step `returned` for
       each watch with a fresh seed and arm one timer a wait, tagged like
@@ -2293,9 +2293,11 @@ What M6 built is under Done. What is left of the rules in
       `parent_offered(in_child, account)` for the dialog's option and
       `space_add_permit(space, candidates, account, child, in_child,
       ask)`, which gives a `SpaceAddPermit` that names both rooms and
-      whether it names the parent. Not proved: both bodies are stubs
-      (nothing is offered, every add is refused). Left: for the
-      verus-prover, the two bodies. For the shell: the actor's report of
+      whether it names the parent. Proved by the verus-prover the same
+      day, the spec unchanged: `parent_offered` applies RL-7's rule to
+      the report of the child room, and `space_add_permit` asks
+      `space_edit_permit`, then `parent_offered` where the parent was
+      asked for. Left, for the shell: the actor's report of
       the child room as an `EditorFacts` (its `required` the room's
       level for `m.space.parent`, through `required_level`); the add
       dialog's option, shown while `parent_offered` answers `true`;

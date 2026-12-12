@@ -557,10 +557,7 @@ pub fn sync_returned(last: SyncPhase, now: SyncPhase) -> (returned: bool)
         returned == spec_sync_returned(last, now),
         returned <==> now is Syncing && last is Offline,
 {
-    // A stub (D77): the code and its proof are the verus-prover's. It reads
-    // its arguments so that the build without Verus has no unused one.
-    let _ = (last, now);
-    false
+    matches!(now, SyncPhase::Syncing) && matches!(last, SyncPhase::Offline)
 }
 
 impl BackfillWatch {
@@ -585,11 +582,17 @@ impl BackfillWatch {
             wait matches Some(w) ==> w.run == self@.run && w.secs <= BACKFILL_FIRST_WAIT_SECS
                 && w.secs == seed as int % (BACKFILL_FIRST_WAIT_SECS + 1),
     {
-        // A stub (D77): the code and its proof are the verus-prover's. It
-        // reads its arguments so that the build without Verus has no unused
-        // one.
-        let _ = (&self.standing, seed);
-        None
+        if matches!(self.standing, Backfill::Complete) {
+            return None;
+        }
+        proof {
+            crate::timing::lemma_tm9_delay_is_the_seed_modulo_the_span(
+                seed,
+                0,
+                BACKFILL_FIRST_WAIT_SECS,
+            );
+        }
+        Some(ReturnWait { secs: delay_in(seed, 0, BACKFILL_FIRST_WAIT_SECS), run: self.run })
     }
 
     /// Decides whether a return's wait that is over asks for a back-fill.
@@ -622,11 +625,14 @@ impl BackfillWatch {
             ask ==> final(self)@.standing is Loading && final(self)@.run == old(self)@.run + 1
                 && final(self)@.failures == old(self)@.failures,
     {
-        // A stub (D77): the code and its proof are the verus-prover's. It
-        // reads its arguments so that the build without Verus has no unused
-        // one.
-        let _ = (&self.standing, run, now);
-        false
+        let syncing = matches!(now, SyncPhase::Syncing);
+        let ask = matches!(self.standing, Backfill::Failed) && self.run == run && syncing
+            && self.run < u64::MAX;
+        if ask {
+            self.standing = Backfill::Loading;
+            self.run += 1;
+        }
+        ask
     }
 }
 
@@ -656,6 +662,7 @@ pub proof fn lemma_pl26_a_return_gives_a_wait(watch: BackfillModel, seed: u64)
             == seed as int % 31 && w.secs <= 30,
         BACKFILL_FIRST_WAIT_SECS == 30,
 {
+    crate::timing::lemma_tm9_delay_is_the_seed_modulo_the_span(seed, 0, BACKFILL_FIRST_WAIT_SECS);
 }
 
 /// PL-27. A return's wait asks once, and only for a failed back-fill that
@@ -730,6 +737,61 @@ pub proof fn lemma_pl28_five_retries_and_one_a_return(
             first,
         ).standing is Failed && spec_backfill_walk(steps, first + 1).standing is Loading,
 {
+    lemma_walk_retries_follow_failures(steps, steps.len() as int);
+    if spec_backfill_step_came_back(steps, first) {
+        assert(spec_backfill_walk(steps, first + 1) == spec_backfill_stepped(
+            spec_backfill_walk(steps, first),
+            steps[first],
+        ));
+        if first < second && spec_backfill_step_came_back(steps, second) {
+            lemma_walk_run_grows(steps, first + 1, second);
+        }
+    }
+}
+
+/// Over the first `upto` steps of a run with returns, the back-fills a
+/// failure's wait asked for are at most the failures and at most the
+/// retries, fewer than the failures while the poll stands failed, and the
+/// failures are at most one past the retries: a return's wait asks only
+/// from a failed back-fill and leaves the failures as they were.
+proof fn lemma_walk_retries_follow_failures(steps: Seq<BackfillStep>, upto: int)
+    requires
+        0 <= upto <= steps.len(),
+    ensures
+        ({
+            let watch = spec_backfill_walk(steps, upto);
+            let retried = spec_backfill_walk_retried(steps, upto);
+            &&& retried <= watch.failures
+            &&& retried <= BACKFILL_RETRIES
+            &&& watch.standing is Failed ==> retried < watch.failures
+            &&& watch.failures <= BACKFILL_RETRIES + 1
+        }),
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_walk_retries_follow_failures(steps, upto - 1);
+    }
+}
+
+/// Along a run with returns, the number of the back-fill asked for last
+/// never goes down: the watch after `from` steps names a number at most
+/// that of the watch after `to` steps.
+proof fn lemma_walk_run_grows(steps: Seq<BackfillStep>, from: int, to: int)
+    requires
+        0 <= from <= to <= steps.len(),
+    ensures
+        spec_backfill_walk(steps, from).run <= spec_backfill_walk(steps, to).run,
+    decreases to - from,
+{
+    if from < to {
+        lemma_walk_run_grows(steps, from, to - 1);
+        lemma_pl27_a_return_wait_asks_once(
+            spec_backfill_walk(steps, to - 1),
+            steps[to - 1],
+            0,
+            SyncPhase::Syncing,
+        );
+    }
 }
 
 /// PL-20. One back-fill at a time, and none for a complete poll: a step
