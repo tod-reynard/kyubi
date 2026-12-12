@@ -1807,20 +1807,20 @@ What M6 built is under Done. What is left of the rules in
       Done when `kyubi_core::ctl` decides both and `fixture_login` asks
       it.
 
-      Specified on 2026-12-12 by the verus-specifier (M6 task 1B), not
-      yet proved and not yet asked: CT-13, `login_known`, and CT-14,
-      `login_made`
+      Specified on 2026-12-12 by the verus-specifier (M6 task 1B),
+      proved the same day by the verus-prover (M6 task 2A), and not yet
+      asked: CT-13, `login_known`, and CT-14, `login_made`
       ([verification.md](docs/verification.md#35-kyubi-ctls-decisions)),
       in the frozen-spec commit "Freeze the spec of fixture login's
       matches (CT-13, CT-14)". Both take the snapshot's accounts as
       `LoginSeen` (`id` and state) and answer a place in the list; the
       ref is read from the snapshot at that place.
 
-      Open for the verus-prover (plan task 2A): the bodies of
-      `login_known` and `login_made`, which are stubs that answer none,
-      and the proofs of `lemma_ct13_the_account_an_earlier_login_made`,
-      `lemma_ct13_cases`, `lemma_ct14_the_account_a_login_made` and
-      `lemma_ct14_cases`, with the mutants the ledger entry plans.
+      Done by the verus-prover (plan task 2A, 2026-12-12): the bodies of
+      `login_known` and `login_made` and the proofs of their four
+      lemmas, against the frozen spec; the gate on `kyubi-core` has no
+      error in `ctl`, and Verus rejected every planned mutant (ledger
+      entry "kyubi-ctl's decisions (fixture login's matches)").
 
       Open for the shell (plan task 3C): `fixture_login` asks
       `login_known` once, of a snapshot read after the app settled, and
@@ -2743,8 +2743,9 @@ What is left:
       `move_selection` (NV-1 to NV-5). Done when the core has the
       function with its `ensures` and the members view calls it.
 
-      Specified on 2026-12-12 by the verus-specifier (M6 task 1B), not
-      yet proved and not yet called: MB-8, `selection_after`
+      Specified on 2026-12-12 by the verus-specifier (M6 task 1B),
+      proved the same day by the verus-prover (M6 task 2A), and not yet
+      called: MB-8, `selection_after`
       ([verification.md §38](docs/verification.md#38-member-order-and-filter)),
       in the frozen-spec commit "Freeze the spec of the members view's
       selection (MB-8)". It takes the keys listed now, in the order
@@ -2755,11 +2756,11 @@ What is left:
       Whether that is wanted is
       [Q250](docs/open-questions.md#for-the-user).
 
-      Open for the verus-prover (plan task 2A): the body of
-      `selection_after`, a stub that answers none, and the proofs of
-      `lemma_mb8_the_selection_stays_on_its_member`,
-      `lemma_mb8_the_selection_follows_its_member` and
-      `lemma_mb8_cases`, with the mutants the ledger entry plans.
+      Done by the verus-prover (plan task 2A, 2026-12-12): the body of
+      `selection_after` and the proofs of its three lemmas, against the
+      frozen spec; the gate on `kyubi-core` has no error in `members`,
+      and Verus rejected every planned mutant (ledger entry "Member
+      order and filter (the selection after a list change)").
 
       Open for the shell (plan task 3C): the members view asks
       `selection_after` for every list it is about to draw and before

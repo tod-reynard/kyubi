@@ -136,10 +136,10 @@ attempt, successful or not, is recorded in
 | 32 | The composer's draft | `kyubi-core::composer` | SL-1 to SL-11 | A draft is a message, an escaped message or a slash command, exactly one of them, and a command's name and arguments are found at fixed offsets ([features-and-mscs.md](features-and-mscs.md#composer-slash-commands)); no edit cuts a mention, a mention an edit does not take keeps its text, and `escape` closes the menu, cancels the edit and the reply and leaves the composer in that order, within four presses ([ui-and-keyboard.md](ui-and-keyboard.md#the-composer)) |
 | 33 | The idle settle rule | `kyubi-core::settle` | IS-1 to IS-6 | `kyubi-ctl` takes the app as settled only when nothing was busy and neither revision moved between two observations at least the quiet period apart, and with a clock that never goes back whenever that holds ([D25](architecture.md#decision-records)) |
 | 34 | Announcements | `kyubi-core::announce` | AN-1 to AN-9 | The live region announces new messages for the focused panel's room alone, as one announcement and at most once every two seconds; a failed send and a lost Tor connection of the focused panel's account are said at once, assertively; typing is never announced ([ui-and-keyboard.md](ui-and-keyboard.md#accessibility)) |
-| 35 | kyubi-ctl's decisions | `kyubi-core::ctl` | CT-1 to CT-14 | A `kyubi-ctl` call takes its data root from a flag before the environment and from the environment before the scan, uses the newest instance of a root (of `--pid`'s process when one is given), and uses a scanned root only when it is the one whose instance answered, never one of several; a `wait` condition holds exactly when the app's answer says so; a snapshot blocks exactly when a panel holds a dialog open; a panel's ref finds the panel of its number, and only when the view it names is that panel's; `fixture login` finds the account an earlier login recorded exactly when the snapshot lists one of that `acct-id` that is not removed, and takes a new login as made exactly when the account at the first new place syncs (CT-13 and CT-14, specified on 2026-12-12 and not yet proved) ([D25](architecture.md#decision-records), [D26](architecture.md#decision-records)) |
+| 35 | kyubi-ctl's decisions | `kyubi-core::ctl` | CT-1 to CT-14 | A `kyubi-ctl` call takes its data root from a flag before the environment and from the environment before the scan, uses the newest instance of a root (of `--pid`'s process when one is given), and uses a scanned root only when it is the one whose instance answered, never one of several; a `wait` condition holds exactly when the app's answer says so; a snapshot blocks exactly when a panel holds a dialog open; a panel's ref finds the panel of its number, and only when the view it names is that panel's; `fixture login` finds the account an earlier login recorded exactly when the snapshot lists one of that `acct-id` that is not removed, and takes a new login as made exactly when the account at the first new place syncs (CT-13 and CT-14, specified and proved on 2026-12-12; `fixture login` does not ask them yet) ([D25](architecture.md#decision-records), [D26](architecture.md#decision-records)) |
 | 36 | Timeline list | `kyubi-core::timeline_list` | TL-1 to TL-14 | After every diff of a timeline's rows the panel's list holds the rows eyeball-im leaves in the mirror, and only the rows the diff names are measured again; the selection rests only on a row KS-35 allows, moves to the nearest such row without wrapping, stays on its row wherever a batch moves it, and gives way to the nearest row that is left when its own is gone, never to a row that is new; older rows are asked for only near the start of the list, one request at a time, and never once the start of the timeline is reached ([ui-and-keyboard.md](ui-and-keyboard.md#the-timeline)) |
 | 37 | Theme contrast | `kyubi-core::theme` | BC-1 to BC-5 | A theme's findings are exactly the pairs the design names whose colours lack their contrast: each text token on each surface below 4.5:1, the focus ring, the border, the accent and each account colour beside each surface below 3:1, by WCAG's ratio over the sanitizer's luminance table; each once, in one order ([ui-and-keyboard.md](ui-and-keyboard.md#theme-files-and-tokens)) |
-| 38 | Member order and filter | `kyubi-core::members` | MB-1 to MB-8 | The members view lists exactly the members its filter matches, each once; creators first, then by power level and by name, members the rule does not tell apart in the order given; the rule orders every two members, the list is the only one it allows, and a filter never reorders; the selection stays on its member when the list changes, and is dropped when the member is no longer listed (MB-8, specified on 2026-12-12 and not yet proved) ([ui-and-keyboard.md](ui-and-keyboard.md#views), MSC4289) |
+| 38 | Member order and filter | `kyubi-core::members` | MB-1 to MB-8 | The members view lists exactly the members its filter matches, each once; creators first, then by power level and by name, members the rule does not tell apart in the order given; the rule orders every two members, the list is the only one it allows, and a filter never reorders; the selection stays on its member when the list changes, and is dropped when the member is no longer listed (MB-8, specified and proved on 2026-12-12; the view does not ask it yet) ([ui-and-keyboard.md](ui-and-keyboard.md#views), MSC4289) |
 | 39 | Custom-event edits and reaction rows | `kyubi-core::custom_event` | CE-1 to CE-13 | Only a valid edit of a custom event applies (one of the event's room, sender and type, no state event, with an `m.new_content`, not redacted, and encrypted where the event is), and of the valid ones the most recent, by timestamp and then by the larger event ID, in whatever order they arrived; a reaction row counts each user once for a key, leaves out redacted reactions and those of ignored users, and stands in the order of its earliest reactions, so a later reaction moves no group ([features-and-mscs.md](features-and-mscs.md#limits-of-the-module-path), Matrix v1.19) |
 
 Components 8 to 39 are decisions that
@@ -10608,10 +10608,10 @@ login of the user made, and which account a new login made and whether
 it syncs. They are CT-13 (`login_known`) and CT-14 (`login_made`),
 specified on 2026-12-12 by the verus-specifier in the frozen-spec commit
 "Freeze the spec of fixture login's matches (CT-13, CT-14)" (ledger
-entry "kyubi-ctl's decisions (fixture login's matches)"). Their bodies
-are stubs ([D77](architecture.md#decision-records)): the code and the
-proofs are the verus-prover's, and until `fixture_login` asks them its
-own code decides ([TODO.md](../TODO.md)).
+entry "kyubi-ctl's decisions (fixture login's matches)"). The
+verus-prover wrote their bodies and proved them the same day (verified),
+against the frozen spec; until `fixture_login` asks them its own code
+decides ([TODO.md](../TODO.md)).
 
 *Sketch (as verified):*
 
@@ -10680,7 +10680,7 @@ pub fn find_panel(panels: &[PanelSeen<'_>], id: u64, view: Option<&[u8]>) -> (fo
                 0 <= j < panels@.len() && panels@[j].id == id);
 ```
 
-*Sketch (CT-13 and CT-14, as frozen; `REMOVED` and `SYNCING` stand for
+*Sketch (CT-13 and CT-14, as verified; `REMOVED` and `SYNCING` stand for
 the two names' bytes, which the code writes out):*
 
 ```rust
@@ -10983,9 +10983,7 @@ added and keeps a removed account listed in the state `removed` (as
 built on 2026-12-12 `kyubi-ui` numbers them by their place and does
 both); that one login runs at a time in an instance; that the snapshot
 read before the request is the newest one; and the record's file, its
-reading and its writing, which are I/O. The code and the proofs of
-`login_known`, `login_made` and their lemmas are not written: the
-frozen-spec commit leaves them failing for the verus-prover.
+reading and its writing, which are I/O.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -11465,10 +11463,9 @@ shell ([TODO.md](../TODO.md), "The members view's selection when its
 list changes"). It is MB-8, `selection_after`, specified on 2026-12-12
 by the verus-specifier in the frozen-spec commit "Freeze the spec of the
 members view's selection (MB-8)" (ledger entry "Member order and filter
-(the selection after a list change)"). Its body is a stub
-([D77](architecture.md#decision-records)): the code and the proofs are
-the verus-prover's, and until the view asks it, the view's own code
-decides.
+(the selection after a list change)"). The verus-prover wrote its body
+and proved it the same day (verified), against the frozen spec; until
+the view asks it, the view's own code decides.
 
 *Sketch (as frozen):*
 
@@ -11478,7 +11475,7 @@ pub fn member_order(members: &[MemberSeen], filter: &[u32]) -> (shown: Vec<usize
     ensures spec_shown(members@, filter@, shown@), shown@.no_duplicates();
 ```
 
-*Sketch (MB-8, as frozen):*
+*Sketch (MB-8, as verified):*
 
 ```rust
 pub fn selection_after(listed: &[u64], selected: Option<u64>) -> (place: Option<usize>)
@@ -11645,10 +11642,7 @@ asks, which it does not yet, and at the moments "When the view asks"
 gives; that the keys it passes are those of the members it draws, in the
 order drawn, and that one user of a room has one key and two users never
 share one, which is the actor's interning; that it draws the selection
-at the place answered and steps from it with `move_selection`. The code
-and the proofs of `selection_after` and of its three lemmas are not
-written: the frozen-spec commit leaves them failing for the
-verus-prover.
+at the place answered and steps from it with `move_selection`.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
