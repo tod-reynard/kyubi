@@ -57,6 +57,7 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
         });
         let mut model = AccountModel {
             removed: false,
+            policy: kyubi_core::egress::NetworkPolicy::Direct,
             acct: handle.acct(),
             handle,
             label: "Account 1".to_owned(),

@@ -1488,6 +1488,21 @@ document in brackets at the end of an entry is the one that raised it.
   `kyubi_matrix::account::actor::SERVER_FACTS_PERIOD`.
   [features-and-mscs.md, accounts-and-crypto.md]
 
+- **Q239. May a Matrix link start a chat with another local account?** A
+  Matrix link to a user the panel's account has no joined direct room
+  with asks before it starts one, and `link::Confirm` creates the direct
+  room through the SDK's `create_dm` (privacy-and-security.md, inventory
+  row 47). When the user the link names is another account in this
+  application, the room and its invite link the two accounts on their
+  homeservers, which D11 otherwise avoids, and the invite is something
+  sent between two local accounts over Matrix, which D46 forbids for
+  keys. The core's `link_opens` does not know which users are local
+  accounts. Should such a chat be refused, asked about a second time as
+  cross-verification is (row 37), or allowed after the one question? A
+  rule here is a new core decision over the local accounts' user IDs
+  ([TODO.md](../TODO.md), Matrix links in the shell). [D11, D46,
+  privacy-and-security.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 17,
+  "protocol_version": 18,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -879,6 +879,18 @@ expression: schema
                 "anyOf": [
                   {
                     "$ref": "#/$defs/SendAsSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "link": {
+                "description": "A link's question, while it waits (protocol 18).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/LinkAskSnapshot"
                   },
                   {
                     "type": "null"
@@ -1915,6 +1927,29 @@ expression: schema
         "required": [
           "send",
           "account",
+          "text"
+        ]
+      },
+      "LinkAskSnapshot": {
+        "description": "A link's question in a timeline panel (protocol 18). It names what is\nasked, never the link.",
+        "type": "object",
+        "properties": {
+          "ask": {
+            "description": "`open` (in the browser, after the confirmation), `copy` (the\naccount copies only), `join` (a room the account has not joined) or\n`chat` (a user it has no direct room with).",
+            "type": "string"
+          },
+          "bypasses_proxy": {
+            "description": "Whether the question warns that the browser misses the account's\nproxy.",
+            "type": "boolean"
+          },
+          "text": {
+            "description": "The question's text, or a length marker.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ask",
+          "bypasses_proxy",
           "text"
         ]
       },

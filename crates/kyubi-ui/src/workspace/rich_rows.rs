@@ -11,12 +11,13 @@
 //! character boundary. When the sanitizer keeps nothing, or there is no
 //! `formatted_body`, the row shows `body` as plain text.
 //!
-//! A `MatrixLink` node is drawn as a mention and is the one kind of link a
-//! click opens: [`actions::OpenLink`] asks the core's `link_action`
-//! (LA-1), and on `OpenInApp` the panel's account finds what the link
-//! names (`kyubi_matrix::account::links`). Ordinary links are drawn but
-//! open nothing until the link opener exists (TODO.md, "Matrix links in the
-//! shell"). An image shows its `alt` text only: nothing is fetched.
+//! A `MatrixLink` node is drawn as a mention and a `Link` node as a link,
+//! and a click on either runs [`actions::OpenLink`], which asks the core's
+//! `link_action_for` with the panel's network policy (LA-1 to LA-11). On
+//! `OpenInApp` the panel's account finds what the Matrix link names
+//! (`kyubi_matrix::account::links`); every other answer is the link
+//! opener's (`link_opener.rs`). An image shows its `alt` text only: nothing
+//! is fetched.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -28,14 +29,15 @@ use gpui::{
     ParentElement, Rgba, SharedString, StrikethroughStyle, StyledText, UnderlineStyle, Window, div,
     prelude::*, px,
 };
-use kyubi_core::egress::{LinkAction, LinkFacts, PanelPolicy, link_action_for};
-use kyubi_core::ids::MatrixUri;
+use kyubi_core::egress::{LinkAction, link_action_for};
 use kyubi_core::layout::OpenKind;
 use kyubi_core::rich_text::{HtmlToken, Kind, Limits, Rgb, RichToken, Theme, sanitize};
 use kyubi_matrix::account::actor::Command;
-use kyubi_matrix::account::links::{LinkCommand, LinkError, LinkTarget, link_reply};
-use kyubi_matrix::account::rows::{RowKey, TimelineRow};
+use kyubi_matrix::account::focused::FocusTarget;
+use kyubi_matrix::account::links::{LinkCommand, LinkTarget, LinkedEvent, link_reply};
+use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow};
 
+use super::link_opener::{LinkAsk, facts};
 use super::{PanelKind, Workspace};
 use crate::theme::Tokens;
 
@@ -50,9 +52,10 @@ pub mod actions {
     use schemars::JsonSchema;
     use serde::Deserialize;
 
-    /// Open a Matrix link of a message in the app, through the panel's
-    /// account: a room the account has joined opens in a timeline panel.
-    /// With no arguments, the first link of the selected message.
+    /// Open a link of a message as the core says for the panel's network
+    /// policy: a Matrix link in the app, through the panel's account; a web
+    /// link in the browser after a confirmation, or only copied. With no
+    /// arguments, the first link of the selected message.
     #[derive(Clone, PartialEq, Debug, Default, Deserialize, JsonSchema, Action)]
     #[action(namespace = timeline)]
     pub struct OpenLink {
@@ -64,7 +67,7 @@ pub mod actions {
         /// absent.
         #[serde(default)]
         pub row: Option<u64>,
-        /// The link's place among the row's Matrix links, from 0.
+        /// The link's place among the row's links, from 0.
         #[serde(default)]
         pub link: usize,
     }
@@ -100,7 +103,7 @@ struct Block {
     indent: usize,
     text: String,
     styles: Vec<(Range<usize>, Inline)>,
-    /// The Matrix links in the text, with their place in [`Prepared::links`].
+    /// The links in the text, with their place in [`Prepared::links`].
     links: Vec<(Range<usize>, usize)>,
 }
 
@@ -119,7 +122,8 @@ impl Block {
 /// A message's rich text, ready to draw.
 pub(super) struct Prepared {
     blocks: Vec<Block>,
-    /// The targets of the Matrix links, in document order.
+    /// The targets of the links, Matrix links and others, in document
+    /// order.
     links: Vec<String>,
     shortened: bool,
 }
@@ -132,9 +136,9 @@ enum Open {
     List(Option<u64>),
     /// An inline with the styles in force before it.
     Inline(Inline),
-    /// A Matrix link: the styles before it and the link's start in the
-    /// current block's text.
-    MatrixLink(Inline, usize, usize),
+    /// A link: the styles before it, the link's start in the current
+    /// block's text, and its place in [`Prepared::links`].
+    Link(Inline, usize, usize),
 }
 
 /// Turns the sanitizer's tokens into blocks. Branches only on what the core
@@ -247,18 +251,25 @@ fn prepare_tokens(input: &[HtmlToken], rich: &[RichToken], shortened: bool) -> P
                     Kind::Spoiler { .. } => inline.spoiler = true,
                     _ => {}
                 }
-                if let Kind::MatrixLink { href } = kind {
-                    inline.mention = true;
+                let href = match kind {
+                    Kind::MatrixLink { href } => {
+                        inline.mention = true;
+                        Some(href)
+                    }
+                    Kind::Link { href } => Some(href),
+                    _ => None,
+                };
+                if let Some(href) = href {
                     links.push(href.clone());
                     let start = current.text.len() + marker.as_ref().map_or(0, String::len);
-                    stack.push(Open::MatrixLink(before, start, links.len() - 1));
+                    stack.push(Open::Link(before, start, links.len() - 1));
                 } else {
                     stack.push(Open::Inline(before));
                 }
             }
             RichToken::Close => match stack.pop() {
                 Some(Open::Inline(before)) => inline = before,
-                Some(Open::MatrixLink(before, start, place)) => {
+                Some(Open::Link(before, start, place)) => {
                     inline = before;
                     let end = current.text.len();
                     if end > start {
@@ -494,25 +505,46 @@ impl Workspace {
         column.into_any_element()
     }
 
-    /// `timeline::OpenLink`: opens a Matrix link of a message of the focused
-    /// timeline panel through the panel's account.
+    /// `timeline::OpenLink`: does with a link of a message of a timeline
+    /// panel what the core's `link_action_for` answers for the panel's
+    /// network policy (LA-1 to LA-11): a Matrix link opens in the app
+    /// through the panel's account; a link to confirm or to copy waits
+    /// behind the link opener's question; a refused link opens nothing.
     pub(super) fn open_link(
         &mut self,
         action: &actions::OpenLink,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        match self.find_link(action) {
-            Ok((account, href)) => self.send_link(account, href, window, cx),
+        let (panel, account, href) = match self.find_link(action) {
+            Ok(found) => found,
             Err(why) => {
                 self.status = Some(why.into());
+                cx.notify();
+                return;
+            }
+        };
+        let policy = self.panel_policy(account, cx);
+        match link_action_for(&facts(&href), policy) {
+            LinkAction::OpenInApp => self.send_link(panel, account, href, false, window, cx),
+            LinkAction::Confirm { bypasses_proxy } => self.ask_link(
+                panel,
+                LinkAsk::Open {
+                    href,
+                    bypasses_proxy,
+                },
+                cx,
+            ),
+            LinkAction::CopyOnly => self.ask_link(panel, LinkAsk::Copy { href }, cx),
+            LinkAction::Refuse => {
+                self.status = Some("Refused: this link is never opened".into());
                 cx.notify();
             }
         }
     }
 
-    /// The account and target of the link `action` names.
-    fn find_link(&self, action: &actions::OpenLink) -> Result<(usize, String), &'static str> {
+    /// The timeline panel, account and target of the link `action` names.
+    fn find_link(&self, action: &actions::OpenLink) -> Result<(u64, usize, String), &'static str> {
         let panel = match action.panel {
             Some(raw) => self
                 .layout
@@ -552,33 +584,20 @@ impl Workspace {
             .links
             .get(action.link)
             .ok_or("Refused: the message has no such link")?;
-        // EX-5: the scheme as the facts carry it is split off here, as what
-        // stands before the first colon. Only a link the core's parser
-        // accepts is drawn clickable, and the decision for it reads `matrix`
-        // alone (LA-1).
-        let scheme = href.split_once(':').map_or("", |(scheme, _)| scheme);
-        let facts = LinkFacts {
-            scheme: scheme.to_owned(),
-            matrix: MatrixUri::parse_link(href).is_some(),
-            unc_path: false,
-        };
-        // The panel's network policy does not reach the workspace yet. What
-        // a click does in a panel whose policy is not known is the core's
-        // answer (LA-11): a Matrix link opens in the app, and no link is
-        // handed to a browser.
-        match link_action_for(&facts, PanelPolicy::Unknown) {
-            LinkAction::OpenInApp => Ok((account, href.clone())),
-            LinkAction::Confirm { .. } | LinkAction::CopyOnly | LinkAction::Refuse => {
-                Err("Refused: only Matrix links open from a message yet")
-            }
-        }
+        Ok((panel.raw(), account, href.clone()))
     }
 
-    /// Asks `account`'s actor what `href` names, and opens it.
-    fn send_link(
+    /// Asks `account`'s actor what the Matrix link `href` names, from
+    /// timeline panel `panel`, and carries out the core's answer: opens the
+    /// room and goes to the event the link names, or asks the user before a
+    /// join or a chat. With `confirmed`, the user agreed to the join or the
+    /// chat this link asked about (LA-9).
+    pub(super) fn send_link(
         &mut self,
+        panel: u64,
         account: usize,
         href: String,
+        confirmed: bool,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
@@ -586,11 +605,12 @@ impl Workspace {
             return;
         };
         let (done, answer) = link_reply();
-        if model
-            .handle
-            .command(Command::Links(LinkCommand::Open { href, done }))
-            .is_err()
-        {
+        let command = LinkCommand::Open {
+            href: href.clone(),
+            confirmed,
+            done,
+        };
+        if model.handle.command(Command::Links(command)).is_err() {
             self.status = Some("Refused: the account has stopped".into());
             cx.notify();
             return;
@@ -599,19 +619,46 @@ impl Workspace {
             let outcome = answer.await;
             let _updated = this.update_in(cx, |this, window, cx| {
                 match outcome {
-                    Ok(Ok(LinkTarget::Room(room))) => {
+                    Ok(Ok(LinkTarget::Room { room, event })) => {
                         this.status = None;
                         this.open_room(account, room, OpenKind::Target, window, cx);
+                        this.go_to_linked(account, room, event, window, cx);
                     }
+                    Ok(Ok(LinkTarget::AskJoin)) => this.ask_link(panel, LinkAsk::Join { href }, cx),
+                    Ok(Ok(LinkTarget::AskChat)) => this.ask_link(panel, LinkAsk::Chat { href }, cx),
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
-                    Err(_gone) => {
-                        this.status = Some(format!("Refused: {}", LinkError::NotMatrix).into());
-                    }
+                    Err(_gone) => this.status = Some("Refused: the account has stopped".into()),
                 }
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    /// After a link opened (`account`, `room`) in the focused panel: selects
+    /// the event it names where the room's timeline has loaded it, and
+    /// opens it in an event panel beside the timeline where it has not
+    /// (D68), as `timeline::GoToPinned` does.
+    fn go_to_linked(
+        &mut self,
+        account: usize,
+        room: RoomKey,
+        event: Option<LinkedEvent>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let at = self.layout.focused_panel();
+        match event {
+            None => {}
+            Some(LinkedEvent::Row(row)) => {
+                if !self.select_key(at, row, cx) {
+                    self.status = Some("Refused: the timeline lists no such row".into());
+                }
+            }
+            Some(LinkedEvent::NotLoaded(key)) => {
+                self.open_focused(at, account, room, FocusTarget::Link(key), window, cx);
+            }
+        }
     }
 }
 
@@ -670,9 +717,21 @@ mod tests {
     }
 
     #[test]
-    fn an_ordinary_link_is_no_matrix_link() {
-        let rich = prepare("<a href=\"https://example.org\">x</a>", WHITE).expect("kept");
-        assert_eq!(rich.links.len(), 0);
+    fn an_ordinary_link_is_found_after_a_matrix_link() {
+        let rich = prepare(
+            "<a href=\"https://matrix.to/#/@alice:example.org\">Alice</a> and <a href=\"https://example.org\">x</a>",
+            WHITE,
+        )
+        .expect("kept");
+        assert_eq!(
+            rich.links,
+            vec![
+                "https://matrix.to/#/@alice:example.org".to_owned(),
+                "https://example.org".to_owned()
+            ]
+        );
+        let block = rich.blocks.first().expect("one block");
+        assert_eq!(block.links, vec![(0..5, 0), (10..11, 1)]);
     }
 
     #[test]

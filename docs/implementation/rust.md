@@ -670,8 +670,10 @@ Each sanctioned function carries
   trait impl the list cannot catch, so review does.
 - **`open_url` and `open_with_system`** (proposed): only the link
   opener, which asks `kyubi-core` whether the account's network policy
-  allows leaving through the browser
-  ([D6](../architecture.md#decision-records),
+  allows leaving through the browser. Built 2026-12-07:
+  `kyubi_ui::workspace::link_opener::open_in_browser` calls `open_url`
+  only on the core's `Confirm` (`link_action_for`), and nothing calls
+  `open_with_system` ([D6](../architecture.md#decision-records),
   [D16](../architecture.md#decision-records)).
 - **Dev-only network sites** (M4, 2026-12-01): the scripted-peer
   constructor `kyubi_e2e_peer::Peer::build_client`, and the fake SOCKS

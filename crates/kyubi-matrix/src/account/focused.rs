@@ -58,6 +58,10 @@ pub enum FocusTarget {
     Pinned(RowKey),
     /// A thread: its root.
     Thread(ThreadKey),
+    /// The event a Matrix link named, which the room's live timeline had
+    /// not loaded: the number the link's answer gave
+    /// (`super::links::LinkedEvent::NotLoaded`).
+    Link(u64),
 }
 
 /// A focus command from the UI.

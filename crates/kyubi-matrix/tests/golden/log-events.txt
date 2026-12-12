@@ -56,6 +56,9 @@ account.receipt_failed warn kind:string,reason:string
 account.space_edited info add:boolean,ok:boolean
 account.link_opened info 
 account.link_refused info reason:string
+account.link_asked info ask:string
+account.link_joined info ok:boolean
+account.link_chat_started info ok:boolean
 key_pool.enabled info enabled:boolean
 key_pool.row_seen info eligible:boolean
 key_pool.answered info answer:string

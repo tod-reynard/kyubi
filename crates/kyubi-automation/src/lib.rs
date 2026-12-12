@@ -28,11 +28,12 @@ use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOpt
 use kyubi_automation_proto::{
     AccountSnapshot, ActionInfo, AttachmentReviewSnapshot, ConfirmSnapshot, DISCOVERY_DIR,
     Discovery, EmojiSnapshot, EntrySnapshot, ErrorCode, FieldOutline, FlowSnapshot, HintSnapshot,
-    LogOutline, MemberSnapshot, NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION, PanelModel,
-    PanelSnapshot, PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
-    RailSnapshot, RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request,
-    Response, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, SettingRowSnapshot,
-    SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, TabSnapshot, ThreadEntrySnapshot,
+    LinkAskSnapshot, LogOutline, MemberSnapshot, NodeSnapshot, NotificationsSnapshot,
+    PROTOCOL_VERSION, PanelModel, PanelSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
+    PollDraftSnapshot, PoolRowSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot,
+    RenameSnapshot, Reply, ReportSnapshot, Request, Response, RowSnapshot, RowThreadSnapshot,
+    SENTINEL, SendAsSnapshot, SettingRowSnapshot, SettingsTargetSnapshot, Snapshot,
+    SpaceEntrySnapshot, Stamp, TabSnapshot, ThreadEntrySnapshot,
 };
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
 use kyubi_ui::Workspace;
@@ -1086,6 +1087,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             reply_to,
             confirm,
             send_as,
+            link,
             poll,
             attachment,
         } => PanelModel::Timeline {
@@ -1135,6 +1137,13 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 send: s.send.to_owned(),
                 account: format!("acct:{account}"),
                 text: shown(&s.text, clear),
+            }),
+            link: link.as_ref().map(|l| {
+                Box::new(LinkAskSnapshot {
+                    ask: l.ask.to_owned(),
+                    bypasses_proxy: l.bypasses_proxy,
+                    text: shown(&l.text, clear),
+                })
             }),
             pinned: pinned.as_ref().map(|p| PinnedSnapshot {
                 entries: p
