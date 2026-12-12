@@ -1996,11 +1996,13 @@ joined. Actions:
   (`spaces::NextEditor`), and `spaces::ConfirmEdit` sends the edit with
   the permit of the account shown; `AddChild` first opens a room picker
   over that account's joined rooms, ranked like the palette, and
-  `RemoveChild` acts on the selected child. Whether the child's
-  `m.space.parent`, which the SDK also writes, needs its own check is
-  [Q146](open-questions.md#for-the-user). A removal is refused
-  (`SpaceEditError::NotAChild`) while the account's own state holds no
-  `m.space.child` event for the child: matrix-sdk-ui 0.20.0's
+  `RemoveChild` acts on the selected child. The child's
+  `m.space.parent`, which the SDK also writes, is sent only when the
+  user ticks the add dialog's option and the core's permit names it
+  ([Q146](open-questions.md#for-the-user),
+  [D81](architecture.md#decision-records); not built). A removal is
+  refused (`SpaceEditError::NotAChild`) while the account's own state
+  holds no `m.space.child` event for the child: matrix-sdk-ui 0.20.0's
   `remove_child_from_space` (`spaces/mod.rs`) would then send nothing
   and answer success. That explains the T1a test's failure on Linux CI,
   where the removal followed an addition before the account's sync could

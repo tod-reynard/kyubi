@@ -800,6 +800,19 @@ document in brackets at the end of an entry is the one that raised it.
   itself), or is the SDK's behaviour acceptable as it is?
   [features-and-mscs.md, verification.md]
 
+  *Answered by the user, 2026-12-12, in part:* adding a room to a space
+  sends only `m.space.child`, unless the user ticks an option in the add
+  dialog, worded for people rather than in protocol terms (along the
+  lines of "Also show this space as the room's home space"), which also
+  writes the child room's `m.space.parent` with `canonical: true`. The
+  option is offered only where the account's level in the child room
+  allows that event, and the core decides it: the permit names the
+  second event and the child room, checked like the first. The actor
+  sends both state events itself, since the SDK has no call that writes
+  one without the other. Still open: whether removing a child offers to
+  clear the room's `m.space.parent` too; until answered a removal sends
+  only `m.space.child` ([D81](architecture.md#decision-records)).
+
 - **Q147. Which events of an account's backlog may notify?** An
   account's actor is handed every event its push rules flag, old ones
   included. NT-10 (2026-12-05) reports nothing that arrives before the
@@ -983,6 +996,12 @@ document in brackets at the end of an entry is the one that raised it.
   the rule for when the panel asks is what is open. [verification.md,
   ui-and-keyboard.md]
 
+  *Answered by the user, 2026-12-12:* no to both. A focused timeline
+  does not select a row by itself, and a selection on the newest row
+  stays where it is when new messages arrive; TL-10 stands, and
+  ui-and-keyboard.md no longer says a row is always selected
+  ([D81](architecture.md#decision-records)).
+
 - **Q158. Where does `j` go in a timeline with no selection?** Until
   2026-12-07 the timeline's `j` and `k` used the navigator's rule
   (NV-5): from no selection `j` selected the first row, which in a
@@ -1008,6 +1027,11 @@ document in brackets at the end of an entry is the one that raised it.
   through the endpoint as the way to select one? Read from the source on
   2026-12-07; not checked against a screen reader. [ui-and-keyboard.md,
   testing-and-automation.md]
+
+  *Answered by the user, 2026-12-12:* the third: rows stay articles in a
+  feed, which UI Automation reads but does not select, and automation
+  selects a row with `j` and `k` through the endpoint
+  ([D81](architecture.md#decision-records)).
 
 - **Q170. Should the timeline's paging watch step again when a page's
   answer comes after its rows?** The panel steps the watch after a
