@@ -1085,10 +1085,37 @@ pub fn login_known(accounts: &[LoginSeen<'_>], recorded: Option<&[u8]>) -> (know
             0 <= j < accounts@.len() ==> !((#[trigger] accounts@[j]).id@ == id@
                 && accounts@[j].state@ != seq![b'r', b'e', b'm', b'o', b'v', b'e', b'd'])),
 {
-    // A stub (D77): the code and its proof are the verus-prover's. It reads
-    // its arguments so that the build without Verus has no unused one.
-    let _ = (accounts, recorded);
+    let id = recorded?;
+    let mut at: usize = 0;
+    while at < accounts.len()
+        invariant
+            recorded == Some(id),
+            at <= accounts@.len(),
+            forall|j: int| 0 <= j < at ==> !spec_login_kept(#[trigger] accounts@[j], id@),
+        decreases accounts.len() - at,
+    {
+        if login_kept(accounts[at], id) {
+            proof {
+                lemma_ct13_kept_among_the_first(accounts@, id@, accounts@.len());
+            }
+            return Some(at);
+        }
+        at += 1;
+    }
+    proof {
+        lemma_ct13_kept_among_the_first(accounts@, id@, accounts@.len());
+    }
     None
+}
+
+/// Whether a listed account is one an earlier login made under the
+/// `acct-id` `id` and the user still has (CT-13).
+fn login_kept(seen: LoginSeen<'_>, id: &[u8]) -> (kept: bool)
+    ensures
+        kept == spec_login_kept(seen, id@),
+{
+    let removed: [u8; 7] = [b'r', b'e', b'm', b'o', b'v', b'e', b'd'];
+    bytes_eq(seen.id, id) && !bytes_eq(seen.state, removed.as_slice())
 }
 
 /// Says whether a login made its account, in a snapshot read after
@@ -1120,10 +1147,12 @@ pub fn login_made(accounts: &[LoginSeen<'_>], before: usize) -> (made: Option<us
         // And the answer is that place and no other.
         made matches Some(at) ==> at == before,
 {
-    // A stub (D77): the code and its proof are the verus-prover's. It reads
-    // its arguments so that the build without Verus has no unused one.
-    let _ = (accounts, before);
-    None
+    let syncing: [u8; 7] = [b's', b'y', b'n', b'c', b'i', b'n', b'g'];
+    if before < accounts.len() && bytes_eq(accounts[before].state, syncing.as_slice()) {
+        Some(before)
+    } else {
+        None
+    }
 }
 
 /// CT-1. The order of the sources: `--data-root` alone names its
@@ -1537,6 +1566,10 @@ pub proof fn lemma_ct13_the_account_an_earlier_login_made(
                     && accounts[j].state@ != seq![b'r', b'e', b'm', b'o', b'v', b'e', b'd'])
         },
 {
+    match recorded {
+        Some(id) => lemma_ct13_kept_among_the_first(accounts, id@, accounts.len()),
+        None => {},
+    }
 }
 
 /// CT-13 in seven lists written out. `id` is the recorded `acct-id` and
@@ -1584,6 +1617,29 @@ pub proof fn lemma_ct13_cases<'a>(
         // A snapshot that lists no account finds none.
         spec_login_known(Seq::<LoginSeen<'a>>::empty(), Some(id)) is None,
 {
+    reveal_with_fuel(spec_login_among, 4);
+}
+
+/// CT-13, by induction over the first `n` accounts: the place found among
+/// them holds an account an earlier login made under `id` that the user
+/// still has, and is the first that does; and there is none exactly when
+/// none of them is such a one.
+proof fn lemma_ct13_kept_among_the_first(accounts: Seq<LoginSeen<'_>>, id: Seq<u8>, n: nat)
+    requires
+        n <= accounts.len(),
+    ensures
+        spec_login_among(accounts, id, n) is None <==> forall|j: int|
+            0 <= j < n ==> !spec_login_kept(#[trigger] accounts[j], id),
+        spec_login_among(accounts, id, n) matches Some(at) ==> {
+            &&& 0 <= at < n
+            &&& spec_login_kept(accounts[at], id)
+            &&& forall|j: int| 0 <= j < at ==> !spec_login_kept(#[trigger] accounts[j], id)
+        },
+    decreases n,
+{
+    if n > 0 {
+        lemma_ct13_kept_among_the_first(accounts, id, (n - 1) as nat);
+    }
 }
 
 /// CT-14. What `login_made`'s rule answers: the place `before` and no
