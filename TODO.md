@@ -6430,9 +6430,10 @@ choices as `D`-records.
       snapshots carry them. The verification panel's clear step reads
       `secret_clear_secs` at each copy for its timer and notice (view
       test `the_secret_clear_step_reads_its_setting`: with 5 set, not
-      cleared at 4 seconds, cleared at 5). Reading `mark_messages` is
-      the open item "`privacy.clipboard.mark_messages` read when message
-      text is copied".
+      cleared at 4 seconds, cleared at 5; type-checked by clippy, first
+      run by CI, as it links GPUI). Reading `mark_messages` is the open
+      item "`privacy.clipboard.mark_messages` read when message text is
+      copied".
 
 - [x] `encryption.receive_from` as a registered setting
       ([accounts-and-crypto.md](docs/accounts-and-crypto.md#settings-fixed-when-the-client-is-built)).
@@ -6454,6 +6455,8 @@ choices as `D`-records.
       restores an account added with the default as `cross-signed` and
       reads the pool's record (`KeyPool::receive_from`), and
       `build_client_takes_the_specs_receive_from` shows each value
-      reaching the client's `decryption_settings()`. Restarting the
-      actor on a change is the open item "A changed
-      `encryption.receive_from` restarts the account's actor".
+      reaching the client's `decryption_settings()`. The registry and
+      resolver tests ran locally; the three tests linking matrix-sdk are
+      type-checked by clippy and first run by CI. Restarting the actor
+      on a change is the open item "A changed `encryption.receive_from`
+      restarts the account's actor".
