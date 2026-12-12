@@ -19,10 +19,13 @@ and store, `do --panel`, the snapshot's narrowing, every `wait`
 condition, `keys`, `screenshot` and `logs`; and on the `empty` fixture,
 `do` with and without `--no-settle`, `fixture reset` and a `replay` of
 the session. `fixture remove` is tested against a stateful fake endpoint
-only (2026-12-07). What is left (`fixture remove` against the live
-window, `fixture load` as a seeder, a live run of `peer verify`, the
-release check's first runs) is open in [TODO.md](../../TODO.md) under
-"The automation endpoint and `kyubi-ctl`".
+only (2026-12-07). What is left is open in [TODO.md](../../TODO.md),
+each in an item of its own since 2026-12-12: `fixture remove` against
+the live window (in "Removing an account, and the marker colour after
+it"), and under Testing and automation `fixture load` as a seeder, a
+live run of `peer verify`, the release check's local run (its CI runs
+pass), the parse of a ref (Q155) and the single-instance lock the
+liveness check is to read.
 
 ## Getting it running
 
