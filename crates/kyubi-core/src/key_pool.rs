@@ -2731,11 +2731,8 @@ pub fn asks_first(action: RowAction, row: Provenance, confirm: ConfirmRead) -> (
         action is ReadReceipt ==> !r,
         row is Own ==> !r,
 {
-    // A stub (D77): the code and its proof are the verus-prover's. It reads
-    // its arguments so that the build without Verus has no unused one, and
-    // answers the safe end.
-    let _ = (action, row, confirm);
-    true
+    let allowed = matches!(confirm, ConfirmRead::Value(PoolConfirm::Allow));
+    needs_confirmation(action, row) && !allowed
 }
 
 /// Decides whose keys decrypted what a row shows, for [`needs_confirmation`].

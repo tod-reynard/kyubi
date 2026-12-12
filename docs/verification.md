@@ -2977,12 +2977,12 @@ than Megolm before `pool_eligible` was asked.
 [Q138](open-questions.md#for-the-user)
 ([D80](architecture.md#decision-records)): whether acting on a pooled
 row asks first is a room-scope setting, `key_pool.confirm`. KS-41,
-below, is that change, specified and frozen and not proved yet (ledger
+below, is that change, specified, frozen and proved the same day (ledger
 entry "Key-pool policy (the confirmation as a setting)"). It adds
-`asks_first` beside `needs_confirmation`, whose body is a stub that
-always asks. KS-24 and `needs_confirmation` stand as proved, and are the
-rule under `ask`; nothing calls `asks_first` yet, and
-`needs_confirmation` goes once every call has moved
+`asks_first` beside `needs_confirmation`, which its body calls. KS-24
+and `needs_confirmation` stand as proved, and are the rule under `ask`;
+nothing calls `asks_first` yet, and `needs_confirmation` goes once every
+call has moved
 ([TODO.md](../TODO.md)).
 
 **Exec data structure.** *As built*: abridged from the verified module,
@@ -3047,7 +3047,7 @@ pub enum RowAction { Reply, Quote, React, Forward, ReadReceipt, Pin, Unpin, Repo
 pub enum Provenance { Own, Pooled }
 pub fn needs_confirmation(action: RowAction, row: Provenance) -> (r: bool)
     ensures r == (row is Pooled && !(action is ReadReceipt));
-// Added 2026-12-12 (KS-41, as specified; the body is a stub).
+// Added 2026-12-12 (KS-41, specified and proved).
 pub enum PoolConfirm { Ask, Allow }                                     // key_pool.confirm
 pub enum ConfirmRead { Value(PoolConfirm), Failed, Unresolved }
 pub fn asks_first(action: RowAction, row: Provenance, confirm: ConfirmRead) -> (r: bool)
@@ -3547,8 +3547,8 @@ one the work started from, or adds to it, it says so.
   function of the rows: two answers are one list.
 - KS-41. The confirmation is a setting (added 2026-12-12 for the owner's
   answer to Q138, [D80](architecture.md#decision-records); it supersedes
-  KS-24 in part; not proved yet). `asks_first(a, row, read)` takes what
-  reading the room-scope setting `key_pool.confirm` gave: the value
+  KS-24 in part; proved 2026-12-12). `asks_first(a, row, read)` takes
+  what reading the room-scope setting `key_pool.confirm` gave: the value
   `ask` (the default) or `allow`, a read that failed, or nothing read.
   It is true exactly when `row` is `Pooled`, `a` is a reply, quote,
   reaction, forward, pin, unpin or report, and the read is not the value
@@ -7251,8 +7251,8 @@ also makes the space the child room's canonical parent. RL-21
 (`parent_offered`) and RL-22 (`space_add_permit`, `SpaceAddPermit`) were
 specified that day by the verus-specifier, in the frozen-spec commit
 "Freeze the spec change of a space child's parent (RL-21, RL-22)"
-(ledger entry "Room list (a space child's parent)"). They are not
-verified: the two bodies are stubs for the verus-prover. RL-15 is
+(ledger entry "Room list (a space child's parent)"), and proved by the
+verus-prover the same day against that spec, unchanged. RL-15 is
 superseded in part and marked so; `space_edit_permit` and its proof are
 untouched, and a removal still goes under its permit. Nothing calls the
 new functions yet ([TODO.md](../TODO.md)).
@@ -7313,7 +7313,7 @@ pub fn space_edit_permit(space: u64, candidates: &[EditorFacts], account: AcctRe
     -> (permit: Option<SpaceEditPermit>)
     ensures permit is Some <==> spec_edit_allowed(candidates@, account);
 
-// Added 2026-12-12 (RL-21, RL-22), frozen and not proved.
+// Added 2026-12-12 (RL-21, RL-22), specified and proved.
 pub enum ParentAsk { ChildOnly, Canonical }
 pub enum AddRefusal { Space, Parent }
 pub struct SpaceAddPermit { account: AcctRef, space: u64, child: u64, parent: bool, .. }   // token
@@ -7479,7 +7479,7 @@ is a creator.
     the list holds in between, and after the second it draws what one
     step over both batches gives.
 - RL-21. The parent's offer (added 2026-12-12 with RL-22 for
-  [D81](architecture.md#decision-records); frozen, not proved). Making a
+  [D81](architecture.md#decision-records); proved 2026-12-12). Making a
   space the canonical parent of a child room is an `m.space.parent`
   event with `canonical: true` in the child room. `parent_offered` takes
   what the account's actor reports of the child room as an
@@ -10419,7 +10419,7 @@ impl BackfillWatch {
     pub fn voted(&mut self) -> (ask: bool);
 }
 
-// Added 2026-12-12 (PL-26 to PL-28), frozen and not proved.
+// Added 2026-12-12 (PL-26 to PL-28), specified and proved.
 pub struct ReturnWait { pub secs: u32, pub run: u64 }
 pub fn sync_returned(last: SyncPhase, now: SyncPhase) -> (returned: bool)
     ensures returned <==> now is Syncing && last is Offline;
@@ -10500,9 +10500,9 @@ timers, or drop their reports (**Not proved**, below).
 
 *Superseded in part on 2026-12-12* by the owner's answer to Q179
 ([D80](architecture.md#decision-records); ledger entry "Poll tally (a
-back-fill asked for again when sync comes back)"; PL-26 to PL-28, frozen
-and not proved): the four moments stand, and the watch is stepped at two
-more, so "not when sync resumes" no longer holds.
+back-fill asked for again when sync comes back)"; PL-26 to PL-28,
+specified and proved that day): the four moments stand, and the watch is
+stepped at two more, so "not when sync resumes" no longer holds.
 
 - `returned`, once for each poll the actor keeps a watch of, each time
   the account's sync state changes and `sync_returned` answers `true`
@@ -10675,7 +10675,7 @@ but a vote asks.
   back-fill has completed.
 - PL-26. A return gives a wait (added 2026-12-12 with PL-27 and PL-28
   for the owner's answer to Q179,
-  [D80](architecture.md#decision-records); frozen, not proved).
+  [D80](architecture.md#decision-records); proved 2026-12-12).
   `sync_returned` answers whether a change of the account's sync state
   is sync coming back after it was offline: exactly when sync runs now
   and had stopped on a network error. A first start, sync running again

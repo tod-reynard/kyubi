@@ -1051,10 +1051,10 @@ pub fn parent_offered(in_child: Option<EditorFacts>, account: AcctRef) -> (offer
         // RL-21. Nothing reported of the child room: not offered.
         in_child is None ==> !offered,
 {
-    // A stub (D77): the code and its proof are the verus-prover's. It reads
-    // its arguments so that the build without Verus has no unused one.
-    let _ = (in_child, account);
-    false
+    match in_child {
+        Some(facts) => facts.account.same(account) && may_edit(facts),
+        None => false,
+    }
 }
 
 /// Decides whether `child` may be added to `space` through `account`, and
@@ -1119,10 +1119,26 @@ pub fn space_add_permit(
         // may do in the child room.
         ask is ChildOnly ==> (r matches Ok(permit) ==> !permit@.parent),
 {
-    // A stub (D77): the code and its proof are the verus-prover's. It reads
-    // its arguments so that the build without Verus has no unused one.
-    let _ = (space, candidates, account, child, in_child, ask);
-    Err(AddRefusal::Space)
+    // RL-15's permit for the edit of the space's children: issued exactly
+    // when the edit is allowed through the account. It names
+    // `m.space.child` alone, so it is only read here, not handed on.
+    if space_edit_permit(space, candidates, account).is_none() {
+        return Err(AddRefusal::Space);
+    }
+    let parent = matches!(ask, ParentAsk::Canonical);
+    if parent && !parent_offered(in_child, account) {
+        return Err(AddRefusal::Parent);
+    }
+    Ok(
+        SpaceAddPermit {
+            account,
+            space,
+            child,
+            parent,
+            _issued: Ghost(candidates@),
+            _in_child: Ghost(in_child),
+        },
+    )
 }
 
 /// Decides which of the accounts [`space_editors`] offers is shown first,
