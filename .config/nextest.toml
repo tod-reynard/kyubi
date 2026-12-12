@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# cargo-nextest's configuration (docs/testing-and-automation.md, Runner).
+# A test that hangs is reported as slow each minute and killed after twenty,
+# so a stuck CI job names its test and ends instead of running for hours.
+# The longest timeout a test sets itself is 600 seconds (kyubi-e2e's tor.rs).
+
+[profile.default]
+retries = 0
+slow-timeout = { period = "60s", terminate-after = 20 }

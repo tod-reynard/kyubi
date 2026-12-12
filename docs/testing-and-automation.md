@@ -258,7 +258,11 @@ sites; this section lists what it catches for testing purposes.
   runs `cargo test --doc` as a second step
   ([research](research/rust-tooling-testing.md#2-testing)).
   Configuration lives in `.config/nextest.toml` with `retries = 0` and a
-  `ci` profile that writes JUnit.
+  limit per test: reported as slow after each minute and killed after
+  twenty, so a test that hangs names itself and ends its job (added
+  2026-12-12, after a CI test job ran 1 hour 40 minutes and its log was
+  lost to the cancellation). The `ci` profile that would write JUnit is
+  not built.
 - **Layout.** Unit tests in `#[cfg(test)] mod tests` at the bottom of
   the file; integration tests in one binary per crate
   (`tests/it/main.rs` with submodules), because each file in `tests/`
