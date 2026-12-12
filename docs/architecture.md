@@ -2246,3 +2246,17 @@ The owner answered on 2026-12-12 (open-questions.md has each answer):
 Reason: the owner's choices. A second state event in another room is
 something the user should choose to send and see named, not a side
 effect of the SDK's call. The selection stays where the user put it.
+
+### D82. The owner's answers of 2026-12-12 to Q158 and Q170: timeline keys and paging (accepted)
+
+The owner answered on 2026-12-12 (open-questions.md has each answer).
+From no selection, `j` selects the oldest row on screen and `k` the
+newest row on screen (Q158, a change of TL-6). The panel steps the
+paging watch again after a page's answer that loaded rows, so loading
+does not stop when the rows arrive before the answer (Q170, a change of
+verification.md §36's reading 10).
+
+Reason: the owner's choices. `j` moves down and `k` up from what the
+user sees, without the jump to the oldest loaded row that made the
+navigator's rule wrong for a timeline; and a page's two messages may
+arrive in either order.
