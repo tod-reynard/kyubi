@@ -1929,6 +1929,24 @@ What M6 built is under Done. What is left of the rules in
       to add no proofs until reference tests show what proofs catch
       beyond them.
 
+- [ ] The owner's answers of 2026-12-12 in the core and the shell
+      ([D78](docs/architecture.md#decision-records); Q114, Q115, Q119,
+      Q136, Q160 in
+      [open-questions.md](docs/open-questions.md#for-the-user)). Spec
+      changes for the verus-specifier, then the verus-prover (D71, D77):
+      LR-4's span of an opaque ID ends at a space or control byte
+      (Q114); EG-16 to EG-20 refuse the two hops Q119 names; NT-2's
+      `spec_shows_body` and the posted text read the two new
+      notification settings (Q136); EG-24's `media_loads` reads whether
+      the item's server is the account's own and the new media setting
+      (Q160). Shell: register the three room-scope settings (names and
+      defaults per D78) in `kyubi-settings`, pass them to the core, and
+      drop the SDK's `device_id`, `curve25519_key` and `ed25519_key`
+      fields in the logging layer, with a pinned test (Q115). Done when
+      each changed component verifies with 0 errors and its ledger
+      entry, the settings are registered and read, and the tests show
+      each answer's behaviour.
+
 ## Testing and automation
 
 - [ ] `kyubi-ctl fixture login`'s matches, for the verus-specifier (M6

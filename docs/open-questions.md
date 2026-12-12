@@ -351,6 +351,12 @@ document in brackets at the end of an entry is the one that raised it.
   less of a malformed ID, or stay as the grammar reads?
   [verification.md, D36]
 
+  *Answered by the user, 2026-12-12:* a span of an opaque room or event
+  ID ends at the first space or control byte, so
+  `failed! retrying in 5s` keeps its text; LR-4 still holds, as each
+  `!x` and `$x` starts a span. A spec change of the redactor for the
+  verus-specifier ([D78](architecture.md#decision-records)).
+
 - **Q115. Device IDs and keys in logs.** matrix-sdk's `warn` events
   carry `device_id`, `curve25519_key` and `ed25519_key` fields. The
   redactor has no category for them
@@ -361,6 +367,11 @@ document in brackets at the end of an entry is the one that raised it.
   account. Add a redactor category (device IDs have no sigil, so it
   would match by field name or by key shape), drop those fields in the
   logging layer, or accept them? [verification.md, D22, D33]
+
+  *Answered by the user, 2026-12-12:* the logging layer drops the
+  `device_id`, `curve25519_key` and `ed25519_key` fields of the SDK's
+  events before they reach the redactor or the ring buffer; no new
+  redactor category ([D78](architecture.md#decision-records)).
 
 - **Q116. The interface typeface.** Bundle a sans and a monospace face,
   or use each platform's system font? The design-language proposals name
@@ -399,6 +410,15 @@ document in brackets at the end of an entry is the one that raised it.
   does. Should any of them be refused? The leak harness relies on an
   `http` to `http` hop to another host being followed.
   [privacy-and-security.md, verification.md]
+
+  *Answered by the user, 2026-12-12:* refuse the first and the third: an
+  `http` hop on a `.onion` host to `http` on another host, and a hop
+  from `host` to `host.` on an isolated slot under `tor-external`. The
+  hop to a `.onion` host by a `direct` or `proxy` client stays followed,
+  since it fails at resolution anyway, and so does an `http` to `http`
+  hop to another host off onion, which the leak harness relies on. A
+  spec change of EG-16 to EG-20 for the verus-specifier
+  ([D78](architecture.md#decision-records)).
 
 - **Q120. Gate delays after a helper restart.** Each Tor account's gate
   waits `gate_open_delay` (TM-10, 2026-12-02), drawn independently per
@@ -554,6 +574,10 @@ document in brackets at the end of an entry is the one that raised it.
   one too, the core gains a third kind whose condition is the focused
   panel alone, and `threads::MarkRead` asks for it. [verification.md]
 
+  *Answered by the user, 2026-12-12:* as assumed: only automatic
+  receipts and typing notices need a permit; `threads::MarkRead`, a
+  deliberate command, sends its receipt without one. No change.
+
 - **Q136. What may a notification show for an encrypted room at
   `notifications.content = full`?** NT-2 leaves it to `content_allowed`,
   which
@@ -575,6 +599,17 @@ document in brackets at the end of an entry is the one that raised it.
   carried only where the sender is named, and a notification that names
   two accounts is cut to the lower of their levels. [verification.md,
   privacy-and-security.md]
+
+  *Answered by the user, 2026-12-12, in part:* both are settings.
+  Whether `full` shows the decrypted text of an encrypted room is a
+  room-scope setting (default: shown), and whether a notification names
+  its room is another (default: not named), so each can be set globally,
+  per profile, per account, per space or per room. `spec_shows_body`
+  reads the first and the posted text reads the second: a spec change
+  for the verus-specifier ([D78](architecture.md#decision-records)).
+  Still open: the two readings this entry asks to confirm (a sender's
+  image only where the sender is named; a notification naming two
+  accounts cut to the lower of their levels).
 
 - **Q137. Do the navigator's tabs list rooms the account is invited
   to?** [ui-and-keyboard.md](ui-and-keyboard.md#navigator) says a tab
@@ -988,6 +1023,17 @@ document in brackets at the end of an entry is the one that raised it.
   room directory; the rule also covers a user's avatar shown outside any
   room and the account's own avatar in the account list. Should those
   load? [privacy-and-security.md, verification.md]
+
+  *Answered by the user, 2026-12-12, in part:* whether media hosted on a
+  server other than the account's own loads without a click is a
+  room-scope setting (default: it loads, as the owner expects it rarely
+  to matter: the homeserver fetches and caches remote media, and does
+  not tell the other server who asked), settable globally, per profile,
+  per account, per space or per room. `media_loads` takes whether the
+  item's server is the account's own and the setting: a spec change for
+  the verus-specifier ([D78](architecture.md#decision-records)). Still
+  open: whether an item of no room (an avatar outside any room, the
+  account's own avatar) waits for a click under `joined`.
 
 - **Q161. Are the attachment action's three readings right?**
   [privacy-and-security.md](privacy-and-security.md#core-and-shell)
