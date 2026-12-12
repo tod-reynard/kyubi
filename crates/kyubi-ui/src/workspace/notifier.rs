@@ -99,6 +99,10 @@ impl Notifier {
             thread: facts.thread,
             sender_name: &facts.sender_name,
             body: &facts.body,
+            // TODO (TODO.md, "The owner's answers of 2026-12-12 in the core
+            // and the shell"): the room's name, once the actor reports it.
+            // With none the core names no room (NT-22).
+            room_name: "",
         };
         let notification =
             match decide_notification(&event, facts.settings, &facts.own, &self.shown) {
@@ -512,6 +516,10 @@ mod tests {
             images: false,
             show_account: true,
             from_own_accounts: false,
+            // These tests are of the rules before NT-21 and NT-22, which
+            // are the two with their settings off.
+            encrypted_text: false,
+            show_room: false,
             muted: false,
             do_not_disturb: false,
         }

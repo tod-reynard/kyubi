@@ -46,8 +46,6 @@ use super::tiling::*;
 #[cfg(verus_only)]
 use super::trace::*;
 #[cfg(verus_only)]
-use super::transfer::*;
-#[cfg(verus_only)]
 use super::util::*;
 #[cfg(verus_only)]
 use super::weights::*;
@@ -903,89 +901,6 @@ pub proof fn lemma_lt31_links_and_marks_name_the_successor(
     if m2.info.contains_key(q) && q != n {
         assert(s.info.contains_key(q));
     }
-}
-
-/// LT-25: a transfer removes exactly the moved panels from the source,
-/// with LT-4's start-panel rule, and every panel that stays keeps its
-/// facts and its group.
-pub proof fn lemma_lt25_transfer_removes_exactly_the_item(
-    m: LayoutModel,
-    m2: LayoutModel,
-    olds: Seq<PanelId>,
-    r: Region,
-    next: nat,
-    next2: nat,
-    start_key: ContextKey,
-    q: PanelId,
-)
-    requires
-        closed_set_post(m, m2, olds, r, next, next2, start_key),
-    ensures
-        m.info.contains_key(q) && olds.contains(q) ==> !m2.info.contains_key(q),
-        m.info.contains_key(q) && !olds.contains(q) ==> m2.info.contains_key(q) && m2.info[q].facts
-            == m.info[q].facts && m2.info[q].group == m.info[q].group,
-        m2.info.contains_key(q) && !m.info.contains_key(q) ==> m2.info[q].facts == start_facts(
-            start_key,
-        ) && next <= q.spec_raw() < next2,
-{
-}
-
-/// LT-25: a transfer adds exactly one panel to the destination for each
-/// moved panel: a fresh `PanelId` from the destination's counter, in tab
-/// order, with the moved panel's facts, all in one tab group, which is
-/// focused. No panel of the destination leaves but a start panel whose
-/// place an arriving panel took, and the others keep their facts and
-/// groups.
-pub proof fn lemma_lt25_transfer_adds_one_panel_each(
-    m: LayoutModel,
-    m2: LayoutModel,
-    facts: Seq<PanelFacts>,
-    news: Seq<PanelId>,
-    h: NodeId,
-    next: nat,
-    i: int,
-    q: PanelId,
-)
-    requires
-        arrived(m, m2, facts, news, h, next),
-        0 <= i < news.len(),
-    ensures
-        news[i].spec_raw() == next + i,
-        !m.info.contains_key(news[i]),
-        m2.info.contains_key(news[i]),
-        m2.info[news[i]].facts == facts[i],
-        m2.info[news[i]].group == h,
-        m2.focus == h,
-        m2.info.contains_key(q) ==> m.info.contains_key(q) || news.contains(q),
-        m.info.contains_key(q) && m.info[q].facts.role !is Start ==> m2.info.contains_key(q)
-            && m2.info[q].facts == m.info[q].facts && m2.info[q].group == m.info[q].group,
-{
-}
-
-/// LT-25: a transfer empties the undo and redo stacks, because an entry
-/// could bring back a panel that now lives in the other window, and the
-/// link it carries for two moved panels joins their new IDs.
-pub proof fn lemma_lt25_transfer_empties_histories_and_carries_links(
-    w: WorkspaceModel,
-    now: LayoutModel,
-    next: nat,
-    src: ISet<Link>,
-    olds: Seq<PanelId>,
-    news: Seq<PanelId>,
-    i: int,
-    j: int,
-)
-    requires
-        0 <= i < olds.len(),
-        0 <= j < olds.len(),
-        src.contains(Link::Filter { from: olds[i], to: olds[j] }),
-    ensures
-        transferred(w, now, next).undo.len() == 0,
-        transferred(w, now, next).redo.len() == 0,
-        transferred(w, now, next).closed == w.closed,
-        carried(src, olds, news).contains(Link::Filter { from: news[i], to: news[j] }),
-{
-    assert(carries(src, olds, news, i, j, Link::Filter { from: news[i], to: news[j] }));
 }
 
 /// The arrangement loaded from a description has the description's nodes,

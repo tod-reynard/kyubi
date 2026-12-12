@@ -941,7 +941,8 @@ LT-46 and MK-2 and MK-3); each is in its ledger entry.
   over.
 - **A copy of a function's inline `ensures` as an open specification
   function is proved from the function unaided**, quantifiers included
-  (`layout::profile::transfer_contract` from `transfer`). It gives
+  (`layout::profile::transfer_contract` from `transfer`, both removed on
+  2026-12-12 with D79; `open_contract` is one that is left). It gives
   lemmas over a contract something to name without changing the proved
   function, and Verus tells when the copy drifts.
 - **A hard property goes into lemmas over contracts, in a file of its

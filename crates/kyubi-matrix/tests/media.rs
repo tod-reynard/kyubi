@@ -154,6 +154,10 @@ fn eg24_an_item_loads_by_the_setting_the_constraint_and_the_membership() {
                                     join_rule,
                                     membership,
                                     kind,
+                                    // The account's own server: EG-24's
+                                    // table says nothing of EG-27.
+                                    own_server: true,
+                                    other_servers: Read::Value(true),
                                     clicked,
                                 };
                                 let by_itself = loads_by_itself(
@@ -186,6 +190,8 @@ fn eg24_the_designs_cases() {
         join_rule: JoinRule::Invite,
         membership,
         kind,
+        own_server: true,
+        other_servers: Read::Value(true),
         clicked,
     };
     let joined = Some(Membership::Joined);

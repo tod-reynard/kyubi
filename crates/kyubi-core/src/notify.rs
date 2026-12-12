@@ -6,7 +6,7 @@
 //! the badge total.
 //!
 //! Component 10 of [verification.md](../../../docs/verification.md),
-//! properties NT-1 to NT-20. The shell gathers plain facts of the event, the
+//! properties NT-1 to NT-24. The shell gathers plain facts of the event, the
 //! settings resolved for its (account, room) and the records of the
 //! notifications already shown, asks [`decide_notification`], and posts
 //! what it returns (D15):
@@ -16,9 +16,12 @@
 //!   account sent unless `notifications.from_own_accounts` allows it, or
 //!   for a thread reply the thread rules do not let through
 //!   ([`reply_notifies`]);
-//! - the answer's text is the message text only at the `full` level and
-//!   outside an encrypted room, and the fixed text "New message" otherwise;
-//!   the sender is named only from the `sender` level up;
+//! - the answer's text is the message text only at the `full` level, and
+//!   for an encrypted room only where `notifications.show_encrypted_text`
+//!   allows it (NT-21), and the fixed text "New message" otherwise; the
+//!   sender is named only from the `sender` level up;
+//! - the room is named only where `notifications.show_room` allows it
+//!   (NT-22);
 //! - one event shows one notification: a second account that receives the
 //!   event is merged into the one already shown, which is then cut to what
 //!   every account it names allows.
@@ -88,10 +91,16 @@ pub closed spec fn spec_shows_sender(level: ContentLevel) -> bool {
     !(level is Generic)
 }
 
-/// NT-2. `content_allowed`, the message text: a notification carries it
-/// only at the `full` level, and never for an encrypted room.
-pub closed spec fn spec_shows_body(level: ContentLevel, encrypted: bool) -> bool {
-    level is Full && !encrypted
+/// NT-2, NT-21. `content_allowed`, the message text: a notification
+/// carries it only at the `full` level, and for an encrypted room only where
+/// `encrypted_text` allows it: `notifications.show_encrypted_text`, as every
+/// account the notification names has it.
+pub closed spec fn spec_shows_body(
+    level: ContentLevel,
+    encrypted: bool,
+    encrypted_text: bool,
+) -> bool {
+    level is Full && (!encrypted || encrypted_text)
 }
 
 /// NT-3. Whether the event's sender is one of the local accounts' users.
@@ -223,6 +232,52 @@ pub closed spec fn spec_merged_images(already: Seq<Shown>, event: u64, n: nat, i
     }
 }
 
+/// NT-4, NT-21. Whether every account allows the text of an encrypted
+/// room: `encrypted_text`, and `notifications.show_encrypted_text` of each
+/// of the first `n` records that names the event.
+pub closed spec fn spec_merged_encrypted_text(
+    already: Seq<Shown>,
+    event: u64,
+    n: nat,
+    encrypted_text: bool,
+) -> bool
+    decreases n,
+{
+    if n == 0 || n > already.len() {
+        encrypted_text
+    } else {
+        let before = spec_merged_encrypted_text(already, event, (n - 1) as nat, encrypted_text);
+        if already[n - 1].event == event {
+            before && already[n - 1].encrypted_text
+        } else {
+            before
+        }
+    }
+}
+
+/// NT-4, NT-22. Whether every account allows the room's name: `show_room`,
+/// and `notifications.show_room` of each of the first `n` records that
+/// names the event.
+pub closed spec fn spec_merged_show_room(
+    already: Seq<Shown>,
+    event: u64,
+    n: nat,
+    show_room: bool,
+) -> bool
+    decreases n,
+{
+    if n == 0 || n > already.len() {
+        show_room
+    } else {
+        let before = spec_merged_show_room(already, event, (n - 1) as nat, show_room);
+        if already[n - 1].event == event {
+            before && already[n - 1].show_room
+        } else {
+            before
+        }
+    }
+}
+
 /// NT-4, NT-7. The record of the event's own account, which the shell keeps
 /// once the notification is shown: what its context allows.
 pub closed spec fn spec_record(ev: EventModel, s: NotifySettings) -> Shown {
@@ -233,15 +288,19 @@ pub closed spec fn spec_record(ev: EventModel, s: NotifySettings) -> Shown {
         content: s.content,
         images: s.images,
         show_account: s.show_account,
+        encrypted_text: s.encrypted_text,
+        show_room: s.show_room,
     }
 }
 
-/// NT-2, NT-4, NT-7, NT-8. The notification for an event its own account
-/// may show: it names the accounts the earlier records name for the event
-/// and then the event's own; its content is cut to the level every one of
-/// them allows; it carries an image only where every one of them allows
-/// images and the sender is named; and it opens the context of the first
-/// account it names.
+/// NT-2, NT-4, NT-7, NT-8, NT-21, NT-22. The notification for an event its
+/// own account may show: it names the accounts the earlier records name for
+/// the event and then the event's own; its content is cut to the level every
+/// one of them allows; it carries the text of an encrypted room only where
+/// every one of them allows that; it names the event's room only where every
+/// one of them allows that and the room has a name; it carries an image only
+/// where every one of them allows images and the sender is named; and it
+/// opens the context of the first account it names.
 pub closed spec fn spec_notification(
     ev: EventModel,
     s: NotifySettings,
@@ -251,6 +310,13 @@ pub closed spec fn spec_notification(
     let accounts = spec_named(already, ev.event, already.len()).push(
         spec_named_of(spec_record(ev, s)),
     );
+    let encrypted_text = spec_merged_encrypted_text(
+        already,
+        ev.event,
+        already.len(),
+        s.encrypted_text,
+    );
+    let show_room = spec_merged_show_room(already, ev.event, already.len(), s.show_room);
     NotificationModel {
         accounts,
         sender: if spec_shows_sender(level) {
@@ -258,10 +324,15 @@ pub closed spec fn spec_notification(
         } else {
             None
         },
-        text: if spec_shows_body(level, ev.encrypted) {
+        text: if spec_shows_body(level, ev.encrypted, encrypted_text) {
             ev.body
         } else {
             spec_fixed_text()
+        },
+        room: if show_room && ev.room_name.len() > 0 {
+            Some(ev.room_name)
+        } else {
+            None
         },
         image: spec_merged_images(already, ev.event, already.len(), s.images) && spec_shows_sender(
             level,
@@ -403,7 +474,8 @@ pub enum ContentLevel {
     Generic,
     /// `sender`: the sender as well.
     Sender,
-    /// `full`: the message text as well, outside encrypted rooms.
+    /// `full`: the message text as well; that of an encrypted room only
+    /// where `notifications.show_encrypted_text` allows it.
     Full,
 }
 
@@ -440,6 +512,9 @@ pub struct EventFacts<'a> {
     pub sender_name: &'a str,
     /// The message text, as a notification could show it.
     pub body: &'a str,
+    /// The name of the event's room, as a notification could show it; empty
+    /// where the room has none.
+    pub room_name: &'a str,
 }
 
 /// An event's facts as the specification reads them.
@@ -464,6 +539,8 @@ pub ghost struct EventModel {
     pub sender_name: Seq<char>,
     /// The message text.
     pub body: Seq<char>,
+    /// The name of the event's room; empty where it has none.
+    pub room_name: Seq<char>,
 }
 
 impl View for EventFacts<'_> {
@@ -481,6 +558,7 @@ impl View for EventFacts<'_> {
             thread: self.thread,
             sender_name: self.sender_name@,
             body: self.body@,
+            room_name: self.room_name@,
         }
     }
 }
@@ -499,6 +577,11 @@ pub struct NotifySettings {
     pub show_account: bool,
     /// `notifications.from_own_accounts`.
     pub from_own_accounts: bool,
+    /// `notifications.show_encrypted_text`: whether the `full` level shows
+    /// the decrypted text of an encrypted room.
+    pub encrypted_text: bool,
+    /// `notifications.show_room`: whether a notification names its room.
+    pub show_room: bool,
     /// Whether the account is muted.
     pub muted: bool,
     /// Whether the account is in do-not-disturb.
@@ -553,6 +636,10 @@ pub struct Shown {
     pub images: bool,
     /// `notifications.show_account` for the account's context.
     pub show_account: bool,
+    /// `notifications.show_encrypted_text` for the account's context.
+    pub encrypted_text: bool,
+    /// `notifications.show_room` for the account's context.
+    pub show_room: bool,
 }
 
 /// A notification as the specification reads it.
@@ -563,6 +650,8 @@ pub ghost struct NotificationModel {
     pub sender: Option<Seq<char>>,
     /// Its text.
     pub text: Seq<char>,
+    /// The room's name, where it is shown.
+    pub room: Option<Seq<char>>,
     /// Whether it carries the sender's image.
     pub image: bool,
     /// The account whose context it opens.
@@ -584,6 +673,9 @@ pub struct Notification<'a> {
     /// The notification's text: the message text where the content level
     /// shows it, and the fixed text "New message" otherwise.
     pub text: &'a str,
+    /// The name of the event's room, where every account the notification
+    /// names allows it and the room has one (NT-22).
+    pub room: Option<&'a str>,
     /// Whether the notification carries the sender's image.
     pub image: bool,
     /// The account, with its room, whose context the notification opens
@@ -605,6 +697,10 @@ impl View for Notification<'_> {
                 None => None,
             },
             text: self.text@,
+            room: match self.room {
+                Some(name) => Some(name@),
+                None => None,
+            },
             image: self.image,
             opens: self.opens,
             record: self.record,
@@ -767,11 +863,18 @@ fn silence(ev: &EventFacts<'_>, s: NotifySettings, own: &[u64]) -> (reason: Opti
 /// - NT-1: a notification is shown only when the push rules say notify,
 ///   notifications are enabled for the context, and the account is neither
 ///   muted nor in do-not-disturb.
-/// - NT-2: the answer's text is the message text only at the `full` level
-///   and outside an encrypted room, and the fixed text "New message"
-///   otherwise; the sender is named only from the `sender` level up. The
-///   level is the lowest of the levels of every account the notification
-///   names.
+/// - NT-2: the answer's text is the message text only at the `full` level,
+///   and the fixed text "New message" otherwise; the sender is named only
+///   from the `sender` level up. The level is the lowest of the levels of
+///   every account the notification names.
+/// - NT-21: at `full`, the text of an encrypted room is shown exactly when
+///   `notifications.show_encrypted_text` is true for every account the
+///   notification names. Outside an encrypted room that setting is not
+///   read.
+/// - NT-22: the answer names the event's room exactly when
+///   `notifications.show_room` is true for every account the notification
+///   names and the room has a name, at every content level. The name is the
+///   event's own `room_name`.
 /// - NT-3: an event a local account's user sent shows nothing unless
 ///   `notifications.from_own_accounts` is true for the context.
 /// - NT-4: a new notification is shown only while none is shown for the
@@ -808,10 +911,36 @@ pub fn decide_notification<'a>(
         !(answer is Silent) ==> forall|i: int|
             0 <= i < already@.len() && (#[trigger] already@[i]).event == ev.event
                 ==> already@[i].account != ev.account,
+        // NT-21, NT-22. A new notification: the text is the event's exactly
+        // at `full` and, for an encrypted room, with the context's own
+        // setting on; the room is named exactly when the context allows it
+        // and the room has a name.
+        answer matches NotifyAnswer::Show(shown) ==> {
+            &&& shown@.text == if s.content is Full && (!ev.encrypted || s.encrypted_text) {
+                ev@.body
+            } else {
+                spec_fixed_text()
+            }
+            &&& shown@.room == if s.show_room && ev@.room_name.len() > 0 {
+                Some(ev@.room_name)
+            } else {
+                None
+            }
+        },
+        // NT-21, NT-22. A merged notification shows neither against the
+        // setting of the event's own context, and names no other room.
+        answer matches NotifyAnswer::Merge(merged) ==> {
+            &&& (ev.encrypted && !s.encrypted_text ==> merged@.text == spec_fixed_text())
+            &&& (!s.show_room ==> merged@.room is None)
+            &&& (merged@.room matches Some(name) ==> name == ev@.room_name && name.len() > 0)
+        },
 {
     if let Some(reason) = silence(ev, s, own) {
         return NotifyAnswer::Silent(reason);
     }
+    // The two flags of NT-21 and NT-22 are a stub (D77): the record holds
+    // fixed values, and the code and its proof are the verus-prover's.
+
     let record = Shown {
         event: ev.event,
         account: ev.account,
@@ -819,6 +948,8 @@ pub fn decide_notification<'a>(
         content: s.content,
         images: s.images,
         show_account: s.show_account,
+        encrypted_text: false,
+        show_room: false,
     };
     let mut accounts: Vec<Named> = Vec::new();
     let mut level = s.content;
@@ -879,6 +1010,8 @@ pub fn decide_notification<'a>(
         accounts,
         sender,
         text,
+        // A stub (D77), as the record's two flags above.
+        room: None,
         image: images && shows_sender,
         opens,
         record,
@@ -1182,8 +1315,9 @@ pub proof fn lemma_nt1_shown_only_when_allowed(
 /// resolved `notifications.content` of the event's context allows. At
 /// `generic` it carries the fixed text "New message", no sender and no
 /// image. At `sender` it may name the sender, and its text is still the
-/// fixed one. Only `full` may carry the message text, and never for an
-/// encrypted room. What is carried is the event's own sender name and text.
+/// fixed one. Only `full` may carry the message text, and for an encrypted
+/// room only with the context's `notifications.show_encrypted_text` on
+/// (NT-21). What is carried is the event's own sender name and text.
 pub proof fn lemma_nt2_content(ev: EventModel, s: NotifySettings, already: Seq<Shown>)
     ensures
         spec_fixed_text() == "New message"@,
@@ -1194,15 +1328,131 @@ pub proof fn lemma_nt2_content(ev: EventModel, s: NotifySettings, already: Seq<S
             already,
         ).image,
         s.content is Sender ==> spec_notification(ev, s, already).text == spec_fixed_text(),
-        ev.encrypted ==> spec_notification(ev, s, already).text == spec_fixed_text(),
-        spec_notification(ev, s, already).text == spec_fixed_text() || (s.content is Full
-            && !ev.encrypted && spec_notification(ev, s, already).text == ev.body),
+        ev.encrypted && !s.encrypted_text ==> spec_notification(ev, s, already).text
+            == spec_fixed_text(),
+        spec_notification(ev, s, already).text == spec_fixed_text() || (s.content is Full && (
+        !ev.encrypted || s.encrypted_text) && spec_notification(ev, s, already).text == ev.body),
         spec_notification(ev, s, already).sender matches Some(name) ==> name == ev.sender_name,
         forall|level: ContentLevel| spec_shows_sender(level) <==> level is Sender || level is Full,
-        forall|level: ContentLevel, encrypted: bool|
-            spec_shows_body(level, encrypted) <==> level is Full && !encrypted,
+        forall|level: ContentLevel, encrypted: bool, encrypted_text: bool|
+            spec_shows_body(level, encrypted, encrypted_text) <==> level is Full && (!encrypted
+                || encrypted_text),
 {
     lemma_merged_level_is_lowest(already, ev.event, already.len(), s.content);
+}
+
+/// NT-21. The text of an encrypted room, as a table and as relations. The
+/// table: at `full` an encrypted room's text is shown with the setting on
+/// and not with it off; a room that is not encrypted shows its text at
+/// `full` under either; and below `full` nothing shows a text. Outside an
+/// encrypted room the setting is not read: the other value gives the same
+/// text. In an encrypted room, the text is the event's exactly when the
+/// event's own context and every record that names the event are at `full`
+/// with the setting on; the hypothesis leaves out an event whose text is
+/// the fixed one, of which the two cannot be told apart.
+pub proof fn lemma_nt21_the_text_of_an_encrypted_room(
+    ev: EventModel,
+    s: NotifySettings,
+    already: Seq<Shown>,
+)
+    ensures
+        spec_shows_body(ContentLevel::Full, true, true),
+        !spec_shows_body(ContentLevel::Full, true, false),
+        spec_shows_body(ContentLevel::Full, false, true),
+        spec_shows_body(ContentLevel::Full, false, false),
+        forall|encrypted: bool, encrypted_text: bool|
+            !spec_shows_body(ContentLevel::Sender, encrypted, encrypted_text) && !spec_shows_body(
+                ContentLevel::Generic,
+                encrypted,
+                encrypted_text,
+            ),
+        !ev.encrypted ==> spec_notification(ev, s, already).text == spec_notification(
+            ev,
+            NotifySettings { encrypted_text: !s.encrypted_text, ..s },
+            already,
+        ).text,
+        ev.encrypted && ev.body != spec_fixed_text() ==> (spec_notification(ev, s, already).text
+            == ev.body <==> s.content is Full && s.encrypted_text && forall|i: int|
+            0 <= i < already.len() && (#[trigger] already[i]).event == ev.event
+                ==> already[i].content is Full && already[i].encrypted_text),
+{
+}
+
+/// NT-22. The room's name. A notification names a room only as the event's
+/// own `room_name`, and never an empty one. It names it exactly when the
+/// room has a name, the event's own context allows it and every record that
+/// names the event allows it. The content level plays no part: the answer
+/// is the same at every level.
+pub proof fn lemma_nt22_the_rooms_name(
+    ev: EventModel,
+    s: NotifySettings,
+    already: Seq<Shown>,
+    level: ContentLevel,
+)
+    ensures
+        spec_notification(ev, s, already).room matches Some(name) ==> name == ev.room_name
+            && name.len() > 0,
+        spec_notification(ev, s, already).room is Some <==> ev.room_name.len() > 0 && s.show_room
+            && forall|i: int|
+            0 <= i < already.len() && (#[trigger] already[i]).event == ev.event
+                ==> already[i].show_room,
+        !s.show_room ==> spec_notification(ev, s, already).room is None,
+        spec_notification(ev, NotifySettings { content: level, ..s }, already).room
+            == spec_notification(ev, s, already).room,
+{
+}
+
+/// NT-21, NT-22 in values, for one event of an encrypted room named "Den"
+/// whose text is "hi", received by two accounts at `full`. The first
+/// account, under the defaults (encrypted text shown, the room not named),
+/// gets a new notification with the text and no room. With the text setting
+/// off it gets the fixed text. With the room setting on it gets the room.
+/// A second account that allows both, merged into a notification whose
+/// first account allowed neither, gets neither.
+pub proof fn lemma_nt21_nt22_in_values(first: AcctRef, second: AcctRef)
+    requires
+        first != second,
+    ensures
+        ({
+            let ev = EventModel {
+                account: first,
+                room: 1,
+                event: 7,
+                sender: 3,
+                encrypted: true,
+                push_notify: true,
+                push_highlight: false,
+                thread: None,
+                sender_name: "Ana"@,
+                body: "hi"@,
+                room_name: "Den"@,
+            };
+            let defaults = NotifySettings {
+                enabled: true,
+                content: ContentLevel::Full,
+                images: false,
+                show_account: true,
+                from_own_accounts: false,
+                encrypted_text: true,
+                show_room: false,
+                muted: false,
+                do_not_disturb: false,
+            };
+            let closed = NotifySettings { encrypted_text: false, ..defaults };
+            let open = NotifySettings { show_room: true, ..defaults };
+            let none = Seq::<Shown>::empty();
+            let kept = seq![spec_record(ev, closed)];
+            let later = EventModel { account: second, room: 2, ..ev };
+            &&& spec_notify(ev, defaults, Seq::empty(), none) is Show
+            &&& spec_notification(ev, defaults, none).text == "hi"@
+            &&& spec_notification(ev, defaults, none).room is None
+            &&& spec_notification(ev, closed, none).text == "New message"@
+            &&& spec_notification(ev, open, none).room == Some("Den"@)
+            &&& spec_notify(later, open, Seq::empty(), kept) is Merge
+            &&& spec_notification(later, open, kept).text == "New message"@
+            &&& spec_notification(later, open, kept).room is None
+        }),
+{
 }
 
 /// NT-2, NT-4. A merged notification reveals no more than any account it
@@ -1229,6 +1479,11 @@ pub proof fn lemma_nt2_merge_respects_every_account(
         !(already[i].content is Full) ==> spec_notification(ev, s, already).text
             == spec_fixed_text(),
         !already[i].images ==> !spec_notification(ev, s, already).image,
+        // NT-21, NT-22. Neither an encrypted room's text nor the room's
+        // name against the setting of an account already named.
+        ev.encrypted && !already[i].encrypted_text ==> spec_notification(ev, s, already).text
+            == spec_fixed_text(),
+        !already[i].show_room ==> spec_notification(ev, s, already).room is None,
 {
     lemma_merged_level_is_lowest(already, ev.event, already.len(), s.content);
     lemma_merged_images_need_all(already, ev.event, already.len(), s.images);
@@ -1313,6 +1568,8 @@ pub proof fn lemma_nt4_names_every_account(ev: EventModel, s: NotifySettings, al
             content: s.content,
             images: s.images,
             show_account: s.show_account,
+            encrypted_text: s.encrypted_text,
+            show_room: s.show_room,
         }),
 {
     lemma_records_are_named(already, ev.event, already.len());

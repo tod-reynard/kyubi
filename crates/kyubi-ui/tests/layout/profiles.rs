@@ -5,15 +5,20 @@
 //! LT-44 to LT-46), from the shell that is to call it. A window belongs to
 //! one profile and shows only that profile's accounts (D37): the tests
 //! keep their own table of which account is in which profile, written
-//! apart from the specification, and check `admits`, `open_within` and
-//! `transfer_within` against it, then walk random edits over three windows
-//! and look for a panel of another profile's account after each one.
-//! `kyubi-ui` still calls plain `open`, and no window is moved between yet.
+//! apart from the specification, and check `admits` and `open_within`
+//! against it, then walk random edits over three windows and look for a
+//! panel of another profile's account after each one. `kyubi-ui` still
+//! calls plain `open`.
+//!
+//! Since 2026-12-12 (D79) a workspace holds its profile, so each window
+//! here is made with its own and `open_within` is not handed one; and no
+//! edit moves a panel between windows, so the tests of `transfer_within`
+//! went with it. The checked edits and loaders that LT-48 to LT-51 add are
+//! not tested here yet (TODO.md).
 
 use kyubi_core::layout::{
-    AccountHome, AcctRef, Axis, ContextKey, Dest, EditError, Layout, NodeView, OpenKind,
-    PanelAccounts, PanelFacts, PanelId, PanelRole, ProfileError, ProfileRef, Region, Side,
-    TransferItem, admits,
+    AccountHome, AcctRef, Axis, ContextKey, EditError, Layout, NodeView, OpenKind, PanelAccounts,
+    PanelFacts, PanelId, PanelRole, ProfileError, ProfileRef, Side, admits,
 };
 
 const START: u64 = 1;
@@ -145,11 +150,11 @@ fn lt44_admits_follows_the_registrys_rows() {
 #[test]
 fn lt44_open_within_refuses_another_profiles_account() {
     let rows = homes();
-    let mut layout = Layout::single(ContextKey::new(START));
+    let mut layout = Layout::single(ContextKey::new(START), ProfileRef::new(P));
     let from = layout.focused_panel();
     let mine = timeline(100, Some(A1));
     let opened = layout
-        .open_within(from, mine, OpenKind::Target, &rows, ProfileRef::new(P))
+        .open_within(from, mine, OpenKind::Target, &rows)
         .expect("an account of the window's profile opens");
     assert_eq!(layout.facts(opened), Some(mine));
 
@@ -161,17 +166,16 @@ fn lt44_open_within_refuses_another_profiles_account() {
             timeline(context, Some(choice)),
             OpenKind::Beside(Axis::Horizontal, Side::After),
             &rows,
-            ProfileRef::new(P),
         );
         assert_eq!(refused, Err(ProfileError::OtherProfile), "account {choice}");
         assert_eq!(picture(&layout), before, "a refused open changes nothing");
     }
     // The same panels are welcome where their account is at home.
-    let mut other = Layout::single(ContextKey::new(START));
+    let mut other = Layout::single(ContextKey::new(START), ProfileRef::new(Q));
     let from = other.focused_panel();
     let theirs = timeline(101, Some(B1));
     let opened = other
-        .open_within(from, theirs, OpenKind::Target, &rows, ProfileRef::new(Q))
+        .open_within(from, theirs, OpenKind::Target, &rows)
         .expect("an account of the other profile opens in its own window");
     assert_eq!(other.facts(opened), Some(theirs));
 }
@@ -181,37 +185,19 @@ fn lt44_open_within_refuses_another_profiles_account() {
 #[test]
 fn lt44_open_within_passes_opens_refusals_on() {
     let rows = homes();
-    let mut layout = Layout::single(ContextKey::new(START));
+    let mut layout = Layout::single(ContextKey::new(START), ProfileRef::new(P));
     let from = layout.focused_panel();
     let opened = layout
-        .open_within(
-            from,
-            timeline(100, Some(A1)),
-            OpenKind::Target,
-            &rows,
-            ProfileRef::new(P),
-        )
+        .open_within(from, timeline(100, Some(A1)), OpenKind::Target, &rows)
         .expect("the first panel opens");
     let closed = layout.close(opened);
     assert_eq!(closed.err(), None, "the panel closes");
     // `opened` no longer names a panel: `open` answers `Stale`.
-    let stale = layout.open_within(
-        opened,
-        timeline(104, Some(A2)),
-        OpenKind::Target,
-        &rows,
-        ProfileRef::new(P),
-    );
+    let stale = layout.open_within(opened, timeline(104, Some(A2)), OpenKind::Target, &rows);
     assert_eq!(stale, Err(ProfileError::Edit(EditError::Stale)));
     // For a panel of another profile the answer is the profile's, also
     // from a stale opener.
-    let foreign = layout.open_within(
-        opened,
-        timeline(105, Some(B1)),
-        OpenKind::Target,
-        &rows,
-        ProfileRef::new(P),
-    );
+    let foreign = layout.open_within(opened, timeline(105, Some(B1)), OpenKind::Target, &rows);
     assert_eq!(foreign, Err(ProfileError::OtherProfile));
 }
 
@@ -220,7 +206,7 @@ fn lt44_open_within_passes_opens_refusals_on() {
 /// arrive by plain `insert`, as a window whose registry rows have since
 /// changed would hold them.
 fn window_with(choices: &[Option<u32>], first_context: u64) -> (Layout, Vec<PanelId>) {
-    let mut layout = Layout::single(ContextKey::new(START));
+    let mut layout = Layout::single(ContextKey::new(START), ProfileRef::new(P));
     let start = layout.focused_panel();
     let group = layout
         .group_of(start)
@@ -241,111 +227,6 @@ fn window_with(choices: &[Option<u32>], first_context: u64) -> (Layout, Vec<Pane
     (layout, panels)
 }
 
-/// LT-44: `transfer_within` moves a panel into a window of its account's
-/// profile, with its facts, and refuses to move it into a window of
-/// another profile, leaving both windows as they were. Panels that name no
-/// account, or all, move anywhere.
-#[test]
-fn lt44_transfer_within_refuses_another_profiles_window() {
-    let rows = homes();
-    for choice in ACCOUNTS {
-        for to_profile in [P, Q] {
-            let (mut source, panels) = window_with(&[choice, Some(A2)], 200);
-            let mut dest = Layout::single(ContextKey::new(START));
-            let before = (picture(&source), picture(&dest));
-            let moved = source.transfer_within(
-                TransferItem::Panel(panels[0]),
-                &mut dest,
-                Dest::Region(Region::Centre),
-                &rows,
-                ProfileRef::new(to_profile),
-            );
-            let named = accounts(choice);
-            if belongs(named, to_profile) {
-                let moved = moved.expect("an admitted panel moves");
-                assert_eq!(moved.panels.len(), 1);
-                let (old, new) = moved.panels[0];
-                assert_eq!(old, panels[0]);
-                assert_eq!(source.facts(old), None, "the panel left its window");
-                assert_eq!(dest.facts(new), Some(timeline(200, choice)));
-            } else {
-                assert_eq!(
-                    moved.map(|t| t.panels.len()),
-                    Err(ProfileError::OtherProfile),
-                    "{named:?} into profile {to_profile}"
-                );
-                assert_eq!((picture(&source), picture(&dest)), before);
-            }
-        }
-    }
-}
-
-/// LT-44: a group moves whole or not at all: one panel of another
-/// profile's account in it refuses the group, wherever in the group it is.
-#[test]
-fn lt44_a_group_with_one_stranger_does_not_move() {
-    let rows = homes();
-    for stranger_at in 0..3 {
-        let mut choices = [Some(A1), Some(A2), None];
-        choices[stranger_at] = Some(B1);
-        let (mut source, panels) = window_with(&choices, 300);
-        let group = source.group_of(panels[0]).expect("the panel is in a group");
-        let mut dest = Layout::single(ContextKey::new(START));
-        let before = (picture(&source), picture(&dest));
-        let moved = source.transfer_within(
-            TransferItem::Group(group),
-            &mut dest,
-            Dest::Region(Region::Right),
-            &rows,
-            ProfileRef::new(P),
-        );
-        assert_eq!(
-            moved.map(|t| t.panels.len()),
-            Err(ProfileError::OtherProfile),
-            "the stranger at tab {stranger_at}"
-        );
-        assert_eq!((picture(&source), picture(&dest)), before);
-    }
-    // Without the stranger the group moves, in order.
-    let (mut source, panels) = window_with(&[Some(A1), Some(A2), None], 300);
-    let group = source.group_of(panels[0]).expect("the panel is in a group");
-    let mut dest = Layout::single(ContextKey::new(START));
-    let moved = source
-        .transfer_within(
-            TransferItem::Group(group),
-            &mut dest,
-            Dest::Region(Region::Right),
-            &rows,
-            ProfileRef::new(P),
-        )
-        .expect("a group of the profile's own accounts moves");
-    let olds: Vec<PanelId> = moved.panels.iter().map(|(old, _)| *old).collect();
-    assert_eq!(olds, panels);
-    let none: [(u64, PanelFacts); 0] = [];
-    assert_eq!(strangers(&dest, P), none);
-}
-
-/// LT-44: an item that cannot leave is refused for that reason, before the
-/// profile is asked: `transfer`'s first refusals come first.
-#[test]
-fn lt44_an_item_that_cannot_leave_is_refused_as_before() {
-    let rows = homes();
-    let mut source = Layout::single(ContextKey::new(START));
-    let start = source.focused_panel();
-    let mut dest = Layout::single(ContextKey::new(START));
-    let moved = source.transfer_within(
-        TransferItem::Panel(start),
-        &mut dest,
-        Dest::Region(Region::Centre),
-        &rows,
-        ProfileRef::new(Q),
-    );
-    assert_eq!(
-        moved.map(|t| t.panels.len()),
-        Err(ProfileError::Edit(EditError::StartPanel))
-    );
-}
-
 /// A small generator: the same numbers on every run.
 struct Dice(u64);
 
@@ -361,10 +242,10 @@ impl Dice {
     }
 }
 
-/// LT-45, LT-46: over random runs of opens, transfers, closes, undos,
-/// redos, reopens and jumps in two windows of profile `P` and one of `Q`,
-/// with every opened and moved panel behind the profile check, no window
-/// ever holds a panel bound to an account of another profile. Since undo,
+/// LT-45, LT-46: over random runs of opens, closes, undos, redos, reopens
+/// and jumps in two windows of profile `P` and one of `Q`, with every
+/// opened panel behind the profile check, no window ever holds a panel
+/// bound to an account of another profile. Since undo,
 /// redo, reopening and the jump list bring panels back from the
 /// workspace's histories, that covers what the histories hold as well.
 /// A refusal for the profile leaves the windows as they were.
@@ -373,18 +254,13 @@ fn lt45_no_window_ever_holds_another_profiles_account() {
     let rows = homes();
     let profiles = [P, P, Q];
     let mut refused = 0_u32;
-    let mut moved = 0_u32;
     for seed in 0..40_u64 {
         let mut dice = Dice(seed);
-        let mut windows = [
-            Layout::single(ContextKey::new(START)),
-            Layout::single(ContextKey::new(START)),
-            Layout::single(ContextKey::new(START)),
-        ];
+        let mut windows = profiles
+            .map(|profile| Layout::single(ContextKey::new(START), ProfileRef::new(profile)));
         let mut next_context = 1000_u64;
         for step in 0..120 {
             let at = dice.roll(3);
-            let window = ProfileRef::new(profiles[at]);
             match dice.roll(9) {
                 0..=3 => {
                     let choice = ACCOUNTS[dice.roll(ACCOUNTS.len())];
@@ -403,7 +279,7 @@ fn lt45_no_window_ever_holds_another_profiles_account() {
                     let facts = timeline(context, choice);
                     let before = picture(&windows[at]);
                     let from = windows[at].focused_panel();
-                    let answer = windows[at].open_within(from, facts, kind, &rows, window);
+                    let answer = windows[at].open_within(from, facts, kind, &rows);
                     let admitted = belongs(facts.accounts, profiles[at]);
                     assert_eq!(
                         answer == Err(ProfileError::OtherProfile),
@@ -414,41 +290,6 @@ fn lt45_no_window_ever_holds_another_profiles_account() {
                     if !admitted {
                         refused += 1;
                         assert_eq!(picture(&windows[at]), before);
-                    }
-                }
-                4..=5 => {
-                    let to = (at + 1 + dice.roll(2)) % 3;
-                    let panels = windows[at].panels();
-                    let pick = panels[dice.roll(panels.len())];
-                    let item = match windows[at].group_of(pick) {
-                        Some(group) if dice.roll(3) == 0 => TransferItem::Group(group),
-                        _ => TransferItem::Panel(pick),
-                    };
-                    let before = (picture(&windows[at]), picture(&windows[to]));
-                    let (low, high) = windows.split_at_mut(at.max(to));
-                    let (source, dest) = if at < to {
-                        (&mut low[at], &mut high[0])
-                    } else {
-                        (&mut high[0], &mut low[to])
-                    };
-                    let answer = source.transfer_within(
-                        item,
-                        dest,
-                        Dest::Region(Region::Centre),
-                        &rows,
-                        ProfileRef::new(profiles[to]),
-                    );
-                    match answer {
-                        Ok(_) => moved += 1,
-                        Err(ProfileError::OtherProfile) => {
-                            refused += 1;
-                            assert_eq!(
-                                (picture(&windows[at]), picture(&windows[to])),
-                                before,
-                                "seed {seed} step {step}: a refused transfer changes nothing"
-                            );
-                        }
-                        Err(ProfileError::Edit(_)) => {}
                     }
                 }
                 6 => {
@@ -482,7 +323,6 @@ fn lt45_no_window_ever_holds_another_profiles_account() {
         }
     }
     assert!(refused > 100, "the profile check refused often: {refused}");
-    assert!(moved > 100, "panels moved between windows often: {moved}");
 }
 
 /// LT-46: when an account moves to another profile, `close_account` in a

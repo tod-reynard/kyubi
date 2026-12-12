@@ -187,6 +187,41 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       ruleset, or a ruleset that admits the squashed commit is designed,
       probed and turned on, with its evidence.
 
+- [ ] Review what the specifications for the owner's answers of 2026-12-12
+  read where the answers were silent (M6 task 2D). Each reading is
+  listed in its section of [verification.md](docs/verification.md) "for
+  the owner to confirm", and no reading is in behaviour until its
+  property is proved:
+  - [Q263](docs/open-questions.md#for-the-user), hint rows
+    ([§15](docs/verification.md#15-keyboard-tools), KT-19): a chain of
+    overlapping targets is one row, edges that touch do not overlap, a
+    target of no height, and the order of targets with one left edge.
+  - [Q264](docs/open-questions.md#for-the-user), redirect hops and media
+    ([§13](docs/verification.md#redirect-hops), EG-25 to EG-27): a plain
+    hop from one onion host to another is refused, the trailing dot
+    counts on every isolated slot and not for the slot's own key, a
+    setting that cannot be read holds another server's media back, and
+    the account's own server is its user ID's server name, byte for
+    byte.
+  - [Q265](docs/open-questions.md#for-the-user), notifications
+    ([§10](docs/verification.md#10-notification-decision), NT-21 to
+    NT-24): a merged notification takes the stricter of each setting,
+    the room is named at every content level and in the title, and a
+    room of unknown encryption follows the setting as an encrypted one
+    does.
+  - [Q266](docs/open-questions.md#for-the-user), the log redactor
+    ([§6](docs/verification.md#6-log-redactor), LR-9): a room ID with a
+    domain still spans a localpart with spaces, bytes from `0x80` up
+    belong to a span, and punctuation does not end one.
+  - [Q267](docs/open-questions.md#for-the-user), the layout
+    ([§1](docs/verification.md#1-workspace-and-layout-tree), LT-48 to
+    LT-51): a loader refuses a whole session for one panel of an account
+    not at home and drops nothing, the rows stay an argument, and the
+    plain edits and loaders stay public beside the checked ones.
+
+  Done when each is confirmed or changed, with the change recorded in
+  its document and, where a specification changes, in a ledger entry.
+
 ## Workspace
 
 - [ ] An account still starting at exit.
@@ -1322,6 +1357,14 @@ What M6 built is under Done. What is left of the rules in
     `replace_context`, `open_thread_tab`, the loaders), and that every
     edit keeps a workspace confined.
 
+  The owner answered Q195 on 2026-12-12
+  ([D79](docs/architecture.md#decision-records)), and the specifier's
+  part is frozen as LT-48 to LT-51 (the item "The owner's answers to
+  Q145 and Q195 in the core and the shell", below, says what is left).
+  `transfer` and `transfer_within` are gone, so the shell's part has no
+  `workspace::MoveToWindow`; `open_within` takes the rows alone, and
+  `Layout::single` and the loaders take the window's profile.
+
 - [ ] Removing an account, and the marker colour after it
   ([accounts-and-crypto.md](docs/accounts-and-crypto.md#account-markers)).
   Until an account was removed, each account's registry `order` (ST-7:
@@ -1841,6 +1884,129 @@ What M6 built is under Done. What is left of the rules in
       `the_sdks_device_id_and_key_fields_are_dropped`, which pins the
       three names).
 
+      Redirect hops and media, specified and frozen on 2026-12-12
+      ([verification.md §13](docs/verification.md#redirect-hops), EG-25
+      to EG-27; ledger entry "Network decisions (two more refused hops,
+      another server's media)"): `HopRefusals` has a fifth flag,
+      `off_onion`; an isolated slot's `other_host` counts trailing dots;
+      `MediaItem` holds `own_server` and `other_servers`; and
+      `own_media_server` is new. Not proved: `redirect_hop` and
+      `media_loads` still answer by the old rules, and
+      `own_media_server` is a stub that answers no. Left: for the
+      verus-prover, the three bodies and the lemmas, then the mutants
+      the ledger entry plans. For the shell: the setting
+      `privacy.media.autoload_other_servers` (**`true`**, `false`; room
+      scope; `replace`; ordered `false` ⊑ `true`) in `kyubi-settings`
+      and in configuration.md's registry; `kyubi-net`'s `HopRefused`
+      naming the fifth rule, since a hop refused by it alone has no rule
+      in its text today; and the media fetch passing the item's server
+      and the setting, which nothing does yet (`media_loads` has no
+      caller outside tests). Then the tests of the next item, and the
+      owner's word on the readings
+      ([Q264](docs/open-questions.md#for-the-user)).
+
+      Notifications, specified and frozen on 2026-12-12
+      ([verification.md §10](docs/verification.md#10-notification-decision),
+      NT-21 to NT-24; ledger entry "Notification decision (the text of
+      an encrypted room and the room's name are settings)"):
+      `spec_shows_body` takes the setting, `NotifySettings` and `Shown`
+      hold `encrypted_text` and `show_room`, `EventFacts` holds
+      `room_name`, a `Notification` holds `room`, `NotifyReads` holds
+      the two reads, and `posted_text`'s title holds the room. Not
+      proved: `decide_notification` still shows no text of an encrypted
+      room and names no room, `settings_as_read` reads neither setting
+      and fills in fixed values, and `posted_text` writes no room. Left:
+      for the verus-prover, the three bodies and the lemmas, then the
+      mutants the ledger entry plans. For the shell: the settings
+      `notifications.show_encrypted_text` (**`true`**, `false`; room
+      scope; `replace`; ordered `false` ⊑ `true`) and
+      `notifications.show_room` (**`false`**, `true`; room scope;
+      `replace`; ordered `false` ⊑ `true`) in `kyubi-settings` and in
+      configuration.md's registry; the actor's lookup reading both,
+      where `kyubi-matrix`'s `account/notify.rs` passes each as absent
+      today; and the room's name reported by the actor and passed by
+      `kyubi-ui`'s notifier, which passes an empty one today. Two design
+      passages still state the rule before the answer and change with
+      the behaviour: accounts-and-crypto.md ("no content for encrypted
+      rooms") and item 4 of the notification egress review in
+      privacy-and-security.md ("never an encrypted room's text"), a
+      review (D16) to make again before the shell passes the setting.
+      Tests that pin the old rule through the whole path, such as the
+      notifier's
+      `an_encrypted_room_never_carries_the_text`, run with the setting
+      off and need a twin with it on. Then the tests of the item after
+      next, and the owner's word on the readings
+      ([Q265](docs/open-questions.md#for-the-user)).
+
+      The log redactor, specified and frozen on 2026-12-12
+      ([verification.md §6](docs/verification.md#6-log-redactor), LR-9;
+      ledger entry "Log redactor (where an opaque ID's span ends)"):
+      `free_ok` and `is_residue` read `opaque_span_ok`, the span of an
+      opaque ID that ends at the first space or control byte. `find` and
+      `apply` keep their signatures and contracts, so the shell changes
+      nothing. Not proved: `find` still takes the text after a `!` or a
+      `$` up to the next NUL. Left: for the verus-prover,
+      `longest_opaque` and `longest_free` (at a `!` the longer of a room
+      ID with a domain and the span), the no-residue proof in
+      `redact/residue.rs` and the seven lemmas of LR-9, then the mutants
+      the ledger entry plans. Then the test of the third item from here,
+      and the owner's word on
+      [Q266](docs/open-questions.md#for-the-user).
+
+- [ ] Tests of the two refused hops and of another server's media that
+      do not come from the specification (EG-25 to EG-27,
+      [D77](docs/architecture.md#decision-records)), by neither Verus
+      role. Wanted, for the hops, beside `kyubi-net`'s redirect tests: a
+      table of hosts (two onion hosts, one of them also with a trailing
+      dot and in capitals, two clear-web hosts, one also with a trailing
+      dot) under both schemes and every kind of route, each pair's
+      answer against the answer to
+      [Q119](docs/open-questions.md#for-the-user) written as code, with
+      the leak harness's `http` to `http` hop and a `direct` client's
+      hop to an onion host followed. For media, in `kyubi-matrix`'s
+      `tests/media.rs`: every item of its table under each `own_server`
+      and each reading of the setting against "held back exactly when
+      another server's and not read as on", and `own_media_server` over
+      pairs of names, an empty one, one in capitals and one with a port
+      among them. Done when the tests fail on the bodies of the frozen
+      spec, which still answer by the old rules, pass on the proved
+      ones, and the row in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      says so.
+
+- [ ] Tests of the two notification settings that do not come from the
+      specification (NT-21 to NT-24,
+      [D77](docs/architecture.md#decision-records)), by neither Verus
+      role. Wanted, in `kyubi-matrix`'s `tests/notify.rs`: the table of
+      NT-2 again with `notifications.show_encrypted_text` on and off,
+      against the answer to [Q136](docs/open-questions.md#for-the-user)
+      written as code; the room named or not under each
+      `notifications.show_room`, each content level and an empty name;
+      two accounts that receive one event under every pair of the two
+      settings, with the text and the room shown only where both allow;
+      each of the two reads as a value, failed and absent through
+      `settings_as_read`; and `posted_text`'s title with a room, with
+      and without labels. Done when the tests fail on the bodies of the
+      frozen spec, pass on the proved ones, and the row in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      says so.
+
+- [ ] A test of where an opaque ID's span ends that does not come from
+      the specification (LR-9,
+      [D77](docs/architecture.md#decision-records)), by neither Verus
+      role. Wanted, beside the log corpus of the `kyubi` binary: values
+      with a `!` or a `$` before a space, before each control byte, at
+      the end of the value and before a visible byte; opaque IDs of
+      every length up to 255 bytes and beyond; bytes from `0x80` up
+      after a sigil; and room IDs with a domain whose localpart holds a
+      space; each against the spans worked out with the standard
+      library's searches, and `failed! retrying in 5s` coming out as it
+      went in. Done when the test fails on the frozen spec's `find`,
+      which still spans to the next NUL, passes on the proved one, and
+      the row in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      says so.
+
 - [ ] The owner's answers to Q145 and Q195 in the core and the shell
       ([D79](docs/architecture.md#decision-records)). Spec changes for
       the verus-specifier, then the verus-prover (D71, D77): KT-5 orders
@@ -1853,6 +2019,82 @@ What M6 built is under Done. What is left of the rules in
       when KT-5 and the layout properties verify with 0 errors and their
       ledger entries, and tests show a row-ordered hint labelling and a
       refused panel of another profile.
+
+      Hint rows, specified and frozen on 2026-12-12
+      ([verification.md §15](docs/verification.md#15-keyboard-tools),
+      KT-19; ledger entry "Keyboard tools (hint rows)"): `reads_before`
+      orders by rows, `HintTarget` holds the bottom edge, and `kyubi-ui`
+      passes it (`workspace/hints.rs`). Not proved: `hint_labels` still
+      orders by the top edge and then the left edge. Left: for the
+      verus-prover, the private `comes_before` and `reading_order` by
+      rows and the four lemmas of KT-19, then the mutants the ledger
+      entry plans; the test of the next item; and the owner's word on
+      the readings ([Q263](docs/open-questions.md#for-the-user)).
+
+      The layout, specified and frozen on 2026-12-12
+      ([verification.md §1](docs/verification.md#1-workspace-and-layout-tree),
+      LT-48 to LT-51; ledger entry "Workspace and layout tree (the
+      workspace holds its profile)"): a `Layout` holds its profile, which
+      `single`, `from_nested`, `prune` and `restore_session` take;
+      `transfer`, `transfer_within` and LT-25 are gone; `open_within`
+      reads the workspace's profile; and `insert_within`,
+      `split_within`, `replace_context_within`,
+      `open_thread_tab_within`, `from_nested_within`, `prune_within`,
+      `apply_layout_within` and `restore_session_within` are new. Not
+      proved: those eight are stubs that refuse everything, and the
+      lemmas of LT-49 to LT-51 have no proof. Left: for the
+      verus-prover, the eight bodies and the lemmas, then the mutants
+      the ledger entry plans. For the shell: `kyubi-ui` makes every
+      workspace with `ProfileRef::new(0)` today
+      (`workspace.rs`), and is to make each with its window's profile;
+      its calls of `open`, `insert`, `split`, `replace_context`,
+      `open_thread_tab` and the loaders go through the checked forms
+      with the registry's rows, after which the plain forms become
+      private to the crate, since until then the core does not enforce
+      that a panel's account enters only through a check; and
+      ui-and-keyboard.md still binds `space m w`
+      (`workspace::MoveToWindow`) and `ctrl-w shift-t`, and lists
+      dragging a tab out of the window, with no edit behind them since
+      D79. Then the tests of the item after next, and the owner's word
+      on the readings ([Q267](docs/open-questions.md#for-the-user)).
+
+- [ ] A test of hint rows that does not come from the specification
+      (KT-19, [D77](docs/architecture.md#decision-records)), by neither
+      Verus role. `kyubi-ui`'s `hint_tests` checks the order of
+      `hint_labels` against a sort by top and left edge, over targets
+      whose rows do not overlap, so it cannot tell the row rule from the
+      old one. Wanted: the order of `hint_labels` over random targets
+      with heights against rows grouped apart from the core's
+      definition, by sorting the targets by top edge and merging extents
+      that overlap, then by left edge within a row; and the cases of
+      [Q263](docs/open-questions.md#for-the-user) by hand: the two
+      targets of Q145 whose tops differ by a pixel, a staircase, a tall
+      target beside two stacked ones, edges that touch, and a target of
+      no height. Done when the test is in `hint_tests`, fails on the
+      order by top and left edge, passes on the proved function, and its
+      row in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      says so.
+
+- [ ] Tests of the checked edits and loaders of the layout that do not
+      come from the specification (LT-48 to LT-51,
+      [D77](docs/architecture.md#decision-records)), by neither Verus
+      role. `kyubi-ui`'s `tests/layout/profiles.rs` checks `admits` and
+      `open_within` against its own table of homes, and since D79 makes
+      each window with its profile. Wanted there: each of
+      `insert_within`, `split_within`, `replace_context_within` and
+      `open_thread_tab_within` against that table, for every kind of
+      panel, with the plain edit's refusals passed on and the profile
+      asked first; the random runs with all five checked edits; each
+      checked loader over descriptions built by hand, with a panel of
+      another profile's account in each region, among the pruned panels,
+      in a region `restore_session` replaces and in an unused fallback,
+      and as the carried panel of `apply_layout_within`; and that every
+      workspace made keeps the profile it was made with through every
+      edit. Done when the tests fail on the stubs of the frozen spec,
+      pass on the proved functions, and the row in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      says so.
 
 - [ ] The owner's answers to Q138, Q140, Q161, Q162, Q179, Q186 and Q187
       in the core and the shell

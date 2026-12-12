@@ -789,7 +789,7 @@ each row:
 | `open(from, key, info, kind)` | Applies the rules in [Where an open lands](#where-an-open-lands) and returns the workspace with the plan carried out, plus the `PanelId` that was focused, revealed or created. `kind` is `Target`, `Preview`, `Beside(axis, side)` or `Thread`. `info` carries the new panel's role and account facts. |
 | `replace_context(panel, key, info)` | Send-as (`composer::SwitchAccount`). If a panel with `key` is already open, it is focused and nothing else changes. Otherwise a new panel with `key` takes `panel`'s place, in its group and at its tab index, `panel` closes, and every link `panel` was an end of, its thread place included, now names the new panel, which also takes over its preview or thread mark. Returns the new `PanelId`. |
 | `close_account(acct)` | Closes every panel whose `accounts` is `One(acct)`, by `close`'s rules, removes `acct`'s entries from `closed` and `jumps`, and empties `undo` and `redo`, so nothing brings a panel of the removed account back. `kyubi-ui` runs it in every window when an account is removed ([accounts-and-crypto.md](accounts-and-crypto.md#removing-an-account)). |
-| `transfer(item, to, dest)` | Moves a panel, or a whole group with `move_group`'s rules, into another window's workspace at `dest`. Both workspaces are inputs and outputs. Each moved panel gets a fresh `PanelId` from the destination's counter, and the map from old to new IDs is returned so `kyubi-ui` can re-key the entities. Links between panels that move together are carried; every other link a moved panel is an end of is removed, and the result says when that cleared a thread place, for the status line. Both workspaces' `undo` and `redo` are cleared, because an undo entry could otherwise bring back a panel that now lives in the other window. Since 2026-12-07 the public edit is `transfer_within(item, to, dest, homes, window)`, which first asks whether every moved panel's account is at home in the destination window's profile and refuses with `OtherProfile` otherwise ([verification.md §1](verification.md#1-workspace-and-layout-tree), LT-44; D37). |
+| `transfer(item, to, dest)` | Moves a panel, or a whole group with `move_group`'s rules, into another window's workspace at `dest`. Both workspaces are inputs and outputs. Each moved panel gets a fresh `PanelId` from the destination's counter, and the map from old to new IDs is returned so `kyubi-ui` can re-key the entities. Links between panels that move together are carried; every other link a moved panel is an end of is removed, and the result says when that cleared a thread place, for the status line. Both workspaces' `undo` and `redo` are cleared, because an undo entry could otherwise bring back a panel that now lives in the other window. Since 2026-12-07 the public edit is `transfer_within(item, to, dest, homes, window)`, which first asks whether every moved panel's account is at home in the destination window's profile and refuses with `OtherProfile` otherwise ([verification.md §1](verification.md#1-workspace-and-layout-tree), LT-44; D37). *Withdrawn on 2026-12-12 ([D79](architecture.md#decision-records)): a panel never moves between windows, and the core has neither edit.* |
 | `focus_dock(dock)`, `toggle_dock_focus()` | `focus_dock` focuses the dock's first group in `mru`, else its first group in reading order, showing the dock if hidden. It fails with `EmptyDock` on a dock with no panels. The toggle goes from the centre to the dock whose group comes first in `mru`; with none in `mru`, to the first non-empty dock in the order left, right, bottom; with every dock empty it fails with `NoDock`. From a dock it goes back to the centre's first group in `mru`, else the centre's first in reading order. |
 | `set_dock_visibility(dock, visibility)`, `resize_dock(dock, delta)` | Change a dock's visibility, or its size clamped to between its minimum and `DOCK_MAX`. Neither touches any tree. Hiding the dock that holds focus moves focus to the centre's most recent group. |
 | `link(link)`, `unlink(link)`, `clear_links(panel)`, `clear_incoming(group)` | Edit the link graph. A `Target` link replaces its source's previous one and fails with `NotNavigation` unless the source is a navigation panel or a timeline (whose target is its thread place), and with `SelfTarget` when `to` is the group that holds the source. Changing a navigation panel's target ends its preview. A `Filter` link fails with `Cycle` when it would close a cycle and with `Incompatible` for a pair the views do not support, an account-list link to a one-account panel included. `space l f` on an existing filter link calls `unlink`. `clear_incoming` removes the target links that name `group` (`space l shift-c`). |
@@ -2252,12 +2252,18 @@ so that any item on screen is two or three keystrokes away:
   `max(1, ceil(log_k n))`, so a single target still gets a one-letter
   label. Labels of equal length are prefix-free, so a label completes
   the moment its last letter is typed. They are assigned in reading
-  order, which the core takes as it is defined for tab groups: by the
-  top edge of a target's bounds, then by its left edge
-  ([Q145](open-questions.md#for-the-user)). Assignment is a `kyubi-core`
-  function over target IDs, integer bounds and the alphabet (D15). Its
-  property: every target gets exactly one label, and the labels are
-  distinct and of length `max(1, ceil(log_k n))`
+  order by rows ([D79](architecture.md#decision-records), the owner's
+  answer to [Q145](open-questions.md#for-the-user) of 2026-12-12):
+  targets whose vertical extents overlap read as one row, rows go top to
+  bottom, and targets go left to right within a row
+  ([verification.md](verification.md#15-keyboard-tools), KT-19, which
+  lists its readings; [Q263](open-questions.md#for-the-user)). Until
+  2026-12-12 the core took the order as it is defined for tab groups, by
+  the top edge of a target's bounds and then by its left edge, and it
+  still computes that order until KT-19 is proved. Assignment is a
+  `kyubi-core` function over target IDs, integer bounds and the alphabet
+  (D15). Its property: every target gets exactly one label, and the
+  labels are distinct and of length `max(1, ceil(log_k n))`
   ([verification.md](verification.md#15-keyboard-tools), KT-4).
 - **Input.** The overlay takes focus with key context `HintMode` and
   handles raw key-down events. Typing narrows the labels, `backspace`

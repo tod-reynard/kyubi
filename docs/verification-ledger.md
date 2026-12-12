@@ -17569,3 +17569,652 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `kyubi-media`, the scan of public functions (0 findings) and both
   erasure builds. The ledger entry was written after that run, and
   `md-check`, `skills-check` and `reuse` ran again on it.
+
+### 2026-12-12, Keyboard tools (hint rows), not verified
+
+- **Component and properties**:
+  [15. Keyboard tools](verification.md#15-keyboard-tools), in
+  `kyubi-core::keys::hints`. Attempted: KT-19, the reading order of hint
+  targets by rows, for the owner's answer to Q145 (D79). It supersedes
+  in part the reading of KT-5 made on 2026-12-05 (top edge, then left
+  edge). Specified and frozen; not proved. KT-4 to KT-8 keep their
+  statements: `labels_ok` orders by `reads_before`, and the definition
+  of `reads_before` is what changed. `HintTarget` gains `bottom`.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-fable-5-2`, as the verus-specifier (D71)
+  in a T3 Code child task (Claude Code harness) in a git worktree of its
+  own. The task was delegated, so the agent definition's `xhigh` did not
+  apply: the harness's reasoning-effort setting was 80. No switch of
+  model. The harness's advisor tool, a reviewer model whose ID the
+  session does not show, reviewed the plan for the task's five
+  components once, before any spec was written; its advice was to land
+  the small changes first, each in a commit of its own, and the layout
+  last. No verus-prover has worked on this yet.
+- **Size**: 12 spec lines, 91 proof lines and 2 exec lines added,
+  counted by a script over the lines this commit adds to `hints.rs` and
+  `fmt.rs` against its parent: non-blank, non-comment lines; `spec fn`
+  items are spec; `proof fn` items with their `requires` and `ensures`
+  are proof; the rest is exec. The proof lines are the four lemmas'
+  statements, whose bodies are empty. No exec body changed.
+- **Effort**: one agent session, which wrote this change between the
+  advisor's review (11:36Z) and the stage run (12:29Z), beside reading
+  for the task's other four components. One run of the gate on the
+  frozen spec, 13 min 36 s by the times of its logs: 3,596 verified and
+  3 errors, where the parent gives 3,595 and 0. The three are body
+  obligations, as a frozen spec leaves them: `comes_before`, whose body
+  still orders by the top edge first;
+  `lemma_kt19_a_clear_line_parts_two_rows`, two clauses; and
+  `lemma_kt19_reading_order_in_values`, at its third list (Verus reports
+  the first failing clause of a function, so the fourth and fifth may
+  fail too). `lemma_kt19_reading_order_is_total` and
+  `lemma_kt19_overlapping_targets_share_a_row` verified with empty
+  bodies. The other stages of `just quick` were run apiece, since the
+  recipe stops at the failing gate, and passed.
+- **Exec bugs a failed proof exposed**: none yet. The one failed exec
+  obligation is the old rule in `comes_before`, which is what the change
+  is for.
+- **Second statements**: KT-19 is defined by `spec_row_line`,
+  `row_above`, `same_row` and `reads_before`, over lines that cross no
+  target. It is stated again by four lemmas.
+  `lemma_kt19_reading_order_is_total`: a strict total order, one row an
+  equivalence, a row above or below another as a whole (relational).
+  `lemma_kt19_overlapping_targets_share_a_row`: over the edges alone,
+  two targets each beginning above the other's bottom edge are in one
+  row and read by left edge, top edge and place.
+  `lemma_kt19_a_clear_line_parts_two_rows`: a target with a height
+  wholly above a line no target crosses reads before every target wholly
+  below it. `lemma_kt19_reading_order_in_values`: five lists in values
+  (the two targets of Q145, a staircase, touching edges, a tall target
+  beside two stacked ones, a target of no height).
+- **Mutants**: planned by the specifier; the prover runs them once the
+  proof stands. Slips, each a change to `comes_before`'s body alone: (1)
+  order by the top edge, then the left edge, which is the body as it
+  stands, and Verus rejected it in this commit's gate run; (2) count the
+  bottom edge into the extent (`<=` where the overlap test has `<`), so
+  that touching targets share a row; (3) in one row, compare the top
+  edge before the left edge. Misreadings, each applied to `reads_before`
+  and the body together: (4) no chain, a row being the targets that
+  overlap the row's topmost target, which
+  `lemma_kt19_reading_order_is_total` and the staircase must reject; (5)
+  order by the middle of the vertical extent, which the Q145 pair and
+  `lemma_kt19_overlapping_targets_share_a_row` must reject; (6) rows as
+  bands of a fixed height by the top edge, which
+  `lemma_kt19_overlapping_targets_share_a_row` must reject; (7) extents
+  closed at both ends, which the touching pair and
+  `lemma_kt19_a_clear_line_parts_two_rows` must reject. Run so far: (1),
+  rejected.
+- **Second check**: none yet. `hint_tests` in `kyubi-ui` sorts by top
+  and left and gives its targets a height less than the distance of its
+  rows, so it agrees with rows without testing them. The test of rows
+  grouped apart from the core's definition is an open item of
+  [TODO.md](../TODO.md), for neither Verus role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: not reviewed by a person. The specifier worked the
+  five lists of `lemma_kt19_reading_order_in_values` by hand against the
+  definitions before the gate ran. Five readings the answer does not
+  settle (a chain makes one row, touching edges, a target of no height,
+  ties in one row, only the left edge orders a row) are in
+  verification.md for the owner, as Q263. Not a component of the
+  high-stakes list.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: converting a target's bounds to whole pixels in
+  `kyubi-ui` (`workspace/hints.rs`), which now passes the bottom edge
+  too. It decides nothing.
+- **Notes**: until the proof lands, `hint_labels` computes the old
+  order, and the gate on `kyubi-core` fails; the spec and its proof land
+  on `master` together (D71). `comes_before` is a private helper, so the
+  prover may give it another shape, for instance one pass that assigns
+  each target its row; `hint_labels`' contract is the frozen part. A
+  line that crosses no target can be looked for among the targets' top
+  edges alone: if a line in `(a.top, b.top]` crosses no target, then
+  neither does the line along the first top edge at or below it, and
+  that edge is in the range too, since `b.top` is one such edge.
+
+### 2026-12-12, Network decisions (two more refused hops, another server's media), not verified
+
+- **Component and properties**:
+  [13. Network decisions](verification.md#13-network-decisions), in
+  `kyubi-core::egress::redirect` and `kyubi-core::egress::media`.
+  Attempted: EG-25 (no plain hop off an onion host) and EG-26 (on an
+  isolated slot a trailing dot makes another host), for the owner's
+  answer to Q119, and EG-27 (another server's media waits for its
+  setting), for the answer to Q160 (D78). EG-26 supersedes EG-17's
+  comparison of hosts, and EG-27 supersedes EG-24 in part. Specified and
+  frozen; not proved. EG-16, EG-18, EG-19, EG-20 and EG-23 keep their
+  statements, EG-20 over five flags.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-fable-5-2`, as the verus-specifier (D71)
+  in a T3 Code child task (Claude Code harness) in a git worktree of its
+  own; the same session as the entry "Keyboard tools (hint rows)" of
+  this date, with the same setting (reasoning effort 80, the task being
+  delegated) and the same single review of the plan by the harness's
+  advisor tool. No switch of model. No verus-prover has worked on this
+  yet.
+- **Size**: 18 spec lines, 220 proof lines and 13 exec lines added, by
+  the script and the method of the entry "Keyboard tools (hint rows)",
+  over `egress.rs`, `egress/redirect.rs`, `egress/media.rs` and
+  `fmt.rs`. The proof lines are `ensures` clauses and lemma statements;
+  the lemmas added have empty bodies. The exec lines are three fields,
+  their `Debug` lines, the stub `own_media_server` and
+  `off_onion: false` in `redirect_hop`.
+- **Effort**: the same agent session. The change was written as edit
+  scripts while the gate ran on the hint rows, and applied after that
+  commit. One run of the gate on the frozen spec, 6 min 20 s by the
+  times of its logs: 3,596 verified and 11 errors, where the hint-row
+  commit gives 3,596 and 3. The eight new errors are body obligations:
+  `redirect_hop` and `media_loads`, which answer by the old rules; the
+  stub `own_media_server`; and five lemmas with empty or old bodies
+  (`lemma_eg17_followed_chain_stays_on_one_host`,
+  `lemma_eg26_a_trailing_dot_is_another_host`,
+  `lemma_eg25_no_plain_hop_off_an_onion_host`,
+  `lemma_eg25_hops_the_answer_keeps_followed`,
+  `lemma_eg27_own_server_is_the_same_name`). Three new lemmas verified
+  with empty bodies (`lemma_eg25_off_onion_reads_schemes_and_hosts`,
+  `lemma_eg27_another_servers_media_waits_for_its_setting`,
+  `lemma_eg27_in_values`), and the other restated lemmas of EG-17,
+  EG-19, EG-20 and EG-24 verified with the bodies they had. The other
+  stages of `just quick` were run apiece and passed.
+- **Exec bugs a failed proof exposed**: none yet. The exec obligations
+  that fail are the old rules in `redirect_hop` and `media_loads` and
+  the stub.
+- **Second statements**: EG-25 and EG-26 are defined by
+  `spec_hop_refusals` (`spec_off_onion`, `same_slot_host`), which
+  `redirect_hop`'s contract names through `spec_hop`. They are stated
+  again in `redirect_hop`'s `ensures`, each flag's rule written out over
+  the arguments, with the two hops the answer keeps followed; and by
+  `lemma_eg25_no_plain_hop_off_an_onion_host` (cases),
+  `lemma_eg25_off_onion_reads_schemes_and_hosts` (a relation between two
+  hops), `lemma_eg25_hops_the_answer_keeps_followed`,
+  `lemma_eg26_a_trailing_dot_is_another_host` (a relation between the
+  two comparisons of hosts) and the restated lemmas of EG-17, EG-19 and
+  EG-20. EG-27 is defined by `spec_other_server_held` inside
+  `spec_autoloads`. It is stated again by the clause
+  `loads && !item.clicked ==> item.own_server || item.other_servers == Read::Value(true)`
+  of `media_loads`, by
+  `lemma_eg27_another_servers_media_waits_for_its_setting` (relations
+  between items that differ in one fact), `lemma_eg27_in_values` (seven
+  items) and `lemma_eg27_own_server_is_the_same_name`, and by
+  `own_media_server`'s second clause, which writes its rule out.
+- **Mutants**: planned by the specifier; the prover runs them once the
+  proof stands. Slips, each a change to one exec body: (1) `off_onion`
+  always clear, which is the body as it stands; (2) `off_onion` compares
+  the two hosts with their trailing dots, so `name.onion` to
+  `name.onion.` is flagged; (3) `off_onion` leaves out the next URL's
+  scheme, so a hop to `https` is refused; (4) `other_host` compares
+  without trailing dots, which is the body as it stands; (5)
+  `media_loads` holds the account's own media back too when the setting
+  is off; (6) `own_media_server` answers yes for two empty names.
+  Misreadings, each applied to the spec function and the body together:
+  (7) EG-25 refuses only a hop to a host that does not end in `.onion`,
+  which `lemma_eg25_off_onion_reads_schemes_and_hosts` must reject; (8)
+  EG-25 refuses every hop off an onion host to another host, whatever
+  the schemes, which `lemma_eg25_no_plain_hop_off_an_onion_host` must
+  reject; (9) EG-25 refuses every `http` to `http` hop to another host,
+  which the kept hops must reject; (10) an isolated slot compares hosts
+  byte for byte, case counted, which
+  `lemma_eg17_isolated_slot_stays_on_its_host` must reject; (11) a
+  setting that failed to read or was not there loads another server's
+  media, as the default would, which `media_loads`'s clause and
+  `lemma_eg27_in_values` must reject; (12) with the setting off a click
+  does not load another server's item either, which
+  `item.clicked ==> loads` must reject; (13) the account's own server is
+  compared with letters folded, which
+  `lemma_eg27_own_server_is_the_same_name` must reject. Run so far: (1)
+  and (4), which are the frozen spec's failing bodies.
+- **Second check**: none yet for the three properties. `kyubi-net`'s
+  redirect tests and `kyubi-matrix`'s `tests/media.rs` were written for
+  EG-16 to EG-20 and EG-24; the media table now runs with the account's
+  own server. The tests that do not come from this specification are an
+  open item of [TODO.md](../TODO.md), for neither Verus role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: not reviewed by a person. Component 13 is on the
+  high-stakes list: the owner has not read the changed top-level
+  statements, which the specifier's report quotes (`redirect_hop`'s
+  `ensures`, `media_loads`'s and `own_media_server`'s). Ten readings the
+  two answers leave open are in verification.md for the owner, as Q264.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: `kyubi-net`'s redirect policy, which splits the
+  URLs and counts the chain, and its `HopRefused`, which does not name
+  the fifth rule yet. The media fetch that would pass the item's server
+  and the setting is not built. Both are open in [TODO.md](../TODO.md).
+- **Notes**: until the proof lands, `redirect_hop` follows the two hops
+  the answer refuses, `media_loads` reads neither new fact, and
+  `own_media_server` answers no for every pair; the gate on `kyubi-core`
+  fails. `same_slot_host` is `same_folded` under another name, kept
+  apart so that the rule of an isolated slot has one definition to
+  change. `privacy.media.autoload_other_servers` is not registered: the
+  shell task adds it to `kyubi-settings` and to configuration.md's
+  registry.
+
+### 2026-12-12, Notification decision (the text of an encrypted room and the room's name are settings), not verified
+
+- **Component and properties**:
+  [10. Notification decision](verification.md#10-notification-decision),
+  in `kyubi-core::notify` and `kyubi-core::notify::report`. Attempted:
+  NT-21 (the text of an encrypted room at `full` is a setting), NT-22
+  (the room's name is a setting), NT-23 (the two settings as read) and
+  NT-24 (the title with a room), for the owner's answer to Q136 (D78).
+  NT-21 supersedes NT-2's "never for an encrypted room" and NT-11's
+  conclusion, and NT-24 supersedes NT-15's "and nothing else". Specified
+  and frozen; not proved. The other properties keep their statements.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-fable-5-2`, as the verus-specifier (D71)
+  in a T3 Code child task (Claude Code harness) in a git worktree of its
+  own; the same session as the entry "Keyboard tools (hint rows)" of
+  this date, with the same setting (reasoning effort 80, the task being
+  delegated) and the same single review of the plan by the harness's
+  advisor tool. No switch of model. No verus-prover has worked on this
+  yet.
+- **Size**: 92 spec lines, 202 proof lines and 23 exec lines added, by
+  the script and the method of the entry "Keyboard tools (hint rows)"
+  (with a fault of the script mended, which left an item inside an
+  `impl` open; the counts of the two earlier entries do not change with
+  it), over `notify.rs`, `notify/report.rs` and `fmt.rs`. The proof
+  lines are `ensures` clauses and lemma statements; the lemmas added
+  have empty bodies. The exec lines are the new fields, their `Debug`
+  lines and the fixed values of the three stubbed bodies.
+- **Effort**: the same agent session. The change was written as edit
+  scripts while the gate ran on the hint rows, and applied after the
+  commit of the network decisions. One run of the gate on the frozen
+  spec, 8 min 55 s by the times of its logs: 3,594 verified and 20
+  errors, where the commit before gives 3,596 and 11. The nine new
+  errors are body obligations: `decide_notification`, `settings_as_read`
+  and `posted_text`, whose bodies hold fixed values for the new fields;
+  and six lemmas with empty or old bodies (`lemma_nt2_content`,
+  `lemma_nt2_merge_respects_every_account`,
+  `lemma_nt21_the_text_of_an_encrypted_room`,
+  `lemma_nt22_the_rooms_name`, `lemma_nt21_nt22_in_values`,
+  `lemma_nt24_the_title_with_a_room`).
+  `lemma_nt23_the_two_settings_as_read` verified with an empty body, and
+  `lemma_nt12_a_setting_as_read` and NT-11's lemma with the bodies they
+  had. The other stages of `just quick` were run apiece and passed.
+- **Exec bugs a failed proof exposed**: none yet. The exec obligations
+  that fail are the fixed values in `decide_notification`,
+  `settings_as_read` and `posted_text`.
+- **Second statements**: NT-21 and NT-22 are defined by
+  `spec_notification` (`spec_shows_body`, `spec_merged_encrypted_text`,
+  `spec_merged_show_room`), which `decide_notification`'s contract names
+  through `spec_notify`. They are stated again in its `ensures`: for a
+  new notification the text and the room written out over the event and
+  the settings, and for a merged one that neither is shown against the
+  setting of the event's own context and that a room named is the
+  event's. And by `lemma_nt21_the_text_of_an_encrypted_room` (a table,
+  and two relations), `lemma_nt22_the_rooms_name`,
+  `lemma_nt21_nt22_in_values` (one event that two accounts receive) and
+  the two clauses added to `lemma_nt2_merge_respects_every_account`.
+  NT-23 is defined by `spec_settings_as_read`; it is stated again by the
+  clauses of `settings_as_read` for each read as a value, failed and
+  absent, and by `lemma_nt23_the_two_settings_as_read`, a relation
+  between reads that differ in the two alone. NT-24 is defined by
+  `spec_title`; it is stated again by `posted_text`'s two clauses (no
+  room, and a room with no label) and by
+  `lemma_nt24_the_title_with_a_room`, in cases and in three values.
+- **Mutants**: planned by the specifier; the prover runs them once the
+  proof stands. Slips, each a change to one exec body: (1)
+  `decide_notification` shows no text of an encrypted room whatever the
+  setting, which is the body as it stands; (2) it names no room, which
+  is the body as it stands; (3) it shows the text of an encrypted room
+  below `full` when the setting is on; (4) a merge reads the two
+  settings of the event's own context only, and not the records'; (5)
+  the record it returns holds fixed flags, which is the body as it
+  stands, so the next merge reads the wrong ones; (6) it names a room
+  whose name is empty; (7) `settings_as_read` takes an absent
+  `notifications.show_room` as on; (8) it gives the defaults for a
+  failed read of either; (9) `posted_text` puts the colon before a room
+  with no label. Misreadings, each applied to the spec function and the
+  body together: (10) the setting replaces the level, so an encrypted
+  room's text is shown at `sender` with it on, which
+  `lemma_nt21_the_text_of_an_encrypted_room`'s table must reject; (11)
+  the setting hides the text of every room, which the same lemma's
+  relation outside an encrypted room must reject; (12) a merged
+  notification takes the setting of the latest account, which
+  `lemma_nt21_nt22_in_values` and
+  `lemma_nt2_merge_respects_every_account` must reject; (13) the room is
+  named from `sender` up only, which `lemma_nt22_the_rooms_name`'s last
+  clause must reject; (14) the defaults the other way round (the text
+  not shown, the room named), which `settings_as_read`'s clauses for an
+  absent read and `lemma_nt23_the_two_settings_as_read` must reject;
+  (15) the title is the room alone, the labels dropped, which
+  `lemma_nt24_the_title_with_a_room`'s values must reject. Run so far:
+  (1), (2) and (5), which are the frozen spec's failing bodies.
+- **Second check**: none yet for the four properties. `kyubi-matrix`'s
+  `tests/notify.rs` and `kyubi-ui`'s notifier tests were written for
+  NT-1 to NT-20; they now run with `notifications.show_encrypted_text`
+  off, under which NT-21 is the rule they were written for. The tests
+  that do not come from this specification are an open item of
+  [TODO.md](../TODO.md), for neither Verus role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: not reviewed by a person. Component 10 is on the
+  high-stakes list: the owner has not read the changed top-level
+  statements, which the specifier's report quotes
+  (`decide_notification`'s new clauses, `settings_as_read`'s and
+  `posted_text`'s `ensures`). Six readings the answer leaves open are in
+  verification.md for the owner, as Q265, the first of them how a merged
+  notification is cut, which Q136's last sentence still asks of the
+  content level.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the shell's part, none of which is built: the
+  actor's lookup of the two settings, which it passes as nothing to
+  read; the room's name, which the notifier passes empty; and the two
+  settings' registration. All open in [TODO.md](../TODO.md).
+- **Notes**: until the proof lands the decision shows no text of an
+  encrypted room and names no room, as before the answer, and
+  `settings_as_read` fills in `true` and `false` whatever was read; the
+  gate on `kyubi-core` fails. NT-11's lemma is renamed
+  `lemma_nt11_an_unknown_room_counts_as_encrypted`, since its old name
+  said what no longer holds. `notifications.show_encrypted_text` and
+  `notifications.show_room` are not registered: the shell task adds them
+  to `kyubi-settings` and to configuration.md's registry.
+
+### 2026-12-12, Log redactor (where an opaque ID's span ends), not verified
+
+- **Component and properties**:
+  [6. Log redactor](verification.md#6-log-redactor), in
+  `kyubi-core::redact`. Attempted: LR-9, the span of an opaque room or
+  event ID ends at the first space or control byte, for the owner's
+  answer to Q114 (D78). It supersedes LR-4 in part and the reading of
+  2026-11-30 that such a span reaches to the next NUL. Specified and
+  frozen; not proved. LR-1 to LR-3 and LR-5 to LR-8 keep their
+  statements; `find` and `apply` keep their signatures and their
+  `ensures`, whose `spec_find` and `residue_free` read the two changed
+  definitions, `free_ok` and `is_residue`.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-fable-5-2`, as the verus-specifier (D71)
+  in a T3 Code child task (Claude Code harness) in a git worktree of its
+  own; the same session as the entry "Keyboard tools (hint rows)" of
+  this date, with the same setting (reasoning effort 80, the task being
+  delegated) and the same single review of the plan by the harness's
+  advisor tool. No switch of model. No verus-prover has worked on this
+  yet.
+- **Size**: 13 spec lines, 164 proof lines and 9 exec lines added, by
+  the script and the method of the entry "Keyboard tools (hint rows)",
+  over `redact.rs`, `redact/pattern.rs`, `redact/render.rs` and
+  `redact/residue.rs`. The exec lines are import lines; no line of an
+  exec body changed. The proof lines are the seven lemmas' statements,
+  whose bodies are empty, and the restated contract of the private
+  `longest_opaque`.
+- **Effort**: the same agent session. The change was written as edit
+  scripts while the gate ran on the network decisions. One run of the
+  gate on the frozen spec, about 6 min 30 s by the times of its logs:
+  3,592 verified and 29 errors, where the commit before gives 3,594 and
+  20. The nine new errors are body obligations. Two are exec:
+  `longest_opaque` and `longest_free`, which keep the old rule. Two
+  are old proofs that the restated helpers no longer carry: an
+  assertion in `lemma_no_opaque`, and the precondition of its two
+  calls in `lemma_laid_out_no_residue`. Five are lemmas with empty
+  bodies (`lemma_lr9_where_an_opaque_span_ends`,
+  `lemma_lr9_a_room_id_with_a_domain_is_a_match`,
+  `lemma_lr9_spans_in_values`,
+  `lemma_lr9_no_sigil_before_a_visible_byte`,
+  `lemma_lr9_the_text_of_q114_is_kept`). Of the gate's 47 error
+  lines, 44 are postconditions, one that assertion and two that
+  precondition; none is an error of names or types.
+  `lemma_lr9_what_an_opaque_span_is` and
+  `lemma_lr9_what_lr4_gives_up` verified with empty bodies. The
+  other stages of `just quick` were run apiece and passed.
+- **Exec bugs a failed proof exposed**: none yet. The exec obligations
+  that fail are the old rule in `longest_opaque` and `longest_free`.
+- **Second statements**: LR-9 is defined by `opaque_span_ok`
+  (`is_span_end`), which `free_ok` and `is_residue` read. It is stated
+  again by seven lemmas. `lemma_lr9_what_an_opaque_span_is`: the span
+  written out in bytes, and its relation to the opaque form of component
+  4. `lemma_lr9_where_an_opaque_span_ends`: over the longest match of a
+  kind, when there is one and where it ends.
+  `lemma_lr9_a_room_id_with_a_domain_is_a_match`: a match of kind
+  `room` and of kind `event` in cases, and the longest match against
+  both forms. `lemma_lr9_spans_in_values`: six short values with
+  their spans. `lemma_lr9_the_text_of_q114_is_kept`: the answer's own
+  example, through `spec_find` and `spec_apply`.
+  `lemma_lr9_no_sigil_before_a_visible_byte`: what `residue_free`
+  says of a `!` and a `$`, over the output's bytes.
+  `lemma_lr9_what_lr4_gives_up`: the relation between LR-4's residue
+  as it stood and LR-9's.
+- **Mutants**: planned by the specifier; the prover runs them once the
+  proof stands. Slips, each a change to an exec body alone: (1)
+  `longest_opaque` stops at NUL only, which is the body as it stands;
+  (2) it stops at a space and not at a tab or another control byte; (3)
+  it does not stop at `0x7F`; (4) it stops at every byte from `0x80` up;
+  (5) at a `!`, `longest_free` returns the span and does not look for a
+  room ID with a domain, so `!a b:example.org` is cut at the space; (6)
+  the cap is 256 bytes. Misreadings, each applied to `opaque_span_ok`
+  and the bodies together: (7) a space ends a span and control bytes do
+  not, which `lemma_lr9_what_an_opaque_span_is` and the tab of
+  `lemma_lr9_spans_in_values` must reject; (8) the span ends at any byte
+  that is not a letter, a digit or one of a few signs, which the `é` of
+  `lemma_lr9_spans_in_values` must reject; (9) a room ID with a domain
+  ends at a space too, which
+  `lemma_lr9_a_room_id_with_a_domain_is_a_match` must reject; (10) a `!`
+  or `$` before a space is a span of one byte, so
+  `failed<room::..> retrying`, which
+  `lemma_lr9_the_text_of_q114_is_kept` and
+  `lemma_lr9_where_an_opaque_span_ends` must reject; (11) the residue
+  keeps LR-4's opaque form while the span is cut, which makes `apply`'s
+  `residue_free` unprovable on `! x`, the frozen spec's own check that
+  the two definitions moved together. Run so far: (1), which is the
+  frozen spec's failing body.
+- **Second check**: none yet. The log corpus test of the `kyubi` binary
+  has no value with a `!` or a `$` before a space. The test that does
+  not come from this specification is an open item of
+  [TODO.md](../TODO.md), for neither Verus role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: not reviewed by a person. Component 6 is on the
+  high-stakes list: the owner has not read the changed definitions,
+  which the specifier's report quotes with `find`'s and `apply`'s
+  `ensures`. Before writing `is_residue` the specifier checked by hand
+  that `apply`'s `residue_free` can still hold: a `!` left before a
+  space cannot join a later placeholder into a room ID with a domain,
+  because a placeholder's first `:` is followed by a second, and it
+  cannot stand before a placeholder, a marker or a visible copied byte,
+  because then a match started at it. The readings the answer leaves
+  open are in verification.md for the owner, as Q266, the first of them
+  a question: a room ID with a domain still spans a localpart that holds
+  spaces.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: nothing new. The logging layer calls `find` and
+  `apply` as before.
+- **Notes**: until the proof lands, `find` spans to the next NUL as
+  before, and the gate on `kyubi-core` fails. Two private helpers were
+  restated with the spec, since their old statements name the form that
+  changed: `longest_opaque`'s contract, and the hypothesis of
+  `lemma_no_opaque` in `redact/residue.rs`, which was false of the new
+  output (`! x` holds an opaque ID of component 4's grammar). The prover
+  will also need `lemma_no_delimited` for the sigil `!`, where today it
+  takes `@` and `#`: until now a room ID with a domain was ruled out as
+  an opaque ID. `lemma_lr5_no_part_of_a_tag_is_an_identifier` keeps its
+  statement over `room_id_ok` and `event_id_ok`, which is the stronger
+  one.
+
+### 2026-12-12, Workspace and layout tree (the workspace holds its profile), not verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  in `kyubi-core::layout` (`layout/profile.rs`, with the profile carried
+  through `layout.rs`, `layout/model.rs`, `layout/load.rs`,
+  `layout/restore.rs` and `layout/shape.rs`). Attempted: LT-48 (the
+  workspace holds its profile), LT-49 (the checked edits), LT-50 (the
+  checked loaders) and LT-51 (within its profile), for the owner's
+  answer to Q195 (D79). LT-25 is withdrawn, with `transfer`,
+  `transfer_within`, their types and their lemmas (`layout/transfer.rs`
+  is removed). LT-49 supersedes LT-44 in part and LT-51 supersedes
+  LT-45's conclusion. Specified and frozen; not proved. `open_within`,
+  which reads the workspace's profile where it took a `window`, verifies
+  with the body it had; the lemmas of LT-44 to LT-46 that do not speak
+  of `transfer` keep their statements and their proofs.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-fable-5-2`, as the verus-specifier (D71)
+  in a T3 Code child task (Claude Code harness) in a git worktree of its
+  own; the same session as the entry "Keyboard tools (hint rows)" of
+  this date, with the same setting (reasoning effort 80, the task being
+  delegated). The harness's advisor tool reviewed the design of this
+  change once more, before the code was written: it asked for the
+  loaders' own error type, for the check to be stated over what a loader
+  makes, after its own refusals, and for the property to be worded as
+  holding of a workspace edited through the checked forms. No switch of
+  model. No verus-prover has worked on this yet.
+- **Size**: 111 spec lines, 424 proof lines and 151 exec lines added, by
+  the script and the method of the entry "Keyboard tools (hint rows)",
+  over `layout.rs`, `layout/load.rs`, `layout/model.rs`,
+  `layout/profile.rs`, `layout/restore.rs`, `layout/shape.rs` and
+  `fmt.rs`. Removed: `layout/transfer.rs`, 2,649 lines, and the three
+  lemmas of LT-25 in `layout/props.rs`, 85 lines. The proof lines are
+  `ensures` clauses and lemma statements; the lemmas added have empty
+  bodies. The exec lines are the eight stubs with their signatures and
+  doc comments, the `profile` field and its way through the functions
+  that make a workspace, `Layout::profile`, and a `Debug` impl.
+- **Effort**: the same agent session. The change was written as a new
+  `layout/profile.rs` and three edit scripts while the gate ran on the
+  notification decision and the log redactor. Before the stages, the
+  core was built without Verus with warnings denied, which found no name
+  left over from `transfer`, and its specs were type-checked by Verus
+  with `--no-verify`, 1 min 45 s. Then one run of the gate on the frozen
+  spec, about 7 min 30 s by the times of its logs: 3,557 verified and 44
+  errors, where the commit before gives 3,592 and 29; the count of
+  verified items falls with `transfer`. The fifteen new errors are body
+  obligations, all postconditions: the eight stubs, and seven lemmas
+  with empty bodies (`lemma_lt49_an_insert_names_no_new_account`,
+  `lemma_lt49_a_replaced_context_names_no_new_account`,
+  `lemma_lt49_a_thread_tab_names_no_new_account`,
+  `lemma_lt50_a_description_is_admitted_as_its_tables_are`,
+  `lemma_lt50_an_applied_layout_is_admitted_as_its_parts`,
+  `lemma_lt51_a_fresh_workspace_is_confined_as_its_panels_are`,
+  `lemma_lt51_within_its_profile_by_where_an_account_is_named`). Six
+  lemmas verified with empty bodies:
+  `lemma_lt44_who_is_admitted_in_values`, the two of LT-48,
+  `lemma_lt49_a_split_names_no_new_account`,
+  `lemma_lt50_a_pruned_workspace_is_admitted_as_what_stays` and
+  `lemma_lt51_an_admitted_panel_keeps_a_workspace_to_its_profile`. Of
+  the two that speak of an edit's result the specifier checked that the
+  hypothesis is not empty: `split_contract` and `pruned` are, clause for
+  clause, what the proved `split` and `prune` ensure. The other stages
+  of `just quick` were run apiece and passed.
+- **Exec bugs a failed proof exposed**: none yet. The exec obligations
+  that fail are the fixed answers of the eight stubs.
+- **Second statements**: LT-48 is defined by the `profile` field of
+  `WorkspaceModel`, which `single`, `from_nested`, `prune` and
+  `restore_session` set from their argument and `apply_layout` and
+  `shape_only` from the workspace they are called on, each in its
+  `ensures`. It is stated again by
+  `final(self)@.profile == old(self)@.profile` on every checked edit, by
+  `lemma_lt48_no_edit_changes_the_profile` over the nine functions the
+  edits' contracts build their workspaces with, and by
+  `lemma_lt48_an_adding_edit_keeps_the_profile` over the contracts
+  themselves. LT-49 is defined by each checked edit's cases by its
+  answer; it is stated again on each by
+  `is_other_profile(r) <==> !spec_admits(..)`, the rule by what was
+  asked, by `lemma_lt44_who_is_admitted_in_values` (four accounts, two
+  profiles), and by the four lemmas that an `insert`, a `split`, a
+  replaced context and a thread tab name no new account, beside LT-45's
+  for `open`. LT-50 is defined by each checked loader's cases by its
+  answer, over the workspace the loader makes (`arrangement_admitted`);
+  it is stated again on each over the description's own tables
+  (`desc_admitted`, `pruned_admitted`), and by
+  `lemma_lt50_a_description_is_admitted_as_its_tables_are`,
+  `lemma_lt50_a_pruned_workspace_is_admitted_as_what_stays` and
+  `lemma_lt50_an_applied_layout_is_admitted_as_its_parts`, which say
+  that the two forms agree whichever workspace the loader's contract
+  allows. LT-51 is defined by `spec_confined` at the workspace's own
+  profile; it is stated on every checked loader (`Ok` gives a workspace
+  within its profile), and again by
+  `lemma_lt51_an_admitted_panel_keeps_a_workspace_to_its_profile`,
+  `lemma_lt51_a_fresh_workspace_is_confined_as_its_panels_are` and
+  `lemma_lt51_within_its_profile_by_where_an_account_is_named`, the last
+  by cases over the panels on screen and the four histories.
+- **Mutants**: planned by the specifier; the prover runs them once the
+  proof stands. Slips, each a change to one exec body. For LT-48: (1)
+  `apply_layout` gives the new workspace a fixed profile and not the old
+  one's; (2) `restore_session` makes the workspace of one start panel,
+  its last case, with a fixed profile. For LT-49: (3) a checked edit
+  refuses everything, which is the body of four of them as they stand;
+  (4) `split_within` calls `split` and does not ask; (5)
+  `replace_context_within` asks only when no panel shows the context
+  already; (6) `open_thread_tab_within` asks against a fixed profile and
+  not the workspace's; (7) `insert_within` asks after `insert` refused,
+  so a panel that is not admitted gets `insert`'s reason. For LT-50: (8)
+  a checked loader refuses everything, which is the body of all four as
+  they stand; (9) `prune_within` asks about the description's panels
+  before it prunes; (10) `apply_layout_within` does not ask about the
+  carried panel; (11) `restore_session_within` asks about the session's
+  tables and not about the workspace made, so a region that was replaced
+  refuses it; (12) `from_nested_within` answers `OtherProfile` for a
+  description that does not load. For LT-51: (13) the pass over the
+  panels of what a loader made leaves out the bottom dock's.
+  Misreadings, each applied to the spec function or the contract's cases
+  and to the body together. For LT-48: (14) the profile follows the
+  account of the panel last opened, which every checked edit's profile
+  clause and `lemma_lt48_an_adding_edit_keeps_the_profile` must reject.
+  For LT-49: (15) an account no row lists is admitted everywhere, which
+  `lemma_lt44_who_is_admitted_in_values` must reject; (16) an account
+  listed under two profiles is at home in the first, which the same
+  lemma must reject; (17) an edit that only focuses a panel is not
+  asked, which the rule by what was asked must reject. For LT-50: (18) a
+  loader drops the panels that are not admitted and loads the rest,
+  which `r is Ok <==> desc_wf(d@) && desc_admitted(..)` must reject, and
+  which is the reading Q267 puts to the owner; (19) `prune_within` asks
+  about every panel of the description, which
+  `load_is_other_profile(r) ==> !pruned_admitted(..)` must reject; (20)
+  a session is refused for a panel of its fallback also when the
+  fallback is not used, which
+  `desc_wf(d@) ==> (r is Ok <==> desc_admitted(d@, ..))` must reject.
+  For LT-51: (21) a workspace is within its profile when the accounts it
+  names are listed, in whatever profile, which
+  `lemma_lt51_a_fresh_workspace_is_confined_as_its_panels_are` must
+  reject; (22) only the panels on screen count, which
+  `lemma_lt51_within_its_profile_by_where_an_account_is_named` must
+  reject. Run so far: (3) and (8), which are the frozen spec's failing
+  bodies.
+- **Second check**: none yet for the four properties. `kyubi-ui`'s
+  `tests/layout/profiles.rs` was written for LT-44 to LT-46; with this
+  change its three tests of `transfer_within` and the transfers of its
+  random runs are cut, each window is made with its profile, and
+  `open_within` is handed no profile. Those edits are deletions and the
+  plumbing of the new signatures, by the specifier, and add no
+  expectation. `tests/layout_props.rs` passes a profile to `single` and
+  the loaders. The tests of the checked edits and loaders that do not
+  come from this specification are an open item of
+  [TODO.md](../TODO.md), for neither Verus role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: not reviewed by a person. Before freezing, the
+  specifier read each loader's contract against the definitions it names
+  (`loaded`, `applied`, `pruned`, `session_restored`): every one of them
+  gives a workspace with empty histories, a start panel names no account
+  (WF-10), and a merge keeps each panel's facts, which is what the
+  clauses over the tables and the clauses of LT-51 rest on. Seven
+  readings the answer leaves open are in verification.md for the owner,
+  as Q267, the first of them that a loader refuses a whole session for
+  one panel and drops nothing.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the core does not yet enforce that a panel's
+  account enters a workspace only through a check: the plain edits and
+  loaders are public beside the checked ones, because `kyubi-ui` calls
+  them, and LT-51 holds of a workspace that is made and edited through
+  the checked forms. No lemma says of each edit that takes no facts that
+  it keeps a workspace within its profile. The shell's part, none of
+  which is built: `kyubi-ui` makes every workspace with one fixed
+  profile, and calls no checked form. All open in [TODO.md](../TODO.md).
+- **Notes**: until the proof lands the four new checked edits and the
+  four checked loaders refuse everything, and the gate on `kyubi-core`
+  fails; nothing calls them. LT-47 is the number of another change of
+  the same days and is not used here. ui-and-keyboard.md still lists
+  `space m w`, `ctrl-w shift-t` and dragging a tab out of the window,
+  which have no edit behind them since D79; its table of edit operations
+  marks `transfer` withdrawn.
