@@ -642,6 +642,14 @@ document in brackets at the end of an entry is the one that raised it.
   loses `Unpin` and a sender is reported without a row, a spec change
   for the verus-prover. [verification.md]
 
+  *Answered by the user, 2026-12-12:* both keep asking, and the asking
+  is a setting: a room-scope `key_pool.confirm` (`ask` by default, or
+  `allow`) decides whether acting on a pooled row asks first, for every
+  action D46 and D56 name and for these two. Under `allow`
+  `needs_confirmation` answers no and the action goes ahead under its
+  permit as after a confirmation. A spec change of KS-24 for the
+  verus-specifier ([D80](architecture.md#decision-records)).
+
 - **Q139. Where does a thread tab open from a timeline in a dock?**
   [D60](architecture.md#decision-records)'s `threads.tab_replaces` puts
   a thread in its timeline's own tab group. LT-16 (D17) keeps opened
@@ -679,6 +687,12 @@ document in brackets at the end of an entry is the one that raised it.
   largest matrix-rust-sdk client, name the top answer, or keep its
   constant? [privacy-and-security.md, verification.md]
 
+  *Answered by the user, 2026-12-12:* kyubi sends what Element X sends
+  for a poll's end, once someone has read Element X's source for that
+  text and for whether it names the top answer; the constant stays until
+  then. A change of AT-5's table for the verus-specifier
+  ([D80](architecture.md#decision-records)).
+
 - **Q141. May the user confirm an attachment whose re-parse failed?**
   AT-6 ([verification.md §17](verification.md#17-attachment-decisions))
   says a permit is issued exactly when the re-parse succeeded and the
@@ -692,6 +706,11 @@ document in brackets at the end of an entry is the one that raised it.
   item with a finding of kind `Unknown`, which the user can confirm
   under `ask`. Is that the intent, or should a failed re-parse be
   confirmable like a finding? [verification.md]
+
+  *Answered by the user, 2026-12-12:* as built: a failed re-parse never
+  gets a permit, and no confirmation admits it (AT-6 stands). Q186
+  separates a type with no parser from this case
+  ([D80](architecture.md#decision-records)).
 
 - **Q142. Should a message's background colours be kept, and is the
   contrast rule the one wanted?** HS-7
@@ -1074,6 +1093,13 @@ document in brackets at the end of an entry is the one that raised it.
   Is that what turning the setting off should mean?
   [privacy-and-security.md, verification.md]
 
+  *Answered by the user, 2026-12-12:* the first and the third readings
+  stand. A video always needs a confirmation, even when its parse found
+  nothing, since none of kyubi's parsers sees everything a video can
+  hold; whether `kyubi-media` reports a finding for every video or AT-6
+  reads the item's type is the verus-specifier's choice
+  ([D80](architecture.md#decision-records)).
+
 - **Q162. Which file names does the save dialog treat as
   shell-interpreted, and does the core clean the rest of the name?**
   [privacy-and-security.md](privacy-and-security.md#saved-files) has a
@@ -1091,6 +1117,17 @@ document in brackets at the end of an entry is the one that raised it.
   save dialog and the user. Should the core clean the offered name as
   well, and how? [privacy-and-security.md, verification.md]
 
+  *Answered by the user, 2026-12-12:* `saved_name` adds `.pif`,
+  `.website`, `.theme`, `.search-ms`, `.appref-ms`, `.webloc` and
+  `.inetloc` to its six, and the core cleans the rest of the offered
+  name: path separators and control characters are replaced,
+  bidirectional override and isolate characters are removed, a reserved
+  device name (`CON`, `NUL`, `COM1` and the like, with or without an
+  extension) is changed so that it is no longer one, and the name is cut
+  to a length the file systems allow, keeping its extension. The exact
+  replacements are the verus-specifier's to state. A spec change of
+  AT-19 ([D80](architecture.md#decision-records)).
+
 - **Q186. Is a file kyubi has no parser for unparsable, or a finding?**
   `kyubi-media` (built 2026-12-07) has no parser for WebM video or for a
   type without an allow-list entry, so it cannot say what such a file
@@ -1104,6 +1141,13 @@ document in brackets at the end of an entry is the one that raised it.
   verified islands also says "a parse failure becomes a finding". Which
   is wanted, and does the answer differ between a type with no parser
   and a parser that failed? [verification.md, privacy-and-security.md]
+
+  *Answered by the user, 2026-12-12:* a file of a type kyubi has no
+  parser for (a WebM clip, a `.tar`) is a parsed item with one finding
+  of kind `Unknown`, which the user may confirm under `ask` and which
+  `refuse` refuses. A parser that ran and failed is still a failed
+  parse, refused under either value (Q141). A change in `kyubi-media`;
+  AT-6 is unchanged ([D80](architecture.md#decision-records)).
 
 - **Q187. Is every part a keep list drops a finding?** For a JPEG, PNG,
   WebP or GIF image, `kyubi-media` lists as a finding every part a strip
@@ -1120,6 +1164,15 @@ document in brackets at the end of an entry is the one that raised it.
   inventory also lists each kind once, not each part or field; is that
   enough for the review panel? [privacy-and-security.md,
   verification.md]
+
+  *Answered by the user, 2026-12-12, in part:* the allow-list reading
+  stays, with two changes. The re-encode runs the JPEG keep list over
+  what the encoder wrote, so kyubi's own output carries no dropped part.
+  And a benign header, such as the JFIF `APP0` segment, is not a
+  finding, so with stripping off a JPEG is not asked about for its JFIF
+  segment alone; the list of benign parts, each with its reason, is the
+  verus-specifier's ([D80](architecture.md#decision-records)). Still
+  open: whether listing each kind once is enough for the review panel.
 
 - **Q175. What counts as a keymap conflict between two bindings?** The
   table under Conflict detection calls "two bindings for the same keys
@@ -1216,6 +1269,13 @@ document in brackets at the end of an entry is the one that raised it.
   online, a vote that is held and sent once the retry completes, or
   settings in place of the constants. [verification.md,
   features-and-mscs.md]
+
+  *Answered by the user, 2026-12-12:* the rule and its numbers stand
+  (five retries after at least 30, 60, 120, 240 and 480 seconds, each
+  lengthened by the seed, and a vote asks at once), and the actor also
+  asks again when the account's sync comes back after it was offline,
+  with the same per-account jitter (D11). A spec change of PL-20 to
+  PL-24 ([D80](architecture.md#decision-records)).
 
 - **Q191. After a removal, does the marker colour follow a counted
   position, or is `order` renumbered?** (The milestone plan's U11.)
