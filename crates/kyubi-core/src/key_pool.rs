@@ -30,6 +30,10 @@
 //!   state the decrypting account reports (KS-22, KS-23);
 //! - [`needs_confirmation`] before an action on a row: a reply, a quote, a
 //!   reaction, a forward, a pin, an unpin or a report (KS-24, D56);
+//! - [`asks_first`] for the same, with what reading the room's
+//!   `key_pool.confirm` gave: under a value read as `allow` no action asks
+//!   (KS-41, D80). It is to take [`needs_confirmation`]'s place at every
+//!   call;
 //! - [`download_plan`] when an account's client is built, and
 //!   [`backup_fetch_allowed`] before any fetch of one key from a backup
 //!   (KS-25);
@@ -290,6 +294,24 @@ pub closed spec fn spec_show_pooled(
 /// ask first (D46, D56).
 pub closed spec fn spec_needs_confirmation(action: RowAction, row: Provenance) -> bool {
     row is Pooled && !(action is ReadReceipt)
+}
+
+/// KS-41. Whether a read of the room's `key_pool.confirm` leaves the asking
+/// on: every read does but a value read as `allow`. So `ask`, a read that
+/// failed and a setting nothing has been read for all ask.
+pub closed spec fn spec_confirm_asks(confirm: ConfirmRead) -> bool {
+    confirm != ConfirmRead::Value(PoolConfirm::Allow)
+}
+
+/// KS-41. Whether an action on a row asks the user first, under what reading
+/// the room's `key_pool.confirm` gave: the action is one KS-24 asks for, and
+/// the read leaves the asking on (D80).
+pub closed spec fn spec_asks_first(
+    action: RowAction,
+    row: Provenance,
+    confirm: ConfirmRead,
+) -> bool {
+    spec_needs_confirmation(action, row) && spec_confirm_asks(confirm)
 }
 
 /// KS-25. The download plan of a setting: the one-time download always, and
@@ -1360,6 +1382,33 @@ pub enum EnabledRead {
     Failed,
     /// Nothing has been read for the profile in this run: the window has not
     /// told the pool yet, or the process has no settings to read.
+    Unresolved,
+}
+
+/// The room-scope setting `key_pool.confirm` (KS-41, D80): whether acting on
+/// a row the pool decrypted asks the user first.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PoolConfirm {
+    /// `ask`, the default: every action KS-24 names asks first.
+    Ask,
+    /// `allow`: no action asks, and each goes ahead under its permit as
+    /// after a confirmation.
+    Allow,
+}
+
+/// What reading `key_pool.confirm` for a room gave (KS-41).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ConfirmRead {
+    /// The read succeeded: the setting's resolved value for the room in the
+    /// acting account's context, which is its registered default, `ask`,
+    /// where no layer sets it.
+    Value(PoolConfirm),
+    /// There are settings and the read failed: the room's layers could not
+    /// be stacked, the setting's group could not be read from them, or the
+    /// value read is neither `ask` nor `allow`.
+    Failed,
+    /// Nothing has been read for the room in this run, or the process has
+    /// no settings to read.
     Unresolved,
 }
 
@@ -2648,6 +2697,47 @@ pub fn row_pending(own_undecryptable: bool, result: PoolResult) -> (pending: boo
     own_undecryptable && !matches!(result, PoolResult::Shown)
 }
 
+/// Decides whether an action on a row asks the user first, given what
+/// reading the room's `key_pool.confirm` gave. `row` is
+/// [`row_provenance`]'s answer for the row, and `confirm` the setting as it
+/// was read for the room, in the acting account's context, in the step that
+/// decides the action.
+///
+/// KS-41 (D80): the answer is `true` exactly when the row was decrypted by
+/// the pool, the action is a reply, a quote, a reaction, a forward, a pin,
+/// an unpin or a report, and the setting was not read as `allow`. Under a
+/// value read as `allow` no action asks, the unpin and the report of the
+/// row's sender included. A read that failed, and a room nothing has been
+/// read for, ask as `ask` does: asking is the safe end of the setting, and a
+/// user who left it at `ask` is not overruled while the value is unknown.
+/// Under every read but `allow` the answer is [`needs_confirmation`]'s. A
+/// read receipt never asks, and no action on a row the account decrypted
+/// itself does. KS-28: no precondition and no panic.
+pub fn asks_first(action: RowAction, row: Provenance, confirm: ConfirmRead) -> (r: bool)
+    ensures
+        r == spec_asks_first(action, row, confirm),
+        // KS-41. The rule in the terms of its three arguments.
+        r <==> row is Pooled && (action is Reply || action is Quote || action is React
+            || action is Forward || action is Pin || action is Unpin || action is Report) && confirm
+            != ConfirmRead::Value(PoolConfirm::Allow),
+        // KS-41. Under `allow` nothing asks.
+        confirm == ConfirmRead::Value(PoolConfirm::Allow) ==> !r,
+        // KS-41. `ask`, a failed read and an unread setting ask alike: the
+        // answer is KS-24's.
+        confirm == ConfirmRead::Value(PoolConfirm::Ask) || confirm is Failed
+            || confirm is Unresolved ==> r == spec_needs_confirmation(action, row),
+        // KS-24, kept. A read receipt and a row of the account's own never
+        // ask, whatever the setting.
+        action is ReadReceipt ==> !r,
+        row is Own ==> !r,
+{
+    // A stub (D77): the code and its proof are the verus-prover's. It reads
+    // its arguments so that the build without Verus has no unused one, and
+    // answers the safe end.
+    let _ = (action, row, confirm);
+    true
+}
+
 /// Decides whose keys decrypted what a row shows, for [`needs_confirmation`].
 ///
 /// KS-33: the answer is `Pooled` exactly when the row stands as pooled: the
@@ -3420,6 +3510,106 @@ pub proof fn lemma_ks24_confirmation_only_for_acting_on_a_pooled_row(
         spec_needs_confirmation(RowAction::Pin, Provenance::Pooled),
         spec_needs_confirmation(RowAction::Unpin, Provenance::Pooled),
         spec_needs_confirmation(RowAction::Report, Provenance::Pooled),
+{
+}
+
+/// KS-41. The setting, in values: under `allow` none of the eight actions
+/// asks on a pooled row; under `ask`, under a failed read and under an
+/// unread setting each of the seven that KS-24 names asks, and a read
+/// receipt does not; and a row of the account's own asks under no read.
+pub proof fn lemma_ks41_cases()
+    ensures
+        ({
+            let pooled = Provenance::Pooled;
+            let allow = ConfirmRead::Value(PoolConfirm::Allow);
+            let ask = ConfirmRead::Value(PoolConfirm::Ask);
+            let failed = ConfirmRead::Failed;
+            let unread = ConfirmRead::Unresolved;
+            // `allow`: nothing asks.
+            &&& !spec_asks_first(RowAction::Reply, pooled, allow)
+            &&& !spec_asks_first(RowAction::Quote, pooled, allow)
+            &&& !spec_asks_first(RowAction::React, pooled, allow)
+            &&& !spec_asks_first(RowAction::Forward, pooled, allow)
+            &&& !spec_asks_first(RowAction::Pin, pooled, allow)
+            &&& !spec_asks_first(RowAction::Unpin, pooled, allow)
+            &&& !spec_asks_first(RowAction::Report, pooled, allow)
+            &&& !spec_asks_first(
+                RowAction::ReadReceipt,
+                pooled,
+                allow,
+            )
+            // `ask`: the seven ask.
+            &&& spec_asks_first(RowAction::Reply, pooled, ask)
+            &&& spec_asks_first(RowAction::Quote, pooled, ask)
+            &&& spec_asks_first(RowAction::React, pooled, ask)
+            &&& spec_asks_first(RowAction::Forward, pooled, ask)
+            &&& spec_asks_first(RowAction::Pin, pooled, ask)
+            &&& spec_asks_first(RowAction::Unpin, pooled, ask)
+            &&& spec_asks_first(RowAction::Report, pooled, ask)
+            &&& !spec_asks_first(
+                RowAction::ReadReceipt,
+                pooled,
+                ask,
+            )
+            // A read that failed asks.
+            &&& spec_asks_first(RowAction::Reply, pooled, failed)
+            &&& spec_asks_first(RowAction::Unpin, pooled, failed)
+            &&& spec_asks_first(RowAction::Report, pooled, failed)
+            &&& !spec_asks_first(
+                RowAction::ReadReceipt,
+                pooled,
+                failed,
+            )
+            // A setting nothing has been read for asks.
+            &&& spec_asks_first(RowAction::Reply, pooled, unread)
+            &&& spec_asks_first(RowAction::Unpin, pooled, unread)
+            &&& spec_asks_first(RowAction::Report, pooled, unread)
+            &&& !spec_asks_first(
+                RowAction::ReadReceipt,
+                pooled,
+                unread,
+            )
+            // A row of the account's own never asks.
+            &&& !spec_asks_first(RowAction::Reply, Provenance::Own, ask)
+            &&& !spec_asks_first(RowAction::Report, Provenance::Own, failed)
+            &&& !spec_asks_first(RowAction::Pin, Provenance::Own, allow)
+        }),
+{
+}
+
+/// KS-41. The setting only takes asking away, and only as `allow`: an
+/// action asks under a read exactly when KS-24 asks for it and the read is
+/// not a value read as `allow`; whatever asks under any read asks under
+/// `ask`; and two reads of which neither is `allow` answer alike. Over a
+/// row as the pool's bookkeeping gives it (KS-33): an action asks exactly
+/// when the pool shows the row, the action is no read receipt and the read
+/// is not `allow`, so a row that waits, a hidden one and one the account
+/// decrypted itself ask under no read.
+pub proof fn lemma_ks41_the_setting_only_takes_asking_away(
+    action: RowAction,
+    row: Provenance,
+    confirm: ConfirmRead,
+    other: ConfirmRead,
+    own_undecryptable: bool,
+    result: PoolResult,
+)
+    ensures
+        spec_asks_first(action, row, confirm) <==> spec_needs_confirmation(action, row) && confirm
+            != ConfirmRead::Value(PoolConfirm::Allow),
+        spec_confirm_asks(confirm) <==> confirm != ConfirmRead::Value(PoolConfirm::Allow),
+        spec_asks_first(action, row, confirm) ==> spec_asks_first(
+            action,
+            row,
+            ConfirmRead::Value(PoolConfirm::Ask),
+        ),
+        spec_asks_first(action, row, ConfirmRead::Value(PoolConfirm::Ask))
+            == spec_needs_confirmation(action, row),
+        confirm != ConfirmRead::Value(PoolConfirm::Allow) && other != ConfirmRead::Value(
+            PoolConfirm::Allow,
+        ) ==> spec_asks_first(action, row, confirm) == spec_asks_first(action, row, other),
+        spec_asks_first(action, spec_row_provenance(own_undecryptable, result), confirm) <==> (
+        spec_row_standing(own_undecryptable, result) is Pooled && !(action is ReadReceipt)
+            && confirm != ConfirmRead::Value(PoolConfirm::Allow)),
 {
 }
 

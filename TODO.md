@@ -2226,6 +2226,52 @@ What M6 built is under Done. What is left of the rules in
       with 0 errors and its ledger entry, the setting is registered and
       read, and tests show each answer's behaviour.
 
+      The pooled row's confirmation, specified and frozen on 2026-12-12
+      ([verification.md §3](docs/verification.md#3-key-pool-policy),
+      KS-41; ledger entry "Key-pool policy (the confirmation as a
+      setting)"): `asks_first(action, row, confirm)` beside
+      `needs_confirmation`, with `PoolConfirm` and `ConfirmRead`. Not
+      proved: its body is a stub that always asks. Left: for the
+      verus-prover, the body. For the shell: `key_pool.confirm`
+      (**`ask`**, `allow`; room scope; ordered `ask` ⊑ `allow`, asking
+      the safe end; tag `security`) in `kyubi-settings`
+      and in configuration.md's registry; the read for the action's
+      room in the acting account's context, passed as a `ConfirmRead`
+      (a value that is neither as `Failed`); and the five calls of
+      `needs_confirmation` (`kyubi-matrix`'s `account/actor.rs`,
+      `pins.rs`, `reporting.rs` and `threads.rs`, `kyubi-ui`'s
+      `workspace/row_actions.rs`) moved to `asks_first`, the actor
+      reading the setting again when a command arrives, after which
+      `needs_confirmation` goes. accounts-and-crypto.md ("asks for
+      confirmation every time") changes with the behaviour. A call of
+      `asks_first` builds in the readings of
+      [Q284](docs/open-questions.md#for-the-user): that a failed or
+      absent read asks rests on none (the task's brief names it), and
+      so does `allow` as the answer gives it; which room and context
+      the read is for, and that an unknown value fails, are Q284's.
+
+      The back-fill on a return of sync, specified and frozen on
+      2026-12-12
+      ([verification.md §26](docs/verification.md#26-poll-tally), PL-26
+      to PL-28; ledger entry "Poll tally (a back-fill asked for again
+      when sync comes back)"): `sync_returned(last, now)`,
+      `BackfillWatch::returned(seed)`, which may give a `ReturnWait`,
+      and `BackfillWatch::back_due(run, now)`. Not proved: the three
+      bodies are stubs (no return, no wait, no ask), and two of the
+      three lemmas want proofs. Left: for the verus-prover, the bodies
+      and the proofs of `lemma_pl26_a_return_gives_a_wait` and
+      `lemma_pl28_five_retries_and_one_a_return`. For the shell
+      (`kyubi_matrix::account`): ask `sync_returned` in the actor's
+      state step beside `refresh_due`; on `true` step `returned` for
+      each watch with a fresh seed and arm one timer a wait, tagged like
+      the watch's other timers; step `back_due` when it fires, with the
+      sync state then, and start a back-fill where it asks. A call
+      builds in the readings of
+      [Q286](docs/open-questions.md#for-the-user): that a return asks
+      again, once a return and after a seeded wait, rests on none (the
+      answer gives it); what counts as offline, the wait's bounds, which
+      polls get a wait, and that the count is not reset, are Q286's.
+
 - [ ] The owner's answer to Q146 in the core and the shell
       ([D81](docs/architecture.md#decision-records)). Spec change for
       the verus-specifier, then the verus-prover (D71, D77): RL-15's
@@ -2240,6 +2286,79 @@ What M6 built is under Done. What is left of the rules in
       Done when RL-15 verifies with 0 errors and its ledger entry, and
       tests show an add without the option sending one event and an add
       with it sending two.
+
+      The add's permit, specified and frozen on 2026-12-12
+      ([verification.md §14](docs/verification.md#14-room-list), RL-21
+      and RL-22; ledger entry "Room list (a space child's parent)"):
+      `parent_offered(in_child, account)` for the dialog's option and
+      `space_add_permit(space, candidates, account, child, in_child,
+      ask)`, which gives a `SpaceAddPermit` that names both rooms and
+      whether it names the parent. Not proved: both bodies are stubs
+      (nothing is offered, every add is refused). Left: for the
+      verus-prover, the two bodies. For the shell: the actor's report of
+      the child room as an `EditorFacts` (its `required` the room's
+      level for `m.space.parent`, through `required_level`); the add
+      dialog's option, shown while `parent_offered` answers `true`;
+      `spaces::AddChild` moved from `space_edit_permit` to
+      `space_add_permit`, the actor sending `m.space.child` itself and
+      `m.space.parent` only where the permit's `parent` answers `true`;
+      `spaces::RemoveChild` kept on `space_edit_permit`, sending
+      `m.space.child` alone. A call of `space_add_permit` builds in the
+      readings of [Q285](docs/open-questions.md#for-the-user): that an
+      add without the option names one event, and that the option is
+      decided from the account's level in the child room, rest on none
+      (the answer gives them); that an add which asks for a parent it
+      may not send is refused whole, and that a room without a level
+      for the event asks for the highest, are Q285's.
+
+- [ ] Tests of the pooled row's confirmation setting that do not come
+      from the specification (KS-41,
+      [D77](docs/architecture.md#decision-records)), by neither Verus
+      role. Wanted, in `kyubi-matrix`: `asks_first` over every action,
+      both provenances and every read (`ask`, `allow`, failed, nothing
+      read), the input list built through a `match` with no wildcard,
+      against the answer to [Q138](docs/open-questions.md#for-the-user)
+      written as code; and, once the actor reads the setting, an actor
+      test that a pin, an unpin, a report and a reply on a pooled row go
+      out unconfirmed under `allow` and are refused under `ask` and
+      under a failed read. Done when the tests fail on the stub of the
+      frozen spec, pass on the proved body, and the row in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      says so.
+
+- [ ] Tests of a space child's parent that do not come from the
+      specification (RL-21, RL-22,
+      [D77](docs/architecture.md#decision-records)), by neither Verus
+      role. Wanted, in `kyubi-matrix`: `parent_offered` and
+      `space_add_permit` over a table of reports of the child room
+      (none, another account's, not joined, a level below, at and above
+      the required one, a creator with and without unlimited power, no
+      level given) and both choices of the dialog, against the answer to
+      [Q146](docs/open-questions.md#for-the-user) written as code; and,
+      once the actor sends the events itself, an actor test that an add
+      without the option sends one state event, an add with it two, and
+      an add with it under a report that does not allow the parent none.
+      Done when the tests fail on the stubs of the frozen spec, pass on
+      the proved bodies, and the row in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      says so.
+
+- [ ] Tests of a poll's back-fill on the return of sync that do not come
+      from the specification (PL-26 to PL-28,
+      [D77](docs/architecture.md#decision-records)), by neither Verus
+      role. Wanted, in `kyubi-matrix`: `sync_returned` over every pair
+      of sync states, the list built through a `match` with no wildcard;
+      a model test that steps a watch through random runs of ends,
+      failure waits, votes, returns and return waits and counts the
+      back-fills each kind asked for, against the answer to
+      [Q179](docs/open-questions.md#for-the-user) written as code (five
+      by failure waits, one a return); and, once the actor steps the
+      watch on a return, an actor test with a mock server that a failed
+      poll is asked for again after sync comes back and not twice for
+      one return. Done when the tests fail on the stubs of the frozen
+      spec, pass on the proved bodies, and the row in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      says so.
 
 - [ ] The owner's answers to Q158 and Q170 in the core and the timeline
       ([D82](docs/architecture.md#decision-records)). Spec changes for

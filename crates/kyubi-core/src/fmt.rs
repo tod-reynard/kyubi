@@ -2453,6 +2453,18 @@ impl fmt::Debug for crate::key_pool::EnabledRead {
     }
 }
 
+debug_variants!(crate::key_pool::PoolConfirm { Ask, Allow });
+
+impl fmt::Debug for crate::key_pool::ConfirmRead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Value(confirm) => f.debug_tuple("Value").field(confirm).finish(),
+            Self::Failed => f.write_str("Failed"),
+            Self::Unresolved => f.write_str("Unresolved"),
+        }
+    }
+}
+
 debug_variants!(crate::key_pool::RowKind {
     Message,
     Undecryptable,
@@ -2854,6 +2866,22 @@ impl fmt::Debug for crate::poll::BackfillModel {
 impl fmt::Debug for crate::poll::BackfillEvent {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("BackfillEvent").finish_non_exhaustive()
+    }
+}
+
+// The watch on a return of sync (PL-26 to PL-28): seconds and a counter.
+impl fmt::Debug for crate::poll::ReturnWait {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ReturnWait")
+            .field("secs", &self.secs)
+            .field("run", &self.run)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::poll::BackfillStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BackfillStep").finish_non_exhaustive()
     }
 }
 
@@ -3889,6 +3917,30 @@ impl fmt::Debug for crate::room_list::SpaceEditPermit {
             .field("account", &self.account())
             .field("space", &self.space())
             .finish()
+    }
+}
+
+debug_variants!(crate::room_list::ParentAsk {
+    ChildOnly,
+    Canonical,
+});
+
+debug_variants!(crate::room_list::AddRefusal { Space, Parent });
+
+impl fmt::Debug for crate::room_list::SpaceAddPermit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SpaceAddPermit")
+            .field("account", &self.account())
+            .field("space", &self.space())
+            .field("child", &self.child())
+            .field("parent", &self.parent())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::room_list::AddModel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AddModel").finish_non_exhaustive()
     }
 }
 

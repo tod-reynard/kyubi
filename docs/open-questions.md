@@ -1969,6 +1969,55 @@ document in brackets at the end of an entry is the one that raised it.
   step only then. Confirm the simpler rule, or ask for the other.
   [verification.md]
 
+- **Q284. Is the pooled row's confirmation setting read right?** The
+  answer to Q138 is specified
+  ([verification.md §3](verification.md#3-key-pool-policy), KS-41,
+  2026-12-12; not proved yet): `asks_first` answers no for every action
+  on a pooled row exactly when the room's `key_pool.confirm` was read as
+  `allow`. Readings made with it: (1) a read that failed, and a room
+  nothing has been read for, ask as `ask` does. (2) A value that is
+  neither `ask` nor `allow` counts as a failed read. (3) The setting is
+  read for the action's room in the acting account's context (for a
+  reply from a thread panel, the room of the thread's root), by the
+  panel when it chooses whether to show the dialog and again by the
+  account actor when the command arrives; the actor's read decides. (4)
+  `allow` takes the dialog away and nothing else: the send-as check, the
+  permits, `composer.confirm_send` and the pooled row's marker are as
+  before. [verification.md, accounts-and-crypto.md]
+
+- **Q285. Is the add's permit for a space child's parent read right?**
+  The answer to Q146 is specified
+  ([verification.md §14](verification.md#14-room-list), RL-21 and RL-22,
+  2026-12-12; not proved yet). Readings made with it: (1) an add that
+  asks for the canonical parent where the account may not send
+  `m.space.parent` in the child room (its level changed after the dialog
+  offered the option) is refused whole, and is not sent as
+  `m.space.child` alone. (2) The add has a permit type of its own,
+  `SpaceAddPermit`, which names both rooms and whether it names the
+  second event; `SpaceEditPermit` serves a removal alone and cannot name
+  the parent. (3) A child room that gives no level for `m.space.parent`
+  asks for the highest level, as RL-18 has it for a space; passing the
+  room's `state_default` is the actor's. (4) Only the account that sends
+  the edit is asked about the child room. (5) The core does not check
+  whether the child room already has a canonical parent.
+  [verification.md, features-and-mscs.md]
+
+- **Q286. Is a poll's back-fill on the return of sync read right?** The
+  answer to Q179 is specified
+  ([verification.md §26](verification.md#26-poll-tally), PL-26 to PL-28,
+  2026-12-12; not proved yet). Readings made with it: (1) "after it was
+  offline" is sync running again after it stopped on a network error; a
+  return after another error is not one. (2) "The same per-account
+  jitter" is a seeded wait between none and 30 seconds, drawn for each
+  poll and each return, with no least wait. (3) Every poll that is not
+  complete gets the wait, one whose back-fill is running included; the
+  wait asks only if the back-fill stands failed when it is over. (4) A
+  back-fill a return asked for counts as a failure like any other, and a
+  return does not reset the five retries. (5) A wait that is over while
+  sync is not running is spent. (6) A room of many failed polls sends
+  one request a poll within the 30 seconds; the core sets no cap.
+  [verification.md, features-and-mscs.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
