@@ -23,6 +23,7 @@ use vstd::prelude::*;
 
 mod account;
 mod arena;
+mod background;
 mod check;
 mod desc;
 mod edit;
@@ -57,6 +58,7 @@ mod tree;
 mod util;
 mod weights;
 
+pub use background::{BackgroundError, BackgroundPlan};
 pub use desc::{
     LayoutDesc, LayoutSpec, LinkDesc, NodeDesc, NodeRef, NodeSpec, PanelDesc, PanelRef, RegionDesc,
     RegionSpec,
