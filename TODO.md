@@ -11,19 +11,15 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 - [ ] Answer the user-owned questions still open in
       [open-questions.md](docs/open-questions.md#for-the-user). Those
       listed on 2026-12-03, after Q19, Q20, Q68, Q102, Q106 and Q112
-      were answered for M6: Q84 (Kani on Linux), Q85 (live keystroke
-      sessions in a separate Windows session), Q114 and Q115 (identifier
-      spans and device keys in logs), Q116 and Q117 (the typeface and
-      the design language), Q119 (redirect hops left followed) and Q120
-      (Tor gate delays). Q121 (the key request a pooled decryption can
-      still queue), listed here then, had been answered on 2026-12-02
-      (corrected 2026-12-12). Later questions are listed in the file
-      alone; among them [Q138](docs/open-questions.md#for-the-user)
-      (whether unpinning a pooled row, and reporting its sender, ask
-      first), which the item "The owner's 2026-12-03 answers that change
-      verified components", now under Done, left open. Done when each
-      has a recorded answer and the documents that link to it are
-      updated.
+      were answered for M6, and still open: Q84 (Kani on Linux), Q85
+      (live keystroke sessions in a separate Windows session), Q116 and
+      Q117 (the typeface and the design language) and Q120 (Tor gate
+      delays). Q114, Q115 and Q119 were answered on 2026-12-12 (D78),
+      and Q138 on 2026-12-12 (D80). Q121 (the key request a pooled
+      decryption can still queue), listed here then, had been answered
+      on 2026-12-02 (corrected 2026-12-12). Later questions are listed
+      in the file alone. Done when each has a recorded answer and the
+      documents that link to it are updated.
 
 - [ ] Review what the M6 F4c run wrote where the design was silent
       (2026-12-04). Each is in the code and proposed in its document:
@@ -43,9 +39,9 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     rule of HS-7 and the dropping of background colours are
     [Q142](docs/open-questions.md#for-the-user);
   - the two questions the run left in
-    [open-questions.md](docs/open-questions.md#for-the-user): Q140
-    (whether a poll end's text should be what Element X sends) and Q141
-    (whether a failed re-parse may be confirmed).
+    [open-questions.md](docs/open-questions.md#for-the-user), Q140 (a
+    poll end's text) and Q141 (a failed re-parse), were answered on
+    2026-12-12 (D80); the item for D80's answers carries the changes.
 
   Done when each is confirmed or changed, with the change recorded in
   its document.
@@ -55,14 +51,10 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   [verification.md](docs/verification.md) "for the owner to confirm",
   and nothing calls the functions yet, so a change costs a specification
   and no behaviour:
-  - four questions in
-    [open-questions.md](docs/open-questions.md#for-the-user): Q159
-    (whether the Unix directory check also reads the owner), Q160
-    (whether media of other servers, and items of no room, load without
-    a click), Q161 (the attachment action's fifth answer, a video in
-    which nothing was found, and what `privacy.attachments.strip` off
-    means) and Q162 (which further file names the save dialog treats as
-    shell-interpreted, and whether the core cleans the rest of a name);
+  - [Q159](docs/open-questions.md#for-the-user) (whether the Unix
+    directory check also reads the owner). The other three questions
+    listed here were answered on 2026-12-12: Q160 (D78), Q161 and Q162
+    (D80);
   - [§20](docs/verification.md#20-storage-decisions), ST-11: any
     permission bit of the group or of everyone else refuses a mode, and
     the owner's bits are not judged;
@@ -88,13 +80,10 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 - [ ] Review what `kyubi-media`'s first code chose where the design was
   silent (M6 R4-A, 2026-12-07). Each is in the crate's module docs:
-  - two questions in
-    [open-questions.md](docs/open-questions.md#for-the-user): Q186
-    (whether a type with no parser is refused as unparsable or asked
-    about as a finding) and Q187 (whether every part a keep list drops
-    is a finding, which makes almost every JPEG one to ask about with
-    `privacy.attachments.strip` off, and whether the inventory lists
-    each kind once);
+  - Q186 and Q187 were answered on 2026-12-12 (D80): a type with no
+    parser is a finding the user may confirm, and benign parts of a keep
+    list are not findings; the item for D80's answers carries the
+    changes;
   - Q255, which the `attachment` fuzz target found on 2026-12-12: an MP3
     with bytes between its ID3 tag and its first frame no longer sniffs
     as MP3 once `lofty` has stripped the tag, which keeps those bytes.
@@ -130,7 +119,7 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     or `order` is renumbered. MK-2 and MK-3 specify the first, in a
     commit of their own, and their proof is in another commit of its own
     (2026-12-07, M6 R5-C);
-  - four more questions in
+  - three more questions in
     [open-questions.md](docs/open-questions.md#for-the-user): Q192 (the
     account state's other edges: a soft sign-out answered with another
     device, a restart by pause and resume, `Starting` before `Syncing`,
@@ -138,9 +127,8 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     before the directories, one removal at a time, and what a start
     makes of a removal the process died in), Q194 (cross-verification:
     an unordered pair, `tor-external` as a Tor account, one user ID
-    logged in twice, a pair of two profiles) and Q195 (profiles in the
-    layout: the profile as an argument, a panel that spans all accounts,
-    and the edits not behind the check);
+    logged in twice, a pair of two profiles). Q195 (profiles in the
+    layout) was answered on 2026-12-12 (D79);
   - [§18](docs/verification.md#18-account-state), AS-9 to AS-15: an
     entry that is not enabled starts `Paused` without its keys being
     read; only the `tor` policy waits for the bridge; a pause is taken

@@ -1793,11 +1793,16 @@ back-pagination are asked, is
 
 #### Acting on a pooled message
 
-**Status: decided ([D46][dr]).** Replying to, quoting or reacting to a
-row decrypted by the pool asks for confirmation every time. The dialog
-names the risk: the room's members and servers will see account ‹R›
-respond to a message it had no visible way to read, which can link the
-two accounts. It offers to continue, or to re-open the event in the
+**Status: decided ([D46][dr]; asking made a setting by [D80][dr]).**
+Replying to, quoting or reacting to a row decrypted by the pool asks for
+confirmation unless the room's `key_pool.confirm` is `allow`. The
+setting is room-scope, `ask` by default, and a value that cannot be read
+asks (the core's rule is KS-41 of
+[verification.md](verification.md#3-key-pool-policy), specified
+2026-12-12; the shell does not read the setting yet). The dialog names
+the risk: the room's members and servers will see account ‹R› respond to
+a message it had no visible way to read, which can link the two
+accounts. It offers to continue, or to re-open the event in the
 decrypting account's context, where the action needs no confirmation
 ([Choosing send-as](#choosing-send-as)). Both choices are named actions
 ([D25][dr]). Forwarding a pooled message from R's context is also an
@@ -1877,7 +1882,8 @@ on the machine reaches whether or not the pool is on.
 policies, because it sends nothing ([D6][dr] is unaffected). The
 separation for accounts the user wants unlinked even on this machine is
 the profile: accounts in different profiles never pool ([D37][dr]).
-Acting on a pooled message asks the same confirmation for every policy.
+Acting on a pooled message asks the same confirmation for every policy,
+as `key_pool.confirm` sets it.
 
 ### Route 3: m.forwarded_room_key across users (not viable)
 

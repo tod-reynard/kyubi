@@ -1403,17 +1403,20 @@ A module cannot add a kind. Consequences:
   for again by the core's rule (PL-20 to PL-25 of
   [verification.md](verification.md#26-poll-tally), built 2026-12-07):
   after a seeded wait that doubles from 30 seconds, at most five times,
-  and at once on a vote, which is itself refused; the rule and its
-  numbers are [Q179](open-questions.md#for-the-user). The responses the
-  room's send queue still holds, from an earlier run too, are noted as
-  on their way when the actor starts to watch the room. Thread timelines
-  carry poll relations too, and a vote or end from a thread panel names
-  its thread, so the actor finds the row in the thread's timeline. The
-  palette's "Create poll" opens a dialog in the timeline panel that asks
-  the core's `check_poll_draft` before it dispatches `polls::Create`
-  with the draft
-  ([ui-and-keyboard.md](ui-and-keyboard.md#timelineevent)). The
-  composer's `/poll <question> | <answer> | ...` (since 2026-12-07)
+  and at once on a vote, which is itself refused. By the owner's answer
+  to [Q179](open-questions.md#for-the-user)
+  ([D80](architecture.md#decision-records)) it is also asked for once
+  more when the account's sync comes back after it was offline, after a
+  seeded wait of up to 30 seconds (PL-26 to PL-28, specified 2026-12-12;
+  the poll actor does not ask it yet). The responses the room's send
+  queue still holds, from an earlier run too, are noted as on their way
+  when the actor starts to watch the room. Thread timelines carry poll
+  relations too, and a vote or end from a thread panel names its thread,
+  so the actor finds the row in the thread's timeline. The palette's
+  "Create poll" opens a dialog in the timeline panel that asks the
+  core's `check_poll_draft` before it dispatches `polls::Create` with
+  the draft ([ui-and-keyboard.md](ui-and-keyboard.md#timelineevent)).
+  The composer's `/poll <question> | <answer> | ...` (since 2026-12-07)
   splits its text at each `|` into the question and the answers of a
   poll of one selection with its results shown, asks the same check, and
   dispatches `polls::Create`; a draft the check refuses stays in the
