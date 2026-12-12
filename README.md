@@ -215,7 +215,8 @@ through [`just`](https://github.com/casey/just) and
 [`uv`](https://docs.astral.sh/uv/):
 
 ```sh
-just quick        # Markdown, REUSE, rustfmt/verusfmt, clippy (both workspaces), Verus, erasure
+just fast         # No build: Markdown, REUSE, rustfmt/verusfmt on changed files, Verus API scan
+just quick        # Before a commit: fast, then the clippy, Verus and erasure stages the branch's changes affect
 just verify       # cargo verus verify --no-cheating, then scripts/verus-api-check.py
 just check        # Full local suite: lint canary, clippy, rustdoc, cargo-deny, nextest, insta, Verus
 just e2e          # End-to-end tiers (mock, real tuwunel, GUI via kyubi-ctl, leak, private Tor)

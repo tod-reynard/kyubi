@@ -1235,7 +1235,8 @@ the skill.
   [Formatting](#formatting). Every recipe runs for both workspaces;
   `cargo deny` runs as `cargo deny check` and
   `cargo deny --manifest-path tor/Cargo.toml check`.
-- **Edit loop.** `cargo check`, then `just quick` before a commit, which
+- **Edit loop.** `cargo check` and `just fast`, then `just quick` before
+  a commit (only the stages the branch's changes can affect, D83), which
   CI checks in full before it reaches master
   ([AGENTS.md, Committing](../../AGENTS.md#committing)). For a build or
   test you repeat, select by filter, not by `-p`:

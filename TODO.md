@@ -1907,6 +1907,21 @@ What M6 built is under Done. What is left of the rules in
 
 ## Testing and automation
 
+- [ ] `just fmt` formats every file
+      ([D83](docs/architecture.md#decision-records), 2026-12-12). The
+      rule is `just fmt` then `just quick` before every commit, and
+      `just quick` is change-aware, but `just fmt` still runs
+      `cargo verus fmt --all` over both workspaces and verusfmt over the
+      islands: 218 s on a tree with nothing to format (measured
+      2026-12-12 on a Windows development machine shared with other
+      builds), against 47 s for `just quick` after a `kyubi-ui` change.
+      Intended outcome: `just fmt` formats only the files and crates the
+      narrowed check of `just fast` would check (`fmt_plan` in
+      `scripts/quick-plan.py`), with the whole run kept as
+      `just fmt all` and the same fall-backs to it. Done when `just fmt`
+      after a one-file change takes seconds, `just quick-plan-test`
+      covers its selection, and D83's table has the measurement.
+
 - [ ] `kyubi-ctl fixture login`'s matches, for the verus-specifier (M6
       R7-A, 2026-12-07). `fixture_login` decides in the shell which
       listed account is the user's from an earlier login (the snapshot's

@@ -226,25 +226,28 @@ unfinished code is an open `TODO.md` item and returns a real error. Any
 ## Committing
 
 Commit finished work without waiting to be asked
-([D76](docs/architecture.md#decision-records)): `just quick` gates every
-commit, and GitHub CI gates only pushes to `origin/master`. A commit
-waits for no CI run.
+([D76, D83](docs/architecture.md#decision-records)): the change-aware
+`just quick` gates every commit, and GitHub CI gates only pushes to
+`origin/master`. A commit waits for no CI run.
 
 **Where you work.** Commit in your assigned git worktree when delegated
 one, otherwise on the checked-out branch. Other agents may be working in
 the same tree concurrently.
 
-**Before every commit**, run `just fmt`, then:
+**While iterating**, run `just fast` as often as you like: Markdown,
+skills mirror, REUSE, the format check of changed Rust files and the
+Verus API scan, with no cargo build.
 
-- **Documentation only** (Markdown in `docs/`, `TODO.md`, `AGENTS.md`,
-  skills, research records, and HTML/CSS/SVG/images/scripts under
-  `docs/`): run `just md-check`, `just skills-check` and `just reuse`.
-  The CI run before `origin/master` still runs every job (e2e tests read
-  `docs/implementation/rust.md` and `docs/privacy-and-security.md`).
-- **Everything else** (or when unsure): run `just quick` (those three
-  plus `fmt-check`, clippy on both workspaces with warnings denied,
-  `verify` and `erasure`, in the worktree's own `target/quick`). Name
-  the local checks run in the commit message.
+**Before every commit**, run `just fmt`, then `just quick`: `just fast`,
+then only the cargo stages that the changes since the merge base with
+`origin/master` can affect (committed, staged, unstaged and untracked
+alike): clippy per workspace with warnings denied, Verus per verified
+crate and its dependents, erasure. It builds in the worktree's own
+`target/quick`, prints which stages run and why, and runs no cargo for
+documentation alone. `just quick-all` runs every stage. Name the stages
+run in the commit message. The CI run before `origin/master` still runs
+every job (e2e tests read `docs/implementation/rust.md` and
+`docs/privacy-and-security.md`).
 
 See [docs/development.md](docs/development.md#just-recipes) for the full
 recipe catalogue and when to run local tiers (`just check`, `just e2e`,

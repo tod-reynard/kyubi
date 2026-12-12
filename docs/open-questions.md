@@ -1774,6 +1774,25 @@ document in brackets at the end of an entry is the one that raised it.
   control character, a line break between letters, a right-to-left
   override. Should any be? [verification.md, privacy-and-security.md]
 
+- **Q278. Which CI caches should the 10 GB go to?** Since D83 the
+  Windows lint, test and gui-windows jobs cache their target
+  directories, 3.5 GiB together, which cut those jobs from 10 to 21
+  minutes to 4 to 10 (measured 2026-12-12). GitHub gives the repository
+  10 GB of caches and evicts the least recently used past that. Master's
+  caches alone now come to about 9.2 GiB (the Linux e2e, gui-linux, lint
+  and test jobs 5.3 GiB, the WSL distribution 0.4 GiB), so the caches of
+  workflows that run less often, the nightly macOS jobs (about 2 GiB),
+  a11y-linux (1.2 GiB) and release-check (0.5 GiB), are evicted and
+  those runs build cold; the measurement evicted them once already. Keep
+  it so; drop the gui-windows target cache (1.24 GiB, the job `gate`
+  does not need) to leave room; or raise the repository's cache limit in
+  its Actions settings, which since 2025-11-20 costs USD 0.07 per GB a
+  month above the free 10 GB and, by GitHub's changelog, needs a paid
+  Pro, Team or Enterprise account
+  ([changelog](https://github.blog/changelog/2025-11-20-github-actions-cache-size-can-now-exceed-10-gb-per-repository/),
+  [billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions),
+  read 2026-12-12)? [D83, testing-and-automation.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

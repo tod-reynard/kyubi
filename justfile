@@ -1,8 +1,8 @@
 # Kyubi. Recipes for both Cargo workspaces (the root and tor/, D5), the lint
-# canary, REUSE and the Markdown. `just fmt` then `just quick` comes before a
-# commit; CI is the gate before master (AGENTS.md, Committing; D72). Recipes
-# run under sh; on Windows that is Git for Windows' sh, where rustc still finds
-# MSVC's link.exe itself.
+# canary, REUSE and the Markdown. `just fast` while iterating, `just fmt` then
+# `just quick` before a commit, CI before master (AGENTS.md, Committing; D76,
+# D83). Recipes run under sh; on Windows that is Git for Windows' sh, where
+# rustc still finds MSVC's link.exe itself.
 
 # rumdl, the Markdown formatter and linter, pinned and run through uvx.
 # Its settings are in .rumdl.toml.
@@ -14,6 +14,15 @@ reuse := "uvx --from reuse[charset-normalizer]==6.3.0 reuse"
 
 # Every warning fails the gate, without -D warnings busting the build cache.
 export CARGO_BUILD_WARNINGS := "deny"
+
+# The crates `just verify` runs Verus on, in this order: both verified crates,
+# then the island crates whose graphs are cheap to check here, kyubi-settings
+# and kyubi-media (docs/verification.md, Verified islands; `verify-heavy` has
+# the other two). `just quick` passes the list to scripts/quick-plan.py.
+verified := "kyubi-core kyubi-socks kyubi-settings kyubi-media"
+
+# The crates `just erasure` builds with plain cargo, ghost code erased (Q13).
+erased := "kyubi-core kyubi-socks"
 
 # List the recipes.
 default:
@@ -42,17 +51,37 @@ fmt:
 # CI failure locally.
 check: sweep md-check skills-check reuse fmt-check lint deny test verify erasure
 
-# Markdown, the skill mirror, REUSE, the Rust format check, clippy on both
-# workspaces with warnings denied, Verus and the erasure build. Clippy and the
-# verified crates build into a check-only target directory of this worktree's
-# own, <worktree>/target/quick (KYUBI_QUICK_TARGET names another;
+# The checks that build nothing, for while you iterate (D83): Markdown, the
+# skill mirror, REUSE, the Rust format check of what changed
+# (`fmt-check-changed`) and the scan of what shells can reach in verified code.
+# `just quick` runs them first; `just fast all` checks the format of every file.
+fast scope="changed": md-check skills-check reuse (fmt-check-changed scope) api-check
+
+# The check before every commit (D83): `just fast`, then the cargo stages the
+# branch's changes can affect, and only those: clippy on the root workspace
+# and on tor/ with warnings denied, `just verus` on each crate of `verified`
+# and `just erase` on each of `erased`. scripts/quick-plan.py compares the
+# worktree, staged, unstaged and untracked files included, with its merge base
+# with origin/master, and prints which stages run and why; without a merge
+# base every stage runs, as under `just quick-all`. Documentation alone runs no
+# cargo. The stages build into a check-only target directory of this
+# worktree's own, <worktree>/target/quick (KYUBI_QUICK_TARGET names another;
 # scripts/quick-target.sh). A new one is seeded with the main checkout's units
 # of the registry crates (scripts/quick-seed.py); it is swept first once a
-# day. Nothing links GPUI or matrix-sdk and no test runs: CI does that. The
-# cheap local checks before a commit goes to CI.
-quick: md-check skills-check reuse fmt-check
+# day. Nothing links GPUI or matrix-sdk and no test runs: CI does that.
+quick scope="changed": (fast scope)
     #!/usr/bin/env sh
     set -eu
+    case "{{ scope }}" in
+        changed) all= ;;
+        all) all=--all ;;
+        *) echo "quick: the scope is changed or all, not {{ scope }}" >&2; exit 2 ;;
+    esac
+    stages=$(uv run --no-project python scripts/quick-plan.py $all --verified "{{ verified }}" --erased "{{ erased }}")
+    if [ -z "$stages" ]; then
+        echo "quick: no cargo stage to run"
+        exit 0
+    fi
     dir=$(sh scripts/quick-target.sh)
     # A new worktree's directory starts with the main checkout's units of
     # the registry crates, never its units of kyubi's own crates.
@@ -68,11 +97,25 @@ quick: md-check skills-check reuse fmt-check
         mkdir -p "$dir" && touch "$dir/.swept"
     fi
     export CARGO_TARGET_DIR="$dir"
-    echo "quick: clippy, Verus and the erasure build in $dir"
-    set -x
-    cargo clippy --workspace --all-targets --all-features --locked
-    cargo clippy --workspace --all-targets --all-features --locked --manifest-path tor/Cargo.toml
-    just verify erasure
+    echo "quick: the cargo stages in $dir"
+    for stage in $stages; do
+        case "$stage" in
+            clippy-root) (set -x; cargo clippy --workspace --all-targets --all-features --locked) ;;
+            clippy-tor) (set -x; cargo clippy --workspace --all-targets --all-features --locked --manifest-path tor/Cargo.toml) ;;
+            verus:*) just verus "${stage#verus:}" ;;
+            erasure:*) just erase "${stage#erasure:}" ;;
+            *) echo "quick: unknown stage $stage" >&2; exit 1 ;;
+        esac
+    done
+
+# Every stage of `just quick`, whatever changed.
+quick-all: (quick "all")
+
+# Test that `just quick` chooses the stages a change can affect, and counts
+# committed, staged, unstaged and untracked changes (scripts/quick-plan-test.py,
+# D83). CI's verify jobs run it.
+quick-plan-test:
+    uv run --no-project python scripts/quick-plan-test.py
 
 # Test that `just quick` gives each git worktree its own target directory and
 # result, in a throwaway repository with two worktrees
@@ -118,6 +161,28 @@ fmt-check:
     cargo fmt --check --manifest-path lint-canary/Cargo.toml
     cargo fmt --check --manifest-path fuzz/Cargo.toml
     [ -z "{{ islands }}" ] || verusfmt --check --verus-only --edition 2024 {{ islands }}
+
+# The format check of `just fast` (D83): `fmt-check` narrowed to what changed
+# since the merge base with origin/master, as scripts/quick-plan.py chooses:
+# cargo fmt on each changed crate formatted as Rust, verusfmt on each changed
+# .rs file of a crate verusfmt formats (kyubi-core, kyubi-socks), and the
+# canary's and the fuzz targets' check when they changed. verusfmt over every
+# file of kyubi-core takes two to three minutes. The whole `fmt-check` runs
+# when a formatter setting, the toolchain, a workspace manifest or the
+# justfile changed, without a merge base, and for scope `all`.
+fmt-check-changed scope="changed":
+    #!/usr/bin/env sh
+    set -u
+    verusfmt --version | grep -q ' 0.7.4' || { echo 'verusfmt 0.7.4 required' >&2; exit 1; }
+    case "{{ scope }}" in
+        changed) all= ;;
+        all) all=--all ;;
+        *) echo "fmt: the scope is changed or all, not {{ scope }}" >&2; exit 2 ;;
+    esac
+    status=0
+    uv run --no-project python scripts/quick-plan.py --fmt-check $all --islands "{{ islands }}" || status=$?
+    if [ "$status" -eq 3 ]; then exec just fmt-check; fi
+    exit "$status"
 
 # Clippy and rustdoc on both workspaces with warnings denied, then the canary.
 lint: lint-canary
@@ -199,25 +264,33 @@ snapshots:
 fuzz target="all" seconds="60":
     sh scripts/fuzz.sh {{ target }} {{ seconds }}
 
-# Verus with --no-cheating on both verified crates and on the island crates
-# whose graphs are cheap to check here, kyubi-settings and kyubi-media
-# (docs/verification.md, Verified islands; `verify-heavy` has the other two),
-# then the scan of what shells can reach (scripts/verus-api-check.py): no
-# public exec fn with a `requires`, no `impl Trait` return, no public trait in
-# verus!. That scan replaced `-V check-api-safety` (D75), an experimental flag
-# that also refused `vec[i]`, `?`, `unwrap` and `for` everywhere in the crate.
-# --fwd-verus-args-to roots keeps --no-cheating away from vstd (Q51). Warnings
-# stay warnings here: under Verus the verus! macro adds undocumented pub methods
-# (is_X, get_X_0) to every pub enum, so missing_docs fires on code nobody wrote
-# (Q56). Clippy, rustdoc and the erasure build still deny warnings on the source.
+# Verus on every crate of `verified` (`just verus`), then the API scan.
 verify:
+    #!/usr/bin/env sh
+    set -eu
+    for crate in {{ verified }}; do just verus "$crate"; done
+    just api-check
+
+# `cargo verus verify` with --no-cheating on one crate of either workspace
+# (tor/'s when tor/ holds a directory of its name). --fwd-verus-args-to roots
+# keeps --no-cheating away from vstd (Q51). Warnings stay warnings here: under
+# Verus the verus! macro adds undocumented pub methods (is_X, get_X_0) to every
+# pub enum, so missing_docs fires on code nobody wrote (Q56). Clippy, rustdoc
+# and the erasure build still deny warnings on the source.
+verus crate:
     #!/usr/bin/env sh
     set -eux
     export CARGO_BUILD_WARNINGS=warn
-    cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating
-    cargo verus verify --manifest-path tor/Cargo.toml -p kyubi-socks --fwd-verus-args-to roots --check-toolchain -- --no-cheating
-    cargo verus verify -p kyubi-settings --fwd-verus-args-to roots --check-toolchain -- --no-cheating
-    cargo verus verify -p kyubi-media --fwd-verus-args-to roots --check-toolchain -- --no-cheating
+    if [ -d "tor/{{ crate }}" ]; then set -- --manifest-path tor/Cargo.toml; else set --; fi
+    cargo verus verify "$@" -p "{{ crate }}" --fwd-verus-args-to roots --check-toolchain -- --no-cheating
+
+# The scan of what shells can reach in verified code
+# (scripts/verus-api-check.py): no public exec fn with a `requires`, no
+# `impl Trait` return, no public trait in verus!. It replaced
+# `-V check-api-safety` (D75), an experimental flag that also refused
+# `vec[i]`, `?`, `unwrap` and `for` everywhere in the crate. It reads source
+# only, so `just fast` runs it.
+api-check:
     uv run --no-project python scripts/verus-api-check.py
 
 # The same gate on the island crates whose graphs hold matrix-sdk and arti,
@@ -226,17 +299,21 @@ verify:
 # what D72 keeps off this machine. CI runs it on Linux only: on Windows the
 # Verus driver stops in kyubi-matrix on its long command line (2026-12-07;
 # TODO.md, "verify-heavy on Windows").
-verify-heavy:
+verify-heavy: (verus "kyubi-matrix") (verus "kyubi-tor")
+
+# Plain cargo builds of every crate of `erased`, ghost code erased (Q13).
+erasure:
+    #!/usr/bin/env sh
+    set -eu
+    for crate in {{ erased }}; do just erase "$crate"; done
+
+# The plain cargo build of one crate of either workspace, as `just verus`
+# finds it.
+erase crate:
     #!/usr/bin/env sh
     set -eux
-    export CARGO_BUILD_WARNINGS=warn
-    cargo verus verify -p kyubi-matrix --fwd-verus-args-to roots --check-toolchain -- --no-cheating
-    cargo verus verify --manifest-path tor/Cargo.toml -p kyubi-tor --fwd-verus-args-to roots --check-toolchain -- --no-cheating
-
-# Plain cargo builds of the verified crates, with ghost code erased (Q13).
-erasure:
-    cargo build -p kyubi-core --locked
-    cargo build -p kyubi-socks --locked --manifest-path tor/Cargo.toml
+    if [ -d "tor/{{ crate }}" ]; then set -- --manifest-path tor/Cargo.toml; else set --; fi
+    cargo build "$@" -p "{{ crate }}" --locked
 
 # Install the pinned tuwunel, tor and chutney for the end-to-end harness: into
 # the dedicated WSL2 distribution `kyubi-harness` on Windows (Q81), natively on

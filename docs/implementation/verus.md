@@ -318,15 +318,16 @@ uv run --no-project python scripts/verus-api-check.py
 ```
 
 The island crates take the same gate form, `-p kyubi-settings` and
-`-p kyubi-media` (in `just verify`, so in `just quick`), and
-`-p kyubi-matrix` and, with `--manifest-path tor/Cargo.toml`,
-`-p kyubi-tor` (in `just verify-heavy`, which only CI runs: those two
-check matrix-sdk's and arti's graphs under the Verus driver). To check
-an island's spec without its crate's graph, build a scratch crate
-outside the repository that depends on the libraries the island names
-and on `kyubi-core` or `kyubi-socks` by path, with the island's file and
-its trusted module copied in: the settings, media, timeline and Tor
-islands each ran that way in under three minutes cold (2026-12-07).
+`-p kyubi-media` (in `just verify`, and in `just quick` when the island
+or `kyubi-core` changed, D83), and `-p kyubi-matrix` and, with
+`--manifest-path tor/Cargo.toml`, `-p kyubi-tor` (in
+`just verify-heavy`, which only CI runs: those two check matrix-sdk's
+and arti's graphs under the Verus driver). To check an island's spec
+without its crate's graph, build a scratch crate outside the repository
+that depends on the libraries the island names and on `kyubi-core` or
+`kyubi-socks` by path, with the island's file and its trusted module
+copied in: the settings, media, timeline and Tor islands each ran that
+way in under three minutes cold (2026-12-07).
 
 CI's `verus-verify` job runs the workspace form instead, quoted from the
 unchecked sketch in [verification.md, CI](../verification.md#ci):
@@ -368,7 +369,9 @@ the MSVC tools ahead of Git's `/usr/bin` on `PATH`
 ([verification.md, CI](../verification.md#ci)).
 
 The gate, erasure and format commands are `just verify`, `just erasure`
-and `just fmt-check`, part of `just quick` and `just check`. The full
+and `just fmt-check`, all three part of `just check`. `just fast` runs
+the format check over the changed files only, and `just quick` runs the
+gate and erasure only for the crates a change can affect (D83). The full
 pre-commit gate is in
 [testing-and-automation.md](../testing-and-automation.md#what-an-agent-runs-before-committing).
 
