@@ -2125,7 +2125,7 @@ formatting, clippy on both workspaces and every proof, so the full run's
 remaining value (tests, the GUI tiers, other platforms) matters once a
 feature is done, where the gate keeps it.
 
-### D77. Each specification states its rules twice and is mutated before it counts (accepted)
+### D77. Each specification states its rules twice and is mutated before it counts (accepted; the prover's mutant runs superseded by D84 on 2026-12-12)
 
 The owner chose it on 2026-12-12, on the
 [2026-12-06 audit](audits/2026-12-06-verus.md)'s finding that Verus
@@ -2260,3 +2260,40 @@ Reason: the owner's choices. `j` moves down and `k` up from what the
 user sees, without the jump to the oldest loaded row that made the
 navigator's rule wrong for a timeline; and a page's two messages may
 arrive in either order.
+
+### D84. An independent mutation pass replaces the prover's mutant runs (accepted)
+
+The owner chose it on 2026-12-12. Under D77 the `verus-prover` ran the
+specifier's planned mutants on every component once its gate passed. The
+first full round (2026-12-12: CT-13, CT-14, MB-8 and LT-47) ran 37
+planned mutants, about three hours of machine time, and Verus rejected
+every one; the mutants that found gaps were the 2026-12-06 audit's,
+written by an agent that had not written the specification, of which
+Verus accepted 12 of 30. Planning a mutant is where D77 earned its keep
+in that round: the specifier added clauses where a planned mutant would
+have passed.
+
+- **Kept from D77.** The specifier still states each rule twice, makes
+  each contract determine its result, and plans for each property a slip
+  and a misreading in the ledger's *Mutants* field.
+- **Dropped.** The prover does not run the planned mutants. Its ledger
+  entry's *Mutants* field says they were not run by the prover under
+  D84.
+- **Added.** Every few specification batches, and before a milestone's
+  exit, an independent mutation pass runs over the components specified
+  or changed since the last pass. Its agent is neither the component's
+  specifier nor its prover, reads only the design documents and the
+  frozen specification (never the proofs), writes its own misreadings of
+  the design and slips of the bodies, adds the specifier's planned ones,
+  and runs them as `docs/implementation/verus.md` describes (a
+  misreading against the whole gate, slips in focused runs). Each
+  survivor goes to the specifier; the pass gets a ledger entry of its
+  own.
+
+This supersedes D77's sentence that the prover runs the mutants once the
+gate passes; the rest of D77 stands.
+
+Reason: mutants chosen by the author of the specification or the proof
+test what that author already believes the specification says, and found
+nothing at a high cost; mutants chosen by someone reading the design
+apart from the specification are the ones that found gaps.
