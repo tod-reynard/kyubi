@@ -142,11 +142,40 @@ After `--`. From [`config.rs`][config-rs]; debugging flags are in
 | Flag | When |
 |---|---|
 | `--no-cheating` | Every gate and CI run. Rejects assumptions outside `#[verus::trusted]`, and also rejects the focus flags and `--is-vstd`. It does not reject `#[verifier::external]` or code moved outside `verus!{}` (SKILL.md gotcha 1) |
-| `-V check-api-safety` | Every gate and CI run of a crate that unverified code calls (marked experimental upstream) |
+| `-V check-api-safety` | Optional (marked experimental upstream). Enforces "no `requires` on public exec functions" for a crate that unverified code calls, and refuses much ordinary Rust besides; see [What `-V check-api-safety` costs](#what--v-check-api-safety-costs) before adopting it |
 | `--expand-errors` | Every iterate run |
 | `--verify-module M`, `--verify-only-module M`, `--verify-function F` | Iterate runs only, never with `--no-cheating`. `--verify-function` needs one `--verify-only-module` or `--verify-root` and is rejected with `--verify-module` |
 | `--time` | CI, saved as an artifact |
 | `--rlimit` | Never raised globally (lowered to 1 only with `--profile`); per-function `#[verifier::rlimit(n)]` under the project's ceiling |
+
+## What `-V check-api-safety` costs
+
+The check ([`vir/src/safe_api.rs`][safe-api-rs]) runs over the crate
+merged with its dependencies ([`verifier.rs`][verifier-rs] lines
+2827-2828), not over the crate's own public API alone, and stops at the
+first violation. So a call to any function with a `requires`, `vstd`'s
+specifications of the standard library included, fails it. Each row
+below verifies without the flag and fails with it (standalone
+`verus --crate-type=lib`, this release, run 2026-12-12):
+
+| Ordinary Rust | Error with the flag |
+|---|---|
+| `v[0]` on a `Vec` | ``safe API violation: `requires` clause is nontrivial for function `vstd::std_specs::vec::vec_index` `` |
+| `for i in 0..n` | ``… `requires` clause is nontrivial for function `vstd::std_specs::iter::impl&%12::next` `` |
+| `let v = x?;` | ``safe API violation: `unwind` clause is nontrivial for trait method `core::ops::try_trait::Try::branch` `` |
+| `x.unwrap()` | ``… `requires` clause is nontrivial for function `core::option::impl&%0::unwrap` `` |
+| `vec![1, 2]` | ``… `requires` clause is nontrivial for function `alloc::boxed::box_assume_init_into_vec_unsafe` `` |
+| `a == b` on two `&String` | Verus panics (`safe_api.rs:212`) |
+| A public exec fn with `requires` | ``… `requires` clause is nontrivial for function `<crate>::<fn>` `` (the intended finding) |
+
+Verus proves each callee's precondition at its call site in any case, so
+the refusals of calls protect nothing; code written around them (index
+loops instead of iterators, hand-written insert and string comparison,
+no `?`) is longer and slower for no gain in what is proved. The flag's
+intended findings are a `requires` on a public exec function, an
+`impl Trait` return, and specs on public traits that unverified code
+could implement. A project can enforce those with a source scan of its
+`verus!` blocks instead, and drop the flag.
 
 ## Cost of a cold run
 
@@ -167,9 +196,10 @@ A recommended set of jobs, on each target platform:
 1. **`verus-verify`.** Download the pinned release zip, check its
    SHA-256, put it on `PATH`, install the toolchain named in
    `rust-toolchain.toml`, then run `cargo verus verify` with
-   `--fwd-verus-args-to roots --check-toolchain` and
-   `-- --no-cheating -V check-api-safety`, once per workspace that holds
-   a verified crate (`--manifest-path <dir>/Cargo.toml` for the others).
+   `--fwd-verus-args-to roots --check-toolchain` and `-- --no-cheating`
+   (plus `-V check-api-safety` if the project chose it), once per
+   workspace that holds a verified crate
+   (`--manifest-path <dir>/Cargo.toml` for the others).
 2. **`verus-fmt`.** `cargo verus fmt --check` in each such workspace,
    with the pinned `verusfmt` on `PATH`.
 3. **`erasure`.** Plain `cargo build` and `cargo test` of every
@@ -214,3 +244,5 @@ Re-read every trusted library specification whose dependency moved.
 [erasure]: https://github.com/verus-lang/verus/blob/1ce6a59bd72713cf486a7660097fe5ac57519617/source/docs/guide/src/erasure.md
 [cli-rs]: https://github.com/verus-lang/verus/blob/1ce6a59bd72713cf486a7660097fe5ac57519617/source/cargo-verus/src/cli.rs
 [config-rs]: https://github.com/verus-lang/verus/blob/1ce6a59bd72713cf486a7660097fe5ac57519617/source/rust_verify/src/config.rs
+[safe-api-rs]: https://github.com/verus-lang/verus/blob/1ce6a59bd72713cf486a7660097fe5ac57519617/source/vir/src/safe_api.rs
+[verifier-rs]: https://github.com/verus-lang/verus/blob/1ce6a59bd72713cf486a7660097fe5ac57519617/source/rust_verify/src/verifier.rs#L2827-L2828

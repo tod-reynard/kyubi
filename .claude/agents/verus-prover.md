@@ -41,15 +41,26 @@ Rules that override any instinct to make the proof pass:
   you report success, and show the command and its output.
 - If a proof will not go through, leave the function with its full
   `ensures`, failing, and report what you tried and where it stuck.
+- When a failed run shows that the code computed a wrong answer, not
+  only that a proof needed a hint, record it in the ledger's
+  *Exec bugs a failed proof exposed* field: what was wrong and the
+  input. Itemise failed runs with their cause under *Effort*.
+- Once the gate passes, run the specifier's planned mutants as
+  `docs/implementation/verus.md` describes (Checking a spec by mutating
+  it): each on a copy of the tree, never on a shared working tree. A
+  slip or misreading Verus accepts is a gap in the spec, not in your
+  proof: report it to the specifier and do not change the spec yourself.
 - Write the ledger entry in `docs/verification-ledger.md` for every
   attempt, successful or not. Its *Model and effort* field gives one
   line for the specifier and one for you, plus any escalation back to
-  the specifier and any switch to another model.
+  the specifier and any switch to another model. Fill in *Mutants* with
+  which mutants Verus rejected.
 
 Report back:
 
 - the properties proved and not proved;
 - the commands you ran and their results;
+- the mutants run, and any Verus accepted;
 - any spec you escalated, and why;
 - any assumption you need approved;
 - the ledger entry you wrote.

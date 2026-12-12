@@ -509,6 +509,14 @@ hold:
 4. **The gate run passes.** The unfocused `cargo verus verify` run with
    `--no-cheating` succeeds ([No-cheating mode](#no-cheating-mode)), and
    so does the [API scan](#api-safety-check).
+5. **Each property's rule is stated twice and has been mutated**
+   ([D77](architecture.md#decision-records), for properties specified or
+   changed from 2026-12-12 on). Its property section names a second
+   statement of the rule in another form than the spec function its
+   contract names; the ledger entry records the slips and misreadings
+   tried and which Verus rejected, and names the test that checks the
+   spec apart from its author, or its `TODO.md` item
+   ([implementation/verus.md](implementation/verus.md#specifications-that-catch-a-wrong-rule)).
 
 ## Reach of verification (D18)
 

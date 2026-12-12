@@ -16,14 +16,15 @@ This file restates neither at length. It links them and states only what
 an implementer needs. Where this file and verification.md disagree,
 verification.md decides, and this file is fixed in the same commit.
 
-Status: `kyubi-core` and `kyubi-socks` exist since milestone M0
-(2026-11-29), each with its empty trusted module and no component yet.
-The gate command, the erasure build and `cargo verus fmt` have run
-against both (`just verify`, `just erasure`, `just fmt-check`). The
-component work below is still planned. Status words follow
-[AGENTS.md](../../AGENTS.md#changing-the-design): **decided** is backed
-by an accepted D-record, **proposed** is a recommendation not yet
-depended on, **open** has a Q-number.
+Status (2026-12-12): `kyubi-core` and `kyubi-socks` hold the verified
+components listed in
+[verification.md's summary](../verification.md#summary), each recorded
+in [the ledger](../verification-ledger.md); both trusted modules are
+still empty. An audit of what the proofs catch and miss is
+[audits/2026-12-06-verus.md](../audits/2026-12-06-verus.md). Status
+words follow [AGENTS.md](../../AGENTS.md#changing-the-design):
+**decided** is backed by an accepted D-record, **proposed** is a
+recommendation not yet depended on, **open** has a Q-number.
 
 ## Contents
 
@@ -35,6 +36,7 @@ depended on, **open** has a Q-number.
 - [Commands](#commands)
 - [Limits and attributes](#limits-and-attributes)
 - [The skill's proof conventions (D31)](#the-skills-proof-conventions-d31)
+- [Specifications that catch a wrong rule](#specifications-that-catch-a-wrong-rule)
 - [Placement, failure and sans-IO steps](#placement-failure-and-sans-io-steps)
 - [The ledger](#the-ledger)
 - [Kyubi gotchas](#kyubi-gotchas)
@@ -1174,6 +1176,80 @@ A departure is a defect. The termination items protect the totality
 property every component lists: an `exec_allows_no_decreases_clause`
 loop would drop the termination check that property rests on.
 
+## Specifications that catch a wrong rule
+
+**Decided** by [D77](../architecture.md#decision-records). The skill's
+gotchas 21 to 24 and its
+[spec-quality.md](../../.agents/skills/verus/references/spec-quality.md)
+say why: the
+[2026-12-06 audit](../audits/2026-12-06-verus.md#1-what-verus-catches-seeded-bugs)
+found that Verus accepted 12 of 30 misreadings applied to an exec body
+and its spec function together, each a rule written in one spec function
+that every other statement named. What that means in kyubi:
+
+- **Roles** ([D71](../architecture.md#decision-records)). The
+  `verus-specifier` writes each property's second statement and its
+  planned mutants, with exec bodies as stubs; the `verus-prover` writes
+  the code and proofs, then runs the mutants. A misreading Verus accepts
+  goes back to the specifier. Neither writes the property test that
+  checks the spec; that is shell work, from the design documents.
+- **Second statements.** Every property ID has one: an extra `ensures`
+  clause in literal terms, a lemma in values, the design's worked
+  examples as `assert`s, or a relational property. The property section
+  in verification.md names the clause or lemma. A property lemma with an
+  empty body that only unfolds its spec function does not count.
+- **Second checks.** The component's row in
+  [Property tests in the shell](../verification.md#property-tests-in-the-shell)
+  names the test that checks the spec. A component whose test is missing
+  or partial has a `TODO.md` item. For a decision over a few enums and
+  booleans (appearance, screen capture, log filter source, account
+  markers, the egress route), that test is exhaustive and builds its
+  input list through a `match` with no wildcard.
+- **Callers.** A public core function lands in the same change as its
+  first shell call, or the specifier's report names the planned caller.
+  Inputs from matrix-sdk, GPUI or the OS carry a stated assumption about
+  how the pinned library delivers them, beside the property.
+- **High-stakes components.** For these the specifier quotes the
+  top-level `ensures` clauses in its report and the owner reads them;
+  *Spec review* in the ledger records whether the owner has. The list: 2
+  (settings resolver), 3 (key-pool policy), 6 (log redactor), 7
+  (kyubi-socks), 9 (sending-account checks), 10 (notification decision),
+  13 (network decisions), 17 (attachment decisions), 19 (data root and
+  automation gate), 20 (storage decisions), 23 (screen-capture
+  exclusion) and 24 (pending invites). A new component that decides what
+  leaves the machine, what is shown in clear, or what is kept secret
+  joins the list.
+
+### Checking a spec by mutating it
+
+The prover runs the specifier's planned mutants once the gate passes,
+each on a copy of the tree, never on a shared working tree or worktree:
+
+1. Make a copy outside the repository:
+   `git archive HEAD | tar -x -C <dir>`. Its `target` is its own, so its
+   first run builds `vstd`.
+2. Apply one mutant. A slip changes an exec body only. A misreading
+   applies one wrong idea to the exec body and to the spec function it
+   names, and leaves every lemma statement and every other `ensures`
+   alone.
+3. Run the gate in the copy
+   (`cargo verus verify -p kyubi-core --fwd-verus-args-to roots -- --no-cheating`).
+   A focused run is not enough for a misreading: the clause that catches
+   it is often a lemma in another module.
+4. Record in the ledger's *Mutants* field which mutants Verus rejected,
+   with the clause that failed. A slip should fail inside the changed
+   function; a misreading should fail somewhere. A survivor goes to the
+   specifier.
+
+Several mutants may share one run, but attribute each error by the
+function it falls in, and confirm every apparent survivor by a run of
+its own. The audit's mutants in
+[audits/2026-12-06-verus/mutants/](../audits/2026-12-06-verus/mutants/)
+are worked examples. Its `runner.py` is a dated record and passes the
+`-V check-api-safety` flag that
+[D75](../architecture.md#decision-records) dropped, so do not run it as
+it stands.
+
 ## Placement, failure and sans-IO steps
 
 - **Placement.** Before writing a function in a shell crate, apply
@@ -1226,6 +1302,12 @@ field it lists, "none" where empty. **Kind** is core (`kyubi-core` or
   Ask for or propose a skeleton before filling in those proofs.
 - The figures are results, not gates. A high ratio, a long time or many
   skeletons does not stop the work or narrow D15.
+- *Exec bugs a failed proof exposed*, *Second statements*, *Mutants* and
+  *Second check* (since 2026-12-12,
+  [D77](../architecture.md#decision-records)) record what the proofs
+  caught and what checks each spec. The specifier fills in the planned
+  part and the prover the results
+  ([Specifications that catch a wrong rule](#specifications-that-catch-a-wrong-rule)).
 
 ## Kyubi gotchas
 
@@ -1363,6 +1445,13 @@ then check the kyubi items:
   each island specification is sourced, tested against the library and
   listed in [What kyubi trusts](../verification.md#what-kyubi-trusts);
 - the commit adds its ledger entry, failed attempts included;
+- each new or changed property ID has its second statement, named in
+  verification.md, and the ledger records which mutants Verus rejected;
+- the component's property-test row names a test that exists, or a
+  `TODO.md` item for it;
+- for a high-stakes component, *Spec review* says whether the owner has
+  read the top-level statements
+  ([Specifications that catch a wrong rule](#specifications-that-catch-a-wrong-rule));
 - a change to `kyubi-core::egress` (component 13) still proves D16's
   safety properties: EG-1 (Tor is never direct), EG-2 (no UDP over Tor)
   and EG-3 (third parties only when their setting is on)

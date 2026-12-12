@@ -39,7 +39,24 @@ fields, writing "none" rather than leaving one out:
   invariants and hints together), and their ratio. Count with the same
   method every time and name it.
 - **Effort**: agent sessions and wall-clock time, attempts until the
-  proof first went through, and verification time of the final version.
+  proof first went through, each failed run with its cause (a missing
+  invariant, a trigger, a resource limit, a wrong answer), and
+  verification time of the final version.
+- **Exec bugs a failed proof exposed**: each time a failed run showed
+  that the exec code computed a wrong answer, what was wrong and on
+  which input. A run that only needed a hint is effort, not a bug. This
+  is the datum that says what the proofs caught; since 2026-12-12.
+- **Second statements**: for each property, the `ensures` clause or
+  lemma that states its rule apart from the spec function its contract
+  names, or "none" where the rule is written once.
+- **Mutants**: the slips (a change to an exec body) and misreadings (one
+  wrong idea applied to the exec body and its spec function together)
+  that the specifier planned, and which of them Verus rejected. A
+  misreading Verus accepts is a gap in the spec and goes back to the
+  specifier.
+- **Second check**: the test that checks the spec apart from its author
+  (its row in verification.md's *Property tests in the shell*), and
+  whether it exists, is partial, or is a `TODO.md` item.
 - **Human help**: skeletons, invariants or lemmas a person wrote or
   corrected, and what each was.
 - **Unsupported features met**: each Verus limitation hit, and the
@@ -50,7 +67,10 @@ fields, writing "none" rather than leaving one out:
   library calls, and the user reviews them.
 - **Spec review**: who reviewed the specification against
   verification.md, and what the review changed. A proof of a wrong spec
-  proves nothing, so this field matters more than the proof time.
+  proves nothing, so this field matters more than the proof time. For a
+  component on the high-stakes list in
+  [docs/implementation/verus.md](implementation/verus.md#specifications-that-catch-a-wrong-rule),
+  whether the owner has read its top-level statements.
 - **Upgrade breakage**: on later Verus upgrades, what broke and what it
   took to fix. Append these as dated lines to the original entry.
 - **Left unverified**: what remains ordinary tested code and why, by
