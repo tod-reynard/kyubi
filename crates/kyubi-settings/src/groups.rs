@@ -446,6 +446,25 @@ pub enum BackupDownload {
     OnceAndPerMessage,
 }
 
+/// How far this account must trust the device that sent an encrypted
+/// message before it shows the message (MSC4153). Variants are listed from
+/// the safest to the least safe.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReceiveFrom {
+    /// Only devices their owner has signed with their cross-signing
+    /// identity.
+    CrossSigned,
+    /// Cross-signed devices, and also messages from sessions older than the
+    /// record of which device sent them.
+    #[default]
+    CrossSignedOrLegacy,
+    /// Any device.
+    AnyDevice,
+}
+
 /// # Encryption
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "encryption", order = 690)]
@@ -455,6 +474,15 @@ pub struct Encryption {
     /// after it.
     #[setting(max_scope = "account", safe = "variants", tags = ["security"], keywords = ["backup", "recovery", "keys"])]
     pub backup_download: BackupDownload,
+
+    /// Which devices this account decrypts messages from: only cross-signed
+    /// ones, those and sessions older than the record of the sending device,
+    /// or any device. It also decides which messages another account of this
+    /// profile decrypts for this one are shown. A narrower scope can make it
+    /// stricter, never looser. Read when the account starts, so a change
+    /// applies to accounts added or started after it.
+    #[setting(max_scope = "account", merge = "tighten-only", safe = "variants", tags = ["security"], keywords = ["trust", "cross-signing", "devices", "decrypt"])]
+    pub receive_from: ReceiveFrom,
 }
 
 /// # Key pool

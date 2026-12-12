@@ -193,8 +193,8 @@ impl Threading {
 /// `encryption.receive_from`
 /// ([accounts-and-crypto.md](../../docs/accounts-and-crypto.md#strict-trust-for-pooled-results-q10)):
 /// the trust the account requires of a sender's device before its client
-/// returns a decrypted event (MSC4153). Not a registered setting yet; every
-/// account kyubi starts is built with the default.
+/// returns a decrypted event (MSC4153). The app resolves the setting in
+/// each account's own context when it builds the account's client.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ReceiveFrom {
     /// `cross-signed`: the sender's device must be signed by its owner's

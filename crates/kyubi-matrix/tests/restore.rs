@@ -23,7 +23,8 @@ use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, Command, Events}
 use kyubi_matrix::account::manager::{
     ClientSettings, Manager, PasswordLogin, RestoreInputs, Restored, Seeds,
 };
-use kyubi_matrix::account::{BackupDownload, Threading, url_parts};
+use kyubi_matrix::account::{BackupDownload, ReceiveFrom, Threading, url_parts};
+use kyubi_matrix::key_pool::KeyPool;
 use kyubi_matrix::storage::{
     AccountBook, AcctId, DEFAULT_PROFILE, NetworkPolicy, Registry, SecretName, SecretStore,
     StateKey, StoreError, StoreKey, StoredSession,
@@ -584,6 +585,7 @@ async fn a_restored_account_builds_its_client_with_its_own_threading() {
 
     let own = ClientSettings {
         backup_download: BackupDownload::Once,
+        receive_from: ReceiveFrom::default(),
         threading: Threading::On {
             subscriptions: true,
         },
@@ -606,5 +608,93 @@ async fn a_restored_account_builds_its_client_with_its_own_threading() {
     })
     .await
     .expect("the restored client asks for thread subscriptions");
+    drop(listed);
+}
+
+/// The key pool's record of the `encryption.receive_from` `acct`'s client
+/// was built with, once its actor has taken its seat, within 60 seconds.
+async fn pooled_receive_from(pool: &KeyPool, acct: AcctId) -> ReceiveFrom {
+    tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            if let Some(receive_from) = pool.receive_from(acct) {
+                return receive_from;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("the actor takes its seat in the pool")
+}
+
+/// The restore builds each account with the `encryption.receive_from`
+/// resolved in its own context (TODO.md, "`encryption.receive_from` as a
+/// registered setting"): an account added while the manager's value, the
+/// window's, is the default restarts `cross-signed` when its own settings
+/// say so. Its client and its seat in the key pool take the one value, and
+/// the pool's record shows it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restored_account_is_built_with_its_own_receive_from() {
+    let temp = Temp::new("receive-from");
+    let store = Arc::new(MemoryStore::default());
+    let server = MatrixMockServer::new().await;
+    server
+        .mock_versions()
+        .with_simplified_sliding_sync()
+        .ok()
+        .mount()
+        .await;
+    server.mock_login().ok().mount().await;
+    server.mock_who_am_i().ok().mount().await;
+    server.mock_sliding_sync().ok_json(one_room()).mount().await;
+    let homeserver = server.uri();
+
+    let first = manager(&temp, &store, std::slice::from_ref(&homeserver));
+    let started = first
+        .add_password(PasswordLogin {
+            homeserver: homeserver.clone(),
+            user: "restore".to_owned(),
+            password: "synthetic".to_owned(),
+            profile: DEFAULT_PROFILE.to_owned(),
+        })
+        .await
+        .expect("answered")
+        .expect("the account is added");
+    let acct = started.acct;
+    assert_eq!(
+        pooled_receive_from(first.key_pool(), acct).await,
+        ReceiveFrom::CrossSignedOrLegacy,
+        "a new login takes the manager's value"
+    );
+    let (done, stopped) = oneshot::channel();
+    started
+        .handle
+        .command(Command::Stop { done })
+        .expect("the actor runs");
+    stopped.await.expect("the actor stopped");
+    drop((started.events, started.handle, first));
+
+    let own = ClientSettings {
+        backup_download: BackupDownload::Once,
+        receive_from: ReceiveFrom::CrossSigned,
+        threading: Threading::Off,
+    };
+    // The pool knows the registry's accounts only when it is given to the
+    // manager after they are recorded, as the app does.
+    let second = manager(&temp, &store, std::slice::from_ref(&homeserver))
+        .with_key_pool(KeyPool::new())
+        .with_restore(RestoreInputs {
+            max_secs: 0,
+            accounts: HashMap::from([(acct, own)]),
+        });
+    let listed = second
+        .restore_with(seeds(vec![5, 6]))
+        .await
+        .expect("the list");
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].state, AccountState::Starting);
+    assert_eq!(
+        pooled_receive_from(second.key_pool(), acct).await,
+        ReceiveFrom::CrossSigned
+    );
     drop(listed);
 }

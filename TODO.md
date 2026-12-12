@@ -3286,15 +3286,15 @@ What is left:
       of every candidate. Left: a test that shows a row that stops
       waiting once the account's own client decrypts it.
 
-- [ ] `encryption.receive_from` as a registered setting
-      ([accounts-and-crypto.md](docs/accounts-and-crypto.md#settings-fixed-when-the-client-is-built)).
-      `ClientSpec::receive_from` carries it into `build_client` and the
-      key pool keeps the value each client was built with (M5,
-      2026-12-02), but `kyubi-settings` does not register it, so every
-      account the app starts is built with `cross-signed-or-legacy`.
-      Done when the setting is registered with max scope `account`, the
-      account manager resolves it for each account it builds, and a test
-      shows a `cross-signed` account built from the settings.
+- [ ] A changed `encryption.receive_from` restarts the account's actor
+      ([matrix-sdk.md, Building a Client](docs/implementation/matrix-sdk.md#building-a-client)).
+      The setting is registered and read when an account starts
+      (2026-12-12), so a change made while the account runs applies only
+      at its next start; the design says a change restarts the actor
+      with a rebuilt `Client` from the same store. Done when a settings
+      write that changes an account's resolved value restarts that
+      account's actor with the new value (and no other account's), and a
+      test shows the pool's record of the value change with it.
 
 - [ ] Encryption in the UI
       ([accounts-and-crypto.md](docs/accounts-and-crypto.md#encryption-per-account)).
@@ -6433,3 +6433,26 @@ choices as `D`-records.
       cleared at 4 seconds, cleared at 5). Reading `mark_messages` is
       the open item "`privacy.clipboard.mark_messages` read when message
       text is copied".
+
+- [x] `encryption.receive_from` as a registered setting
+      ([accounts-and-crypto.md](docs/accounts-and-crypto.md#settings-fixed-when-the-client-is-built)).
+      Done 2026-12-12 (M6 task 2C): registered in `kyubi-settings`'s
+      `encryption` group with max scope `account`, `tighten-only` and
+      the safety order `cross-signed`, `cross-signed-or-legacy`,
+      `any-device` (registry tests; schema snapshots; resolver test
+      `receive_from_resolves_per_account_and_only_tightens`, which also
+      shows an application `cross-signed` clamping an account's
+      `any-device`). `main.rs`'s `restore_inputs` resolves it in each
+      registry account's own context into `ClientSettings::receive_from`
+      (test
+      `the_restore_resolves_receive_from_in_each_accounts_own_context`),
+      and a new login takes the window's value through
+      `Manager::with_receive_from`. The restore builds the client and
+      the actor's seat in the key pool from that one value: the test
+      `a_restored_account_is_built_with_its_own_receive_from` restores
+      an account added with the default as `cross-signed` and reads the
+      pool's record (`KeyPool::receive_from`), and
+      `build_client_takes_the_specs_receive_from` shows each value
+      reaching the client's `decryption_settings()`. Restarting the
+      actor on a change is the open item "A changed
+      `encryption.receive_from` restarts the account's actor".

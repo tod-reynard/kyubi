@@ -132,6 +132,9 @@ pub type KnownServerHook = Arc<dyn Fn(&str) + Send + Sync>;
 pub struct ClientSettings {
     /// `encryption.backup_download`.
     pub backup_download: BackupDownload,
+    /// `encryption.receive_from`: the client's trust requirement, and the
+    /// value the key pool keeps for the account's actor.
+    pub receive_from: ReceiveFrom,
     /// `features.threads` and `threads.subscriptions`.
     pub threading: Threading,
 }
@@ -298,6 +301,15 @@ impl Manager {
     #[must_use]
     pub fn with_backup_download(mut self, backup_download: BackupDownload) -> Self {
         self.shared.backup_download = backup_download;
+        self
+    }
+
+    /// Applies the resolved `encryption.receive_from` to the accounts this
+    /// manager adds: their clients are built with it, and the key pool
+    /// keeps it for their actors.
+    #[must_use]
+    pub fn with_receive_from(mut self, receive_from: ReceiveFrom) -> Self {
+        self.shared.receive_from = receive_from;
         self
     }
 
@@ -642,6 +654,7 @@ async fn restore_all(
             .copied()
             .unwrap_or(ClientSettings {
                 backup_download: shared.backup_download,
+                receive_from: shared.receive_from,
                 threading: shared.threading,
             });
         let at = begun + Duration::from_secs(u64::from(step.wait));
@@ -703,7 +716,7 @@ async fn start_restored(
         ipv4_only: shared.ipv4_only,
         detect_environment: shared.detect_environment,
         backup_download: settings.backup_download,
-        receive_from: shared.receive_from,
+        receive_from: settings.receive_from,
         threading: settings.threading,
         versions: Versions::Stored,
     };
@@ -746,7 +759,8 @@ async fn start_restored(
     };
     let options = actor::Options {
         pool: Some(shared.key_pool.clone()),
-        receive_from: shared.receive_from,
+        // The value the client was built with (KS-22 reads it).
+        receive_from: settings.receive_from,
         room_settings: shared.room_settings.clone(),
         notify: Some(shared.notify.profile(&entry.profile)),
         facts_timer: Some(facts_timer),

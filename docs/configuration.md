@@ -1098,7 +1098,7 @@ security-ordered, with the safe end first.
 | `accounts.store_profile` | **`low-memory`**, `default` | application | replace | |
 | `accounts.cross_verify` | list of `acct-id` pairs, default empty | application | replace | |
 | `encryption.send_to` | `verified-devices`, **`cross-signed-devices`**, `all-devices` | account | tighten-only | ordered |
-| `encryption.receive_from` | `cross-signed`, **`cross-signed-or-legacy`**, `any-device` | account | tighten-only | ordered |
+| `encryption.receive_from` | `cross-signed`, **`cross-signed-or-legacy`**, `any-device` | account | tighten-only | ordered; tag `security`. Registered 2026-12-12; fixed when the account's client is built, so a change applies at the account's next start ([accounts-and-crypto.md](accounts-and-crypto.md#excluding-insecure-devices-msc4153)) |
 | `encryption.strict_shields` | **`false`**, `true` | account | tighten-only | ordered `true` ⊑ `false` |
 | `encryption.dehydrated_device` | **`false`**, `true` | account | replace | |
 | `encryption.backup_download` | **`once`**, `once-and-per-message` | account | replace | ordered `once` ⊑ `once-and-per-message`; tag `security`. Fixed when the account's client is built, so a change applies at the account's next start. `once` downloads the whole key backup once after recovery; `once-and-per-message` also fetches a missing key per message, a request at the moment the account shows the message, which D46 accepts only when the user turns it on ([D46](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#backups-and-their-download)) |
