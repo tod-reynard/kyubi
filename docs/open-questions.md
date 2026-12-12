@@ -1684,6 +1684,96 @@ document in brackets at the end of an entry is the one that raised it.
   longer wait. Still open: (5), how the view draws attention to a new
   tab that is out of sight.
 
+- **Q258. Which accounts does kyubi refuse to verify with: the
+  profile's, or every account it holds?** The design says kyubi never
+  runs interactive verification between its own accounts, because the DM
+  room links the two on both homeservers
+  ([accounts-and-crypto.md](accounts-and-crypto.md#cross-verifying-own-accounts-optional-off)).
+  The core's `request_permit` and `party` compare the other user's ID
+  with a list the shell gives them, and do not say which accounts are on
+  it ([verification.md §25](verification.md#25-verification-actions),
+  KV-13 to KV-16, specified 2026-12-12; the section lists every
+  reading). (1) Is the list the accounts of the profile the account
+  belongs to, as TODO.md's item says, or the accounts of every profile?
+  With the profile's alone, kyubi makes the room between two of the
+  user's accounts whenever they are in different profiles, and profiles
+  are how the user keeps accounts apart
+  ([D37](architecture.md#decision-records)). With every profile's, a
+  refusal shows in one profile's window that another profile holds that
+  user: anyone at the screen can try a user ID and see. Should a refusal
+  then read like any other failure? (2) An account's user ID is in its
+  session, so a locked account has none kyubi can read. As specified,
+  the list then counts as not read, and no other account of the list
+  verifies with another user until the account is unlocked or removed.
+  Or is a locked account left out, which lets a request through to its
+  user? (3) While the list cannot be read at all, every user but the
+  account's own is refused, as KV-9 refuses under a setting that cannot
+  be read. Confirm. (4) A user ID is compared byte for byte. Should an
+  ID the user typed be brought to one spelling first, and which (the
+  server name in lower case)? [verification.md, accounts-and-crypto.md]
+
+- **Q259. What does kyubi do with a verification request that comes from
+  another of the user's own accounts?** The room that carries it exists
+  already, so both homeservers have seen the link. As specified, the
+  request is shown like any other and takes `Cancel` alone, at every
+  step and whichever side began the flow
+  ([verification.md §25](verification.md#25-verification-actions),
+  KV-15, specified 2026-12-12). `Cancel` sends a cancellation into that
+  room (inferred from the spec's verification in a room; not traced in
+  the SDK). (1) Keep `Cancel`, or let such a request take no action at
+  all, so that kyubi sends nothing more into the room and the flow times
+  out? The second answer changes KV-4, which says every flow that has
+  not ended can be cancelled. (2) Is the request shown, and does it say
+  why it cannot be accepted? Saying so names the other account as the
+  user's own on screen. (3) A flow that began before the other account
+  was added to kyubi stops at the user's next command. Should kyubi
+  cancel it by itself when the account is added? [verification.md,
+  accounts-and-crypto.md]
+
+- **Q260. The size and the format of a re-encoded image: are the
+  rounding, the unread bound and the meaning of "has alpha" as wanted?**
+  Steps 5 and 6 of the image pipeline
+  ([privacy-and-security.md](privacy-and-security.md#images)) are
+  specified in the core since 2026-12-12
+  ([verification.md §17](verification.md#17-attachment-decisions), AT-20
+  to AT-23; the section lists every reading). (1) A scaled image's long
+  edge is `privacy.attachments.max_dimension` exactly, and its short
+  edge the nearest whole pixel, a half upwards and never less than 1.
+  Confirm. (2) A bound that cannot be read, and a bound of 0, refuse the
+  image, so it is not sent unless original quality is asked for. Neither
+  is taken as "no limit", and the default of 2048 is not put in its
+  place. Confirm, or say which is wanted. (3) "Has alpha" is read as the
+  decoded image having an alpha channel, so an opaque image stored with
+  one becomes PNG, which is larger than a JPEG. Should kyubi look at the
+  pixels and write JPEG when none is transparent? That adds an input to
+  the frozen contract. (4) Step 6 says lossy WebP input becomes JPEG. As
+  specified, a WebP image with an alpha channel becomes PNG, lossy or
+  not, since a JPEG would lose its transparency. Confirm. (5) No design
+  document gives the JPEG quality, which `kyubi-media`'s encoder takes
+  as a number, nor the bounds of `max_dimension`, which configuration.md
+  calls "bounded". What are they? [verification.md,
+  privacy-and-security.md, configuration.md]
+
+- **Q261. A typed device name: is a name of white space alone refused,
+  and is 64 bytes the bound?** TODO.md's device-rename item left both to
+  the specifier to propose. As specified since 2026-12-12
+  ([verification.md §5](verification.md#5-device-name-generator), DN-9
+  to DN-13; the section lists every reading): the empty name is never
+  sent, which is D23's; (1) a name that holds white space and nothing
+  else is never sent either, confirmed or not, white space being
+  Unicode's `White_Space` property. A name of a zero-width space alone
+  is not white space and is sent. Is that the wanted set, or should
+  invisible characters outside the property be refused too, and which?
+  (2) A name of more than 64 bytes of UTF-8 is never sent, the bound of
+  a generated name (DN-3). Is a bound wanted at all, and is it 64 bytes?
+  A name within it is within Synapse's limit of 100. (3) Nothing is
+  trimmed: a name with spaces around it is sent as typed. Confirm. (4)
+  The user's confirmation is for one name. A name changed after the
+  warning is flagged again; a name flagged by another entry at the
+  second ask is sent. Confirm. (5) No other character is refused: a
+  control character, a line break between letters, a right-to-left
+  override. Should any be? [verification.md, privacy-and-security.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

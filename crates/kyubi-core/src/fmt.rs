@@ -2361,6 +2361,23 @@ impl fmt::Debug for crate::key_verification::CrossSignPermit {
     }
 }
 
+// No flow between own accounts (KV-13 to KV-16). The permit's user ID
+// prints its length.
+debug_variants!(crate::key_verification::Party {
+    SameUser,
+    OwnAccount,
+    Unread,
+    Other
+});
+
+impl fmt::Debug for crate::key_verification::RequestPermit<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RequestPermit")
+            .field("other_len", &self.other().len())
+            .finish()
+    }
+}
+
 impl fmt::Debug for crate::key_verification::ActionSet {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ActionSet")
@@ -3011,6 +3028,22 @@ debug_variants!(crate::attachment::Transform {
     Rotate270
 });
 
+// The size and the format of a re-encoded image (AT-20 to AT-23).
+impl fmt::Debug for crate::attachment::Pixels {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Pixels")
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .finish()
+    }
+}
+debug_variants!(crate::attachment::ScaleRefusal {
+    Empty,
+    Unread,
+    Zero
+});
+debug_variants!(crate::attachment::Encoding { Jpeg, Png });
+
 // Account state (AS-1 to AS-8): the names of the States diagram, with
 // `Error` and `Stopped`, and the sync service's reports.
 debug_variants!(crate::account_state::AccountState {
@@ -3049,6 +3082,27 @@ impl fmt::Debug for crate::device_name::Verdict {
             Self::Clear => f.write_str("Clear"),
             Self::Flagged(position) => f.debug_tuple("Flagged").field(position).finish(),
         }
+    }
+}
+
+// A typed name (DN-9 to DN-13): a refusal names a position of the avoid
+// list, and a permit prints the length of its name, never the name.
+impl fmt::Debug for crate::device_name::NameRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Empty => f.write_str("Empty"),
+            Self::TooLong => f.write_str("TooLong"),
+            Self::Blank => f.write_str("Blank"),
+            Self::Flagged(position) => f.debug_tuple("Flagged").field(position).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::device_name::NamePermit<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NamePermit")
+            .field("name_len", &self.name().len())
+            .finish()
     }
 }
 

@@ -7,7 +7,10 @@
 //! properties KV-1 to KV-8 here, and KV-9 to KV-12 in the submodule `cross`:
 //! whether one of the user's own accounts may ask for another's identity
 //! ([`cross_query_permit`]) and sign its master key
-//! ([`cross_sign_permit`]), which takes no flow at all.
+//! ([`cross_sign_permit`]), which takes no flow at all. KV-13 to KV-16 are
+//! in the submodule `own`: no flow runs between two of the user's own
+//! accounts ([`request_permit`], [`party`], [`permits_with`],
+//! [`allowed_with`]).
 //!
 //! "Verification" in the rest of this file is Matrix's: two devices
 //! compare a short authentication string, shown as emoji, and sign each
@@ -50,11 +53,13 @@
 use vstd::prelude::*;
 
 mod cross;
+mod own;
 
 pub use cross::{
     CrossFacts, CrossPair, CrossQueryPermit, CrossRefusal, CrossSignPermit, MASTER_KEY_LEN,
     cross_query_permit, cross_sign_permit,
 };
+pub use own::{Party, RequestPermit, allowed_with, party, permits_with, request_permit};
 
 verus! {
 

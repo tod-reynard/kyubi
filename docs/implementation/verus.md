@@ -1212,13 +1212,15 @@ that every other statement named. What that means in kyubi:
 - **High-stakes components.** For these the specifier quotes the
   top-level `ensures` clauses in its report and the owner reads them;
   *Spec review* in the ledger records whether the owner has. The list: 2
-  (settings resolver), 3 (key-pool policy), 6 (log redactor), 7
-  (kyubi-socks), 9 (sending-account checks), 10 (notification decision),
-  13 (network decisions), 17 (attachment decisions), 19 (data root and
-  automation gate), 20 (storage decisions), 23 (screen-capture
-  exclusion) and 24 (pending invites). A new component that decides what
-  leaves the machine, what is shown in clear, or what is kept secret
-  joins the list.
+  (settings resolver), 3 (key-pool policy), 5 (device names: DN-9 to
+  DN-13, the typed name), 6 (log redactor), 7 (kyubi-socks), 9
+  (sending-account checks), 10 (notification decision), 13 (network
+  decisions), 17 (attachment decisions), 19 (data root and automation
+  gate), 20 (storage decisions), 23 (screen-capture exclusion), 24
+  (pending invites) and 25 (verification actions: KV-13 to KV-16, no
+  flow between own accounts). A new component that decides what leaves
+  the machine, what is shown in clear, or what is kept secret joins the
+  list.
 
 ### Checking a spec by mutating it
 
