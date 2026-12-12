@@ -1847,6 +1847,31 @@ document in brackets at the end of an entry is the one that raised it.
   span: `$HOME/bin` is one span. (3) An opaque ID that really holds a
   space is redacted only up to the space. [verification.md]
 
+- **Q267. Should a layout loader refuse a session that holds a panel of
+  an account not at home, or drop the panel?** The answer to Q195 is
+  specified
+  ([verification.md §1](verification.md#1-workspace-and-layout-tree),
+  LT-48 to LT-51, 2026-12-12; not proved yet). Readings made with it:
+  (1) a checked loader gives no workspace when the one it would make
+  holds a panel of an account that is not at home in the window's
+  profile: nothing is dropped or repaired. So a session saved before an
+  account was removed, or moved to another profile, is refused whole and
+  the window starts empty. Should such panels be dropped instead, as
+  `prune` drops unavailable ones, or their region be replaced by the
+  fallback's, as `restore_session` does for a region that is not well
+  formed? (2) A loader asks about the workspace it makes, after its own
+  refusals, so a pruned panel and an unused fallback are not asked
+  about. (3) The registry's rows stay an argument of each checked call;
+  only the profile is held. (4) The plain edits and loaders stay public
+  beside the checked ones until `kyubi-ui` has moved over; should they
+  then become private to the crate? (5) `replace_context_within` and
+  `open_thread_tab_within` ask the profile first also when the context
+  is open already. (6) The edits that take no facts (`undo`, `redo`,
+  `reopen_closed`, `jump` and the rest) are not checked, and no lemma
+  says of each that it keeps a workspace within its profile. (7)
+  `shape_only` is not checked: it makes a workspace of this one's own
+  panels. [verification.md, ui-and-keyboard.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

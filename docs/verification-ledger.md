@@ -18039,3 +18039,182 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   an opaque ID. `lemma_lr5_no_part_of_a_tag_is_an_identifier` keeps its
   statement over `room_id_ok` and `event_id_ok`, which is the stronger
   one.
+
+### 2026-12-12, Workspace and layout tree (the workspace holds its profile), not verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  in `kyubi-core::layout` (`layout/profile.rs`, with the profile carried
+  through `layout.rs`, `layout/model.rs`, `layout/load.rs`,
+  `layout/restore.rs` and `layout/shape.rs`). Attempted: LT-48 (the
+  workspace holds its profile), LT-49 (the checked edits), LT-50 (the
+  checked loaders) and LT-51 (within its profile), for the owner's
+  answer to Q195 (D79). LT-25 is withdrawn, with `transfer`,
+  `transfer_within`, their types and their lemmas (`layout/transfer.rs`
+  is removed). LT-49 supersedes LT-44 in part and LT-51 supersedes
+  LT-45's conclusion. Specified and frozen; not proved. `open_within`,
+  which reads the workspace's profile where it took a `window`, verifies
+  with the body it had; the lemmas of LT-44 to LT-46 that do not speak
+  of `transfer` keep their statements and their proofs.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-fable-5-2`, as the verus-specifier (D71)
+  in a T3 Code child task (Claude Code harness) in a git worktree of its
+  own; the same session as the entry "Keyboard tools (hint rows)" of
+  this date, with the same setting (reasoning effort 80, the task being
+  delegated). The harness's advisor tool reviewed the design of this
+  change once more, before the code was written: it asked for the
+  loaders' own error type, for the check to be stated over what a loader
+  makes, after its own refusals, and for the property to be worded as
+  holding of a workspace edited through the checked forms. No switch of
+  model. No verus-prover has worked on this yet.
+- **Size**: 111 spec lines, 424 proof lines and 151 exec lines added, by
+  the script and the method of the entry "Keyboard tools (hint rows)",
+  over `layout.rs`, `layout/load.rs`, `layout/model.rs`,
+  `layout/profile.rs`, `layout/restore.rs`, `layout/shape.rs` and
+  `fmt.rs`. Removed: `layout/transfer.rs`, 2,649 lines, and the three
+  lemmas of LT-25 in `layout/props.rs`, 85 lines. The proof lines are
+  `ensures` clauses and lemma statements; the lemmas added have empty
+  bodies. The exec lines are the eight stubs with their signatures and
+  doc comments, the `profile` field and its way through the functions
+  that make a workspace, `Layout::profile`, and a `Debug` impl.
+- **Effort**: the same agent session. The change was written as a new
+  `layout/profile.rs` and three edit scripts while the gate ran on the
+  notification decision and the log redactor. Before the stages, the
+  core was built without Verus with warnings denied, which found no name
+  left over from `transfer`, and its specs were type-checked by Verus
+  with `--no-verify`, 1 min 45 s. Then one run of the gate on the frozen
+  spec, about 7 min 30 s by the times of its logs: 3,557 verified and 44
+  errors, where the commit before gives 3,592 and 29; the count of
+  verified items falls with `transfer`. The fifteen new errors are body
+  obligations, all postconditions: the eight stubs, and seven lemmas
+  with empty bodies (`lemma_lt49_an_insert_names_no_new_account`,
+  `lemma_lt49_a_replaced_context_names_no_new_account`,
+  `lemma_lt49_a_thread_tab_names_no_new_account`,
+  `lemma_lt50_a_description_is_admitted_as_its_tables_are`,
+  `lemma_lt50_an_applied_layout_is_admitted_as_its_parts`,
+  `lemma_lt51_a_fresh_workspace_is_confined_as_its_panels_are`,
+  `lemma_lt51_within_its_profile_by_where_an_account_is_named`). Six
+  lemmas verified with empty bodies:
+  `lemma_lt44_who_is_admitted_in_values`, the two of LT-48,
+  `lemma_lt49_a_split_names_no_new_account`,
+  `lemma_lt50_a_pruned_workspace_is_admitted_as_what_stays` and
+  `lemma_lt51_an_admitted_panel_keeps_a_workspace_to_its_profile`. Of
+  the two that speak of an edit's result the specifier checked that the
+  hypothesis is not empty: `split_contract` and `pruned` are, clause for
+  clause, what the proved `split` and `prune` ensure. The other stages
+  of `just quick` were run apiece and passed.
+- **Exec bugs a failed proof exposed**: none yet. The exec obligations
+  that fail are the fixed answers of the eight stubs.
+- **Second statements**: LT-48 is defined by the `profile` field of
+  `WorkspaceModel`, which `single`, `from_nested`, `prune` and
+  `restore_session` set from their argument and `apply_layout` and
+  `shape_only` from the workspace they are called on, each in its
+  `ensures`. It is stated again by
+  `final(self)@.profile == old(self)@.profile` on every checked edit, by
+  `lemma_lt48_no_edit_changes_the_profile` over the nine functions the
+  edits' contracts build their workspaces with, and by
+  `lemma_lt48_an_adding_edit_keeps_the_profile` over the contracts
+  themselves. LT-49 is defined by each checked edit's cases by its
+  answer; it is stated again on each by
+  `is_other_profile(r) <==> !spec_admits(..)`, the rule by what was
+  asked, by `lemma_lt44_who_is_admitted_in_values` (four accounts, two
+  profiles), and by the four lemmas that an `insert`, a `split`, a
+  replaced context and a thread tab name no new account, beside LT-45's
+  for `open`. LT-50 is defined by each checked loader's cases by its
+  answer, over the workspace the loader makes (`arrangement_admitted`);
+  it is stated again on each over the description's own tables
+  (`desc_admitted`, `pruned_admitted`), and by
+  `lemma_lt50_a_description_is_admitted_as_its_tables_are`,
+  `lemma_lt50_a_pruned_workspace_is_admitted_as_what_stays` and
+  `lemma_lt50_an_applied_layout_is_admitted_as_its_parts`, which say
+  that the two forms agree whichever workspace the loader's contract
+  allows. LT-51 is defined by `spec_confined` at the workspace's own
+  profile; it is stated on every checked loader (`Ok` gives a workspace
+  within its profile), and again by
+  `lemma_lt51_an_admitted_panel_keeps_a_workspace_to_its_profile`,
+  `lemma_lt51_a_fresh_workspace_is_confined_as_its_panels_are` and
+  `lemma_lt51_within_its_profile_by_where_an_account_is_named`, the last
+  by cases over the panels on screen and the four histories.
+- **Mutants**: planned by the specifier; the prover runs them once the
+  proof stands. Slips, each a change to one exec body. For LT-48: (1)
+  `apply_layout` gives the new workspace a fixed profile and not the old
+  one's; (2) `restore_session` makes the workspace of one start panel,
+  its last case, with a fixed profile. For LT-49: (3) a checked edit
+  refuses everything, which is the body of four of them as they stand;
+  (4) `split_within` calls `split` and does not ask; (5)
+  `replace_context_within` asks only when no panel shows the context
+  already; (6) `open_thread_tab_within` asks against a fixed profile and
+  not the workspace's; (7) `insert_within` asks after `insert` refused,
+  so a panel that is not admitted gets `insert`'s reason. For LT-50: (8)
+  a checked loader refuses everything, which is the body of all four as
+  they stand; (9) `prune_within` asks about the description's panels
+  before it prunes; (10) `apply_layout_within` does not ask about the
+  carried panel; (11) `restore_session_within` asks about the session's
+  tables and not about the workspace made, so a region that was replaced
+  refuses it; (12) `from_nested_within` answers `OtherProfile` for a
+  description that does not load. For LT-51: (13) the pass over the
+  panels of what a loader made leaves out the bottom dock's.
+  Misreadings, each applied to the spec function or the contract's cases
+  and to the body together. For LT-48: (14) the profile follows the
+  account of the panel last opened, which every checked edit's profile
+  clause and `lemma_lt48_an_adding_edit_keeps_the_profile` must reject.
+  For LT-49: (15) an account no row lists is admitted everywhere, which
+  `lemma_lt44_who_is_admitted_in_values` must reject; (16) an account
+  listed under two profiles is at home in the first, which the same
+  lemma must reject; (17) an edit that only focuses a panel is not
+  asked, which the rule by what was asked must reject. For LT-50: (18) a
+  loader drops the panels that are not admitted and loads the rest,
+  which `r is Ok <==> desc_wf(d@) && desc_admitted(..)` must reject, and
+  which is the reading Q267 puts to the owner; (19) `prune_within` asks
+  about every panel of the description, which
+  `load_is_other_profile(r) ==> !pruned_admitted(..)` must reject; (20)
+  a session is refused for a panel of its fallback also when the
+  fallback is not used, which
+  `desc_wf(d@) ==> (r is Ok <==> desc_admitted(d@, ..))` must reject.
+  For LT-51: (21) a workspace is within its profile when the accounts it
+  names are listed, in whatever profile, which
+  `lemma_lt51_a_fresh_workspace_is_confined_as_its_panels_are` must
+  reject; (22) only the panels on screen count, which
+  `lemma_lt51_within_its_profile_by_where_an_account_is_named` must
+  reject. Run so far: (3) and (8), which are the frozen spec's failing
+  bodies.
+- **Second check**: none yet for the four properties. `kyubi-ui`'s
+  `tests/layout/profiles.rs` was written for LT-44 to LT-46; with this
+  change its three tests of `transfer_within` and the transfers of its
+  random runs are cut, each window is made with its profile, and
+  `open_within` is handed no profile. Those edits are deletions and the
+  plumbing of the new signatures, by the specifier, and add no
+  expectation. `tests/layout_props.rs` passes a profile to `single` and
+  the loaders. The tests of the checked edits and loaders that do not
+  come from this specification are an open item of
+  [TODO.md](../TODO.md), for neither Verus role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: not reviewed by a person. Before freezing, the
+  specifier read each loader's contract against the definitions it names
+  (`loaded`, `applied`, `pruned`, `session_restored`): every one of them
+  gives a workspace with empty histories, a start panel names no account
+  (WF-10), and a merge keeps each panel's facts, which is what the
+  clauses over the tables and the clauses of LT-51 rest on. Seven
+  readings the answer leaves open are in verification.md for the owner,
+  as Q267, the first of them that a loader refuses a whole session for
+  one panel and drops nothing.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the core does not yet enforce that a panel's
+  account enters a workspace only through a check: the plain edits and
+  loaders are public beside the checked ones, because `kyubi-ui` calls
+  them, and LT-51 holds of a workspace that is made and edited through
+  the checked forms. No lemma says of each edit that takes no facts that
+  it keeps a workspace within its profile. The shell's part, none of
+  which is built: `kyubi-ui` makes every workspace with one fixed
+  profile, and calls no checked form. All open in [TODO.md](../TODO.md).
+- **Notes**: until the proof lands the four new checked edits and the
+  four checked loaders refuse everything, and the gate on `kyubi-core`
+  fails; nothing calls them. LT-47 is the number of another change of
+  the same days and is not used here. ui-and-keyboard.md still lists
+  `space m w`, `ctrl-w shift-t` and dragging a tab out of the window,
+  which have no edit behind them since D79; its table of edit operations
+  marks `transfer` withdrawn.

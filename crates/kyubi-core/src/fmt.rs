@@ -88,6 +88,15 @@ impl fmt::Debug for crate::layout::BackgroundPlan {
     }
 }
 
+impl fmt::Debug for crate::layout::ProfileLoadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::OtherProfile => f.write_str("OtherProfile"),
+            Self::Load(e) => f.debug_tuple("Load").field(e).finish(),
+        }
+    }
+}
+
 impl fmt::Debug for Axis {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
@@ -848,25 +857,6 @@ impl fmt::Debug for crate::layout::GroupRect {
         f.debug_struct("GroupRect")
             .field("group", &self.group)
             .field("rect", &self.rect)
-            .finish()
-    }
-}
-
-impl fmt::Debug for crate::layout::TransferItem {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Panel(panel) => f.debug_tuple("Panel").field(panel).finish(),
-            Self::Group(group) => f.debug_tuple("Group").field(group).finish(),
-        }
-    }
-}
-
-impl fmt::Debug for crate::layout::Transferred {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Transferred")
-            .field("panels", &self.panels)
-            .field("group", &self.group)
-            .field("lost_thread_place", &self.lost_thread_place)
             .finish()
     }
 }

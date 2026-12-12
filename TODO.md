@@ -213,6 +213,11 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     ([§6](docs/verification.md#6-log-redactor), LR-9): a room ID with a
     domain still spans a localpart with spaces, bytes from `0x80` up
     belong to a span, and punctuation does not end one.
+  - [Q267](docs/open-questions.md#for-the-user), the layout
+    ([§1](docs/verification.md#1-workspace-and-layout-tree), LT-48 to
+    LT-51): a loader refuses a whole session for one panel of an account
+    not at home and drops nothing, the rows stay an argument, and the
+    plain edits and loaders stay public beside the checked ones.
 
   Done when each is confirmed or changed, with the change recorded in
   its document and, where a specification changes, in a ledger entry.
@@ -1348,6 +1353,14 @@ What M6 built is under Done. What is left of the rules in
     `replace_context`, `open_thread_tab`, the loaders), and that every
     edit keeps a workspace confined.
 
+  The owner answered Q195 on 2026-12-12
+  ([D79](docs/architecture.md#decision-records)), and the specifier's
+  part is frozen as LT-48 to LT-51 (the item "The owner's answers to
+  Q145 and Q195 in the core and the shell", below, says what is left).
+  `transfer` and `transfer_within` are gone, so the shell's part has no
+  `workspace::MoveToWindow`; `open_within` takes the rows alone, and
+  `Layout::single` and the loaders take the window's profile.
+
 - [ ] Removing an account, and the marker colour after it
   ([accounts-and-crypto.md](docs/accounts-and-crypto.md#account-markers)).
   Until an account was removed, each account's registry `order` (ST-7:
@@ -2011,6 +2024,33 @@ What M6 built is under Done. What is left of the rules in
       entry plans; the test of the next item; and the owner's word on
       the readings ([Q263](docs/open-questions.md#for-the-user)).
 
+      The layout, specified and frozen on 2026-12-12
+      ([verification.md §1](docs/verification.md#1-workspace-and-layout-tree),
+      LT-48 to LT-51; ledger entry "Workspace and layout tree (the
+      workspace holds its profile)"): a `Layout` holds its profile, which
+      `single`, `from_nested`, `prune` and `restore_session` take;
+      `transfer`, `transfer_within` and LT-25 are gone; `open_within`
+      reads the workspace's profile; and `insert_within`,
+      `split_within`, `replace_context_within`,
+      `open_thread_tab_within`, `from_nested_within`, `prune_within`,
+      `apply_layout_within` and `restore_session_within` are new. Not
+      proved: those eight are stubs that refuse everything, and the
+      lemmas of LT-49 to LT-51 have no proof. Left: for the
+      verus-prover, the eight bodies and the lemmas, then the mutants
+      the ledger entry plans. For the shell: `kyubi-ui` makes every
+      workspace with `ProfileRef::new(0)` today
+      (`workspace.rs`), and is to make each with its window's profile;
+      its calls of `open`, `insert`, `split`, `replace_context`,
+      `open_thread_tab` and the loaders go through the checked forms
+      with the registry's rows, after which the plain forms become
+      private to the crate, since until then the core does not enforce
+      that a panel's account enters only through a check; and
+      ui-and-keyboard.md still binds `space m w`
+      (`workspace::MoveToWindow`) and `ctrl-w shift-t`, and lists
+      dragging a tab out of the window, with no edit behind them since
+      D79. Then the tests of the item after next, and the owner's word
+      on the readings ([Q267](docs/open-questions.md#for-the-user)).
+
 - [ ] A test of hint rows that does not come from the specification
       (KT-19, [D77](docs/architecture.md#decision-records)), by neither
       Verus role. `kyubi-ui`'s `hint_tests` checks the order of
@@ -2026,6 +2066,26 @@ What M6 built is under Done. What is left of the rules in
       no height. Done when the test is in `hint_tests`, fails on the
       order by top and left edge, passes on the proved function, and its
       row in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      says so.
+
+- [ ] Tests of the checked edits and loaders of the layout that do not
+      come from the specification (LT-48 to LT-51,
+      [D77](docs/architecture.md#decision-records)), by neither Verus
+      role. `kyubi-ui`'s `tests/layout/profiles.rs` checks `admits` and
+      `open_within` against its own table of homes, and since D79 makes
+      each window with its profile. Wanted there: each of
+      `insert_within`, `split_within`, `replace_context_within` and
+      `open_thread_tab_within` against that table, for every kind of
+      panel, with the plain edit's refusals passed on and the profile
+      asked first; the random runs with all five checked edits; each
+      checked loader over descriptions built by hand, with a panel of
+      another profile's account in each region, among the pruned panels,
+      in a region `restore_session` replaces and in an unused fallback,
+      and as the carried panel of `apply_layout_within`; and that every
+      workspace made keeps the profile it was made with through every
+      edit. Done when the tests fail on the stubs of the frozen spec,
+      pass on the proved functions, and the row in
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
       says so.
 

@@ -22,7 +22,7 @@ use kyubi_core::capture::CaptureRead;
 use kyubi_core::key_pool::EnabledRead;
 use kyubi_core::layout::{
     AcctRef, Axis, ContextKey, Dest, Direction, Drawn, EditError, Layout, NodeId, NodeView,
-    OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, Region, Side, Visibility,
+    OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, ProfileRef, Region, Side, Visibility,
 };
 use kyubi_core::navigator::Step;
 use kyubi_core::renderer::UnsupportedEvents;
@@ -279,7 +279,11 @@ impl Workspace {
     /// The classic default layout: the room list in the left dock and the
     /// start panel in the centre, built by core edits only.
     pub fn new(window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
-        let mut layout = Layout::single(ViewKind::Start.key());
+        // TODO (TODO.md, "The owner's answers to Q145 and Q195 in the core
+        // and the shell"): the window's own profile, once the shell interns
+        // profiles. Until then every workspace is made with the same one,
+        // and no edit here asks about it (LT-48).
+        let mut layout = Layout::single(ViewKind::Start.key(), ProfileRef::new(0));
         // `insert` into the centre's only group replaces its start panel, and
         // moving the room list to the left dock leaves a fresh start panel in
         // the centre; both rules are the core's (WF-10, LT-4, LT-14).
