@@ -744,8 +744,8 @@ What M6 built is under Done. What is left of the rules in
     kept for a room with an event, a path with anything extra is
     refused, raw bytes stand for themselves, group links are no Matrix
     links, and query keys are compared as written;
-  - [Q144](docs/open-questions.md#for-the-user): whether the core may
-    trust `from_utf8`, so that a link gives typed identifiers.
+  - [Q144](docs/open-questions.md#for-the-user), answered 2026-12-12:
+    the core does not trust `from_utf8`, and the shell keeps converting.
   - the readings of the schedules that section 11 of verification.md
     lists under "Readings fixed by proof (2026-12-05)": a schedule takes
     one seed for each account and not one for all, an account listed

@@ -3410,8 +3410,8 @@ which keep a `String`. Percent-decoding can give any bytes, and the core
 has no verified way to make a `String` of them: vstd specifies no safe
 `from_utf8` and no `char::from_u32`, and `from_utf8_unchecked` is
 `unsafe`. So the shell turns the bytes into text and parses that. Typed
-identifiers would need one trusted specification
-([Q144](open-questions.md#for-the-user)).
+identifiers would need one trusted specification, which the owner
+declined on 2026-12-12 ([Q144](open-questions.md#for-the-user)).
 
 **Spec model.** One `spec fn` predicate per grammar over `Seq<u8>`
 (`server_name_ok`, `user_id_compliant`, `user_id_acceptable`, and so

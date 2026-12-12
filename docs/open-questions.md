@@ -764,6 +764,11 @@ document in brackets at the end of an entry is the one that raised it.
   `external_type_specification` for `Utf8Error`. Should it be added?
   [verification.md]
 
+  *Answered by the user, 2026-12-12:* no. `kyubi-core` takes no trusted
+  `from_utf8`, and the shell keeps turning the proved bytes into text
+  and parsing them with ruma, which the SDK needs in any case. No
+  change.
+
 - **Q145. What is the reading order of hint targets?** Hint labels are
   assigned "in reading order"
   ([ui-and-keyboard.md](ui-and-keyboard.md#hint-mode)), which that
