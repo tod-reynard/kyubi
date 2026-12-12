@@ -5,7 +5,7 @@
 //! older rows.
 //!
 //! Component 36 of [verification.md](../../../docs/verification.md),
-//! properties TL-1 to TL-14. A timeline panel keeps a mirror of its
+//! properties TL-1 to TL-19. A timeline panel keeps a mirror of its
 //! timeline's rows and a GPUI `ListState` with one item for each row of the
 //! mirror, drawn or not
 //! ([ui-and-keyboard.md](../../../docs/ui-and-keyboard.md#the-timeline)).
@@ -18,7 +18,11 @@
 //! - [`selection_place`] says where the selected row stands in the list,
 //!   and [`move_selection`] where the selection goes on a key: to the next
 //!   or the previous row the selection may rest on (KS-35), or to the oldest
-//!   or the newest (TL-4 to TL-7).
+//!   or the newest (TL-4 to TL-7), and from no selection to the oldest or
+//!   the newest row on screen (TL-18).
+//! - [`page_selection`] says where the selection goes on a paging key: half
+//!   a page or a page down or up, a page being the rows on screen that the
+//!   selection may rest on (TL-15 to TL-17).
 //! - [`selection_after`] says where the selection stands once the rows have
 //!   changed: on its own row wherever that now is, or on the nearest row
 //!   that is left when its own is gone (TL-8 to TL-10).
@@ -238,12 +242,56 @@ pub closed spec fn spec_selected_place(rows: Seq<ListRow>, selected: Option<u64>
     }
 }
 
-/// TL-5 to TL-7. Where the selection of a list goes on a move, by its
-/// place. `Oldest` and `Newest` go to the first and the last row the
+/// TL-18 (D82). Where `Next` and `Prev` go with nothing selected, by the
+/// rows on screen. `Next` goes to the oldest row on screen on which the
+/// selection may rest: the first such row at or after the screen's first
+/// row. `Prev` goes to the newest one on screen: the last such row before
+/// the screen's end. Where the screen holds no such row the same search
+/// goes on past it, and where it finds none, `Next` goes to the newest row
+/// of the list on which the selection may rest and `Prev` to the oldest.
+/// With the rows on screen unknown both go to the newest.
+pub closed spec fn spec_first_move(
+    rows: Seq<ListRow>,
+    screen: Option<Screen>,
+    down: bool,
+) -> Option<int> {
+    let newest = spec_rest_before(rows, rows.len() as int);
+    match screen {
+        None => newest,
+        Some(seen) => if down {
+            match spec_rest_from(rows, seen.first as int) {
+                Some(at) => Some(at),
+                None => newest,
+            }
+        } else {
+            match spec_rest_before(
+                rows,
+                if seen.end <= rows.len() {
+                    seen.end as int
+                } else {
+                    rows.len() as int
+                },
+            ) {
+                Some(at) => Some(at),
+                None => spec_rest_from(rows, 0),
+            }
+        },
+    }
+}
+
+/// TL-5 to TL-7, TL-18. Where the selection of a list goes on a move, by
+/// its place. `Oldest` and `Newest` go to the first and the last row the
 /// selection may rest on. `Next` and `Prev` go to the nearest such row after
 /// and before the selected one, and stay where there is none. With nothing
-/// selected, `Next` and `Prev` go where `Newest` goes.
-pub closed spec fn spec_move(rows: Seq<ListRow>, selected: Option<u64>, step: Move) -> Option<int> {
+/// selected, `Next` goes to the oldest row on screen and `Prev` to the
+/// newest row on screen (D82). The rows on screen are read in no other
+/// case.
+pub closed spec fn spec_move(
+    rows: Seq<ListRow>,
+    selected: Option<u64>,
+    screen: Option<Screen>,
+    step: Move,
+) -> Option<int> {
     let newest = spec_rest_before(rows, rows.len() as int);
     match step {
         Move::Oldest => spec_rest_from(rows, 0),
@@ -253,15 +301,138 @@ pub closed spec fn spec_move(rows: Seq<ListRow>, selected: Option<u64>, step: Mo
                 Some(next) => Some(next),
                 None => Some(at),
             },
-            None => newest,
+            None => spec_first_move(rows, screen, true),
         },
         Move::Prev => match spec_selected_place(rows, selected) {
             Some(at) => match spec_rest_before(rows, at) {
                 Some(prev) => Some(prev),
                 None => Some(at),
             },
-            None => newest,
+            None => spec_first_move(rows, screen, false),
         },
+    }
+}
+
+/// TL-15. How many of the places from `from` up to `to` of a list the
+/// selection may rest on. A place the list does not hold counts for
+/// nothing.
+pub closed spec fn spec_rests_between(rows: Seq<ListRow>, from: int, to: int) -> nat
+    decreases to - from,
+{
+    if from >= to {
+        0
+    } else {
+        spec_rests_between(rows, from, to - 1) + if spec_rests(rows, to - 1) {
+            1nat
+        } else {
+            0nat
+        }
+    }
+}
+
+/// TL-15. A page of a timeline's list, in rows: as many as the selection
+/// may rest on among the rows on screen, and one when the rows on screen
+/// are not known or the selection may rest on none of them.
+pub closed spec fn spec_page_rows(rows: Seq<ListRow>, screen: Option<Screen>) -> nat {
+    match screen {
+        Some(seen) => {
+            let shown = spec_rests_between(rows, seen.first as int, seen.end as int);
+            if shown == 0 {
+                1
+            } else {
+                shown
+            }
+        },
+        None => 1,
+    }
+}
+
+/// TL-15. How many rows a paging key moves the selection: a page for
+/// `Down` and `Up`, and half a page, rounded down and at least one row, for
+/// `HalfDown` and `HalfUp`.
+pub closed spec fn spec_page_stride(
+    rows: Seq<ListRow>,
+    screen: Option<Screen>,
+    step: PageMove,
+) -> nat {
+    let page = spec_page_rows(rows, screen);
+    match step {
+        PageMove::Down | PageMove::Up => page,
+        PageMove::HalfDown | PageMove::HalfUp => if page < 2 {
+            1
+        } else {
+            page / 2
+        },
+    }
+}
+
+/// TL-16. Whether a paging key moves down the list, to newer rows.
+pub closed spec fn spec_pages_down(step: PageMove) -> bool {
+    step is Down || step is HalfDown
+}
+
+/// TL-16. Where `stride` moves to the next row lead from a place: each to
+/// the nearest row after on which the selection may rest, and none past the
+/// last such row.
+pub closed spec fn spec_rows_down(rows: Seq<ListRow>, at: int, stride: nat) -> int
+    decreases stride,
+{
+    if stride == 0 {
+        at
+    } else {
+        match spec_rest_from(rows, at + 1) {
+            Some(next) => spec_rows_down(rows, next, (stride - 1) as nat),
+            None => at,
+        }
+    }
+}
+
+/// TL-16. Where `stride` moves to the previous row lead from a place: each
+/// to the nearest row before on which the selection may rest, and none past
+/// the first such row.
+pub closed spec fn spec_rows_up(rows: Seq<ListRow>, at: int, stride: nat) -> int
+    decreases stride,
+{
+    if stride == 0 {
+        at
+    } else {
+        match spec_rest_before(rows, at) {
+            Some(prev) => spec_rows_up(rows, prev, (stride - 1) as nat),
+            None => at,
+        }
+    }
+}
+
+/// TL-15 to TL-17. Where the selection of a list goes on a paging key, by
+/// its place. From the selected row it goes as many rows on which the
+/// selection may rest as the key's stride, down or up, and stops at the
+/// newest or the oldest such row. With nothing selected, or a selection
+/// that names no row of the list, a key that pages down goes where `Next`
+/// goes and one that pages up where `Prev` goes.
+pub closed spec fn spec_page_move(
+    rows: Seq<ListRow>,
+    selected: Option<u64>,
+    screen: Option<Screen>,
+    step: PageMove,
+) -> Option<int> {
+    match spec_selected_place(rows, selected) {
+        Some(at) => Some(
+            if spec_pages_down(step) {
+                spec_rows_down(rows, at, spec_page_stride(rows, screen, step))
+            } else {
+                spec_rows_up(rows, at, spec_page_stride(rows, screen, step))
+            },
+        ),
+        None => spec_move(
+            rows,
+            selected,
+            screen,
+            if spec_pages_down(step) {
+                Move::Next
+            } else {
+                Move::Prev
+            },
+        ),
     }
 }
 
@@ -367,6 +538,14 @@ pub closed spec fn spec_page_step(watch: PageModel, seen: PageSeen) -> PageModel
     } else {
         watch
     }
+}
+
+/// TL-19 (D82). Whether the panel steps the watch again once an answer is
+/// noted: the answer is to the outstanding request, and it says that the
+/// page was loaded. A failed page, and an answer nobody waits for, step
+/// nothing.
+pub closed spec fn spec_steps_again(watch: PageModel, outcome: PageOutcome) -> bool {
+    watch.outstanding && outcome is Loaded
 }
 
 /// TL-12, TL-13. A watch after the actor answered. An answer to an
@@ -509,6 +688,31 @@ pub enum Move {
     Oldest,
     /// To the newest row (`shift-g`).
     Newest,
+}
+
+/// The rows on screen in a timeline's list, for a paging key (TL-15): the
+/// places from `first` up to `end`, the list's visible range. The places
+/// are the mirror's, rows that nothing draws included, and `end` may lie
+/// past the end of the list.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Screen {
+    /// The place of the first row on screen.
+    pub first: usize,
+    /// The place after the last row on screen.
+    pub end: usize,
+}
+
+/// One paging move of a timeline's selection (TL-15, TL-16).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PageMove {
+    /// Half a page down, to newer rows (`ctrl-d`).
+    HalfDown,
+    /// Half a page up, to older rows (`ctrl-u`).
+    HalfUp,
+    /// A page down (`pagedown`).
+    Down,
+    /// A page up (`pageup`).
+    Up,
 }
 
 /// Where a timeline's selection rests.
@@ -819,8 +1023,10 @@ pub fn selection_place(rows: &[ListRow], selected: Option<u64>) -> (at: Option<S
 }
 
 /// Decides where a timeline's selection goes on a move. `rows` holds the
-/// rows of the panel's list in order, oldest first, and `selected` the key
-/// of the selected row, or `None` for no selection.
+/// rows of the panel's list in order, oldest first; `selected` the key of
+/// the selected row, or `None` for no selection; and `screen` the rows on
+/// screen when the key is pressed, as the list has them then, or `None`
+/// when the panel does not know them.
 ///
 /// - TL-4: the answer is a row on which the selection may rest (KS-35), by
 ///   its place, and none exactly when the list holds no such row.
@@ -829,15 +1035,28 @@ pub fn selection_place(rows: &[ListRow], selected: Option<u64>) -> (at: Option<S
 ///   newest and at the oldest such row the selection stays, so neither
 ///   wraps.
 /// - TL-6: `Oldest` goes to the first row on which the selection may rest
-///   and `Newest` to the last. With nothing selected, or a selection that
-///   names no row of the list, `Next` and `Prev` go where `Newest` goes.
+///   and `Newest` to the last, whatever is selected and whatever is on
+///   screen.
+/// - TL-18 (D82): with nothing selected, or a selection that names no row
+///   of the list, `Next` goes to the oldest row on screen on which the
+///   selection may rest and `Prev` to the newest such row on screen. Where
+///   the screen holds no such row, `Next` goes to the nearest one after it
+///   and `Prev` to the nearest before it, and where there is none on that
+///   side, to the nearest on the other. With the rows on screen unknown
+///   both go where `Newest` goes. With a row selected the rows on screen
+///   are not read.
 /// - TL-7: `newest` is true exactly when no row on which the selection may
 ///   rest stands after the answer.
 /// - TL-14: the function has no precondition and never panics.
-pub fn move_selection(rows: &[ListRow], selected: Option<u64>, step: Move) -> (to: Option<Selected>)
+pub fn move_selection(
+    rows: &[ListRow],
+    selected: Option<u64>,
+    screen: Option<Screen>,
+    step: Move,
+) -> (to: Option<Selected>)
     ensures
-        to matches Some(s) ==> spec_move(rows@, selected, step) == Some(s.place as int),
-        to is None ==> spec_move(rows@, selected, step) is None,
+        to matches Some(s) ==> spec_move(rows@, selected, screen, step) == Some(s.place as int),
+        to is None ==> spec_move(rows@, selected, screen, step) is None,
         // TL-4. The selection rests on a row it may rest on, and on none
         // exactly when there is no such row.
         to matches Some(s) ==> spec_rests(rows@, s.place as int),
@@ -858,10 +1077,33 @@ pub fn move_selection(rows: &[ListRow], selected: Option<u64>, step: Move) -> (t
                 s.place < i < at ==> !spec_rests(rows@, i)) && (s.place == at ==> forall|i: int|
                 0 <= i < at ==> !spec_rests(rows@, i))
         }),
-        // TL-6. From no selection, to the newest row.
-        spec_selected_place(rows@, selected) is None && (step is Next || step is Prev) ==> (
-        to matches Some(s) ==> s.newest),
+        // TL-18. From no selection and with the rows on screen unknown, to
+        // the newest row.
+        spec_selected_place(rows@, selected) is None && (step is Next || step is Prev)
+            && screen is None ==> (to matches Some(s) ==> s.newest),
+        // TL-18. From no selection, `Next`: the first row at or after the
+        // screen's first row on which the selection may rest, and the
+        // newest such row of the list when there is none there.
+        spec_selected_place(rows@, selected) is None && step is Next ==> (screen matches Some(seen)
+            ==> (to matches Some(s) ==> (seen.first <= s.place && forall|i: int|
+            seen.first <= i < s.place ==> !spec_rests(rows@, i)) || (s.newest && forall|i: int|
+            seen.first <= i < rows@.len() ==> !spec_rests(rows@, i)))),
+        // TL-18. From no selection, `Prev`: the last row before the screen's
+        // end on which the selection may rest, and the oldest such row of
+        // the list when there is none there.
+        spec_selected_place(rows@, selected) is None && step is Prev ==> (screen matches Some(seen)
+            ==> (to matches Some(s) ==> (s.place < seen.end && forall|i: int|
+            s.place < i < seen.end ==> !spec_rests(rows@, i)) || ((forall|i: int|
+            0 <= i < seen.end ==> !spec_rests(rows@, i)) && forall|i: int|
+            0 <= i < s.place ==> !spec_rests(rows@, i)))),
+        // TL-18. With a row selected, and for the ends, the rows on screen
+        // are not read.
+        spec_selected_place(rows@, selected) is Some || step is Oldest || step is Newest
+            ==> spec_move(rows@, selected, screen, step) == spec_move(rows@, selected, None, step),
 {
+    // The rows on screen are not read yet (D82, TL-18): the code below is
+    // the rule of 2026-12-07, and the verus-prover's to change.
+    let _ = screen;
     let current = match selected {
         Some(key) => place_of(rows, key),
         None => None,
@@ -879,12 +1121,86 @@ pub fn move_selection(rows: &[ListRow], selected: Option<u64>, step: Move) -> (t
         },
     };
     proof {
-        lemma_tl5_a_move_goes_to_the_nearest_row(rows@, selected, step);
+        lemma_tl5_a_move_goes_to_the_nearest_row(rows@, selected, screen, step);
         if let Some(at) = place {
             lemma_tl5_the_nearest_row_on_either_side(rows@, at + 1);
         }
     }
     rests_at(rows, place)
+}
+
+/// Decides where a timeline's selection goes on a paging key: half a page
+/// or a page, down or up. `rows` holds the rows of the panel's list in
+/// order, oldest first; `selected` the key of the selected row, or `None`;
+/// and `screen` the rows on screen when the key is pressed, as the list has
+/// them then, or `None` when the panel does not know them.
+///
+/// - TL-15: a page is as many rows as the selection may rest on among the
+///   rows on screen, and one row when the rows on screen are not known or
+///   hold no such row. `Down` and `Up` move a page; `HalfDown` and `HalfUp`
+///   half a page, rounded down, and at least one row.
+/// - TL-16: from the selected row the selection goes that many rows on
+///   which it may rest, down or up, counting no other row, and stops at the
+///   newest or the oldest such row: no paging key wraps.
+/// - TL-17: with nothing selected, or a selection that names no row of the
+///   list, a key that pages down goes where `Next` goes and one that pages
+///   up where `Prev` goes ([`move_selection`]), so the first press selects
+///   and does not page.
+/// - TL-4, TL-7: the answer is a row on which the selection may rest, none
+///   exactly when the list holds no such row, and `newest` says whether it
+///   is the newest such row.
+/// - TL-14: the function has no precondition and never panics.
+pub fn page_selection(
+    rows: &[ListRow],
+    selected: Option<u64>,
+    screen: Option<Screen>,
+    step: PageMove,
+) -> (to: Option<Selected>)
+    ensures
+        to matches Some(s) ==> spec_page_move(rows@, selected, screen, step) == Some(
+            s.place as int,
+        ),
+        to is None ==> spec_page_move(rows@, selected, screen, step) is None,
+        // TL-4. The selection rests on a row it may rest on, and on none
+        // exactly when there is no such row.
+        to matches Some(s) ==> spec_rests(rows@, s.place as int),
+        to is None <==> forall|i: int| 0 <= i < rows@.len() ==> !spec_rests(rows@, i),
+        // TL-7. Whether it is the newest such row.
+        to matches Some(s) ==> (s.newest <==> forall|i: int|
+            s.place < i < rows@.len() ==> !spec_rests(rows@, i)),
+        // TL-16. From the selected row, down: no more rows the selection
+        // may rest on are passed than the stride, and fewer only at the
+        // newest such row.
+        spec_selected_place(rows@, selected) matches Some(at) ==> (to matches Some(s) ==> (
+        step is Down || step is HalfDown) ==> at <= s.place && spec_rests_between(
+            rows@,
+            at + 1,
+            s.place + 1,
+        ) <= spec_page_stride(rows@, screen, step) && (spec_rests_between(
+            rows@,
+            at + 1,
+            s.place + 1,
+        ) == spec_page_stride(rows@, screen, step) || s.newest)),
+        // TL-16. And up: the same, and fewer only at the oldest such row.
+        spec_selected_place(rows@, selected) matches Some(at) ==> (to matches Some(s) ==> (
+        step is Up || step is HalfUp) ==> s.place <= at && spec_rests_between(
+            rows@,
+            s.place as int,
+            at,
+        ) <= spec_page_stride(rows@, screen, step) && (spec_rests_between(rows@, s.place as int, at)
+            == spec_page_stride(rows@, screen, step) || forall|i: int|
+            0 <= i < s.place ==> !spec_rests(rows@, i))),
+        // TL-17. From no selection, as `Next` and `Prev` go.
+        spec_selected_place(rows@, selected) is None ==> (to matches Some(s) ==> ((step is Down
+            || step is HalfDown) ==> spec_move(rows@, selected, screen, Move::Next) == Some(
+            s.place as int,
+        )) && ((step is Up || step is HalfUp) ==> spec_move(rows@, selected, screen, Move::Prev)
+            == Some(s.place as int))),
+{
+    // A stub (D77): the code and its proof are the verus-prover's. It reads
+    // its arguments so that the build without Verus has no unused one.
+    let _ = (rows, selected, screen, step);
+    None
 }
 
 /// The first place of a list of keys that holds `key` (TL-9).
@@ -1069,13 +1385,14 @@ impl PageWatch {
     /// the rows are as they were then, and the place of the selected row as
     /// it is now.
     ///
-    /// The shell asks after a scroll event, after a move of the selection
-    /// and after a batch of diffs that changed the rows, and at no other
-    /// time: not after an answer, and not on a timer or a frame. So a
-    /// request goes out only on something the user did or on rows that
-    /// arrived, a failed request is not asked for again by its own answer,
-    /// and a place on screen that the rows have since moved away from asks
-    /// for nothing.
+    /// The shell asks after a scroll event, after a move of the selection,
+    /// after a batch of diffs that changed the rows, and after an answer
+    /// for which [`PageWatch::answered`] says so (TL-19, D82), and at no
+    /// other time: not after a failed page, and not on a timer or a frame.
+    /// So a request goes out only on something the user did, on rows that
+    /// arrived or on a page that was loaded, a failed request is not asked
+    /// for again by its own answer, and a place on screen that the rows
+    /// have since moved away from asks for nothing.
     ///
     /// - TL-11: a page is asked for exactly when no request is outstanding,
     ///   the start of the timeline is not reached, and the first row on
@@ -1114,18 +1431,29 @@ impl PageWatch {
         ask
     }
 
-    /// Notes the actor's answer to a request for older rows.
+    /// Notes the actor's answer to a request for older rows, and says
+    /// whether the shell steps the watch again now.
     ///
     /// - TL-12: the answer ends the outstanding request, whatever it says,
-    ///   so a failed request may be asked for again at a later step. The
-    ///   shell does not step the watch because an answer came.
+    ///   so a failed request may be asked for again at a later step.
     /// - TL-13: the start of the timeline counts as reached when the answer
     ///   says so and the list was not replaced since the request was asked
     ///   for. An answer nobody waits for changes nothing.
+    /// - TL-19 (D82): `again` is true exactly when the answer is to the
+    ///   outstanding request and says that the page was loaded. The shell
+    ///   then calls [`PageWatch::step`] with what the panel shows, so that
+    ///   loading goes on when the page's rows arrived before its answer.
+    ///   After a failed page, and after an answer nobody waits for, it does
+    ///   not step: a page that fails is not asked for again at once.
     /// - TL-14: the function has no precondition and never panics.
-    pub fn answered(&mut self, outcome: PageOutcome)
+    pub fn answered(&mut self, outcome: PageOutcome) -> (again: bool)
         ensures
             final(self)@ == spec_page_answered(old(self)@, outcome),
+            // TL-19. Step again exactly after a loaded page that was waited
+            // for.
+            again == spec_steps_again(old(self)@, outcome),
+            again <==> old(self)@.outstanding && !(outcome is Failed),
+            outcome is Failed ==> !again,
             // TL-12. No request is outstanding afterwards.
             !final(self)@.outstanding,
             // TL-13. The start is newly reached only by an answer that says
@@ -1144,6 +1472,9 @@ impl PageWatch {
             self.outstanding = false;
             self.stale = false;
         }
+        // A stub (D77, TL-19): the answer is the verus-prover's to write.
+
+        false
     }
 
     /// Notes that the list was replaced: a batch held a clear or a reset
@@ -1330,36 +1661,38 @@ pub proof fn lemma_tl5_the_nearest_row_on_either_side(rows: Seq<ListRow>, from: 
 /// the first and the last such row. From a selected row, `Next` and `Prev`
 /// go to the nearest such row after and before it, passing none over, and
 /// stay at the newest and at the oldest: neither wraps. With nothing
-/// selected, or a selection that names no row of the list, `Next` and
-/// `Prev` go where `Newest` goes.
+/// selected, or a selection that names no row of the list, and the rows on
+/// screen unknown, `Next` and `Prev` go where `Newest` goes (TL-18 has the
+/// rest).
 pub proof fn lemma_tl5_a_move_goes_to_the_nearest_row(
     rows: Seq<ListRow>,
     selected: Option<u64>,
+    screen: Option<Screen>,
     step: Move,
 )
     ensures
-        spec_move(rows, selected, step) matches Some(to) ==> spec_rests(rows, to),
-        spec_move(rows, selected, step) is None <==> forall|i: int|
+        spec_move(rows, selected, screen, step) matches Some(to) ==> spec_rests(rows, to),
+        spec_move(rows, selected, screen, step) is None <==> forall|i: int|
             0 <= i < rows.len() ==> !spec_rests(rows, i),
-        spec_move(rows, selected, Move::Oldest) matches Some(to) ==> forall|i: int|
+        spec_move(rows, selected, screen, Move::Oldest) matches Some(to) ==> forall|i: int|
             0 <= i < to ==> !spec_rests(rows, i),
-        spec_move(rows, selected, Move::Newest) matches Some(to) ==> forall|i: int|
+        spec_move(rows, selected, screen, Move::Newest) matches Some(to) ==> forall|i: int|
             to < i < rows.len() ==> !spec_rests(rows, i),
         spec_selected_place(rows, selected) matches Some(at) ==> {
-            &&& spec_move(rows, selected, Move::Next) matches Some(to) && at <= to && (forall|
-                i: int,
-            |
-                at < i < to ==> !spec_rests(rows, i)) && (to == at <==> forall|i: int|
+            &&& spec_move(rows, selected, screen, Move::Next) matches Some(to) && at <= to && (
+            forall|i: int| at < i < to ==> !spec_rests(rows, i)) && (to == at <==> forall|i: int|
                 at < i < rows.len() ==> !spec_rests(rows, i))
-            &&& spec_move(rows, selected, Move::Prev) matches Some(to) && to <= at && (forall|
-                i: int,
-            |
-                to < i < at ==> !spec_rests(rows, i)) && (to == at <==> forall|i: int|
+            &&& spec_move(rows, selected, screen, Move::Prev) matches Some(to) && to <= at && (
+            forall|i: int| to < i < at ==> !spec_rests(rows, i)) && (to == at <==> forall|i: int|
                 0 <= i < at ==> !spec_rests(rows, i))
         },
-        spec_selected_place(rows, selected) is None ==> spec_move(rows, selected, Move::Next)
-            == spec_move(rows, selected, Move::Newest) && spec_move(rows, selected, Move::Prev)
-            == spec_move(rows, selected, Move::Newest),
+        spec_selected_place(rows, selected) is None ==> spec_move(rows, selected, None, Move::Next)
+            == spec_move(rows, selected, None, Move::Newest) && spec_move(
+            rows,
+            selected,
+            None,
+            Move::Prev,
+        ) == spec_move(rows, selected, None, Move::Newest),
 {
     lemma_tl5_rest_from(rows, 0);
     lemma_tl5_rest_before(rows, rows.len() as int);
@@ -1370,6 +1703,333 @@ pub proof fn lemma_tl5_a_move_goes_to_the_nearest_row(
             lemma_tl5_rest_before(rows, at);
         }
     }
+}
+
+/// TL-18 (D82). From no selection, to the rows on screen. With nothing
+/// selected, or a selection that names no row of the list, and a row `on`
+/// on screen on which the selection may rest: `Next` goes to the oldest
+/// such row on screen and `Prev` to the newest such row on screen. With a
+/// row selected, and for `Oldest` and `Newest`, the rows on screen change
+/// no answer.
+pub proof fn lemma_tl18_from_no_selection_to_the_rows_on_screen(
+    rows: Seq<ListRow>,
+    selected: Option<u64>,
+    first: usize,
+    end: usize,
+    on: int,
+    step: Move,
+)
+    ensures
+        spec_selected_place(rows, selected) is None && first <= on < end && spec_rests(rows, on)
+            ==> {
+            &&& spec_move(rows, selected, Some(Screen { first, end }), Move::Next) matches Some(to)
+                && first <= to <= on && spec_rests(rows, to) && forall|i: int|
+                first <= i < to ==> !spec_rests(rows, i)
+            &&& spec_move(rows, selected, Some(Screen { first, end }), Move::Prev) matches Some(to)
+                && on <= to < end && spec_rests(rows, to) && forall|i: int|
+                to < i < end ==> !spec_rests(rows, i)
+        },
+        spec_selected_place(rows, selected) is Some || step is Oldest || step is Newest
+            ==> spec_move(rows, selected, Some(Screen { first, end }), step) == spec_move(
+            rows,
+            selected,
+            None,
+            step,
+        ),
+{
+}
+
+/// TL-18 (D82). From no selection, in values. A list of nine rows, on each
+/// of which the selection may rest, and nothing selected: with places 3 to
+/// 6 on screen `Next` selects place 3 and `Prev` place 6; with the last two
+/// rows on screen, in a range that ends past the list, places 7 and 8; with
+/// a range past the list both select the newest row; with an empty range at
+/// the top both select the oldest; and with the rows on screen unknown both
+/// select the newest.
+pub proof fn lemma_tl18_from_no_selection_in_values(rows: Seq<ListRow>)
+    requires
+        rows.len() == 9,
+        forall|i: int| 0 <= i < 9 ==> spec_rests(rows, i),
+    ensures
+        spec_move(rows, None, Some(Screen { first: 3, end: 7 }), Move::Next) == Some(3int),
+        spec_move(rows, None, Some(Screen { first: 3, end: 7 }), Move::Prev) == Some(6int),
+        spec_move(rows, None, Some(Screen { first: 7, end: 12 }), Move::Next) == Some(7int),
+        spec_move(rows, None, Some(Screen { first: 7, end: 12 }), Move::Prev) == Some(8int),
+        spec_move(rows, None, Some(Screen { first: 9, end: 12 }), Move::Next) == Some(8int),
+        spec_move(rows, None, Some(Screen { first: 9, end: 12 }), Move::Prev) == Some(8int),
+        spec_move(rows, None, Some(Screen { first: 0, end: 0 }), Move::Next) == Some(0int),
+        spec_move(rows, None, Some(Screen { first: 0, end: 0 }), Move::Prev) == Some(0int),
+        spec_move(rows, None, None, Move::Next) == Some(8int),
+        spec_move(rows, None, None, Move::Prev) == Some(8int),
+        // The paging keys follow (TL-17).
+        spec_page_move(rows, None, Some(Screen { first: 3, end: 7 }), PageMove::Down) == Some(3int),
+        spec_page_move(rows, None, Some(Screen { first: 3, end: 7 }), PageMove::HalfUp) == Some(
+            6int,
+        ),
+{
+}
+
+/// TL-18. From no selection, where the screen holds no row the selection
+/// may rest on. A list of six rows where the selection may rest on places
+/// 0, 2, 3 and 5 alone, and nothing selected. With place 1 alone on screen
+/// `Next` selects place 2, the nearest after, and `Prev` place 0, the
+/// nearest before. With place 4 alone, places 5 and 3. With places 1 to 4
+/// on screen, places 2 and 3.
+pub proof fn lemma_tl18_a_screen_of_rows_the_selection_may_not_rest_on(rows: Seq<ListRow>)
+    requires
+        rows.len() == 6,
+        forall|i: int| spec_rests(rows, i) <==> i == 0 || i == 2 || i == 3 || i == 5,
+    ensures
+        spec_move(rows, None, Some(Screen { first: 1, end: 2 }), Move::Next) == Some(2int),
+        spec_move(rows, None, Some(Screen { first: 1, end: 2 }), Move::Prev) == Some(0int),
+        spec_move(rows, None, Some(Screen { first: 4, end: 5 }), Move::Next) == Some(5int),
+        spec_move(rows, None, Some(Screen { first: 4, end: 5 }), Move::Prev) == Some(3int),
+        spec_move(rows, None, Some(Screen { first: 1, end: 5 }), Move::Next) == Some(2int),
+        spec_move(rows, None, Some(Screen { first: 1, end: 5 }), Move::Prev) == Some(3int),
+{
+}
+
+/// TL-15. Counting the rows the selection may rest on: none in an empty
+/// range, one more for each such row, and a place the list does not hold
+/// counts for nothing. Where the selection may rest on every row of a range
+/// inside the list, the count is the range's length, and where on none, it
+/// is zero.
+pub proof fn lemma_tl15_counting_the_rows(rows: Seq<ListRow>, from: int, to: int)
+    requires
+        0 <= from <= to,
+    ensures
+        spec_rests_between(rows, from, from) == 0,
+        spec_rests_between(rows, from, to + 1) == spec_rests_between(rows, from, to)
+            + if spec_rests(rows, to) {
+            1nat
+        } else {
+            0nat
+        },
+        spec_rests_between(rows, from, to) <= to - from,
+        to >= rows.len() ==> spec_rests_between(rows, from, to + 1) == spec_rests_between(
+            rows,
+            from,
+            to,
+        ),
+        (forall|i: int| from <= i < to ==> spec_rests(rows, i)) ==> spec_rests_between(
+            rows,
+            from,
+            to,
+        ) == to - from,
+        (forall|i: int| from <= i < to ==> !spec_rests(rows, i)) ==> spec_rests_between(
+            rows,
+            from,
+            to,
+        ) == 0,
+{
+}
+
+/// TL-15. A page and half a page. A page is one row when the rows on screen
+/// are not known, when the range is empty and when the selection may rest
+/// on none of them; it is never less than one row; it is the number of rows
+/// on screen where the selection may rest on all of them; and a range that
+/// ends past the list counts the list's rows alone. `Down` and `Up` move a
+/// page. `HalfDown` and `HalfUp` move half of it, rounded down, and one row
+/// for a page of one: two rows of a page of four or of five.
+pub proof fn lemma_tl15_a_page_is_the_rows_on_screen(
+    rows: Seq<ListRow>,
+    first: usize,
+    end: usize,
+    step: PageMove,
+)
+    ensures
+        spec_page_rows(rows, None) == 1,
+        spec_page_rows(rows, Some(Screen { first, end })) >= 1,
+        first >= end ==> spec_page_rows(rows, Some(Screen { first, end })) == 1,
+        (forall|i: int| first <= i < end ==> !spec_rests(rows, i)) ==> spec_page_rows(
+            rows,
+            Some(Screen { first, end }),
+        ) == 1,
+        (first < end <= rows.len() && forall|i: int| first <= i < end ==> spec_rests(rows, i))
+            ==> spec_page_rows(rows, Some(Screen { first, end })) == end - first,
+        (first < rows.len() <= end && forall|i: int|
+            first <= i < rows.len() ==> spec_rests(rows, i)) ==> spec_page_rows(
+            rows,
+            Some(Screen { first, end }),
+        ) == rows.len() - first,
+        // The stride of each key.
+        spec_page_stride(rows, Some(Screen { first, end }), PageMove::Down) == spec_page_rows(
+            rows,
+            Some(Screen { first, end }),
+        ),
+        spec_page_stride(rows, Some(Screen { first, end }), PageMove::Up) == spec_page_rows(
+            rows,
+            Some(Screen { first, end }),
+        ),
+        spec_page_stride(rows, Some(Screen { first, end }), PageMove::HalfDown) == spec_page_stride(
+            rows,
+            Some(Screen { first, end }),
+            PageMove::HalfUp,
+        ),
+        spec_page_stride(rows, None, step) == 1,
+        spec_page_stride(rows, Some(Screen { first, end }), step) >= 1,
+        spec_page_rows(rows, Some(Screen { first, end })) == 1 ==> spec_page_stride(
+            rows,
+            Some(Screen { first, end }),
+            PageMove::HalfDown,
+        ) == 1,
+        spec_page_rows(rows, Some(Screen { first, end })) == 4 || spec_page_rows(
+            rows,
+            Some(Screen { first, end }),
+        ) == 5 ==> spec_page_stride(rows, Some(Screen { first, end }), PageMove::HalfDown) == 2,
+        spec_page_rows(rows, Some(Screen { first, end })) == 7 ==> spec_page_stride(
+            rows,
+            Some(Screen { first, end }),
+            PageMove::HalfUp,
+        ) == 3,
+{
+}
+
+/// TL-16. Paging in values. A list of nine rows, on each of which the
+/// selection may rest, with the row at place 4 selected. With the four rows
+/// from place 3 on screen a page is four rows and half a page two. With six
+/// rows on screen a page from place 4 stops at the newest and at the oldest
+/// row. With the rows on screen not known, with an empty range and with
+/// one row on screen, every key moves one row. A range that ends past the
+/// list counts the two rows the list holds of it. And a page of five halves
+/// to two.
+pub proof fn lemma_tl16_paging_in_values(rows: Seq<ListRow>, selected: Option<u64>)
+    requires
+        rows.len() == 9,
+        forall|i: int| 0 <= i < 9 ==> spec_rests(rows, i),
+        spec_selected_place(rows, selected) == Some(4int),
+    ensures
+        spec_page_move(rows, selected, Some(Screen { first: 3, end: 7 }), PageMove::Down) == Some(
+            8int,
+        ),
+        spec_page_move(rows, selected, Some(Screen { first: 3, end: 7 }), PageMove::HalfDown)
+            == Some(6int),
+        spec_page_move(rows, selected, Some(Screen { first: 3, end: 7 }), PageMove::Up) == Some(
+            0int,
+        ),
+        spec_page_move(rows, selected, Some(Screen { first: 3, end: 7 }), PageMove::HalfUp) == Some(
+            2int,
+        ),
+        // Six rows on screen: a page stops at the ends, half of it is three.
+        spec_page_move(rows, selected, Some(Screen { first: 0, end: 6 }), PageMove::Down) == Some(
+            8int,
+        ),
+        spec_page_move(rows, selected, Some(Screen { first: 0, end: 6 }), PageMove::Up) == Some(
+            0int,
+        ),
+        spec_page_move(rows, selected, Some(Screen { first: 0, end: 6 }), PageMove::HalfDown)
+            == Some(7int),
+        spec_page_move(rows, selected, Some(Screen { first: 0, end: 6 }), PageMove::HalfUp) == Some(
+            1int,
+        ),
+        // No rows on screen known, an empty range, one row: one row a key.
+        spec_page_move(rows, selected, None, PageMove::Down) == Some(5int),
+        spec_page_move(rows, selected, None, PageMove::HalfDown) == Some(5int),
+        spec_page_move(rows, selected, None, PageMove::Up) == Some(3int),
+        spec_page_move(rows, selected, None, PageMove::HalfUp) == Some(3int),
+        spec_page_move(rows, selected, Some(Screen { first: 5, end: 5 }), PageMove::Down) == Some(
+            5int,
+        ),
+        spec_page_move(rows, selected, Some(Screen { first: 4, end: 5 }), PageMove::Up) == Some(
+            3int,
+        ),
+        // A range that ends past the list: the two rows from place 7.
+        spec_page_move(rows, selected, Some(Screen { first: 7, end: 10 }), PageMove::Down) == Some(
+            6int,
+        ),
+        spec_page_move(rows, selected, Some(Screen { first: 7, end: 10 }), PageMove::HalfDown)
+            == Some(5int),
+        // Five rows on screen: half a page is two.
+        spec_page_move(rows, selected, Some(Screen { first: 2, end: 7 }), PageMove::HalfDown)
+            == Some(6int),
+        spec_page_move(rows, selected, Some(Screen { first: 2, end: 7 }), PageMove::HalfUp) == Some(
+            2int,
+        ),
+{
+}
+
+/// TL-16. Only rows the selection may rest on are counted. A list of six
+/// rows where the selection may rest on places 0, 2, 3 and 5 alone, with
+/// the row at place 0 selected. With all six on screen a page is four rows:
+/// a page down stops at the newest, place 5, three rows on, and half a page
+/// goes two rows on, to place 3. With places 1 to 4 on screen a page is two
+/// rows, to place 3, and half of it one, to place 2. With place 1 alone on
+/// screen, on which the selection may not rest, a page is one row.
+pub proof fn lemma_tl16_only_rows_the_selection_may_rest_on_count(
+    rows: Seq<ListRow>,
+    selected: Option<u64>,
+)
+    requires
+        rows.len() == 6,
+        forall|i: int| spec_rests(rows, i) <==> i == 0 || i == 2 || i == 3 || i == 5,
+        spec_selected_place(rows, selected) == Some(0int),
+    ensures
+        spec_page_move(rows, selected, Some(Screen { first: 0, end: 6 }), PageMove::Down) == Some(
+            5int,
+        ),
+        spec_page_move(rows, selected, Some(Screen { first: 0, end: 6 }), PageMove::HalfDown)
+            == Some(3int),
+        spec_page_move(rows, selected, Some(Screen { first: 1, end: 5 }), PageMove::Down) == Some(
+            3int,
+        ),
+        spec_page_move(rows, selected, Some(Screen { first: 1, end: 5 }), PageMove::HalfDown)
+            == Some(2int),
+        spec_page_move(rows, selected, Some(Screen { first: 1, end: 2 }), PageMove::Down) == Some(
+            2int,
+        ),
+        spec_page_move(rows, selected, Some(Screen { first: 0, end: 6 }), PageMove::Up) == Some(
+            0int,
+        ),
+{
+}
+
+/// TL-16, TL-17. Paging beside `j` and `k`. A paging key whose stride is one
+/// row goes where `Next` or `Prev` goes, whatever is selected. With nothing
+/// selected, or a selection that names no row of the list, every paging key
+/// goes where `Next` or `Prev` goes, whatever is on screen. And a paging key
+/// answers a row exactly when a move does.
+pub proof fn lemma_tl17_paging_beside_next_and_prev(
+    rows: Seq<ListRow>,
+    selected: Option<u64>,
+    screen: Option<Screen>,
+    step: PageMove,
+)
+    ensures
+        spec_page_stride(rows, screen, step) == 1 ==> spec_page_move(rows, selected, screen, step)
+            == spec_move(
+            rows,
+            selected,
+            screen,
+            if step is Down || step is HalfDown {
+                Move::Next
+            } else {
+                Move::Prev
+            },
+        ),
+        spec_selected_place(rows, selected) is None ==> spec_page_move(
+            rows,
+            selected,
+            screen,
+            PageMove::Down,
+        ) == spec_move(rows, selected, screen, Move::Next) && spec_page_move(
+            rows,
+            selected,
+            screen,
+            PageMove::HalfDown,
+        ) == spec_move(rows, selected, screen, Move::Next) && spec_page_move(
+            rows,
+            selected,
+            screen,
+            PageMove::Up,
+        ) == spec_move(rows, selected, screen, Move::Prev) && spec_page_move(
+            rows,
+            selected,
+            screen,
+            PageMove::HalfUp,
+        ) == spec_move(rows, selected, screen, Move::Prev),
+        spec_page_move(rows, selected, screen, step) is None <==> forall|i: int|
+            0 <= i < rows.len() ==> !spec_rests(rows, i),
+{
 }
 
 /// TL-8. The selected row stays selected. Nothing selected stays nothing.
@@ -1497,6 +2157,62 @@ pub proof fn lemma_tl12_one_request_at_a_time(
             spec_page_replaced(spec_page_step(watch, seen)),
             later,
         )),
+{
+}
+
+/// TL-19 (D82). A loaded page steps the watch again. The answer says so
+/// exactly when it is to the outstanding request and does not say that the
+/// page failed. Traced from a step that asked, for a panel that shows the
+/// same afterwards, which is a page whose rows came before its answer and
+/// a selection still near the start:
+///
+/// - a page that was loaded, short of the start: the watch is stepped
+///   again, and that step asks for the next page;
+/// - a page that reached the start: stepped again, and nothing is asked;
+/// - a page that failed: not stepped, though a step would ask;
+/// - a page loaded under a list that was replaced meanwhile: stepped
+///   again, and that step asks, since the start is forgotten (TL-13).
+///
+/// An answer nobody waits for steps nothing.
+pub proof fn lemma_tl19_a_loaded_page_steps_again(
+    watch: PageModel,
+    seen: PageSeen,
+    outcome: PageOutcome,
+    reached_start: bool,
+)
+    ensures
+        spec_steps_again(watch, outcome) <==> watch.outstanding && !(outcome is Failed),
+        !spec_steps_again(watch, PageOutcome::Failed),
+        !watch.outstanding ==> !spec_steps_again(watch, outcome),
+        watch.outstanding ==> spec_steps_again(watch, PageOutcome::Loaded { reached_start }),
+        // A second answer to one request steps nothing.
+        !spec_steps_again(spec_page_answered(watch, outcome), outcome),
+        spec_page_due(watch, seen) ==> {
+            let asked = spec_page_step(watch, seen);
+            &&& spec_steps_again(asked, PageOutcome::Loaded { reached_start: false })
+            &&& spec_page_due(
+                spec_page_answered(asked, PageOutcome::Loaded { reached_start: false }),
+                seen,
+            )
+            &&& spec_steps_again(asked, PageOutcome::Loaded { reached_start: true })
+            &&& !spec_page_due(
+                spec_page_answered(asked, PageOutcome::Loaded { reached_start: true }),
+                seen,
+            )
+            &&& !spec_steps_again(asked, PageOutcome::Failed)
+            &&& spec_page_due(spec_page_answered(asked, PageOutcome::Failed), seen)
+            &&& spec_steps_again(
+                spec_page_replaced(asked),
+                PageOutcome::Loaded { reached_start: true },
+            )
+            &&& spec_page_due(
+                spec_page_answered(
+                    spec_page_replaced(asked),
+                    PageOutcome::Loaded { reached_start: true },
+                ),
+                seen,
+            )
+        },
 {
 }
 

@@ -254,7 +254,7 @@ fn tl4_to_tl7_a_move_goes_to_the_nearest_row_and_never_wraps() {
                     newest: places.last() == Some(&place),
                 });
                 assert_eq!(
-                    move_selection(&rows, selected, step),
+                    move_selection(&rows, selected, None, step),
                     want,
                     "{rows:?} {selected:?} {step:?}"
                 );
@@ -274,7 +274,7 @@ fn tl4_to_tl7_a_move_goes_to_the_nearest_row_and_never_wraps() {
     for kind in kinds {
         let rows = [ListRow { key: 1, kind }];
         assert_eq!(
-            move_selection(&rows, None, Move::Newest).is_some(),
+            move_selection(&rows, None, None, Move::Newest).is_some(),
             may_rest(kind),
             "{kind:?}"
         );
@@ -301,7 +301,7 @@ fn tl4_to_tl7_a_move_goes_to_the_nearest_row_and_never_wraps() {
     ];
     assert_eq!(selection_place(&twice, Some(7)).map(|s| s.place), Some(1));
     assert_eq!(
-        move_selection(&twice, Some(7), Move::Next).map(|s| s.place),
+        move_selection(&twice, Some(7), None, Move::Next).map(|s| s.place),
         Some(2)
     );
 }
@@ -531,7 +531,7 @@ fn tl11_tl12_tl13_one_request_at_a_time_and_none_past_the_start() {
                         }
                     }
                     PageEvent::Answer(outcome) => {
-                        watch.answered(outcome);
+                        let _again = watch.answered(outcome);
                         if let Some(asked) = asked_at.take() {
                             let since_replaced = replaced_at.is_none_or(|r| r < asked);
                             let says_start = matches!(
