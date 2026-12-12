@@ -1675,6 +1675,19 @@ What M6 built is under Done. What is left of the rules in
       entry, the settings are registered and read, and the tests show
       each answer's behaviour.
 
+- [ ] The owner's answers to Q145 and Q195 in the core and the shell
+      ([D79](docs/architecture.md#decision-records)). Spec changes for
+      the verus-specifier, then the verus-prover (D71, D77): KT-5 orders
+      hint targets by rows (overlapping vertical extents), then left to
+      right; the workspace holds its profile, the cross-window
+      `transfer` goes, and every edit that adds a panel is checked
+      against the workspace's profile (LT-44 to LT-46). Shell: hint mode
+      passes target bounds as before; `kyubi-ui` stops passing the
+      profile to each layout edit and drops any cross-window move. Done
+      when KT-5 and the layout properties verify with 0 errors and their
+      ledger entries, and tests show a row-ordered hint labelling and a
+      refused panel of another profile.
+
 ## Testing and automation
 
 - [ ] `kyubi-ctl fixture login`'s matches, for the verus-specifier (M6

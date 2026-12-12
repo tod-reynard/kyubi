@@ -2176,3 +2176,22 @@ components (LR-4's span, EG-16 to EG-20, NT-2's `spec_shows_body` and
 the posted text, EG-24's `media_loads`), so each goes through the
 verus-specifier and the verus-prover (D71, D77) before the shell reads
 the new settings.
+
+### D79. The owner's answers of 2026-12-12 to Q145 and Q195: hint rows, and a workspace that holds its profile (accepted)
+
+The owner answered on 2026-12-12. Hint labels follow rows: targets whose
+vertical extents overlap form a row, rows go top to bottom, and targets
+left to right within a row (Q145, a change of KT-5). A window's
+workspace holds its profile, and a panel never moves between windows:
+the core has no edit that carries a panel to another window, and every
+edit that adds a panel (`open`, `insert`, `split`, `replace_context`,
+`open_thread_tab`, the layout loaders) is checked against the
+workspace's own profile, refusing a panel of an account not at home
+(Q195, a change of LT-44 to LT-46 and of `transfer`). This supersedes
+D37's bullet on edits that carry panels between windows; the rest of D37
+stands.
+
+Reason: the owner's choices. Holding the profile in the workspace takes
+one argument the shell could get wrong out of every edit, and with no
+move between windows a panel's account can only enter a window through
+an edit that checks it.
