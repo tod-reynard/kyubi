@@ -1387,6 +1387,33 @@ document in brackets at the end of an entry is the one that raised it.
   ([TODO.md](../TODO.md), timed delays). [accounts-and-crypto.md,
   verification.md]
 
+- **Q235. How often does an account read its server facts again?** Each
+  account's actor reads its server facts again on a timer of its own,
+  whose phase `phase_in` computes from a seed drawn for that account and
+  that timer (D11; built 2026-12-07 with the suggested period).
+  Suggested: 24 h, the lifetime matrix-sdk gives its cached `/versions`
+  answer (`TtlValue::STALE_THRESHOLD`, matrix-sdk-common 0.20.0
+  `src/ttl.rs` L47, read 2026-12-07 in the locked registry source). What
+  a reading sends: `/versions` comes from that cache, and a read of an
+  expired value returns it and starts a fetch in the background
+  (matrix-sdk 0.20.0, `client/mod.rs` L2777-L2818, read 2026-12-07), so
+  the timer adds no `/versions` request of its own; `/capabilities` is
+  not cached and is requested at each reading, but only when a module's
+  gate names a capability, which none of this release's modules does. So
+  with this release's modules a reading sends nothing. What changes at
+  12 h: a module that names a capability makes two `/capabilities`
+  requests a day per account instead of one, each at the account's own
+  phase; a change in the server's versions or flags reaches the gate
+  within about 24 h of cache plus one period, so about 36 h instead of
+  48 h. That bound is inferred on the reading that the SDK's own
+  requests refresh an expired cache soon after it expires (matrix-sdk
+  0.20.0 `http_client/mod.rs` L380-L415 asks the cache for the requests
+  whose path depends on the version; not traced request by request). The
+  other triggers (account start, sync recovery, `M_UNRECOGNIZED`) are
+  the same under either choice. The period is
+  `kyubi_matrix::account::actor::SERVER_FACTS_PERIOD`.
+  [features-and-mscs.md, accounts-and-crypto.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

@@ -1225,12 +1225,19 @@ No refresh is ever scheduled for several accounts at once (D11). Status:
 built for the first three triggers (2026-12-03): the UI's refresh at
 account start, the actor's at sync recovery, and the
 `RefreshServerFacts` command a module sends after `M_UNRECOGNIZED`. The
-timer is not built: `kyubi_core::timing::delay_in` can give the phase,
-but the design names no period, and the actor has no random seed yet
-([TODO.md](../TODO.md), the periodic server-facts refresh). A settings
-write re-evaluates every account at once, and asks each account's actor
-to resolve its watched rooms' settings again; a room keeps its
-resolutions until the answer comes.
+timer is built since 2026-12-07: each actor reads again
+`kyubi_core::timing::phase_in(seed, period)` seconds after it starts and
+once a period after that, with a seed the account manager draws for that
+account and that timer (`actor::FactsTimer`). The period is one day,
+matrix-sdk's lifetime for the cached `/versions` answer, as a suggestion
+that [Q235](open-questions.md#for-the-user) leaves open. A reading asks
+`/capabilities` only for the keys a module's gate names, so with this
+release's modules, which name none, it sends nothing: `/versions` comes
+from the SDK's cache. Tested with two accounts whose phases differ
+([TODO.md](../TODO.md), Done). A settings write re-evaluates every
+account at once, and asks each account's actor to resolve its watched
+rooms' settings again; a room keeps its resolutions until the answer
+comes.
 
 A module's flag in a room is a room-scope setting, and the room's ID,
 condition facts and space graph are the actor's
@@ -1815,6 +1822,9 @@ key with purpose `kyubi thread memory v1`
 (`subscription_offered`). `kyubi` reads `features.threads` and
 `threads.subscriptions` for the window's profile when it builds the
 account manager and builds each new client with that `ThreadingSupport`.
+An account restored at start takes both as its own context resolves
+them, its own layer included (since 2026-12-07; tested 2026-12-07 with
+an account layer that differs from its profile's, TODO.md).
 **As built (2026-12-04): the main timeline's thread rows.** The actor's
 forwarder fills each main-timeline row's `thread`
 (`kyubi_matrix::account::threads::Roots`): a root's row carries
