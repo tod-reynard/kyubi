@@ -38,14 +38,14 @@
 //! on its way where there is one, and what the tally counts otherwise.
 //!
 //! [`BackfillWatch`], in the `retry` module, says when the actor asks for
-//! a failed back-fill again and how often (PL-20 to PL-25).
+//! a failed back-fill again and how often (PL-20 to PL-28).
 use vstd::prelude::*;
 
 mod retry;
 
 pub use retry::{
-    BACKFILL_FIRST_WAIT_SECS, BACKFILL_RETRIES, BackfillEvent, BackfillModel, BackfillWatch,
-    RetryWait,
+    BACKFILL_FIRST_WAIT_SECS, BACKFILL_RETRIES, BackfillEvent, BackfillModel, BackfillStep,
+    BackfillWatch, RetryWait, ReturnWait, sync_returned,
 };
 
 verus! {

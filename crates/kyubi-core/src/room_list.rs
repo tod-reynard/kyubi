@@ -6,7 +6,7 @@
 //! children.
 //!
 //! Component 14 of [verification.md](../../../docs/verification.md),
-//! properties RL-7, RL-8 and RL-10 to RL-20. The merged cross-account room
+//! properties RL-7, RL-8 and RL-10 to RL-22. The merged cross-account room
 //! list the component was first written for is superseded (D38, D59): its
 //! properties RL-2, RL-4, RL-5 and RL-9 are withdrawn, and RL-1, RL-3 and
 //! RL-6 wait for the navigator's all-accounts view. What is here is over
@@ -33,7 +33,14 @@
 //!   power being above every level (GT-6); the edit call takes the
 //!   [`SpaceEditPermit`] by value;
 //! - [`first_editor`] and [`next_editor`]: of the accounts offered, the
-//!   first is shown first, and each next one in turn, round the list.
+//!   first is shown first, and each next one in turn, round the list;
+//! - [`parent_offered`] and [`space_add_permit`]: adding a child may also
+//!   make the space the child room's canonical parent, an `m.space.parent`
+//!   event in the child room, exactly when the user asked for it and the
+//!   account may send that event there; the add call takes the
+//!   [`SpaceAddPermit`] by value, which names both rooms and says whether
+//!   it names the second event (RL-21, RL-22, D81). A removal goes under a
+//!   [`SpaceEditPermit`], which names `m.space.child` alone.
 //!
 //! What the account's actor converts on the way in is decided here too:
 //! [`room_facts`] says which memberships count as having left a room, and
@@ -206,6 +213,39 @@ pub closed spec fn spec_edit_allowed(candidates: Seq<EditorFacts>, account: Acct
     &&& forall|i: int|
         0 <= i < candidates.len() && (#[trigger] candidates[i]).account == account
             ==> spec_may_edit(candidates[i])
+}
+
+/// RL-21. Whether an account may make a space the canonical parent of a
+/// child room: its actor reported the child room, the report is of that
+/// account, and by it the account may send `m.space.parent` there, by the
+/// rule RL-7 has for `m.space.child` in a space. `in_child` is `None` when
+/// the actor reported nothing of the child room.
+pub closed spec fn spec_parent_allowed(in_child: Option<EditorFacts>, account: AcctRef) -> bool {
+    in_child matches Some(facts) && facts.account == account && spec_may_edit(facts)
+}
+
+/// RL-22. What asking to add `child` to `space` through `account` gives:
+/// the refusal `Space` when the edit of the space's children is not allowed
+/// through the account (RL-15); else the refusal `Parent` when the user
+/// asked for the canonical parent and the account may not send it in the
+/// child room (RL-21); else a permit that names the account, both rooms,
+/// and the child room's `m.space.parent` exactly when the user asked for
+/// it.
+pub closed spec fn spec_add(
+    space: u64,
+    candidates: Seq<EditorFacts>,
+    account: AcctRef,
+    child: u64,
+    in_child: Option<EditorFacts>,
+    ask: ParentAsk,
+) -> Result<AddModel, AddRefusal> {
+    if !spec_edit_allowed(candidates, account) {
+        Err(AddRefusal::Space)
+    } else if ask is Canonical && !spec_parent_allowed(in_child, account) {
+        Err(AddRefusal::Parent)
+    } else {
+        Ok(AddModel { account, space, child, parent: ask is Canonical })
+    }
 }
 
 /// RL-19. The place, among `count` offered accounts, of the account shown
@@ -394,6 +434,149 @@ impl SpaceEditPermit {
             use_type_invariant(self);
         }
         self.space
+    }
+}
+
+/// What the user chose in the add dialog (RL-22, D81).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ParentAsk {
+    /// The option is not ticked, or was not shown: the add sends
+    /// `m.space.child` in the space and nothing else.
+    ChildOnly,
+    /// The option is ticked: the add also makes the space the child room's
+    /// canonical parent, an `m.space.parent` event with `canonical: true`
+    /// in the child room.
+    Canonical,
+}
+
+/// Why no permit for an add was issued (RL-22).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AddRefusal {
+    /// The account may not edit the space's children (RL-15).
+    Space,
+    /// The user asked for the canonical parent, and the account may not
+    /// send `m.space.parent` in the child room (RL-21). Nothing is sent,
+    /// the `m.space.child` event included.
+    Parent,
+}
+
+/// What a space-add permit names.
+pub ghost struct AddModel {
+    /// The account the add is sent through.
+    pub account: AcctRef,
+    /// The space that gains a child: the room `m.space.child` is sent in.
+    pub space: u64,
+    /// The child room.
+    pub child: u64,
+    /// Whether the permit also names `m.space.parent` with
+    /// `canonical: true`, sent in the child room.
+    pub parent: bool,
+}
+
+/// The permission to add one child to a space through an account, and to
+/// make the space the child's canonical parent when the permit names that
+/// too. Its fields are private and it cannot be copied: the only way to one
+/// is [`space_add_permit`], and the add call takes it by value (RL-22).
+pub struct SpaceAddPermit {
+    /// The account the add is sent through.
+    account: AcctRef,
+    /// The space that gains a child.
+    space: u64,
+    /// The child room.
+    child: u64,
+    /// Whether the permit names the child room's `m.space.parent`.
+    parent: bool,
+    /// The candidates the permit was issued under. It is ghost state,
+    /// erased from the built code; the underscore tells rustc the field is
+    /// unread there on purpose.
+    _issued: Ghost<Seq<EditorFacts>>,
+    /// What the account's actor reported of the child room when the permit
+    /// was issued. Ghost state, as above.
+    _in_child: Ghost<Option<EditorFacts>>,
+}
+
+impl View for SpaceAddPermit {
+    type V = AddModel;
+
+    closed spec fn view(&self) -> AddModel {
+        AddModel {
+            account: self.account,
+            space: self.space,
+            child: self.child,
+            parent: self.parent,
+        }
+    }
+}
+
+impl SpaceAddPermit {
+    /// The candidates this permit was issued under.
+    pub closed spec fn issued_under(self) -> Seq<EditorFacts> {
+        self._issued@
+    }
+
+    /// What was reported of the child room when this permit was issued.
+    pub closed spec fn issued_in_child(self) -> Option<EditorFacts> {
+        self._in_child@
+    }
+
+    /// RL-22. The account was one the candidates allowed the edit through
+    /// when the permit was issued, and a permit that names the child
+    /// room's `m.space.parent` was issued to an account that may send it
+    /// there.
+    #[verifier::type_invariant]
+    spec fn issued_to_an_editor(self) -> bool {
+        &&& spec_edit_allowed(self._issued@, self@.account)
+        &&& self@.parent ==> spec_parent_allowed(self._in_child@, self@.account)
+    }
+
+    /// The account the add is sent through.
+    ///
+    /// RL-22: the permit satisfies its invariant.
+    pub fn account(&self) -> (account: AcctRef)
+        ensures
+            account == self@.account,
+            spec_edit_allowed(self.issued_under(), self@.account),
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        self.account
+    }
+
+    /// The space that gains a child: the room `m.space.child` is sent in.
+    pub fn space(&self) -> (space: u64)
+        ensures
+            space == self@.space,
+    {
+        self.space
+    }
+
+    /// The child room: the state key of the `m.space.child` event, and the
+    /// room `m.space.parent` is sent in when [`SpaceAddPermit::parent`]
+    /// says so.
+    pub fn child(&self) -> (child: u64)
+        ensures
+            child == self@.child,
+    {
+        self.child
+    }
+
+    /// Whether the permit also names the child room's `m.space.parent`
+    /// with `canonical: true`. The actor sends that event only under a
+    /// permit that answers `true`, in the room [`SpaceAddPermit::child`]
+    /// names.
+    ///
+    /// RL-22: a permit that names it was issued to an account that may
+    /// send it there.
+    pub fn parent(&self) -> (parent: bool)
+        ensures
+            parent == self@.parent,
+            parent ==> spec_parent_allowed(self.issued_in_child(), self@.account),
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        self.parent
     }
 }
 
@@ -847,6 +1030,101 @@ pub fn space_edit_permit(space: u64, candidates: &[EditorFacts], account: AcctRe
     }
 }
 
+/// Decides whether the add dialog offers to make the space the child
+/// room's canonical parent. `in_child` is what `account`'s actor reports of
+/// the child room, with `required` the level that room's power levels give
+/// for `m.space.parent` (through [`required_level`]), or `None` when the
+/// actor reported nothing of the room.
+///
+/// RL-21: the option is offered exactly when the report is there, is of
+/// `account`, and by it the account has joined the child room and its
+/// power level reaches the level `m.space.parent` requires there, a
+/// creator of a room whose version gives creators unlimited power counting
+/// as above every level. RL-8: the function has no precondition and never
+/// panics.
+pub fn parent_offered(in_child: Option<EditorFacts>, account: AcctRef) -> (offered: bool)
+    ensures
+        offered == spec_parent_allowed(in_child, account),
+        // RL-21. The rule over the report's own fields.
+        offered <==> (in_child matches Some(facts) && facts.account == account && facts.joined && ((
+        facts.creators_unlimited && facts.is_creator) || facts.power >= facts.required)),
+        // RL-21. Nothing reported of the child room: not offered.
+        in_child is None ==> !offered,
+{
+    // A stub (D77): the code and its proof are the verus-prover's. It reads
+    // its arguments so that the build without Verus has no unused one.
+    let _ = (in_child, account);
+    false
+}
+
+/// Decides whether `child` may be added to `space` through `account`, and
+/// whether the add may also make the space the child room's canonical
+/// parent. `candidates` holds what each local account's actor reports of
+/// the space, as [`space_edit_permit`] takes them; `in_child` what
+/// `account`'s actor reports of the child room, as [`parent_offered`] takes
+/// it; and `ask` what the user chose in the add dialog.
+///
+/// RL-22: the permit is issued exactly when the edit of the space's
+/// children is allowed through the account (RL-15) and, where the user
+/// asked for the canonical parent, the account may send `m.space.parent`
+/// in the child room (RL-21). It names the account, the space and the
+/// child room, and the child room's `m.space.parent` exactly when the user
+/// asked for it, so never by itself.
+///
+/// # Errors
+///
+/// RL-22: `Space` exactly when the edit of the space's children is not
+/// allowed through the account, whatever was asked of the parent; `Parent`
+/// exactly when it is allowed, the user asked for the canonical parent and
+/// the account may not send it in the child room. RL-8: the function has no
+/// precondition and never panics.
+pub fn space_add_permit(
+    space: u64,
+    candidates: &[EditorFacts],
+    account: AcctRef,
+    child: u64,
+    in_child: Option<EditorFacts>,
+    ask: ParentAsk,
+) -> (r: Result<SpaceAddPermit, AddRefusal>)
+    ensures
+        match r {
+            Ok(permit) => spec_add(space, candidates@, account, child, in_child, ask) == Ok::<
+                AddModel,
+                AddRefusal,
+            >(permit@),
+            Err(refusal) => spec_add(space, candidates@, account, child, in_child, ask) == Err::<
+                AddModel,
+                AddRefusal,
+            >(refusal),
+        },
+        // RL-22. Issued exactly when the edit is allowed and, if the parent
+        // was asked for, the parent is allowed too.
+        r is Ok <==> spec_edit_allowed(candidates@, account) && (ask is ChildOnly
+            || spec_parent_allowed(in_child, account)),
+        // RL-22. Each refusal exactly on its condition; the space's first.
+        r matches Err(AddRefusal::Space) <==> !spec_edit_allowed(candidates@, account),
+        r matches Err(AddRefusal::Parent) <==> spec_edit_allowed(candidates@, account)
+            && ask is Canonical && !spec_parent_allowed(in_child, account),
+        // RL-22. What the permit names: the account, both rooms, and the
+        // parent exactly when it was asked for.
+        r matches Ok(permit) ==> {
+            &&& permit@.account == account
+            &&& permit@.space == space
+            &&& permit@.child == child
+            &&& permit@.parent <==> ask is Canonical
+            &&& permit.issued_under() == candidates@
+            &&& permit.issued_in_child() == in_child
+        },
+        // RL-22. Unasked, the parent is never named, whatever the account
+        // may do in the child room.
+        ask is ChildOnly ==> (r matches Ok(permit) ==> !permit@.parent),
+{
+    // A stub (D77): the code and its proof are the verus-prover's. It reads
+    // its arguments so that the build without Verus has no unused one.
+    let _ = (space, candidates, account, child, in_child, ask);
+    Err(AddRefusal::Space)
+}
+
 /// Decides which of the accounts [`space_editors`] offers is shown first,
 /// as a place in the offered list of `count` accounts.
 ///
@@ -1231,6 +1509,91 @@ pub proof fn lemma_rl15_only_offered_accounts_edit(candidates: Seq<EditorFacts>,
             (forall|j: int|
                 0 <= j < candidates.len() ==> (#[trigger] candidates[j]).account != account)
                 ==> !spec_edit_allowed(candidates, account),
+{
+}
+
+/// RL-21. The parent's offer in values, for an account `me` in a child
+/// room, `other` being another account. A member at the level `m.space.parent` requires is offered it; one
+/// level below is not; an account that has not joined is not, whatever its
+/// level; a creator of a room whose version gives creators unlimited power
+/// is, below the level; a creator of a room of an older version is not; a
+/// report of another account, and no report, offer nothing; and in a room
+/// that gives no level for the event (RL-18) a member at the highest level
+/// short of it is not offered.
+pub proof fn lemma_rl21_cases(me: AcctRef, other: AcctRef)
+    requires
+        me != other,
+    ensures
+        ({
+            let member = EditorFacts {
+                account: me,
+                joined: true,
+                power: 50,
+                required: 50,
+                creators_unlimited: false,
+                is_creator: false,
+            };
+            &&& spec_parent_allowed(Some(member), me)
+            &&& !spec_parent_allowed(Some(EditorFacts { power: 49, ..member }), me)
+            &&& !spec_parent_allowed(Some(EditorFacts { joined: false, power: 100, ..member }), me)
+            &&& spec_parent_allowed(
+                Some(
+                    EditorFacts { power: 0, creators_unlimited: true, is_creator: true, ..member },
+                ),
+                me,
+            )
+            &&& !spec_parent_allowed(Some(EditorFacts { power: 0, is_creator: true, ..member }), me)
+            &&& !spec_parent_allowed(Some(member), other)
+            &&& !spec_parent_allowed(None, me)
+            &&& !spec_parent_allowed(
+                Some(
+                    EditorFacts {
+                        power: 9007199254740991,
+                        required: spec_required_level(None),
+                        ..member
+                    },
+                ),
+                me,
+            )
+        }),
+{
+}
+
+/// RL-22. The add's permit and the two offers agree. Without the option an
+/// add is permitted exactly when the edit is (RL-15), and its permit never
+/// names the parent, whatever the account may do in the child room. With
+/// the option it is permitted exactly when the edit is and the parent is
+/// offered (RL-21), and its permit names the parent. The space's refusal
+/// comes first and does not turn on the option, and the parent's refusal
+/// is given only with the option. The permit names the account, the space
+/// and the child that were asked about.
+pub proof fn lemma_rl22_the_add_agrees_with_the_offers(
+    space: u64,
+    candidates: Seq<EditorFacts>,
+    account: AcctRef,
+    child: u64,
+    in_child: Option<EditorFacts>,
+    ask: ParentAsk,
+)
+    ensures
+        ({
+            let plain = spec_add(space, candidates, account, child, in_child, ParentAsk::ChildOnly);
+            let both = spec_add(space, candidates, account, child, in_child, ParentAsk::Canonical);
+            let asked = spec_add(space, candidates, account, child, in_child, ask);
+            &&& plain is Ok <==> spec_edit_allowed(candidates, account)
+            &&& plain matches Ok(named) ==> !named.parent
+            &&& both is Ok <==> spec_edit_allowed(candidates, account) && spec_parent_allowed(
+                in_child,
+                account,
+            )
+            &&& both matches Ok(named) ==> named.parent
+            &&& both is Ok ==> plain is Ok
+            &&& (asked matches Err(AddRefusal::Space)) <==> !spec_edit_allowed(candidates, account)
+            &&& (asked matches Err(AddRefusal::Parent)) ==> ask is Canonical && plain is Ok
+                && !spec_parent_allowed(in_child, account)
+            &&& asked matches Ok(named) ==> named.account == account && named.space == space
+                && named.child == child && (named.parent <==> ask is Canonical)
+        }),
 {
 }
 

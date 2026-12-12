@@ -3,7 +3,7 @@
 //! When the account's actor asks `/relations` again for a poll whose
 //! back-fill failed, and how often.
 //!
-//! Properties PL-20 to PL-25 of component 26 of
+//! Properties PL-20 to PL-28 of component 26 of
 //! [verification.md](../../../../docs/verification.md). A vote is refused
 //! for a poll whose back-fill failed (PL-18), so without a retry the poll
 //! takes no vote until its room's polls are dropped and kept again. The
@@ -22,7 +22,23 @@
 //! starts under [`BackfillWatch::run`]'s number. So a back-fill is asked for
 //! again only by a wait the core gave, at most [`BACKFILL_RETRIES`] times,
 //! or by a vote of the user's.
+//!
+//! Superseded in part on 2026-12-12 (D80, PL-26 to PL-28): the watch is
+//! also stepped when the account's sync comes back after it was offline.
+//! The steps above are as they were. The actor adds two:
+//!
+//! - [`BackfillWatch::returned`] once for each poll it keeps a watch of,
+//!   each time [`sync_returned`] answers `true` for a change of the
+//!   account's sync state, with a seed it draws then. The answer may be a
+//!   wait: the actor arms one timer for it;
+//! - [`BackfillWatch::back_due`] when that timer fires, with the number
+//!   the wait named and the account's sync state at that moment.
+//!
+//! So a back-fill is asked for again by a wait a failure gave, at most
+//! [`BACKFILL_RETRIES`] times; by a wait a return of sync gave, at most
+//! once a return; or by a vote of the user's.
 use super::Backfill;
+use crate::gate::SyncPhase;
 use crate::timing::delay_in;
 #[cfg(verus_only)]
 use crate::timing::spec_delay_in;
@@ -173,6 +189,98 @@ pub closed spec fn spec_backfill_retried(events: Seq<BackfillEvent>, upto: int) 
     }
 }
 
+/// PL-26. Whether a change of an account's sync state, from `last` to
+/// `now`, is sync coming back after it was offline.
+pub closed spec fn spec_sync_returned(last: SyncPhase, now: SyncPhase) -> bool {
+    now is Syncing && last is Offline
+}
+
+/// PL-26. The wait a return of sync gives a poll: one exactly when the poll
+/// is not complete. Its length is `delay_in` (TM-9) of the seed between
+/// none and [`BACKFILL_FIRST_WAIT_SECS`], and it names the number of the
+/// back-fill asked for last.
+pub closed spec fn spec_backfill_returned(watch: BackfillModel, seed: u64) -> Option<ReturnWait> {
+    if watch.standing is Complete {
+        None
+    } else {
+        Some(
+            ReturnWait {
+                secs: spec_delay_in(seed, 0, BACKFILL_FIRST_WAIT_SECS),
+                run: watch.run as u64,
+            },
+        )
+    }
+}
+
+/// PL-27. Whether a return's wait that is over asks for a back-fill: the
+/// poll's back-fill stands failed, no back-fill was asked for since the
+/// wait was given, and the account's sync is running.
+pub closed spec fn spec_backfill_back(watch: BackfillModel, run: nat, now: SyncPhase) -> bool {
+    watch.standing is Failed && watch.run == run && now is Syncing && watch.run < u64::MAX
+}
+
+/// PL-28. What one step leaves of a watch, a return's wait being one more
+/// kind of step.
+pub closed spec fn spec_backfill_stepped(
+    watch: BackfillModel,
+    step: BackfillStep,
+) -> BackfillModel {
+    match step {
+        BackfillStep::Earlier(event) => spec_backfill_after(watch, event),
+        BackfillStep::Back { run, now } => if spec_backfill_back(watch, run, now) {
+            spec_backfill_asked(watch)
+        } else {
+            watch
+        },
+    }
+}
+
+/// PL-28. The watch after the first `upto` steps of a run that began with
+/// the poll's first back-fill.
+pub closed spec fn spec_backfill_walk(steps: Seq<BackfillStep>, upto: int) -> BackfillModel
+    decreases upto,
+{
+    if upto <= 0 || upto > steps.len() {
+        BackfillModel { standing: Backfill::Loading, failures: 0, run: 0 }
+    } else {
+        spec_backfill_stepped(spec_backfill_walk(steps, upto - 1), steps[upto - 1])
+    }
+}
+
+/// PL-28. Whether step number `at` of a run is a failure's wait that was
+/// over and asked.
+pub closed spec fn spec_backfill_step_retried(steps: Seq<BackfillStep>, at: int) -> bool {
+    0 <= at < steps.len() && (steps[at] matches BackfillStep::Earlier(
+        BackfillEvent::Due { failure },
+    ) && spec_backfill_due(spec_backfill_walk(steps, at), failure))
+}
+
+/// PL-28. Whether step number `at` of a run is a return's wait that was
+/// over and asked.
+pub closed spec fn spec_backfill_step_came_back(steps: Seq<BackfillStep>, at: int) -> bool {
+    0 <= at < steps.len() && (steps[at] matches BackfillStep::Back { run, now }
+        && spec_backfill_back(spec_backfill_walk(steps, at), run, now))
+}
+
+/// PL-28. How many back-fills the first `upto` steps of a run asked for
+/// because a failure's wait was over.
+pub closed spec fn spec_backfill_walk_retried(steps: Seq<BackfillStep>, upto: int) -> nat
+    decreases upto,
+{
+    if upto <= 0 || upto > steps.len() {
+        0
+    } else {
+        spec_backfill_walk_retried(steps, upto - 1) + if spec_backfill_step_retried(
+            steps,
+            upto - 1,
+        ) {
+            1nat
+        } else {
+            0nat
+        }
+    }
+}
+
 /// What a [`BackfillWatch`] notes, as the specification reads it.
 pub ghost struct BackfillModel {
     /// Where the poll's back-fill stands.
@@ -200,6 +308,32 @@ pub ghost enum BackfillEvent {
     },
     /// The user toggled an answer of the poll.
     Voted,
+}
+
+/// One step of a watch since 2026-12-12 (PL-28), for the lemmas over runs
+/// of steps.
+pub ghost enum BackfillStep {
+    /// A step PL-20 to PL-24 have: an end, a failure's wait, or a vote.
+    Earlier(BackfillEvent),
+    /// A return's wait is over.
+    Back {
+        /// The number the wait named.
+        run: nat,
+        /// The account's sync state when the wait is over.
+        now: SyncPhase,
+    },
+}
+
+/// A wait before a back-fill is asked for again because the account's sync
+/// came back (PL-26).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ReturnWait {
+    /// How long to wait, in seconds.
+    pub secs: u32,
+    /// The number of the back-fill asked for last when the wait was given:
+    /// the actor hands it back to [`BackfillWatch::back_due`] when the wait
+    /// is over.
+    pub run: u64,
 }
 
 /// A wait before a failed back-fill is asked for again (PL-21).
@@ -406,6 +540,196 @@ impl BackfillWatch {
         }
         ask
     }
+}
+
+/// Decides whether a change of an account's sync state, from `last` to
+/// `now`, is sync coming back after it was offline: the change at which the
+/// actor steps [`BackfillWatch::returned`] for each poll it keeps a watch
+/// of. `last` and `now` are the states the actor reported before and after
+/// the change, as `refresh_due` takes them (GT-13).
+///
+/// PL-26: exactly when sync runs now and had stopped on a network error. A
+/// first start, sync running again after another error, a rejected token
+/// and a shutdown are not a return. PL-12: the function has no
+/// precondition and never panics.
+pub fn sync_returned(last: SyncPhase, now: SyncPhase) -> (returned: bool)
+    ensures
+        returned == spec_sync_returned(last, now),
+        returned <==> now is Syncing && last is Offline,
+{
+    // A stub (D77): the code and its proof are the verus-prover's. It reads
+    // its arguments so that the build without Verus has no unused one.
+    let _ = (last, now);
+    false
+}
+
+impl BackfillWatch {
+    /// Notes that the account's sync came back after it was offline
+    /// ([`sync_returned`]). `seed` is a number the actor draws from the
+    /// operating system for this call alone (D11). The actor steps this
+    /// once a return for each poll it keeps a watch of.
+    ///
+    /// - PL-26: a wait is given exactly when the poll is not complete. It
+    ///   is at most [`BACKFILL_FIRST_WAIT_SECS`] seconds, the seed picks
+    ///   the second within that (TM-9), and it names the number of the
+    ///   back-fill asked for last. The watch itself does not change: no
+    ///   back-fill is asked for until the wait is over, and no count is
+    ///   reset.
+    /// - PL-12: the function has no precondition and never panics.
+    pub fn returned(&self, seed: u64) -> (wait: Option<ReturnWait>)
+        ensures
+            wait == spec_backfill_returned(self@, seed),
+            // PL-26. A wait exactly for a poll that is not complete.
+            wait is Some <==> !(self@.standing is Complete),
+            // PL-26. Its length and the number it names.
+            wait matches Some(w) ==> w.run == self@.run && w.secs <= BACKFILL_FIRST_WAIT_SECS
+                && w.secs == seed as int % (BACKFILL_FIRST_WAIT_SECS + 1),
+    {
+        // A stub (D77): the code and its proof are the verus-prover's. It
+        // reads its arguments so that the build without Verus has no unused
+        // one.
+        let _ = (&self.standing, seed);
+        None
+    }
+
+    /// Decides whether a return's wait that is over asks for a back-fill.
+    /// `run` is the number the wait named, as [`ReturnWait`] carried it,
+    /// and `now` the account's sync state when the wait is over.
+    ///
+    /// - PL-27: a back-fill is asked for exactly when the poll's back-fill
+    ///   stands failed, no back-fill was asked for since the wait was
+    ///   given, and sync is running. A wait that a retry or a vote has
+    ///   overtaken, one that finds a running back-fill or a complete poll,
+    ///   and one that is over while sync is not running ask for nothing,
+    ///   and so does the same wait a second time.
+    /// - PL-20: once one is asked for, a back-fill is running under the
+    ///   next number, and the count of failures is as it was. A step that
+    ///   asks for nothing leaves the watch as it was.
+    /// - PL-12: the function has no precondition and never panics.
+    pub fn back_due(&mut self, run: u64, now: SyncPhase) -> (ask: bool)
+        ensures
+            ask == spec_backfill_back(old(self)@, run as nat, now),
+            final(self)@ == if ask {
+                spec_backfill_asked(old(self)@)
+            } else {
+                old(self)@
+            },
+            // PL-27. Exactly for a failed back-fill that nothing has asked
+            // for since the wait was given, while sync runs.
+            ask <==> old(self)@.standing is Failed && old(self)@.run == run && now is Syncing && run
+                < u64::MAX,
+            // PL-20. One back-fill at a time, under the next number.
+            ask ==> final(self)@.standing is Loading && final(self)@.run == old(self)@.run + 1
+                && final(self)@.failures == old(self)@.failures,
+    {
+        // A stub (D77): the code and its proof are the verus-prover's. It
+        // reads its arguments so that the build without Verus has no unused
+        // one.
+        let _ = (&self.standing, run, now);
+        false
+    }
+}
+
+/// PL-26. When a return of sync gives a wait, and how long. Only sync
+/// running again after a network error is a return. A poll that is loading
+/// or failed gets a wait, whatever its count of failures, and a complete
+/// one gets none. The wait names the number of the back-fill asked for
+/// last, is at most [`BACKFILL_FIRST_WAIT_SECS`] seconds, and is the seed's
+/// remainder (TM-9), so two seeds fewer than 31 apart give two different
+/// waits.
+pub proof fn lemma_pl26_a_return_gives_a_wait(watch: BackfillModel, seed: u64)
+    requires
+        watch.run <= u64::MAX,
+    ensures
+        spec_sync_returned(SyncPhase::Offline, SyncPhase::Syncing),
+        !spec_sync_returned(SyncPhase::Error, SyncPhase::Syncing),
+        !spec_sync_returned(SyncPhase::Starting, SyncPhase::Syncing),
+        !spec_sync_returned(SyncPhase::Syncing, SyncPhase::Syncing),
+        !spec_sync_returned(SyncPhase::TokenRejected, SyncPhase::Syncing),
+        !spec_sync_returned(SyncPhase::Stopped, SyncPhase::Syncing),
+        !spec_sync_returned(SyncPhase::Offline, SyncPhase::Offline),
+        !spec_sync_returned(SyncPhase::Offline, SyncPhase::Error),
+        !spec_sync_returned(SyncPhase::Syncing, SyncPhase::Offline),
+        spec_backfill_returned(watch, seed) is Some <==> watch.standing is Loading
+            || watch.standing is Failed,
+        spec_backfill_returned(watch, seed) matches Some(w) ==> w.run == watch.run && w.secs
+            == seed as int % 31 && w.secs <= 30,
+        BACKFILL_FIRST_WAIT_SECS == 30,
+{
+}
+
+/// PL-27. A return's wait asks once, and only for a failed back-fill that
+/// nothing has asked for since: a wait asks only under the number it was
+/// given under, every ask moves the watch to the next number, and no step
+/// brings a number back. So a wait that a retry, a vote or another return's
+/// wait has overtaken asks for nothing, and the same wait does not ask
+/// twice. A wait that is over while sync is not running asks for nothing.
+/// An ask leaves the count of failures as it was.
+pub proof fn lemma_pl27_a_return_wait_asks_once(
+    watch: BackfillModel,
+    step: BackfillStep,
+    run: nat,
+    now: SyncPhase,
+)
+    ensures
+        spec_backfill_back(watch, run, now) <==> watch.standing is Failed && watch.run == run
+            && now is Syncing && run < u64::MAX,
+        // No step brings a number back, and the failures never go down.
+        spec_backfill_stepped(watch, step).run >= watch.run,
+        spec_backfill_stepped(watch, step).failures >= watch.failures,
+        // A step that asked overtakes every wait given before it.
+        spec_backfill_stepped(watch, step).run != watch.run ==> !spec_backfill_back(
+            spec_backfill_stepped(watch, step),
+            watch.run,
+            now,
+        ),
+        // The same wait does not ask twice.
+        spec_backfill_back(watch, run, now) ==> !spec_backfill_back(
+            spec_backfill_asked(watch),
+            run,
+            now,
+        ),
+        // An ask starts one back-fill and resets nothing.
+        spec_backfill_back(watch, run, now) ==> spec_backfill_stepped(
+            watch,
+            BackfillStep::Back { run, now },
+        ) == spec_backfill_asked(watch) && spec_backfill_asked(watch).failures == watch.failures,
+        // The earlier steps are as PL-20 to PL-24 have them.
+        step matches BackfillStep::Earlier(event) ==> spec_backfill_stepped(watch, step)
+            == spec_backfill_after(watch, event),
+{
+}
+
+/// PL-28. How often, with returns: over any run of steps from a poll's
+/// first back-fill, in any order and with any numbers, the back-fills asked
+/// for by a failure's wait are still at most [`BACKFILL_RETRIES`], and the
+/// count of failures at most one past the retries. Two returns' waits that
+/// asked named two different numbers, the later the greater: so of the
+/// waits given under one number, which are those of the returns between
+/// two asks, at most one asks, and the waits of returns ask at most once a
+/// return. A return's wait asks only from a failed back-fill, so never
+/// while one is running and never for a complete poll.
+pub proof fn lemma_pl28_five_retries_and_one_a_return(
+    steps: Seq<BackfillStep>,
+    first: int,
+    second: int,
+)
+    ensures
+        spec_backfill_walk_retried(steps, steps.len() as int) <= BACKFILL_RETRIES,
+        spec_backfill_walk(steps, steps.len() as int).failures <= BACKFILL_RETRIES + 1,
+        spec_backfill_walk(steps, 0) == (BackfillModel {
+            standing: Backfill::Loading,
+            failures: 0,
+            run: 0,
+        }),
+        first < second && spec_backfill_step_came_back(steps, first)
+            && spec_backfill_step_came_back(steps, second) ==> spec_backfill_walk(steps, first).run
+            < spec_backfill_walk(steps, second).run,
+        spec_backfill_step_came_back(steps, first) ==> spec_backfill_walk(
+            steps,
+            first,
+        ).standing is Failed && spec_backfill_walk(steps, first + 1).standing is Loading,
+{
 }
 
 /// PL-20. One back-fill at a time, and none for a complete poll: a step

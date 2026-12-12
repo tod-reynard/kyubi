@@ -104,7 +104,7 @@ attempt, successful or not, is recorded in
 |---|---|---|---|---|
 | 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-51 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified and proved on 2026-12-12, its readings confirmed by the owner the same day in [Q251](open-questions.md#for-the-user); the shell does not ask it yet) |
 | 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-21 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)) |
-| 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-40 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does; under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit`; a row is taken up on its first sight in a run and never again; an account that starts, or whose key stream lagged, is asked for exactly the waiting rows it is a candidate for; a result stays exactly while a permit would still be issued to its decrypter; a row waits exactly while neither the account's own decryption nor the pool shows it, and the account's own decryption comes first; the pool is on only where `key_pool.enabled` was read as `true`; the selection rests on messages and undecryptable rows; an account whose access token the server rejected is never a candidate; one ask names the candidates in their order, each once, and ends when the row no longer waits or no candidate is left; when the pool turns on for a profile exactly the waiting rows of its accounts are asked again; a rejected token is forgotten only when the actor stops; a stopped requester loses exactly its own rows ([D46](architecture.md#decision-records)) |
+| 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-41 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does, and with the room's `key_pool.confirm` read as `allow` no action asks ([D80](architecture.md#decision-records)); under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit`; a row is taken up on its first sight in a run and never again; an account that starts, or whose key stream lagged, is asked for exactly the waiting rows it is a candidate for; a result stays exactly while a permit would still be issued to its decrypter; a row waits exactly while neither the account's own decryption nor the pool shows it, and the account's own decryption comes first; the pool is on only where `key_pool.enabled` was read as `true`; the selection rests on messages and undecryptable rows; an account whose access token the server rejected is never a candidate; one ask names the candidates in their order, each once, and ends when the row no longer waits or no candidate is left; when the pool turns on for a profile exactly the waiting rows of its accounts are asked again; a rejected token is forgotten only when the actor stops; a stopped requester loses exactly its own rows ([D46](architecture.md#decision-records)) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-15 | Accepted exactly when the spec grammar holds; round-trip; a Matrix link names only identifiers that their own parsers accept, and a link kyubi writes reads back as what it was written from; both writers write an identifier with the encoding ruma's writers use ([D23](architecture.md#decision-records)) |
 | 5 | Device-name generator and typed-name checker | `kyubi-core::device_name` | DN-1 to DN-13 | Used only when the user asks for a name: generated names come only from fixed word lists and alphabet; a typed name containing a listed local string is flagged ([D23](architecture.md#decision-records)); a typed name is sent only with the core's permit: never an empty name, a name of white space alone or one of more than 64 bytes, and a flagged name only when the user confirmed that very name (DN-9 to DN-13, specified and proved on 2026-12-12, not yet asked by the shell) |
 | 6 | Log redactor span finder | `kyubi-core::redact` | LR-1 to LR-9 | In every log value, every identifier or secret the grammar matches is replaced by its kind and a caller-supplied tag; bounded output per value ([D22](architecture.md#decision-records)) |
@@ -115,7 +115,7 @@ attempt, successful or not, is recorded in
 | 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-10 | Every delay stays within its bounds and is fixed by its seed, and an explicit multi-account action never puts two accounts in the same instant ([D11](architecture.md#decision-records)) |
 | 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-2 | The theme mode follows the setting, and the OS when the setting is `system` |
 | 13 | Network decisions | `kyubi-core::egress` (the route, redirect hops, link actions, isolated slots, ICE servers, previews and media), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-27, LA-1 to LA-11, NP-1 to NP-9, RS-1 to RS-9 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; no redirect hop from `https` to `http` outside `.onion`, none to another host on an isolated slot, and at most ten in a chain; an isolated slot serves one account and one host; a calls module keeps only relays over TLS or TCP; no URL preview is requested in an encrypted room, and media outside a joined room loads only on a click under the default; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper is started, restarted and sent its leases by a fixed rule ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
-| 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-20 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the pinned tab and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it; a tab whose space is gone gives way to the pinned tab, and not while the list of spaces is only being replaced, through which the tab strip keeps the tabs it draws; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)) |
+| 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-22 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the pinned tab and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it; a tab whose space is gone gives way to the pinned tab, and not while the list of spaces is only being replaced, through which the tab strip keeps the tabs it draws; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)); an add also makes the space the child room's canonical parent only when the user asked for it and the account may send `m.space.parent` there, under a `SpaceAddPermit` that names it ([D81](architecture.md#decision-records)) |
 | 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-22 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order; the keymap's conflict checker reports exactly the clashes, overrides, ambiguities, bindings reachable in text and bindings no view handles that the matcher's answers show, each with the severity of the design's table; a keystroke is reported as reserved by the operating system exactly when a table of each system's chords holds it (KT-20 to KT-22, a proposed table, specified and proved 2026-12-12) |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-8 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded |
 | 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-23 | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory; an item kyubi cannot clean is asked about or refused, never sent silently with what its parse found; a stripped image keeps only the parts on its format's keep list and nothing after its end; the one EXIF block kyubi writes holds the orientation alone; the name a save dialog offers for an inbound file takes its extension from the sniffed type and is never one the shell interprets; a re-encoded image has no side above `privacy.attachments.max_dimension` unless original quality is asked for, its short edge is the nearest whole pixel, and it is written as PNG exactly when it has an alpha channel (AT-20 to AT-23, specified and proved on 2026-12-12, not yet asked by `kyubi-media`) |
@@ -127,7 +127,7 @@ attempt, successful or not, is recorded in
 | 23 | Screen-capture exclusion | `kyubi-core::capture` | SC-1 to SC-4 | A failed read of the setting hides the window from capture, and a value that was read decides ([D42](architecture.md#decision-records)) |
 | 24 | Pending invites | `kyubi-core::invite` | IV-1 to IV-10 | An invite goes out without its history share only by the user's choice for an invite that failed and was reported; nothing is sent again on its own; a failed invite keeps its room and user, and a key never names two invites ([D46](architecture.md#decision-records)) |
 | 25 | Verification actions | `kyubi-core::key_verification` | KV-1 to KV-16 | The emoji are confirmed only while they are shown; a flow that has ended on either side takes no action, and every step before that can be cancelled ([D25](architecture.md#decision-records)); one of the user's accounts asks for another's identity only for a pair listed in `accounts.cross_verify`, with a second confirmation when either is routed through Tor, and signs the other's master key only when the key its homeserver returned equals, byte for byte, the key the other account holds for itself; no account asks another of the user's accounts to verify, and a flow with one takes `Cancel` alone, also while the list of the user's accounts cannot be read (KV-13 to KV-16, specified and proved on 2026-12-12, not yet asked by the shell) |
-| 26 | Poll tally | `kyubi-core::poll` | PL-1 to PL-25 | Each user counts at most once for an answer, by the latest response sent before the poll closed; a response that names an unknown answer counts for nothing; no user counts for more than `max_selections` answers; only the creator or a user who may redact ends a poll; no count exceeds the number of voters; the ballot a toggle sends names answers of the poll alone, each once and at most `max_selections`, so it is counted as sent; no vote is sent before the poll's related events are back-filled or after the back-fill failed, and a vote starts from the account's own response that is still on its way ([D67](architecture.md#decision-records)); a failed back-fill is asked for again by itself at most five times, each after a seeded wait that doubles from 30 seconds, one at a time, and otherwise only by a vote; a poll is sent only with a question, 1 to 20 answers and a number of selections it can honour |
+| 26 | Poll tally | `kyubi-core::poll` | PL-1 to PL-28 | Each user counts at most once for an answer, by the latest response sent before the poll closed; a response that names an unknown answer counts for nothing; no user counts for more than `max_selections` answers; only the creator or a user who may redact ends a poll; no count exceeds the number of voters; the ballot a toggle sends names answers of the poll alone, each once and at most `max_selections`, so it is counted as sent; no vote is sent before the poll's related events are back-filled or after the back-fill failed, and a vote starts from the account's own response that is still on its way ([D67](architecture.md#decision-records)); a failed back-fill is asked for again by itself at most five times, each after a seeded wait that doubles from 30 seconds, one at a time, and otherwise only by a vote, or once for each time the account's sync comes back after it was offline, after a seeded wait ([D80](architecture.md#decision-records)); a poll is sent only with a question, 1 to 20 answers and a number of selections it can honour |
 | 27 | Thread rules | `kyubi-core::thread_rules` | TH-1 to TH-13 | A thread that is not subscribed adds nothing but its mentions to a badge and never makes its room unread without one; a thread reply never notifies against the push rules, and without a mention only in a thread `threads.notify` follows; without server subscriptions only threads the user took part in or was mentioned in count as subscribed, for the badges and the thread list alone |
 | 28 | Space hierarchy paging | `kyubi-core::space` | SH-1 to SH-15 | A space's hierarchy is paged only through the space browser's own account, with a `HierarchyPermit`, so one panel never pages it through two accounts; a list is asked for a page only while it has more and none is loading; a join goes through the list that holds the room; collapsing a subspace drops exactly what is shown under it; only a row of the browser's own list is removed from its space ([D11](architecture.md#decision-records)) |
 | 29 | Registry duplicates | `kyubi-core::registry` | RG-1 to RG-12 | Of the feature modules' registrations the first of each key is kept and no two kept ones share a key; every other registration is reported with the one it lost to; a debug build refuses to start on any duplicate, and every build on two renderers for one key; a slash command is a key by its name and a default binding by its keystrokes and context ([D10](architecture.md#decision-records)) |
@@ -378,7 +378,7 @@ existing one:
 | Where a panel lands that the app opens without the user's action, and that focus stays where it is | [1. Workspace and layout tree](#1-workspace-and-layout-tree), LT-47 | [ui-and-keyboard.md](ui-and-keyboard.md#focus-rules), [accounts-and-crypto.md](accounts-and-crypto.md#verification) |
 | The directional focus target, its edge step into an adjacent region, and reading order | folded into the layout tree, LT-8 and LT-21 | [ui-and-keyboard.md](ui-and-keyboard.md#directional-focus) |
 | The window's profile, the profile chain, condition facts, the `m.media_preview_config` meet, the values expected after an edit, the settings-sync merge, `permits` and `nonempty_scopes` | [2. Settings resolver](#2-settings-resolver), SR-14 to SR-21 | [configuration.md](configuration.md#properties-verificationmd-proves) |
-| Which rows the key pool takes, which accounts it asks, whether a pooled result is shown, whether an action on a pooled row needs confirmation, how a backup is downloaded, and which waiting rows are asked again; the coordinator's choices: which sight of a row takes it up, which rows are asked again when an account starts, a key stream lags or the pool turns on, whether a result stays, how a row stands between the account's own decryption and the pool's, what an unread setting counts as, which rows the selection rests on, and which actor counts as signed in and unlocked; the coordinator's bookkeeping: which candidate one ask names next and when it ends, which rows are asked again when the pool turns on, what a seat taken, a rejected token and a stop do to what the pool knows of an actor, and which rows a stopped requester loses | [3. Key-pool policy](#3-key-pool-policy), KS-17 to KS-40 | [accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool), [D46](architecture.md#decision-records) |
+| Which rows the key pool takes, which accounts it asks, whether a pooled result is shown, whether an action on a pooled row needs confirmation, how a backup is downloaded, and which waiting rows are asked again; the coordinator's choices: which sight of a row takes it up, which rows are asked again when an account starts, a key stream lags or the pool turns on, whether a result stays, how a row stands between the account's own decryption and the pool's, what an unread setting counts as, which rows the selection rests on, and which actor counts as signed in and unlocked; the coordinator's bookkeeping: which candidate one ask names next and when it ends, which rows are asked again when the pool turns on, what a seat taken, a rejected token and a stop do to what the pool knows of an actor, and which rows a stopped requester loses; whether the room's `key_pool.confirm` leaves the asking on | [3. Key-pool policy](#3-key-pool-policy), KS-17 to KS-41 | [accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool), [D46](architecture.md#decision-records) |
 | Whether a feature module's gate is open for a context, at which server tier, for which reason, and which identifiers the module then uses | [8. Gate evaluation](#8-gate-evaluation) | [features-and-mscs.md](features-and-mscs.md#the-gate) |
 | Which account may send a receipt or typing notice, and when the window asks for one; whether a read receipt is public and which typing notice is ended and turned on, from what reading their settings gave | [9. Sending-account checks](#9-sending-account-checks) | [ui-and-keyboard.md](ui-and-keyboard.md#focus-rules), [accounts-and-crypto.md](accounts-and-crypto.md#no-side-effects-across-accounts) |
 | The send-as check and its send permit; what an unread `composer.confirm_send` does to a send, and when a session counts as having confirmed one; which send waits behind a panel's confirmation | [9. Sending-account checks](#9-sending-account-checks) | [accounts-and-crypto.md](accounts-and-crypto.md#never-sending-from-the-wrong-account) |
@@ -2973,6 +2973,18 @@ and forgot a stopped requester's rows itself, and `Forward::report` in
 the account actor dropped an undecryptable event of another algorithm
 than Megolm before `pool_eligible` was asked.
 
+**Status (2026-12-12).** The owner answered
+[Q138](open-questions.md#for-the-user)
+([D80](architecture.md#decision-records)): whether acting on a pooled
+row asks first is a room-scope setting, `key_pool.confirm`. KS-41,
+below, is that change, specified and frozen and not proved yet (ledger
+entry "Key-pool policy (the confirmation as a setting)"). It adds
+`asks_first` beside `needs_confirmation`, whose body is a stub that
+always asks. KS-24 and `needs_confirmation` stand as proved, and are the
+rule under `ask`; nothing calls `asks_first` yet, and
+`needs_confirmation` goes once every call has moved
+([TODO.md](../TODO.md)).
+
 **Exec data structure.** *As built*: abridged from the verified module,
 `crates/kyubi-core/src/key_pool.rs` (2026-12-02), which is the
 authority. It replaces the unchecked sketch that stood here.
@@ -3035,6 +3047,12 @@ pub enum RowAction { Reply, Quote, React, Forward, ReadReceipt, Pin, Unpin, Repo
 pub enum Provenance { Own, Pooled }
 pub fn needs_confirmation(action: RowAction, row: Provenance) -> (r: bool)
     ensures r == (row is Pooled && !(action is ReadReceipt));
+// Added 2026-12-12 (KS-41, as specified; the body is a stub).
+pub enum PoolConfirm { Ask, Allow }                                     // key_pool.confirm
+pub enum ConfirmRead { Value(PoolConfirm), Failed, Unresolved }
+pub fn asks_first(action: RowAction, row: Provenance, confirm: ConfirmRead) -> (r: bool)
+    ensures r <==> row is Pooled && !(action is ReadReceipt)
+                && confirm != ConfirmRead::Value(PoolConfirm::Allow);
 
 pub enum BackupDownload { Once, OnceAndPerMessage }                    // encryption.backup_download
 pub enum FetchCause { OwnRow, PooledAttempt }
@@ -3208,6 +3226,15 @@ account actor asks `needs_confirmation` before a pin, an unpin and a
 report, as before a reply and a reaction, and refuses one that needs the
 confirmation and does not have it.
 
+For KS-41, which the shell does not do yet: wherever it asks
+`needs_confirmation` it asks `asks_first` instead, with one more fact,
+what reading `key_pool.confirm` gave for the action's room in the acting
+account's context. The read is made in the step that decides: by the
+panel when it chooses between the dialog and the command, and again by
+the account actor when the command arrives, from the settings as they
+are then. The actor never takes the panel's read or the panel's answer.
+A value that is neither `ask` nor `allow` is passed as `Failed`.
+
 For KS-37 to KS-40 the coordinator keeps two values of the core's and
 feeds each what happened (wired 2026-12-03). For each registered account
 it keeps an `ActorRecord`, from `ActorRecord::no_actor()`. It feeds
@@ -3341,6 +3368,10 @@ KS-37 to KS-40 on 2026-12-03).
   are [D56](architecture.md#decision-records), 2026-12-03, and unpin is
   a reading added with them, 2026-12-04). A read receipt never needs it,
   and no action on an `Own` row does.
+  *Superseded in part on 2026-12-12 by KS-41:* this is the rule while
+  the room's `key_pool.confirm` is not read as `allow`; under `allow`
+  nothing asks. `needs_confirmation` stands until the shell's calls have
+  moved to `asks_first`.
 - KS-25. Backup download, under the proposed mapping of
   `once-and-per-message` (`OneShot` plus kyubi's own per-row fetch; the
   alternative, `AfterDecryptionFailure`, would let a pooled attempt
@@ -3514,6 +3545,20 @@ one the work started from, or adds to it, it says so.
   row of the stopped account is forgotten, whatever it holds, and no row
   of another requester is forgotten or moved. The rows that stay are a
   function of the rows: two answers are one list.
+- KS-41. The confirmation is a setting (added 2026-12-12 for the owner's
+  answer to Q138, [D80](architecture.md#decision-records); it supersedes
+  KS-24 in part; not proved yet). `asks_first(a, row, read)` takes what
+  reading the room-scope setting `key_pool.confirm` gave: the value
+  `ask` (the default) or `allow`, a read that failed, or nothing read.
+  It is true exactly when `row` is `Pooled`, `a` is a reply, quote,
+  reaction, forward, pin, unpin or report, and the read is not the value
+  `allow`. So under `allow` no action asks, the unpin and the report of
+  the row's sender included, and each goes ahead under its permit as
+  after a confirmation. A read that failed and a setting nothing has
+  been read for ask, as `ask` does: asking is the safe end, as off is
+  for `key_pool.enabled` (KS-34). Under every read but `allow` the
+  answer is KS-24's. A read receipt never asks and no action on an `Own`
+  row does, whatever the read.
 
 Readings fixed by proof (2026-12-02, ledger entry "Key-pool policy",
 which proves KS-17 to KS-29 in `kyubi-core::key_pool`):
@@ -3641,6 +3686,54 @@ Readings fixed by the proof of KS-37 to KS-40 (2026-12-03, ledger entry
   own-decrypted rows included, where `turned_on_targets`, `retry_all`
   and `retry_targets` read the waiting ones.
 
+KS-41 is stated twice ([D77](architecture.md#decision-records)).
+`asks_first` holds, beside the equation with `spec_asks_first`, the rule
+over its three arguments in literal terms, that `allow` never asks, that
+each of the three other reads gives KS-24's answer, and KS-24's two
+"never" cases. In another form:
+
+- `lemma_ks41_cases`: each of the eight actions on a pooled row under
+  `allow`, each under `ask`, a reply, an unpin, a report and a receipt
+  under a failed read and under an unread setting, and three actions on
+  a row of the account's own;
+- `lemma_ks41_the_setting_only_takes_asking_away`: an action asks under
+  a read exactly when KS-24 asks for it and the read is not `allow`;
+  whatever asks under any read asks under `ask`; two reads of which
+  neither is `allow` answer alike; and over the pool's own bookkeeping
+  (KS-33), an action asks exactly when the pool shows the row, the
+  action is no receipt and the read is not `allow`.
+
+**When the shell asks** (KS-41). Walked by hand before the freeze. A
+read that fails: the panel passes `Failed`, the dialog shows, and the
+actor, whose own read fails too or gives `ask`, refuses the command
+without the confirmation; nothing is sent unasked. A stale `allow`: the
+user turns the setting back to `ask` while a panel holds an `allow` it
+read earlier and sends the command without a confirmation; the actor
+reads the setting again when the command arrives, gets `ask`, and
+refuses it as needing the confirmation, so the panel asks. So the read
+that decides is the actor's, made in the step that sends, and a panel's
+read only chooses whether to show the dialog. The other way round, a
+stale `ask` in the panel shows a dialog the setting no longer asks for,
+which costs a key press. The setting is tagged `security` with `ask` the
+tighter end, so a room's or a space's own state can turn the asking on
+and never off: that is the settings resolver's rule (SR), not this
+function's.
+
+Where the answer was silent, these readings were made with KS-41 on
+2026-12-12, for the owner to confirm
+([Q284](open-questions.md#for-the-user)):
+
+- **A value that is neither `ask` nor `allow` counts as a failed read**,
+  and asks.
+- **The room is the action's room and the context the acting account's**:
+  for a reply from a thread panel, the room of the thread's root.
+- **`allow` takes the dialog away and nothing else.** The send-as check,
+  the permits and `composer.confirm_send` are asked as before, and the
+  pooled row's marker stays.
+- **`needs_confirmation` stays public until the calls have moved.**
+  Until then the shell asks whatever the setting says, which is the
+  behaviour before the answer.
+
 **Not proved.** That the facts are true: profile membership comes from
 the registry, and signed-in and unlocked from the actor states. That the
 shell passes the UUID's number as `Uuid::as_u128` gives it, parses the
@@ -3694,6 +3787,13 @@ renderer needs the window to answer and the core is not told. That the
 account actor asks `needs_confirmation` with the row's provenance before
 a pin, an unpin and a report, and sends none that needs the confirmation
 without it (tested in `kyubi-matrix`, not verified).
+
+For KS-41 (nothing calls `asks_first` yet): that `key_pool.confirm` is
+registered at room scope with `ask` as its default and the tighter end;
+that the `ConfirmRead` is what reading it for the action's room in the
+acting account's context gave, at the step that decides; that the actor
+reads it again when a command arrives and trusts no panel's read; and
+that every call of `needs_confirmation` has moved.
 
 For KS-37 to KS-40 (wired 2026-12-03; the T1a and T1b key-pool tests and
 `kyubi-matrix`'s unit tests of the pool exercise the paths, which is
@@ -7144,6 +7244,19 @@ strip over batches (RL-20)" (ledger entry "Room list (the tab strip over
 batches)"); the verus-prover proved its one open lemma the same day
 (verified), and `kyubi-ui` does not call it yet ([TODO.md](../TODO.md)).
 
+**Status (2026-12-12).** The owner's answer to Q146
+([D81](architecture.md#decision-records)) has an add send only
+`m.space.child` unless the user ticks the add dialog's option, which
+also makes the space the child room's canonical parent. RL-21
+(`parent_offered`) and RL-22 (`space_add_permit`, `SpaceAddPermit`) were
+specified that day by the verus-specifier, in the frozen-spec commit
+"Freeze the spec change of a space child's parent (RL-21, RL-22)"
+(ledger entry "Room list (a space child's parent)"). They are not
+verified: the two bodies are stubs for the verus-prover. RL-15 is
+superseded in part and marked so; `space_edit_permit` and its proof are
+untouched, and a removal still goes under its permit. Nothing calls the
+new functions yet ([TODO.md](../TODO.md)).
+
 **Purpose.** The navigator browses one account at a time. Which tabs it
 shows for the browsed account, which rooms a tab lists, and which tab it
 falls back to when the account's spaces change are `kyubi-core`
@@ -7199,6 +7312,20 @@ pub fn next_editor(count: usize, shown: usize) -> (place: Option<usize>)
 pub fn space_edit_permit(space: u64, candidates: &[EditorFacts], account: AcctRef)
     -> (permit: Option<SpaceEditPermit>)
     ensures permit is Some <==> spec_edit_allowed(candidates@, account);
+
+// Added 2026-12-12 (RL-21, RL-22), frozen and not proved.
+pub enum ParentAsk { ChildOnly, Canonical }
+pub enum AddRefusal { Space, Parent }
+pub struct SpaceAddPermit { account: AcctRef, space: u64, child: u64, parent: bool, .. }   // token
+pub fn parent_offered(in_child: Option<EditorFacts>, account: AcctRef) -> (offered: bool)
+    ensures offered == spec_parent_allowed(in_child, account);
+pub fn space_add_permit(space: u64, candidates: &[EditorFacts], account: AcctRef, child: u64,
+                        in_child: Option<EditorFacts>, ask: ParentAsk)
+    -> (r: Result<SpaceAddPermit, AddRefusal>)
+    ensures r is Ok <==> spec_edit_allowed(candidates@, account)
+                && (ask is ChildOnly || spec_parent_allowed(in_child, account)),
+            r matches Err(AddRefusal::Space) <==> !spec_edit_allowed(candidates@, account),
+            r matches Ok(permit) ==> (permit@.parent <==> ask is Canonical);
 ```
 
 Rooms and spaces are the interned keys of the browsed account's actor,
@@ -7277,6 +7404,12 @@ is a creator.
   `Clone`, is taken by value by the edit call, and its type invariant
   records, as ghost state, the candidates it was issued under.
   (Unforgeability is Rust privacy, as for KS-26.)
+  *Superseded in part on 2026-12-12 by RL-22*
+  ([D81](architecture.md#decision-records)): an add goes under a
+  `SpaceAddPermit`, which names the child room too and says whether it
+  names the child room's `m.space.parent`. What RL-15 says of
+  `space_edit_permit` stands as proved, and a removal goes under its
+  permit, which names `m.space.child` alone.
 - RL-16. The kept tab over batches (added 2026-12-05). The account's
   actor sends the changes to its spaces in batches, and matrix-sdk-ui
   replaces the list with a clear and an append that two batches may
@@ -7345,6 +7478,109 @@ is a creator.
     batch that ends in a clear the strip draws what it drew, whatever
     the list holds in between, and after the second it draws what one
     step over both batches gives.
+- RL-21. The parent's offer (added 2026-12-12 with RL-22 for
+  [D81](architecture.md#decision-records); frozen, not proved). Making a
+  space the canonical parent of a child room is an `m.space.parent`
+  event with `canonical: true` in the child room. `parent_offered` takes
+  what the account's actor reports of the child room as an
+  `EditorFacts`, whose `required` is the level that room's power levels
+  give for `m.space.parent` (through `required_level`, so RL-18 holds
+  for a room that gives none), or nothing when the actor reported
+  nothing of the room. The add dialog offers the option exactly when the
+  report is there, is of the asked account, and by it the account has
+  joined the child room and its power level reaches the level the event
+  requires there, a creator of a room whose version gives creators
+  unlimited power counting as above every level: RL-7's rule, read in
+  the child room for the second event. No report offers nothing.
+- RL-22. The add permit. `space_add_permit` takes the space and its
+  candidates as `space_edit_permit` does, the child room, the report of
+  the child room as RL-21 takes it, and what the user chose in the
+  dialog (`ParentAsk`). A `SpaceAddPermit` is issued exactly when the
+  edit of the space's children is allowed through the account (RL-15)
+  and, where the user asked for the canonical parent, the parent is
+  offered (RL-21). It names the account, the space, the child room, and
+  the child room's `m.space.parent` exactly when the user asked for it:
+  never unasked, whatever the account may do in the child room. The
+  refusal is `Space` exactly when the edit is not allowed, whatever was
+  asked of the parent, and `Parent` exactly when the edit is allowed,
+  the parent was asked for and is not offered; then nothing is sent, the
+  `m.space.child` event included. The permit has private fields, no
+  public constructor other than `space_add_permit` and no `Clone`, is
+  taken by value by the add call, and its type invariant records, as
+  ghost state, the candidates and the child room's report it was issued
+  under: a permit that names the parent was issued to an account that
+  may send it there. A removal's permit is a `SpaceEditPermit`, a type
+  that cannot name the parent.
+
+Each of the two rules is stated a second time, in another form (D77).
+For RL-21, `lemma_rl21_cases` gives the offer in values: a member at the
+level the event requires is offered it and one a level below is not; an
+account that has not joined is not, at any level; a creator with
+unlimited power is, below the level, and a creator of a room of an older
+version is not; a report of another account and no report offer nothing;
+and in a room that gives no level a member at 2^53 - 1 is not offered.
+For RL-22, `lemma_rl22_the_add_agrees_with_the_offers` relates the
+permit to the two offers: without the option an add is permitted exactly
+when the edit is and its permit never names the parent; with it, exactly
+when the edit is and the parent is offered, and its permit names the
+parent; the space's refusal does not turn on the option; the parent's
+refusal comes only with the option, where the same add without it would
+be permitted. The mutants planned for the independent pass (D84): the
+parent offered with no report, or on a report of another account; the
+level compared the wrong way or strictly; `joined` dropped; the permit
+naming the parent unasked, or not naming it when asked; `Parent` refused
+before `Space`; an add with the option permitted on the space's check
+alone; the permit naming the space as the child.
+
+**When the shell asks** (RL-21, RL-22; nothing asks yet). The space
+browser's add dialog is opened for the account shown (RL-19) and a child
+room picked from that account's joined rooms. The dialog asks
+`parent_offered` with that account's actor's report of the child room
+when the room is picked and again whenever that report changes while the
+dialog is open, and shows the option exactly while the answer is `true`;
+an option that goes away is unticked. On confirm the actor that sends
+the edit asks `space_add_permit`, with its own reports as they are then
+and the dialog's choice, and takes the permit by value: it sends
+`m.space.child` in the space the permit names for the child it names,
+and `m.space.parent` with `canonical: true` in that child room only
+where the permit's `parent` answers `true`. It reaches neither send from
+anywhere else, and a removal reaches only the first, under a
+`SpaceEditPermit`. Two runs were walked through the rule before it was
+frozen. The account's level in the child room drops between the tick and
+the confirm: the dialog showed the option on the old report, the actor
+asks with the new one, the answer is `Parent`, and neither event is
+sent; the user sees why and may add without the option. And the actor
+has no report of the child room, because its power levels have not
+arrived: nothing is offered, an add without the option goes out as one
+event, and an add that somehow asks for the parent is refused whole. A
+report that failed to load and one not loaded yet are both no report;
+the safe end is one event.
+
+Where the answer to Q146 leaves a choice, these readings were made for
+RL-21 and RL-22 on 2026-12-12, for the owner to confirm
+([Q285](open-questions.md#for-the-user)):
+
+- An add that asks for the parent where the account may not send it is
+  refused whole, and is not sent as `m.space.child` alone: the user
+  asked for two events and would get one without being told.
+- The add has a permit type of its own, `SpaceAddPermit`, beside
+  `SpaceEditPermit`, which now serves a removal alone. The answer's "the
+  permit names the second event and the child room" is met by the add's
+  permit; a removal's cannot name the parent while that part of Q146 is
+  open.
+- The level `m.space.parent` needs in the child room is that room's
+  level for the event type, read as RL-18 reads a space's: a room that
+  gives none asks for the highest level. The Matrix default for a state
+  event without a level of its own, the room's `state_default`, is for
+  the actor to pass when it reads the room's power levels; the core does
+  not guess it.
+- Only the account that sends the edit is asked about the child room. No
+  other local account's level there is read, and none sends the parent
+  for it (D11, D46).
+- The core does not check that the child room has no canonical parent
+  already, or that the account has joined the child room for the
+  `m.space.child` event itself: the first event needs power in the space
+  alone.
 
 Where the design did not speak, these readings were made for RL-20 on
 2026-12-07, for the owner to confirm:
@@ -7388,7 +7624,20 @@ reads the navigator's tabs (the strip, a move to the next or previous
 tab, the snapshot, the space browser) reads the spaces the strip shows
 and not the account's list; and that the same batch is put to
 `kept_tab_after` for the browsed account. The wait itself rests on the
-SDK following every clear with an append, as RL-16's does.
+SDK following every clear with an append, as RL-16's does. For RL-21 and
+RL-22 (nothing calls them yet): that the report of the child room is the
+asked account's own, with the level its homeserver gives for
+`m.space.parent`; that the dialog shows the option only while
+`parent_offered` answers `true` and passes `Canonical` only when the
+user ticked it; that the actor sends `m.space.child` itself and not
+through matrix-sdk-ui's `add_child_to_space`, which also writes the
+parent; that it sends the parent only under a permit whose `parent`
+answers `true`, in the room that permit names as the child, with
+`canonical: true` and the space as its state key; that a removal sends
+`m.space.child` alone; and what the two homeservers accept, which the
+core's answer does not decide. The two events are not one transaction:
+the first may be accepted and the second refused, which the actor
+reports and the core does not model.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -10169,6 +10418,18 @@ impl BackfillWatch {
     pub fn due(&mut self, failure: u32) -> (ask: bool);
     pub fn voted(&mut self) -> (ask: bool);
 }
+
+// Added 2026-12-12 (PL-26 to PL-28), frozen and not proved.
+pub struct ReturnWait { pub secs: u32, pub run: u64 }
+pub fn sync_returned(last: SyncPhase, now: SyncPhase) -> (returned: bool)
+    ensures returned <==> now is Syncing && last is Offline;
+impl BackfillWatch {
+    pub fn returned(&self, seed: u64) -> (wait: Option<ReturnWait>)
+        ensures wait is Some <==> !(self@.standing is Complete);
+    pub fn back_due(&mut self, run: u64, now: SyncPhase) -> (ask: bool)
+        ensures ask <==> old(self)@.standing is Failed && old(self)@.run == run
+                    && now is Syncing && run < u64::MAX;
+}
 ```
 
 The polls module keeps a poll's related events, converts each end event
@@ -10236,6 +10497,42 @@ watch starts at number 0 with no failure, so the old back-fill's end or
 the old wait could be taken for the new one's. The core cannot tell the
 two watches apart; the actor must stop a dropped watch's back-fills and
 timers, or drop their reports (**Not proved**, below).
+
+*Superseded in part on 2026-12-12* by the owner's answer to Q179
+([D80](architecture.md#decision-records); ledger entry "Poll tally (a
+back-fill asked for again when sync comes back)"; PL-26 to PL-28, frozen
+and not proved): the four moments stand, and the watch is stepped at two
+more, so "not when sync resumes" no longer holds.
+
+- `returned`, once for each poll the actor keeps a watch of, each time
+  the account's sync state changes and `sync_returned` answers `true`
+  for the state it reported before and the one it reports now, with a
+  seed it draws then from the operating system for this one call. Where
+  the answer is a wait, the actor arms one timer for its seconds. The
+  step changes nothing in the watch.
+- `back_due` when that timer fires, with the number the wait named and
+  the account's sync state at that moment. Where it answers `true`, the
+  actor starts one back-fill under the number `run` now gives.
+
+So a back-fill goes out again on a failure's wait, at most five times;
+on a return's wait, at most once for each return; or on a vote. A
+back-fill that a return's wait asked for is a back-fill like any other:
+its failure counts, and gives a failure's wait while the count is at
+most five. Nothing resets the count. Three more runs were walked through
+the rule before it was frozen. A failure arms a wait of at least 30
+seconds, sync comes back and arms a wait of at most 30, and the return's
+wait is over first: it asks, the watch moves to the next number, and the
+failure's wait finds a back-fill running, or, if that one failed too,
+another count, and asks nothing. The other way round, the failure's wait
+asks first and the return's wait finds another number, also once that
+back-fill has failed: one return asks for at most one back-fill, and
+never for one beside a retry's. Sync comes back and drops again before
+the return's wait is over: the wait finds sync not running and asks
+nothing, so no request goes out to a server that cannot be reached, and
+the next return gives a new wait. And a poll whose five retries are
+spent stands failed through a long outage: each return asks once, and a
+failure of that back-fill gives no wait, so between two returns nothing
+but a vote asks.
 
 **Properties.**
 
@@ -10364,7 +10661,11 @@ timers, or drop their reports (**Not proved**, below).
 - PL-24. How often. Over any run of steps from a poll's first back-fill,
   in any order and with any numbers, the back-fills asked for by a wait
   are at most five. Every other back-fill after the first was asked for
-  by a vote of the user's.
+  by a vote of the user's. *Superseded in part on 2026-12-12 by PL-28*
+  ([D80](architecture.md#decision-records)): the five stand for the
+  waits a failure gives, and a back-fill is also asked for by a return's
+  wait, so "every other" now reads "by a vote or by a return's wait".
+  What PL-24 says of the four steps it names stands as proved.
 - PL-25. What a vote finds. `standing` is what `vote_ballot` takes for
   the back-fill (PL-18): loading from the moment a back-fill is asked
   for until its end is taken, complete after an end that brought every
@@ -10372,6 +10673,42 @@ timers, or drop their reports (**Not proved**, below).
   `Loading` while a retry runs and as `Incomplete` between a failure and
   the next retry and after the last one, and a ballot is sent once a
   back-fill has completed.
+- PL-26. A return gives a wait (added 2026-12-12 with PL-27 and PL-28
+  for the owner's answer to Q179,
+  [D80](architecture.md#decision-records); frozen, not proved).
+  `sync_returned` answers whether a change of the account's sync state
+  is sync coming back after it was offline: exactly when sync runs now
+  and had stopped on a network error. A first start, sync running again
+  after another error, a rejected token and a shutdown are no return.
+  `returned` then gives a poll a wait exactly when the poll is not
+  complete, whether its back-fill stands failed or is running and
+  whatever its count of failures. The wait is at most 30 seconds
+  (`BACKFILL_FIRST_WAIT_SECS`), `delay_in` of the seed from none to that
+  (TM-9), so the seed picks the second and two accounts that come back
+  together seldom ask together
+  ([D11](architecture.md#decision-records)). It carries the number of
+  the back-fill asked for last. The step leaves the watch as it was.
+- PL-27. A return's wait asks once. When the wait is over, `back_due`
+  asks for a back-fill exactly when the poll's back-fill stands failed,
+  no back-fill was asked for since the wait was given (the watch is
+  still at the number the wait carries), and the account's sync is
+  running. Every ask moves the watch to the next number and no step
+  brings a number back, so a wait that a retry, a vote or another
+  return's wait has overtaken asks nothing, and the same wait does not
+  ask twice. A wait that is over while a back-fill is running, for a
+  complete poll, or while sync is not running asks nothing. An ask
+  starts one back-fill under the next number (PL-20) and leaves the
+  count of failures as it was.
+- PL-28. How often, with returns. Over any run of steps from a poll's
+  first back-fill, a return's wait among them, in any order and with any
+  numbers, the back-fills asked for by a failure's wait are at most
+  five, and the count of failures is at most six. Two returns' waits
+  that asked found the watch at two different numbers, the later the
+  greater: of all the waits given under one number, which are those of
+  the returns between two asks, at most one asks. So the returns' waits
+  ask at most once for each return, and every other back-fill after the
+  first was asked for by a failure's wait or by a vote. A return's wait
+  asks only from a failed back-fill and leaves one running.
 
 Where MSC3381 leaves a choice, these readings were made on 2026-12-05,
 for the owner to confirm. A toggle at a full ballot is refused, and the
@@ -10417,11 +10754,56 @@ entirely open ("by a rule the core gives (when, how often)",
   error, so a poll the server refuses for good is asked for five times
   like one the network dropped.
 - Nothing but a wait or a vote asks: not the account's sync coming back,
-  and not the poll's row being drawn again.
+  and not the poll's row being drawn again. (*Superseded on 2026-12-12*
+  by the owner's answer: sync coming back asks too, PL-26 to PL-28. A
+  row being drawn again still asks nothing.)
 - The count of failures is not reset by a vote, and a complete poll is
   never asked for again. A watch asks for nothing more once its
   back-fill's number reaches the largest a `u64` counts, which no
   session reaches.
+
+Each of the three rules of 2026-12-12 is stated a second time, in
+another form (D77). PL-26: `sync_returned`'s and `returned`'s contracts
+give the rule in literal terms beside the specification functions, and
+`lemma_pl26_a_return_gives_a_wait` gives nine changes of the sync state
+in values and the wait as the seed's remainder modulo 31. PL-27:
+`back_due`'s contract gives the rule over the watch's own fields, and
+`lemma_pl27_a_return_wait_asks_once` relates it to every step: no step
+lowers the number, a step that asked overtakes every wait given before
+it, the same wait does not ask twice, and the four earlier steps are as
+PL-20 to PL-24 have them. PL-28 is
+`lemma_pl28_five_retries_and_one_a_return` over runs of steps, with the
+bound of PL-24 stated again for runs that hold a return's wait. The
+mutants planned for the independent pass (D84): a return after another
+error, or at a first start, counts; a complete poll gets a wait; the
+wait is `delay_in` between 30 and 60, or carries the count of failures
+and not the number; `back_due` asks without reading the number, asks
+while a back-fill is running, asks while sync is not running, or resets
+the count of failures; `returned` asks at once and gives no wait.
+
+Readings made on 2026-12-12 where the answer to Q179 leaves a choice,
+for the owner to confirm ([Q286](open-questions.md#for-the-user)):
+
+- "After it was offline" is sync running again after it stopped on a
+  network error (`SyncPhase::Offline`). Sync running again after another
+  error asks for the server's facts again (GT-13) and does not ask for a
+  poll's back-fill: such an error says nothing of the network.
+- "The same per-account jitter" is a seeded wait of the same width as
+  the first retry's lengthening: between none and 30 seconds, by a seed
+  drawn for that poll and that return alone. There is no least wait,
+  since the server has just answered. The answer names no number.
+- The wait is given to every poll that is not complete, a poll whose
+  back-fill is running included: if that back-fill fails before the wait
+  is over, the wait asks for it again. A wait that is over while the
+  back-fill still runs asks nothing.
+- A back-fill a return asked for counts as a failure when it fails, like
+  any other, and a return does not reset the count: a poll that has
+  spent its five retries is asked for once a return and no more.
+- A return's wait that is over while sync is not running is spent, and
+  is not kept for later: the next return gives a new one.
+- One return gives one wait a poll, so a room of many failed polls sends
+  as many requests within the 30 seconds, each at its own second. The
+  core does not spread them further or cap them.
 
 **Not proved.** That the module feeds every end event and response that
 relates to the poll, each once, and none that was redacted (MSC3381: a
@@ -10499,7 +10881,17 @@ back-fill and timer carries its watch's tag and a report under another
 tag is dropped, and dropping a room's polls stops its back-fills and
 timers); that the timer waits the seconds it was given; and what a
 back-fill asks of the homeserver, which is matrix-sdk's own request with
-its own retries.
+its own retries. For PL-26 to PL-28 (nothing calls them yet): that the
+actor asks `sync_returned` at every change of the account's sync state
+with the state it reported before and the one it reports now, as it asks
+`refresh_due`; that on `true` it steps `returned` once for each watch it
+keeps, with a fresh seed for each, and arms one timer for each wait and
+none otherwise, and none where the operating system gives no seed; that
+it hands `back_due` the number the wait carried and the sync state at
+the moment the timer fires, and starts one back-fill for each step that
+asks; and that a dropped watch's return timers are stopped or their
+reports dropped like its other timers, since the core cannot tell a
+later watch of the same poll from the one the wait was given to.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
