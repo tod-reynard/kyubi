@@ -1625,6 +1625,23 @@ document in brackets at the end of an entry is the one that raised it.
   ("Review `kyubi-media`'s first code"). [privacy-and-security.md,
   verification.md]
 
+- **Q250. What is selected in the members view when the selected member
+  is no longer listed?** The design says the selection "is dropped"
+  ([ui-and-keyboard.md](ui-and-keyboard.md#views)), the view selects
+  nothing since 2026-12-07, and the core's `selection_after` specifies
+  that
+  ([verification.md §38](verification.md#38-member-order-and-filter),
+  MB-8, specified 2026-12-12; the section lists every reading). (1)
+  Nothing, as specified: the next `j` selects the first member and the
+  next `k` the last (NV-5). Or the nearest member that was listed after
+  it, else the nearest before, as the timeline list does for a row that
+  is gone (TL-9)? Or the first member? The second answer makes the list
+  drawn before the change an input, which is a change to the frozen
+  contract. (2) A filter that hides the selected member drops the
+  selection, and clearing the filter does not bring it back. Should the
+  view remember the member while a filter hides it? [verification.md,
+  ui-and-keyboard.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

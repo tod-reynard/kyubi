@@ -15857,3 +15857,145 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   refused or failed login never puts an account in `syncing` at the new
   place, so `login_made` cannot tell a login that failed from one under
   way; `fixture login`'s timeout does.
+
+### 2026-12-12, Member order and filter (the selection after a list change), not verified
+
+- **Component and properties**:
+  [38. Member order and filter](verification.md#38-member-order-and-filter),
+  in `kyubi-core::members`. This entry continues the entry "Member order
+  and filter". Attempted, new: MB-8, where the members view's selection
+  is once its list has changed, which the section had left to the shell
+  ([TODO.md](../TODO.md), "The members view's selection when its list
+  changes"). It is `selection_after` over the keys listed now and the
+  selected key, with `spec_selection_after` and `spec_key_place`;
+  `lemma_mb8_the_selection_stays_on_its_member`,
+  `lemma_mb8_the_selection_follows_its_member` and `lemma_mb8_cases`.
+  **It specifies the reading the design states and the view built**,
+  that the selection is dropped when its member is no longer listed;
+  whether a neighbour or the first member is wanted instead is
+  [Q250](open-questions.md#for-the-user).
+
+  No existing specification changed: `member_order` and MB-1 to MB-7 are
+  as they were.
+
+  Nothing of it is proved at the frozen-spec commit. Left to the
+  verus-prover, each failing on postconditions alone: `selection_after`,
+  whose body is a stub that answers none
+  ([D77](architecture.md#decision-records)), and the three lemmas, which
+  need an induction over the list. So the property does not hold of its
+  function yet.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)); harness, effort and
+    advisor call as in this task's first entry, "kyubi-ctl's decisions
+    (fixture login's matches)". The advisor said of this one: to freeze
+    "nothing is selected" unless a document outranks the sentence in
+    ui-and-keyboard.md, and none was found; to leave the list drawn
+    before the change out of the arguments and say so, as the section
+    did for the member's key; to ask one question for the timeline
+    list's rule; and to rewrite the sentence of the section's "Not
+    proved" that left the selection to the view. All of it was taken up.
+  - Proof: not started.
+
+- **Size**: 5 exec lines and 71 proof lines (22 spec, 49 proof), ratio
+  14.2, all in `members.rs`; the exec lines are the function's signature
+  and its stub. Counted by the script of this task's first entry.
+
+- **Effort**: the session of this task's first entry; this specification
+  was committed at about 10:20 UTC, about 30 minutes after the first, by
+  the commits' times, most of them the stages' running time: the code
+  and the section were drafted while the first entry's stages ran. Runs:
+  one focused run,
+  `cargo verus focus -p kyubi-core -- --verify-only-module members`: 31
+  verified and 4 errors, the four items above, each on postconditions,
+  none a well-formedness or type error; and the stages of `just quick`
+  apiece on the tree as committed (Notes).
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: MB-8: the literal clauses of
+  `selection_after`'s `ensures` (nothing selected stays nothing
+  selected; the place answered holds the selected key and no place
+  before it does; none is answered only when no place holds it);
+  `lemma_mb8_the_selection_follows_its_member`, relational, over a list
+  without a key twice (taking out a member before the selected one moves
+  the selection up one place, one after it leaves it, the selected one
+  drops it, and putting a member back gives the place it had); and
+  `lemma_mb8_cases`, seven lists in values.
+  `lemma_mb8_the_selection_stays_on_its_member` says the literal clauses
+  of the specification function.
+
+- **Mutants**: planned, for the verus-prover to apply once the body is
+  written; the specifier ran none.
+  - Slips in the body: the last place of the key where the first is
+    asked; the place after the one found; the last member left out of
+    the search; `Some(0)` for an empty selection.
+  - Misreadings, each applied to the body and `spec_selection_after` or
+    `spec_key_place` together:
+    - "dropped means the first member is selected", as NV-4 brings a
+      missing selection into the list: the clause that the place
+      answered holds the selected key and the fourth case reject it;
+    - "nothing selected selects the first member once the list has one":
+      the clause on an empty selection and the fifth case reject it;
+    - "the selection keeps its place, not its member" (the old index,
+      brought into range): the clause that the place holds the selected
+      key and the second and third case reject it;
+    - "the neighbour by the old order is selected", the timeline list's
+      rule: it cannot be written without the list drawn before, so it is
+      a change of the signature and not a mutant; Q250 asks.
+
+- **Second check**: the row "Member order and filter" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell),
+  `kyubi-ui`'s `member_order_tests`, does not cover MB-8. It is an open
+  item of [TODO.md](../TODO.md), to be written with the view's call
+  (plan task 3C) and by neither Verus role. Until it exists the
+  property, once proved, is verified against an unchecked specification.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person; the component is not on the
+  high-stakes list. What the specifier checked the specification
+  against:
+  - the design's sentence, "the selection stays on its member while the
+    list changes and is dropped when the member is no longer listed"
+    ([ui-and-keyboard.md](ui-and-keyboard.md#views)), and TODO.md's
+    item, which left the choice among none, a neighbour and the first to
+    the specifier;
+  - NV-1 to NV-5 of `move_selection`: the place answered is its
+    `current`, and after a drop NV-5 gives the first member for a step
+    down and the last for a step up;
+  - TL-8 to TL-10 of the timeline list, whose `selection_after` moves a
+    selection off a row that is gone; the members view's sentence says
+    "dropped", so the rule was not carried over;
+  - the members view in `kyubi-ui`, read while orienting and before the
+    property was written: it holds the selected member's key, drops it
+    after a new list when the key is not among the members shown, and
+    looks the key's place up before each step. The property does not
+    differ from it in any answer;
+  - the cases and the relational lemma by hand: each of the seven lists
+    unfolds to the answer written, and the relational lemma holds
+    because a list without a key twice holds the selected key at one
+    place only. Verus has checked none of it yet, so nothing but reading
+    has checked `spec_key_place`.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the caller. The members view passes the keys the
+  account's actor interned, draws the selection and steps it; until it
+  asks (plan task 3C) its own search decides.
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose. The
+  gate on `kyubi-core` gives 3,600 verified and 8 errors, where the
+  commit before gave 3,599 and 4: the four items above and the four that
+  commit leaves open, and nothing else. The other stages passed on the
+  committed tree, as in this task's first entry.

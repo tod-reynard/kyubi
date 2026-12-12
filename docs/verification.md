@@ -139,7 +139,7 @@ attempt, successful or not, is recorded in
 | 35 | kyubi-ctl's decisions | `kyubi-core::ctl` | CT-1 to CT-14 | A `kyubi-ctl` call takes its data root from a flag before the environment and from the environment before the scan, uses the newest instance of a root (of `--pid`'s process when one is given), and uses a scanned root only when it is the one whose instance answered, never one of several; a `wait` condition holds exactly when the app's answer says so; a snapshot blocks exactly when a panel holds a dialog open; a panel's ref finds the panel of its number, and only when the view it names is that panel's; `fixture login` finds the account an earlier login recorded exactly when the snapshot lists one of that `acct-id` that is not removed, and takes a new login as made exactly when the account at the first new place syncs (CT-13 and CT-14, specified on 2026-12-12 and not yet proved) ([D25](architecture.md#decision-records), [D26](architecture.md#decision-records)) |
 | 36 | Timeline list | `kyubi-core::timeline_list` | TL-1 to TL-14 | After every diff of a timeline's rows the panel's list holds the rows eyeball-im leaves in the mirror, and only the rows the diff names are measured again; the selection rests only on a row KS-35 allows, moves to the nearest such row without wrapping, stays on its row wherever a batch moves it, and gives way to the nearest row that is left when its own is gone, never to a row that is new; older rows are asked for only near the start of the list, one request at a time, and never once the start of the timeline is reached ([ui-and-keyboard.md](ui-and-keyboard.md#the-timeline)) |
 | 37 | Theme contrast | `kyubi-core::theme` | BC-1 to BC-5 | A theme's findings are exactly the pairs the design names whose colours lack their contrast: each text token on each surface below 4.5:1, the focus ring, the border, the accent and each account colour beside each surface below 3:1, by WCAG's ratio over the sanitizer's luminance table; each once, in one order ([ui-and-keyboard.md](ui-and-keyboard.md#theme-files-and-tokens)) |
-| 38 | Member order and filter | `kyubi-core::members` | MB-1 to MB-7 | The members view lists exactly the members its filter matches, each once; creators first, then by power level and by name, members the rule does not tell apart in the order given; the rule orders every two members, the list is the only one it allows, and a filter never reorders ([ui-and-keyboard.md](ui-and-keyboard.md#views), MSC4289) |
+| 38 | Member order and filter | `kyubi-core::members` | MB-1 to MB-8 | The members view lists exactly the members its filter matches, each once; creators first, then by power level and by name, members the rule does not tell apart in the order given; the rule orders every two members, the list is the only one it allows, and a filter never reorders; the selection stays on its member when the list changes, and is dropped when the member is no longer listed (MB-8, specified on 2026-12-12 and not yet proved) ([ui-and-keyboard.md](ui-and-keyboard.md#views), MSC4289) |
 | 39 | Custom-event edits and reaction rows | `kyubi-core::custom_event` | CE-1 to CE-13 | Only a valid edit of a custom event applies (one of the event's room, sender and type, no state event, with an `m.new_content`, not redacted, and encrypted where the event is), and of the valid ones the most recent, by timestamp and then by the larger event ID, in whatever order they arrived; a reaction row counts each user once for a key, leaves out redacted reactions and those of ignored users, and stands in the order of its earliest reactions, so a later reaction moves no group ([features-and-mscs.md](features-and-mscs.md#limits-of-the-module-path), Matrix v1.19) |
 
 Components 8 to 39 are decisions that
@@ -412,7 +412,7 @@ existing one:
 | Which rows of a batch of timeline changes are new messages, which events the live region announces, how new messages are put together, how often, and at which politeness | [34. Announcements](#34-announcements) | [ui-and-keyboard.md](ui-and-keyboard.md#accessibility), [D25](architecture.md#decision-records) |
 | Which call on a timeline panel's list follows each diff of its rows; where the selection stands, where it goes on a move and where it stands once the rows have changed; and when the panel asks its account's actor for older rows | [36. Timeline list](#36-timeline-list) | [ui-and-keyboard.md](ui-and-keyboard.md#the-timeline) |
 | Which of a theme's colours lack the contrast the design asks of them, and whether two colours have a given contrast | [37. Theme contrast](#37-theme-contrast) | [ui-and-keyboard.md](ui-and-keyboard.md#theme-files-and-tokens) |
-| Which of a room's members the members view lists under a filter, and in which order | [38. Member order and filter](#38-member-order-and-filter) | [ui-and-keyboard.md](ui-and-keyboard.md#views), MSC4289 |
+| Which of a room's members the members view lists under a filter, and in which order; where its selection is once the list has changed | [38. Member order and filter](#38-member-order-and-filter) | [ui-and-keyboard.md](ui-and-keyboard.md#views), MSC4289 |
 | Which edit of a custom event applies, and whether any does; which reactions a reaction row counts, how it groups them, in which order, and which group holds the account's own | [39. Custom-event edits and reaction rows](#39-custom-event-edits-and-reaction-rows) | [features-and-mscs.md](features-and-mscs.md#limits-of-the-module-path), Matrix v1.19 |
 
 #### Decisions without a section yet
@@ -11288,6 +11288,16 @@ them with a length bound on the members (ledger entry "Member order and
 filter"). The members view calls it since 2026-12-07, once for the
 membership it shows ([TODO.md](../TODO.md), the members view).
 
+Where the view's selection is once its list has changed was left in the
+shell ([TODO.md](../TODO.md), "The members view's selection when its
+list changes"). It is MB-8, `selection_after`, specified on 2026-12-12
+by the verus-specifier in the frozen-spec commit "Freeze the spec of the
+members view's selection (MB-8)" (ledger entry "Member order and filter
+(the selection after a list change)"). Its body is a stub
+([D77](architecture.md#decision-records)): the code and the proofs are
+the verus-prover's, and until the view asks it, the view's own code
+decides.
+
 *Sketch (as frozen):*
 
 ```rust
@@ -11295,6 +11305,24 @@ pub struct MemberSeen { pub creator: bool, pub power: i64, pub name: Vec<u32> }
 pub fn member_order(members: &[MemberSeen], filter: &[u32]) -> (shown: Vec<usize>)
     ensures spec_shown(members@, filter@, shown@), shown@.no_duplicates();
 ```
+
+*Sketch (MB-8, as frozen):*
+
+```rust
+pub fn selection_after(listed: &[u64], selected: Option<u64>) -> (place: Option<usize>)
+    ensures place matches Some(at) ==> spec_selection_after(listed@, selected) == Some(at as int),
+            place is None ==> spec_selection_after(listed@, selected) is None,
+            selected is None ==> place is None,
+            place matches Some(at) ==> at < listed@.len() && selected == Some(listed@[at as int])
+                && forall|j: int| 0 <= j < at ==> selected != Some(listed@[j]),
+            place is None ==> forall|j: int| 0 <= j < listed@.len() ==> selected != Some(listed@[j]);
+```
+
+`listed` holds the keys of the members the view lists now, in the order
+it draws them: for each place `member_order` answered, the key the shell
+interned for that member. `selected` is the key of the member that was
+selected before the list changed, if one was. The answer is a place in
+`listed`.
 
 `members` are the room's members as the view read them, in the order
 read. `creator` says whether the member is a creator in a room version
@@ -11349,6 +11377,42 @@ before any longer name that starts with it.
   under it in the order they stand in without it.
 - MB-7. Determinism and totality. `member_order` has no precondition,
   never panics, and its answer depends only on its arguments.
+- MB-8. The selection stays on its member (added 2026-12-12). Once the
+  list has changed, by a new read of the members, another filter or
+  another membership shown, the selection is on the member that was
+  selected, at the place the new list gives it: `selection_after`
+  answers the first place of `listed` that holds the selected key. When
+  the new list does not hold that member the selection is dropped, and
+  nothing is selected: the answer is none, and it is none only then and
+  when nothing was selected. No other member is selected in its stead,
+  neither a neighbour nor the first, so the order drawn before the
+  change does not bear on the answer and is not an argument. The place
+  answered is what the navigator's `move_selection` starts from
+  ([component 22](#22-account-markers-and-selection-moves)): after a
+  drop it starts from no selection, and NV-5 then gives the first member
+  for a step down and the last for a step up. `selection_after` has no
+  precondition and never panics. Stated a second time by the literal
+  clauses of its `ensures`; by
+  `lemma_mb8_the_selection_follows_its_member`, which says what taking a
+  member out of the list, or putting one back, does to the selection;
+  and by `lemma_mb8_cases`, seven lists written out.
+
+**When the view asks** (MB-8). Once for every list it is about to draw
+that replaces another: after a read of the members, after a change of
+the filter's text and after `]` or `[` showed another membership, with
+the keys of the members that list holds, in its order, and the key it
+holds as selected. It keeps the key at the place answered, or holds none
+when the answer is none, and asks again before every step of the
+selection, to learn the place `move_selection` starts from. Walked by
+hand: a read that failed or has not answered yet draws no new list, so
+the view does not ask, and the selection stays on the list still drawn;
+asked with an empty list in the place of one not yet read, the answer
+would be none and a refresh would drop the selection. A list from an
+older read that is drawn after a newer one is asked about like any
+other, and the selection it drops does not come back when the member is
+listed again: the answer never names a member that was not selected. The
+same holds for a filter that hides the selected member and is then
+cleared.
 
 Readings chosen on 2026-12-07 where the design does not decide, for the
 owner ([Q178](open-questions.md#for-the-user)):
@@ -11371,6 +11435,29 @@ owner ([Q178](open-questions.md#for-the-user)):
 - Members the rule does not tell apart keep the order the SDK gave them,
   which may differ between two reads.
 
+For MB-8 the design says that "the selection stays on its member while
+the list changes and is dropped when the member is no longer listed"
+([ui-and-keyboard.md](ui-and-keyboard.md#views)), which is what the view
+does since 2026-12-07, and [TODO.md](../TODO.md) left "none, its
+neighbour by the old order, or the first" for the specifier. These
+readings were made on 2026-12-12, for the owner to confirm
+([Q250](open-questions.md#for-the-user)):
+
+- Dropped means nothing is selected. The timeline list moves a selection
+  whose row is gone to the nearest row that stood after it, or else
+  before it (TL-9); the members view does not, because the design's
+  sentence says "dropped". The list drawn before the change is therefore
+  not an argument, where TODO.md listed it as an input.
+- A selection that was dropped does not come back: when a filter hides
+  the selected member and is cleared again, nothing is selected.
+- Nothing selected stays nothing selected. A list that gains its first
+  members selects none of them; the first step does (NV-5).
+- A member is its key. The shell interns one key for a user of a room,
+  so a list holds a key once; of a key listed twice the first place is
+  the answer.
+- The function answers a place and not a key, so that one call serves
+  the drawing and the step.
+
 **Not proved.** That the shell passes the members the view is to list,
 with the power level the room's power levels give each (the default for
 a user they do not name) and the creator flag by the room version's
@@ -11378,12 +11465,18 @@ rules, which is ruma's reading in the actor and not this component's;
 that a power level fits an `i64`, as the canonical JSON range does; that
 the names and the filter are folded by one and the same folding (EX-3),
 on which "matches" rests; that the view draws the places in the order
-answered and asks again when the members or the filter change. Where the
-view's selection goes when the list changes under it is not decided
-here: the view keeps an index, which the navigator's `move_selection`
-(NV-1 to NV-5) moves. The frozen body places each member with a pass
-over the list so far, which is quadratic; MB-5 fixes the answer, so the
-prover may sort otherwise. The proof of 2026-12-07 kept the frozen body.
+answered and asks again when the members or the filter change. The
+frozen body places each member with a pass over the list so far, which
+is quadratic; MB-5 fixes the answer, so the prover may sort otherwise.
+The proof of 2026-12-07 kept the frozen body. For MB-8: that the view
+asks, which it does not yet, and at the moments "When the view asks"
+gives; that the keys it passes are those of the members it draws, in the
+order drawn, and that one user of a room has one key and two users never
+share one, which is the actor's interning; that it draws the selection
+at the place answered and steps from it with `move_selection`. The code
+and the proofs of `selection_after` and of its three lemmas are not
+written: the frozen-spec commit leaves them failing for the
+verus-prover.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -11854,7 +11947,7 @@ island lands.
 | kyubi-ctl's decisions | `kyubi-ctl` | In `tests/decisions.rs`, each against a rule written apart from its specification: every combination of the root flags and the three states of `KYUBI_DATA_ROOT`; every list of up to four discovery files of two processes and three start times, under no `--pid`, each process's and a third's; every list of up to five scanned roots; whole strings against parts and other case for `wait text` and `gone`; the focus cases over two panels and three views; account arguments with and without `acct:`; revisions at both ends of the range; every text of up to five bytes against every pattern of up to three by a search over the text's windows; the action list; and every list of up to three nodes of six roles, under a panel and not; for CT-12 (`ct12_`), every list of up to three panels of two numbers and three views against every ref, by the standard library's search, and its tie to `wait focus`. Not yet for CT-13 and CT-14: their test is an open item ([TODO.md](../TODO.md)), to be written with the call in `fixture login` and by neither Verus role ([D77](architecture.md#decision-records)) |
 | Timeline list | `kyubi-matrix` | In `tests/timeline_list.rs`: every run of up to three `VectorDiff`s, places past the end included, on lists of up to three rows, where the core's call carried out on a plain list must leave what eyeball-im's own `apply` leaves in the mirror, and the core refuses exactly the diffs `apply` panics on; the design's table row by row; the selected row's place and every move on every list of up to five rows against a rule over the places the selection may rest on; the selection after a change, for every list of up to three rows over five keys against a rule written with the standard library's searches, and through eyeball-im's diffs for the cases the panel meets; and every run of up to five events of the back-pagination watch against a history of the run kept apart from the watch |
 | Theme contrast | `kyubi-ui` | In `contrast_tests`: the answer for both needs against WCAG 2.2's formula in floating point, over every pair of 270 colours and every pair of greys, a pair within a hundredth of a ratio left open; the usual examples at 4.5:1 and 3:1; the design's sentence written as a table, which a theme of one colour fails whole, in order, for 0, 1, 8 and 11 account colours, and a theme of black on white passes; and one foreground, one surface or the hint labels' background changed, which fails exactly the table's pairs for it |
-| Member order and filter | `kyubi-ui` | In `member_order_tests`, against a rule written apart with the standard library, a stable sort by a key and a search over the name's windows: every list of up to two members of forty-eight kinds (both creator flags, four power levels, six names, one empty) and a sample of the lists of three, under six filters; that a filter keeps each member it matches once and no other, and that the list without a filter is a permutation; the rule's cases, the smallest and largest power level included; and that the list under a filter is the list without one with the dropped places taken out |
+| Member order and filter | `kyubi-ui` | In `member_order_tests`, against a rule written apart with the standard library, a stable sort by a key and a search over the name's windows: every list of up to two members of forty-eight kinds (both creator flags, four power levels, six names, one empty) and a sample of the lists of three, under six filters; that a filter keeps each member it matches once and no other, and that the list without a filter is a permutation; the rule's cases, the smallest and largest power level included; and that the list under a filter is the list without one with the dropped places taken out. Not yet for MB-8: its test is an open item ([TODO.md](../TODO.md)), to be written with the view's call and by neither Verus role ([D77](architecture.md#decision-records)) |
 | Custom-event edits and reaction rows | `kyubi-feature-api` | In `tests/it/custom_event.rs`, against rules written apart with the standard library (for the edit, a filter and the greatest by a key of arrival, timestamp and ID bytes; for the row, a sort, a map of each user's first reaction under a key, and a grouping): every list of up to two edits of forty-eight kinds (six stamps, valid and with each condition failing alone) and a sample of the lists of three, under six kinds of event and both as its sender and as another user; each condition alone; a clear edit of an encrypted event; the timestamp and then the ID, an ID that another starts with included; a redacted edit giving way; an edit still on its way; every arrangement of a list and the list given twice, for CE-6; every list of up to two reactions of a hundred and twenty kinds and 4,000 longer ones from a fixed generator, under four kinds of event; one count for a user and key; the earliest group first; a later reaction added to every such list, for CE-9; the account's own place; and arrangements, a reversal and a doubling of the lists CE-12 speaks of (2026-12-07; nothing calls the module yet) |
 
 Each trusted library specification of a verified island is exercised the

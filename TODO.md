@@ -2743,6 +2743,38 @@ What is left:
       `move_selection` (NV-1 to NV-5). Done when the core has the
       function with its `ensures` and the members view calls it.
 
+      Specified on 2026-12-12 by the verus-specifier (M6 task 1B), not
+      yet proved and not yet called: MB-8, `selection_after`
+      ([verification.md §38](docs/verification.md#38-member-order-and-filter)),
+      in the frozen-spec commit "Freeze the spec of the members view's
+      selection (MB-8)". It takes the keys listed now, in the order
+      drawn, and the selected key, and answers the selected member's
+      place or none: the selection is dropped, as the design says and
+      the view does, and neither a neighbour nor the first member is
+      selected in its stead, so the keys listed before are not an input.
+      Whether that is wanted is
+      [Q250](docs/open-questions.md#for-the-user).
+
+      Open for the verus-prover (plan task 2A): the body of
+      `selection_after`, a stub that answers none, and the proofs of
+      `lemma_mb8_the_selection_stays_on_its_member`,
+      `lemma_mb8_the_selection_follows_its_member` and
+      `lemma_mb8_cases`, with the mutants the ledger entry plans.
+
+      Open for the shell (plan task 3C): the members view asks
+      `selection_after` for every list it is about to draw and before
+      every step, as "When the view asks" says there; its own search for
+      the key goes.
+
+      Open, by neither Verus role
+      ([D77](docs/architecture.md#decision-records)): the independent
+      test in `kyubi-ui`'s `member_order_tests`, its expected values
+      written from
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#views) and this item
+      and not from the specification functions: every list of up to four
+      keys out of three against every selection, by a search of the
+      standard library.
+
 - [ ] Reporting: the rest of the module
   ([Reporting](docs/features-and-mscs.md#reporting)). Built 2026-12-03:
   `kyubi-feature-reporting` (gate `Tiered` on v1.1, flag,
