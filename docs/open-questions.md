@@ -623,6 +623,10 @@ document in brackets at the end of an entry is the one that raised it.
   properties say "joined", a spec change for the verus-prover.
   [verification.md, ui-and-keyboard.md]
 
+  *Answered by the user, 2026-12-12:* as built: a tab lists every room
+  the account has not left, invites and knocks included. To be revisited
+  when the navigator redesign is built ([docs/plans/](plans/README.md)).
+
 - **Q138. Do unpinning a pooled row, and reporting its sender, ask
   first?** [D56](architecture.md#decision-records) has pinning and
   reporting a row the key pool decrypted ask first, because each shows
@@ -652,6 +656,11 @@ document in brackets at the end of an entry is the one that raised it.
   edit. With `tab_replaces` off the shell's `insert` already does that,
   since `insert` is not an open. Which is wanted? [verification.md,
   ui-and-keyboard.md]
+
+  *Answered by the user, 2026-12-12:* as built: LT-16 stays, and a
+  thread opened from a docked timeline lands where `split` mode puts it.
+  To be revisited when the workspace redesign is built
+  ([docs/plans/](plans/README.md)).
 
 - **Q140. Should a poll end's text be what Element X sends?** An end
   event's required text is kyubi's own constant, `The poll has ended.`,
@@ -904,6 +913,9 @@ document in brackets at the end of an entry is the one that raised it.
   parser is the one that says what a number is. The same holds for the
   refs `do --panel` and `snapshot --panel` take. [verification.md,
   testing-and-automation.md]
+
+  *Answered by the user, 2026-12-12:* the ref's parse stays in
+  `kyubi-ctl` (EX-5), a development tool's own text; no core function.
 
 - **Q156. Where does each worktree's `just quick` build?** Every git
   worktree's `just quick` built into the main checkout's `target/quick`,
