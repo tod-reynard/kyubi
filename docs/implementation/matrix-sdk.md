@@ -822,6 +822,20 @@ the proposed sanctioned site for its clippy entry
     keyring and log names are local ([D23][dr]); headers, device names,
     OAuth metadata, event types, account-data types, state keys and
     unstable identifiers leave the machine.
+11. **`SyncService::stop` can lose its stop.** In matrix-sdk-ui 0.20.0,
+    `SyncService::start` spawns a supervisor task that spawns the room
+    list's and the encryption's sync loops and then reads the stop, and
+    each loop subscribes to its sliding sync's stop channel only when it
+    is first polled (`RoomListService::sync`,
+    `EncryptionSyncService::sync`). A stop sent before that has no
+    receiver, and `stop` then waits forever on a loop that keeps
+    syncing. An actor stopped soon after it starts hits it: seen
+    2026-12-12 as the restore tests hanging under load, on Linux in CI
+    and on Windows under `cargo nextest --stress-count`. The actor's
+    stop goes through `actor::stop_sync`, which asks the room list's
+    loop to stop again every 100 ms (`RoomListService::stop_sync`, the
+    only public one) until `stop` returns. Call `SyncService::stop`
+    nowhere else.
 
 ## Review checklist
 

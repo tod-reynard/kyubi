@@ -19,7 +19,7 @@ use std::time::Duration;
 use kyubi_core::account_state::AccountState;
 use kyubi_core::network::Environment;
 use kyubi_core::timing::{Draw, startup_schedule};
-use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, Command, Events};
+use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorHandle, Command, Events};
 use kyubi_matrix::account::manager::{
     ClientSettings, Manager, PasswordLogin, RestoreInputs, Restored, Seeds,
 };
@@ -207,79 +207,129 @@ async fn next_state(events: &mut Events, limit: Duration) -> Option<AccountState
     .flatten()
 }
 
+/// How long one awaited step of a restore test may take.
+const STEP: Duration = Duration::from_secs(60);
+
+/// Awaits `future` as the step `name` of a test, so the test fails naming
+/// the step instead of hanging: the name goes to stderr first, which a
+/// test killed while blocked still shows, and a step not done within
+/// [`STEP`] fails the test.
+#[expect(
+    clippy::print_stderr,
+    clippy::panic,
+    reason = "a test helper that names the step it fails at"
+)]
+async fn step<T>(name: &str, future: impl Future<Output = T>) -> T {
+    eprintln!("step: {name}");
+    tokio::time::timeout(STEP, future)
+        .await
+        .unwrap_or_else(|_elapsed| panic!("{name}: not done within {STEP:?}"))
+}
+
+/// Runs `test` on a multi-thread runtime, as
+/// `#[tokio::test(flavor = "multi_thread")]` does, then shuts the runtime
+/// down within [`STEP`]: a task the shutdown cannot end, such as a client
+/// still dropping its store (TODO.md, "An account still starting at
+/// exit"), fails the test instead of hanging it.
+#[expect(
+    clippy::print_stderr,
+    reason = "a test helper that names the step it fails at"
+)]
+fn run(test: impl Future<Output = ()>) {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    runtime.block_on(test);
+    eprintln!("step: the runtime shuts down");
+    let begun = std::time::Instant::now();
+    runtime.shutdown_timeout(STEP);
+    assert!(
+        begun.elapsed() < STEP,
+        "the runtime did not shut down within {STEP:?}"
+    );
+}
+
 /// AS-9: every entry is listed in `order`, in the state the core gives it.
 /// An entry that is not enabled is paused and its keys are not read; an
 /// enabled one without its keys is locked. Neither has an actor, so its
 /// handle refuses commands. Only the starting account gets a wait.
-#[tokio::test(flavor = "multi_thread")]
-async fn as9_entries_start_paused_locked_or_starting_and_only_starting_ones_wait() {
-    let temp = Temp::new("as9");
-    let store = Arc::new(MemoryStore::default());
-    let book = AccountBook::open(store.as_ref(), &temp.data()).expect("book");
-    // A `tor` account stops at its bridge, so nothing reaches a network.
-    let starting = account(&store, &book, NetworkPolicy::Tor, true);
-    let locked = account(&store, &book, NetworkPolicy::Direct, false);
-    let paused = account(&store, &book, NetworkPolicy::Direct, true);
-    drop(book);
-    pause_entry(&store, &temp, paused);
-    let reads_before =
-        store.reads_of(SecretName::StoreKey(paused)) + store.reads_of(SecretName::Session(paused));
+#[test]
+fn as9_entries_start_paused_locked_or_starting_and_only_starting_ones_wait() {
+    run(async {
+        let temp = Temp::new("as9");
+        let store = Arc::new(MemoryStore::default());
+        let book = AccountBook::open(store.as_ref(), &temp.data()).expect("book");
+        // A `tor` account stops at its bridge, so nothing reaches a network.
+        let starting = account(&store, &book, NetworkPolicy::Tor, true);
+        let locked = account(&store, &book, NetworkPolicy::Direct, false);
+        let paused = account(&store, &book, NetworkPolicy::Direct, true);
+        drop(book);
+        pause_entry(&store, &temp, paused);
+        let reads_before = store.reads_of(SecretName::StoreKey(paused))
+            + store.reads_of(SecretName::Session(paused));
 
-    let manager = manager(&temp, &store, &[]).with_restore(RestoreInputs {
-        max_secs: 0,
-        accounts: HashMap::new(),
-    });
-    let mut listed: Vec<Restored> = manager
-        .restore_with(seeds(vec![1, 11]))
+        let manager = manager(&temp, &store, &[]).with_restore(RestoreInputs {
+            max_secs: 0,
+            accounts: HashMap::new(),
+        });
+        let mut listed: Vec<Restored> = step(
+            "the restore lists",
+            manager.restore_with(seeds(vec![1, 11])),
+        )
         .await
         .expect("the list");
-    let order: Vec<(AcctId, AccountState, Option<u32>)> =
-        listed.iter().map(|r| (r.acct, r.state, r.wait)).collect();
-    assert_eq!(
-        order,
-        [
-            (starting, AccountState::Starting, Some(0)),
-            (locked, AccountState::Locked, None),
-            (paused, AccountState::Paused, None),
-        ],
-        "listed in order, each where at_restore says"
-    );
-    assert_eq!(
-        store.reads_of(SecretName::StoreKey(paused)) + store.reads_of(SecretName::Session(paused)),
-        reads_before,
-        "a paused account's keys are not read"
-    );
-    for restored in &mut listed[1..] {
+        let order: Vec<(AcctId, AccountState, Option<u32>)> =
+            listed.iter().map(|r| (r.acct, r.state, r.wait)).collect();
         assert_eq!(
-            next_state(&mut restored.events, Duration::from_secs(5)).await,
-            Some(restored.state),
-            "the first event is the listed state"
+            order,
+            [
+                (starting, AccountState::Starting, Some(0)),
+                (locked, AccountState::Locked, None),
+                (paused, AccountState::Paused, None),
+            ],
+            "listed in order, each where at_restore says"
         );
-        let (done, _answer) = oneshot::channel();
+        assert_eq!(
+            store.reads_of(SecretName::StoreKey(paused))
+                + store.reads_of(SecretName::Session(paused)),
+            reads_before,
+            "a paused account's keys are not read"
+        );
+        for restored in &mut listed[1..] {
+            assert_eq!(
+                next_state(&mut restored.events, Duration::from_secs(5)).await,
+                Some(restored.state),
+                "the first event is the listed state"
+            );
+            let (done, _answer) = oneshot::channel();
+            assert!(
+                restored.handle.command(Command::Stop { done }).is_err(),
+                "an account without an actor refuses commands"
+            );
+        }
+        // The starting `tor` account waits for Tor once its delay has passed: no
+        // supervisor holds a lease for it (AS-11).
+        let first = &mut listed[0];
+        assert_eq!(
+            next_state(&mut first.events, Duration::from_secs(5)).await,
+            Some(AccountState::Starting)
+        );
+        assert_eq!(
+            next_state(&mut first.events, Duration::from_secs(5)).await,
+            Some(AccountState::WaitingForTor)
+        );
+        // A second restore lists nothing: the accounts restore once.
         assert!(
-            restored.handle.command(Command::Stop { done }).is_err(),
-            "an account without an actor refuses commands"
-        );
-    }
-    // The starting `tor` account waits for Tor once its delay has passed: no
-    // supervisor holds a lease for it (AS-11).
-    let first = &mut listed[0];
-    assert_eq!(
-        next_state(&mut first.events, Duration::from_secs(5)).await,
-        Some(AccountState::Starting)
-    );
-    assert_eq!(
-        next_state(&mut first.events, Duration::from_secs(5)).await,
-        Some(AccountState::WaitingForTor)
-    );
-    // A second restore lists nothing: the accounts restore once.
-    assert!(
-        manager
-            .restore_with(seeds(vec![2]))
+            step(
+                "the second restore lists",
+                manager.restore_with(seeds(vec![2]))
+            )
             .await
             .expect("the second list")
             .is_empty()
-    );
+        );
+    });
 }
 
 /// D11, TM-1 to TM-4: two accounts of one start get their waits from one
@@ -287,80 +337,84 @@ async fn as9_entries_start_paused_locked_or_starting_and_only_starting_ones_wait
 /// step after the listing comes when its wait has passed, counted from the
 /// schedule's start, never before. Short bounds keep it to seconds of real
 /// time.
-#[tokio::test(flavor = "multi_thread")]
-async fn two_accounts_of_one_start_wait_as_one_schedule_call_says() {
-    let temp = Temp::new("schedule");
-    let store = Arc::new(MemoryStore::default());
-    let book = AccountBook::open(store.as_ref(), &temp.data()).expect("book");
-    let a = account(&store, &book, NetworkPolicy::Tor, true);
-    let b = account(&store, &book, NetworkPolicy::Tor, true);
-    drop(book);
-    let max_secs = 3;
-    let (seed_a, seed_b) = (3, 5);
-    let steps = startup_schedule(
-        &[
-            Draw {
-                account: kyubi_core::key_pool::AcctId::new(a.as_u128()),
-                seed: seed_a,
-            },
-            Draw {
-                account: kyubi_core::key_pool::AcctId::new(b.as_u128()),
-                seed: seed_b,
-            },
-        ],
-        max_secs,
-    );
-    let wait_of = |acct: AcctId| {
-        steps
-            .iter()
-            .find(|s| s.account.raw() == acct.as_u128())
-            .map(|s| s.wait)
-    };
-    // Each delay is its own seed modulo four (TM-1, TM-9).
-    assert_eq!((wait_of(a), wait_of(b)), (Some(3), Some(1)));
+#[test]
+fn two_accounts_of_one_start_wait_as_one_schedule_call_says() {
+    run(async {
+        let temp = Temp::new("schedule");
+        let store = Arc::new(MemoryStore::default());
+        let book = AccountBook::open(store.as_ref(), &temp.data()).expect("book");
+        let a = account(&store, &book, NetworkPolicy::Tor, true);
+        let b = account(&store, &book, NetworkPolicy::Tor, true);
+        drop(book);
+        let max_secs = 3;
+        let (seed_a, seed_b) = (3, 5);
+        let steps = startup_schedule(
+            &[
+                Draw {
+                    account: kyubi_core::key_pool::AcctId::new(a.as_u128()),
+                    seed: seed_a,
+                },
+                Draw {
+                    account: kyubi_core::key_pool::AcctId::new(b.as_u128()),
+                    seed: seed_b,
+                },
+            ],
+            max_secs,
+        );
+        let wait_of = |acct: AcctId| {
+            steps
+                .iter()
+                .find(|s| s.account.raw() == acct.as_u128())
+                .map(|s| s.wait)
+        };
+        // Each delay is its own seed modulo four (TM-1, TM-9).
+        assert_eq!((wait_of(a), wait_of(b)), (Some(3), Some(1)));
 
-    let manager = manager(&temp, &store, &[]).with_restore(RestoreInputs {
-        max_secs,
-        accounts: HashMap::new(),
-    });
-    // Before the call, so no step can come sooner than its wait after it:
-    // the schedule starts once the keys were read.
-    let begun = tokio::time::Instant::now();
-    // The seeds are drawn in the registry's order, two an account: its start
-    // delay's, then its server-facts timer's.
-    let listed = manager
-        .restore_with(seeds(vec![seed_a, 7, seed_b, 9]))
+        let manager = manager(&temp, &store, &[]).with_restore(RestoreInputs {
+            max_secs,
+            accounts: HashMap::new(),
+        });
+        // Before the call, so no step can come sooner than its wait after it:
+        // the schedule starts once the keys were read.
+        let begun = tokio::time::Instant::now();
+        // The seeds are drawn in the registry's order, two an account: its start
+        // delay's, then its server-facts timer's.
+        let listed = step(
+            "the restore lists",
+            manager.restore_with(seeds(vec![seed_a, 7, seed_b, 9])),
+        )
         .await
         .expect("the list");
-    assert_eq!(listed.len(), 2);
-    for restored in &listed {
-        assert_eq!(restored.wait, wait_of(restored.acct), "the schedule's wait");
-    }
-    let mut timed = Vec::new();
-    for mut restored in listed {
-        timed.push(async move {
-            assert_eq!(
-                next_state(&mut restored.events, Duration::from_secs(1)).await,
-                Some(AccountState::Starting)
+        assert_eq!(listed.len(), 2);
+        for restored in &listed {
+            assert_eq!(restored.wait, wait_of(restored.acct), "the schedule's wait");
+        }
+        let mut timed = Vec::new();
+        for mut restored in listed {
+            timed.push(async move {
+                assert_eq!(
+                    next_state(&mut restored.events, Duration::from_secs(1)).await,
+                    Some(AccountState::Starting)
+                );
+                let state = next_state(&mut restored.events, Duration::from_secs(30)).await;
+                (restored.acct, state, begun.elapsed())
+            });
+        }
+        let (first, second) = {
+            let mut timed = timed.into_iter();
+            let first = timed.next().expect("a");
+            let second = timed.next().expect("b");
+            tokio::join!(first, second)
+        };
+        for (acct, state, elapsed) in [first, second] {
+            let wait = Duration::from_secs(u64::from(wait_of(acct).expect("scheduled")));
+            assert_eq!(state, Some(AccountState::WaitingForTor));
+            assert!(
+                elapsed >= wait && elapsed < wait + Duration::from_secs(2),
+                "{acct:?} stepped after {elapsed:?}, its wait is {wait:?}"
             );
-            let state = next_state(&mut restored.events, Duration::from_secs(30)).await;
-            (restored.acct, state, begun.elapsed())
-        });
-    }
-    let (first, second) = {
-        let mut timed = timed.into_iter();
-        let first = timed.next().expect("a");
-        let second = timed.next().expect("b");
-        tokio::join!(first, second)
-    };
-    for (acct, state, elapsed) in [first, second] {
-        let wait = Duration::from_secs(u64::from(wait_of(acct).expect("scheduled")));
-        assert_eq!(state, Some(AccountState::WaitingForTor));
-        assert!(
-            elapsed >= wait && elapsed < wait + Duration::from_secs(2),
-            "{acct:?} stepped after {elapsed:?}, its wait is {wait:?}"
-        );
-    }
+        }
+    });
 }
 
 /// The room list's answer: one joined room, named, in the `all_rooms` list.
@@ -395,117 +449,109 @@ fn apply_rooms(
 /// manager restores after a restart, with its stores opened under its own
 /// key, while its server is gone: the client is built from the store's
 /// `/versions` answer, and the room list shows the rooms the store holds.
-#[tokio::test(flavor = "multi_thread")]
-async fn an_added_account_restores_offline_with_its_stored_rooms() {
-    let temp = Temp::new("offline");
-    let store = Arc::new(MemoryStore::default());
-    let server = MatrixMockServer::new().await;
-    server
-        .mock_versions()
-        .with_simplified_sliding_sync()
-        .ok()
-        .mount()
-        .await;
-    server.mock_login().ok().mount().await;
-    server.mock_who_am_i().ok().mount().await;
-    server.mock_sliding_sync().ok_json(one_room()).mount().await;
-    let homeserver = server.uri();
+#[test]
+fn an_added_account_restores_offline_with_its_stored_rooms() {
+    run(async {
+        let temp = Temp::new("offline");
+        let store = Arc::new(MemoryStore::default());
+        let server = MatrixMockServer::new().await;
+        server
+            .mock_versions()
+            .with_simplified_sliding_sync()
+            .ok()
+            .mount()
+            .await;
+        server.mock_login().ok().mount().await;
+        server.mock_who_am_i().ok().mount().await;
+        server.mock_sliding_sync().ok_json(one_room()).mount().await;
+        let homeserver = server.uri();
 
-    let first = manager(&temp, &store, std::slice::from_ref(&homeserver));
-    let started = first
-        .add_password(PasswordLogin {
-            homeserver: homeserver.clone(),
-            user: "restore".to_owned(),
-            password: "synthetic".to_owned(),
-            profile: DEFAULT_PROFILE.to_owned(),
-        })
+        let first = manager(&temp, &store, std::slice::from_ref(&homeserver));
+        let started = step(
+            "the account is added",
+            first.add_password(PasswordLogin {
+                homeserver: homeserver.clone(),
+                user: "restore".to_owned(),
+                password: "synthetic".to_owned(),
+                profile: DEFAULT_PROFILE.to_owned(),
+            }),
+        )
         .await
         .expect("answered")
         .expect("the account is added");
-    let acct = started.acct;
-    let mut events = started.events;
-    // The UI asks for the server facts when an account starts; reading them
-    // with the account's token keeps `/versions` in its store.
-    started
-        .handle
-        .command(Command::RefreshServerFacts {
-            policy: kyubi_core::egress::NetworkPolicy::Direct,
-            capabilities: Vec::new(),
+        let acct = started.acct;
+        let mut events = started.events;
+        // The UI asks for the server facts when an account starts; reading them
+        // with the account's token keeps `/versions` in its store.
+        started
+            .handle
+            .command(Command::RefreshServerFacts {
+                policy: kyubi_core::egress::NetworkPolicy::Direct,
+                capabilities: Vec::new(),
+            })
+            .expect("the actor runs");
+        let mut names = Vec::new();
+        let mut facts = false;
+        step("the room is listed and the facts read", async {
+            while !facts || names.is_empty() {
+                match events.recv().await.expect("the actor runs") {
+                    AccountEvent::Rooms(diffs) => apply_rooms(&mut names, diffs),
+                    AccountEvent::ServerFacts(_) => facts = true,
+                    _ => {}
+                }
+            }
         })
-        .expect("the actor runs");
-    let mut names = Vec::new();
-    let mut facts = false;
-    tokio::time::timeout(Duration::from_secs(60), async {
-        while !facts || names.is_empty() {
-            match events.recv().await.expect("the actor runs") {
-                AccountEvent::Rooms(diffs) => apply_rooms(&mut names, diffs),
-                AccountEvent::ServerFacts(_) => facts = true,
-                _ => {}
-            }
-        }
-    })
-    .await
-    .expect("the room is listed and the facts read");
-    let listed_before = names.clone();
-    let (done, stopped) = oneshot::channel();
-    started
-        .handle
-        .command(Command::Stop { done })
-        .expect("the actor runs");
-    stopped.await.expect("the actor stopped");
-    drop((events, started.handle, first));
-    // The server is gone: nothing answers at its address any more.
-    drop(server);
+        .await;
+        let listed_before = names.clone();
+        stop("the added actor stops", &started.handle).await;
+        drop((events, started.handle, first));
+        // The server is gone: nothing answers at its address any more.
+        drop(server);
 
-    let second =
-        manager(&temp, &store, std::slice::from_ref(&homeserver)).with_restore(RestoreInputs {
-            max_secs: 0,
-            accounts: HashMap::new(),
-        });
-    let mut listed = second
-        .restore_with(seeds(vec![3, 4]))
-        .await
-        .expect("the list");
-    assert_eq!(listed.len(), 1);
-    let restored = &mut listed[0];
-    assert_eq!(restored.acct, acct);
-    assert_eq!(restored.state, AccountState::Starting);
-    let mut names = Vec::new();
-    let mut states = Vec::new();
-    tokio::time::timeout(Duration::from_secs(60), async {
-        while names.is_empty() {
-            match restored.events.recv().await.expect("the actor runs") {
-                AccountEvent::Rooms(diffs) => apply_rooms(&mut names, diffs),
-                AccountEvent::State(state) => states.push(state),
-                _ => {}
+        let second =
+            manager(&temp, &store, std::slice::from_ref(&homeserver)).with_restore(RestoreInputs {
+                max_secs: 0,
+                accounts: HashMap::new(),
+            });
+        let mut listed = step("the restore lists", second.restore_with(seeds(vec![3, 4])))
+            .await
+            .expect("the list");
+        assert_eq!(listed.len(), 1);
+        let restored = &mut listed[0];
+        assert_eq!(restored.acct, acct);
+        assert_eq!(restored.state, AccountState::Starting);
+        let mut names = Vec::new();
+        let mut states = Vec::new();
+        step("the restored account lists its stored room", async {
+            while names.is_empty() {
+                match restored.events.recv().await.expect("the actor runs") {
+                    AccountEvent::Rooms(diffs) => apply_rooms(&mut names, diffs),
+                    AccountEvent::State(state) => states.push(state),
+                    _ => {}
+                }
             }
-        }
-    })
-    .await
-    .expect("the restored account lists its stored room without its server");
-    // The room is the same one, read from the store; its name is not compared:
-    // the SDK computes a display name ("Empty Room") from the stored state,
-    // where the first listing, before that computation, carried "".
-    assert_eq!(
-        names.len(),
-        listed_before.len(),
-        "the same rooms, from the store: {names:?} after {listed_before:?}"
-    );
-    assert!(
-        !states.contains(&AccountState::Stopped) && !states.contains(&AccountState::Unsupported),
-        "the client was built and the actor started"
-    );
-    // The room list can arrive before the restore has spawned the actor
-    // itself, and a runtime that shuts down while the restore spawns it
-    // aborts the process (TODO.md, "An account still starting at exit").
-    // A command waits until the actor runs, so its answer ends the test
-    // with no restore in flight.
-    let (done, stopped) = oneshot::channel();
-    restored
-        .handle
-        .command(Command::Stop { done })
-        .expect("the actor runs");
-    stopped.await.expect("the restored actor stopped");
+        })
+        .await;
+        // The room is the same one, read from the store; its name is not compared:
+        // the SDK computes a display name ("Empty Room") from the stored state,
+        // where the first listing, before that computation, carried "".
+        assert_eq!(
+            names.len(),
+            listed_before.len(),
+            "the same rooms, from the store: {names:?} after {listed_before:?}"
+        );
+        assert!(
+            !states.contains(&AccountState::Stopped)
+                && !states.contains(&AccountState::Unsupported),
+            "the client was built and the actor started"
+        );
+        // The room list can arrive before the restore has spawned the actor
+        // itself, and a runtime that shuts down while the restore spawns it
+        // aborts the process (TODO.md, "An account still starting at exit").
+        // A command waits until the actor runs, so its answer ends the test
+        // with no restore in flight.
+        stop("the restored actor stops", &restored.handle).await;
+    });
 }
 
 /// Whether a sliding-sync request `server` received asked for the MSC4308
@@ -525,86 +571,103 @@ async fn asked_for_thread_subscriptions(server: &MatrixMockServer) -> bool {
         })
 }
 
-/// The restore builds each account's client with the settings resolved in
-/// the account's own context, not the profile's (TODO.md, threads at
-/// restore): an account added while the manager's threading, the window's
-/// profile's, is off syncs without the thread subscriptions extension, and
-/// restored with its own resolution, subscriptions on, its client asks for
-/// it from a server that advertises `org.matrix.msc4306`.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_restored_account_builds_its_client_with_its_own_threading() {
-    let temp = Temp::new("threading");
-    let store = Arc::new(MemoryStore::default());
-    let server = MatrixMockServer::new().await;
-    server
-        .mock_versions()
-        .with_simplified_sliding_sync()
-        .with_thread_subscriptions()
-        .ok()
-        .mount()
-        .await;
-    server.mock_login().ok().mount().await;
-    server.mock_who_am_i().ok().mount().await;
-    server.mock_sliding_sync().ok_json(one_room()).mount().await;
-    let homeserver = server.uri();
-
-    let first = manager(&temp, &store, std::slice::from_ref(&homeserver));
-    let started = first
-        .add_password(PasswordLogin {
-            homeserver: homeserver.clone(),
+/// Adds an account through `first` and waits until it has synced once,
+/// each a named [`step`]: the first half of a test that then stops the
+/// actor and restores the account.
+async fn add_synced(first: &Manager, homeserver: &str) -> (AcctId, ActorHandle, Events) {
+    let started = step(
+        "the account is added",
+        first.add_password(PasswordLogin {
+            homeserver: homeserver.to_owned(),
             user: "restore".to_owned(),
             password: "synthetic".to_owned(),
             profile: DEFAULT_PROFILE.to_owned(),
-        })
-        .await
-        .expect("answered")
-        .expect("the account is added");
+        }),
+    )
+    .await
+    .expect("answered")
+    .expect("the account is added");
     let acct = started.acct;
     let mut events = started.events;
-    tokio::time::timeout(Duration::from_secs(60), async {
+    // Synced once, as the other restore tests have it before they stop.
+    step("the account syncs", async {
         loop {
             if let AccountEvent::Rooms(_) = events.recv().await.expect("the actor runs") {
                 break;
             }
         }
     })
-    .await
-    .expect("the account syncs");
-    assert!(
-        !asked_for_thread_subscriptions(&server).await,
-        "the profile's threading has no subscriptions"
-    );
+    .await;
+    (acct, started.handle, events)
+}
+
+/// Stops an actor through a command and waits for its answer, as the step
+/// `name`. A test stops each actor it started before it ends, so no restore
+/// is in flight when the runtime shuts down (TODO.md, "An account still
+/// starting at exit").
+async fn stop(name: &str, handle: &impl AccountHandle) {
     let (done, stopped) = oneshot::channel();
-    started
-        .handle
+    handle
         .command(Command::Stop { done })
         .expect("the actor runs");
-    stopped.await.expect("the actor stopped");
-    drop((events, started.handle, first));
+    step(name, stopped).await.expect("the actor stopped");
+}
 
-    let own = ClientSettings {
-        backup_download: BackupDownload::Once,
-        threading: Threading::On {
-            subscriptions: true,
-        },
-    };
-    let second =
-        manager(&temp, &store, std::slice::from_ref(&homeserver)).with_restore(RestoreInputs {
-            max_secs: 0,
-            accounts: HashMap::from([(acct, own)]),
-        });
-    let listed = second
-        .restore_with(seeds(vec![3, 4]))
-        .await
-        .expect("the list");
-    assert_eq!(listed.len(), 1);
-    assert_eq!(listed[0].state, AccountState::Starting);
-    tokio::time::timeout(Duration::from_secs(60), async {
-        while !asked_for_thread_subscriptions(&server).await {
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-    })
-    .await
-    .expect("the restored client asks for thread subscriptions");
-    drop(listed);
+/// The restore builds each account's client with the settings resolved in
+/// the account's own context, not the profile's (TODO.md, threads at
+/// restore): an account added while the manager's threading, the window's
+/// profile's, is off syncs without the thread subscriptions extension, and
+/// restored with its own resolution, subscriptions on, its client asks for
+/// it from a server that advertises `org.matrix.msc4306`.
+#[test]
+fn a_restored_account_builds_its_client_with_its_own_threading() {
+    run(async {
+        let temp = Temp::new("threading");
+        let store = Arc::new(MemoryStore::default());
+        let server = MatrixMockServer::new().await;
+        server
+            .mock_versions()
+            .with_simplified_sliding_sync()
+            .with_thread_subscriptions()
+            .ok()
+            .mount()
+            .await;
+        server.mock_login().ok().mount().await;
+        server.mock_who_am_i().ok().mount().await;
+        server.mock_sliding_sync().ok_json(one_room()).mount().await;
+        let homeserver = server.uri();
+
+        let first = manager(&temp, &store, std::slice::from_ref(&homeserver));
+        let (acct, handle, events) = add_synced(&first, &homeserver).await;
+        assert!(
+            !asked_for_thread_subscriptions(&server).await,
+            "the profile's threading has no subscriptions"
+        );
+        stop("the added actor stops", &handle).await;
+        drop((events, handle, first));
+
+        let own = ClientSettings {
+            backup_download: BackupDownload::Once,
+            threading: Threading::On {
+                subscriptions: true,
+            },
+        };
+        let second =
+            manager(&temp, &store, std::slice::from_ref(&homeserver)).with_restore(RestoreInputs {
+                max_secs: 0,
+                accounts: HashMap::from([(acct, own)]),
+            });
+        let listed = step("the restore lists", second.restore_with(seeds(vec![3, 4])))
+            .await
+            .expect("the list");
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].state, AccountState::Starting);
+        step("the restored client asks for thread subscriptions", async {
+            while !asked_for_thread_subscriptions(&server).await {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        })
+        .await;
+        stop("the restored actor stops", &listed[0].handle).await;
+    });
 }
