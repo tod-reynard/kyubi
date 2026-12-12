@@ -242,7 +242,12 @@ and
   changed `accounts.store_profile` takes effect at the actor's next
   restart. `features.threads` and `threads.subscriptions` are read at
   account start ([Threads](../features-and-mscs.md#threads)); restarting
-  the actor when they change is proposed, not designed.
+  the actor when they change is proposed, not designed. As built
+  (2026-12-12), `encryption.receive_from` is read at account start too:
+  `main.rs`'s `restore_inputs` resolves it in each registry account's
+  own context into `ClientSettings::receive_from`, and a new login takes
+  the window's value through `Manager::with_receive_from`. The restart
+  on a change is not built (TODO.md).
 - After every `build()`, the privacy defaults below run before
   `SyncService::start`.
 

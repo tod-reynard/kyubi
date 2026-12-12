@@ -372,6 +372,38 @@ impl Default for ScreenCapture {
     }
 }
 
+/// # Clipboard
+/// How kyubi treats what it puts on the clipboard. Secrets, such as a
+/// recovery key, are always marked as sensitive, which keeps them out of
+/// clipboard history and cloud clipboards where the system supports it.
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "privacy.clipboard", order = 635)]
+pub struct Clipboard {
+    /// # Clear secrets after
+    /// How many seconds a secret you copy stays on the clipboard. kyubi then
+    /// clears it, but only if it is still what the clipboard holds: anything
+    /// you copied since is never wiped.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["copy", "recovery key", "secret", "clear"])]
+    pub secret_clear_secs: u32,
+
+    /// Mark message text you copy as sensitive, as secrets always are. Not
+    /// applied yet: kyubi does not mark copied message text, whatever this
+    /// says.
+    #[setting(safe = true, tags = ["privacy"], keywords = ["copy", "clipboard history", "cloud clipboard"])]
+    pub mark_messages: bool,
+}
+
+impl Default for Clipboard {
+    /// 45 seconds, and copied message text unmarked
+    /// ([privacy-and-security.md, Clipboard](../../../docs/privacy-and-security.md#clipboard)).
+    fn default() -> Self {
+        Self {
+            secret_clear_secs: 45,
+            mark_messages: false,
+        }
+    }
+}
+
 /// # Timing
 /// Delays that keep your accounts from acting at the same moment, so a
 /// server cannot link them by when they connect.
@@ -414,6 +446,25 @@ pub enum BackupDownload {
     OnceAndPerMessage,
 }
 
+/// How far this account must trust the device that sent an encrypted
+/// message before it shows the message (MSC4153). Variants are listed from
+/// the safest to the least safe.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReceiveFrom {
+    /// Only devices their owner has signed with their cross-signing
+    /// identity.
+    CrossSigned,
+    /// Cross-signed devices, and also messages from sessions older than the
+    /// record of which device sent them.
+    #[default]
+    CrossSignedOrLegacy,
+    /// Any device.
+    AnyDevice,
+}
+
 /// # Encryption
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "encryption", order = 690)]
@@ -423,6 +474,15 @@ pub struct Encryption {
     /// after it.
     #[setting(max_scope = "account", safe = "variants", tags = ["security"], keywords = ["backup", "recovery", "keys"])]
     pub backup_download: BackupDownload,
+
+    /// Which devices this account decrypts messages from: only cross-signed
+    /// ones, those and sessions older than the record of the sending device,
+    /// or any device. It also decides which messages another account of this
+    /// profile decrypts for this one are shown. A narrower scope can make it
+    /// stricter, never looser. Read when the account starts, so a change
+    /// applies to accounts added or started after it.
+    #[setting(max_scope = "account", merge = "tighten-only", safe = "variants", tags = ["security"], keywords = ["trust", "cross-signing", "devices", "decrypt"])]
+    pub receive_from: ReceiveFrom,
 }
 
 /// # Key pool

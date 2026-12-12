@@ -32,8 +32,9 @@
 //! recovery (`Command::EnableRecovery`) and shows the key it answers with
 //! once, until `DismissRecoveryKey` drops it. `CopyRecoveryKey` copies it
 //! only through [`crate::secret_clipboard`], marked as sensitive, and asks
-//! the clipboard 45 seconds later to clear it if it still holds it; where
-//! the marking is not built the copy is refused. The key never reaches the
+//! the clipboard `privacy.clipboard.secret_clear_secs` later to clear it
+//! if it still holds it; where the marking is not built the copy is
+//! refused. The key never reaches the
 //! snapshot, an accessibility node, a log line, an error or a file: the
 //! display is a node with a fixed label, and the key is drawn as plain
 //! text, which has no node of its own. `EnterRecoveryKey` opens a masked
@@ -69,10 +70,24 @@ use crate::secret_clipboard::{self, ClipboardError};
 /// The view name in accessibility IDs and snapshots.
 pub(super) const VERIFICATION_VIEW: &str = "verification";
 
-/// How long a copied recovery key stays on the clipboard:
-/// `privacy.clipboard.secret_clear_secs`' default, fixed until the setting
-/// is registered (TODO.md).
-const SECRET_CLEAR: Duration = Duration::from_secs(45);
+/// How many seconds a copied recovery key stays on the clipboard:
+/// `privacy.clipboard.secret_clear_secs` as the application scope resolves
+/// it, read at each copy, or the setting's default when the settings cannot
+/// be read.
+fn secret_clear_secs(cx: &gpui::App) -> u32 {
+    cx.try_global::<crate::settings::SettingsGlobal>()
+        .and_then(|settings| {
+            settings
+                .0
+                .stack(&kyubi_settings::store::Context::Window {
+                    profile: kyubi_core::settings::DEFAULT_PROFILE,
+                })
+                .and_then(|stack| stack.group::<kyubi_settings::groups::Clipboard>())
+                .ok()
+        })
+        .unwrap_or_default()
+        .secret_clear_secs
+}
 
 /// The verification panel's actions (D25).
 pub mod actions {
@@ -129,7 +144,8 @@ pub mod actions {
             /// recovery key once.
             SetUpRecovery,
             /// Copy the shown recovery key, marked as a secret; the
-            /// clipboard is cleared again after 45 seconds.
+            /// clipboard is cleared again after
+            /// `privacy.clipboard.secret_clear_secs` (45 seconds by default).
             CopyRecoveryKey,
             /// Say the recovery key is saved, and stop showing it. It
             /// cannot be shown again.
@@ -775,13 +791,15 @@ impl Workspace {
     }
 
     /// `verification::CopyRecoveryKey`: copies the shown key through the
-    /// secret clipboard, marked, and clears it after [`SECRET_CLEAR`] if
-    /// the clipboard still holds it. Refused where marking is not built.
+    /// secret clipboard, marked, and clears it after
+    /// `privacy.clipboard.secret_clear_secs` ([`secret_clear_secs`]) if the
+    /// clipboard still holds it. Refused where marking is not built.
     pub(super) fn copy_recovery_key(&mut self, cx: &mut Context<'_, Self>) {
         let Some(account) = self.focused_verification() else {
             return;
         };
         let clipboard = secret_clipboard::current(cx);
+        let clear_secs = secret_clear_secs(cx);
         let Some(state) = self.verification.accounts.get_mut(&account) else {
             return;
         };
@@ -793,10 +811,16 @@ impl Workspace {
         match clipboard.copy(key.expose()) {
             Ok(copy) => {
                 state.clipboard = Some("copied");
-                self.notice =
-                    Some("Recovery key copied; the clipboard is cleared in 45 seconds".into());
+                self.notice = Some(
+                    format!(
+                        "Recovery key copied; the clipboard is cleared in {clear_secs} seconds"
+                    )
+                    .into(),
+                );
                 cx.spawn(async move |this, cx| {
-                    cx.background_executor().timer(SECRET_CLEAR).await;
+                    cx.background_executor()
+                        .timer(Duration::from_secs(u64::from(clear_secs)))
+                        .await;
                     let cleared = clipboard.clear_if_current(copy);
                     let _updated = this.update(cx, |this, cx| {
                         if matches!(cleared, Ok(true))

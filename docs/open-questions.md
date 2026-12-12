@@ -1774,6 +1774,17 @@ document in brackets at the end of an entry is the one that raised it.
   control character, a line break between letters, a right-to-left
   override. Should any be? [verification.md, privacy-and-security.md]
 
+- **Q268. What bounds `privacy.clipboard.secret_clear_secs`?** The
+  design gives it as "seconds, bounded, default 45" without the bound.
+  It was registered on 2026-12-12 as a `u32`, whose range is its only
+  bound: `0` clears the clipboard as soon as the copy's timer runs, and
+  a value of days leaves a copied recovery key on the clipboard until
+  kyubi exits or something else is copied. Which minimum and maximum
+  should the setting take (the registry declares them as `min` and
+  `max`), and should `0` be refused or mean "clear at once"? The clear
+  step itself is unchanged by the answer. [configuration.md,
+  privacy-and-security.md]
+
 - **Q278. Which CI caches should the 10 GB go to?** Since D83 the
   Windows lint, test and gui-windows jobs cache their target
   directories, 3.5 GiB together, which cut those jobs from 10 to 21

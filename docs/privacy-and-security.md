@@ -3131,6 +3131,16 @@ read by outline without seeing their values.
   serializes the records itself rather than through tracing-subscriber's
   `json` feature, which [dependencies.md](dependencies.md) does not
   enable, because redaction has to happen before serialization.
+- **Dropped fields.** Before anything is redacted or stored, the layer
+  drops every field named `device_id`, `curve25519_key` or
+  `ed25519_key`, from events and spans alike, whatever their target
+  ([D78](architecture.md#decision-records), Q115). matrix-sdk's `warn`
+  events and its `OlmMachine` span carry the account's device ID and
+  identity keys under these names, which the redactor has no category
+  for. kyubi's own events never use the names, so matching by name alone
+  loses nothing. *Built 2026-12-12* in `kyubi`'s `logs.rs`, with a test
+  that pins the three names and feeds the layer the SDK's shapes (a
+  debug-formatted event field and an empty span field recorded later).
 - **Stable event names.** Each event's name is a written-out string
   constant given with the macros' `name:` argument (present in tracing
   0.1.44's `event!`, checked on docs.rs on 2026-11-29), never a format
@@ -3332,17 +3342,28 @@ marking (Q40, answered from source). `kyubi_ui::secret_clipboard` copies
 a secret with Win32 calls of its own: the text as `CF_UNICODETEXT` and
 the three registered formats of the table, each a DWORD 0. It keeps the
 clipboard's sequence number after the copy, never the text, and the view
-that copied asks it 45 seconds later to empty the clipboard, which it
-does only while that number is still the clipboard's, read with the
-clipboard held open. A copy another program makes in the moment between
-kyubi's close and its read of the number would be taken for kyubi's
-(inferred, not tested). On macOS and Linux the copy is refused with an
-error and nothing reaches the clipboard: a secret is never copied
-unmarked. Not built: the marking on macOS and Linux, and
-`privacy.clipboard.secret_clear_secs` as a registered setting, so the 45
-seconds are its default, fixed (TODO.md). The one secret copied so far
-is the recovery key, from the verification panel's one-time display
+that copied asks it `privacy.clipboard.secret_clear_secs` later (45
+seconds by default) to empty the clipboard, which it does only while
+that number is still the clipboard's, read with the clipboard held open.
+A copy another program makes in the moment between kyubi's close and its
+read of the number would be taken for kyubi's (inferred, not tested). On
+macOS and Linux the copy is refused with an error and nothing reaches
+the clipboard: a secret is never copied unmarked. Not built: the marking
+on macOS and Linux (TODO.md). The one secret copied so far is the
+recovery key, from the verification panel's one-time display
 ([accounts-and-crypto.md](accounts-and-crypto.md#recovery-and-key-backup)).
+
+*Registered, 2026-12-12 (M6).* Both settings are in `kyubi-settings`
+(`groups.rs`, group `privacy.clipboard`).
+`privacy.clipboard.secret_clear_secs` is a `u32`, whose range is its
+only bound so far ([Q268](open-questions.md#for-the-user)), as for
+`privacy.timing.startup_delay_max_secs`; the verification panel reads it
+at each copy of the recovery key, for its timer and its notice, and
+takes the default of 45 when the settings cannot be read.
+`privacy.clipboard.mark_messages` is registered with its scope and
+safety order and read by nothing yet: copying a message's source still
+goes through GPUI's clipboard unmarked, and the setting's description
+says so (TODO.md).
 
 ## Defaults
 
