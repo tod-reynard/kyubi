@@ -16634,3 +16634,670 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   warnings denied, the gates of `kyubi-socks` (124 verified),
   `kyubi-settings` and `kyubi-media`, the scan of public functions and
   the erasure build.
+
+### 2026-12-12, Verification actions (no flow between own accounts), not verified
+
+- **Component and properties**:
+  [25. Verification actions](verification.md#25-verification-actions),
+  in `kyubi-core::key_verification`, the new submodule `own`. This entry
+  continues the component's earlier entries. Attempted, new: KV-13 to
+  KV-16, that no interactive verification runs between two of the user's
+  own accounts, which the section listed under "Not proved" as having
+  "no decision yet" ([TODO.md](../TODO.md), "Refuse interactive
+  verification between own accounts").
+  - KV-13, who the other user is: `party`, over the account's user ID,
+    the other user's and the user IDs of the user's own accounts as the
+    shell read them, with `spec_party`, `spec_own`, `spec_users` and
+    `spec_holds`; `lemma_kv13_cases` and
+    `lemma_kv13_what_the_list_changes`.
+  - KV-14, no request between own accounts: `request_permit` and its
+    token `RequestPermit`, with `spec_refused`;
+    `lemma_kv14_who_is_refused`.
+  - KV-15, only `Cancel` in a flow with an own account: `allowed_with`
+    and `permits_with`, with `spec_allowed_with` and `spec_allows_with`;
+    `lemma_kv15_only_cancel`.
+  - KV-16, agreement and totality: `lemma_kv16_agreement`.
+
+  **It specifies readings the owner has not confirmed.** Which accounts
+  the list holds, and that a locked account makes it count as not read,
+  is [Q258](open-questions.md#for-the-user); that `Cancel` stays in a
+  flow with an own account, and that a request from one is shown, is
+  [Q259](open-questions.md#for-the-user). The section lists every
+  reading.
+
+  No existing specification changed: `permits`, `allowed`, `flow_step`,
+  the two cross-verification permits and KV-1 to KV-12 are as they were.
+
+  Nothing of it is proved at the frozen-spec commit. Left to the
+  verus-prover, each failing on postconditions alone: `party`,
+  `request_permit`, `allowed_with` and `permits_with`, whose bodies are
+  stubs ([D77](architecture.md#decision-records)) that answer `Unread`,
+  no permit, the empty set and `false`; and
+  `lemma_kv13_what_the_list_changes` and `lemma_kv14_who_is_refused`,
+  which need a witness in the list. `lemma_kv13_cases`,
+  `lemma_kv15_only_cancel` and `lemma_kv16_agreement` are accepted as
+  committed, with empty bodies: they are statements over the
+  specification functions in values, and say nothing of the four
+  functions until those are proved. So none of the four properties holds
+  of its function yet.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)), in a T3 Code child task
+    (Claude Code harness) in a git worktree of its own: milestone M6,
+    task 2B, the first of its three specifications. The session was a
+    delegated task told to read the agent definition and follow it, not
+    one started from that definition, so the definition's effort (xhigh)
+    did not apply: the harness ran it with a reasoning-effort setting of
+    80. No switch of model. The harness's advisor tool was called once
+    before anything was written in the tree, after the reading and
+    with the three contracts drafted. It said: to run `just quick`
+    on the untouched tree first and edit nothing until it had ended;
+    to show for every contract that it can be met and that it names
+    one answer, with the stub refused; to name a value that could
+    not be read in the contract, not leave it to the caller; and to
+    check each contract against the caller the plan names. Of this
+    one it said: to look at what the actor can hand over before
+    choosing between user IDs as bytes and the interned numbers of
+    the notification path; to say in the section that the list holds
+    accounts that are not running; and to ask one question for the
+    request that arrives from an own account. All of it was taken
+    up.
+  - Proof: not started.
+
+- **Size**: 61 exec lines and 258 proof lines (48 spec, 210 proof, which
+  are the functions' clauses and the lemmas' statements), ratio 4.2: 46
+  exec lines in `key_verification/own.rs`, the two types, the permit's
+  accessor and the four stubs with their signatures, 2 in
+  `key_verification.rs` and 13 in `fmt.rs`, the two types' `Debug`.
+  Counted by a script over the formatted source, as the lines the commit
+  adds that are not blank and not comments: a line is spec inside a
+  `spec fn`, proof inside a `proof fn` or inside the `ensures` of an
+  exec function, and exec otherwise. The script is not committed; the
+  two other entries of this task use it.
+
+- **Effort**: one session, begun at 11:21 UTC, for the three
+  specifications of the task; this one was committed at about 13:30 UTC,
+  by the commit's time. The time before it holds the reading for all
+  three, the drafts of all three contracts, and about forty minutes in
+  which the baseline ran and nothing in the tree was touched. Runs:
+  - the baseline, `just quick` on the untouched tree, 11:34 to 12:14
+    UTC: it passed, with `kyubi-core` 3,595 verified and 0 errors,
+    `kyubi-socks` 124 and 0, the gates of `kyubi-settings` and
+    `kyubi-media` 0 errors, and the scan of public functions and the
+    erasure build passing;
+  - six commands that ran the pinned `verus` binary on copies in a
+    scratch directory outside the repository, while the baseline ran: a
+    first draft, refused twice for a loop invariant its throwaway body
+    lacked and not for its contract; the module as committed beside a
+    copy of its parent, 10 verified and 6 errors, the six items above;
+    and the same with throwaway bodies and proofs, 19 verified and 0
+    errors (Spec review);
+  - one focused run in the repository,
+    `cargo verus focus -p kyubi-core -- --verify-only-module key_verification::own`:
+    5 verified and 6 errors, the six items above, each on
+    postconditions, none a well-formedness or type error;
+  - the stages of `just quick` apiece on the tree as committed (Notes).
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**:
+  - KV-13: the four `<==>` clauses of `party`'s `ensures`, written over
+    the list itself with `exists` and `forall` and not through
+    `spec_party`; `lemma_kv13_cases`, ten answers in values (`@a`, `@b`,
+    `@c` and `@B` as bytes, a list of two, an empty list and a list that
+    was not read); and `lemma_kv13_what_the_list_changes`, relational:
+    the list says nothing about the account's own user, a user on it
+    stays an own account when the list grows at either end, two lists
+    that hold the same user IDs answer alike, two different users on it
+    are each the other's own account, and an empty list holds nobody.
+  - KV-14: the clauses of `request_permit`'s `ensures` over the list
+    itself, one of them that a list which was not read gives no permit
+    for another user; and `lemma_kv14_who_is_refused`, which also says
+    that a list that grows never turns a refusal into a permit.
+  - KV-15: the clause of `allowed_with` that gives the set as
+    `only(false, false, false, false, ..)` with `Cancel` exactly at a
+    step that does not end the flow; the clause of `permits_with` that
+    an own account's flow takes an action exactly when it is `Cancel` at
+    such a step; and `lemma_kv15_only_cancel`, the twelve steps row by
+    row.
+  - KV-16: `lemma_kv16_agreement`, and the clause of `permits_with` that
+    it never answers yes where `permits` answers no.
+
+- **Mutants**: planned, for the verus-prover to apply once the bodies
+  are written; the specifier ran none.
+  - Slips in the bodies:
+    - `party`: the list searched before the other user is compared with
+      the account's own, so that an account's own user is an own
+      account; the last entry of the list left out of the search; two
+      user IDs taken as equal when one begins with the other; `Other`
+      for a list that was not read;
+    - `request_permit`: a permit for `Unread`; no permit for the
+      account's own user;
+    - `allowed_with`: the empty set for an own account, so that `Cancel`
+      is gone; `allowed(step)` whatever the party; `Cancel` at a step
+      that ended the flow;
+    - `permits_with`: `permits(step, action)` whatever the party;
+      `Cancel` taken at every step.
+  - Misreadings, each applied to the body and the specification function
+    together:
+    - "whoever is on the list is refused, the account's own user too":
+      the `SameUser` clause of `party`, the first case and the first
+      clause of `lemma_kv14_who_is_refused` reject it;
+    - "a list that could not be read lists nobody", which lets every
+      request through: the `Unread` clause of `party`, the clause of
+      `request_permit` on a list that was not read and the ninth and
+      tenth case reject it;
+    - "a list that could not be read refuses everybody, the account's
+      own user too": the `SameUser` clause and the eighth case reject
+      it;
+    - "user IDs are compared without regard to case": the `exists` and
+      `forall` clauses over the list and the fifth case reject it;
+    - "a flow with an own account is refused `Accept` and nothing else":
+      the `only(..)` clause of `allowed_with` and the rows of
+      `lemma_kv15_only_cancel` reject it;
+    - "a flow with an own account takes nothing, `Cancel` included": the
+      same clause, the last clause of `lemma_kv15_only_cancel` and the
+      third of `lemma_kv16_agreement` reject it;
+    - "a user kyubi cannot place is treated as anyone else in a flow":
+      the clauses of `allowed_with` and `permits_with` on `Unread` and
+      `lemma_kv14_who_is_refused` reject it;
+    - "the refusal holds within a profile", or "not for a pair listed in
+      `accounts.cross_verify`": neither can be written without another
+      argument, so each is a change of the signature and not a mutant;
+      Q258 asks the first.
+
+- **Second check**: the row "Verification actions" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  does not cover KV-13 to KV-16. Their test is an open item of
+  [TODO.md](../TODO.md), to be written with the actor's calls (plan task
+  4C) and by neither Verus role. Until it exists the properties, once
+  proved, are verified against an unchecked specification. The
+  properties are on the high-stakes list, so the owner's reading of the
+  top-level `ensures` is the other check (Spec review).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. A slice of byte slices,
+  `Option<&[&[u8]]>`, is taken as an exec argument and viewed in the
+  contract without trouble at this release.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person yet. The properties joined
+  the high-stakes list with this commit
+  ([implementation/verus.md](implementation/verus.md#specifications-that-catch-a-wrong-rule)),
+  since they decide what reaches a homeserver; the specifier's report
+  quotes the four functions' top-level `ensures` for the owner. What the
+  specifier checked the specification against:
+  - the design's sentences, "kyubi never uses it between its own
+    accounts" and "the actor cannot tell whether the other user is
+    another local account"
+    ([accounts-and-crypto.md](accounts-and-crypto.md#cross-verifying-own-accounts-optional-off)),
+    and TODO.md's item;
+  - KV-1 to KV-12: `Cancel` as KV-4 has it, an unread value refusing as
+    in KV-9, user IDs compared byte for byte as in KV-9, and the same
+    user ID on two accounts being one user, as KV-9's readings have it;
+  - the account actor, read before the contract was frozen: its
+    `request_verification` asks for the other user's identity and then
+    calls `UserIdentity::request_verification`, and its five flow
+    commands ask `permits` in one place, where `permits_with` goes. The
+    notification path's interned user IDs were not taken as the
+    arguments: they are interned per profile, and their set of own users
+    holds only the accounts whose notification watch has started, where
+    this list must hold an account that is not running;
+  - matrix-sdk 0.20.0 in the cargo registry, read 2026-12-12:
+    `UserIdentity::request_verification`
+    (`encryption/identities/users.rs`) sends to-device for the account's
+    own identity, and for another user finds or creates the direct room
+    and sends the request into it; `VerificationRequest` gives
+    `other_user_id` and `is_self_verification`
+    (`encryption/verification/requests.rs` L119, L124);
+  - a throwaway implementation, in a scratch copy outside the
+    repository: bodies for the four functions and proofs of the five
+    lemmas, which Verus accepted whole (19 verified, 0 errors). So the
+    contracts can be met, and the stubs' refusals show that a function
+    which always refuses does not meet them. The four clauses of `party`
+    exclude one another and cover every input, so the contract names one
+    answer. The throwaway bodies and proofs are not committed and were
+    not handed on: the prover writes its own.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the callers, which do not exist yet (plan task
+  4C): that the list is what the section says, that every outgoing call
+  takes a permit asked just before it, and that every command of a flow
+  asks `party` first. The section's "Not proved" lists the rest.
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose. The
+  gate on `kyubi-core` gives 3,600 verified and 6 errors, where the tree
+  before gave 3,595 and 0: the six items above, and nothing else. The
+  other stages passed on the committed tree: `just md-check`,
+  `just skills-check`, `just reuse`, `just fmt-check`, clippy on both
+  workspaces with warnings denied, the gates of `kyubi-socks` (124
+  verified), `kyubi-settings` and `kyubi-media`, the scan of public
+  functions and the erasure build. They were run apiece, since the
+  recipe stops at the first gate.
+
+### 2026-12-12, Attachment decisions (the size and the format of a re-encoded image), not verified
+
+- **Component and properties**:
+  [17. Attachment decisions](verification.md#17-attachment-decisions),
+  in `kyubi-core::attachment`, the new submodule `encode`. This entry
+  continues the component's earlier entries. Attempted, new: AT-20 to
+  AT-23, the two decisions of the image pipeline that the section listed
+  under "Not proved" as having "no core function yet"
+  ([TODO.md](../TODO.md), "The size and format of a re-encoded image,
+  for the verus-specifier").
+  - AT-20, the bound, and AT-21, the scale: `scaled_size`, over the
+    width, the height, `privacy.attachments.max_dimension` as it was
+    read and whether original quality was asked for, with
+    `spec_scaled_size` and `spec_scaled_short`, and `nearest_short`, the
+    rounding in literal terms; `lemma_at21_the_rounding`,
+    `lemma_at20_never_larger_never_above_the_bound`,
+    `lemma_at21_turned`, `lemma_at20_a_greater_bound_gives_no_less` and
+    `lemma_at21_cases`.
+  - AT-22, the format and the type the output is sent as:
+    `image_encoding` and `encoded_as`, with `spec_image_encoding` and
+    `spec_encoded_as`; `lemma_at22_formats`.
+  - AT-23, the refusals, their order and totality: the refusal clauses
+    of `scaled_size`.
+
+  **It specifies readings the owner has not confirmed**
+  ([Q260](open-questions.md#for-the-user)): the rounding to the nearest
+  pixel with a half upwards and never to nothing, a bound that could not
+  be read or is 0 refusing the image, and "has alpha" as the decoded
+  image having an alpha channel, which makes a lossy WebP image with one
+  a PNG where the design's sentence says JPEG. The section lists every
+  reading.
+
+  No existing specification changed: `attachment_action`, the permit and
+  AT-1 to AT-19 are as they were.
+
+  Nothing of it is proved at the frozen-spec commit. Left to the
+  verus-prover, each failing on postconditions alone: `scaled_size`,
+  `image_encoding` and `encoded_as`, whose bodies are stubs
+  ([D77](architecture.md#decision-records)) that answer `Empty`, JPEG
+  and a file without a type; and the six lemmas, of which the rounding
+  needs nonlinear arithmetic and the cases a computation. So none of the
+  four properties holds of its function yet.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)); harness, effort and
+    advisor call as in this task's first entry, "Verification actions
+    (no flow between own accounts)". The advisor said of this one: to
+    record the design's sentence on lossy WebP as a reading and ask,
+    since the alpha rule decides against it for a WebP image with an
+    alpha channel; to put the bound that could not be read into the
+    contract, as an `Option` and a refusal, and not leave it to the
+    caller; to make the refusals exclude one another; to state the
+    rounding so that it holds of the image that keeps one row; and to
+    say which side stays the long one for a square. All of it was taken
+    up.
+  - Proof: not started.
+
+- **Size**: 58 exec lines and 242 proof lines (66 spec, 176 proof, which
+  are the functions' clauses and the lemmas' statements), ratio 4.2: 42
+  exec lines in `attachment/encode.rs`, the three types and the three
+  stubs with their signatures, 2 in `attachment.rs` and 14 in `fmt.rs`,
+  the three types' `Debug`. Counted by the script of this task's first
+  entry.
+
+- **Effort**: the session of this task's first entry; this specification
+  was committed at 14:49 UTC, by the commit's time. The contract was
+  drafted and checked in scratch copies before the first entry's commit,
+  while the baseline and that entry's stages ran. Runs:
+  - six commands that ran the pinned `verus` binary on copies in a
+    scratch directory outside the repository: a first draft with a
+    throwaway body, whose lemmas on the rounding were refused until they
+    took a case analysis and a helper for the square; the module as
+    committed beside the parts of its parent that it uses, 6 verified
+    and 9 errors, the nine items above; the same with throwaway bodies
+    and proofs, 31 verified and 0 errors (Spec review); and both again
+    after one case was added (Mutants);
+  - no focused run in the repository: the gate's own report names the
+    failing items (Notes);
+  - the stages of `just quick` apiece on the tree as committed (Notes).
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**:
+  - AT-20: the clause of `scaled_size`'s `ensures` that, without
+    original quality, there is a bound and neither side of the answer is
+    above it; `lemma_at20_never_larger_never_above_the_bound`, which
+    also says that no answer is larger than the image, has an empty side
+    or turns a wide image into a tall one, and that with original
+    quality the bound is not looked at; and
+    `lemma_at20_a_greater_bound_gives_no_less`, relational.
+  - AT-21: the clause that the size is kept exactly when original
+    quality was asked for or the image is within the bound; the clauses
+    for a scaled image, the long edge the bound and the short edge
+    through `nearest_short`, which says "nearest, a half upwards, at
+    least 1" as two inequalities multiplied through, without a division;
+    `lemma_at21_the_rounding`, that the number the rule computes meets
+    that statement and no other number does, so the contract names one
+    answer; `lemma_at21_turned`, relational; and `lemma_at21_cases`,
+    seventeen answers in values, the examples of the section among them.
+  - AT-22: the two `<==>` clauses of `image_encoding`; the clauses of
+    `encoded_as`; and `lemma_at22_formats`, with the two neutral names
+    as text.
+  - AT-23: the three `<==>` clauses of `scaled_size`, one for each
+    refusal, and the last four cases.
+
+- **Mutants**: planned, for the verus-prover to apply once the bodies
+  are written; the specifier ran none.
+  - Slips in the bodies:
+    - `scaled_size`: the short edge rounded down; the edge of an image
+      that keeps one row left at 0; width and height exchanged in the
+      answer for a tall image; the product of the short edge and the
+      bound taken in 32 bits, where it wraps; `Unread` answered before
+      `Empty`; a bound of 0 taken as no limit; original quality not
+      looked at;
+    - `image_encoding`: the two answers exchanged; JPEG always;
+    - `encoded_as`: a PNG sent as `image/jpeg`.
+  - Misreadings, each applied to the body and the specification function
+    together:
+    - "the short edge is rounded down": `nearest_short` and the cases of
+      4096 by 2731, 4 by 3 and 8 by 4 reject it;
+    - "a half is rounded to the even number": `nearest_short` and the
+      case of 8 by 4 under 5 reject it. That case was added for this
+      mutant: the two other cases with a half land on an even number;
+    - "the width is the edge that is bound": the clause for a tall image
+      and the second case reject it;
+    - "the long edge may fall a pixel short, so that the ratio is kept
+      better": the clause that the long edge is the bound rejects it;
+    - "a bound that could not be read is the default, 2048", and "is no
+      limit": the `Unread` clause and its case reject both;
+    - "a bound of 0 is no limit": the `Zero` clause and its case reject
+      it;
+    - "original quality still obeys the bound": the clause on when the
+      size is kept, and the two cases with original quality, reject it;
+    - "an image within the bound is enlarged to it": the same clause,
+      `lemma_at20_never_larger_never_above_the_bound` and the case of
+      1920 by 1080 reject it;
+    - "JPEG unless a pixel is transparent", and "a lossy WebP image is
+      always a JPEG": neither can be written without another argument,
+      so each is a change of the signature and not a mutant; Q260 asks
+      both.
+
+- **Second check**: the row "Attachment decisions" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  does not cover AT-20 to AT-23. Their test is an open item of
+  [TODO.md](../TODO.md), to be written with `kyubi-media`'s call (plan
+  task 5C) and by neither Verus role. Until it exists the properties,
+  once proved, are verified against an unchecked specification. The
+  component is on the high-stakes list, so the owner's reading of the
+  top-level `ensures` is the other check (Spec review).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person yet. The component is on the
+  high-stakes list; the specifier's report quotes the three functions'
+  top-level `ensures` for the owner. What the specifier checked the
+  specification against:
+  - the design's steps 5 and 6
+    ([privacy-and-security.md](privacy-and-security.md#images)), the
+    setting's row in configuration.md, and TODO.md's item, which asks
+    for a long edge no greater than the setting, the aspect ratio kept
+    up to a stated rounding, and an image within the bound left at its
+    size;
+  - AT-9: an animated image is stripped and never re-encoded, and
+    `original_quality` is the value the action was asked with;
+  - `kyubi-media`'s `decode` module, read before the contract was
+    frozen: its `encode` takes a target of a width, a height and a
+    format and resizes with `resize_exact`, so the two answers are what
+    it lacks; its JPEG target also takes a quality, which no design
+    document gives (Q260);
+  - `image` 0.25.10 in the cargo registry, read 2026-12-12:
+    `DynamicImage::resize` computes its own size in floating point
+    (`resize_dimensions`, `math/utils.rs`: nearest, at least 1), and
+    `resize_exact` takes the size given; `DynamicImage::color()` gives a
+    colour type with `has_alpha`;
+  - a throwaway implementation, in a scratch copy outside the
+    repository: bodies for the three functions, the product taken in 128
+    bits, and proofs of the six lemmas, which Verus accepted whole (31
+    verified, 0 errors). So the contracts can be met, the stubs'
+    refusals show that a function which always refuses does not meet
+    them, and `lemma_at21_the_rounding` shows that the contract names
+    one answer. The throwaway bodies and proofs are not committed and
+    were not handed on: the prover writes its own;
+  - the cases by hand, each quotient worked out before it was written.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the caller, which does not ask yet (plan task
+  5C): that the width and height are the upright image's, that the bound
+  is the setting as read and `original_quality` the value the action was
+  asked with, that the image is resized to exactly the size answered and
+  written in the format answered, and the JPEG quality. The section's
+  "Not proved" lists the rest.
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose. The
+  gate on `kyubi-core` gives 3,603 verified and 15 errors, every one a
+  postcondition: the nine items above and the six that this task's first
+  entry left. The other stages passed on the committed tree, as in this
+  task's first entry. A first run of the stages failed clippy and the
+  erasure build on an unused import: only the specifications name
+  `MimeKey`, the stub of `encoded_as` does not, so its import is under
+  `cfg(verus_only)` until the prover's body needs it. The gate's count
+  was the same in both runs.
+
+### 2026-12-12, Device-name generator (whether a typed name is sent), not verified
+
+- **Component and properties**:
+  [5. Device-name generator](verification.md#5-device-name-generator),
+  in `kyubi-core::device_name`, the new submodule `typed`. This entry
+  continues the entry "Device-name generator". Attempted, new: DN-9 to
+  DN-13, whether a device name the user typed is sent, which
+  `kyubi_matrix::account::device::rename_step` decided itself
+  ([TODO.md](../TODO.md), "The device rename: what is left", for the
+  verus-specifier). It is `typed_permit` and its token `NamePermit`,
+  over the name as typed, `check_typed`'s avoid list and the name the
+  user confirmed, with `spec_sent`, `spec_blank`, `spec_space`,
+  `spec_too_long`, `spec_flagged` and `spec_confirms`.
+  - DN-9, the empty name is never sent.
+  - DN-10, a name of white space alone is never sent;
+    `lemma_dn10_white_space`.
+  - DN-11, a name of more than 64 bytes is never sent;
+    `lemma_dn11_the_bound`.
+  - DN-12, a flagged name needs the confirmation of that very name;
+    `lemma_dn12_what_a_confirmation_changes` and
+    `lemma_dn12_which_confirmation`.
+  - DN-13, the permit holds the name as typed, the order of the
+    refusals, totality; `lemma_dn13_cases`.
+
+  **DN-10 and DN-11 are the specifier's proposals**, which TODO.md's
+  item asked for, and the owner has not confirmed them or the other
+  readings ([Q261](open-questions.md#for-the-user)). DN-9 is
+  [D23](architecture.md#decision-records)'s. The section lists every
+  reading.
+
+  No existing specification changed: `generate`, `check_typed` and DN-1
+  to DN-8 are as they were.
+
+  Nothing of it is proved at the frozen-spec commit. Left to the
+  verus-prover, each failing on postconditions alone: `typed_permit`,
+  whose body is a stub ([D77](architecture.md#decision-records)) that
+  answers `Empty`; `lemma_dn11_the_bound`, which needs vstd's lemmas on
+  the UTF-8 encoding; and `lemma_dn13_cases`. `lemma_dn10_white_space`,
+  `lemma_dn12_what_a_confirmation_changes` and
+  `lemma_dn12_which_confirmation` are accepted as committed, with empty
+  bodies: they are statements over the specification functions, and say
+  nothing of the function until it is proved. So none of the five
+  properties holds of its function yet.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)); harness, effort and
+    advisor call as in this task's first entry, "Verification actions
+    (no flow between own accounts)". The advisor said of this one: to
+    number "the empty name is never sent", which D23 decides, apart from
+    the two proposals, so that the owner can take the one without the
+    others; to say under "Not proved" that an invisible character
+    outside `White_Space` passes; to say that the confirmation is bound
+    to the name and not to the entry that flagged it; and to date the
+    claim about Synapse's limit and mark what of it is inferred. All of
+    it was taken up.
+  - Proof: not started.
+
+- **Size**: 47 exec lines and 116 proof lines (34 spec, 82 proof, which
+  are the function's clauses and the lemmas' statements), ratio 2.5: 28
+  exec lines in `device_name/typed.rs`, the constant, the two types, the
+  permit's accessor and the stub with its signature, 2 in
+  `device_name.rs` and 17 in `fmt.rs`, the two types' `Debug`. Counted
+  by the script of this task's first entry.
+
+- **Effort**: the session of this task's first entry; this specification
+  was committed at 15:15 UTC, by the commit's time. The contract was
+  drafted and checked in scratch copies before the first entry's commit.
+  Runs:
+  - three commands that ran the pinned `verus` binary on copies in a
+    scratch directory outside the repository: a first draft with a
+    throwaway body, 14 verified and 1 error, the stub; the module beside
+    the parts of its parent that it uses, 9 verified and 3 errors, the
+    three items above, and the same with a throwaway body and proofs,
+    accepted whole; and both again after a clause was added to
+    `lemma_dn11_the_bound` (Mutants), 9 verified and 3 errors, and 15
+    verified and 0 errors (Spec review);
+  - no focused run in the repository: the gate's own report names the
+    failing items (Notes);
+  - the stages of `just quick` apiece on the tree as committed (Notes).
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**:
+  - DN-9: the clause that `Empty` is answered exactly for a name of no
+    characters, and the first case.
+  - DN-10: the clause for `Blank`, written with vstd's `is_white_space`,
+    its specification of `char::is_whitespace`, and not with the rule's
+    own `spec_space`; `lemma_dn10_white_space`, that the two agree on
+    every character, with eleven characters in values, a zero-width
+    space and a byte-order mark among those that are not white space;
+    and two cases.
+  - DN-11: the clause for `TooLong`, written over the name's UTF-8
+    encoding with the number 64; `lemma_dn11_the_bound`, that a name
+    within the bound has at most 64 characters, that for ASCII the bound
+    is 64 characters, and that 33 characters outside ASCII are too long;
+    and the cases of 64 letters, 65 letters and 65 spaces.
+  - DN-12: the clauses for `Flagged` and for a permit, written over
+    `spec_flags` and the confirmation itself;
+    `lemma_dn12_what_a_confirmation_changes`, relational; and
+    `lemma_dn12_which_confirmation`.
+  - DN-13: the clause that the permit's name is the name asked about,
+    and `lemma_dn13_cases`, with a name between two spaces that is sent
+    as typed.
+
+- **Mutants**: planned, for the verus-prover to apply once the body is
+  written; the specifier ran none.
+  - Slips in the body: the length counted in characters; the bound taken
+    as `>= 64`; a name blank when its first character is white space;
+    the ASCII space the only white space; `Blank` answered before
+    `TooLong`; the last entry that flags answered in place of the first;
+    the confirmation taken as given whatever name it is for; a confirmed
+    name that no entry flags refused.
+  - Misreadings, each applied to the body and the specification function
+    together:
+    - "a confirmed name is sent, empty or not": the clause for `Empty`,
+      the first clause of `lemma_dn12_what_a_confirmation_changes` and
+      the first case reject it;
+    - "white space is the ASCII space", or "ASCII white space": the
+      clause for `Blank`, `lemma_dn10_white_space` and the case with an
+      ideographic space reject both;
+    - "a name is trimmed before it is judged and sent": the clause that
+      the permit's name is the name asked about and the case of a name
+      between two spaces reject it;
+    - "the bound is 64 characters": the clause for `TooLong` and the
+      last clause of `lemma_dn11_the_bound`, on 33 characters outside
+      ASCII, reject it. That clause was added for this mutant: every
+      case is ASCII, where bytes and characters count the same;
+    - "any confirmation sends a flagged name": the clause for `Flagged`
+      and `lemma_dn12_which_confirmation` reject it;
+    - "a confirmation is needed for every name": the last clause of
+      `lemma_dn12_what_a_confirmation_changes` and the cases with an
+      empty avoid list reject it;
+    - "invisible characters count as white space": the cases of a
+      zero-width space reject it, on purpose; Q261 asks whether that is
+      wanted.
+
+- **Second check**: the row "Device names" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  does not cover DN-9 to DN-13. Their test is an open item of
+  [TODO.md](../TODO.md), to be written with `rename_step`'s call (plan
+  task 4C) and by neither Verus role. Until it exists the properties,
+  once proved, are verified against an unchecked specification. The
+  properties are on the high-stakes list, so the owner's reading of the
+  top-level `ensures` is the other check (Spec review).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. vstd specifies what the body
+  needs: `char::is_whitespace`, a string's characters by index, and
+  `str::as_bytes` with the UTF-8 encoding.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person yet. The properties joined
+  the high-stakes list with this commit
+  ([implementation/verus.md](implementation/verus.md#specifications-that-catch-a-wrong-rule)),
+  since they decide what is published as the device's name; the
+  specifier's report quotes the function's top-level `ensures` for the
+  owner. What the specifier checked the specification against:
+  - D23's sentence on an empty name, the design's section
+    ([privacy-and-security.md](privacy-and-security.md#user-agent-and-device-display-names))
+    and TODO.md's item;
+  - DN-3, DN-6 and DN-7: the bound, the first entry that flags, and that
+    nothing alters the name;
+  - `rename_step` and the rename dialog, read before the contract was
+    frozen: the step refuses the empty name and takes the confirmation
+    as a yes or no, and the dialog compares the name it warned about
+    with the field's text. The contract takes the confirmed name, so
+    that comparison is the core's;
+  - vstd at the pinned release, in the cargo registry: `is_white_space`
+    lists the 25 characters of `White_Space`, the same as `PropList.txt`
+    of Unicode 18.0.0 (dated 2026-08-07, read 2026-12-12);
+  - Synapse's limit on a device name, 100 (`MAX_DEVICE_DISPLAY_NAME_LEN`
+    in `synapse/handlers/device.py` at commit `d61bdff7a445`, of March
+    2025, read 2026-12-12; the current branch was not read again, and
+    that it counts characters is inferred);
+  - a throwaway implementation, in a scratch copy outside the
+    repository: a body that calls `check_typed`, and proofs of the five
+    lemmas, which Verus accepted whole (15 verified, 0 errors) with
+    vstd's specifications alone. So the contract can be met without a
+    trusted assumption, and the stub's refusal shows that a function
+    which always refuses does not meet it. The refusals' conditions
+    exclude one another in the order given, so the contract names one
+    answer. The throwaway body and proofs are not committed and were not
+    handed on: the prover writes its own.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the caller, which does not ask yet (plan task
+  4C): that `rename_step` asks for every name and `rename_device` sends
+  the permit's name, and that the confirmation is the text the dialog
+  warned about. The section's "Not proved" lists the rest.
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose. The
+  gate on `kyubi-core` gives 3,609 verified and 18 errors, every one a
+  postcondition: the three items above and the fifteen that this task's
+  two earlier entries left. The other stages passed on the committed
+  tree, as in this task's first entry.

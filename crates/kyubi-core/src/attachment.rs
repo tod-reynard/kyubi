@@ -4,7 +4,7 @@
 //! user wrote.
 //!
 //! Component 17 of [verification.md](../../../docs/verification.md),
-//! properties AT-1 to AT-19. What kyubi sends carries metadata too: a local
+//! properties AT-1 to AT-23. What kyubi sends carries metadata too: a local
 //! file name, fallback text in the UI's language, a time that shows the
 //! timezone (D16,
 //! [privacy-and-security.md](../../../docs/privacy-and-security.md#metadata-in-content)).
@@ -42,16 +42,20 @@
 //! writes itself ([`orientation_transform`], [`orientation_exif`],
 //! [`orientation_block`], [`orientation_of_block`]; AT-16 and AT-17).
 //! `saved` gives the name the save dialog offers for a file someone sent
-//! ([`saved_name`], AT-18 and AT-19).
+//! ([`saved_name`], AT-18 and AT-19). `encode` gives the size a re-encoded
+//! image is scaled to and the format it is written in ([`scaled_size`],
+//! [`image_encoding`], [`encoded_as`]; AT-20 to AT-23).
 use crate::key_pool::AcctId;
 use vstd::prelude::*;
 
 mod action;
+mod encode;
 mod keep;
 mod orient;
 mod saved;
 
 pub use action::{Action, ActionFacts, Class, attachment_action};
+pub use encode::{Encoding, Pixels, ScaleRefusal, encoded_as, image_encoding, scaled_size};
 pub use keep::{
     GifBlock, Verdict, gif_verdict, jpeg_verdict, kept_places, png_verdict, webp_flags,
     webp_verdict,

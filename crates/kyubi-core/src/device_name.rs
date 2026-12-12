@@ -4,7 +4,7 @@
 //! name the user typed.
 //!
 //! Component 5 of [verification.md](../../../docs/verification.md),
-//! properties DN-1 to DN-8. Kyubi sends no device display name by default
+//! properties DN-1 to DN-13. Kyubi sends no device display name by default
 //! (D23). A user who wants to tell their devices apart may take a name from
 //! [`generate`] or type one, and either is set only after the spec's warning
 //! that device names are public
@@ -22,7 +22,16 @@
 //! MXID's localpart, the server name, the host name, the OS user name) and
 //! never sends them. The check compares UTF-8 bytes and ignores the case of
 //! ASCII letters only. It returns a verdict and never an altered name.
+//!
+//! The submodule `typed` decides whether a typed name is sent at all
+//! ([`typed_permit`], DN-9 to DN-13): never an empty one, one of white
+//! space alone or one of more than 64 bytes, and a flagged one only when
+//! the user confirmed that very name.
 use vstd::prelude::*;
+
+mod typed;
+
+pub use typed::{NamePermit, NameRefusal, TYPED_NAME_MAX, typed_permit};
 
 verus! {
 

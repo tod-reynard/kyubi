@@ -1,0 +1,429 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The size and the format of a re-encoded image.
+//!
+//! Component 17 of [verification.md](../../../../docs/verification.md),
+//! properties AT-20 to AT-23. A still image that
+//! [`super::attachment_action`] says to re-encode is decoded, turned
+//! upright, converted to sRGB, and then
+//! ([privacy-and-security.md](../../../../docs/privacy-and-security.md#images),
+//! steps 5 and 6) scaled "to a long edge of
+//! `privacy.attachments.max_dimension` (2048 px), unless the user picks
+//! original quality" and encoded as "JPEG, or PNG when the image has alpha".
+//!
+//! `kyubi-media` asks [`scaled_size`] for the size, resizes the decoded
+//! image to exactly that width and height, asks [`image_encoding`] for the
+//! format and writes the image in it. [`encoded_as`] is the type the output
+//! is then sent as, which gives its neutral name (AT-1). An image for which
+//! `scaled_size` answers a refusal is not encoded and not sent.
+//!
+//! The scale keeps the long edge at the bound exactly and rounds the short
+//! edge to the nearest whole pixel, a half upwards, and never to nothing.
+//! The bound is the setting as it was read: a value that could not be read
+//! is `None` and refuses the image, and so does 0, which is no size. Neither
+//! is taken as "no limit".
+#[cfg(verus_only)]
+use super::{MimeKey, spec_neutral};
+use super::{Sniffed, Stem};
+use vstd::prelude::*;
+
+verus! {
+
+/// AT-21. The short edge of a scaled image: the whole number nearest to
+/// `short * bound / long`, a half rounded up, and at least 1.
+pub closed spec fn spec_scaled_short(short: int, long: int, bound: int) -> int {
+    let nearest = (2 * short * bound + long) / (2 * long);
+    if nearest < 1 {
+        1
+    } else {
+        nearest
+    }
+}
+
+/// AT-20, AT-21, AT-23. The size an image is encoded at, or why it has
+/// none. The first that fits: an image without pixels is refused; with
+/// original quality the size is the image's own; a bound that could not be
+/// read, or that is 0, refuses the image; an image within the bound keeps
+/// its size; and any other image gets the bound as its long edge and
+/// [`spec_scaled_short`] as its short edge.
+pub closed spec fn spec_scaled_size(
+    width: u32,
+    height: u32,
+    max_dimension: Option<u32>,
+    original_quality: bool,
+) -> Result<Pixels, ScaleRefusal> {
+    if width == 0 || height == 0 {
+        Err(ScaleRefusal::Empty)
+    } else if original_quality {
+        Ok(Pixels { width, height })
+    } else {
+        match max_dimension {
+            None => Err(ScaleRefusal::Unread),
+            Some(bound) => if bound == 0 {
+                Err(ScaleRefusal::Zero)
+            } else if width <= bound && height <= bound {
+                Ok(Pixels { width, height })
+            } else if width >= height {
+                Ok(
+                    Pixels {
+                        width: bound,
+                        height: spec_scaled_short(height as int, width as int, bound as int) as u32,
+                    },
+                )
+            } else {
+                Ok(
+                    Pixels {
+                        width: spec_scaled_short(width as int, height as int, bound as int) as u32,
+                        height: bound,
+                    },
+                )
+            },
+        }
+    }
+}
+
+/// AT-21, in literal terms. `scaled` is the short edge of an image of
+/// `short` by `long` pixels whose long edge becomes `bound`: at least one
+/// pixel, more than half a pixel's worth above nothing nearer, and, unless
+/// it is the one pixel an image always keeps, no more than half a pixel
+/// above `short * bound / long`. Both comparisons are multiplied through by
+/// `2 * long`, so no division is written.
+pub open spec fn nearest_short(scaled: int, short: int, long: int, bound: int) -> bool {
+    &&& scaled >= 1
+    &&& 2 * short * bound - long < 2 * scaled * long
+    &&& (scaled == 1 || 2 * scaled * long <= 2 * short * bound + long)
+}
+
+/// AT-22. The format of a re-encoded image: PNG when the decoded image has
+/// an alpha channel, JPEG when it has none.
+pub closed spec fn spec_image_encoding(has_alpha: bool) -> Encoding {
+    if has_alpha {
+        Encoding::Png
+    } else {
+        Encoding::Jpeg
+    }
+}
+
+/// AT-22. What a re-encoded image is sent as: an image of its format's own
+/// type.
+pub closed spec fn spec_encoded_as(encoding: Encoding) -> Sniffed {
+    Sniffed {
+        stem: Stem::Image,
+        mime: Some(
+            match encoding {
+                Encoding::Jpeg => MimeKey::Jpeg,
+                Encoding::Png => MimeKey::Png,
+            },
+        ),
+    }
+}
+
+/// The size of an image, in pixels.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Pixels {
+    /// The number of pixels in a row.
+    pub width: u32,
+    /// The number of rows.
+    pub height: u32,
+}
+
+/// Why an image has no size to be encoded at.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ScaleRefusal {
+    /// The image has no pixels: its width or its height is 0.
+    Empty,
+    /// `privacy.attachments.max_dimension` could not be read, and original
+    /// quality was not asked for.
+    Unread,
+    /// `privacy.attachments.max_dimension` was read as 0, and original
+    /// quality was not asked for.
+    Zero,
+}
+
+/// The format a re-encoded image is written in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Encoding {
+    /// JPEG: an image without an alpha channel.
+    Jpeg,
+    /// PNG: an image with an alpha channel.
+    Png,
+}
+
+/// Decides the size a re-encoded image is encoded at. `width` and `height`
+/// are the decoded image's, after its orientation was applied;
+/// `max_dimension` is `privacy.attachments.max_dimension` as it was read,
+/// `None` when the read failed; `original_quality` is what
+/// [`super::attachment_action`] was told for the item.
+///
+/// - AT-20: unless original quality was asked for, neither side of the
+///   answer is greater than the bound, and without a bound there is no
+///   answer.
+/// - AT-21: the image keeps its size exactly when original quality was
+///   asked for or neither side is greater than the bound. Otherwise its
+///   long edge becomes the bound and its short edge the whole number
+///   nearest to `short * bound / long`, a half upwards, and at least 1.
+/// - AT-23: `Empty` for an image without pixels, whatever else is given;
+///   then, without original quality, `Unread` for a bound that could not be
+///   read and `Zero` for a bound of 0. No precondition, no panic.
+///
+/// # Errors
+///
+/// The [`ScaleRefusal`] that says why the image is not encoded.
+pub fn scaled_size(
+    width: u32,
+    height: u32,
+    max_dimension: Option<u32>,
+    original_quality: bool,
+) -> (size: Result<Pixels, ScaleRefusal>)
+    ensures
+        size == spec_scaled_size(width, height, max_dimension, original_quality),
+        // AT-23. The three refusals, each exactly when it applies.
+        size == Err::<Pixels, ScaleRefusal>(ScaleRefusal::Empty) <==> width == 0 || height == 0,
+        size == Err::<Pixels, ScaleRefusal>(ScaleRefusal::Unread) <==> width > 0 && height > 0
+            && !original_quality && max_dimension is None,
+        size == Err::<Pixels, ScaleRefusal>(ScaleRefusal::Zero) <==> width > 0 && height > 0
+            && !original_quality && max_dimension == Some(0u32),
+        size matches Ok(to) ==> {
+            // AT-20. Never above the bound, unless original quality was
+            // asked for.
+            &&& !original_quality ==> (max_dimension matches Some(bound) && to.width <= bound
+                && to.height
+                <= bound)
+            // AT-21. Left at its size exactly when nothing asks for less.
+            &&& to.width == width && to.height == height <==> original_quality || (
+            max_dimension matches Some(bound) && width <= bound && height
+                <= bound)
+            // AT-21. Scaled: the long edge is the bound, and the short edge
+            // the nearest whole number of pixels.
+            &&& !original_quality ==> (max_dimension matches Some(bound) ==> (width > bound
+                || height > bound ==> {
+                &&& width >= height ==> to.width == bound && nearest_short(
+                    to.height as int,
+                    height as int,
+                    width as int,
+                    bound as int,
+                )
+                &&& width < height ==> to.height == bound && nearest_short(
+                    to.width as int,
+                    width as int,
+                    height as int,
+                    bound as int,
+                )
+            }))
+        },
+{
+    // A stub (D77): the code and its proof are the verus-prover's. It reads
+    // its arguments so that the build without Verus has no unused one.
+    let _ = (width, height, max_dimension, original_quality);
+    Err(ScaleRefusal::Empty)
+}
+
+/// Decides the format a re-encoded image is written in. `has_alpha` is
+/// whether the decoded image has an alpha channel.
+///
+/// - AT-22: PNG exactly when the image has an alpha channel, JPEG exactly
+///   when it has none.
+/// - AT-23: no precondition, no panic.
+pub fn image_encoding(has_alpha: bool) -> (encoding: Encoding)
+    ensures
+        encoding == spec_image_encoding(has_alpha),
+        // AT-22. PNG with alpha, JPEG without.
+        encoding is Png <==> has_alpha,
+        encoding is Jpeg <==> !has_alpha,
+{
+    // A stub (D77): the code and its proof are the verus-prover's. It reads
+    // its argument so that the build without Verus has no unused one.
+    let _ = has_alpha;
+    Encoding::Jpeg
+}
+
+/// The type a re-encoded image is sent as, which
+/// [`super::neutral_name`] names it by.
+///
+/// - AT-22: an image, of the type of the format it was written in:
+///   `image/jpeg` for JPEG and `image/png` for PNG, so its neutral name is
+///   `image.jpg` or `image.png`.
+/// - AT-23: no precondition, no panic.
+pub fn encoded_as(encoding: Encoding) -> (sniffed: Sniffed)
+    ensures
+        sniffed == spec_encoded_as(encoding),
+        // AT-22. An image of the format's own type.
+        sniffed.stem is Image,
+        encoding is Jpeg ==> sniffed.mime == Some(MimeKey::Jpeg),
+        encoding is Png ==> sniffed.mime == Some(MimeKey::Png),
+{
+    // A stub (D77): the code and its proof are the verus-prover's. It reads
+    // its argument so that the build without Verus has no unused one.
+    let _ = encoding;
+    Sniffed { stem: Stem::File, mime: None }
+}
+
+/// AT-21. The rounding. For an image that is scaled, the short edge the
+/// rule computes meets the literal statement, and it is the only number
+/// that does. It is at least one pixel, no greater than the short edge it
+/// came from, and no greater than the bound. A square stays square.
+pub proof fn lemma_at21_the_rounding(short: int, long: int, bound: int)
+    requires
+        0 < short <= long,
+        0 < bound < long,
+    ensures
+        nearest_short(spec_scaled_short(short, long, bound), short, long, bound),
+        forall|other: int| #[trigger]
+            nearest_short(other, short, long, bound) ==> other == spec_scaled_short(
+                short,
+                long,
+                bound,
+            ),
+        1 <= spec_scaled_short(short, long, bound) <= short,
+        spec_scaled_short(short, long, bound) <= bound,
+        short == long ==> spec_scaled_short(short, long, bound) == bound,
+{
+}
+
+/// AT-20, AT-21. No answer is larger than the image on either side, none
+/// has an empty side, and none turns a wide image into a tall one or a tall
+/// one into a wide one. Unless original quality was asked for, no answer
+/// has a side above the bound. And with original quality the bound is not
+/// looked at.
+pub proof fn lemma_at20_never_larger_never_above_the_bound(
+    width: u32,
+    height: u32,
+    max_dimension: Option<u32>,
+    original_quality: bool,
+)
+    ensures
+        spec_scaled_size(width, height, max_dimension, original_quality) matches Ok(to) ==> {
+            &&& 1 <= to.width <= width
+            &&& 1 <= to.height <= height
+            &&& width >= height ==> to.width >= to.height
+            &&& width <= height ==> to.width <= to.height
+            &&& !original_quality ==> (max_dimension matches Some(bound) && to.width <= bound
+                && to.height <= bound)
+        },
+        spec_scaled_size(width, height, max_dimension, true) == spec_scaled_size(
+            width,
+            height,
+            None,
+            true,
+        ),
+{
+}
+
+/// AT-21. An image turned a quarter turn gets the answer turned: the rule
+/// does not prefer one side.
+pub proof fn lemma_at21_turned(
+    width: u32,
+    height: u32,
+    max_dimension: Option<u32>,
+    original_quality: bool,
+)
+    ensures
+        spec_scaled_size(width, height, max_dimension, original_quality) matches Ok(to)
+            ==> spec_scaled_size(height, width, max_dimension, original_quality) == Ok::<
+            Pixels,
+            ScaleRefusal,
+        >(Pixels { width: to.height, height: to.width }),
+        spec_scaled_size(width, height, max_dimension, original_quality) matches Err(why)
+            ==> spec_scaled_size(height, width, max_dimension, original_quality) == Err::<
+            Pixels,
+            ScaleRefusal,
+        >(why),
+{
+}
+
+/// AT-20. A greater bound never gives a smaller image, on either side.
+pub proof fn lemma_at20_a_greater_bound_gives_no_less(width: u32, height: u32, low: u32, high: u32)
+    requires
+        low <= high,
+    ensures
+        spec_scaled_size(width, height, Some(low), false) matches Ok(small) ==> (spec_scaled_size(
+            width,
+            height,
+            Some(high),
+            false,
+        ) matches Ok(large) && small.width <= large.width && small.height <= large.height),
+{
+}
+
+/// AT-20, AT-21, AT-23 in values, at the default bound of 2048 and at
+/// small ones. 4000 by 3000 becomes 2048 by 1536, and turned, 1536 by 2048.
+/// An image within the bound keeps its size, one at the bound too. 6000 by
+/// 4000 gives 1365.33 and so 1365. 4096 by 2731 gives 1365.5, and the half
+/// goes up. 5 by 3 under a bound of 2 gives 1.2 and so 1, and 4 by 3 gives
+/// 1.5 and so 2. 8 by 4 under a bound of 5 gives 2.5 and so 3: the half
+/// goes up to an odd number too. A strip of 16384 by 1 keeps one row. 5000
+/// by 4999 becomes a square. With original quality the size is the image's
+/// own, read bound or not. Without it an unread bound and a bound of 0
+/// refuse, and an image without pixels is refused first.
+pub proof fn lemma_at21_cases()
+    ensures
+        spec_scaled_size(4000, 3000, Some(2048u32), false) == Ok::<Pixels, ScaleRefusal>(
+            Pixels { width: 2048, height: 1536 },
+        ),
+        spec_scaled_size(3000, 4000, Some(2048u32), false) == Ok::<Pixels, ScaleRefusal>(
+            Pixels { width: 1536, height: 2048 },
+        ),
+        spec_scaled_size(1920, 1080, Some(2048u32), false) == Ok::<Pixels, ScaleRefusal>(
+            Pixels { width: 1920, height: 1080 },
+        ),
+        spec_scaled_size(2048, 2048, Some(2048u32), false) == Ok::<Pixels, ScaleRefusal>(
+            Pixels { width: 2048, height: 2048 },
+        ),
+        spec_scaled_size(6000, 4000, Some(2048u32), false) == Ok::<Pixels, ScaleRefusal>(
+            Pixels { width: 2048, height: 1365 },
+        ),
+        spec_scaled_size(4096, 2731, Some(2048u32), false) == Ok::<Pixels, ScaleRefusal>(
+            Pixels { width: 2048, height: 1366 },
+        ),
+        spec_scaled_size(5, 3, Some(2u32), false) == Ok::<Pixels, ScaleRefusal>(
+            Pixels { width: 2, height: 1 },
+        ),
+        spec_scaled_size(4, 3, Some(2u32), false) == Ok::<Pixels, ScaleRefusal>(
+            Pixels { width: 2, height: 2 },
+        ),
+        spec_scaled_size(8, 4, Some(5u32), false) == Ok::<Pixels, ScaleRefusal>(
+            Pixels { width: 5, height: 3 },
+        ),
+        spec_scaled_size(16384, 1, Some(2048u32), false) == Ok::<Pixels, ScaleRefusal>(
+            Pixels { width: 2048, height: 1 },
+        ),
+        spec_scaled_size(5000, 4999, Some(2048u32), false) == Ok::<Pixels, ScaleRefusal>(
+            Pixels { width: 2048, height: 2048 },
+        ),
+        spec_scaled_size(4000, 3000, Some(2048u32), true) == Ok::<Pixels, ScaleRefusal>(
+            Pixels { width: 4000, height: 3000 },
+        ),
+        spec_scaled_size(4000, 3000, None, true) == Ok::<Pixels, ScaleRefusal>(
+            Pixels { width: 4000, height: 3000 },
+        ),
+        spec_scaled_size(4000, 3000, None, false) == Err::<Pixels, ScaleRefusal>(
+            ScaleRefusal::Unread,
+        ),
+        spec_scaled_size(4000, 3000, Some(0u32), false) == Err::<Pixels, ScaleRefusal>(
+            ScaleRefusal::Zero,
+        ),
+        spec_scaled_size(0, 3000, Some(2048u32), true) == Err::<Pixels, ScaleRefusal>(
+            ScaleRefusal::Empty,
+        ),
+        spec_scaled_size(0, 3000, None, false) == Err::<Pixels, ScaleRefusal>(ScaleRefusal::Empty),
+{
+}
+
+/// AT-22 in values. An image with an alpha channel is written as PNG and
+/// sent as `image.png`; one without is written as JPEG and sent as
+/// `image.jpg`.
+pub proof fn lemma_at22_formats()
+    ensures
+        spec_image_encoding(true) == Encoding::Png,
+        spec_image_encoding(false) == Encoding::Jpeg,
+        spec_encoded_as(Encoding::Png) == (Sniffed { stem: Stem::Image, mime: Some(MimeKey::Png) }),
+        spec_encoded_as(Encoding::Jpeg) == (Sniffed {
+            stem: Stem::Image,
+            mime: Some(MimeKey::Jpeg),
+        }),
+        spec_neutral(spec_encoded_as(spec_image_encoding(true))) == "image.png"@,
+        spec_neutral(spec_encoded_as(spec_image_encoding(false))) == "image.jpg"@,
+{
+}
+
+} // verus!

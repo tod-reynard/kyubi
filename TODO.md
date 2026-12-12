@@ -1070,7 +1070,48 @@ What M6 built is under Done. What is left of the rules in
     a name `check_typed` flags is sent only with the confirmation. A
     name of only white space still goes today. Whether the core also
     refuses that, and bounds the length (the generator's DN-3 says 64
-    bytes; a typed name has no bound), is the specifier's to propose;
+    bytes; a typed name has no bound), is the specifier's to propose.
+
+    Specified on 2026-12-12 by the verus-specifier (M6 task 2B), not yet
+    proved and not yet called: DN-9 to DN-13
+    ([verification.md §5](docs/verification.md#5-device-name-generator)),
+    in the frozen-spec commit "Freeze the spec of the typed device name
+    (DN-9 to DN-13)". `typed_permit` answers a permit that holds the
+    name, or why the name is not sent, from the name as typed,
+    `check_typed`'s avoid list and the name the user confirmed: never an
+    empty name, a name of white space alone or one of more than 64 bytes
+    of UTF-8, and a flagged name only when the user confirmed that very
+    name. The white-space set and the bound are the specifier's
+    proposals, and the readings are
+    [Q261](docs/open-questions.md#for-the-user).
+
+    Open for the verus-prover (plan task 3A): the body of
+    `typed_permit`, a stub that answers `Empty`, and the proofs of
+    `lemma_dn11_the_bound` and `lemma_dn13_cases`, with the mutants the
+    ledger entry plans.
+
+    Open for the shell (plan task 4C): `rename_step` asks `typed_permit`
+    for every rename command and refuses nothing itself,
+    `Client::rename_device` is called only with the permit and sends
+    `permit.name()`, and the rename command carries the name the user
+    confirmed in place of a yes or no, as "When the shell asks" says
+    there. What waits on Q261: the call itself, since `typed_permit`
+    refuses by the two proposals too, and a call would build them into
+    what kyubi sends. Until the owner answers its parts (1) and (2),
+    `rename_step` keeps its own refusal of the empty name.
+
+    Open, by neither Verus role
+    ([D77](docs/architecture.md#decision-records)): the independent test
+    in `kyubi-matrix`, its expected values written from
+    [privacy-and-security.md](docs/privacy-and-security.md#user-agent-and-device-display-names),
+    D23 and this item and not from the specification functions: the
+    empty name; names of each of the 25 `White_Space` characters alone
+    and mixed, and of a zero-width space; names of 64 and 65 bytes, in
+    ASCII and in characters of two, three and four bytes; a flagged name
+    with no confirmation, with its own and with another name's; a name
+    no entry flags; and that the name sent is the name typed, byte for
+    byte;
+
   - `local_names` reads the host name and the OS user name from what
     every process is given: `COMPUTERNAME` and `USERNAME` on Windows
     (the NetBIOS name, at most 15 characters),
@@ -1080,13 +1121,16 @@ What M6 built is under Done. What is left of the rules in
     through the OS (`GetComputerNameExW` and `GetUserNameW` in
     `kyubi-platform`, `gethostname` and `getpwuid_r` on Unix) needs a
     dependency change;
+
   - the chosen name is not kept as the account's `privacy.device_name`
     ([configuration.md](docs/configuration.md)), which no settings group
     declares yet, and an onboarding login cannot take a name;
+
   - a live check of the dialog through `kyubi-ctl` against the harness,
     and the E2EE scenario's device-names steps
     ([testing-and-automation.md](docs/testing-and-automation.md#e2ee-scenarios)):
     that a rename reaches tuwunel, and that `GET /devices` shows it;
+
   - [Q12](docs/open-questions.md#settled-by-a-test-or-prototype) waits
     for an OAuth login.
 
@@ -1498,6 +1542,50 @@ What M6 built is under Done. What is left of the rules in
       ("Attachments: what is left"). Done when both are specified and
       verified in `kyubi-core` with their ledger entries, and
       `kyubi-media`'s re-encode takes size and format from them alone.
+
+      Specified on 2026-12-12 by the verus-specifier (M6 task 2B), not
+      yet proved and not yet called: AT-20 to AT-23
+      ([verification.md §17](docs/verification.md#17-attachment-decisions)),
+      in the frozen-spec commit "Freeze the spec of the size and format of a re-encoded image (AT-20 to AT-23)".
+      `scaled_size` answers the size, or a refusal, from the width, the
+      height, the bound as it was read and whether original quality was
+      asked for: an image within the bound keeps its size, and any other
+      gets the bound as its long edge and the nearest whole pixel, a
+      half upwards and at least 1, as its short edge; a bound that could
+      not be read, or of 0, refuses the image. `image_encoding` answers
+      PNG for an image with an alpha channel and JPEG otherwise, and
+      `encoded_as` the type the output is sent as. The readings are
+      [Q260](docs/open-questions.md#for-the-user), which also asks for
+      the JPEG quality, which no design document gives.
+
+      Open for the verus-prover (plan task 3A): the bodies of
+      `scaled_size`, `image_encoding` and `encoded_as`, stubs that
+      answer `Empty`, JPEG and a file without a type, and the proofs of
+      the six lemmas the ledger entry names, with the mutants it plans.
+
+      Open for the shell (plan task 5C): `kyubi-media`'s re-encode asks
+      the three functions as "When the shell asks" says there, where it
+      stops with `MediaError::Undecided` today. What a call would build
+      into behaviour, and so waits on Q260: the rounding of the short
+      edge; that a bound that could not be read, or of 0, refuses the
+      image; and PNG for a lossy WebP image with an alpha channel, where
+      the design's sentence says JPEG. The call also needs the JPEG
+      quality, which no document gives. That an image within the bound
+      keeps its size, and that a larger one gets the bound as its long
+      edge unless original quality was asked for, is the design's and
+      rests on none of them.
+
+      Open, by neither Verus role
+      ([D77](docs/architecture.md#decision-records)): the independent
+      test in `kyubi-media`, its expected values written from
+      [privacy-and-security.md](docs/privacy-and-security.md#images) and
+      this item and not from the specification functions: every width
+      and height up to 40 under every bound up to 40, read and not, with
+      and without original quality, against the quotient worked out in
+      exact fractions, and the same for sides around 16,384 and around
+      the largest a side can be; the section's cases; both formats; and
+      through the real decoder and encoder, that the output has exactly
+      the size answered and the format answered.
 
 - [ ] The draft's mentions and the order of `escape`, for the
       verus-prover and then a shell task. Specified 2026-12-07 by the
@@ -3433,6 +3521,60 @@ What is left:
       the other user, asked before a request is sent or accepted. Done
       when it verifies and a test shows a request between two local
       accounts refused.
+
+      Specified on 2026-12-12 by the verus-specifier (M6 task 2B), not
+      yet proved and not yet called: KV-13 to KV-16
+      ([verification.md §25](docs/verification.md#25-verification-actions)),
+      in the frozen-spec commit "Freeze the spec of the refusal to
+      verify between own accounts (KV-13 to KV-16)". `party` says who
+      the other user is, from the account's user ID, the other user's
+      and the user IDs of the user's own accounts as the shell read
+      them: the account's own user, another of the user's accounts,
+      anyone else, or a user kyubi cannot place because the list could
+      not be read. `request_permit` issues a permit for the account's
+      own user and for anyone else, and for no other user while the list
+      cannot be read. `permits_with` and `allowed_with` leave a flow
+      with another of the user's accounts `Cancel` alone. Which accounts
+      the list holds, and what a locked account does to it, is
+      [Q258](docs/open-questions.md#for-the-user); whether `Cancel`
+      stays and whether such a request is shown is
+      [Q259](docs/open-questions.md#for-the-user). The properties are on
+      the high-stakes list, so the owner reads the four functions'
+      top-level `ensures`.
+
+      Open for the verus-prover (plan task 3A): the bodies of `party`,
+      `request_permit`, `allowed_with` and `permits_with`, stubs that
+      answer `Unread`, no permit, the empty set and `false`, and the
+      proofs of the lemmas the ledger entry names, with the mutants it
+      plans.
+
+      Open for the shell (plan task 4C): the actor asks `request_permit`
+      before each call an outgoing request makes, and `party` then
+      `permits_with` before each command of a flow, and the panel asks
+      `allowed_with`, as "When the shell asks" says there. What a call
+      would build into behaviour, and so waits on the owner: which
+      accounts the list the actor passes holds, the profile's or every
+      profile's; that a locked account makes the list count as not
+      read; that a list that was not read refuses every other user;
+      and that user IDs compare byte for byte, all four Q258's; and
+      that a request from another of the user's accounts is shown and
+      takes `Cancel` alone, which is Q259's. The refusal of a request
+      between two unlocked accounts of one profile rests on none of
+      them.
+
+      Open, by neither Verus role
+      ([D77](docs/architecture.md#decision-records)): the independent
+      test in `kyubi-matrix`, its expected values written from
+      [accounts-and-crypto.md](docs/accounts-and-crypto.md#cross-verifying-own-accounts-optional-off)
+      and this item and not from the specification functions: every
+      account and other user out of four user IDs, two of them differing
+      in the case of one letter, against every list of up to three of
+      them and a list that was not read, by a search of the standard
+      library; and every step, action and party against the table of
+      KV-1 with the rows of an own account written out. Beside it the
+      actor tests the plan names: a request between two local accounts
+      refused with nothing sent, and a request from one taking `Cancel`
+      alone.
 
 - [ ] Verification with a user who shares no DM room
       ([Q124](docs/open-questions.md#waiting-on-upstream)). A request
