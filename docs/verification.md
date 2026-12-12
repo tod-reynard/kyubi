@@ -624,15 +624,16 @@ things were settled by running them:
   the crate boundary (run in a scratch crate against `kyubi-socks` and
   `kyubi-core`, 2026-12-07). The crate is still gated on its own.
 - `just verify` runs the gate on `kyubi-settings` and `kyubi-media`
-  after the two verified crates, so `just quick` does: cold, in a
-  worktree's own `target/quick`, the first took 2 min 37 s (120 crates
-  through the Verus driver) and the second 49 s (84 crates), and the
-  directory grew by about 0.3 GB (one Windows machine beside other
-  builds, 2026-12-07). `kyubi-matrix` and `kyubi-tor` pull matrix-sdk
-  and arti through the driver, which this machine does not build
-  ([D76](architecture.md#decision-records)); `just verify-heavy` runs
-  their gate, and only CI's `verify` job runs that. It had not run when
-  this was written.
+  after the two verified crates, and `just quick` does when the island
+  or `kyubi-core` changed ([D83](architecture.md#decision-records)):
+  cold, in a worktree's own `target/quick`, the first took 2 min 37 s
+  (120 crates through the Verus driver) and the second 49 s (84 crates),
+  and the directory grew by about 0.3 GB (one Windows machine beside
+  other builds, 2026-12-07). `kyubi-matrix` and `kyubi-tor` pull
+  matrix-sdk and arti through the driver, which this machine does not
+  build ([D76](architecture.md#decision-records)); `just verify-heavy`
+  runs their gate, and only CI's `verify` job runs that. It had not run
+  when this was written.
 - An island crate sets `fmt-as-rust = true`. `cargo verus fmt` gives
   every file of a `verify = true` crate to verusfmt, which lays out
   ordinary Rust a little differently from rustfmt (it removed the blank

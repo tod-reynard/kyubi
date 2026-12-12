@@ -37,6 +37,7 @@ Milestones M0–M5 are implemented and M6 is in progress (see
 | `fuzz/` | The fuzz targets, a third workspace on the nightly toolchain (`just fuzz`) |
 | `scripts/sweep.py` | Deletes build output cargo no longer uses (`just sweep`) |
 | `scripts/quick-target.sh`, `scripts/quick-seed.py` | Name the worktree's own target directory for `just quick`, and seed a new one from the main checkout's registry-crate units; `scripts/quick-target-test.sh` tests both (`just quick-target-test`) |
+| `scripts/quick-plan.py` | Chooses the cargo stages of `just quick` and the files of `just fast`'s format check from the changes since the merge base with `origin/master` (D83); `scripts/quick-plan-test.py` tests it (`just quick-plan-test`) |
 | `scripts/ctl-fetch.sh` | Installs CI's Windows automation build of a pushed commit for a live session (`just ctl-fetch`; its download untested as of 2026-12-06) |
 | `REUSE.toml`, [LICENSES/](../LICENSES/) | REUSE licence metadata and texts |
 | `.github/workflows/ci.yml` | CI for Windows and Linux (macOS nightly, in `ci-macos.yml`), run by GitHub Actions on every push to `master` and to a `ci/*` branch; its `gate` job decides whether a commit may reach `origin/master` (D76) |
@@ -56,19 +57,60 @@ checks (D25), are in
   the skill mirror.
 - `just md-check` runs `rumdl check .` and enforces the 22,000-byte cap
   on [AGENTS.md](../AGENTS.md).
-- `just quick` runs `md-check`, `skills-check`, `reuse`, `fmt-check`,
-  then clippy on both workspaces with warnings denied, `verify`
-  (`cargo verus verify` with `--no-cheating` on `kyubi-core`,
-  `kyubi-socks`, and the island crates `kyubi-settings` and
-  `kyubi-media`, then `scripts/verus-api-check.py`, D75) and `erasure`
-  (plain `cargo build` of both verified crates), all in the worktree's
-  own `target/quick` (`scripts/quick-target.sh`; `KYUBI_QUICK_TARGET`
-  names another). A new worktree's first run seeds it from the main
-  checkout's units of the registry crates, never its units of kyubi's
-  crates (`scripts/quick-seed.py`, Q156), and sweeps it once a day.
+- `just fast` (D83) runs what builds nothing: `md-check`,
+  `skills-check`, `reuse`, `fmt-check-changed` (the format check
+  narrowed to the Rust files changed since the merge base with
+  `origin/master`: `cargo fmt --check` on each changed crate formatted
+  as Rust, verusfmt on each changed file of `kyubi-core` and
+  `kyubi-socks`; the whole `fmt-check` when a formatter setting, the
+  toolchain, a workspace manifest or the justfile changed) and
+  `api-check` (`scripts/verus-api-check.py`, D75). Use it while
+  iterating.
+- `just quick` (D76, D83) runs `just fast`, then only the cargo stages
+  that the branch's changes can affect, as `scripts/quick-plan.py`
+  chooses them against the merge base of `HEAD` with `origin/master`
+  (committed, staged, unstaged and untracked files; it prints each stage
+  with the reason it runs or is skipped): clippy on the root workspace
+  if its crates or build configuration changed, clippy on `tor/`
+  likewise, `just verus <crate>` (`cargo verus verify` with
+  `--no-cheating`) for each crate of the justfile's `verified` list
+  (`kyubi-core`, `kyubi-socks`, and the island crates `kyubi-settings`
+  and `kyubi-media`) whose sources, or a path dependency's, changed, and
+  `just erase <crate>` (the plain `cargo build`) for `kyubi-core` and
+  `kyubi-socks` likewise. The justfile, the `quick` scripts,
+  `rust-toolchain.toml`, `.cargo/`, a path nobody classified, or no
+  merge base runs every stage; documentation, CI, the other scripts and
+  the test runner's `.config/nextest.toml` run none and no cargo.
+  `just quick-all` runs every stage and the whole format check. Every
+  stage builds in the worktree's own `target/quick`
+  (`scripts/quick-target.sh`; `KYUBI_QUICK_TARGET` names another). A new
+  worktree's first run that builds seeds it from the main checkout's
+  units of the registry crates, never its units of kyubi's crates
+  (`scripts/quick-seed.py`, Q156), and sweeps it once a day.
+  `KYUBI_QUICK_BASE` names another base ref than `origin/master`, to
+  time or show one change on top of a commit of one's own. Leave it
+  unset for the gate before a commit: with a later base, the branch's
+  earlier commits count as unchanged and their stages are skipped.
+  `just quick-plan-test` checks the choice of stages and files, and
   `just quick-target-test` proves in a throwaway repository that a
   shared directory leaks results across worktrees while per-worktree
-  directories do not; CI's verify jobs run it.
+  directories do not; CI's verify jobs run both.
+- `just verify` runs `just verus` on every crate of `verified`, then
+  `just api-check`; `just erasure` runs `just erase` on `kyubi-core` and
+  `kyubi-socks`. CI and `just check` run both whole.
+- *Measured 2026-12-12* (D83 has the tables), on a Windows development
+  machine shared with other builds, in a warm `target/quick`: the old
+  `just quick`, every stage whatever changed, took 3 min 53 s with
+  nothing changed, 4 min 28 s after a `kyubi-ui` file changed and 7 min
+  51 s after a `kyubi-core` file did, two to three minutes of each in
+  the format check over every file. The change-aware recipes took 15 to
+  20 s for `just fast`, and for `just quick` 15 s with nothing changed,
+  47 s after a `kyubi-ui` change, 1 min 21 s after a `kyubi-socks`
+  change and 6 min 19 s after a `kyubi-core` change, most of that Verus
+  proving the core again. REUSE is most of what remains of `just fast`
+  (9 to 37 s). A new worktree's first run that builds still seeds
+  `target/quick` (about 2 minutes) and builds kyubi's crates (about 11
+  minutes for every stage).
 - `just check` runs, in order: `sweep` (deletes build output in
   `target/`, `tor/target/` and every worktree's `target/quick/` unused
   for 72 hours, under cargo's own lock), `md-check`, `skills-check`,

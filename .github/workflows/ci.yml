@@ -66,10 +66,10 @@ jobs:
           workspaces: |
             . -> target
             tor -> target
-          # A Windows debug target directory runs to tens of GB (debug
-          # info in .pdb files); saving it ran 45 minutes and failed the
-          # job on 2026-12-02. Windows keeps only the cargo registry.
-          cache-targets: ${{ runner.os != 'Windows' }}
+          # Windows caches its targets too since D83 (2026-12-12): rust-cache
+          # keeps only the dependencies' units, not the workspace members' or
+          # the test binaries. On 2026-12-02 a Windows save ran 45 minutes
+          # and failed the job; D83 has the sizes and save times since.
           # A run restores only its own branch's caches and the default
           # branch's, so caches saved by `ci/*` runs would serve nobody and
           # evict master's from the 10 GB the repository gets.
@@ -94,15 +94,22 @@ jobs:
         run: .github/scripts/linux-deps.sh
       - if: runner.os == 'Windows'
         run: choco install nasm --no-progress
+      # Line tables only on Windows, tor/ included: the root's dev profile
+      # already gives its crates line tables and its dependencies none, and
+      # tor/ has no dev profile. Backtraces keep file and line, and the
+      # cached dependencies stay small (D83).
+      - if: runner.os == 'Windows'
+        shell: bash
+        run: echo CARGO_PROFILE_DEV_DEBUG=line-tables-only >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: |
             . -> target
             tor -> target
-          # A Windows debug target directory runs to tens of GB (debug
-          # info in .pdb files); saving it ran 45 minutes and failed the
-          # job on 2026-12-02. Windows keeps only the cargo registry.
-          cache-targets: ${{ runner.os != 'Windows' }}
+          # Windows caches its targets too since D83 (2026-12-12): rust-cache
+          # keeps only the dependencies' units, not the workspace members' or
+          # the test binaries. On 2026-12-02 a Windows save ran 45 minutes
+          # and failed the job; D83 has the sizes and save times since.
           # A run restores only its own branch's caches and the default
           # branch's, so caches saved by `ci/*` runs would serve nobody and
           # evict master's from the 10 GB the repository gets.
@@ -122,7 +129,9 @@ jobs:
   # answer to a rustc command line of 39,141 characters, past Windows' 32,767
   # (TODO.md, "verify-heavy on Windows"). Then the test that
   # `just quick`, which builds Verus and clippy locally, gives each git
-  # worktree its own target directory and result (scripts/quick-target-test.sh).
+  # worktree its own target directory and result (scripts/quick-target-test.sh),
+  # and the test that `just fast` and `just quick` check what a change can
+  # affect (scripts/quick-plan-test.py, D83).
   verify:
     strategy:
       fail-fast: false
@@ -153,6 +162,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: just verify-heavy
       - run: just quick-target-test
+      - run: just quick-plan-test
 
   # The end-to-end tiers on Linux: T0, then T1a against the pinned tuwunel,
   # run natively (docs/testing-and-automation.md, Tiers). The job fails if a
@@ -230,13 +240,14 @@ jobs:
     runs-on: windows-2025
     env:
       KYUBI_HARNESS_DISTRO: Ubuntu-24.04
+      # As in the Windows test job (D83).
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: choco install nasm --no-progress
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # The Windows debug target directory is too large to cache (lint).
-          cache-targets: false
+          # Targets cached as in lint (D83).
           save-if: ${{ github.ref == 'refs/heads/master' }}
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:

@@ -2100,7 +2100,7 @@ audit found they caused most of the correct Rust rewritten for the tool
 (the core's 342 `while` loops among it). Code already shaped by the flag
 stays as it is until a change touches it.
 
-### D76. CI gates only pushes to origin/master; `just quick` gates every commit (accepted)
+### D76. CI gates only pushes to origin/master; `just quick` gates every commit (accepted; per-commit gate amended by D83 on 2026-12-12)
 
 The owner chose it on 2026-12-12; it supersedes D72. Every commit runs
 `just fmt` and then `just quick` (for documentation alone, the Markdown,
@@ -2260,6 +2260,152 @@ Reason: the owner's choices. `j` moves down and `k` up from what the
 user sees, without the jump to the oldest loaded row that made the
 navigator's rule wrong for a timeline; and a page's two messages may
 arrive in either order.
+
+### D83. `just quick` runs only the checks a change can affect, `just fast` builds nothing, and CI caches Windows targets (accepted)
+
+The owner chose it on 2026-12-12; it amends D76, whose rule that every
+commit runs `just quick` stands with `just quick` made change-aware. The
+owner's intent: `just quick` should be almost instant, so that agents
+iterate as with a language server. `just fast` runs what builds nothing:
+Markdown, the skill mirror, REUSE, the format check of the Rust files
+changed since the merge base with `origin/master`, and the Verus API
+scan (D75); agents run it while iterating. `just quick` runs `just fast`
+and then only the cargo stages that the branch's changes since that
+merge base can affect, counting committed, staged, unstaged and
+untracked files: clippy on the root workspace or on `tor/` when its
+crates or build configuration changed, `cargo verus verify` on each
+verified crate whose sources or path dependencies changed (a
+`kyubi-core` change gates `kyubi-core`, `kyubi-settings` and
+`kyubi-media`), and the erasure build of `kyubi-core` or `kyubi-socks`
+when it changed. A change to the justfile, the toolchain pin, `.cargo/`
+or the scripts that choose and build the stages runs every stage, and so
+does a path nobody classified or a missing merge base; documentation, CI
+and the other scripts run no cargo. `just quick-all` runs every stage.
+`origin/master` is the base because CI passed every tree on it (D76).
+`scripts/quick-plan.py` chooses and prints each stage with its reason;
+`just quick-plan-test` checks its rules, and the rules are listed in
+[development.md](development.md#just-recipes). `CARGO_BUILD_WARNINGS`,
+each worktree's own `target/quick`, its seeding and `--workspace` stay
+as they were.
+
+The format check of `just fast` is narrowed the same way, a step beyond
+the request: over every file it took 111 to 196 s of each run below,
+almost all of it verusfmt over `kyubi-core`'s 120 files (2 to 4 s a
+file). It runs `cargo fmt --check` on each changed crate formatted as
+Rust and verusfmt on each changed file of `kyubi-core` or `kyubi-socks`,
+which is what `cargo verus fmt --check` runs, narrowed (cargo-verus's
+`plan_formatting`, read at Verus `1ce6a59`); a change to a formatter
+setting, the toolchain, a workspace manifest or the justfile, or no
+merge base, runs the whole `just fmt-check`. CI's `fmt` job and
+`just check` still run the whole check.
+
+*Measured 2026-12-12* on a Windows development machine shared with other
+agents' builds, so each figure varies by tens of percent between runs:
+every stage of the old `just quick` apiece, in a new worktree's own
+`target/quick` at master `364343b`.
+
+| Round | Whole | Markdown, skills, REUSE, format, API scan | Cargo stages |
+|---|---|---|---|
+| first run, seeded (seed 123 s) | 16 min 56 s | 233 s, of which the format check 196 s | 660 s: clippy 129 s and 15 s, Verus 311, 65, 57 and 37 s, erasure 40 and 6 s |
+| again, nothing changed | 3 min 53 s | 148 s (format 111 s, REUSE 28 s) | 85 s |
+| after touching a `kyubi-ui` file | 4 min 28 s | 184 s (format 135 s, REUSE 37 s) | 84 s, root clippy 21 s of it |
+| after touching a `kyubi-core` file | 7 min 51 s | 141 s (format 129 s) | 330 s: Verus on `kyubi-core` 228 s, root clippy 46 s |
+
+Of the format check, `cargo verus fmt --check` on the root workspace
+took 126 s and plain `cargo fmt --check --all` 11 s. REUSE took 9 to 37
+s whole, and `reuse lint-file` on three files no less, since most of it
+is starting the tool and reading the project.
+
+The new recipes, the same day and machine, in the same warm
+`target/quick`, each against the commit that brought them
+(`KYUBI_QUICK_BASE=HEAD`), with a comment line added to one file and
+removed again:
+
+| Change | `just fast` | `just quick` | Stages run |
+|---|---|---|---|
+| none | 20 s | 15 s | none |
+| a `kyubi-ui` file | 16 s | 47 s | root clippy |
+| a `kyubi-core` file | 15 s | 6 min 19 s | root clippy, Verus on `kyubi-core` (3,595 verified), `kyubi-settings` and `kyubi-media`, `kyubi-core`'s erasure |
+| a `kyubi-socks` file | 15 s | 1 min 21 s | tor clippy, Verus on `kyubi-socks` (124 verified), its erasure |
+
+REUSE is most of what is left of `just fast` (9 to 37 s); Markdown takes
+2 to 6 s, the skill mirror and the API scan a second or two each. A
+change to `kyubi-core` stays slow because Verus proves the whole crate
+again. Each gate was seen to fail the same day: a misformatted line in a
+`kyubi-ui` file and in a `kyubi-core` file failed `just fast` (through
+`cargo fmt` and through verusfmt), an unused variable in a `kyubi-ui`
+file failed `just quick` in root clippy, and a false `ensures` in
+`kyubi-socks` failed it in Verus.
+
+`just fmt`, which comes before `just quick`, still formats every file:
+218 s on a tree with nothing to format, the same day and machine. It is
+now most of what a commit outside `kyubi-core` waits for, and narrowing
+it like the check is an open item in
+[TODO.md](../TODO.md#testing-and-automation).
+
+`just quick` runs no `cargo doc`, so a rustdoc lint (denied through
+`CARGO_BUILD_WARNINGS` in CI's lint job) is first seen in CI; one was,
+on 2026-12-12. Measured the same day in the same `target/quick`, with
+clippy's flags (`--workspace --no-deps --all-features`): on the root
+workspace the first run took 7 min 2 s, a run with nothing changed 20 s,
+after touching a `kyubi-ui` file 28 s and after touching a `kyubi-core`
+file 1 min 46 s; on `tor/` the first run took 2 min 30 s and a run after
+touching a `kyubi-socks` file 51 s; the HTML takes 117 MB. It is left
+out of `just quick`: it would add more than half again to the common
+`kyubi-ui` commit for a lint that fires rarely, and CI's lint job
+catches it before the feature reaches `origin/master`, at the cost of
+one more CI run at landing.
+
+Reason: the owner's intent, and the numbers. Most of a warm run went to
+checks a change could not affect: the format check of unchanged files
+and the cargo stages of crates nobody touched. A stage that has nothing
+to rebuild still costs seconds to a minute here, and the format check
+over every file costs two to three minutes on every run. CI checks every
+stage of the finished feature before it reaches `origin/master` (D76),
+so a stage skipped locally is checked before it matters.
+
+CI's Windows lint, test and gui-windows jobs cached only the cargo
+registry from 2026-12-02, when a Windows target save ran 45 minutes and
+failed a job, and took 10 min 27 s to 13 min 35 s (lint), 13 min 25 s to
+17 min 8 s (test) and 15 min 2 s to 21 min 8 s (gui-windows) in the four
+green runs of 2026-12-12 before this, against 1 min 33 s to 1 min 59 s
+for Linux's cached lint job. They now cache their target directories
+too: rust-cache keeps only the dependencies' units, not the workspace
+members' or the test binaries. The Windows test and gui-windows jobs
+build with `CARGO_PROFILE_DEV_DEBUG=line-tables-only`, which changes
+nothing for the root workspace (its dev profile gives its crates line
+tables and its dependencies none, which the variable does not override)
+and gives `tor/`, which has no dev profile, line tables in place of full
+debug info. Cargo documents line tables as the least debug information
+that still gives backtraces their file names and line numbers
+([Cargo Book, Profiles, `debug`](https://doc.rust-lang.org/cargo/reference/profiles.html#debug),
+read 2026-12-12); no backtrace from these jobs was captured to check it.
+
+*Measured 2026-12-12* on the scratch branch `ci/check-speed`, with
+Windows caches saved there for the purpose (run 49002878931, a commit
+removed before landing). The first attempt saved the caches, the rerun
+restored them as exact matches and saved nothing:
+
+| Windows job | Before (four green runs) | Saving the cache | From the cache |
+|---|---|---|---|
+| lint | 10 min 27 s to 13 min 35 s | 10 min 23 s; save 71 s; target 2.6 GB on disk, cache 0.93 GiB | 4 min 10 s; restore 75 s |
+| test | 13 min 25 s to 17 min 8 s | 20 min 9 s; save 97 s; target 8.3 GB, cache 1.37 GiB | 7 min 30 s; restore 80 s |
+| gui-windows | 15 min 2 s to 21 min 8 s | 18 min 1 s; save 117 s; target 4.8 GB, cache 1.24 GiB | 10 min 14 s; restore 55 s |
+
+The tip that lands, without the temporary save, passed every job on
+`ci/check-speed` (run 49008056389) with no Windows target cached: lint
+13 min 39 s, test 16 min 49 s, gui-windows 19 min 2 s. A run's slowest
+job went from gui-windows at 15 to 21 minutes to gui-windows at about 10
+and the Windows verify job at 6 to 9, which caches nothing. The three
+Windows caches take 3.5 GiB of the 10 GB GitHub gives the repository,
+where the registry-only ones took 0.8 GiB. The repository was already at
+the limit (10.1 GiB in 15 caches before the measurement), and GitHub
+evicts the least recently used past it: during the measurement it
+evicted the nightly macOS caches, the a11y-linux one and
+release-check's. Once master's caches are saved, master's own come to
+about 9.2 GiB, so the caches of the workflows that run less often will
+keep being evicted, and those runs build cold
+([Q278](open-questions.md#for-the-user)).
 
 ### D84. An independent mutation pass replaces the prover's mutant runs (accepted)
 

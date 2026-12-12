@@ -3114,7 +3114,9 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | `just verify` | `cargo verus verify` with `--no-cheating` on `kyubi-core`, `kyubi-socks` and, since 2026-12-07, the island crates `kyubi-settings` and `kyubi-media` ([verification.md](verification.md#ci)) | Verus release |
 | `just verify-heavy` | the same gate on the island crates `kyubi-matrix` and `kyubi-tor`, whose graphs hold matrix-sdk and arti; CI's `verify` job runs it, `just quick` and `just check` do not; not run anywhere as of 2026-12-07 ([verification.md](verification.md#verified-islands)) | Verus release |
 | `just check` | `sweep`, `md-check`, `skills-check`, `reuse`, format check, `lint`, `deny`, `test`, `verify`, `erasure`: every job of `ci.yml` but `e2e`, here; since 2026-12-06 for reproducing a CI failure, not before each commit | all of the above |
-| `just quick` | the local checks before a commit goes to CI ([What an agent runs before committing](#what-an-agent-runs-before-committing)): `md-check`, `skills-check`, `reuse`, format check, clippy on both workspaces with warnings denied, `verify`, `erasure`, all built into the worktree's own `<worktree>/target/quick` (`scripts/quick-target.sh`; `KYUBI_QUICK_TARGET` names another; one directory per worktree since 2026-12-07), which a new worktree's first run seeds with the main checkout's units of the registry crates (`scripts/quick-seed.py`, [Q156](open-questions.md#for-the-user)), swept first once a day; exists since 2026-12-06 | toolchain, Verus |
+| `just fast` | the checks that build nothing, while iterating (D83): `md-check`, `skills-check`, `reuse`, the format check of the Rust files changed since the merge base with `origin/master` (`fmt-check-changed`), `api-check`; exists since 2026-12-12 | toolchain, verusfmt |
+| `just quick` | the local checks before each commit ([What an agent runs before committing](#what-an-agent-runs-before-committing)): `just fast`, then of clippy on both workspaces with warnings denied, `verify` and `erasure` only the stages the changes since the merge base with `origin/master` can affect (`scripts/quick-plan.py`, D83, since 2026-12-12; `just quick-all` runs every stage), all built into the worktree's own `<worktree>/target/quick` (`scripts/quick-target.sh`; `KYUBI_QUICK_TARGET` names another; one directory per worktree since 2026-12-07), which a new worktree's first run seeds with the main checkout's units of the registry crates (`scripts/quick-seed.py`, [Q156](open-questions.md#for-the-user)), swept first once a day; exists since 2026-12-06 | toolchain, Verus |
+| `just quick-plan-test` | checks which cargo stages and which files' format check `just quick` and `just fast` choose for fixed lists of changed paths, and which paths count as changed in a throwaway git repository (`scripts/quick-plan-test.py`, D83); CI's verify jobs run it; exists since 2026-12-12 | toolchain, git |
 | `just quick-target-test` | shows in a throwaway repository with two worktrees that one shared target directory gives a worktree the other's clippy result, and that `just quick`'s directory per worktree gives each its own ([One target directory per worktree](#one-target-directory-per-worktree)); CI's verify jobs run it; exists since 2026-12-07 | toolchain, git |
 | `just ctl-fetch [<commit>]` | downloads ci.yml's Windows automation build of a pushed commit and installs it in `target/kyubi-ctl/bin/dev/` ([CI-built binaries for live sessions](#ci-built-binaries-for-live-sessions)); exists since 2026-12-06 | `gh`, logged in; Windows |
 | `just e2e [--tier ..] [--server ..] [--scenario ..] [--keep]` | the [tiers](#tiers); writes `target/e2e/summary.json` with `SKIPPED` entries | for T1a, T1b and T2: the tuwunel binary on Linux, or the dedicated WSL2 distribution on Windows ([Q81](open-questions.md#for-the-user)); Docker on Linux for the Synapse and MAS tests |
@@ -3237,7 +3239,8 @@ rule does not filter loopback
 ### CI as the gate
 
 **Decided** ([D76](architecture.md#decision-records), 2026-12-12,
-superseding D72 of 2026-12-06). `just quick` gates every commit
+superseding D72 of 2026-12-06). `just quick`, change-aware since
+[D83](architecture.md#decision-records), gates every commit
 ([below](#what-an-agent-runs-before-committing)); CI on GitHub gates
 only a push to `origin/master`. During the work a full CI run is the
 agent's call: it pushes to a scratch branch `ci/<task>` when it wants
@@ -3393,17 +3396,28 @@ live, and moved to master after.
 
 ### What an agent runs before committing
 
-**Decided** with [D76](architecture.md#decision-records), consistent
-with [AGENTS.md](../AGENTS.md#committing): `just fmt`, then the local
-checks for the change, and commit only when they pass; no commit waits
-for CI, which runs everything else before a finished feature reaches
-`origin/master` ([CI as the gate](#ci-as-the-gate)). A
-documentation-only commit runs `just md-check`, `just skills-check` and
-`just reuse`; every other commit runs `just quick`, which adds the
-format check, clippy on both workspaces with warnings denied, `verify`
-and `erasure`. AGENTS.md says which files count as documentation.
-`just check`, which links and runs the tests, is for reproducing a CI
-failure locally, no longer for every commit.
+**Decided** with [D76](architecture.md#decision-records) and
+[D83](architecture.md#decision-records), consistent with
+[AGENTS.md](../AGENTS.md#committing): `just fast` while iterating, then
+`just fmt` and `just quick` before each commit, and commit only when
+they pass; no commit waits for CI, which runs everything else before a
+finished feature reaches `origin/master`
+([CI as the gate](#ci-as-the-gate)). `just fast` builds nothing:
+Markdown, the skill mirror, REUSE, the format check of the Rust files
+changed since the merge base with `origin/master`, and the Verus API
+scan. `just quick` adds only the cargo stages those changes can affect:
+clippy on each workspace whose crates or build configuration changed,
+with warnings denied, `cargo verus verify` on each verified crate whose
+sources or path dependencies changed, and the erasure build of
+`kyubi-core` or `kyubi-socks` when it changed. It prints which stages
+ran and why; a documentation-only commit runs no cargo, and a change to
+the justfile, the toolchain pin, `.cargo/` or the `quick` scripts runs
+every stage. `just quick-all` runs every stage whatever changed.
+`scripts/quick-plan.py` decides;
+[development.md](development.md#just-recipes) lists its rules, and
+`just quick-plan-test` checks them. `just check`, which links and runs
+the tests, is for reproducing a CI failure locally, no longer for every
+commit.
 
 *Measured 2026-12-06*, one run on the Windows development machine (a
 laptop-class machine) while another project's builds shared it: a cold
