@@ -33,17 +33,23 @@ use super::edit::*;
 use super::local::*;
 #[cfg(verus_only)]
 use super::model::*;
+use super::moves::is_start;
 #[cfg(verus_only)]
 use super::moves::*;
 #[cfg(verus_only)]
 use super::open::*;
 #[cfg(verus_only)]
+use super::pick::*;
+#[cfg(verus_only)]
 use super::profile::*;
 #[cfg(verus_only)]
 use super::repair::*;
+use super::util::get;
+#[cfg(verus_only)]
+use super::util::*;
 #[cfg(verus_only)]
 use super::*;
-use super::{AccountHome, Layout, NodeId, PanelFacts, PanelId, ProfileRef};
+use super::{AccountHome, ClosedPanel, Layout, NodeId, PanelFacts, PanelId, ProfileRef, admits};
 use vstd::prelude::*;
 
 verus! {
@@ -369,12 +375,317 @@ impl Layout {
                 &&& old(self)@.next_panel == u64::MAX
             },
     {
-        // A stub (D77): the code and its proof are the verus-prover's. It
-        // reads the workspace and its arguments so that the build without
-        // Verus has no unused one.
-        let _ = (self.next_panel, facts, homes, window);
-        Err(BackgroundError::OtherProfile)
+        proof {
+            use_type_invariant(&*self);
+        }
+        let ghost w = self@;
+        let ghost m = self@.now;
+        if !admits(homes, window, facts.accounts) {
+            return Err(BackgroundError::OtherProfile);
+        }
+        if is_start(facts.role) {
+            return Err(BackgroundError::StartPanel);
+        }
+        if let Some(q) = self.arena.find_op(facts.context) {
+            return Ok(q);
+        }
+        let g = self.arena.default_group_op();
+        proof {
+            m.lemma_node(g);
+            m.lemma_tab(g, 0);
+        }
+        let tabs = self.arena.tabs(g);
+        let first = get(&tabs, 0);
+        let replaces = is_start(self.arena.panel_facts(first).role);
+        if replaces && g.same(self.arena.focus()) {
+            return Err(BackgroundError::NoPlace);
+        }
+        let np = self.next_panel;
+        if np == u64::MAX {
+            return Err(BackgroundError::Exhausted);
+        }
+        let p = PanelId { raw: np };
+        let mut a = self.arena.dup();
+        if replaces {
+            let _r = a.replace_panel(first, p, facts);
+            proof {
+                assert(m.tabs(g).update(0, p) =~= seq![p]);
+            }
+            a.fix_links(None, None, false);
+        } else {
+            let act = self.arena.active(g);
+            a.add_panel(g, act + 1, p, facts, act);
+        }
+        proof {
+            assert(a@ == background_made(m, facts, p));
+            lemma_background_made_wf(m, facts, p, np as nat);
+        }
+        let closed: Vec<ClosedPanel> = Vec::new();
+        self.commit(a, np + 1, true, true, None, &closed);
+        proof {
+            lemma_lt47_a_background_panel_lands_in_the_centre(m);
+            lemma_background_keeps_focus(m, facts, p);
+            lemma_background_made_post(m, facts, p);
+            lemma_one_undo_step(w, a@);
+        }
+        Ok(p)
     }
+}
+
+/// The arrangement a background open makes in `m`: panel `p` with `facts`
+/// in the centre's most recently focused group, in the start panel's place
+/// or as the tab after the active one.
+spec fn background_made(m: LayoutModel, facts: PanelFacts, p: PanelId) -> LayoutModel {
+    let g = default_group(m);
+    if replaces_start(m, g) {
+        background_replaced(m, facts, g, p)
+    } else {
+        background_tab(m, facts, g, p)
+    }
+}
+
+/// The tab group at an edge of `n`'s subtree is a tab group of `n`'s
+/// region.
+proof fn lemma_edge_leaf_is_a_group(m: LayoutModel, n: NodeId, last: bool)
+    requires
+        m.core(),
+        m.nodes.contains_key(n),
+    ensures
+        m.is_group(edge_leaf(m.nodes, n, last)),
+        m.nodes[edge_leaf(m.nodes, n, last)].region == m.nodes[n].region,
+    decreases MAX_DEPTH - m.nodes[n].depth,
+{
+    m.lemma_node(n);
+    if m.is_split(n) {
+        let ch = m.children(n);
+        let i = if last {
+            ch.len() - 1
+        } else {
+            0
+        };
+        m.lemma_child(n, i);
+        lemma_edge_leaf_is_a_group(m, ch[i], last);
+    }
+}
+
+/// Some panel that shows `key` has the least ID of those that do.
+proof fn lemma_least_showing_exists(m: LayoutModel, key: ContextKey, q: PanelId)
+    requires
+        m.info.contains_key(q),
+        m.info[q].facts.context == key,
+    ensures
+        exists|p: PanelId| least_showing(m, key, p),
+    decreases q.spec_raw(),
+{
+    if !least_showing(m, key, q) {
+        let q2 = choose|q2: PanelId|
+            m.info.contains_key(q2) && m.info[q2].facts.context == key && !(q.spec_raw()
+                <= q2.spec_raw());
+        lemma_least_showing_exists(m, key, q2);
+    }
+}
+
+/// LT-19: no panel shows a context that `found` does not find.
+proof fn lemma_found_none(m: LayoutModel, key: ContextKey)
+    requires
+        found(m, key) is None,
+    ensures
+        forall|q: PanelId| #[trigger] m.info.contains_key(q) ==> m.info[q].facts.context != key,
+{
+    lemma_first_such(m.mru, holds(m, key));
+    assert forall|q: PanelId| #[trigger] m.info.contains_key(q) implies m.info[q].facts.context
+        != key by {
+        if m.info[q].facts.context == key {
+            lemma_least_showing_exists(m, key, q);
+        }
+    }
+}
+
+/// LT-19: a context that one panel alone shows is found in that panel.
+proof fn lemma_found_alone(m: LayoutModel, key: ContextKey, p: PanelId)
+    requires
+        m.info.contains_key(p),
+        m.info[p].facts.context == key,
+        forall|q: PanelId| #[trigger]
+            m.info.contains_key(q) && m.info[q].facts.context == key ==> q == p,
+    ensures
+        found(m, key) == Some(p),
+{
+    lemma_first_such(m.mru, holds(m, key));
+    match first_such(m.mru, holds(m, key)) {
+        Some(h) => {
+            lemma_first_such(m.tabs(h), shows(m, key));
+        },
+        None => {
+            assert(least_showing(m, key, p));
+        },
+    }
+}
+
+/// What a background open that makes a panel leaves of the panel records:
+/// `p` with `facts` in `default_group(m)`, and every other panel as it was.
+proof fn lemma_background_records(m: LayoutModel, facts: PanelFacts, p: PanelId)
+    requires
+        m.wf(),
+        !m.info.contains_key(p),
+    ensures
+        ({
+            let m2 = background_made(m, facts, p);
+            &&& m2.info.contains_key(p)
+            &&& m2.info[p] == (PanelInfoModel { facts, opened_by: None, group: default_group(m) })
+            &&& forall|q: PanelId| #[trigger]
+                m2.info.contains_key(q) && q != p ==> m.info.contains_key(q) && m2.info[q]
+                    == m.info[q]
+            &&& forall|q: PanelId| #[trigger]
+                m.info.contains_key(q) && !(replaces_start(m, default_group(m)) && q == m.tabs(
+                    default_group(m),
+                )[0]) ==> m2.info.contains_key(q)
+        }),
+{
+}
+
+/// A background open that makes a panel leaves a well-formed arrangement,
+/// whose panel IDs stay below the counter it advanced.
+proof fn lemma_background_made_wf(m: LayoutModel, facts: PanelFacts, p: PanelId, n: nat)
+    requires
+        m.wf(),
+        m.panels_below(n),
+        p.spec_raw() == n,
+        facts.role !is Start,
+        background_made(m, facts, p).core(),
+    ensures
+        background_made(m, facts, p).wf(),
+        background_made(m, facts, p).panels_below(n + 1),
+{
+    let g = default_group(m);
+    let m2 = background_made(m, facts, p);
+    lemma_lt47_a_background_panel_lands_in_the_centre(m);
+    lemma_background_records(m, facts, p);
+    reveal(LayoutModel::marks_wf);
+    reveal(LayoutModel::links_wf);
+    assert forall|l: Link| #[trigger] m2.links.contains(l) implies m2.link_ok(l) by {
+        if replaces_start(m, g) {
+            let t = LayoutModel { links: m.links, ..m2 };
+            let k = choose|k: Link|
+                m.links.contains(k) && #[trigger] repaired_link(t, k, None, None, false) == Some(l);
+            assert(k == l);
+        } else {
+            assert(m.link_ok(l));
+        }
+    }
+}
+
+/// LT-47: a background open that makes a panel keeps the focused group,
+/// the focused panel with its record, the zoom and the focus history, and
+/// the panel it makes is not the focused one.
+proof fn lemma_background_keeps_focus(m: LayoutModel, facts: PanelFacts, p: PanelId)
+    requires
+        m.wf(),
+        !m.info.contains_key(p),
+        !(replaces_start(m, default_group(m)) && default_group(m) == m.focus),
+    ensures
+        ({
+            let m2 = background_made(m, facts, p);
+            &&& m2.focus == m.focus
+            &&& m2.focused_panel() == m.focused_panel()
+            &&& m2.info[m2.focused_panel()] == m.info[m.focused_panel()]
+            &&& m2.zoomed == m.zoomed
+            &&& m2.mru == m.mru
+            &&& p != m2.focused_panel()
+        }),
+{
+    let g = default_group(m);
+    let f = m.focus;
+    let act = m.nodes[f].kind->active as int;
+    m.lemma_node(f);
+    m.lemma_tab(f, act);
+    lemma_lt47_a_background_panel_lands_in_the_centre(m);
+    m.lemma_node(g);
+    m.lemma_tab(g, 0);
+    lemma_background_records(m, facts, p);
+    if f == g {
+        m.tabs(g).insert_ensures(act + 1, p);
+    }
+}
+
+/// LT-47's second statement of a background open that makes a panel: what
+/// it leaves of the trees, the panel records and the links.
+proof fn lemma_background_made_post(m: LayoutModel, facts: PanelFacts, p: PanelId)
+    requires
+        m.wf(),
+        !m.info.contains_key(p),
+        facts.role !is Start,
+    ensures
+        ({
+            let m2 = background_made(m, facts, p);
+            let g = m2.info[p].group;
+            &&& m2.info.contains_key(p)
+            &&& m2.info[p].facts == facts
+            &&& m2.info[p].opened_by is None
+            &&& m.is_group(g)
+            &&& m2.is_group(g)
+            &&& m2.nodes[g].region is Centre
+            &&& m2.tabs(g).contains(p)
+            &&& g == default_group(m)
+            &&& m2.nodes == m.nodes.insert(g, m2.nodes[g])
+            &&& m2.nodes[g] == (NodeModel { kind: m2.nodes[g].kind, ..m.nodes[g] })
+            &&& m2.roots == m.roots
+            &&& m2.dock_size == m.dock_size
+            &&& m2.dock_visibility == m.dock_visibility
+            &&& forall|q: PanelId| #[trigger]
+                m.info.contains_key(q) && m.info[q].facts.role !is Start ==> m2.info.contains_key(q)
+                    && m2.info[q] == m.info[q]
+            &&& forall|q: PanelId| #[trigger]
+                m2.info.contains_key(q) ==> q == p || m.info.contains_key(q)
+            &&& m2.nodes[g].kind->collapsed == m.nodes[g].kind->collapsed
+            &&& (!replaces_start(m, g) ==> {
+                let at = m.nodes[g].kind->active as int + 1;
+                &&& m2.nodes[g].kind->active == m.nodes[g].kind->active
+                &&& m2.tabs(g)[at] == p
+                &&& m2.tabs(g).remove(at) == m.tabs(g)
+                &&& m2.tabs(g)[m2.nodes[g].kind->active as int] == m.tabs(
+                    g,
+                )[m.nodes[g].kind->active as int]
+            })
+            &&& (replaces_start(m, g) ==> m2.tabs(g) == seq![p])
+            &&& forall|l: Link| #[trigger] m2.links.contains(l) ==> m.links.contains(l)
+            &&& (!replaces_start(m, g) ==> m2.links == m.links)
+            &&& forall|l: Link| #[trigger]
+                m.links.contains(l) && m2.link_ok(l) ==> m2.links.contains(l)
+        }),
+{
+    let g = default_group(m);
+    let m2 = background_made(m, facts, p);
+    lemma_lt47_a_background_panel_lands_in_the_centre(m);
+    lemma_background_records(m, facts, p);
+    m.lemma_node(g);
+    if replaces_start(m, g) {
+        assert(m2.tabs(g)[0] == p);
+        let t = LayoutModel { links: m.links, ..m2 };
+        assert forall|l: Link| #[trigger] m2.links.contains(l) implies m.links.contains(l) by {
+            let k = choose|k: Link|
+                m.links.contains(k) && #[trigger] repaired_link(t, k, None, None, false) == Some(l);
+            assert(k == l);
+        }
+        assert forall|l: Link| #[trigger]
+            m.links.contains(l) && m2.link_ok(l) implies m2.links.contains(l) by {
+            assert(repaired_link(t, l, None, None, false) == Some(l));
+        }
+    } else {
+        let at = m.nodes[g].kind->active as int + 1;
+        m.tabs(g).insert_ensures(at, p);
+        assert(m2.tabs(g).remove(at) =~= m.tabs(g));
+    }
+}
+
+/// An edit recorded as one undo step pushes the arrangement it replaced
+/// and records no closed panel.
+proof fn lemma_one_undo_step(w: WorkspaceModel, now: LayoutModel)
+    ensures
+        pushed(w, now, 1, Seq::empty()).undo.len() >= 1,
+        pushed(w, now, 1, Seq::empty()).undo.last() == w.now,
+        pushed(w, now, 1, Seq::empty()).closed == w.closed,
+{
 }
 
 /// LT-47. Where a background open makes its panel, in a well-formed
@@ -397,6 +708,34 @@ pub proof fn lemma_lt47_a_background_panel_lands_in_the_centre(m: LayoutModel)
             0 <= j < m.mru.len() && m.nodes[#[trigger] m.mru[j]].region is Centre
                 ==> m.mru.contains(default_group(m)),
 {
+    let pred = pick_pred(m.nodes, Some(Region::Centre), None, false);
+    lemma_first_such(m.mru, pred);
+    m.lemma_roots();
+    match first_such(m.mru, pred) {
+        Some(g) => {
+            let k = choose|k: int|
+                0 <= k < m.mru.len() && m.mru[k] == g && pred(g) && forall|j: int|
+                    0 <= j < k ==> !pred(#[trigger] m.mru[j]);
+            assert forall|i: int, j: int|
+                #![trigger m.mru[i], m.mru[j]]
+                0 <= j < i < m.mru.len() && m.mru[i]
+                    == g implies m.nodes[m.mru[j]].region !is Centre by {
+                assert(m.is_group(m.mru[j]));
+                if i != k {
+                    assert(m.mru[i] == m.mru[k]);
+                }
+                assert(!pred(m.mru[j]));
+            }
+        },
+        None => {
+            lemma_edge_leaf_is_a_group(m, m.roots[Region::Centre], false);
+            assert forall|j: int|
+                0 <= j < m.mru.len() implies m.nodes[#[trigger] m.mru[j]].region !is Centre by {
+                assert(!pred(m.mru[j]));
+                assert(m.is_group(m.mru[j]));
+            }
+        },
+    }
 }
 
 /// LT-47. An arriving request that is repeated makes one panel: after a
@@ -422,6 +761,16 @@ pub proof fn lemma_lt47_a_repeated_background_open_makes_nothing(
         again == r,
         w3 == w2,
 {
+    let m = w.now;
+    match background_plan(w, facts, homes, window) {
+        BackgroundPlan::Tab(_) | BackgroundPlan::Replace(_) => {
+            let p = r->Ok_0;
+            lemma_found_none(m, facts.context);
+            lemma_background_records(m, facts, p);
+            lemma_found_alone(w2.now, facts.context, p);
+        },
+        _ => {},
+    }
 }
 
 /// LT-47 and LT-45. A background open names no account its workspace did
@@ -444,6 +793,29 @@ pub proof fn lemma_lt47_a_background_open_keeps_a_window_to_its_profile(
         forall|a: AcctRef| #[trigger] spec_names(w2, a) ==> spec_names(w, a) || bound_to(facts, a),
         spec_confined(w, homes, window) ==> spec_confined(w2, homes, window),
 {
+    let m = w.now;
+    match background_plan(w, facts, homes, window) {
+        BackgroundPlan::Tab(_) | BackgroundPlan::Replace(_) => {
+            let p = r->Ok_0;
+            let m2 = w2.now;
+            lemma_background_records(m, facts, p);
+            assert forall|a: AcctRef| #[trigger] spec_names(w2, a) implies spec_names(w, a)
+                || bound_to(facts, a) by {
+                if arrangement_names(m2, a) {
+                } else if exists|i: int|
+                    0 <= i < w2.jumps.len() && bound_to(#[trigger] w2.jumps[i], a) {
+                    let i = choose|i: int|
+                        0 <= i < w2.jumps.len() && bound_to(#[trigger] w2.jumps[i], a);
+                    lemma_jumps_after_names(w.jumps, w.jump_at, m2, a, i);
+                } else if exists|i: int|
+                    0 <= i < w2.undo.len() && arrangement_names(#[trigger] w2.undo[i], a) {
+                    let i = choose|i: int|
+                        0 <= i < w2.undo.len() && arrangement_names(#[trigger] w2.undo[i], a);
+                }
+            }
+        },
+        _ => {},
+    }
 }
 
 } // verus!

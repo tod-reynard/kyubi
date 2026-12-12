@@ -3335,8 +3335,9 @@ What is left:
       when it verifies and the panel opens through it on an arriving
       request.
 
-      Specified on 2026-12-12 by the verus-specifier (M6 task 1B), not
-      yet proved and not yet called: LT-47, `Layout::open_background`
+      Specified on 2026-12-12 by the verus-specifier (M6 task 1B),
+      proved the same day by the verus-prover (M6 task 2A), and not yet
+      called: LT-47, `Layout::open_background`
       ([verification.md §1](docs/verification.md#1-workspace-and-layout-tree)),
       a separate edit in the new `layout::background`, in the
       frozen-spec commit "Freeze the spec of an open that leaves focus
@@ -3356,12 +3357,11 @@ What is left:
       specified. How the view draws attention to a new tab that is out
       of sight is still open there.
 
-      Open for the verus-prover (plan task 2A): the body of
-      `open_background`, a stub that refuses, and
-      the proofs of `lemma_lt47_a_background_panel_lands_in_the_centre`,
-      `lemma_lt47_a_repeated_background_open_makes_nothing` and
-      `lemma_lt47_a_background_open_keeps_a_window_to_its_profile`, with
-      the mutants the ledger entry plans.
+      Done by the verus-prover (plan task 2A, 2026-12-12): the body of
+      `open_background` and the proofs of its three lemmas, against the
+      frozen spec; the gate on `kyubi-core` has no error, and Verus
+      rejected every planned mutant (ledger entry "Workspace and layout
+      tree (an open that leaves focus)").
 
       Open for the shell (plan task 12B): an arriving verification
       request asks `open_background` with the registry's rows and the
