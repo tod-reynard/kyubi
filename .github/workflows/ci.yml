@@ -40,7 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: just@1.59.0,verusfmt@0.7.4
       - name: Install Verus (cargo verus fmt)
@@ -74,7 +74,7 @@ jobs:
           # branch's, so caches saved by `ci/*` runs would serve nobody and
           # evict master's from the 10 GB the repository gets.
           save-if: ${{ github.ref == 'refs/heads/master' }}
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: just@1.59.0,cargo-deny@0.22.2
       - run: just lint
@@ -107,7 +107,7 @@ jobs:
           # branch's, so caches saved by `ci/*` runs would serve nobody and
           # evict master's from the 10 GB the repository gets.
           save-if: ${{ github.ref == 'refs/heads/master' }}
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: just@1.59.0,cargo-nextest@0.9.152,cargo-insta@1.49.0
       - run: just test
@@ -137,7 +137,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: just@1.59.0
       - if: runner.os == 'Linux'
@@ -147,10 +147,11 @@ jobs:
       - name: Install Verus
         shell: bash
         run: .github/scripts/install-verus.sh ${{ matrix.platform }} ${{ matrix.sha256 }}
+      # uv before `just verify`: it runs scripts/verus-api-check.py (D75).
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - run: just verify erasure
       - if: runner.os == 'Linux'
         run: just verify-heavy
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - run: just quick-target-test
 
   # The end-to-end tiers on Linux: T0, then T1a against the pinned tuwunel,
@@ -166,7 +167,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: just@1.59.0,cargo-nextest@0.9.152
       - run: just e2e-setup
@@ -193,7 +194,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: just@1.59.0,cargo-nextest@0.9.152
       - run: just e2e-setup --no-tor
@@ -237,7 +238,7 @@ jobs:
           # The Windows debug target directory is too large to cache (lint).
           cache-targets: false
           save-if: ${{ github.ref == 'refs/heads/master' }}
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: just@1.59.0,cargo-nextest@0.9.152
       - name: Build the automation binaries and the seeder
