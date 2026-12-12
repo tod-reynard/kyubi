@@ -203,7 +203,7 @@ impl Layout {
     /// Opens the context of `facts` in a window of profile `window` without
     /// moving focus, and returns the panel that shows it: the one that
     /// showed it already, or the one that was made. `homes` are the
-    /// registry's rows, as [`admits`](super::admits) reads them.
+    /// registry's rows, as [`admits`] reads them.
     ///
     /// LT-47: the focused group, the focused panel and its record, the zoom
     /// and the focus history are the same afterwards, whatever the answer.
