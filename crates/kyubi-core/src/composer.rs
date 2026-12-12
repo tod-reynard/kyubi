@@ -839,10 +839,11 @@ pub fn enter_step(key: EnterKey, menu: Option<CompletionMenu>) -> (step: EnterSt
         menu is None ==> step is Send,
         (menu matches Some(open) && open.selected is None) ==> step is Send,
 {
-    // A stub (D77): the code and its proof are the verus-prover's. It reads
-    // its arguments so that the build without Verus has no unused one.
-    let _ = (key, menu);
-    EnterStep::Send
+    match (key, menu) {
+        (EnterKey::Enter, Some(CompletionMenu { entries, selected: Some(entry) })) if entry
+            < entries => EnterStep::Accept { entry },
+        _ => EnterStep::Send,
+    }
 }
 
 /// SL-6. When an edit is carried out, and what stands afterwards. An edit

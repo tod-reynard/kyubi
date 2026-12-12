@@ -18594,6 +18594,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 ### 2026-12-12, The composer's draft (what `enter` does), not verified
 
+### 2026-12-12, The composer's draft (what `enter` does), verified
+
 - **Component and properties**:
   [32. The composer's draft](verification.md#32-the-composers-draft), in
   `kyubi-core::composer`. This entry continues the entries "The
@@ -18622,6 +18624,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   specification function, and say nothing of the function until it is
   proved.
 
+  Proved by the verus-prover on 2026-12-12, on top of the frozen spec
+  and without changing it (M6, plan task 4A): `enter_step`, so SL-12 and
+  SL-13 are proved. Not proved: none. The body matches the key and the
+  menu, with a guard that the selected place is below the number of
+  entries.
+
 - **Kind**: core (`kyubi-core`).
 
 - **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
@@ -18643,14 +18651,32 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     that the second check is an exhaustive test in the shell, which is a
     TODO.md item and not the specifier's to write. All of it was taken
     up.
-  - Proof: not started.
+  - Proof: claude-opus-5-5, as the verus-prover
+    ([D71](architecture.md#decision-records)), in a T3 Code child task
+    (Claude Code harness) in a git worktree of its own: milestone M6,
+    plan task 4A, the first of its four components, on the frozen-spec
+    commits brought in by fast-forward. The session was a delegated task
+    told to read the agent definition and follow it, not one started
+    from that definition, so the definition's effort (xhigh) did not
+    apply: the harness ran it with a reasoning-effort setting of 15. No
+    switch of model, and no escalation to the specifier: every frozen
+    statement was proved as written. The harness's advisor tool was
+    called once, after the four components first verified in focused
+    runs and before any record or commit. It named the lints the bodies
+    would trip with warnings denied (among them `collapsible_if` on this
+    body's nested `if let`), the order of the four commits and the
+    checks for each. All of it was taken up.
 
 - **Size**: 22 exec lines and 58 proof lines (the specification
   functions, the function's clauses and the lemmas' statements), counted
   by hand from the commit's diff of `composer.rs`, comments and blank
   lines left out, plus 20 lines of `Debug` in `fmt.rs`. The earlier
   entries count with a script this session does not have, so the figures
-  are not comparable to theirs to the line.
+  are not comparable to theirs to the line. The proof added 5 exec lines
+  and no proof line to `composer.rs`, counted by a script over the diff
+  from the frozen-spec commit: non-blank, non-comment lines, those in
+  proof and specification functions, clauses, proof blocks and asserts
+  counted as proof.
 
 - **Effort**: one session for the four specifications of plan task 3B.
   The first file this session wrote is from 16:04 UTC, after the reading
@@ -18663,7 +18689,15 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   then the stages of `just quick` apiece on the tree as committed
   (Notes).
 
-- **Exec bugs a failed proof exposed**: none. No body is written.
+  Proof: one session for the four components of plan task 4A, which
+  started at 18:49 UTC. The body verified at the first run, at 18:55 UTC
+  (`cargo verus focus` on the module: 51 verified, 0 errors). It was
+  then rewritten as one `match` with a guard, for clippy's
+  `collapsible_if`, and verified again at 19:18 UTC, 51 and 0. No run
+  failed. Then the stages of `just quick` on the tree as committed
+  (Notes).
+
+- **Exec bugs a failed proof exposed**: none. No run of the body failed.
 
 - **Second statements**:
   - SL-12: the function's clause that the answer is `Accept` exactly on
@@ -18677,8 +18711,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     `lemma_sl13_every_other_press_sends`, relational, with one case in
     values.
 
-- **Mutants**: planned, for the verus-prover to apply once the body is
-  written; the specifier ran none.
+- **Mutants**: planned, not run by the prover (D84). The specifier ran
+  none.
   - Slips in the body: `entry <= open.entries` for `<`; the entry named
     is 0 whatever is selected; `secondary-enter` accepts as `enter`
     does; `enter` with no selected entry accepts entry 0; the two keys
@@ -18730,9 +18764,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: nothing calls the function. The planned caller is plan task
   7B, in milestone M6. The gate's count at this commit is in the
-  commit's message.
+  commit's message, and so is the count at the proof's commit.
 
-### 2026-12-12, Timeline list (the paging keys), not verified
+### 2026-12-12, Timeline list (the paging keys), verified
 
 - **Component and properties**:
   [36. Timeline list](verification.md#36-timeline-list), in
@@ -18764,6 +18798,23 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   five lemmas, which Verus does not accept with empty bodies: the
   specification functions recurse, and their values need unfolding.
 
+  Proved by the verus-prover on 2026-12-12, on top of the frozen spec
+  and without changing it (M6, plan task 4A): `page_selection` and the
+  five lemmas, so TL-15 to TL-17 are proved. Not proved: none. The body
+  finds the selected row with `place_of`; from it, the private
+  `page_stride` counts the rows on screen the selection may rest on
+  (`rests_between`, a loop up to the list's end or the screen's,
+  whichever comes first) and `rows_down` or `rows_up` takes that many
+  steps of `rest_from` or `rest_before`; from no selection it asks
+  `first_move`, the function of TL-18. Private lemmas: a count splits at
+  any place, counts none over rows the selection may not rest on and
+  each row over rows it may all rest on, and places past the list count
+  for nothing; paging down or up passes at most the stride and fewer
+  only at an end (by induction on the stride); and on a list whose every
+  row the selection may rest on, paging moves the stride or to the end.
+  The lemmas in values on a mixed list unfold the recursive
+  specification functions with `reveal_with_fuel`.
+
 - **Kind**: core (`kyubi-core`).
 
 - **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
@@ -18782,12 +18833,25 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     question for an unknown screen and for a range the selection may
     rest on no row of; and to walk the rule through a panel that never
     scrolled and through a stale range. All of it was taken up.
-  - Proof: not started.
+  - Proof: claude-opus-5-5, as the verus-prover
+    ([D71](architecture.md#decision-records)), in the session of the
+    entry "The composer's draft (what `enter` does)" of this date, the
+    last of its four components. The definition's effort (xhigh) did not
+    apply, as that entry says: the harness's reasoning-effort setting
+    was 15. No switch of model, and no escalation to the specifier:
+    every frozen statement was proved as written. The harness's advisor
+    tool, in its one call (that entry), named the unused `len` the plain
+    build would refuse in `rows_down` and the `match` whose `None` arm
+    only returns (`single_match_else`) in `rows_down` and `rows_up`;
+    both were changed.
 
 - **Size**: 22 exec lines and 325 proof lines (the specification
   functions, the function's clauses and the lemmas' statements), counted
   by hand from the commit's diff of `timeline_list.rs`, comments and
-  blank lines left out, plus 14 lines of `Debug` in `fmt.rs`.
+  blank lines left out, plus 14 lines of `Debug` in `fmt.rs`. The proof
+  added 90 exec lines and 233 proof lines to `timeline_list.rs`, counted
+  by the script the entry "The composer's draft (what `enter` does)" of
+  this date names.
 
 - **Effort**: the second specification of the session; written between
   the first's commit and about 17:16 UTC, by the commit's time, with its
@@ -18799,7 +18863,21 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   once with every failing clause listed; then the stages of `just quick`
   apiece on the tree as committed (Notes).
 
-- **Exec bugs a failed proof exposed**: none. No body is written.
+  Proof: in the same session, after the chords, and written with the
+  code of TL-18. Runs of `cargo verus focus` on the module: at 19:01
+  UTC, 87 verified and 1 error, a possible overflow of `to + 1` in
+  `rows_down`, whose loop did not know that the list's length is a
+  `usize` (a hint, not a wrong answer: the length was then read into a
+  variable the invariant names); at 19:02 UTC, 88 and 0. The body of
+  `rows_down` was then changed for the plain build and clippy (a loop
+  condition that reads the length, and `if let` for `match`), and the
+  run of 19:25 UTC failed an assertion after the loop that held only
+  when the loop had stopped at the end of the list, not when the stride
+  ran out; put under that condition, the run of 19:29 UTC gave 88 and 0.
+  No trim pass was run: the hints are as first written.
+
+- **Exec bugs a failed proof exposed**: none. The two failed runs wanted
+  a hint: neither showed a wrong answer.
 
 - **Second statements**:
   - TL-15: `lemma_tl15_counting_the_rows` (the count step by step, its
@@ -18818,8 +18896,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   proof of them exists yet, and a value the prover cannot prove is to
   come back to the specifier, not to be changed.
 
-- **Mutants**: planned, for the verus-prover to apply once the body is
-  written; the specifier ran none.
+- **Mutants**: planned, not run by the prover (D84). The specifier ran
+  none.
   - Slips in the body: a stride one too long, or one too short; half a
     page rounded up; a page of an unknown screen taken as zero rows, so
     the key stays; the mirror rows on screen counted, not those the
@@ -18883,9 +18961,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: nothing calls the function. The planned caller is plan task
   7B, in milestone M6, and not before the owner answers Q272. `g u` (the
   first unread row) is still without a rule. The gate's count at this
-  commit is in the commit's message.
+  commit is in the commit's message, and so is the count at the proof's
+  commit.
 
-### 2026-12-12, Keyboard tools (chords the OS reserves), not verified
+### 2026-12-12, Keyboard tools (chords the OS reserves), verified
 
 - **Component and properties**:
   [15. Keyboard tools](verification.md#15-keyboard-tools), in
@@ -18915,6 +18994,15 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   they are statements over the specification functions, which do not
   recurse, and say nothing of the functions until those are proved.
 
+  Proved by the verus-prover on 2026-12-12, on top of the frozen spec
+  and without changing it (M6, plan task 4A): `reserved_chord` and
+  `first_reserved`, so KT-20 to KT-22 are proved. Not proved: none.
+  `reserved_chord` asks a private function for each system, each proved
+  equal to that system's specification function, whose body is the
+  table's rows as patterns over the four modifiers; `first_reserved` is
+  a loop whose invariant is the clause about the keystrokes before the
+  answer.
+
 - **Kind**: core (`kyubi-core`).
 
 - **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
@@ -18932,12 +19020,23 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     keystroke; the table is checked against kyubi's own default
     bindings; KT-19 is taken; and the TODO.md item says that only the
     design's five examples rest on no reading. All of it was taken up.
-  - Proof: not started.
+  - Proof: claude-opus-5-5, as the verus-prover
+    ([D71](architecture.md#decision-records)), in the session of the
+    entry "The composer's draft (what `enter` does)" of this date, the
+    second of its four components. The definition's effort (xhigh) did
+    not apply, as that entry says: the harness's reasoning-effort
+    setting was 15. No switch of model, and no escalation to the
+    specifier: every frozen statement was proved as written. The
+    harness's advisor tool, in its one call (that entry), named
+    `manual_range_contains` on `reserved_linux`'s range test; clippy
+    then also refused the tables' or-patterns (`unnested_or_patterns`).
 
 - **Size**: 37 exec lines and 277 proof lines (the specification
   functions, the functions' clauses and the lemmas' statements), counted
   by hand from `keys/chords.rs`, comments and blank lines left out, plus
-  32 lines of `Debug` in `fmt.rs`.
+  32 lines of `Debug` in `fmt.rs`. The proof added 89 exec lines and 12
+  proof lines to `keys/chords.rs`, counted by the script the entry "The
+  composer's draft (what `enter` does)" of this date names.
 
 - **Effort**: the third specification of the session; committed at about
   17:43 UTC, by the commit's time, with its code drafted while the
@@ -18948,7 +19047,18 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   second run after naming the quantifiers' triggers); then the stages of
   `just quick` apiece on the tree as committed (Notes).
 
-- **Exec bugs a failed proof exposed**: none. No body is written.
+  Proof: in the same session, after the composer's. The bodies verified
+  at the first run that checked them, at 18:56 UTC (`cargo verus focus`
+  on the module: 14 verified, 0 errors). A run at 18:55 UTC before it
+  checked nothing: cargo took the crate as fresh after the composer's
+  run, and its log has no `verification results` line. The three tables
+  were then given `#[expect(clippy::unnested_or_patterns)]`, with the
+  reason that each pattern is one row of the table, and the range test
+  of the function keys on Linux became `matches!(n, 1..=12)`; the run of
+  19:20 UTC verified 14 and 0. No run failed.
+
+- **Exec bugs a failed proof exposed**: none. No run of the bodies
+  failed.
 
 - **Second statements**:
   - KT-20: `spec_reserved_chord` is written by system, a function for
@@ -18962,8 +19072,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     name no specification function for "first";
     `lemma_kt22_the_first_reserved_keystroke_in_values`.
 
-- **Mutants**: planned, for the verus-prover to apply once the bodies
-  are written; the specifier ran none.
+- **Mutants**: planned, not run by the prover (D84). The specifier ran
+  none.
   - Slips in the bodies: a row matched with a modifier too many allowed
     (`alt-f4` also with `shift`); a row's system swapped (`alt-f4`
     reserved on macOS); the platform-key rule applied on macOS;
@@ -19019,9 +19129,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: nothing calls the functions. The planned caller is the
   keymap loader, plan task 17C. The gate's count at this commit is in
-  the commit's message.
+  the commit's message, and so is the count at the proof's commit.
 
-### 2026-12-12, Timeline list (the owner's answers to Q158 and Q170), not verified
+### 2026-12-12, Timeline list (the owner's answers to Q158 and Q170), verified
 
 - **Component and properties**:
   [36. Timeline list](verification.md#36-timeline-list), in
@@ -19065,6 +19175,21 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   of TL-18. `lemma_tl18_from_no_selection_in_values` and the lemma of
   TL-19 are accepted as committed, with empty bodies.
 
+  Proved by the verus-prover on 2026-12-12, on top of the frozen spec
+  and without changing it (M6, plan task 4A): the code of
+  `move_selection` and of `answered`,
+  `lemma_tl5_a_move_goes_to_the_nearest_row` and the three lemmas of
+  TL-18, so TL-18 and TL-19 are proved, and TL-4 to TL-7 again. Not
+  proved: none. From no selection, `move_selection` now asks a new
+  private `first_move`, which searches with `rest_from` and
+  `rest_before` as `spec_first_move` does, and a private lemma,
+  `lemma_tl18_first_move`, gives the facts about its answer that the
+  function's clauses and the lemmas need. `answered` computes `again`
+  before it changes the watch. Its other code, and the code of
+  `move_selection` with a row selected, are as they were, but for one
+  line: `move_selection` reads the list's length once, into `len`, which
+  the `Newest` arm passes where it read `rows.len()` (Effort).
+
 - **Kind**: core (`kyubi-core`).
 
 - **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
@@ -19084,12 +19209,24 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     rows, a loaded page with no rows, and an answer to a request the
     list was replaced under), which the section records. All of it was
     taken up.
-  - Proof: not started.
+  - Proof: claude-opus-5-5, as the verus-prover
+    ([D71](architecture.md#decision-records)), in the session of the
+    entry "The composer's draft (what `enter` does)" of this date, the
+    third of its four components. The definition's effort (xhigh) did
+    not apply, as that entry says: the harness's reasoning-effort
+    setting was 15. No switch of model, and no escalation to the
+    specifier: every frozen statement was proved as written. The
+    harness's advisor tool, in its one call (that entry), said to commit
+    this change before the paging keys, whose code calls `first_move`,
+    and to check that state of the file by itself.
 
 - **Size**: 10 exec lines changed and 179 proof lines added or changed,
   counted by hand from the commit's diff of `timeline_list.rs`, comments
   and blank lines left out; 6 lines of the shell and its tests, which
-  pass `None` and ignore the answer.
+  pass `None` and ignore the answer. The proof added 32 exec lines and
+  50 proof lines to `timeline_list.rs`, counted by the script the entry
+  "The composer's draft (what `enter` does)" of this date names; it
+  changed no line of the shell.
 
 - **Effort**: the fourth specification of the session; committed at
   about 17:57 UTC, by the commit's time, with its code drafted while the
@@ -19102,8 +19239,24 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   then the stages of `just quick` apiece on the tree as committed
   (Notes).
 
-- **Exec bugs a failed proof exposed**: none. The code is the old rule's
-  on purpose.
+  Proof: in the same session, written with the paging keys' proof and
+  checked with it in focused runs of the module (`cargo verus focus`,
+  `--verify-only-module timeline_list`). The first, at 19:01 UTC, gave
+  87 verified and 1 error, an overflow in the paging keys' code; every
+  item of this entry verified at that first run. The state of this
+  commit, without the paging keys' code, was then checked by itself in
+  the gate (20:04 to 20:08 UTC): 3,625 verified and 7 errors, the six of
+  the paging keys and a possible overflow of `at + 1` in
+  `move_selection`'s `Next` arm from a selected row, code of 2026-12-07
+  that this change did not touch and that verified in every run beside
+  the paging keys' code. The solver had found the bound of the list's
+  length there without a fact that states it. Reading the length into
+  `len` once, at the top of the function, states it; the gate of this
+  commit's checks (Notes) gives the count after it. No run showed a
+  wrong answer.
+
+- **Exec bugs a failed proof exposed**: none. No run of the new code
+  failed.
 
 - **Second statements**:
   - TL-18: `spec_first_move` searches from the screen's edges with the
@@ -19120,8 +19273,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   The values of the TL-18 lemmas were worked out by hand from D82 and
   the readings, not by running the specification functions.
 
-- **Mutants**: planned, for the verus-prover to apply once the bodies
-  are changed; the specifier ran none.
+- **Mutants**: planned, not run by the prover (D84). The specifier ran
+  none.
   - Slips in the bodies: `Next` from no selection searching from the
     screen's `end`; `Prev` searching before `first`; the range's `end`
     not clamped to the list; `Next` falling back to the oldest row and
@@ -19184,14 +19337,15 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: the callers are `kyubi-ui`'s `workspace/timeline_list.rs`
   and `kyubi-matrix`'s `tests/timeline_list.rs`; plan task 7B changes
-  the first. The gate's count at this commit is in the commit's message.
-  A second call of the harness's advisor tool, made after the four
-  specifications were committed, found that the section gave no rule for
-  how fresh the rows on screen must be for `move_selection`, where a
-  stale range selects a row off screen. The commit "Say that the
-  timeline reads the rows on screen at the key press (TL-18)" adds it to
-  the section and to TODO.md: the panel reads the range from its list at
-  the press. No specification function or `ensures` changed. The same
-  call checked the values of the lemmas of TL-15 to TL-18 against the
-  specification functions by reading them, and reported no mismatch;
-  that is a review, not a proof.
+  the first. The gate's count at this commit is in the commit's message,
+  and so is the count at the proof's commit. A second call of the
+  harness's advisor tool, made after the four specifications were
+  committed, found that the section gave no rule for how fresh the rows
+  on screen must be for `move_selection`, where a stale range selects a
+  row off screen. The commit "Say that the timeline reads the rows on
+  screen at the key press (TL-18)" adds it to the section and to
+  TODO.md: the panel reads the range from its list at the press. No
+  specification function or `ensures` changed. The same call checked the
+  values of the lemmas of TL-15 to TL-18 against the specification
+  functions by reading them, and reported no mismatch; that is a review,
+  not a proof.

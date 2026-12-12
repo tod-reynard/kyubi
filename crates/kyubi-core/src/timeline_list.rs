@@ -1101,32 +1101,195 @@ pub fn move_selection(
         spec_selected_place(rows@, selected) is Some || step is Oldest || step is Newest
             ==> spec_move(rows@, selected, screen, step) == spec_move(rows@, selected, None, step),
 {
-    // The rows on screen are not read yet (D82, TL-18): the code below is
-    // the rule of 2026-12-07, and the verus-prover's to change.
-    let _ = screen;
+    let len = rows.len();
     let current = match selected {
         Some(key) => place_of(rows, key),
         None => None,
     };
     let place = match step {
         Move::Oldest => rest_from(rows, 0),
-        Move::Newest => rest_before(rows, rows.len()),
+        Move::Newest => rest_before(rows, len),
         Move::Next => match current {
             Some(at) => Some(rest_from(rows, at + 1).unwrap_or(at)),
-            None => rest_before(rows, rows.len()),
+            None => first_move(rows, screen, true),
         },
         Move::Prev => match current {
             Some(at) => Some(rest_before(rows, at).unwrap_or(at)),
-            None => rest_before(rows, rows.len()),
+            None => first_move(rows, screen, false),
         },
     };
     proof {
         lemma_tl5_a_move_goes_to_the_nearest_row(rows@, selected, screen, step);
+        lemma_tl18_first_move(rows@, screen, true);
+        lemma_tl18_first_move(rows@, screen, false);
         if let Some(at) = place {
             lemma_tl5_the_nearest_row_on_either_side(rows@, at + 1);
         }
     }
     rests_at(rows, place)
+}
+
+/// Where `Next` or `Prev` goes with nothing selected, by the rows on screen
+/// (TL-18).
+fn first_move(rows: &[ListRow], screen: Option<Screen>, down: bool) -> (place: Option<usize>)
+    ensures
+        place matches Some(at) ==> at < rows@.len() && spec_first_move(rows@, screen, down) == Some(
+            at as int,
+        ),
+        place is None ==> spec_first_move(rows@, screen, down) is None,
+{
+    match screen {
+        None => rest_before(rows, rows.len()),
+        Some(seen) => if down {
+            let found = rest_from(rows, seen.first);
+            if found.is_some() {
+                found
+            } else {
+                rest_before(rows, rows.len())
+            }
+        } else {
+            let end = if seen.end <= rows.len() {
+                seen.end
+            } else {
+                rows.len()
+            };
+            let found = rest_before(rows, end);
+            if found.is_some() {
+                found
+            } else {
+                rest_from(rows, 0)
+            }
+        },
+    }
+}
+
+/// How many places from `first` up to `end` of a list the selection may
+/// rest on, as a count the code can hold (TL-15).
+fn rests_between(rows: &[ListRow], first: usize, end: usize) -> (count: usize)
+    ensures
+        count as int == spec_rests_between(rows@, first as int, end as int),
+{
+    let stop = if end <= rows.len() {
+        end
+    } else {
+        rows.len()
+    };
+    let mut at: usize = first;
+    let mut count: usize = 0;
+    while at < stop
+        invariant
+            first <= at,
+            stop <= rows@.len(),
+            stop <= end,
+            at <= stop || at == first,
+            count as int == spec_rests_between(rows@, first as int, at as int),
+            count <= at - first,
+        decreases stop - at,
+    {
+        if selectable(rows[at].kind) {
+            count += 1;
+        }
+        at += 1;
+    }
+    proof {
+        if first < end && at >= rows@.len() {
+            lemma_tl15_past_the_list(rows@, first as int, at as int, end as int);
+        }
+    }
+    count
+}
+
+/// The stride of a paging key, as a count the code can hold (TL-15).
+fn page_stride(rows: &[ListRow], screen: Option<Screen>, step: PageMove) -> (stride: usize)
+    ensures
+        stride as int == spec_page_stride(rows@, screen, step),
+{
+    let page = match screen {
+        Some(seen) => {
+            let shown = rests_between(rows, seen.first, seen.end);
+            if shown == 0 {
+                1
+            } else {
+                shown
+            }
+        },
+        None => 1,
+    };
+    match step {
+        PageMove::Down | PageMove::Up => page,
+        PageMove::HalfDown | PageMove::HalfUp => if page < 2 {
+            1
+        } else {
+            page / 2
+        },
+    }
+}
+
+/// Where `stride` moves to the next row lead from a place (TL-16).
+fn rows_down(rows: &[ListRow], at: usize, stride: usize) -> (to: usize)
+    requires
+        at < rows@.len(),
+    ensures
+        to < rows@.len(),
+        to as int == spec_rows_down(rows@, at as int, stride as nat),
+{
+    let len = rows.len();
+    let mut to = at;
+    let mut left = stride;
+    while left > 0 && to + 1 < len
+        invariant
+            len == rows@.len(),
+            to < rows@.len(),
+            spec_rows_down(rows@, at as int, stride as nat) == spec_rows_down(
+                rows@,
+                to as int,
+                left as nat,
+            ),
+        decreases left,
+    {
+        if let Some(next) = rest_from(rows, to + 1) {
+            to = next;
+            left -= 1;
+        } else {
+            return to;
+        }
+    }
+    proof {
+        if left > 0 {
+            assert(spec_rest_from(rows@, to + 1) is None);
+        }
+    }
+    to
+}
+
+/// Where `stride` moves to the previous row lead from a place (TL-16).
+fn rows_up(rows: &[ListRow], at: usize, stride: usize) -> (to: usize)
+    requires
+        at < rows@.len(),
+    ensures
+        to < rows@.len(),
+        to as int == spec_rows_up(rows@, at as int, stride as nat),
+{
+    let mut to = at;
+    let mut left = stride;
+    while left > 0
+        invariant
+            to < rows@.len(),
+            spec_rows_up(rows@, at as int, stride as nat) == spec_rows_up(
+                rows@,
+                to as int,
+                left as nat,
+            ),
+        decreases left,
+    {
+        if let Some(prev) = rest_before(rows, to) {
+            to = prev;
+            left -= 1;
+        } else {
+            return to;
+        }
+    }
+    to
 }
 
 /// Decides where a timeline's selection goes on a paging key: half a page
@@ -1197,10 +1360,40 @@ pub fn page_selection(
         )) && ((step is Up || step is HalfUp) ==> spec_move(rows@, selected, screen, Move::Prev)
             == Some(s.place as int))),
 {
-    // A stub (D77): the code and its proof are the verus-prover's. It reads
-    // its arguments so that the build without Verus has no unused one.
-    let _ = (rows, selected, screen, step);
-    None
+    let down = matches!(step, PageMove::Down | PageMove::HalfDown);
+    let current = match selected {
+        Some(key) => place_of(rows, key),
+        None => None,
+    };
+    let place = match current {
+        Some(at) => {
+            let stride = page_stride(rows, screen, step);
+            Some(
+                if down {
+                    rows_down(rows, at, stride)
+                } else {
+                    rows_up(rows, at, stride)
+                },
+            )
+        },
+        None => first_move(rows, screen, down),
+    };
+    proof {
+        lemma_tl5_a_move_goes_to_the_nearest_row(rows@, selected, screen, Move::Next);
+        lemma_tl5_a_move_goes_to_the_nearest_row(rows@, selected, screen, Move::Prev);
+        if let Some(key) = selected {
+            lemma_tl4_place_among_the_first(rows@, key, rows@.len());
+        }
+        if let Some(at) = current {
+            let stride = spec_page_stride(rows@, screen, step);
+            lemma_tl16_rows_down(rows@, at as int, stride);
+            lemma_tl16_rows_up(rows@, at as int, stride);
+        }
+        if let Some(at) = place {
+            lemma_tl5_the_nearest_row_on_either_side(rows@, at + 1);
+        }
+    }
+    rests_at(rows, place)
 }
 
 /// The first place of a list of keys that holds `key` (TL-9).
@@ -1461,6 +1654,7 @@ impl PageWatch {
             final(self)@.start_reached && !old(self)@.start_reached ==> old(self)@.outstanding
                 && !old(self)@.stale && outcome == (PageOutcome::Loaded { reached_start: true }),
     {
+        let again = self.outstanding && matches!(outcome, PageOutcome::Loaded { .. });
         if self.outstanding {
             let reached = match outcome {
                 PageOutcome::Loaded { reached_start } => reached_start,
@@ -1472,9 +1666,7 @@ impl PageWatch {
             self.outstanding = false;
             self.stale = false;
         }
-        // A stub (D77, TL-19): the answer is the verus-prover's to write.
-
-        false
+        again
     }
 
     /// Notes that the list was replaced: a batch held a clear or a reset
@@ -1696,6 +1888,8 @@ pub proof fn lemma_tl5_a_move_goes_to_the_nearest_row(
 {
     lemma_tl5_rest_from(rows, 0);
     lemma_tl5_rest_before(rows, rows.len() as int);
+    lemma_tl18_first_move(rows, screen, true);
+    lemma_tl18_first_move(rows, screen, false);
     if let Some(key) = selected {
         lemma_tl4_place_among_the_first(rows, key, rows.len());
         if let Some(at) = spec_place_of(rows, key, rows.len()) {
@@ -1737,6 +1931,8 @@ pub proof fn lemma_tl18_from_no_selection_to_the_rows_on_screen(
             step,
         ),
 {
+    lemma_tl18_first_move(rows, Some(Screen { first, end }), true);
+    lemma_tl18_first_move(rows, Some(Screen { first, end }), false);
 }
 
 /// TL-18 (D82). From no selection, in values. A list of nine rows, on each
@@ -1767,6 +1963,8 @@ pub proof fn lemma_tl18_from_no_selection_in_values(rows: Seq<ListRow>)
             6int,
         ),
 {
+    reveal_with_fuel(spec_rest_from, 3);
+    reveal_with_fuel(spec_rest_before, 3);
 }
 
 /// TL-18. From no selection, where the screen holds no row the selection
@@ -1787,6 +1985,8 @@ pub proof fn lemma_tl18_a_screen_of_rows_the_selection_may_not_rest_on(rows: Seq
         spec_move(rows, None, Some(Screen { first: 1, end: 5 }), Move::Next) == Some(2int),
         spec_move(rows, None, Some(Screen { first: 1, end: 5 }), Move::Prev) == Some(3int),
 {
+    reveal_with_fuel(spec_rest_from, 3);
+    reveal_with_fuel(spec_rest_before, 3);
 }
 
 /// TL-15. Counting the rows the selection may rest on: none in an empty
@@ -1822,6 +2022,8 @@ pub proof fn lemma_tl15_counting_the_rows(rows: Seq<ListRow>, from: int, to: int
             to,
         ) == 0,
 {
+    lemma_tl15_all(rows, from, to);
+    lemma_tl15_none(rows, from, to);
 }
 
 /// TL-15. A page and half a page. A page is one row when the rows on screen
@@ -1883,6 +2085,15 @@ pub proof fn lemma_tl15_a_page_is_the_rows_on_screen(
             PageMove::HalfUp,
         ) == 3,
 {
+    lemma_tl15_none(rows, first as int, end as int);
+    if first <= end {
+        lemma_tl15_all(rows, first as int, end as int);
+    }
+    if first < rows.len() && rows.len() <= end {
+        lemma_tl15_split(rows, first as int, rows.len() as int, end as int);
+        lemma_tl15_none(rows, rows.len() as int, end as int);
+        lemma_tl15_all(rows, first as int, rows.len() as int);
+    }
 }
 
 /// TL-16. Paging in values. A list of nine rows, on each of which the
@@ -1946,6 +2157,18 @@ pub proof fn lemma_tl16_paging_in_values(rows: Seq<ListRow>, selected: Option<u6
             2int,
         ),
 {
+    lemma_tl15_all(rows, 3, 7);
+    lemma_tl15_all(rows, 0, 6);
+    lemma_tl15_all(rows, 4, 5);
+    lemma_tl15_all(rows, 2, 7);
+    lemma_tl15_all(rows, 7, 9);
+    lemma_tl15_past_the_list(rows, 7, 9, 10);
+    assert(spec_rests_between(rows, 5, 5) == 0);
+    lemma_tl16_rows_where_all_rest(rows, 4, 1);
+    lemma_tl16_rows_where_all_rest(rows, 4, 2);
+    lemma_tl16_rows_where_all_rest(rows, 4, 3);
+    lemma_tl16_rows_where_all_rest(rows, 4, 4);
+    lemma_tl16_rows_where_all_rest(rows, 4, 6);
 }
 
 /// TL-16. Only rows the selection may rest on are counted. A list of six
@@ -1981,6 +2204,11 @@ pub proof fn lemma_tl16_only_rows_the_selection_may_rest_on_count(
             0int,
         ),
 {
+    reveal_with_fuel(spec_rests_between, 7);
+    reveal_with_fuel(spec_rows_down, 5);
+    reveal_with_fuel(spec_rows_up, 2);
+    reveal_with_fuel(spec_rest_from, 3);
+    reveal_with_fuel(spec_rest_before, 2);
 }
 
 /// TL-16, TL-17. Paging beside `j` and `k`. A paging key whose stride is one
@@ -2030,6 +2258,13 @@ pub proof fn lemma_tl17_paging_beside_next_and_prev(
         spec_page_move(rows, selected, screen, step) is None <==> forall|i: int|
             0 <= i < rows.len() ==> !spec_rests(rows, i),
 {
+    reveal_with_fuel(spec_rows_down, 2);
+    reveal_with_fuel(spec_rows_up, 2);
+    lemma_tl5_a_move_goes_to_the_nearest_row(rows, selected, screen, Move::Next);
+    lemma_tl5_a_move_goes_to_the_nearest_row(rows, selected, screen, Move::Prev);
+    if let Some(key) = selected {
+        lemma_tl4_place_among_the_first(rows, key, rows.len());
+    }
 }
 
 /// TL-8. The selected row stays selected. Nothing selected stays nothing.
@@ -2300,6 +2535,200 @@ proof fn lemma_tl5_rest_before(rows: Seq<ListRow>, before: int)
 {
     if before > 0 {
         lemma_tl5_rest_before(rows, before - 1);
+    }
+}
+
+/// TL-18. The first move from no selection: a row the selection may rest
+/// on, none exactly when the list holds none, and, with the rows on screen
+/// known, the nearest such row from the screen's first row down or from its
+/// end up, or else the fallback on the other side.
+proof fn lemma_tl18_first_move(rows: Seq<ListRow>, screen: Option<Screen>, down: bool)
+    ensures
+        spec_first_move(rows, screen, down) matches Some(to) ==> spec_rests(rows, to),
+        spec_first_move(rows, screen, down) is None <==> forall|i: int|
+            0 <= i < rows.len() ==> !spec_rests(rows, i),
+        screen is None ==> spec_first_move(rows, screen, down) == spec_rest_before(
+            rows,
+            rows.len() as int,
+        ),
+        down ==> (screen matches Some(seen) ==> (spec_first_move(rows, screen, down) matches Some(
+            to,
+        ) ==> (seen.first <= to && forall|i: int| seen.first <= i < to ==> !spec_rests(rows, i))
+            || (spec_rest_from(rows, to + 1) is None && forall|i: int|
+            seen.first <= i < rows.len() ==> !spec_rests(rows, i)))),
+        !down ==> (screen matches Some(seen) ==> (spec_first_move(rows, screen, down) matches Some(
+            to,
+        ) ==> (to < seen.end && forall|i: int| to < i < seen.end ==> !spec_rests(rows, i)) || ((
+        forall|i: int| 0 <= i < seen.end ==> !spec_rests(rows, i)) && forall|i: int|
+            0 <= i < to ==> !spec_rests(rows, i)))),
+{
+    lemma_tl5_rest_from(rows, 0);
+    lemma_tl5_rest_before(rows, rows.len() as int);
+    if let Some(at) = spec_rest_before(rows, rows.len() as int) {
+        lemma_tl5_rest_from(rows, at + 1);
+    }
+    if let Some(seen) = screen {
+        lemma_tl5_rest_from(rows, seen.first as int);
+        let end = if seen.end <= rows.len() {
+            seen.end as int
+        } else {
+            rows.len() as int
+        };
+        lemma_tl5_rest_before(rows, end);
+    }
+}
+
+/// TL-15. A count of rows splits at any place between its ends.
+proof fn lemma_tl15_split(rows: Seq<ListRow>, from: int, mid: int, to: int)
+    requires
+        from <= mid <= to,
+    ensures
+        spec_rests_between(rows, from, to) == spec_rests_between(rows, from, mid)
+            + spec_rests_between(rows, mid, to),
+    decreases to - mid,
+{
+    if mid < to {
+        lemma_tl15_split(rows, from, mid, to - 1);
+    } else {
+        assert(spec_rests_between(rows, mid, to) == 0);
+    }
+}
+
+/// TL-15. A range with no row the selection may rest on counts none.
+proof fn lemma_tl15_none(rows: Seq<ListRow>, from: int, to: int)
+    ensures
+        (forall|i: int| from <= i < to ==> !spec_rests(rows, i)) ==> spec_rests_between(
+            rows,
+            from,
+            to,
+        ) == 0,
+    decreases to - from,
+{
+    if from < to {
+        lemma_tl15_none(rows, from, to - 1);
+    }
+}
+
+/// TL-15. A range of rows that the selection may all rest on counts each,
+/// and no range counts more than its length.
+proof fn lemma_tl15_all(rows: Seq<ListRow>, from: int, to: int)
+    requires
+        from <= to,
+    ensures
+        spec_rests_between(rows, from, to) <= to - from,
+        (forall|i: int| from <= i < to ==> spec_rests(rows, i)) ==> spec_rests_between(
+            rows,
+            from,
+            to,
+        ) == to - from,
+    decreases to - from,
+{
+    if from < to {
+        lemma_tl15_all(rows, from, to - 1);
+    }
+}
+
+/// TL-15. Places past the end of the list count for nothing.
+proof fn lemma_tl15_past_the_list(rows: Seq<ListRow>, from: int, mid: int, to: int)
+    requires
+        from <= mid <= to,
+        rows.len() <= mid,
+    ensures
+        spec_rests_between(rows, from, to) == spec_rests_between(rows, from, mid),
+    decreases to - mid,
+{
+    if mid < to {
+        lemma_tl15_past_the_list(rows, from, mid, to - 1);
+    }
+}
+
+/// TL-16. Paging down from a row the selection may rest on: the answer is
+/// such a row at or after it, and it passes no more such rows than the
+/// stride, and fewer only at the newest.
+proof fn lemma_tl16_rows_down(rows: Seq<ListRow>, at: int, stride: nat)
+    requires
+        spec_rests(rows, at),
+    ensures
+        at <= spec_rows_down(rows, at, stride),
+        spec_rests(rows, spec_rows_down(rows, at, stride)),
+        spec_rests_between(rows, at + 1, spec_rows_down(rows, at, stride) + 1) <= stride,
+        spec_rests_between(rows, at + 1, spec_rows_down(rows, at, stride) + 1) == stride
+            || spec_rest_from(rows, spec_rows_down(rows, at, stride) + 1) is None,
+    decreases stride,
+{
+    assert(spec_rests_between(rows, at + 1, at + 1) == 0);
+    if stride > 0 {
+        lemma_tl5_rest_from(rows, at + 1);
+        if let Some(next) = spec_rest_from(rows, at + 1) {
+            lemma_tl16_rows_down(rows, next, (stride - 1) as nat);
+            let to = spec_rows_down(rows, next, (stride - 1) as nat);
+            lemma_tl15_split(rows, at + 1, next + 1, to + 1);
+            lemma_tl15_none(rows, at + 1, next);
+            assert(spec_rests_between(rows, at + 1, next + 1) == 1);
+        }
+    }
+}
+
+/// TL-16. Paging up from a row the selection may rest on: the answer is
+/// such a row at or before it, and it passes no more such rows than the
+/// stride, and fewer only at the oldest.
+proof fn lemma_tl16_rows_up(rows: Seq<ListRow>, at: int, stride: nat)
+    requires
+        spec_rests(rows, at),
+    ensures
+        spec_rows_up(rows, at, stride) <= at,
+        spec_rests(rows, spec_rows_up(rows, at, stride)),
+        spec_rests_between(rows, spec_rows_up(rows, at, stride), at) <= stride,
+        spec_rests_between(rows, spec_rows_up(rows, at, stride), at) == stride || forall|i: int|
+            0 <= i < spec_rows_up(rows, at, stride) ==> !spec_rests(rows, i),
+    decreases stride,
+{
+    assert(spec_rests_between(rows, at, at) == 0);
+    lemma_tl5_rest_before(rows, at);
+    if stride > 0 {
+        if let Some(prev) = spec_rest_before(rows, at) {
+            lemma_tl16_rows_up(rows, prev, (stride - 1) as nat);
+            let to = spec_rows_up(rows, prev, (stride - 1) as nat);
+            lemma_tl15_split(rows, to, prev, at);
+            lemma_tl15_split(rows, prev, prev + 1, at);
+            lemma_tl15_none(rows, prev + 1, at);
+            assert(spec_rests_between(rows, prev, prev) == 0);
+        }
+    }
+}
+
+/// TL-16. In a list whose every row the selection may rest on, paging moves
+/// the stride, or to the end.
+proof fn lemma_tl16_rows_where_all_rest(rows: Seq<ListRow>, at: int, stride: nat)
+    requires
+        0 <= at < rows.len(),
+        forall|i: int| 0 <= i < rows.len() ==> spec_rests(rows, i),
+    ensures
+        spec_rows_down(rows, at, stride) == if at + stride < rows.len() {
+            at + stride
+        } else {
+            rows.len() - 1
+        },
+        spec_rows_up(rows, at, stride) == if at - stride >= 0 {
+            at - stride
+        } else {
+            0
+        },
+    decreases stride,
+{
+    if stride > 0 {
+        if at + 1 < rows.len() {
+            assert(spec_rest_from(rows, at + 1) == Some(at + 1));
+            lemma_tl16_rows_where_all_rest(rows, at + 1, (stride - 1) as nat);
+        } else {
+            assert(spec_rest_from(rows, at + 1) is None);
+        }
+        if at > 0 {
+            assert(spec_rest_before(rows, at) == Some(at - 1));
+            lemma_tl16_rows_where_all_rest(rows, at - 1, (stride - 1) as nat);
+        } else {
+            assert(spec_rest_before(rows, at) is None);
+        }
     }
 }
 
