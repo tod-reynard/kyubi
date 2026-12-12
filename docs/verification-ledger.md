@@ -15664,3 +15664,338 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   gate on `kyubi-core` gives 3,595 verified and 0 errors, where the
   frozen-spec commit gave 3,534 and 28; nothing calls the module yet, so
   the shell's part of the TODO item stays open.
+
+### 2026-12-12, kyubi-ctl's decisions (fixture login's matches), not verified
+
+- **Component and properties**:
+  [35. kyubi-ctl's decisions](verification.md#35-kyubi-ctls-decisions),
+  in `kyubi-core::ctl`. This entry continues the entries "kyubi-ctl's
+  decisions" and "kyubi-ctl's decisions (the panel a ref names)".
+  Attempted, both new: CT-13 and CT-14, the two comparisons
+  `fixture login` kept in the shell when it learnt to find a user's
+  account again ([TODO.md](../TODO.md), "`kyubi-ctl fixture login`'s
+  matches").
+  - CT-13 is `login_known` over a snapshot's accounts as `LoginSeen`
+    (`acct-id` and state) and the `acct-id` an earlier login recorded,
+    with `spec_login_known`, `spec_login_among` and `spec_login_kept`;
+    `lemma_ct13_the_account_an_earlier_login_made` and
+    `lemma_ct13_cases`.
+  - CT-14 is `login_made` over the accounts and the number of accounts
+    listed before the request, with `spec_login_made`;
+    `lemma_ct14_the_account_a_login_made` and `lemma_ct14_cases`.
+
+  No existing specification changed, and `AccountSeen` is as it was.
+
+  Proved at the frozen-spec commit, without a hint: the two lemmas of
+  CT-14, whose rule has no recursion. Not proved, left to the
+  verus-prover, each failing on postconditions alone: `login_known` and
+  `login_made`, whose bodies are stubs that answer none
+  ([D77](architecture.md#decision-records)), and the two lemmas of
+  CT-13, which need an induction over the list. So neither property
+  holds of its function yet.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)), in a T3 Code child task
+    (Claude Code harness) in a git worktree of its own: milestone M6,
+    task 1B, the first of its three specifications. The session was a
+    delegated task told to read the agent definition and follow it, not
+    one started from that definition, so the definition's effort (xhigh)
+    did not apply: the harness ran it with a reasoning-effort setting of
+    80. No switch of model. The harness's advisor tool was called once
+    before anything was written, after the reading. It said: to take
+    the three specifications in the order of this one, the members'
+    and the layout's, the layout's being the only one that can grow;
+    to run `just quick` on the untouched tree first and hold every
+    later run against its count; that every stub must fail the gate,
+    and a contract whose stub verifies is too weak; to try the stubs
+    under clippy with warnings denied, since a stub leaves its
+    arguments unread; to record the harness's effort and not the
+    definition's; and to open a `TODO.md` item for the independent
+    test without writing it. Of this one it said: a type of its own
+    beside `AccountSeen`, which has no `id`; places as answers, as
+    `find_panel` gives them; the states' names written out as bytes
+    in the cases; and a rule for when `fixture login` asks, walked
+    through with a count that is stale. All of it was taken up.
+  - Proof: not started.
+
+- **Size**: 23 exec lines and 177 proof lines (45 spec, 132 proof, which
+  are the functions' clauses and the lemmas' statements), ratio 7.7: 15
+  exec lines in `ctl.rs`, the type and the two stubs, and 8 in `fmt.rs`,
+  the type's `Debug`. Counted by a script over the formatted source, as
+  the lines the commit adds that are not blank and not comments: a line
+  is spec inside a `spec fn`, proof inside a `proof fn` or inside the
+  `ensures` of an exec function, and exec otherwise. The script is not
+  committed; the two other entries of this task use it.
+
+- **Effort**: one session, begun at 07:56 UTC, for the three
+  specifications of the task; this one was committed at about 09:50 UTC,
+  by the commit's time. The time before it holds the reading for all
+  three, and about forty minutes in which the baseline ran and nothing
+  in the tree was touched. Runs:
+  - the baseline, `just quick` on the untouched tree: `kyubi-core` 3,595
+    verified and 0 errors, `kyubi-socks` 124 and 0, the gates of
+    `kyubi-settings` and `kyubi-media` 0 errors, the scan of public
+    functions 0 findings. The harness stopped the run at its time limit
+    during the erasure build, which was run on the changed tree instead;
+  - one focused run,
+    `cargo verus focus -p kyubi-core -- --verify-only-module ctl`: 66
+    verified and 4 errors, the four items above, each a postcondition,
+    none a well-formedness or type error;
+  - one failed run of the stages: clippy with warnings denied refused
+    the two stubs for their unread arguments (four `unused_variables`),
+    which the build under Verus does not report. The stubs now read
+    their arguments in a `let _`;
+  - the stages of `just quick` apiece on the tree as committed: the gate
+    on `kyubi-core` gave 3,599 verified and 4 errors in about six
+    minutes (Notes).
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**:
+  - CT-13: the literal clauses of `login_known`'s `ensures` (no record
+    finds nothing; the account found has the recorded `acct-id`, is not
+    `removed`, and no account listed before it is such a one; none is
+    answered for a record only when no listed account is), and
+    `lemma_ct13_cases`, seven lists in values with the states' names as
+    bytes. `lemma_ct13_the_account_an_earlier_login_made` says the same
+    of the specification function, for callers that reason about it.
+  - CT-14: the literal clauses of `login_made`'s `ensures` (made exactly
+    when the account at the first new place syncs, and the answer is
+    that place), and `lemma_ct14_cases`, six lists in values, which
+    verifies as committed.
+
+- **Mutants**: planned, for the verus-prover to apply once the bodies
+  are written; the specifier ran none.
+  - CT-13, slips in the body: the test of the state without its
+    negation, so that a removed account is found; the last match where
+    the first is asked; the state not read; `Some(0)` where nothing is
+    recorded.
+  - CT-13, misreadings, each applied to the body and to
+    `spec_login_kept` or `spec_login_among` together:
+    - "a removed account still counts" (no test of the state): the
+      clause on the state of the account found and the second and third
+      case reject it;
+    - "the first account of the `acct-id` decides, as the first panel of
+      a number does in CT-12", so that a removed entry hides a live one:
+      the clause on none and the third case (`removed`, then `syncing`,
+      gives place 1) reject it;
+    - "found means that it syncs" (only `syncing` counts): the clause on
+      none and the first case reject it;
+    - "`removed` in any letter case": the clause on the state rejects
+      it, the bytes being written out.
+  - CT-14, slips in the body: `starting` compared where `syncing` is
+    asked; the last place answered; `<=` for `<` in the bound.
+  - CT-14, misreadings, each applied to the body and `spec_login_made`
+    together:
+    - "the new account is the last one listed": the clause that the
+      answer is `before` and the fifth case reject it;
+    - "the login is made when any account syncs": the first case rejects
+      it;
+    - "the login is made once the account is listed": the equivalence
+      and the second case reject it.
+
+- **Second check**: the row "kyubi-ctl's decisions" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell),
+  `kyubi-ctl`'s `tests/decisions.rs`, does not cover CT-13 and CT-14. It
+  is an open item of [TODO.md](../TODO.md), to be written with
+  `fixture login`'s call (plan task 3C) and by neither Verus role. Until
+  it exists the two properties, once proved, are verified against an
+  unchecked specification.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person; the component is not on the
+  high-stakes list. What the specifier checked the specification
+  against:
+  - the design's sentence on a second login, "finds it by the snapshot's
+    account `id` (protocol 17) and only waits until it syncs"
+    ([testing-and-automation.md](testing-and-automation.md#test-account-control)),
+    and TODO.md's item, which adds "in a state other than `removed`";
+  - `fixture_login` in `kyubi-ctl`, the code these functions replace.
+    **It was read before the properties were written**, against the
+    specifier's rule: TODO.md's item restates its two comparisons, and
+    the agent read the function while finding out what the item meant.
+    The properties are therefore not independent of the code. They do
+    not differ from it in any answer: it takes the first listed account
+    whose `id` is the recorded one and whose state is not `removed`, and
+    the account at the old count when its state is `syncing`. They
+    differ in form: a place is answered and not the account, and the
+    accounts are passed as `LoginSeen`;
+  - how the app lists accounts, for CT-14's place: `kyubi-ui`'s snapshot
+    numbers the accounts by their place in the order added and writes
+    `removed` for a removed one without taking it out, and its removal
+    test expects the list `(1, removed), (2, syncing)`;
+  - the cases by hand, and for CT-14 by Verus, which proves its six
+    cases from `spec_login_made` as committed. CT-13's seven do not
+    verify without the induction, so nothing but reading has checked
+    `spec_login_among` yet.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the caller. `fixture_login` reads the record's
+  file, polls the snapshot and keeps its timeouts, which are I/O and
+  orchestration; until it asks these functions (plan task 3C) its own
+  comparisons decide.
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose. The
+  gate on `kyubi-core` gives 3,599 verified and 4 errors, where the tree
+  before gave 3,595 and 0: the four items above and nothing else. The
+  other stages passed on the committed tree: `md-check`, `skills-check`,
+  `reuse`, `fmt-check`, clippy on both workspaces with warnings denied,
+  the gates of `kyubi-socks` (124 verified), `kyubi-settings` and
+  `kyubi-media`, the scan of public functions and the erasure build. A
+  refused or failed login never puts an account in `syncing` at the new
+  place, so `login_made` cannot tell a login that failed from one under
+  way; `fixture login`'s timeout does.
+
+### 2026-12-12, Member order and filter (the selection after a list change), not verified
+
+- **Component and properties**:
+  [38. Member order and filter](verification.md#38-member-order-and-filter),
+  in `kyubi-core::members`. This entry continues the entry "Member order
+  and filter". Attempted, new: MB-8, where the members view's selection
+  is once its list has changed, which the section had left to the shell
+  ([TODO.md](../TODO.md), "The members view's selection when its list
+  changes"). It is `selection_after` over the keys listed now and the
+  selected key, with `spec_selection_after` and `spec_key_place`;
+  `lemma_mb8_the_selection_stays_on_its_member`,
+  `lemma_mb8_the_selection_follows_its_member` and `lemma_mb8_cases`.
+  **It specifies the reading the design states and the view built**,
+  that the selection is dropped when its member is no longer listed;
+  whether a neighbour or the first member is wanted instead is
+  [Q250](open-questions.md#for-the-user).
+
+  No existing specification changed: `member_order` and MB-1 to MB-7 are
+  as they were.
+
+  Nothing of it is proved at the frozen-spec commit. Left to the
+  verus-prover, each failing on postconditions alone: `selection_after`,
+  whose body is a stub that answers none
+  ([D77](architecture.md#decision-records)), and the three lemmas, which
+  need an induction over the list. So the property does not hold of its
+  function yet.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)); harness, effort and
+    advisor call as in this task's first entry, "kyubi-ctl's decisions
+    (fixture login's matches)". The advisor said of this one: to freeze
+    "nothing is selected" unless a document outranks the sentence in
+    ui-and-keyboard.md, and none was found; to leave the list drawn
+    before the change out of the arguments and say so, as the section
+    did for the member's key; to ask one question for the timeline
+    list's rule; and to rewrite the sentence of the section's "Not
+    proved" that left the selection to the view. All of it was taken up.
+  - Proof: not started.
+
+- **Size**: 5 exec lines and 71 proof lines (22 spec, 49 proof), ratio
+  14.2, all in `members.rs`; the exec lines are the function's signature
+  and its stub. Counted by the script of this task's first entry.
+
+- **Effort**: the session of this task's first entry; this specification
+  was committed at about 10:20 UTC, about 30 minutes after the first, by
+  the commits' times, most of them the stages' running time: the code
+  and the section were drafted while the first entry's stages ran. Runs:
+  one focused run,
+  `cargo verus focus -p kyubi-core -- --verify-only-module members`: 31
+  verified and 4 errors, the four items above, each on postconditions,
+  none a well-formedness or type error; and the stages of `just quick`
+  apiece on the tree as committed (Notes).
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: MB-8: the literal clauses of
+  `selection_after`'s `ensures` (nothing selected stays nothing
+  selected; the place answered holds the selected key and no place
+  before it does; none is answered only when no place holds it);
+  `lemma_mb8_the_selection_follows_its_member`, relational, over a list
+  without a key twice (taking out a member before the selected one moves
+  the selection up one place, one after it leaves it, the selected one
+  drops it, and putting a member back gives the place it had); and
+  `lemma_mb8_cases`, seven lists in values.
+  `lemma_mb8_the_selection_stays_on_its_member` says the literal clauses
+  of the specification function.
+
+- **Mutants**: planned, for the verus-prover to apply once the body is
+  written; the specifier ran none.
+  - Slips in the body: the last place of the key where the first is
+    asked; the place after the one found; the last member left out of
+    the search; `Some(0)` for an empty selection.
+  - Misreadings, each applied to the body and `spec_selection_after` or
+    `spec_key_place` together:
+    - "dropped means the first member is selected", as NV-4 brings a
+      missing selection into the list: the clause that the place
+      answered holds the selected key and the fourth case reject it;
+    - "nothing selected selects the first member once the list has one":
+      the clause on an empty selection and the fifth case reject it;
+    - "the selection keeps its place, not its member" (the old index,
+      brought into range): the clause that the place holds the selected
+      key and the second and third case reject it;
+    - "the neighbour by the old order is selected", the timeline list's
+      rule: it cannot be written without the list drawn before, so it is
+      a change of the signature and not a mutant; Q250 asks.
+
+- **Second check**: the row "Member order and filter" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell),
+  `kyubi-ui`'s `member_order_tests`, does not cover MB-8. It is an open
+  item of [TODO.md](../TODO.md), to be written with the view's call
+  (plan task 3C) and by neither Verus role. Until it exists the
+  property, once proved, is verified against an unchecked specification.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person; the component is not on the
+  high-stakes list. What the specifier checked the specification
+  against:
+  - the design's sentence, "the selection stays on its member while the
+    list changes and is dropped when the member is no longer listed"
+    ([ui-and-keyboard.md](ui-and-keyboard.md#views)), and TODO.md's
+    item, which left the choice among none, a neighbour and the first to
+    the specifier;
+  - NV-1 to NV-5 of `move_selection`: the place answered is its
+    `current`, and after a drop NV-5 gives the first member for a step
+    down and the last for a step up;
+  - TL-8 to TL-10 of the timeline list, whose `selection_after` moves a
+    selection off a row that is gone; the members view's sentence says
+    "dropped", so the rule was not carried over;
+  - the members view in `kyubi-ui`, read while orienting and before the
+    property was written: it holds the selected member's key, drops it
+    after a new list when the key is not among the members shown, and
+    looks the key's place up before each step. The property does not
+    differ from it in any answer;
+  - the cases and the relational lemma by hand: each of the seven lists
+    unfolds to the answer written, and the relational lemma holds
+    because a list without a key twice holds the selected key at one
+    place only. Verus has checked none of it yet, so nothing but reading
+    has checked `spec_key_place`.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the caller. The members view passes the keys the
+  account's actor interned, draws the selection and steps it; until it
+  asks (plan task 3C) its own search decides.
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose. The
+  gate on `kyubi-core` gives 3,600 verified and 8 errors, where the
+  commit before gave 3,599 and 4: the four items above and the four that
+  commit leaves open, and nothing else. The other stages passed on the
+  committed tree, as in this task's first entry.

@@ -4,7 +4,7 @@
 //! filter, and in which order.
 //!
 //! Component 38 of [verification.md](../../../docs/verification.md),
-//! properties MB-1 to MB-7
+//! properties MB-1 to MB-8
 //! ([ui-and-keyboard.md](../../../docs/ui-and-keyboard.md#views)). The shell
 //! reads a room's members through the panel's account, converts each to a
 //! [`MemberSeen`] and calls [`member_order`] with the filter's text. The
@@ -19,6 +19,11 @@
 //! A filter keeps the members whose name contains its text. The shell folds
 //! the case of each name and of the filter's text and passes them as code
 //! points (EX-3). A name is a user's text: nothing here is written to a log.
+//!
+//! When the list changes under a selection, [`selection_after`] says where
+//! the selection is (MB-8): on its member at the member's new place, and
+//! nowhere once the member is no longer listed. It reads the shell's
+//! interned keys of the members, never a name or an identifier.
 use vstd::prelude::*;
 
 verus! {
@@ -110,6 +115,35 @@ pub closed spec fn spec_shown(
             #[trigger] shown[j] as int,
             #[trigger] shown[k] as int,
         )
+}
+
+/// MB-8. The place of the first member with the key `key` among the first
+/// `n` members listed, or none when none of them has it.
+pub closed spec fn spec_key_place(listed: Seq<u64>, key: u64, n: nat) -> Option<int>
+    decreases n,
+{
+    if n == 0 || n > listed.len() {
+        None
+    } else {
+        let before = spec_key_place(listed, key, (n - 1) as nat);
+        if before is Some {
+            before
+        } else if listed[n - 1] == key {
+            Some(n - 1)
+        } else {
+            None
+        }
+    }
+}
+
+/// MB-8. Where the selection is once the list has changed: on the member
+/// that was selected, at the place the new list gives it, and nowhere when
+/// the new list does not hold that member or nothing was selected.
+pub closed spec fn spec_selection_after(listed: Seq<u64>, selected: Option<u64>) -> Option<int> {
+    match selected {
+        Some(key) => spec_key_place(listed, key, listed.len()),
+        None => None,
+    }
 }
 
 /// A member of a room, as the members view reads it.
@@ -355,6 +389,43 @@ pub fn member_order(members: &[MemberSeen], filter: &[u32]) -> (shown: Vec<usize
     shown
 }
 
+/// Says where the members view's selection is once its list has changed.
+/// `listed` holds the keys of the members the view lists now, in the order
+/// it draws them: the shell's interned key of each member [`member_order`]
+/// answered, for the membership and under the filter it shows. `selected`
+/// is the key of the member that was selected before the change, if one
+/// was.
+///
+/// MB-8: the selection stays on its member. The answer is the place of the
+/// selected member in the new list, the first place that holds its key, and
+/// none when the new list does not hold it: the selection is then dropped
+/// and nothing is selected. Nothing selected stays nothing selected. No
+/// other member is ever selected in its stead, so the list that was drawn
+/// before the change is not an argument. The function has no precondition
+/// and never panics.
+pub fn selection_after(listed: &[u64], selected: Option<u64>) -> (place: Option<usize>)
+    ensures
+        place matches Some(at) ==> spec_selection_after(listed@, selected) == Some(at as int),
+        place is None ==> spec_selection_after(listed@, selected) is None,
+        // Nothing selected stays nothing selected.
+        selected is None ==> place is None,
+        // The place answered holds the selected member, and no place
+        // before it does.
+        place matches Some(at) ==> {
+            &&& at < listed@.len()
+            &&& selected == Some(listed@[at as int])
+            &&& forall|j: int| 0 <= j < at ==> selected != Some(#[trigger] listed@[j])
+        },
+        // The selection is dropped only when the member is not listed.
+        place is None ==> forall|j: int|
+            0 <= j < listed@.len() ==> selected != Some(#[trigger] listed@[j]),
+{
+    // A stub (D77): the code and its proof are the verus-prover's. It reads
+    // its arguments so that the build without Verus has no unused one.
+    let _ = (listed, selected);
+    None
+}
+
 /// MB-1. The filter keeps exactly the members it matches: a member's place
 /// is in the list exactly when the filter's text stands somewhere in the
 /// member's name. The empty filter matches every name, and the empty name,
@@ -547,6 +618,71 @@ pub proof fn lemma_mb6_a_filter_keeps_the_order(
     lemma_the_empty_filter_matches(members[two as int].name@, Seq::<u32>::empty());
     let a = choose|a: int| 0 <= a < all.len() && all[a] == one;
     let b = choose|b: int| 0 <= b < all.len() && all[b] == two;
+}
+
+/// MB-8. What the rule answers. Nothing selected stays nothing selected.
+/// The place answered holds the selected member's key and is the first
+/// that does, and none is answered exactly when no place holds it. So the
+/// selection never moves to another member.
+pub proof fn lemma_mb8_the_selection_stays_on_its_member(listed: Seq<u64>, selected: Option<u64>)
+    ensures
+        selected is None ==> spec_selection_after(listed, selected) is None,
+        spec_selection_after(listed, selected) matches Some(at) ==> {
+            &&& 0 <= at < listed.len()
+            &&& selected == Some(listed[at])
+            &&& forall|j: int| 0 <= j < at ==> selected != Some(#[trigger] listed[j])
+        },
+        spec_selection_after(listed, selected) is None <==> forall|j: int|
+            0 <= j < listed.len() ==> selected != Some(#[trigger] listed[j]),
+{
+}
+
+/// MB-8, what a change of the list does to the selection. Where each
+/// member is listed once and the member at `at` is selected: taking out a
+/// member listed before it moves the selection one place up, and putting
+/// that member back moves it down again; taking out one listed after it
+/// leaves it where it is; and taking the selected member out drops the
+/// selection.
+pub proof fn lemma_mb8_the_selection_follows_its_member(listed: Seq<u64>, at: int, other: int)
+    requires
+        listed.no_duplicates(),
+        0 <= at < listed.len(),
+        0 <= other < listed.len(),
+        other != at,
+    ensures
+        spec_selection_after(listed, Some(listed[at])) == Some(at),
+        other < at ==> spec_selection_after(listed.remove(other), Some(listed[at])) == Some(at - 1),
+        other > at ==> spec_selection_after(listed.remove(other), Some(listed[at])) == Some(at),
+        spec_selection_after(listed.remove(at), Some(listed[at])) is None,
+        // Putting the member at `other` back into the list without it
+        // gives the place the whole list gives.
+        spec_selection_after(listed.remove(other).insert(other, listed[other]), Some(listed[at]))
+            == Some(at),
+{
+}
+
+/// MB-8 in seven lists written out, the members' keys as numbers.
+pub proof fn lemma_mb8_cases()
+    ensures
+// The selected member is listed where it was.
+
+        spec_selection_after(seq![7u64, 8, 9], Some(8u64)) == Some(1int),
+        // A filter took the member before it out: it is selected still,
+        // one place up.
+        spec_selection_after(seq![8u64, 9], Some(8u64)) == Some(0int),
+        // The order changed under it: it is selected still, at its new
+        // place.
+        spec_selection_after(seq![9u64, 7, 8], Some(8u64)) == Some(2int),
+        // The selected member is not listed any more: nothing is
+        // selected, and neither its neighbour nor the first member is.
+        spec_selection_after(seq![7u64, 9], Some(8u64)) is None,
+        // Nothing was selected: a list that has members selects none.
+        spec_selection_after(seq![7u64, 8, 9], None) is None,
+        // An empty list drops the selection.
+        spec_selection_after(Seq::<u64>::empty(), Some(8u64)) is None,
+        // A key listed twice: the first place is the answer.
+        spec_selection_after(seq![9u64, 8, 7, 8], Some(8u64)) == Some(1int),
+{
 }
 
 /// The empty filter matches every name.

@@ -4473,6 +4473,15 @@ impl fmt::Debug for crate::ctl::PanelSeen<'_> {
     }
 }
 
+impl fmt::Debug for crate::ctl::LoginSeen<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LoginSeen")
+            .field("id_len", &self.id.len())
+            .field("state_len", &self.state.len())
+            .finish()
+    }
+}
+
 impl fmt::Debug for crate::ctl::Dialogs {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Dialogs")

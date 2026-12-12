@@ -1807,6 +1807,38 @@ What M6 built is under Done. What is left of the rules in
       Done when `kyubi_core::ctl` decides both and `fixture_login` asks
       it.
 
+      Specified on 2026-12-12 by the verus-specifier (M6 task 1B), not
+      yet proved and not yet asked: CT-13, `login_known`, and CT-14,
+      `login_made`
+      ([verification.md](docs/verification.md#35-kyubi-ctls-decisions)),
+      in the frozen-spec commit "Freeze the spec of fixture login's
+      matches (CT-13, CT-14)". Both take the snapshot's accounts as
+      `LoginSeen` (`id` and state) and answer a place in the list; the
+      ref is read from the snapshot at that place.
+
+      Open for the verus-prover (plan task 2A): the bodies of
+      `login_known` and `login_made`, which are stubs that answer none,
+      and the proofs of `lemma_ct13_the_account_an_earlier_login_made`,
+      `lemma_ct13_cases`, `lemma_ct14_the_account_a_login_made` and
+      `lemma_ct14_cases`, with the mutants the ledger entry plans.
+
+      Open for the shell (plan task 3C): `fixture_login` asks
+      `login_known` once, of a snapshot read after the app settled, and
+      `login_made` of every snapshot it polls after the request, with
+      the number of accounts of the snapshot `login_known` was asked of,
+      as "When `fixture login` asks" says there; its own comparisons go.
+
+      Open, by neither Verus role
+      ([D77](docs/architecture.md#decision-records)): the independent
+      test in `kyubi-ctl`'s `tests/decisions.rs`, its expected values
+      written from
+      [testing-and-automation.md](docs/testing-and-automation.md#test-account-control)
+      and this item and not from the specification functions: every list
+      of up to three accounts of two `acct-id`s and the states
+      `removed`, `starting` and `syncing`, against the recorded id, the
+      other id and no record, by a search of the standard library; and
+      the same lists against every count from 0 to 4 for `login_made`.
+
 - [ ] CodeQL advanced setup's first runs
       ([testing-and-automation.md](docs/testing-and-automation.md#ci-matrix)).
       `.github/workflows/codeql.yml` and
@@ -2710,6 +2742,38 @@ What is left:
       old order, or the first), in keeping with the navigator's
       `move_selection` (NV-1 to NV-5). Done when the core has the
       function with its `ensures` and the members view calls it.
+
+      Specified on 2026-12-12 by the verus-specifier (M6 task 1B), not
+      yet proved and not yet called: MB-8, `selection_after`
+      ([verification.md §38](docs/verification.md#38-member-order-and-filter)),
+      in the frozen-spec commit "Freeze the spec of the members view's
+      selection (MB-8)". It takes the keys listed now, in the order
+      drawn, and the selected key, and answers the selected member's
+      place or none: the selection is dropped, as the design says and
+      the view does, and neither a neighbour nor the first member is
+      selected in its stead, so the keys listed before are not an input.
+      Whether that is wanted is
+      [Q250](docs/open-questions.md#for-the-user).
+
+      Open for the verus-prover (plan task 2A): the body of
+      `selection_after`, a stub that answers none, and the proofs of
+      `lemma_mb8_the_selection_stays_on_its_member`,
+      `lemma_mb8_the_selection_follows_its_member` and
+      `lemma_mb8_cases`, with the mutants the ledger entry plans.
+
+      Open for the shell (plan task 3C): the members view asks
+      `selection_after` for every list it is about to draw and before
+      every step, as "When the view asks" says there; its own search for
+      the key goes.
+
+      Open, by neither Verus role
+      ([D77](docs/architecture.md#decision-records)): the independent
+      test in `kyubi-ui`'s `member_order_tests`, its expected values
+      written from
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#views) and this item
+      and not from the specification functions: every list of up to four
+      keys out of three against every selection, by a search of the
+      standard library.
 
 - [ ] Reporting: the rest of the module
   ([Reporting](docs/features-and-mscs.md#reporting)). Built 2026-12-03:
