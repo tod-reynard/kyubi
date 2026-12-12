@@ -240,7 +240,7 @@ The rules in
 (**proposed**) apply to both crates and to islands. In short:
 
 - Public exec functions have no `requires`; private ones may.
-  `-V check-api-safety` enforces it.
+  `scripts/verus-api-check.py`, in `just verify`, enforces it (D75).
 - Structured state (`Layout`, `LayerStack`, `KeyPoolPermit`,
   `CredentialMap`) has crate-private fields and a
   `#[verifier::type_invariant]`.
@@ -269,9 +269,9 @@ for a token, so a shell integration test checks each effect path
 (**proposed**). The kyubi-specific points:
 
 - No `unsafe` code, so the guide's `unsafe fn` wrapper pattern is not
-  available and every public function falls under the API-safety check:
-  no `requires`, no `impl Trait` return, no specs on public trait
-  methods.
+  available and every public function falls under the API scan (D75): no
+  `requires` on a public exec function, no `impl Trait` return, no
+  public trait inside `verus!`.
 - No public traits with specs (rule 17, D31); behaviour that varies goes
   in an enum the core matches on.
 - Geometry and weights are integers, never floats; floating-point pixel
@@ -304,13 +304,15 @@ cargo verus focus -p kyubi-core -- --verify-only-module layout --verify-function
 cargo verus focus --manifest-path tor/Cargo.toml -p kyubi-socks -- --verify-only-module <module> --verify-function <function> --expand-errors
 ```
 
-**Gate** before calling work done, unfocused, with `--no-cheating` and
-the API-safety check
-([No-cheating mode](../verification.md#no-cheating-mode)):
+**Gate** before calling work done, unfocused, with `--no-cheating`
+([No-cheating mode](../verification.md#no-cheating-mode)), then the API
+scan ([API-safety check](../verification.md#api-safety-check), D75);
+`just verify` runs all of it:
 
 ```sh
-cargo verus verify -p kyubi-core --fwd-verus-args-to roots -- --no-cheating -V check-api-safety
-cargo verus verify --manifest-path tor/Cargo.toml -p kyubi-socks --fwd-verus-args-to roots -- --no-cheating -V check-api-safety
+cargo verus verify -p kyubi-core --fwd-verus-args-to roots -- --no-cheating
+cargo verus verify --manifest-path tor/Cargo.toml -p kyubi-socks --fwd-verus-args-to roots -- --no-cheating
+uv run --no-project python scripts/verus-api-check.py
 ```
 
 The island crates take the same gate form, `-p kyubi-settings` and
@@ -328,8 +330,8 @@ CI's `verus-verify` job runs the workspace form instead, quoted from the
 unchecked sketch in [verification.md, CI](../verification.md#ci):
 
 ```sh
-cargo verus verify --workspace --fwd-verus-args-to roots --check-toolchain -- --no-cheating -V check-api-safety
-cargo verus verify --manifest-path tor/Cargo.toml --workspace --fwd-verus-args-to roots --check-toolchain -- --no-cheating -V check-api-safety
+cargo verus verify --workspace --fwd-verus-args-to roots --check-toolchain -- --no-cheating
+cargo verus verify --manifest-path tor/Cargo.toml --workspace --fwd-verus-args-to roots --check-toolchain -- --no-cheating
 ```
 
 The `--workspace` form works through the whole root graph (GPUI and
@@ -375,11 +377,11 @@ release; each is recorded in its ledger entry.
 
 - **A module can be verified outside the crate.** The release's `verus`
   binary takes one file and its bundled `vstd`:
-  `verus <file>.rs --crate-type=lib -V check-api-safety`, 6 to 20 s a
-  run, with no cargo lock to wait for and without compiling other
-  agents' unfinished modules. A module that imports from the crate needs
-  a stub for each import in the copy. The gate is still the run in the
-  crate.
+  `verus <file>.rs --crate-type=lib` (with `-V check-api-safety` until
+  D75), 6 to 20 s a run, with no cargo lock to wait for and without
+  compiling other agents' unfinished modules. A module that imports from
+  the crate needs a stub for each import in the copy. The gate is still
+  the run in the crate.
 - **`cfg(verus_only)` is not set there**, so a `use` of a specification
   function under it is missing in such a run. Writing the path where it
   is used (`vstd::utf8::encode_utf8(..)`) works in both.
@@ -1258,19 +1260,20 @@ skill's own gotchas cover Verus in general.
 8. **The trusted module of the core is expected to stay empty.** A proof
    that seems to need an assumption there is first restructured; a real
    `std` gap goes in only with the user's review.
-9. **`-V check-api-safety` rejects calls to `vstd` functions that carry
-   a `requires`** in code a public function reaches (found by the M1
-   provers, 2026-11-29, at the pinned release): `vec[i]`, `Vec::set`,
-   `Vec::insert` and `Option::unwrap` fail with "safe API violation:
-   `requires` clause is nontrivial". Read through `as_slice()[i]`, and
-   write with `push`, `clear` and `core::mem::swap`, which pass. The `?`
-   operator and `vec!` fail it too; `kyubi-core::layout`'s `util::one`
-   builds a one-element `Vec` with `push` for that reason.10.
-   **`String == String` in exec code panics Verus** under the API-safety
-   check (`vir/src/safe_api.rs`, line 212, at the pinned release).
-   Compare the bytes and prove equality of the strings from equality of
-   their encodings with `vstd`'s `encode_utf8_decode_utf8`, as
-   `kyubi-core::dirs` does.
+9. **The gate no longer passes `-V check-api-safety`** (D75,
+   2026-12-12). Until then that flag rejected calls to `vstd` functions
+   that carry a `requires` in code a public function reaches (found by
+   the M1 provers, 2026-11-29): `vec[i]`, `Vec::set`, `Vec::insert`,
+   `Option::unwrap`, the `?` operator and `vec!` failed with "safe API
+   violation: `requires` clause is nontrivial", and `String == String`
+   in exec code panicked Verus (`vir/src/safe_api.rs`, line 212). That
+   is why the code reads through `as_slice()[i]`, writes with `push`,
+   `clear` and `core::mem::swap`, loops with `while`, builds a
+   one-element `Vec` with `push` (`layout::util::one`) and compares
+   strings by their bytes (`kyubi-core::dirs`). Without the flag Verus
+   proves each callee's precondition at the call, so new code may use
+   them; no gate run in kyubi had tried them as of 2026-12-12. Code
+   already written that way stays until a change touches it.
 10. **A second run can print no result.** `cargo verus verify` on
     unchanged sources can be a cargo cache hit that prints no
     `verification results` line. Touch a source file before reading a
@@ -1335,8 +1338,9 @@ group, and then adds exactly one panel in `group`'s region"):
 3. Iterate with
    `cargo verus focus -p kyubi-core -- --verify-only-module layout --verify-function split --expand-errors`.
 4. Gate with
-   `cargo verus verify -p kyubi-core --fwd-verus-args-to roots -- --no-cheating -V check-api-safety`,
-   then plain `cargo build` and `cargo test`, then `cargo verus fmt`.
+   `cargo verus verify -p kyubi-core --fwd-verus-args-to roots -- --no-cheating`
+   and the API scan (`just verify`), then plain `cargo build` and
+   `cargo test`, then `cargo verus fmt`.
 5. The layout tree's property tests in `kyubi-ui` (random edit sequences
    against an independent model) name LT-3 among the IDs they exercise
    ([Property tests in the shell](../verification.md#property-tests-in-the-shell)).

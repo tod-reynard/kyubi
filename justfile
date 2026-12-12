@@ -199,10 +199,13 @@ snapshots:
 fuzz target="all" seconds="60":
     sh scripts/fuzz.sh {{ target }} {{ seconds }}
 
-# Verus with --no-cheating and the API-safety check, on both verified crates
-# and on the island crates whose graphs are cheap to check here, kyubi-settings
-# and kyubi-media (docs/verification.md, Verified islands; `verify-heavy` has
-# the other two).
+# Verus with --no-cheating on both verified crates and on the island crates
+# whose graphs are cheap to check here, kyubi-settings and kyubi-media
+# (docs/verification.md, Verified islands; `verify-heavy` has the other two),
+# then the scan of what shells can reach (scripts/verus-api-check.py): no
+# public exec fn with a `requires`, no `impl Trait` return, no public trait in
+# verus!. That scan replaced `-V check-api-safety` (D75), an experimental flag
+# that also refused `vec[i]`, `?`, `unwrap` and `for` everywhere in the crate.
 # --fwd-verus-args-to roots keeps --no-cheating away from vstd (Q51). Warnings
 # stay warnings here: under Verus the verus! macro adds undocumented pub methods
 # (is_X, get_X_0) to every pub enum, so missing_docs fires on code nobody wrote
@@ -211,10 +214,11 @@ verify:
     #!/usr/bin/env sh
     set -eux
     export CARGO_BUILD_WARNINGS=warn
-    cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating -V check-api-safety
-    cargo verus verify --manifest-path tor/Cargo.toml -p kyubi-socks --fwd-verus-args-to roots --check-toolchain -- --no-cheating -V check-api-safety
-    cargo verus verify -p kyubi-settings --fwd-verus-args-to roots --check-toolchain -- --no-cheating -V check-api-safety
-    cargo verus verify -p kyubi-media --fwd-verus-args-to roots --check-toolchain -- --no-cheating -V check-api-safety
+    cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating
+    cargo verus verify --manifest-path tor/Cargo.toml -p kyubi-socks --fwd-verus-args-to roots --check-toolchain -- --no-cheating
+    cargo verus verify -p kyubi-settings --fwd-verus-args-to roots --check-toolchain -- --no-cheating
+    cargo verus verify -p kyubi-media --fwd-verus-args-to roots --check-toolchain -- --no-cheating
+    uv run --no-project python scripts/verus-api-check.py
 
 # The same gate on the island crates whose graphs hold matrix-sdk and arti,
 # kyubi-matrix and kyubi-tor. CI's verify job runs it; `just quick` and
@@ -226,8 +230,8 @@ verify-heavy:
     #!/usr/bin/env sh
     set -eux
     export CARGO_BUILD_WARNINGS=warn
-    cargo verus verify -p kyubi-matrix --fwd-verus-args-to roots --check-toolchain -- --no-cheating -V check-api-safety
-    cargo verus verify --manifest-path tor/Cargo.toml -p kyubi-tor --fwd-verus-args-to roots --check-toolchain -- --no-cheating -V check-api-safety
+    cargo verus verify -p kyubi-matrix --fwd-verus-args-to roots --check-toolchain -- --no-cheating
+    cargo verus verify --manifest-path tor/Cargo.toml -p kyubi-tor --fwd-verus-args-to roots --check-toolchain -- --no-cheating
 
 # Plain cargo builds of the verified crates, with ghost code erased (Q13).
 erasure:

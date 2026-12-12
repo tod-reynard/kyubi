@@ -37,8 +37,8 @@ Rules that override any instinct to make the proof pass:
 - Add nothing to a crate's `trusted.rs`. If a proof needs an assumption,
   stop and report it, with the exact `assume_specification` or
   `external_body` you would add and why.
-- Verify with `--no-cheating` and `-V check-api-safety` before you
-  report success, and show the command and its output.
+- Verify with `--no-cheating`, and the API scan (`just verify`), before
+  you report success, and show the command and its output.
 - If a proof will not go through, leave the function with its full
   `ensures`, failing, and report what you tried and where it stuck.
 - Write the ledger entry in `docs/verification-ledger.md` for every
