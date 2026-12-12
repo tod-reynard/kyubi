@@ -1130,6 +1130,8 @@ and a departure is a defect.
 
 Reason: they are what the skill found to keep proofs stable and
 reviewable, and the termination rules protect the totality properties.
+(Rule 17's reason, the API-safety check, is replaced by D75's source
+scan; the rule stays.)
 
 ### D32. Kyubi encrypts the state it writes; files the user edits stay plain (accepted)
 
@@ -2073,3 +2075,27 @@ emitted by dependencies, which undercuts at-rest metadata protection.
 Gating `kyubi logs` on the active key storage matches the protection of
 every other state file kyubi writes (D32) without burdening dev-only
 `kyubi-ctl` test runs.
+
+### D75. The Verus gate drops `-V check-api-safety`; a source scan keeps the three rules kyubi needs (accepted)
+
+The owner chose it on 2026-12-12, on the advice of the 2026-12-06 audit
+([its recommendation 6](audits/2026-12-06-verus.md)). `just verify` and
+CI run `cargo verus verify` with `--no-cheating` and without
+`-V check-api-safety`, then `scripts/verus-api-check.py`, which reads
+every `verus!` block and fails on a public exec function with a
+`requires`, a public function that returns `impl Trait`, or a public
+trait declared inside `verus!` (verification.md,
+[API-safety check](verification.md#api-safety-check)). Those three are
+the rules the flag enforced that kyubi's design rests on: a shell cannot
+be held to a precondition, and a spec on a public trait would bind
+implementations nothing verifies. D31's rule 17 stays, with this scan as
+its check.
+
+Reason: the flag is marked experimental in Verus's source, and it also
+refused every call to a `vstd` function with a `requires` anywhere in a
+verified crate (`vec[i]`, `?`, `unwrap`, `vec!`, and by reading every
+`for` loop), and panicked on `String ==`. Verus proves a callee's
+precondition at each call, so those refusals guarded nothing, and the
+audit found they caused most of the correct Rust rewritten for the tool
+(the core's 342 `while` loops among it). Code already shaped by the flag
+stays as it is until a change touches it.

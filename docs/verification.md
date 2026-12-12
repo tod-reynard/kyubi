@@ -147,11 +147,11 @@ Components 8 to 39 are decisions that
 ([Placement under D15](#placement-under-d15)). Their module names are
 proposed.
 
-CI runs `cargo verus verify` unfocused, with `--no-cheating` and the
-API-safety check, on both workspaces, which covers every crate that sets
-`verify = true`, island crates included. It checks formatting with
-verusfmt, and it builds and tests both workspaces with plain `cargo` on
-the same toolchain to prove ghost erasure.
+CI runs `cargo verus verify` unfocused, with `--no-cheating`, and the
+[API scan](#api-safety-check), on both workspaces, which covers every
+crate that sets `verify = true`, island crates included. It checks
+formatting with verusfmt, and it builds and tests both workspaces with
+plain `cargo` on the same toolchain to prove ghost erasure.
 
 ## Why Verus
 
@@ -275,7 +275,7 @@ the proofs:
 1. **No preconditions on public functions.** A `requires` clause on a
    function the shell calls is an assumption about the shell, and
    nothing checks it. Public exec functions in both verified crates have
-   no `requires`. CI enforces this with the API-safety check
+   no `requires`. `just verify` enforces this with a source scan
    ([below](#api-safety-check)).
 2. **Invariants live in types.** Structured state (`Layout`,
    `LayerStack`, `KeyPoolPermit`, `CredentialMap`) is a struct with
@@ -507,8 +507,8 @@ hold:
    ([below](#one-trusted-module-per-verified-crate)). The commit that
    adds to it says so.
 4. **The gate run passes.** The unfocused `cargo verus verify` run with
-   `--no-cheating` and `-V check-api-safety` succeeds
-   ([No-cheating mode](#no-cheating-mode)).
+   `--no-cheating` succeeds ([No-cheating mode](#no-cheating-mode)), and
+   so does the [API scan](#api-safety-check).
 
 ## Reach of verification (D18)
 
@@ -587,7 +587,7 @@ in the guide at the pinned release commit on 2026-11-29):
 - The island's public functions follow
   [How the shell uses the core](#how-the-shell-uses-the-core): no
   `requires`, invariants in types, capability tokens for permissions.
-  The API-safety check and every rule in
+  The [API scan](#api-safety-check) and every rule in
   [What counts as verified](#what-counts-as-verified) apply to it as to
   the core.
 - The crate map in [architecture.md](architecture.md#crate-map) names
@@ -962,12 +962,12 @@ been run against the full workspace graph
 - No `async`, function pointers, `Pin`, std `Mutex` or `RwLock`, user
   `Drop`, `transmute`, destructuring assignment, I/O or printing.
 - No closures with mutable captures; avoid `dyn` in public signatures.
-  No `impl Trait` return types: the API-safety check rejects them
-  outright ([`safe_api.rs`][safe-api-rs]).
-- No public traits with specs (rule 17 of Proof maintenance, D31). The
-  API-safety check rejects almost every spec on a public safe trait's
-  methods, and it requires their `ensures` to hold for an implementation
-  that returns arbitrary values ([API-safety check](#api-safety-check)).
+  No `impl Trait` return types on public functions: the
+  [API scan](#api-safety-check) rejects them.
+- No public traits inside `verus!` (rule 17 of Proof maintenance, D31;
+  its reason since [D75](architecture.md#decision-records)): a spec on a
+  public safe trait's method would bind implementations nothing
+  verifies, and the [API scan](#api-safety-check) refuses the trait.
   Behaviour that varies goes in an enum the core matches on.
 - Exec integers are fixed-width and overflow-checked by Verus; specs use
   `int` and `nat`. Geometry and weights are integers, never floats.
@@ -988,9 +988,9 @@ been run against the full workspace graph
   `Display` are written by hand in the `fmt` module outside `verus!`
   ([D30](architecture.md#decision-records)). Serialization belongs to
   the shell crates.
-- No `unsafe` code, so every public function falls under the API-safety
-  check: no `requires`, no `impl Trait` return, and no specs on public
-  trait methods.
+- No `unsafe` code, so every public function falls under the
+  [API scan](#api-safety-check): no `requires` on a public exec
+  function, no `impl Trait` return, and no public trait.
 
 ## Trusted computing base
 
@@ -1094,8 +1094,8 @@ commit [`config.rs`][config-rs] lists `--verify-root`,
 - **Iterate.** While writing a proof, run a focused check
   (`--verify-module` or `--verify-function`) without `--no-cheating`.
 - **Gate.** Before calling work done, and in CI, run the unfocused
-  `cargo verus verify` with `--no-cheating` and `-V check-api-safety`.
-  Only this run counts.
+  `cargo verus verify` with `--no-cheating`, then the API scan
+  (`just verify` runs both). Only this run counts.
 
 At the release commit, `rust_verify` refuses to combine `--no-cheating`
 with `--is-vstd` ([`config.rs`][config-rs] lists `--is-vstd` among the
@@ -1112,12 +1112,39 @@ allowed with `--no-cheating`"
 
 ### API-safety check
 
+**Decided** ([D75](architecture.md#decision-records), 2026-12-12): the
+gate no longer passes `-V check-api-safety`. Three of the rules that
+flag enforced are kyubi's and stay, checked by a source scan,
+`scripts/verus-api-check.py`, which `just verify` runs after Verus:
+
+- no public exec function has a `requires` (rule 1 above): nothing
+  checks a precondition at a call from unverified code;
+- no public function returns `impl Trait`;
+- no public trait is declared inside `verus!` (rule 17 of Proof
+  maintenance): a spec on a public safe trait's method would bind
+  implementations nothing verifies.
+
+"Public" is a bare `pub`; `pub(crate)` and narrower items are called
+only from inside their crate, where Verus proves each call's
+precondition. The scan reads source text as verusfmt lays it out; it is
+a lint, not a parser.
+
+The flag also refused every call to a `vstd` function that carries a
+`requires`, anywhere in the crate (`vec[i]`, `Vec::insert`,
+`Option::unwrap`, `?`, `vec!`, and by reading every `for` loop), and
+panicked on `String ==`. Verus proves a callee's precondition at each
+call itself, so those refusals guarded nothing; the 2026-12-06 audit
+([its section 6](audits/2026-12-06-verus.md)) found they forced most of
+the Rust rewritten for the tool, among them the core's 342 `while`
+loops. What follows describes the flag as it was used until 2026-12-12.
+
 The guide page [calling-verified-from-unverified.md][safe-api-guide]
 names the flag `-V check-safe-api`. At the release commit the source
 spells it **`-V check-api-safety`** ([`config.rs`][config-rs],
 `EXTENDED_CHECK_API_SAFETY`), the tests use that spelling
 ([`safe_api.rs` tests][safe-api-tests]), and an unknown `-V` key is an
-error ("unexpected extended option"). kyubi uses `-V check-api-safety`.
+error ("unexpected extended option"). kyubi used `-V check-api-safety`
+until 2026-12-12.
 
 The option is marked "Experimental". Its implementation
 ([`vir/src/safe_api.rs`][safe-api-rs]) rejects:
@@ -1143,7 +1170,7 @@ on Rust's privacy rules.
 **Proposed.** The rules in
 [How the shell uses the core](#how-the-shell-uses-the-core) apply.
 Private functions inside a verified crate may have `requires` clauses
-freely; the API-safety check looks only at public items.
+freely; the [API scan](#api-safety-check) looks only at public items.
 
 Type invariants have two consequences the designs below account for. A
 type invariant "applies to any exec object" and the type must have "no
@@ -11593,10 +11620,11 @@ flowchart LR
     tested code and a ledger entry, and does not hold up the shell.
 
 The first component is done, like every other, when every operation
-verifies in the unfocused gate run with `--no-cheating` and
-`-V check-api-safety` ([No-cheating mode](#no-cheating-mode)), its
-property tests pass ([below](#property-tests-in-the-shell)), and its
-ledger entry is written ([The ledger](#the-ledger)).
+verifies in the unfocused gate run with `--no-cheating`
+([No-cheating mode](#no-cheating-mode)) and passes the
+[API scan](#api-safety-check), its property tests pass
+([below](#property-tests-in-the-shell)), and its ledger entry is written
+([The ledger](#the-ledger)).
 
 ## Property tests in the shell
 
@@ -11681,7 +11709,7 @@ Windows x86_64 (both first-tier in Verus's `INSTALL.md`, per
 
 | Job | Runs | Fails when |
 |---|---|---|
-| `verus-verify` | For the root workspace and for `tor/`: download the pinned zip, check SHA-256, put it on `PATH`, then the unfocused `cargo verus verify` with `--no-cheating` and `-V check-api-safety` | Any proof fails, any assumption appears outside `trusted.rs`, a public function has a `requires` or returns `impl Trait`, or a public safe trait method carries a spec the API-safety check rejects |
+| `verus-verify` | For the root workspace and for `tor/`: download the pinned zip, check SHA-256, put it on `PATH`, then the unfocused `cargo verus verify` with `--no-cheating`, then `scripts/verus-api-check.py` | Any proof fails, any assumption appears outside `trusted.rs`, or the API scan finds a public exec function with a `requires`, an `impl Trait` return, or a public trait inside `verus!` |
 | `verus-fmt` | `cargo verus fmt --check` in both workspaces, with verusfmt 0.7.4 on `PATH` | Formatting differs |
 | `erasure` | Plain `cargo build` and `cargo test` of both workspaces on the same 1.100.0 toolchain, no Verus on `PATH` | Ghost code is not erased, or a shell crate cannot link the core ([Q13](open-questions.md#settled-by-a-test-or-prototype)) |
 | `pins` | A script that compares `rust-toolchain.toml`, both `vstd` pins, both lockfiles and the CI release name with the release's toolchain manifest | Any pin disagrees |
@@ -11699,8 +11727,9 @@ echo "c955d5958877f4f907cce80aa996d4239a481984829d82e325938c7bf242b0db  verus-$V
 unzip -q "verus-$V-x86-linux.zip" -d "$RUNNER_TEMP/verus"
 export PATH="$RUNNER_TEMP/verus/<unpacked directory>:$PATH"
 rustup toolchain install 1.100.0  # the channel in rust-toolchain.toml
-cargo verus verify --workspace --fwd-verus-args-to roots --check-toolchain -- --no-cheating -V check-api-safety
-cargo verus verify --manifest-path tor/Cargo.toml --workspace --fwd-verus-args-to roots --check-toolchain -- --no-cheating -V check-api-safety
+cargo verus verify --workspace --fwd-verus-args-to roots --check-toolchain -- --no-cheating
+cargo verus verify --manifest-path tor/Cargo.toml --workspace --fwd-verus-args-to roots --check-toolchain -- --no-cheating
+uv run --no-project python scripts/verus-api-check.py
 ```
 
 The argument split (cargo options before `--`, Verus options after) and

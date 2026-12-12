@@ -58,14 +58,14 @@ checks (D25), are in
   on [AGENTS.md](../AGENTS.md).
 - `just quick` runs `md-check`, `skills-check`, `reuse`, `fmt-check`,
   then clippy on both workspaces with warnings denied, `verify`
-  (`cargo verus verify` with `--no-cheating` and the API-safety check on
-  `kyubi-core`, `kyubi-socks`, and the island crates `kyubi-settings`
-  and `kyubi-media`) and `erasure` (plain `cargo build` of both verified
-  crates), all in the worktree's own `target/quick`
-  (`scripts/quick-target.sh`; `KYUBI_QUICK_TARGET` names another). A new
-  worktree's first run seeds it from the main checkout's units of the
-  registry crates, never its units of kyubi's crates
-  (`scripts/quick-seed.py`, Q156), and sweeps it once a day.
+  (`cargo verus verify` with `--no-cheating` on `kyubi-core`,
+  `kyubi-socks`, and the island crates `kyubi-settings` and
+  `kyubi-media`, then `scripts/verus-api-check.py`, D75) and `erasure`
+  (plain `cargo build` of both verified crates), all in the worktree's
+  own `target/quick` (`scripts/quick-target.sh`; `KYUBI_QUICK_TARGET`
+  names another). A new worktree's first run seeds it from the main
+  checkout's units of the registry crates, never its units of kyubi's
+  crates (`scripts/quick-seed.py`, Q156), and sweeps it once a day.
   `just quick-target-test` proves in a throwaway repository that a
   shared directory leaks results across worktrees while per-worktree
   directories do not; CI's verify jobs run it.

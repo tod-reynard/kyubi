@@ -160,8 +160,8 @@ which depend on `vstd` alone and do no I/O:
   storage, polls, threads, spaces, members, theme contrast, and more)
   and `kyubi-socks` (SOCKS5 handshake parser and credential map).
 - **Zero trusted assumptions.** Both `trusted.rs` modules are empty.
-  Verification runs unfocused with `--no-cheating -V check-api-safety`,
-  and plain `cargo build` checks ghost erasure.
+  Verification runs unfocused with `--no-cheating` (then a scan of the
+  public API, D75), and plain `cargo build` checks ghost erasure.
 - **Recorded experiment.** 89 entries in
   [docs/verification-ledger.md](docs/verification-ledger.md) track proof
   sizes, solver times, and Verus limitations. A 2026-12-06 audit
@@ -216,7 +216,7 @@ through [`just`](https://github.com/casey/just) and
 
 ```sh
 just quick        # Markdown, REUSE, rustfmt/verusfmt, clippy (both workspaces), Verus, erasure
-just verify       # cargo verus verify --no-cheating -V check-api-safety
+just verify       # cargo verus verify --no-cheating, then scripts/verus-api-check.py
 just check        # Full local suite: lint canary, clippy, rustdoc, cargo-deny, nextest, insta, Verus
 just e2e          # End-to-end tiers (mock, real tuwunel, GUI via kyubi-ctl, leak, private Tor)
 just leak-test    # In-process network-leak harness
