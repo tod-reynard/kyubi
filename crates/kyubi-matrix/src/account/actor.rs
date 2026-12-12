@@ -2020,7 +2020,7 @@ async fn serve(mut actor: Actor) {
     actor.members.stop();
     actor.focused.stop();
     actor.gate.stop_all();
-    actor.sync.stop().await;
+    stop_sync(&actor.sync).await;
     // The session task is stopped, and waited for, before the pool hears of
     // the stop: a token rejection it reported after the stop would be noted
     // on the account's next actor (KS-39). It runs until sync has stopped,
@@ -2052,6 +2052,40 @@ async fn serve(mut actor: Actor) {
     drop(actor);
     if let Some(done) = stopped {
         let _answered = done.send(());
+    }
+}
+
+/// How long [`stop_sync`] waits before it asks the room list's sync loop
+/// to stop again.
+const SYNC_STOP_AGAIN: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// Stops `sync`, asking the room list's sync loop to stop again every
+/// [`SYNC_STOP_AGAIN`] until the sync service has stopped.
+///
+/// matrix-sdk-ui 0.20.0 loses a stop that comes before a sync loop has first
+/// run. `SyncService::start` spawns a supervisor task, which spawns the room
+/// list's and the encryption's sync loops and then reads the stop; each loop
+/// subscribes to its sliding sync's stop channel only when it is first
+/// polled (`RoomListService::sync`, `EncryptionSyncService::sync`). A stop
+/// sent between the two finds no receiver, and `SyncService::stop` waits for
+/// a loop that never ends. Seen 2026-12-12 as a hung test (an actor stopped
+/// on its first, empty room list), under load on Linux and Windows.
+///
+/// The room list's loop is the one the supervisor stops first, and the only
+/// one whose stop is public (`RoomListService::stop_sync`); asked again, it
+/// ends once it runs. The encryption loop is asked after it has ended, by
+/// which time that loop, spawned with it, has run and hears the stop.
+async fn stop_sync(sync: &SyncService) {
+    let room_list = sync.room_list_service();
+    let mut stopping = std::pin::pin!(sync.stop());
+    loop {
+        tokio::select! {
+            () = &mut stopping => return,
+            () = tokio::time::sleep(SYNC_STOP_AGAIN) => {
+                // An error says no loop is running to hear it.
+                let _asked = room_list.stop_sync();
+            }
+        }
     }
 }
 
