@@ -5236,10 +5236,10 @@ On 2026-12-12 the owner's answer to
 ([D78](architecture.md#decision-records)): whether the `full` level
 shows the decrypted text of an encrypted room, and whether a
 notification names its room. NT-21 to NT-24, below, are specified and
-frozen and not proved yet (ledger entry "Notification decision (the text
-of an encrypted room and the room's name are settings)"). Until they
-are, the decision shows no text of an encrypted room and names no room,
-as before, and `settings_as_read` reads neither setting.
+frozen, and were proved the same day (ledger entry "Notification
+decision (the text of an encrypted room and the room's name are
+settings), verified"). The shell does not pass the two settings yet
+([TODO.md](../TODO.md)).
 
 *Sketch (as verified):*
 
@@ -5530,15 +5530,15 @@ shown for the event.
   mute as a plain value, per account, as they did before D66.
 - NT-21. The text of an encrypted room (added 2026-12-12 for the owner's
   answer to Q136; it supersedes NT-2's "never for an encrypted room";
-  not proved yet). `NotifySettings` gains `encrypted_text`, the resolved
-  `notifications.show_encrypted_text` of the event's (account, room): a
-  new boolean of room scope whose default is `true`. At `full`, the text
-  of an event of an encrypted room is shown exactly when that setting is
-  on for every account the notification names; a `Shown` record keeps
-  what its account's context allowed, as it keeps the level. Below
-  `full` no text is shown, as before, and outside an encrypted room the
-  setting is not read. So with the setting off the decision is NT-2 as
-  it was.
+  proved the same day). `NotifySettings` gains `encrypted_text`, the
+  resolved `notifications.show_encrypted_text` of the event's (account,
+  room): a new boolean of room scope whose default is `true`. At `full`,
+  the text of an event of an encrypted room is shown exactly when that
+  setting is on for every account the notification names; a `Shown`
+  record keeps what its account's context allowed, as it keeps the
+  level. Below `full` no text is shown, as before, and outside an
+  encrypted room the setting is not read. So with the setting off the
+  decision is NT-2 as it was.
 - NT-22. The room's name (added 2026-12-12 for the same answer; not
   proved yet). `EventFacts` gains `room_name`, the name of the event's
   room as a notification could show it, and the answer gains `room`. A
@@ -5547,16 +5547,16 @@ shown for the event.
   account the notification names, and the room has a name. The name is
   the event's own `room_name`, which passes through and is never
   compared. The content level plays no part.
-- NT-23. The two settings as read (added 2026-12-12; not proved yet).
-  `NotifyReads` gains the reads of the two settings, and
+- NT-23. The two settings as read (added 2026-12-12; proved the same
+  day). `NotifyReads` gains the reads of the two settings, and
   `settings_as_read` takes them by NT-12's rule: a failed read of either
   reports nothing, a value read is used as read, and with nothing to
   read each takes its registered default, the text of an encrypted room
   shown and the room not named.
 - NT-24. The title with a room (added 2026-12-12; it supersedes NT-15's
-  "and nothing else"; not proved yet). Where a notification names its
-  room, `posted_text` puts the room's name in the title: alone where the
-  title shows no label, and behind the labels, a colon and a space
+  "and nothing else"; proved the same day). Where a notification names
+  its room, `posted_text` puts the room's name in the title: alone where
+  the title shows no label, and behind the labels, a colon and a space
   otherwise. Where it names none the title is NT-15's. The body is
   unchanged.
 

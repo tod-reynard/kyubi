@@ -18361,3 +18361,75 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   not built: `kyubi-net`'s `HopRefused` does not name the fifth rule,
   and no caller passes the item's server or the setting. No proof needed
   either.
+
+### 2026-12-12, Notification decision (the text of an encrypted room and the room's name are settings), verified
+
+- **Component and properties**:
+  [10. Notification decision](verification.md#10-notification-decision),
+  in `kyubi-core::notify` (`notify.rs`, `notify/report.rs`). This entry
+  continues the one of the same day,
+  ["Notification decision (the text of an encrypted room and the room's name are settings), not verified"](#2026-12-12-notification-decision-the-text-of-an-encrypted-room-and-the-rooms-name-are-settings-not-verified).
+  Proved: NT-21 to NT-24, on top of the frozen spec and without changing
+  it. Not proved: none.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**:
+  - Specification: `claude-fable-5-2`, as the verus-specifier (D71), as
+    the entry "Notification decision (the text of an encrypted room and
+    the room's name are settings), not verified" says.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in a T3 Code
+    child task (Claude Code harness) in a git worktree of its own, one
+    session for the five components of the task, KT-19 first and the
+    layout last. The task was delegated, so the agent definition's
+    `xhigh` did not apply: the harness's reasoning-effort setting was
+    15. No switch of model. The harness's advisor tool, a reviewer model
+    whose ID the session does not show, was called once, after the
+    gate passed and before the commits. It changed no proof. It
+    asked for every failed run in the ledger, for the contracts of
+    the private lemmas changed in `residue.rs` to be named, and for
+    the docs of each commit to hold that commit's component alone.
+- **Size**: 89 lines added and 5 removed in `notify.rs`, 45 and 18 in
+  `notify/report.rs`, by `git diff --numstat` against the frozen spec,
+  blank lines and comments included. Exec: `decide_notification` carries
+  the two settings through the loop over the accounts that receive the
+  event, as it carries the content level, and shows the text of an
+  encrypted room and the room's name only where every one of them allows
+  it; `settings_as_read` reads the two settings by NT-12's rule;
+  `posted_text` puts the room behind the labels. Proof: loop invariants
+  against `spec_merged_encrypted_text` and `spec_merged_show_room`, the
+  lemma bodies, and three private lemmas, each by recursion over the
+  records: a merged setting is on exactly when the first record's is and
+  every record that names the event has it on
+  (`lemma_merged_encrypted_text_needs_all`,
+  `lemma_merged_show_room_needs_all`,
+  `lemma_merged_level_full_needs_all`).
+- **Effort**: three focused runs. The first (ended 18:41Z) failed in the
+  two lemmas in values alone: Verus did not know the lengths of the
+  string literals `"Den"` and `"work, home: Den"`. `reveal_strlit` fixed
+  NT-21 and NT-22's at the second (18:46Z); NT-24's needed `spec_joined`
+  of two labels unfolded by hand, and verified at the third (18:52Z).
+  The full gate on the tree that holds all five of the task's proofs
+  (`just verify`, `--no-cheating`, with the API scan) ran from 19:03Z to
+  19:11Z: 3,628 verified and 0 errors in `kyubi-core`, and no finding of
+  the API scan.
+- **Exec bugs a failed proof exposed**: none. The failing bodies were
+  the old rules, which is what the change was for.
+- **Second statements**: as the specifier's entry lists them; all are
+  now proved.
+- **Mutants**: not run by the prover, under D84 (the owner's choice of
+  2026-12-12: an independent mutation pass runs the planned mutants, not
+  the prover). The specifier's plan in the entry "Notification decision
+  (the text of an encrypted room and the room's name are settings), not
+  verified" stands as it is.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none. No `assume`, `admit` or
+  `external_body`, and nothing in `trusted.rs`.
+- **Spec review**: no specification function, `requires` or `ensures` of
+  the frozen spec changed. Not reviewed by a person.
+- **Upgrade breakage**: none.
+- **Second check**: none yet; the tests of the item of
+  [TODO.md](../TODO.md) for the two settings are still open.
+- **Left unverified**: as in the specifier's entry. The shell does not
+  pass the two settings or the room's name yet.

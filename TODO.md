@@ -1905,12 +1905,12 @@ What M6 built is under Done. What is left of the rules in
       `spec_shows_body` takes the setting, `NotifySettings` and `Shown`
       hold `encrypted_text` and `show_room`, `EventFacts` holds
       `room_name`, a `Notification` holds `room`, `NotifyReads` holds
-      the two reads, and `posted_text`'s title holds the room. Not
-      proved: `decide_notification` still shows no text of an encrypted
-      room and names no room, `settings_as_read` reads neither setting
-      and fills in fixed values, and `posted_text` writes no room. Left:
-      for the verus-prover, the three bodies and the lemmas, then the
-      mutants the ledger entry plans. For the shell: the settings
+      the two reads, and `posted_text`'s title holds the room. Proved
+      by the verus-prover the same day (ledger entry "Notification
+      decision (the text of an encrypted room and the room's name are
+      settings), verified"): the three bodies and the lemmas. Left: the
+      mutants the ledger entry plans, which under D84 the independent
+      mutation pass runs, not the prover. For the shell: the settings
       `notifications.show_encrypted_text` (**`true`**, `false`; room
       scope; `replace`; ordered `false` ⊑ `true`) and
       `notifications.show_room` (**`false`**, `true`; room scope;
