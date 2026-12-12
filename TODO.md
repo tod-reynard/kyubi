@@ -187,6 +187,19 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       ruleset, or a ruleset that admits the squashed commit is designed,
       probed and turned on, with its evidence.
 
+- [ ] Review what the specifications for the owner's answers of 2026-12-12
+  read where the answers were silent (M6 task 2D). Each reading is
+  listed in its section of [verification.md](docs/verification.md) "for
+  the owner to confirm", and no reading is in behaviour until its
+  property is proved:
+  - [Q263](docs/open-questions.md#for-the-user), hint rows
+    ([§15](docs/verification.md#15-keyboard-tools), KT-19): a chain of
+    overlapping targets is one row, edges that touch do not overlap, a
+    target of no height, and the order of targets with one left edge.
+
+  Done when each is confirmed or changed, with the change recorded in
+  its document and, where a specification changes, in a ledger entry.
+
 ## Workspace
 
 - [ ] An account still starting at exit.
@@ -1846,6 +1859,35 @@ What M6 built is under Done. What is left of the rules in
       when KT-5 and the layout properties verify with 0 errors and their
       ledger entries, and tests show a row-ordered hint labelling and a
       refused panel of another profile.
+
+      Hint rows, specified and frozen on 2026-12-12
+      ([verification.md §15](docs/verification.md#15-keyboard-tools),
+      KT-19; ledger entry "Keyboard tools (hint rows)"): `reads_before`
+      orders by rows, `HintTarget` holds the bottom edge, and `kyubi-ui`
+      passes it (`workspace/hints.rs`). Not proved: `hint_labels` still
+      orders by the top edge and then the left edge. Left: for the
+      verus-prover, the private `comes_before` and `reading_order` by
+      rows and the four lemmas of KT-19, then the mutants the ledger
+      entry plans; the test of the next item; and the owner's word on
+      the readings ([Q263](docs/open-questions.md#for-the-user)).
+
+- [ ] A test of hint rows that does not come from the specification
+      (KT-19, [D77](docs/architecture.md#decision-records)), by neither
+      Verus role. `kyubi-ui`'s `hint_tests` checks the order of
+      `hint_labels` against a sort by top and left edge, over targets
+      whose rows do not overlap, so it cannot tell the row rule from the
+      old one. Wanted: the order of `hint_labels` over random targets
+      with heights against rows grouped apart from the core's
+      definition, by sorting the targets by top edge and merging extents
+      that overlap, then by left edge within a row; and the cases of
+      [Q263](docs/open-questions.md#for-the-user) by hand: the two
+      targets of Q145 whose tops differ by a pixel, a staircase, a tall
+      target beside two stacked ones, edges that touch, and a target of
+      no height. Done when the test is in `hint_tests`, fails on the
+      order by top and left edge, passes on the proved function, and its
+      row in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      says so.
 
 - [ ] The owner's answers to Q138, Q140, Q161, Q162, Q179, Q186 and Q187
       in the core and the shell

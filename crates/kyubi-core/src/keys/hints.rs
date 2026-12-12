@@ -4,12 +4,14 @@
 //! does to the labels.
 //!
 //! Component 15 of [verification.md](../../../../docs/verification.md),
-//! properties KT-4 to KT-8
+//! properties KT-4 to KT-8 and KT-19
 //! ([ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#hint-mode)).
 //! The shell collects the targets that are visible, with an identifier of
-//! its own and the top left corner of each one's bounds in whole pixels, and
-//! the letters of `keyboard.hint_alphabet` as code points. [`hint_labels`]
-//! gives every target one label, in reading order. While the mode is on,
+//! its own and the left, top and bottom edges of each one's bounds in whole
+//! pixels, and the letters of `keyboard.hint_alphabet` as code points.
+//! [`hint_labels`] gives every target one label, in reading order: by rows
+//! from the top, and from the left within a row (KT-19). Targets whose
+//! vertical extents overlap are in one row. While the mode is on,
 //! the shell hands every key to [`hint_narrow`] with the letters typed so
 //! far, and carries out the answer: it shows the labels that are left, runs
 //! the completed target's action, or leaves the mode.
@@ -81,14 +83,37 @@ pub closed spec fn spec_label(position: nat, len: nat, letters: Seq<u32>) -> Seq
     )
 }
 
-/// KT-5. Whether target `a` comes before target `b` in reading order: the
-/// one whose top edge is higher, then the one whose left edge is further
-/// left, then the one the shell listed first.
+/// KT-19. Whether the horizontal line at `y` crosses no target: no target
+/// has its top edge above the line and its bottom edge below it. A target's
+/// vertical extent runs from its top edge, counted in, to its bottom edge,
+/// not counted in, so a line along an edge of a target does not cross it.
+pub closed spec fn spec_row_line(targets: Seq<HintTarget>, y: int) -> bool {
+    forall|t: int|
+        0 <= t < targets.len() ==> !((#[trigger] targets[t]).top < y && y < targets[t].bottom)
+}
+
+/// KT-19. Whether target `a`'s row is above target `b`'s: a line that
+/// crosses no target lies below `a`'s top edge and not below `b`'s.
+pub closed spec fn row_above(targets: Seq<HintTarget>, a: int, b: int) -> bool {
+    exists|y: int| #[trigger] spec_row_line(targets, y) && targets[a].top < y <= targets[b].top
+}
+
+/// KT-19. Whether targets `a` and `b` are in one row: neither's row is
+/// above the other's. Two targets whose vertical extents overlap are, and so
+/// are two targets joined by a chain of targets each overlapping the next.
+pub closed spec fn same_row(targets: Seq<HintTarget>, a: int, b: int) -> bool {
+    !row_above(targets, a, b) && !row_above(targets, b, a)
+}
+
+/// KT-19. Whether target `a` comes before target `b` in reading order: the
+/// one in the row above; in one row, the one whose left edge is further
+/// left, then the one whose top edge is higher, then the one the shell
+/// listed first.
 pub closed spec fn reads_before(targets: Seq<HintTarget>, a: int, b: int) -> bool {
     let first = targets[a];
     let second = targets[b];
-    first.top < second.top || (first.top == second.top && (first.left < second.left || (first.left
-        == second.left && a < b)))
+    row_above(targets, a, b) || (same_row(targets, a, b) && (first.left < second.left || (first.left
+        == second.left && (first.top < second.top || (first.top == second.top && a < b)))))
 }
 
 /// KT-4. Whether a label names the target at place `j` of the shell's list.
@@ -212,6 +237,10 @@ pub struct HintTarget {
     pub left: i64,
     /// The top edge of the target's bounds, in whole pixels.
     pub top: i64,
+    /// The bottom edge of the target's bounds, in whole pixels: the top edge
+    /// plus the height. A target whose bottom edge is not below its top edge
+    /// has no height (KT-19).
+    pub bottom: i64,
 }
 
 /// A target and the label it shows.
@@ -728,10 +757,13 @@ fn typed_after(typed: &[u32], key: HintKey) -> (after: Vec<u32>)
 ///   of one length, `max(1, ceil(log_k n))` for `n` targets and `k` distinct
 ///   letters, and so none starts another. With no target the answer is
 ///   empty, and hint mode does not start.
-/// - KT-5: the answer lists the targets in reading order (by top edge, then
-///   by left edge, then as the shell listed them), and the label of each
-///   place is the number of the place written with the alphabet's distinct
-///   letters as digits, so the labels follow the alphabet's order.
+/// - KT-5: the answer lists the targets in reading order, and the label of
+///   each place is the number of the place written with the alphabet's
+///   distinct letters as digits, so the labels follow the alphabet's order.
+/// - KT-19: reading order is by rows. Targets whose vertical extents
+///   overlap are in one row, as are targets joined by a chain of such
+///   overlaps; rows go from the top down; and within a row targets go by
+///   left edge, then by top edge, then as the shell listed them.
 /// - KT-8: the function has no precondition and never panics, and the
 ///   length of a label cannot overflow.
 ///
@@ -1198,6 +1230,122 @@ pub proof fn lemma_kt5_labels_follow_reading_order(
         assert(spec_digit(i as nat, base, above) == spec_digit(k as nat, base, above));
     }
     at
+}
+
+/// KT-19. Reading order is a strict total order of the targets: no target
+/// reads before itself, of two targets exactly one reads before the other,
+/// and the order is transitive. Being in one row is an equivalence, a row is
+/// above or below another as a whole, and a target in a row above reads
+/// first. So `labels_ok` holds of one order of the targets only.
+pub proof fn lemma_kt19_reading_order_is_total(targets: Seq<HintTarget>, a: int, b: int, c: int)
+    requires
+        0 <= a < targets.len(),
+        0 <= b < targets.len(),
+        0 <= c < targets.len(),
+    ensures
+        !reads_before(targets, a, a),
+        a != b ==> (reads_before(targets, a, b) <==> !reads_before(targets, b, a)),
+        reads_before(targets, a, b) && reads_before(targets, b, c) ==> reads_before(targets, a, c),
+        same_row(targets, a, a),
+        same_row(targets, a, b) <==> same_row(targets, b, a),
+        same_row(targets, a, b) && same_row(targets, b, c) ==> same_row(targets, a, c),
+        !(row_above(targets, a, b) && row_above(targets, b, a)),
+        row_above(targets, a, b) && same_row(targets, b, c) ==> row_above(targets, a, c),
+        same_row(targets, a, b) && row_above(targets, b, c) ==> row_above(targets, a, c),
+        row_above(targets, a, b) ==> reads_before(targets, a, b),
+{
+}
+
+/// KT-19. Overlapping targets share a row: when each of two targets begins
+/// above the other's bottom edge, they are in one row, and the one whose
+/// left edge is further left reads first, then the one whose top edge is
+/// higher, then the one the shell listed first. Stated over the edges, not
+/// over the lines of [`spec_row_line`].
+pub proof fn lemma_kt19_overlapping_targets_share_a_row(targets: Seq<HintTarget>, a: int, b: int)
+    requires
+        0 <= a < targets.len(),
+        0 <= b < targets.len(),
+        targets[a].top < targets[b].bottom,
+        targets[b].top < targets[a].bottom,
+    ensures
+        same_row(targets, a, b),
+        reads_before(targets, a, b) <==> targets[a].left < targets[b].left || (targets[a].left
+            == targets[b].left && (targets[a].top < targets[b].top || (targets[a].top
+            == targets[b].top && a < b))),
+{
+}
+
+/// KT-19. A clear line parts two rows: when every target lies wholly above
+/// the line at `y` or wholly below it, a target with a height that ends at
+/// or above the line reads before every target that begins at or below it,
+/// whatever their left edges.
+pub proof fn lemma_kt19_a_clear_line_parts_two_rows(
+    targets: Seq<HintTarget>,
+    a: int,
+    b: int,
+    y: int,
+)
+    requires
+        0 <= a < targets.len(),
+        0 <= b < targets.len(),
+        forall|t: int|
+            0 <= t < targets.len() ==> (#[trigger] targets[t]).bottom <= y || y <= targets[t].top,
+        targets[a].top < targets[a].bottom <= y <= targets[b].top,
+    ensures
+        row_above(targets, a, b),
+        reads_before(targets, a, b),
+        !reads_before(targets, b, a),
+{
+}
+
+/// KT-19. Reading order in values. The two targets of Q145, on one line of
+/// text with tops a pixel apart, read left to right. A staircase of three
+/// targets, each overlapping the next and the first not the third, is one
+/// row. Two targets whose edges touch are two rows. Two short targets
+/// stacked beside a tall one are one row, read down the left column and then
+/// the tall one. A target of no height is in the row its top edge lies in,
+/// or in a row of its own.
+pub proof fn lemma_kt19_reading_order_in_values()
+    ensures
+        ({
+            let t = seq![
+                HintTarget { id: 0, left: 300, top: 100, bottom: 120 },
+                HintTarget { id: 1, left: 10, top: 101, bottom: 121 },
+            ];
+            reads_before(t, 1, 0) && !reads_before(t, 0, 1)
+        }),
+        ({
+            let t = seq![
+                HintTarget { id: 0, left: 30, top: 0, bottom: 10 },
+                HintTarget { id: 1, left: 20, top: 8, bottom: 18 },
+                HintTarget { id: 2, left: 10, top: 16, bottom: 26 },
+            ];
+            reads_before(t, 2, 1) && reads_before(t, 1, 0) && reads_before(t, 2, 0)
+        }),
+        ({
+            let t = seq![
+                HintTarget { id: 0, left: 50, top: 0, bottom: 10 },
+                HintTarget { id: 1, left: 0, top: 10, bottom: 20 },
+            ];
+            reads_before(t, 0, 1) && !reads_before(t, 1, 0)
+        }),
+        ({
+            let t = seq![
+                HintTarget { id: 0, left: 0, top: 0, bottom: 10 },
+                HintTarget { id: 1, left: 100, top: 0, bottom: 30 },
+                HintTarget { id: 2, left: 0, top: 20, bottom: 30 },
+            ];
+            reads_before(t, 0, 2) && reads_before(t, 2, 1) && reads_before(t, 0, 1)
+        }),
+        ({
+            let t = seq![
+                HintTarget { id: 0, left: 5, top: 10, bottom: 10 },
+                HintTarget { id: 1, left: 0, top: 0, bottom: 20 },
+                HintTarget { id: 2, left: 9, top: 20, bottom: 20 },
+            ];
+            reads_before(t, 1, 0) && reads_before(t, 0, 2) && reads_before(t, 1, 2)
+        }),
+{
 }
 
 /// KT-6. Narrowing: `escape` always cancels; a key that leaves no label

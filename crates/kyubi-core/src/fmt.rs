@@ -1434,6 +1434,7 @@ impl fmt::Debug for crate::keys::HintTarget {
             .field("id", &self.id)
             .field("left", &self.left)
             .field("top", &self.top)
+            .field("bottom", &self.bottom)
             .finish()
     }
 }

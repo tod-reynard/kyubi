@@ -17569,3 +17569,107 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `kyubi-media`, the scan of public functions (0 findings) and both
   erasure builds. The ledger entry was written after that run, and
   `md-check`, `skills-check` and `reuse` ran again on it.
+
+### 2026-12-12, Keyboard tools (hint rows), not verified
+
+- **Component and properties**:
+  [15. Keyboard tools](verification.md#15-keyboard-tools), in
+  `kyubi-core::keys::hints`. Attempted: KT-19, the reading order of hint
+  targets by rows, for the owner's answer to Q145 (D79). It supersedes
+  in part the reading of KT-5 made on 2026-12-05 (top edge, then left
+  edge). Specified and frozen; not proved. KT-4 to KT-8 keep their
+  statements: `labels_ok` orders by `reads_before`, and the definition
+  of `reads_before` is what changed. `HintTarget` gains `bottom`.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-fable-5-2`, as the verus-specifier (D71)
+  in a T3 Code child task (Claude Code harness) in a git worktree of its
+  own. The task was delegated, so the agent definition's `xhigh` did not
+  apply: the harness's reasoning-effort setting was 80. No switch of
+  model. The harness's advisor tool, a reviewer model whose ID the
+  session does not show, reviewed the plan for the task's five
+  components once, before any spec was written; its advice was to land
+  the small changes first, each in a commit of its own, and the layout
+  last. No verus-prover has worked on this yet.
+- **Size**: 12 spec lines, 91 proof lines and 2 exec lines added,
+  counted by a script over the lines this commit adds to `hints.rs` and
+  `fmt.rs` against its parent: non-blank, non-comment lines; `spec fn`
+  items are spec; `proof fn` items with their `requires` and `ensures`
+  are proof; the rest is exec. The proof lines are the four lemmas'
+  statements, whose bodies are empty. No exec body changed.
+- **Effort**: one agent session, which wrote this change between the
+  advisor's review (11:36Z) and the stage run (12:29Z), beside reading
+  for the task's other four components. One run of the gate on the
+  frozen spec, 13 min 36 s by the times of its logs: 3,596 verified and
+  3 errors, where the parent gives 3,595 and 0. The three are body
+  obligations, as a frozen spec leaves them: `comes_before`, whose body
+  still orders by the top edge first;
+  `lemma_kt19_a_clear_line_parts_two_rows`, two clauses; and
+  `lemma_kt19_reading_order_in_values`, at its third list (Verus reports
+  the first failing clause of a function, so the fourth and fifth may
+  fail too). `lemma_kt19_reading_order_is_total` and
+  `lemma_kt19_overlapping_targets_share_a_row` verified with empty
+  bodies. The other stages of `just quick` were run apiece, since the
+  recipe stops at the failing gate, and passed.
+- **Exec bugs a failed proof exposed**: none yet. The one failed exec
+  obligation is the old rule in `comes_before`, which is what the change
+  is for.
+- **Second statements**: KT-19 is defined by `spec_row_line`,
+  `row_above`, `same_row` and `reads_before`, over lines that cross no
+  target. It is stated again by four lemmas.
+  `lemma_kt19_reading_order_is_total`: a strict total order, one row an
+  equivalence, a row above or below another as a whole (relational).
+  `lemma_kt19_overlapping_targets_share_a_row`: over the edges alone,
+  two targets each beginning above the other's bottom edge are in one
+  row and read by left edge, top edge and place.
+  `lemma_kt19_a_clear_line_parts_two_rows`: a target with a height
+  wholly above a line no target crosses reads before every target wholly
+  below it. `lemma_kt19_reading_order_in_values`: five lists in values
+  (the two targets of Q145, a staircase, touching edges, a tall target
+  beside two stacked ones, a target of no height).
+- **Mutants**: planned by the specifier; the prover runs them once the
+  proof stands. Slips, each a change to `comes_before`'s body alone: (1)
+  order by the top edge, then the left edge, which is the body as it
+  stands, and Verus rejected it in this commit's gate run; (2) count the
+  bottom edge into the extent (`<=` where the overlap test has `<`), so
+  that touching targets share a row; (3) in one row, compare the top
+  edge before the left edge. Misreadings, each applied to `reads_before`
+  and the body together: (4) no chain, a row being the targets that
+  overlap the row's topmost target, which
+  `lemma_kt19_reading_order_is_total` and the staircase must reject; (5)
+  order by the middle of the vertical extent, which the Q145 pair and
+  `lemma_kt19_overlapping_targets_share_a_row` must reject; (6) rows as
+  bands of a fixed height by the top edge, which
+  `lemma_kt19_overlapping_targets_share_a_row` must reject; (7) extents
+  closed at both ends, which the touching pair and
+  `lemma_kt19_a_clear_line_parts_two_rows` must reject. Run so far: (1),
+  rejected.
+- **Second check**: none yet. `hint_tests` in `kyubi-ui` sorts by top
+  and left and gives its targets a height less than the distance of its
+  rows, so it agrees with rows without testing them. The test of rows
+  grouped apart from the core's definition is an open item of
+  [TODO.md](../TODO.md), for neither Verus role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: not reviewed by a person. The specifier worked the
+  five lists of `lemma_kt19_reading_order_in_values` by hand against the
+  definitions before the gate ran. Five readings the answer does not
+  settle (a chain makes one row, touching edges, a target of no height,
+  ties in one row, only the left edge orders a row) are in
+  verification.md for the owner, as Q263. Not a component of the
+  high-stakes list.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: converting a target's bounds to whole pixels in
+  `kyubi-ui` (`workspace/hints.rs`), which now passes the bottom edge
+  too. It decides nothing.
+- **Notes**: until the proof lands, `hint_labels` computes the old
+  order, and the gate on `kyubi-core` fails; the spec and its proof land
+  on `master` together (D71). `comes_before` is a private helper, so the
+  prover may give it another shape, for instance one pass that assigns
+  each target its row; `hint_labels`' contract is the frozen part. A
+  line that crosses no target can be looked for among the targets' top
+  edges alone: if a line in `(a.top, b.top]` crosses no target, then
+  neither does the line along the first top edge at or below it, and
+  that edge is in the range too, since `b.top` is one such edge.

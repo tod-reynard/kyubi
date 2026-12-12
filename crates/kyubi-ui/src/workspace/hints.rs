@@ -226,6 +226,8 @@ impl Workspace {
                 id: at as u64,
                 left: whole(bounds.origin.x),
                 top: whole(bounds.origin.y),
+                // The row a target reads in is the core's (KT-19).
+                bottom: whole(bounds.origin.y + bounds.size.height),
             })
             .collect();
         let alphabet = Self::hint_alphabet(cx);

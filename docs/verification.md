@@ -116,7 +116,7 @@ attempt, successful or not, is recorded in
 | 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-2 | The theme mode follows the setting, and the OS when the setting is `system` |
 | 13 | Network decisions | `kyubi-core::egress` (the route, redirect hops, link actions, isolated slots, ICE servers, previews and media), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-24, LA-1 to LA-11, NP-1 to NP-9, RS-1 to RS-9 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; no redirect hop from `https` to `http` outside `.onion`, none to another host on an isolated slot, and at most ten in a chain; an isolated slot serves one account and one host; a calls module keeps only relays over TLS or TCP; no URL preview is requested in an encrypted room, and media outside a joined room loads only on a click under the default; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper is started, restarted and sent its leases by a fixed rule ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
 | 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-20 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the pinned tab and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it; a tab whose space is gone gives way to the pinned tab, and not while the list of spaces is only being replaced, through which the tab strip keeps the tabs it draws; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)) |
-| 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-18 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order; the keymap's conflict checker reports exactly the clashes, overrides, ambiguities, bindings reachable in text and bindings no view handles that the matcher's answers show, each with the severity of the design's table |
+| 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-19 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order; the keymap's conflict checker reports exactly the clashes, overrides, ambiguities, bindings reachable in text and bindings no view handles that the matcher's answers show, each with the severity of the design's table |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-8 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded |
 | 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-23 | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory; an item kyubi cannot clean is asked about or refused, never sent silently with what its parse found; a stripped image keeps only the parts on its format's keep list and nothing after its end; the one EXIF block kyubi writes holds the orientation alone; the name a save dialog offers for an inbound file takes its extension from the sniffed type and is never one the shell interprets; a re-encoded image has no side above `privacy.attachments.max_dimension` unless original quality is asked for, its short edge is the nearest whole pixel, and it is written as PNG exactly when it has an alpha channel (AT-20 to AT-23, specified and proved on 2026-12-12, not yet asked by `kyubi-media`) |
 | 18 | Account state | `kyubi-core::account_state` | AS-1 to AS-15 | An `UnknownToken` error always ends in a state that neither syncs nor sends, soft only when the server said so; a signed-out account stays signed out, and no sync report starts an account that does not sync or send; only the user's unlock, resume or login starts an account that does not sync or send; a `tor` account whose bridge is down is in no state that reaches the network, and no other account waits for Tor; a paused account sends nothing; an account keeps its store through a login only after a soft sign-out answered with the same device |
@@ -6821,7 +6821,11 @@ tools"), and hint mode, KT-4 to KT-8 (2026-12-05, ledger entry "Keyboard
 tools (hint mode)"). Since 2026-12-05 the shell's hint mode
 (`kyubi-ui`'s `workspace/hints.rs`) labels and narrows through them
 only; its targets are tab groups and timeline rows so far
-([TODO.md](../TODO.md)).
+([TODO.md](../TODO.md)). On 2026-12-12 the reading order of hint targets
+changed for the owner's answer to Q145
+([D79](architecture.md#decision-records)): KT-19, below, is specified
+and frozen, and not proved yet, so until it is `hint_labels` still
+orders by the top edge and then the left edge.
 
 *As verified (2026-12-05), hint mode:*
 
@@ -6861,7 +6865,8 @@ the readings after KT-11 say what they give.
   [ui-and-keyboard.md](ui-and-keyboard.md#hint-mode)'s.
 - KT-5. Reading order. Labels in the alphabet's lexicographic order go
   to the targets in `reading_order` of their integer bounds, a rule
-  ui-and-keyboard.md owns.
+  ui-and-keyboard.md owns. Since 2026-12-12 the reading order of hint
+  targets is KT-19's, by rows.
 - KT-6. Narrowing. After typed letters `t`, the remaining targets are
   exactly those whose label starts with `t`. When one label equals `t`,
   the answer is that target, completed. A letter that leaves no label,
@@ -6911,6 +6916,11 @@ mode)"), each for the owner to confirm:
   ([Q145](open-questions.md#for-the-user)). The labels follow the order
   of the alphabet's distinct letters as the targets follow reading order
   (`lemma_kt5_labels_follow_reading_order`).
+  *Superseded in part on 2026-12-12 by KT-19:* the owner answered Q145,
+  and the order is by rows. Two targets on one line of text whose tops
+  differ by a pixel stood apart under this reading, the one further
+  right first when its top was the higher. That the labels follow the
+  alphabet's order as the targets follow reading order stands.
 - KT-6. `hint_narrow` takes the letters typed before the key, and the
   key. `escape` cancels. A letter is added, and `backspace` removes the
   last letter, or nothing when none is typed. Then one of three holds.
@@ -6927,6 +6937,89 @@ mode)"), each for the owner to confirm:
   with targets or without.
 - KT-8. The length of a label is counted in `usize` and the reach of the
   alphabet in `u128`, so neither overflows for any number of targets.
+
+**Hint rows** (added 2026-12-12 for
+[D79](architecture.md#decision-records), the owner's answer to
+[Q145](open-questions.md#for-the-user); specified by the verus-specifier
+and frozen, ledger entry "Keyboard tools (hint rows)"; not proved yet).
+The answer: "Hint targets are grouped into rows (targets whose vertical
+extents overlap read as one row), rows go top to bottom, and targets go
+left to right within a row." KT-5 itself stands: the labels follow
+reading order. What changes is the reading order of hint targets, which
+the reading of 2026-12-05 took from tab groups. A row needs the bottom
+edge of a target's bounds, so `HintTarget` gains it, and `kyubi-ui`
+passes it since this date. `hint_labels` keeps its signature and its
+`ensures`; `labels_ok` orders by `reads_before`, whose definition is the
+one that changed.
+
+*Sketch (as specified):*
+
+```rust
+pub struct HintTarget { pub id: u64, pub left: i64, pub top: i64, pub bottom: i64 }
+
+spec fn spec_row_line(targets: Seq<HintTarget>, y: int) -> bool;      // the line `y` crosses no target
+spec fn row_above(targets: Seq<HintTarget>, a: int, b: int) -> bool;  // such a line: below `a`'s top, not below `b`'s
+spec fn same_row(targets: Seq<HintTarget>, a: int, b: int) -> bool;   // neither row is above the other
+spec fn reads_before(targets: Seq<HintTarget>, a: int, b: int) -> bool;
+```
+
+- KT-19. Reading order by rows (it supersedes the reading of KT-5 made
+  on 2026-12-05). A target's vertical extent runs from its top edge to
+  its bottom edge in whole pixels, downwards, the top edge counted in
+  and the bottom edge not. A horizontal line *crosses* a target whose
+  top edge is above it and whose bottom edge is below it. Target `a`'s
+  row is *above* target `b`'s when a line that crosses no target lies
+  below `a`'s top edge and not below `b`'s; two targets are in one row
+  when neither's row is above the other's. So two targets whose extents
+  overlap are in one row, and so are two targets joined by a chain of
+  targets each of which overlaps the next; and a target with a height
+  that lies wholly above a line no target crosses is in a row above
+  every target that lies wholly below it. `a` reads before `b` when
+  `a`'s row is above `b`'s; in one row, when `a`'s left edge is further
+  left; with one left edge, when `a`'s top edge is higher; and with one
+  top left corner, when the shell listed `a` first. This is a strict
+  total order of the targets, so `labels_ok` holds of exactly one order,
+  the one the answer lists them in (KT-5).
+
+The rule is stated a second time, apart from `reads_before`'s own
+definition, by four lemmas. `lemma_kt19_reading_order_is_total` says
+that reading order is a strict total order, that being in one row is
+transitive, and that a row is above or below another as a whole.
+`lemma_kt19_overlapping_targets_share_a_row` says in terms of the
+extents that two targets with a height whose extents overlap are in one
+row and read by their left edges.
+`lemma_kt19_a_clear_line_parts_two_rows` says that a target with a
+height that ends at or above a line, where every target lies wholly
+above or wholly below that line, reads before every target that begins
+at or below it, whatever their left edges.
+`lemma_kt19_reading_order_in_values` gives five lists in values: the two
+targets of Q145, whose tops differ by a pixel, read left to right; a
+staircase of three targets, each overlapping the next and the first not
+the third, is one row; two targets whose edges touch are two rows; two
+short targets stacked beside a tall one are one row, read down the left
+column and then the tall one; and a target of no height.
+
+Readings made on 2026-12-12 for KT-19, for the owner to confirm
+([Q263](open-questions.md#for-the-user)):
+
+- A chain makes one row. Overlap is not transitive, so "targets whose
+  vertical extents overlap read as one row" is read as the smallest
+  grouping in which every two overlapping targets are together. A tall
+  target beside two short ones stacked makes all three one row. The
+  other reading, a row as the targets one horizontal line crosses, gives
+  no order in that case, since the tall target would be in two rows.
+- Edges that touch do not overlap: a target whose top edge is another's
+  bottom edge is in the row below, since an extent does not count its
+  bottom edge in.
+- A target of no height, whose bottom edge is not below its top edge,
+  crosses nothing. It is in the row its top edge lies in: the row of a
+  target a line through that edge crosses or that begins there, or else
+  a row of its own. The function stays total (KT-8) and the shell need
+  not filter such a target out.
+- In one row, targets with one left edge read from the higher top edge
+  down, and then as the shell listed them.
+- Only the left edge orders a row. A target's right edge and width are
+  not read, and `HintTarget` does not hold them.
 
 **Conflict findings** (specified 2026-12-07 by the verus-specifier and
 proved by the verus-prover the same day, the lemma of KT-17 once the
@@ -12557,7 +12650,7 @@ island lands.
 | Appearance resolution | `kyubi-ui` | All six combinations of setting and OS appearance |
 | Network decisions | `kyubi-net`, `kyubi-ui` (links) | Every row of the egress inventory under every network policy, transport and stage, with and without a user action; a client built only from the permit's route; homeserver and proxy URL tables, onion and loopback cases included; a link table (`matrix:`, `matrix.to`, `https`, `mailto`, `magnet`, `file:`, UNC, unknown schemes, mixed case) under every policy; recorded helper event sequences (crash, crash loop, port change, a helper that cannot be started) with the expected commands; leases taken in every phase, each sent before its gate opens; policy lists for `helper_needed`. For EG-21 and EG-22 (2026-12-07, `kyubi-net`'s `tests/slots.rs`): held slots over two accounts and nine spellings of hosts under both Tor policies against a search over canonical hosts, no isolated slot under a permit of another route, a run that opens when told and ends with one slot for each pair, and every scheme under every transport against the design's sentence; for EG-23 and EG-24 (`kyubi-matrix`'s `tests/media.rs`): every reading of the preview setting under every encryption state, and every combination of a media item's facts against the design's sentences written as code. For NP-9 (2026-12-07, `kyubi-matrix`'s `tests/policy.rs`): every policy, default policy, value of `network.require_tor`, system and value of the detection setting, for an `https` and an onion homeserver, against NP-5 read off the system in force; with detection off, the same answer as on a plain system |
 | Room list | `kyubi-matrix`, `kyubi-ui` (the kept tab over batches) | One account's lists (two top-level spaces, a subspace, a room in two spaces, rooms the account left) against a naive reading of the actor's tab filter; the tab order and the kept tab; the candidates for a space edit under every combination of membership, power level and creator flags, and a permit only for an offered account; for RL-16, every kind of last change after nothing, a clear or an append, for three tabs and three lists of spaces, and in `kyubi-ui` (`nav_tab::tests`) the SDK's clear and append applied to the mirror of an account's spaces in one batch and in two, with the space kept, gone, and the last one gone; for RL-20 (`room_list::rl20_`), that the strip holds exactly when the navigator waits, and over every run of up to three batches from nine, applied to a plain list, that the strip is the list as it stood after the last batch that settled it and that the tab browsed is always one of the strip's tabs |
-| Keyboard tools | `kyubi-ui` | For the conflict findings (2026-12-07, `conflict_tests`): one probe of every keymap of up to two bindings from four layers and two actions, with every list of up to two matches at two depths, handled and not, pending or not, with and without a longer binding, under five facts of stack and sequence, against the table's rows written with the standard library's searches; samples of keymaps of three bindings with three matches and of two probes together; the severities against the table's two columns; and the design's situations (a module over a default at one depth, a deeper binding, kyubi's binding over the component library's, a user binding over each layer, a prefix, a key and a sequence in text, a binding in no stack). Recorded GPUI binding sets for which-key; random target counts and alphabets for hint labels, with every narrowing path. Built for hint mode (2026-12-05, `hint_tests`): fourteen target counts under five alphabets with the label length worked out apart, reading order against a sort, and every label typed letter by letter |
+| Keyboard tools | `kyubi-ui` | For the conflict findings (2026-12-07, `conflict_tests`): one probe of every keymap of up to two bindings from four layers and two actions, with every list of up to two matches at two depths, handled and not, pending or not, with and without a longer binding, under five facts of stack and sequence, against the table's rows written with the standard library's searches; samples of keymaps of three bindings with three matches and of two probes together; the severities against the table's two columns; and the design's situations (a module over a default at one depth, a deeper binding, kyubi's binding over the component library's, a user binding over each layer, a prefix, a key and a sequence in text, a binding in no stack). Recorded GPUI binding sets for which-key; random target counts and alphabets for hint labels, with every narrowing path. Built for hint mode (2026-12-05, `hint_tests`): fourteen target counts under five alphabets with the label length worked out apart, reading order against a sort, and every label typed letter by letter. Not built for KT-19 (hint rows, 2026-12-12): random targets with heights against rows grouped apart from the core's definition, by merging overlapping extents, with the cases of Q263 (a chain, touching edges, no height); an open item of [TODO.md](../TODO.md) for neither Verus role. `hint_tests` gives its targets a height less than the distance of its rows, so its sort by top and left is the row order too |
 | Rich-text sanitizer | `kyubi-ui` | A corpus of real and hostile `formatted_body` HTML through the actual parser; the spec's examples; fuzzed node trees |
 | Attachment decisions | `kyubi-media` | Every sniffed type gives a name in the reviewed set; original names seeded with dates, languages and counters never appear in `body` or `filename` unless kept; generated text is identical under every UI language; a corpus of photos, videos and documents with known metadata, through the real parsers, where no permit is issued for an unclean or unparsable item without a confirmation. Built for AT-9 to AT-17 (2026-12-07, `tests/processing.rs`): every combination of the action's inputs against the design's sentences written as code, with an unprocessed item's action compared with what `attachment_permit` answers; every JPEG marker code against the markers by name; PNG and WebP types and GIF blocks kept, dropped and misspelt; the `VP8X` flags for every byte; every list of up to five verdicts against a walk that stops at the first end; every orientation value against the `image` crate's `Orientation::from_exif`; and the eight blocks read back by `image`'s `Orientation::from_exif_chunk` and recognised, and not once a byte changes. Built for the processing step (2026-12-07, `tests/pipeline.rs`): synthetic JPEG, PNG, GIF, WebP, WAV, PDF, ZIP, text, WebM and TIFF files through the real parsers and the step, among them a JPEG with EXIF, a comment and trailing bytes stripped under original quality whose re-parse is clean, whose orientation block `image` reads, and which gets the permit under `refuse`, and a TIFF that no decoder takes and the step refuses. Built for the corpus (2026-12-07, `tests/corpus.rs`): 20 files written by real tools, not by kyubi (ffmpeg encoded them; ExifTool, Python's zipfile and the shell added made-up metadata, as `scripts/media-corpus.sh` records): a camera photo with a place, the device, its serial number, the owner, times, the software, a thumbnail, XMP and a comment; a motion photo with its video appended; ffmpeg's own JPEG and PNG; a screenshot PNG with text chunks and EXIF; still and animated WebP; an animated GIF with a comment; MP4 and QuickTime video with a place and the device; WebM; MP3, FLAC, Ogg, M4A and WAV with tags; a PDF with an incremental update adding its Info and XMP; a ZIP with times and comments; plain text; and a TIFF. The expectations come from what the script wrote: each file's parse as given finds each kind of thing the script put in it; under every combination of the settings, no file with metadata sent as it is gets a permit without a confirmation, a file whose parse failed (WebM, TIFF) gets none at all, a confirmation of every finding gets one exactly under `ask`, and a still image's re-encode stops with `Undecided`; a strip leaves none of the strings the script wrote; and the stripped camera photo carries kyubi's orientation block and gets the permit under `refuse`. The fixtures are made-up data, not photos of anyone's. Built for AT-18 and AT-19 (2026-12-07, `tests/saved.rs`): 347 offered names (plain, blank, each shell-interpreted extension in three spellings behind dots and spaces and after another extension) under every sniffed type and none, against the rule written with the standard library's string functions, with each answer checked not to be a name the shell interprets. Not yet for AT-20 to AT-23: their test is an open item ([TODO.md](../TODO.md)), to be written with `kyubi-media`'s call and by neither Verus role ([D77](architecture.md#decision-records)) |
 | Cross-verifying own accounts (KV-9 to KV-12) | `kyubi-matrix` | The default and an unread setting permitting nothing; a pair listed in either order and at any place; all sixteen pairs of policies with and without the second confirmation; one account, one user, and the order of the reasons; equal keys, an absent key beside every other, keys of five other lengths, and a difference at each of the 32 bytes (`tests/cross_verify.rs`, 2026-12-07; nothing cross-verifies yet). Open: the key query and the signing call taking their permits |

@@ -1774,6 +1774,23 @@ document in brackets at the end of an entry is the one that raised it.
   control character, a line break between letters, a right-to-left
   override. Should any be? [verification.md, privacy-and-security.md]
 
+- **Q263. Are hint rows read right?** The answer to Q145 groups hint
+  targets into rows, "targets whose vertical extents overlap", and the
+  core's rule for it is specified
+  ([verification.md §15](verification.md#15-keyboard-tools), KT-19,
+  2026-12-12; not proved yet). Five readings were made. (1) A chain
+  makes one row: overlap is not transitive, so a tall target beside two
+  short ones stacked puts all three in one row, read by their left
+  edges. The other reading, a row as the targets one horizontal line
+  crosses, gives no order there. Is the chain right, or should a tall
+  target be split from the rows it bridges in some way? (2) Edges that
+  touch do not overlap: a target whose top edge is another's bottom edge
+  is in the row below. (3) A target of no height is in the row its top
+  edge lies in, or in a row of its own. (4) In one row, targets with one
+  left edge read from the higher one down, then as the shell listed
+  them. (5) Only the left edge orders a row: a target's right edge and
+  width are not read. [verification.md, ui-and-keyboard.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
