@@ -1012,6 +1012,12 @@ document in brackets at the end of an entry is the one that raised it.
   and selecting it would jump there and ask for older rows. Confirm, or
   name another rule. [verification.md]
 
+  *Answered by the user, 2026-12-12:* from no selection `j` selects the
+  oldest row on screen (the top of the view) and `k` the newest row on
+  screen (the bottom), so neither jumps away from what the user sees. A
+  spec change of TL-6 for the verus-specifier: the panel passes the
+  range of rows on screen ([D82](architecture.md#decision-records)).
+
 - **Q165. Should a timeline row be selectable through UI Automation?** A
   row is an `Article` in a `Feed`, as the Roles table designs it, and
   since 2026-12-07 it has an accessibility Click handler that selects it
@@ -1052,6 +1058,13 @@ document in brackets at the end of an entry is the one that raised it.
   stopping until the next move right? Seen by reading matrix-sdk-ui
   0.20.0 and the shell, 2026-12-07; not observed in a live session.
   [verification.md, ui-and-keyboard.md]
+
+  *Answered by the user, 2026-12-12:* as recommended: the panel steps
+  the watch again after an answer that loaded rows, so a page whose rows
+  came first does not stop loading; a failed page is still not asked for
+  again at once. A change of reading 10 of
+  [verification.md §36](verification.md#36-timeline-list) for the
+  verus-specifier ([D82](architecture.md#decision-records)).
 
 - **Q159. Does the Unix directory check read the owner?**
   [privacy-and-security.md](privacy-and-security.md#file-permissions)
