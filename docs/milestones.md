@@ -478,8 +478,10 @@ blocks progress, after reporting it, or after 120 turns.
 - **Accessibility:** the accessibility pass and its out-of-process
   checks.
 - **The rest of the verified components** in
-  [verification.md](verification.md#order-of-work)'s order, plus the
-  verified islands the ledger suggests.
+  [verification.md](verification.md#order-of-work)'s order. The verified
+  islands were planned here too; the owner moved them out of M6 on
+  2026-12-12 ([TODO.md](../TODO.md), "Verified islands in the shell
+  crates").
 - **The release-artifact check**, proving the automation endpoint is
   absent from release builds.
 

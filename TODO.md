@@ -1866,7 +1866,44 @@ What M6 built is under Done. What is left of the rules in
       step between `kyubi-socks` and arti; tested, not yet attempted),
       format-to-core conversions, and whatever else the ledger suggests.
       Each attempt, successful or not, gets its ledger entry and lists
-      its trusted assumptions.
+      its trusted assumptions. **Not in M6**: the owner moved the
+      islands out of the milestone on 2026-12-12, after reading what
+      their trusted assumptions would cost.
+
+      Where it stands. On master since 2026-12-07: `kyubi-settings`,
+      `kyubi-media`, `kyubi-matrix` and `kyubi-tor` are Verus crates
+      (`verify = true`, header-only `trusted.rs`, in `just verify` and
+      `just verify-heavy`), verifying nothing yet. Not on master: the
+      frozen specs of sections 40 to 43 (IC-1 to IC-6 settings
+      conversion, IM-1 to IM-7 attachment inputs, IT-1 to IT-7 timeline
+      merge, IX-1 to IX-4 SOCKS handshake), written by the M6 R8-C
+      specifier run on the local branch `t3/m6-r8c-design`, with the
+      four trusted modules it proposed kept untracked in that worktree's
+      `.handover/`. Those specs rest on 19 trusted assumptions: 13 that
+      only declare a library type's shape (serde_json's `Value`,
+      `Number`, `Map`; kamadak-exif's `Tag`, `Context`, `In`; nom-exif's
+      `TrackInfoTag`; lofty's `ItemKey`; archery's `SharedPointerKind`;
+      imbl's `GenericVector`; eyeball-im's `VectorDiff`; tor-error's
+      `ErrorKind`) and 6 that claim behaviour: serde_json's `as_i64`
+      reads only the number, a map's entries collect in iteration order,
+      and imbl's `len`, `get`, `new` and `push_front` do what they say.
+      A wrong behaviour claim would make an island's proof wrong with no
+      error from Verus.
+
+      The next attempt keeps the type declarations and makes no
+      behaviour claim: each island converts a library value to a type
+      vstd already specifies (`Vec`, kyubi's own enums) at its edge, in
+      code that names the library type but relies on nothing its
+      functions return, and proves over that (an imbl `Vector` copied to
+      a `Vec`, a JSON value read into a plain value first). A spec that
+      needed a behaviour claim is restated over the converted value or
+      dropped, through the verus-specifier (D71). Done when each island
+      that is attempted verifies with only type-declaration assumptions,
+      the owner has reviewed those, and its ledger entry lists them.
+      Before starting, weigh the 2026-12-06 audit's advice
+      ([recommendation 6 and the conclusion](docs/audits/2026-12-06-verus.md))
+      to add no proofs until reference tests show what proofs catch
+      beyond them.
 
 ## Testing and automation
 
