@@ -159,6 +159,23 @@ pub struct ActivatePanel {
     pub panel: u64,
 }
 
+/// Move one divider of a split: `delta` weight from the child after it to
+/// child `child` (a negative `delta` moves it the other way), by the core's
+/// `resize`, which keeps both children at the minimum weight. What a
+/// divider's accessibility Increment, Decrement and `SetValue` do; the
+/// relative `ctrl-w <` and `>` resize the focused group's nearest split.
+#[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = tab_group)]
+pub struct ResizeSplit {
+    /// The split, `index.generation` as the snapshot and the divider's
+    /// `kyubi.split.<i>.<g>.divider.<c>` ID name it.
+    pub split: String,
+    /// The child before the divider, counted from 0.
+    pub child: usize,
+    /// Basis points of the split (100 is one percent).
+    pub delta: i64,
+}
+
 /// Focus a dock, showing it if hidden.
 #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
 #[action(namespace = workspace)]

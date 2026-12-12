@@ -56,6 +56,7 @@ pub use account_manager::{ManagerSnap, RenameSnap};
 mod announcer;
 mod attachment_review;
 pub use attachment_review::ReviewSnap;
+mod dividers;
 mod focused;
 mod hints;
 mod members;
@@ -1724,26 +1725,35 @@ impl Workspace {
                     Axis::Vertical => split.flex_col(),
                 };
                 let border = self.tokens.border;
-                let kids: Vec<AnyElement> = children
+                let mut kids: Vec<AnyElement> = Vec::with_capacity(2 * children.len());
+                for (c, (child, w)) in children
                     .into_iter()
-                    .zip(weights)
-                    .map(|(child, w)| {
-                        // EX-1: the weight becomes a flex fraction; the integer
-                        // geometry, not pixels, decides adjacency.
-                        #[expect(
-                            clippy::cast_precision_loss,
-                            reason = "weights sum to at most 10 000, exact in f32"
-                        )]
-                        let share = relative(w as f32 / total as f32);
-                        let cell = div().flex().overflow_hidden().border_color(border);
-                        let cell = match axis {
-                            Axis::Horizontal => cell.h_full().w(share),
-                            Axis::Vertical => cell.w_full().h(share),
-                        };
+                    .zip(weights.iter().copied())
+                    .enumerate()
+                {
+                    // A divider between each child and the one before it.
+                    if let Some(before) = c.checked_sub(1)
+                        && let Some(&weight) = weights.get(before)
+                    {
+                        kids.push(self.render_divider(id, axis, before, weight));
+                    }
+                    // EX-1: the weight becomes a flex fraction; the integer
+                    // geometry, not pixels, decides adjacency.
+                    #[expect(
+                        clippy::cast_precision_loss,
+                        reason = "weights sum to at most 10 000, exact in f32"
+                    )]
+                    let share = relative(w as f32 / total as f32);
+                    let cell = div().flex().overflow_hidden().border_color(border);
+                    let cell = match axis {
+                        Axis::Horizontal => cell.h_full().w(share),
+                        Axis::Vertical => cell.w_full().h(share),
+                    };
+                    kids.push(
                         cell.child(self.render_node(child, win, cx))
-                            .into_any_element()
-                    })
-                    .collect();
+                            .into_any_element(),
+                    );
+                }
                 split.children(kids).into_any_element()
             }
             Some(NodeView::TabGroup {
@@ -1975,6 +1985,7 @@ impl Workspace {
                 }
                 PanelKind::View(kind) => {
                     let p = panel.raw();
+                    let start = kind == ViewKind::Start;
                     body.children(kind.empty_state().iter().enumerate().map(|(i, line)| {
                         div()
                             .id(SharedString::from(format!("empty-{p}-{i}")))
@@ -1988,11 +1999,42 @@ impl Workspace {
                             .when(i > 0, |d| d.text_color(t.muted).text_sm())
                             .child(*line)
                     }))
+                    .when(start, |d| d.child(self.render_start_accounts(p)))
                 }
             };
             group = group.child(body);
         }
         group.into_any_element()
+    }
+
+    /// The start panel's accounts button, which opens the account manager
+    /// through `workspace::OpenAccountManager`, as `space o a` does. It is
+    /// invocable in AccessKit's sense (clickable, with no selected,
+    /// toggled or expanded state), so UIA gives it `InvokePattern`; it
+    /// registers no accessibility Click handler of its own, so Invoke
+    /// takes GPUI's fallback, a mouse click synthesized at the node's
+    /// centre, which reaches `on_click` (Q88).
+    fn render_start_accounts(&self, p: u64) -> AnyElement {
+        div()
+            .id(SharedString::from(format!("start-accounts-{p}")))
+            .role(Role::Button)
+            .aria_label("Open accounts")
+            .accessibility_id(format!("kyubi.panel.start.{p}.accounts"))
+            .when_some(
+                self.frame_keys.start_accounts(p),
+                StatefulInteractiveElement::aria_keyshortcuts,
+            )
+            .mt_2()
+            .px_2()
+            .border_1()
+            .border_color(self.tokens.border)
+            .cursor_pointer()
+            .text_color(self.tokens.accent)
+            .on_click(|_, window, cx| {
+                window.dispatch_action(Box::new(actions::OpenAccountManager), cx);
+            })
+            .child("Open accounts")
+            .into_any_element()
     }
 
     /// An account marker (accounts-and-crypto.md, Account markers): a
@@ -2962,6 +3004,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &actions::Taller, w, cx| {
                 this.resize_toward(Direction::Down, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &actions::ResizeSplit, w, cx| {
+                this.resize_split(a, w, cx);
             }))
             .on_action(cx.listener(|this, a: &actions::ResizeDock, w, cx| {
                 let (d, delta) = (Self::dock(a.side), a.delta);

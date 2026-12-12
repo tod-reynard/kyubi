@@ -287,8 +287,8 @@ enum Command {
     /// Ask the app to quit.
     Shutdown,
     /// The accessibility tree: `dump` from the app; `find`, `press`,
-    /// `focus` and `set-value` on the OS tree, in a fixture automation
-    /// session only.
+    /// `focus`, `set-value`, `increment` and `decrement` on the OS tree, in
+    /// a fixture automation session only.
     A11y {
         #[command(subcommand)]
         op: a11y::Op,

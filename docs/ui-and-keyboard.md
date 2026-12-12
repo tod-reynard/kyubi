@@ -3192,11 +3192,16 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   report dialog has the same suffixes (2026-12-06). Since 2026-12-07 a
   timeline panel's sync state is `.sync`, the navigator's, for the
   account it browses, `.sync` too, and a pending or failed row's send
-  state `.row.<k>.send`. The composer's and the settings value field's
-  IDs sit on the input itself, not on a group around it, so `SetValue`
-  reaches the control that holds them. The value leaves the process, so
-  no Matrix identifier, `acct-id` or message text ever appears in it. A
-  change to the scheme is a change to the tests that select on it.
+  state `.row.<k>.send`. Since 2026-12-07 (M6 R11-C) the divider after
+  child `<c>` (from 0) of a split is `kyubi.split.<i>.<g>.divider.<c>`,
+  with `<i>` and `<g>` the split's `NodeId` index and generation, as the
+  snapshot names the split. The start panel's accounts button is
+  `kyubi.panel.start.<p>.accounts` (2026-12-07). The composer's and the
+  settings value field's IDs sit on the input itself, not on a group
+  around it, so `SetValue` reaches the control that holds them. The
+  value leaves the process, so no Matrix identifier, `acct-id` or
+  message text ever appears in it. A change to the scheme is a change to
+  the tests that select on it.
 - **One accessibility action for every user-facing action.** Each
   palette entry and menu item is an option or menu item with a `Click`
   action that dispatches the same GPUI action as its key; each panel has
@@ -3281,10 +3286,38 @@ above, with the gaps listed below. The roles in use:
 - A bound element carries the binding in force for its action as
   `aria_keyshortcuts` (2026-12-07; `kyubi_ui::a11y::shortcut`), read
   from the element's panel in the last frame: the rail markers (`1` to
-  `9`), the copy-source button and palette entries. Not from
-  `Window::keystroke_text_for`, which answers an unbound action's name
-  and reads the frame's end context, where no context-bound binding
-  matched; palette entries had shown action names that way.
+  `9`), the copy-source button, the start panel's accounts button and
+  palette entries. Not from `Window::keystroke_text_for`, which answers
+  an unbound action's name and reads the frame's end context, where no
+  context-bound binding matched; palette entries had shown action names
+  that way.
+- Each divider between two children of a split is a `Splitter`
+  (2026-12-07, M6 R11-C; `kyubi-ui` `workspace/dividers.rs`), labelled
+  "Divider between columns 1 and 2" (rows for a stacked split), with its
+  orientation, the weight of the child before it as a percentage
+  (`aria_numeric_value`, from 0 to 100, step 5), and Increment,
+  Decrement and SetValue. Each dispatches
+  `tab_group::ResizeSplit { split, child, delta }`, which names the
+  split by its `index.generation` and the child before the divider, and
+  whose handler makes one core `resize` edit; Increment and Decrement
+  move one keyboard step (500 basis points), SetValue the difference
+  between the requested percentage and the published one, and the core
+  clamps. The action has no default binding, as `ActivatePanel` has
+  none; `ctrl-w <`, `>`, `-` and `+` resize the focused group's nearest
+  split. UI Automation gives a `Splitter` only RangeValue, so on Windows
+  an increment arrives as SetValue of the value plus its step; AccessKit
+  reports the RangeValue read-only, because it allows writing only to a
+  fixed list of roles, but passes SetValue on (`accesskit_windows` 0.34,
+  `accesskit_consumer` 0.38 `is_read_only_supported`). The divider is a
+  line one pixel wide that the mouse cannot drag yet.
+- The start panel has an "Open accounts" `Button` (2026-12-07, M6 R11-C)
+  that dispatches `workspace::OpenAccountManager`, as `space o a` does.
+  It is the first control invocable in AccessKit's sense (clickable,
+  with no selected, toggled or expanded state), so UIA gives it
+  InvokePattern, and it has only an `on_click`, no accessibility Click
+  handler, so Invoke reaches it through GPUI's synthesized click
+  ([Q88](open-questions.md#settled-by-a-test-or-prototype), not yet
+  run).
 
 The selected entry, row or setting is the focused panel's active
 descendant (`aria_active_descendant`), because `j` and `k` move the

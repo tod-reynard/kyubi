@@ -15,8 +15,11 @@
 //!   holds no identifier and is unique in the window. It also reads
 //!   which-key's hints while a key sequence is pending, and checks that
 //!   the setting `settings_editor::SelectNext` selects is the tree's active
-//!   descendant. The GUI tier runs the same [`contract`] over the views
-//!   that need accounts.
+//!   descendant. Every divider of a drawn split must be a labelled
+//!   `Splitter` with the weight before it as its value, and once the
+//!   centre is split, `kyubi-ctl a11y increment` and `decrement` on its
+//!   divider must move the weights. The GUI tier runs the same
+//!   [`contract`] over the views that need accounts.
 //! - **The smoke test** (Q88 on Windows, Q89 on Linux) checks that a fresh
 //!   window, never brought to the front, exposes a populated tree with the
 //!   expected IDs (role and name pairs on Linux), that pressing a palette
@@ -25,7 +28,12 @@
 //!   `ValuePattern.SetValue` reaches gpui-base's input (the palette query
 //!   filters).
 //!
-//! Both are `#[ignore]`d; `just e2e` runs them in its `a11y` tier with the
+//! - **The Invoke test** (Q88's open half) presses the start panel's
+//!   accounts button, which has only an `on_click`, through UIA Invoke
+//!   (AT-SPI `click`) in the minimized window, and waits for the account
+//!   manager it opens.
+//!
+//! All three are `#[ignore]`d; `just e2e` runs them in its `a11y` tier with the
 //! `kyubi-ctl` binary in `KYUBI_E2E_CTL`. Without it a test fails; it never
 //! passes vacuously.
 
@@ -519,6 +527,184 @@ fn pressing_a_setting_selects_it(ctl: &Ctl) -> Vec<String> {
     }
 }
 
+/// A split in a snapshot: its region, ID, axis and weights.
+struct SplitSeen {
+    region: String,
+    id: String,
+    axis: String,
+    weights: Vec<u64>,
+}
+
+/// The splits of the regions a snapshot reports drawn (the centre, and the
+/// docks shown), outermost first.
+fn drawn_splits(snapshot: &Value) -> Vec<SplitSeen> {
+    fn walk(v: &Value, region: &str, out: &mut Vec<SplitSeen>) {
+        if v.get("kind").and_then(Value::as_str) == Some("split") {
+            let id = v.get("id").and_then(Value::as_str).unwrap_or_default();
+            let axis = v.get("axis").and_then(Value::as_str).unwrap_or_default();
+            let weights = v
+                .get("weights")
+                .and_then(Value::as_array)
+                .map_or_else(Vec::new, |w| w.iter().filter_map(Value::as_u64).collect());
+            out.push(SplitSeen {
+                region: region.to_owned(),
+                id: id.to_owned(),
+                axis: axis.to_owned(),
+                weights,
+            });
+        }
+        for child in v
+            .get("children")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            walk(child, region, out);
+        }
+    }
+    fn regions(v: &Value) -> Option<&Vec<Value>> {
+        match v {
+            Value::Object(map) => map
+                .get("regions")
+                .and_then(Value::as_array)
+                .or_else(|| map.values().find_map(regions)),
+            _ => None,
+        }
+    }
+    let mut out = Vec::new();
+    for region in regions(snapshot).into_iter().flatten() {
+        if region.get("visibility").and_then(Value::as_str) == Some("shown")
+            && let Some(tree) = region.get("tree")
+        {
+            let name = region
+                .get("region")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            walk(tree, name, &mut out);
+        }
+    }
+    out
+}
+
+/// Every divider of a drawn split is a labelled `Splitter` in GPUI's tree,
+/// drawn as `divider-<i>.<g>-<c>`, whose value is the weight of the child
+/// before it as a percentage and which takes Increment, Decrement and
+/// `SetValue` (ui-and-keyboard.md, Accessibility). Returns the problems and
+/// how many dividers it checked.
+fn dividers(dump: &Value, snapshot: &Value) -> (Vec<String>, usize) {
+    let Some(nodes) = nodes(dump) else {
+        return (vec!["dividers: the dump has no nodes".to_owned()], 0);
+    };
+    let mut problems = Vec::new();
+    let mut checked = 0;
+    for SplitSeen { id, weights, .. } in drawn_splits(snapshot) {
+        for (c, weight) in weights
+            .iter()
+            .enumerate()
+            .take(weights.len().saturating_sub(1))
+        {
+            checked += 1;
+            let name = format!("divider-{id}-{c}");
+            let Some(node) = nodes
+                .values()
+                .find(|n| element_name(n) == Some(name.as_str()))
+            else {
+                problems.push(format!("dividers: no node drawn as {name}"));
+                continue;
+            };
+            if role(node) != "Splitter" || label(node).is_empty() {
+                problems.push(format!(
+                    "dividers: not a labelled Splitter: {}",
+                    whence(node)
+                ));
+            }
+            let percent = u32::try_from(*weight).map_or(f64::NAN, f64::from) / 100.;
+            let value = node.pointer("/aria/numeric_value").and_then(Value::as_f64);
+            if value.is_none_or(|v| (v - percent).abs() > 1e-9) {
+                problems.push(format!(
+                    "dividers: value {value:?}, not the weight {percent}: {}",
+                    whence(node)
+                ));
+            }
+            let takes = actions(node);
+            for action in ["Increment", "Decrement", "SetValue"] {
+                if !takes.contains(&action) {
+                    problems.push(format!("dividers: no {action}: {}", whence(node)));
+                }
+            }
+        }
+    }
+    (problems, checked)
+}
+
+/// The OS tree's selector of the first divider of `split`: its
+/// `accessibility_id` on Windows, its name elsewhere (xa11y reads no
+/// AT-SPI `AccessibleId`), which names columns for a side-by-side split
+/// and rows for a stacked one.
+fn divider_selector(split: &SplitSeen) -> String {
+    if cfg!(windows) {
+        format!("kyubi.split.{}.divider.0", split.id)
+    } else {
+        let between = if split.axis == "vertical" {
+            "rows"
+        } else {
+            "columns"
+        };
+        format!(r#"[name="Divider between {between} 1 and 2"]"#)
+    }
+}
+
+/// `kyubi-ctl a11y increment` and `decrement` on the centre's first divider
+/// move a weight through it, by one step (5 %) each way, through the
+/// divider's handlers and `tab_group::ResizeSplit`; the snapshot's weights
+/// show it. Needs a side-by-side split in the centre.
+#[expect(
+    clippy::print_stdout,
+    reason = "a test helper: the tier's log reports what the OS tree offered"
+)]
+fn a_divider_moves_a_weight(ctl: &Ctl) -> Vec<String> {
+    let weights_of = |id: &str| {
+        drawn_splits(&ctl.run(&["snapshot"]))
+            .into_iter()
+            .find(|s| s.id == id)
+            .map_or_else(Vec::new, |s| s.weights)
+    };
+    let Some(split) = drawn_splits(&ctl.run(&["snapshot"]))
+        .into_iter()
+        .find(|s| s.region == "centre")
+    else {
+        return vec!["dividers: the centre has no split to resize".to_owned()];
+    };
+    let (id, before) = (split.id.clone(), split.weights.clone());
+    let selector = divider_selector(&split);
+    let found = ctl.find_n(&selector, 1);
+    println!("a11y-contract: the divider in the OS tree: {found:?}");
+    let mut problems = Vec::new();
+    for (op, step) in [("increment", 500_i64), ("decrement", 0)] {
+        ctl.run(&["a11y", op, &selector]);
+        let wanted = before
+            .first()
+            .map(|w| i64::try_from(*w).unwrap_or(0) + step);
+        let started = Instant::now();
+        loop {
+            let now = weights_of(&id);
+            let first = now.first().and_then(|w| i64::try_from(*w).ok());
+            if first == wanted {
+                println!("a11y-contract: {op} on {selector} made the weights {now:?}");
+                break;
+            }
+            if started.elapsed() > Duration::from_secs(10) {
+                problems.push(format!(
+                    "dividers: {op} on {selector} left the weights {now:?}, wanted the first {wanted:?} (before {before:?})"
+                ));
+                break;
+            }
+            pause(Duration::from_millis(250));
+        }
+    }
+    problems
+}
+
 #[test]
 #[ignore = "needs a desktop and the automation build; run it through `just e2e --tier a11y`"]
 fn every_view_meets_the_accessibility_contract() {
@@ -529,6 +715,9 @@ fn every_view_meets_the_accessibility_contract() {
     let check = |what: &str| -> Vec<String> {
         let dump = ctl.run(&["a11y", "dump", "--unredacted"]);
         let mut found = contract(&dump);
+        let (divider_problems, checked) = dividers(&dump, &ctl.run(&["snapshot"]));
+        println!("a11y-contract: {what}: {checked} dividers checked");
+        found.extend(divider_problems);
         if cfg!(windows) {
             found.extend(id_problems(&ctl.find("*")));
         }
@@ -553,6 +742,7 @@ fn every_view_meets_the_accessibility_contract() {
     problems.extend(which_key_in_the_tree(&ctl));
     ctl.act("tab_group::SplitRight");
     problems.extend(check("tab_group::SplitRight"));
+    problems.extend(a_divider_moves_a_weight(&ctl));
     // While the focused panel is drawn: a collapsed group's is not, and
     // no binding is found from an element the last frame did not draw.
     problems.extend(palette_shortcuts_are_the_bindings(&ctl));
@@ -573,6 +763,17 @@ fn a_fresh_window_exposes_its_tree_and_takes_press_and_set_value() {
     let ctl = Ctl::launch("a11y-smoke");
     let start = panel_of(&ctl, "start");
     let navigator = panel_of(&ctl, "navigator");
+    let managers = |ctl: &Ctl| {
+        ctl.run(&["snapshot"])
+            .to_string()
+            .matches("\"view\":\"account_manager\"")
+            .count()
+    };
+    assert_eq!(
+        managers(&ctl),
+        0,
+        "the empty fixture opens no account manager"
+    );
 
     // GPUI's own tree fills once a client has asked (Q87).
     let dump = ctl.run(&["a11y", "dump"]);
@@ -644,4 +845,70 @@ fn a_fresh_window_exposes_its_tree_and_takes_press_and_set_value() {
         pause(Duration::from_millis(250));
     }
     println!("a11y-smoke: press ran the palette entry's action");
+}
+
+/// Q88's open half: UIA Invoke (AT-SPI `click`) on a control that is
+/// invocable in AccessKit's sense, with no selected, toggled or expanded
+/// state, and that has no accessibility Click handler of its own, takes
+/// GPUI's fallback, a mouse click synthesized at the node's centre, and
+/// reaches its `on_click` in a window that is minimized. The control is the
+/// start panel's accounts button, which opens the account manager. Its
+/// node in GPUI's tree and its `find` output (actions, states, bounds) are
+/// printed before the press, so a failure still shows what was offered.
+#[test]
+#[ignore = "needs a desktop and the automation build; run it through `just e2e --tier a11y`"]
+fn invoke_reaches_an_on_click_in_a_minimized_window() {
+    let ctl = Ctl::launch("a11y-invoke");
+    let start = panel_of(&ctl, "start");
+    let managers = |ctl: &Ctl| {
+        ctl.run(&["snapshot"])
+            .to_string()
+            .matches("\"view\":\"account_manager\"")
+            .count()
+    };
+    assert_eq!(
+        managers(&ctl),
+        0,
+        "the empty fixture opens no account manager"
+    );
+
+    // Invocable in AccessKit's sense: Click, and no selected, toggled or
+    // expanded state (`accesskit_consumer` 0.38 `Node::is_invocable`).
+    let dump = ctl.run(&["a11y", "dump", "--unredacted"]);
+    let wanted = format!("start-accounts-{start}");
+    let node = nodes(&dump)
+        .and_then(|nodes| {
+            nodes
+                .values()
+                .find(|n| element_name(n) == Some(wanted.as_str()))
+        })
+        .cloned()
+        .unwrap_or_else(|| panic!("no node drawn as {wanted}: {dump}"));
+    println!("a11y-invoke: the button in GPUI's tree: {node}");
+    assert_eq!(role(&node), "Button", "{node}");
+    assert!(actions(&node).contains(&"Click"), "no Click: {node}");
+    for state in ["selected", "toggled", "expanded"] {
+        assert!(
+            node.pointer(&format!("/aria/{state}")).is_none(),
+            "a {state} state makes it not invocable: {node}"
+        );
+    }
+
+    let button = if cfg!(windows) {
+        format!("kyubi.panel.start.{start}.accounts")
+    } else {
+        r#"[name="Open accounts"]"#.to_owned()
+    };
+    let found = ctl.find_n(&button, 1);
+    println!("a11y-invoke: the button in the OS tree: {found:?}");
+    ctl.run(&["a11y", "press", &button]);
+    let started = Instant::now();
+    while managers(&ctl) == 0 {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "pressing the accounts button opened no account manager: {found:?}"
+        );
+        pause(Duration::from_millis(250));
+    }
+    println!("a11y-invoke: press on the accounts button reached its on_click");
 }
