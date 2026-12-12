@@ -12,7 +12,13 @@ zip="verus-$VERUS_VERSION-$platform.zip"
 curl -fsSLO "https://github.com/verus-lang/verus/releases/download/release/$VERUS_VERSION/$zip"
 echo "$digest  $zip" | sha256sum -c -
 dest="${RUNNER_TEMP:-/tmp}/verus"
-unzip -q "$zip" -d "$dest"
+# GitHub's windows-2025-vs2026 image (2026-12-07) has no unzip; 7-Zip is
+# there (actions/runner-images#15504).
+if command -v unzip >/dev/null; then
+  unzip -q "$zip" -d "$dest"
+else
+  7z x -y -bd -o"$dest" "$zip" >/dev/null
+fi
 dir=$(dirname "$(find "$dest" -name 'cargo-verus*' -type f | head -n 1)")
 echo "$dir" >> "$GITHUB_PATH"
 rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
