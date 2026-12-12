@@ -2526,6 +2526,34 @@ document in brackets at the end of an entry is the one that raised it.
   does matrix-sdk-ui's `SyncService` hold the request? A verification
   works with the delay, but the user waits half a minute at the emoji.
   The test allows 150 seconds for these steps. [accounts-and-crypto.md]
+  *Seen in CI, 2026-12-12:* the delay is still there in the full run.
+  The test took 31.6 to 62.0 seconds in each of the five `e2e` jobs read
+  (runs 47927032527 and 47929876229, both attempts, and 48941235591),
+  against 9 seconds in the full `just e2e` run of 2026-12-02: one or two
+  long polls per run. The 150-second timeouts of
+  `a_peer_user_asks_kyubi_to_verify_in_the_room_they_share` in three of
+  those jobs were not this delay. That test never saw the peer's request
+  at all, a lost request (Q247), not a late one. In the six `e2e` jobs
+  of runs 48954771577 and 48958250914 (2026-12-12, three attempts each)
+  the two-user test took 31.6 to 32.2 seconds in five and 2.1 seconds in
+  one, so the delay is usual, not certain.
+  *Answered by a test, 2026-12-12 (one traced run):* the server, not the
+  SDK. A diagnostic commit (`ci/flake-trace`, run 48957719003, not
+  landed) printed the times of kyubi's sliding-sync requests and
+  responses with their connection (`room-list` or `encryption`, the
+  SDK's own names) and of the peer's sends, with no field values. The
+  peer's `/send` of its SAS accept returned at 185.941 s, so the server
+  held the event. Kyubi's room-list long poll returned at that same
+  moment without it. Kyubi sent its next room-list request 29 ms later,
+  and the server answered it only at its 30-second timeout, with the
+  accept, which kyubi showed 22 ms later. So matrix-sdk-ui's
+  `SyncService` held no request. tuwunel v2.1.0 answered the waiting
+  request as the event was stored, but without it, and then did not
+  answer the next request at once although the event was there
+  *[the server's side is inferred from the client's timing]*. No
+  matching tuwunel issue was found (matrix-construct/tuwunel issues
+  searched 2026-12-12). A report waits for the owner (TODO.md, Late
+  in-room verification events).
 
 - **Q126. ffmpeg and tiled HEIC on a pipe.** D51 had ffmpeg read a HEIC
   or AVIF attachment on stdin. Can it decode a tiled (grid) HEIF image,
@@ -2557,11 +2585,13 @@ document in brackets at the end of an entry is the one that raised it.
   Q11 on 2026-12-03, when NVDA was answered and Orca was not tried: it
   needs a Linux build of kyubi with a desktop session and Orca, in the
   harness's WSLg session or a CI job that runs Orca.
+
 - **Q6. arti in process.** arti main widened its `rusqlite` range on
   2026-11-26. Once that is released, kyubi *could* embed arti in the GUI
   process. D5 keeps the helper anyway, because of arti's `exit(1)` on an
   obsolete consensus (arti issue #1932). Revisit when that issue is
   closed.
+
 - **Q15. An in-memory room-key export and import API.** matrix-sdk
   exposes only file-based `export_room_keys` and `import_room_keys` on
   `Client`; the `OlmMachine` is `pub(crate)`. An upstream API for
@@ -2569,37 +2599,45 @@ document in brackets at the end of an entry is the one that raised it.
   would remove the temporary file from key sharing.
   *No longer needed under D46, 2026-12-02:* keys are not copied between
   accounts.
+
 - **Q61. Forgetting imported sessions.** matrix-sdk 0.20 has no public
   API to delete an inbound group session, so turning a key share off
   cannot revoke keys already copied. [accounts-and-crypto.md]
   *Does not arise under D46, 2026-12-02:* no account holds another's
   keys.
+
 - **Q62. High-contrast detection.** Neither `gpui-pre` 0.3.14 nor
   gpui-component 0.11 reads the OS high-contrast setting. Read it in
   kyubi per platform, get it added upstream, or keep high contrast as a
   user-chosen theme only? [ui-and-keyboard.md]
+
 - **Q63. Stable poll aggregation.** matrix-sdk-ui 0.20 aggregates only
   `org.matrix.msc3381.poll.*`; stable `m.poll.start` becomes
   `MsgLikeKind::Other`. Until it aggregates stable polls, the polls
   module sends unstable identifiers and aggregates stable responses
   itself. [features-and-mscs.md]
+
 - **Q64. Device authorization grant.** matrix-sdk 0.20 has no public API
   to log in with the OAuth device authorization grant (MSC4341, spec
   v1.18); `request_device_authorization` is private and used only by QR
   login. [features-and-mscs.md]
+
 - **Q65. MatrixRTC event types in ruma.** ruma-events 0.36 has only
   `m.rtc.notification` and `m.rtc.decline`, so a calls module defines
   its own `EventContent` types until ruma adds `m.rtc.member`,
   `m.rtc.slot` and `m.rtc.encryption_key`. [features-and-mscs.md]
+
 - **Q66. `LiveRegion` in a pinned gpui-component.** It exists on
   gpui-kit main but not in gpui-component 0.11.0 or gpui-base 0.11.0.
   Until a pinned release has it, kyubi carries its own announcer built
   on `Element::a11y_role` and `write_a11y_info`. [ui-and-keyboard.md,
   gpui skill]
+
 - **Q80. LiveKit's client fields.** LiveKit's signalling sends the OS,
   OS version and device model. Will upstream accept a way to suppress
   them, or must kyubi fork its signalling crate?
   [research/privacy-third-party-egress.md]
+
 - **Q123. MSC4268 bundles under exclude-insecure-devices.** With
   `encryption.receive_from` at its default `cross-signed-or-legacy`, an
   invitee drops an MSC4268 bundle from an inviter whose identity it has
@@ -2622,6 +2660,7 @@ document in brackets at the end of an entry is the one that raised it.
   invitee fetch an inviter's identity when an invite arrives and keep
   the event until it can check it? Until then the invite dialog cannot
   promise history. [accounts-and-crypto.md, Route 1]
+
 - **Q124. A verification request in a new DM room.**
   `UserIdentity::request_verification` sends its request into the DM
   room it finds through the account's `m.direct`, or into a new one it
@@ -2647,3 +2686,81 @@ document in brackets at the end of an entry is the one that raised it.
   (cancellable), and sends the request only once the other user has
   joined and `m.direct` has come back with a sync. That works on any
   server and needs nothing from upstream. Recorded as D47.
+
+- **Q247. An in-room verification request the client cannot take when
+  its sync brings it.** In matrix-sdk-base 0.20.0 an in-room
+  verification event reaches the verification machine only if it
+  decrypts while its sync response is processed
+  (`response_processors/e2ee/decrypt.rs`; a late decryption does not
+  count) *[source]*. In matrix-sdk-crypto 0.20.0 the machine also
+  ignores a request whose sending device is not in the store, with a
+  warning (`receive_any_event`, `verification/machine.rs` L392–399)
+  *[source]*. Nothing keeps such a request to look at again, and the
+  user is never shown it. Four ways in *[source]*:
+  - the request is the sender's first event in the room, so it comes
+    with a new room key, sent to-device, which the encryption sync can
+    bring after the room list's sync brought the event;
+  - under `cross-signed-or-legacy` it does not decrypt when the client
+    holds nothing about the sending device and the session is not a
+    legacy one (`check_sender_trust_requirement`, `machine/mod.rs`
+    L2347–2372);
+  - a sliding-sync response runs its timeline's verification events
+    before it starts tracking the members the same response brought, and
+    the key query only follows the response
+    (`response_processors/room/msc4186/mod.rs`: `timeline::build` before
+    `tracked_users::update_or_set_if_room_is_newly_encrypted`);
+  - a `limited` sync response marks the room's members missing
+    (`sync_v2.rs` L81–83, `msc4186/mod.rs` L361–363), and the sender's
+    next send reloads them and discards its room key (`client.rs`
+    L1028), so the message after that comes with a new key, as in the
+    first way.
+
+  *Seen in CI:* the T1a test
+  `a_peer_user_asks_kyubi_to_verify_in_the_room_they_share` timed out
+  waiting for the peer's request at 150 seconds in runs 47927032527,
+  47929876229 (2026-12-07) and 48941235591 (2026-12-12), and passed in
+  about 32 seconds otherwise. Its request was the peer's first event in
+  the room. *Traced, 2026-12-12:* run 48952279897 of a diagnostic commit
+  (`ci/flake-trace`, not landed) printed the SDK's callsites (file and
+  line, no field values) during that test, and it failed the same way.
+  The peer shared a new room key with kyubi's device and sent the
+  request. Kyubi logged "Failed to decrypt a room event"
+  (`machine/mod.rs` L2529) 10 ms after the send, and "Received a new
+  megolm room key" (`store/mod.rs` L713) 43 ms after that. The peer's
+  client runs in the same process, but both lines are kyubi's: the peer
+  holds its own new session from the start, and that line is logged only
+  for a key received *[inferred from the source]*. The "could not
+  retrieve the device data" warning never fired. One "Received a new
+  verification request" line (`verification/machine.rs` L348) fired 8 ms
+  after the failure and 34 ms before kyubi had the key, so it was not
+  kyubi's: most likely the peer's own request coming back in its sync,
+  which the machine drops as its own *[inferred]*. A second "Failed to
+  decrypt" followed 16 ms after the first, also before the key. The
+  lines carry no connection name, so that the event came on the room
+  list's sync and the key on the encryption sync is inferred from the
+  SDK's design. So in this run the first way lost the request. The test
+  now has the two exchange a message in the room first, the peer's after
+  it has synced kyubi's, so the request goes out under a room key kyubi
+  already holds (2026-12-12). A second diagnostic run (48957719003)
+  carried the test with the exchange but without that sync, and the test
+  failed the same way, as the fourth way predicts
+  *[inferred: that run traced the other test only]*. Should matrix-sdk
+  hand an in-room verification event to the machine when it decrypts
+  late, and keep a request from an unknown device until its sender's
+  keys are fetched, as it already defers the sender check of an
+  `m.room_key`? Kyubi cannot do it for the SDK: the `OlmMachine` that
+  would take the event again is public only under matrix-sdk's `testing`
+  feature. matrix-rust-sdk already has these as open issues (checked
+  2026-12-12):
+  [#7490](https://github.com/matrix-org/matrix-rust-sdk/issues/7490), a
+  verification message decrypted late never reaches the machine;
+  [#5007](https://github.com/matrix-org/matrix-rust-sdk/issues/5007)
+  and
+  [#2896](https://github.com/matrix-org/matrix-rust-sdk/issues/2896), a
+  request that comes before the device list is updated, or races a key
+  query, is ignored; and
+  [#7492](https://github.com/matrix-org/matrix-rust-sdk/issues/7492), a
+  room without a subscription loses verification messages, and the
+  member reload after a `limited` response rotates the key. Adding
+  kyubi's trace to #7490 would be an outward post and waits for the
+  owner. [accounts-and-crypto.md, Verification]

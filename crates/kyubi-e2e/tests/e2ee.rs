@@ -60,10 +60,11 @@ const STEP: Duration = Duration::from_secs(60);
 /// events (Q125).
 const IN_ROOM_STEP: Duration = Duration::from_secs(150);
 
-/// How long kyubi may take to see a peer's to-device verification request.
-/// On CI run 47000394719 (2026-12-03) the own-device request took longer
-/// than [`STEP`] to arrive and the rerun passed: to-device events come
-/// with sliding sync's long poll, as the in-room ones of Q125 do.
+/// How long kyubi may take to see what the encryption sync brings: a
+/// peer's to-device verification request, or a device-list change. On CI
+/// run 47000394719 (2026-12-03) the own-device request took longer than
+/// [`STEP`] to arrive and the rerun passed: to-device events come with
+/// sliding sync's long poll, as the in-room ones of Q125 do.
 const TO_DEVICE_STEP: Duration = Duration::from_secs(150);
 
 fn fixture() -> Fixture {
@@ -422,6 +423,33 @@ impl Account {
             "{what} is refused at this step"
         );
     }
+
+    /// Asks the actor for its stored view of `user`'s identity until `want`
+    /// holds or a step's time passes.
+    async fn identity_until(
+        &mut self,
+        user: &OwnedUserId,
+        what: &str,
+        want: impl Fn(IdentityStatus) -> bool,
+    ) {
+        let deadline = tokio::time::Instant::now() + STEP;
+        loop {
+            let status: IdentityOutcome = self
+                .ask(|done| Command::IdentityStatus {
+                    user: OtherUser(user.clone()),
+                    done,
+                })
+                .await;
+            if want(status.expect("kyubi reads the identity from its store")) {
+                return;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "timed out waiting for {what}"
+            );
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    }
 }
 
 /// How a test account's client and actor are built.
@@ -483,6 +511,19 @@ async fn peer_until_within(
             "timed out waiting for {what}"
         );
     }
+}
+
+/// Whether the peer's store, as last synced, holds `user`'s identity as
+/// verified: its own user-signing signature over that user's master key,
+/// which it holds once its homeserver serves the signature back.
+async fn peer_trusts_identity(peer: &Peer, user: &OwnedUserId) -> bool {
+    peer.client()
+        .encryption()
+        .get_user_identity(user)
+        .await
+        .ok()
+        .flatten()
+        .is_some_and(|identity| identity.is_verified())
 }
 
 /// A peer creates an encrypted room with `shared` history and invites the
@@ -917,31 +958,15 @@ async fn sas_verification_between_two_users_verifies_both_identities() {
     // Each side's trust in the other's identity is its own user-signing
     // signature over the other's master key, which its store holds once its
     // homeserver serves the signature back.
-    let deadline = tokio::time::Instant::now() + STEP;
-    loop {
-        let status: IdentityOutcome = kyubi
-            .ask(|done| Command::IdentityStatus {
-                user: OtherUser(peer_user.user_id.clone()),
-                done,
-            })
-            .await;
-        if status.expect("kyubi reads the peer's identity") == IdentityStatus::Verified {
-            break;
-        }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "timed out waiting for kyubi to trust the peer's identity"
-        );
-        tokio::time::sleep(Duration::from_millis(250)).await;
-    }
+    kyubi
+        .identity_until(
+            &peer_user.user_id,
+            "kyubi to trust the peer's identity",
+            |s| s == IdentityStatus::Verified,
+        )
+        .await;
     peer_until(&peer, "the peer to trust kyubi's identity", async || {
-        peer.client()
-            .encryption()
-            .get_user_identity(&kyubi_user.user_id)
-            .await
-            .ok()
-            .flatten()
-            .is_some_and(|identity| identity.is_verified())
+        peer_trusts_identity(&peer, &kyubi_user.user_id).await
     })
     .await;
     let kyubi_device = peer
@@ -958,8 +983,20 @@ async fn sas_verification_between_two_users_verifies_both_identities() {
 /// account to verify in the direct room the two share and starts SAS,
 /// through `kyubi_e2e_peer::verify`, the code `kyubi-ctl peer <role>
 /// verify <room> <role>` runs. Kyubi accepts the request and the SAS,
-/// sees the emoji the peer saw and confirms; the peer's side finishes and
-/// kyubi trusts the peer's device.
+/// sees the emoji the peer saw and confirms; the peer's side finishes,
+/// kyubi trusts the peer's device, and each user's identity ends verified
+/// by the other, all through the one flow.
+///
+/// Kyubi can decrypt the request the moment its sync brings it: matrix-sdk
+/// 0.20.0 hands an in-room request to its verification machine only if it
+/// decrypts then, and never again (Q247). Before this setup the test timed
+/// out waiting for the request in CI runs 47927032527, 47929876229 and
+/// 48941235591. A traced run (48952279897) showed why: the request was the
+/// peer's first event in the room, so it came with a new room key, and
+/// kyubi's room list brought the event 10 ms after the peer sent it, while
+/// the key, which comes with the encryption sync, came 43 ms later still.
+/// So the two first exchange a message each in the room, and the request
+/// goes out under a room key kyubi already holds.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the T1a homeserver; run it through `just e2e`"]
 async fn a_peer_user_asks_kyubi_to_verify_in_the_room_they_share() {
@@ -976,6 +1013,12 @@ async fn a_peer_user_asks_kyubi_to_verify_in_the_room_they_share() {
     )
     .await
     .expect("the peer logs in");
+    // The peer's device keys and identity exist before kyubi first fetches
+    // them, so `Verify::run` bootstraps nothing later; the SDK also takes
+    // the identities a SAS verifies when the SAS starts.
+    peer.bootstrap_cross_signing(&peer_user.password)
+        .await
+        .expect("the peer sets up cross-signing");
     let mut kyubi = Account::login(
         &fixture.homeserver,
         &kyubi_user,
@@ -995,6 +1038,37 @@ async fn a_peer_user_asks_kyubi_to_verify_in_the_room_they_share() {
         .expect("the peer opens a direct room with kyubi");
     let at_kyubi = kyubi.room(&name).await;
     kyubi.join(at_kyubi).await;
+    // Kyubi's first send into the room queries the keys of every member it
+    // does not track yet, so its store holds the peer's device and identity
+    // before the peer's room key comes: under `cross-signed-or-legacy` a key
+    // from a device kyubi knows nothing of does not decrypt.
+    kyubi.open(at_kyubi);
+    kyubi.send(at_kyubi, "hello from kyubi").await;
+    kyubi
+        .identity_until(&peer_user.user_id, "the peer's identity at kyubi", |s| {
+            s != IdentityStatus::Unknown
+        })
+        .await;
+    // The peer reads up to kyubi's message first. Its first sync of the
+    // room can be `limited`, which marks the room's members missing, and its
+    // next send then reloads them and discards its room key (matrix-sdk-base
+    // 0.20.0 `sync_v2.rs`, `receive_all_members`). Done here, before its
+    // message, the key that message shares is the one the request reuses.
+    peer.wait_for_text(&direct, "hello from kyubi", STEP)
+        .await
+        .expect("the peer sees kyubi's message");
+    // The peer's message shares its room key for the room with kyubi's
+    // device, and the request reuses that key. Kyubi showing the message
+    // decrypted means the key has come.
+    let from_peer = "hello from the peer";
+    peer.send_text(&direct, from_peer)
+        .await
+        .expect("the peer sends into the direct room");
+    kyubi
+        .until_within("the peer's message, decrypted", TO_DEVICE_STEP, |a| {
+            a.row_of(at_kyubi, from_peer).is_some()
+        })
+        .await;
 
     let (shown_tx, mut shown_rx) = mpsc::unbounded_channel::<Vec<Emoji>>();
     // Both sides in one task: the peer's side syncs the peer while kyubi's
@@ -1079,6 +1153,19 @@ async fn a_peer_user_asks_kyubi_to_verify_in_the_room_they_share() {
             )),
         "kyubi trusts the peer's device"
     );
+    // The peer's `identity_verified` is read once as its side ends, before
+    // the signatures come back, so both sides are asked until they hold.
+    kyubi
+        .identity_until(
+            &peer_user.user_id,
+            "kyubi to trust the peer's identity",
+            |s| s == IdentityStatus::Verified,
+        )
+        .await;
+    peer_until(&peer, "the peer to trust kyubi's identity", async || {
+        peer_trusts_identity(&peer, &kyubi_user.user_id).await
+    })
+    .await;
 }
 
 /// Key backup and recovery: a kyubi account sends in an encrypted room and
@@ -1112,10 +1199,16 @@ async fn a_second_device_recovers_and_reads_old_messages_from_the_backup() {
         })
         .await;
     recovered.expect("the second device recovers with the key");
+    // The SDK counts the device as verified only after a `/keys/query`
+    // that lists it signed, and recovery's signature reaches that query
+    // through the device-list change the next encryption sync reports,
+    // which comes with sliding sync's long poll.
     second
-        .until("the second device to be cross-signed", |a| {
-            a.device == Some(DeviceStatus::Verified)
-        })
+        .until_within(
+            "the second device to be cross-signed",
+            TO_DEVICE_STEP,
+            |a| a.device == Some(DeviceStatus::Verified),
+        )
         .await;
     let room = second.room("backup-room").await;
     second.open(room);

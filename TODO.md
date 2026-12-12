@@ -1705,30 +1705,6 @@ What M6 built is under Done. What is left of the rules in
       whose entry reads were bounds-checked on 2026-12-07) is closed, or
       the reason it stays open is recorded here.
 
-- [ ] `e2ee::a_second_device_recovers_and_reads_old_messages_from_the_backup`
-      timed out once (reported 2026-12-04, in a `just e2e --tier real`
-      run) waiting for the second device to be cross-signed. Not
-      reproduced on 2026-12-04: it passed nine times, once in a full
-      `just e2e --tier real`, five times alone (6.8 to 11.9 s) and three
-      times with the whole T1a set running in parallel (9.3 to 11.4 s),
-      on one Windows machine against the WSL tuwunel. Another agent's
-      `just e2e --tier real` was running when the reported timeout
-      happened, so that run shared the machine and maybe the harness.
-      The cause, from matrix-sdk 0.20.0's source: the account's
-      `VerificationState` becomes `Verified` only in
-      `update_state_after_keys_query`, after a `/keys/query` response
-      that lists the user's own devices (`encryption/mod.rs`), and after
-      `recover()` signs the device that query waits for the next sync to
-      report the device-list change, which comes with sliding sync's
-      long poll, the delay `TO_DEVICE_STEP` (150 s) already allows for.
-      The step waits only `STEP` (60 s). Two fixes, not yet chosen: give
-      the step `TO_DEVICE_STEP`, with that reason; or have the actor ask
-      `Encryption::request_user_identity` for its own user after a
-      successful `Recover`, one `/keys/query` to the account's own
-      homeserver (egress row 1), so the device shows as cross-signed at
-      once in the app too. Done when one is in and the test has passed
-      repeated runs under load.
-
 - [ ] What the test layers still lack, after each runs from one command
       (Done below, 2026-12-06;
       [testing-and-automation.md](docs/testing-and-automation.md#assurance-layers-for-the-shell)):
@@ -3226,27 +3202,16 @@ What is left:
       building it. Done when a T1a test verifies a user who shares no DM
       room with the account.
 
-- [ ] Verification requested by another user in a DM, untested
+- [ ] A request that a new room subscription delivers again, untested
       ([Verification](docs/accounts-and-crypto.md#verification)). The
-      T1a test covers kyubi as the requester only. The actor's handler
-      for an incoming in-room request, and the reuse of a request that
-      the room subscription delivers again, run in no test. Written
-      2026-12-07 (R8-A), its first CI run pending:
-      `a_peer_user_asks_kyubi_to_verify_in_the_room_they_share` in
-      `kyubi-e2e/tests/e2ee.rs`: a peer user asks in the direct room the
-      two share and starts SAS, through `kyubi_e2e_peer::verify` (the
-      code of `kyubi-ctl peer verify`), and kyubi accepts both through
-      the actor and confirms. It checks the device trust on both sides,
-      not the identities yet. Done when a T1a test has a peer user
-      request verification in a DM it shares with kyubi, kyubi accepts
-      through the actor, and both identities end verified with one flow.
-      CI, 2026-12-07: the test passed in its first two runs (`ci/r8a`
-      run 47914476125 and master `ef9bf3d`), then timed out at its
-      150-second step waiting for the peer's request twice, on master
-      `518a9e5` (run 47929876229) and on `ci/stack2` (run 47927032527),
-      and passed when each failed job was run again. So it is flaky; the
-      late in-room events below are the likely cause (inferred, not
-      traced).
+      actor keeps one flow when the subscription it opens for a flow's
+      direct room brings the request a second time. The T1a test
+      `a_peer_user_asks_kyubi_to_verify_in_the_room_they_share` ran that
+      path until 2026-12-12, when it began opening the room before the
+      request (Q247), so no test is sure to run it now. Done when a test
+      has kyubi's actor take a request in a direct room it has no
+      subscription to, the flow's subscription deliver it again, and one
+      flow result.
 
 - [ ] Late in-room verification events
       ([Q125](docs/open-questions.md#settled-by-a-test-or-prototype)).
@@ -3255,7 +3220,54 @@ What is left:
       the two-user T1a test alone against the `just e2e-up` stack, but
       not in the full `just e2e` run (2026-12-02). Done when the cause
       is found and either fixed upstream or reported, and the test's
-      steps no longer need 150 seconds.
+      steps no longer need 150 seconds. *2026-12-12 (M6 1A):* in CI the
+      delay is there in the full run too, though not in every run. The
+      two-user test took 31.6 to 62.0 seconds in ten of the eleven `e2e`
+      jobs read, and 2.1 seconds in one (Q125). The flaky 150-second
+      timeouts of the in-room request test (Done) were a lost request
+      (Q247), not this delay. A traced run placed the cause on the
+      server's side (Q125): tuwunel v2.1.0 answered kyubi's room-list
+      long poll as the peer's event was stored, but without it, then
+      held kyubi's next request, sent 29 ms later, for its whole 30
+      seconds before returning the event. *Left:* report it to tuwunel,
+      with the owner's go-ahead, since it is an outward post (no
+      matching issue found on 2026-12-12); once a fixed tuwunel is
+      pinned, the test's in-room steps can drop to `STEP`. Draft: "With
+      simplified sliding sync (MSC4186) on tuwunel v2.1.0, a client's
+      waiting request is answered at the moment another user's event in
+      a room it follows is stored, but without that event. The client's
+      next request, sent about 30 ms later with the new `pos`, is then
+      held for its whole timeout (30 s) and only then returns the event.
+      Traced once from the client's side with matrix-sdk-ui 0.20.0's
+      `SyncService`, request and response times against the other user's
+      send; the same 30-second delay shows in ten of the eleven CI runs
+      read of the two-user in-room verification test."
+
+- [ ] A verification request kyubi cannot decrypt when its sync brings
+      it is lost ([Q247](docs/open-questions.md#waiting-on-upstream),
+      [Verification](docs/accounts-and-crypto.md#verification)).
+      *Problem:* matrix-sdk 0.20.0 hands an in-room verification event
+      to its verification machine only if it decrypts while its sync
+      response is processed, and ignores a request whose sending device
+      is not in the store; nothing looks at either again. A user whose
+      request comes with a new room key (their first event in the DM, or
+      the first after a member reload), or who asks from a device new to
+      kyubi, is never shown the request, and kyubi gives no sign of it.
+      Found 2026-12-12 as the cause of the flaky T1a test
+      `a_peer_user_asks_kyubi_to_verify_in_the_room_they_share` (Done),
+      from the SDK's source and a traced CI run (Q247). Upstream already
+      tracks it: matrix-org/matrix-rust-sdk#7490, #5007, #2896
+      and #7492, linked from Q247. *Intended outcome:* the request
+      reaches the user. *Left:* the owner decides whether kyubi adds its
+      trace to #7490 (an outward post). Until upstream fixes it, a
+      kyubi-side narrowing is possible if the owner wants one, for
+      instance opening a short room subscription to a direct room whose
+      newest event did not decrypt, so the SDK sees the request again
+      once the key has come *[inferred, untested]*; it touches
+      `actor.rs`. Done when a matrix-sdk release that kyubi uses
+      fixes #7490 and #5007, or kyubi narrows the loss, and a T1a test
+      has a peer ask in a room where it has not written before and kyubi
+      is still shown the request.
 
 - [ ] MSC4268 history to an invitee that has not fetched the inviter's
       identity ([Q123](docs/open-questions.md#waiting-on-upstream)).
@@ -6054,3 +6066,78 @@ choices as `D`-records.
   `env_in_force`" and "The size and format of a re-encoded image, for
   the verus-specifier". `format`'s caller (ID-15) is open in "Matrix
   links in the shell".
+
+- [x] Verification requested by another user in a DM
+      ([Verification](docs/accounts-and-crypto.md#verification)). The
+      T1a test covers kyubi as the requester only. The actor's handler
+      for an incoming in-room request, and the reuse of a request that
+      the room subscription delivers again, run in no test. Written
+      2026-12-07 (R8-A), its first CI run pending:
+      `a_peer_user_asks_kyubi_to_verify_in_the_room_they_share` in
+      `kyubi-e2e/tests/e2ee.rs`: a peer user asks in the direct room the
+      two share and starts SAS, through `kyubi_e2e_peer::verify` (the
+      code of `kyubi-ctl peer verify`), and kyubi accepts both through
+      the actor and confirms. It checks the device trust on both sides,
+      not the identities yet. Done when a T1a test has a peer user
+      request verification in a DM it shares with kyubi, kyubi accepts
+      through the actor, and both identities end verified with one flow.
+      CI, 2026-12-07: the test passed in its first two runs (`ci/r8a`
+      run 47914476125 and master `ef9bf3d`), then timed out at its
+      150-second step waiting for the peer's request twice, on master
+      `518a9e5` (run 47929876229) and on `ci/stack2` (run 47927032527),
+      and passed when each failed job was run again. So it is flaky; the
+      late in-room events (open item) are the likely cause (inferred,
+      not traced). *2026-12-12 (M6 1A):* it failed the same way on
+      master `0bbd474` (run 48941235591). The whole 150 seconds went by
+      at the first step, so the request was lost, not late. A traced run
+      showed why (Q247, and its open item): the request was the peer's
+      first event in the room and came with a new room key, and kyubi's
+      sync brought the event before the key, so it did not decrypt and
+      the SDK never handed it to the verification machine. The test now
+      has the peer set up cross-signing first; kyubi opens the room and
+      sends, which fetches the peer's keys; and the peer sends a message
+      that kyubi shows decrypted, all before the peer asks. It now also
+      waits for both identities to end verified. With the room open
+      before the flow, the flow's subscription is no longer new, so the
+      redelivery of a request that a new subscription causes is no
+      longer sure to run in this test. *Done 2026-12-12 (M6 1A):* CI run
+      48958250914 on `ci/flake-1a`, whose commit has the change's tree,
+      passed its `e2e` job three times in a row (jobs 150581198157,
+      150586579132 and 150588104046), the test taking 33.2, 64.3 and
+      32.9 seconds and ending with both identities verified on both
+      sides; every other job and `gate` passed each time. The test
+      follows one flow id from the request to `SasDone`; that no second
+      flow appears when a request comes again is left to the redelivery
+      item. An earlier version without the peer's sync of kyubi's
+      message passed three times too (run 48954771577) but failed once
+      in a diagnostic run (Q247).
+
+- [x] `e2ee::a_second_device_recovers_and_reads_old_messages_from_the_backup`
+      timed out once (reported 2026-12-04, in a `just e2e --tier real`
+      run) waiting for the second device to be cross-signed. Not
+      reproduced on 2026-12-04: it passed nine times, once in a full
+      `just e2e --tier real`, five times alone (6.8 to 11.9 s) and three
+      times with the whole T1a set running in parallel (9.3 to 11.4 s),
+      on one Windows machine against the WSL tuwunel. Another agent's
+      `just e2e --tier real` was running when the reported timeout
+      happened, so that run shared the machine and maybe the harness.
+      The cause, from matrix-sdk 0.20.0's source: the account's
+      `VerificationState` becomes `Verified` only in
+      `update_state_after_keys_query`, after a `/keys/query` response
+      that lists the user's own devices (`encryption/mod.rs`), and after
+      `recover()` signs the device that query waits for the next sync to
+      report the device-list change, which comes with sliding sync's
+      long poll, the delay `TO_DEVICE_STEP` (150 s) already allows for.
+      The step waits only `STEP` (60 s). Two fixes, not yet chosen: give
+      the step `TO_DEVICE_STEP`, with that reason; or have the actor ask
+      `Encryption::request_user_identity` for its own user after a
+      successful `Recover`, one `/keys/query` to the account's own
+      homeserver (egress row 1), so the device shows as cross-signed at
+      once in the app too. Done when one is in and the test has passed
+      repeated runs under load. *2026-12-12 (M6 1A):* the first is in.
+      The step waits `TO_DEVICE_STEP`, and the test says why. The actor
+      route was left because `actor.rs` was held by another task.
+      *Done 2026-12-12 (M6 1A):* repeated runs under load: the test
+      passed in all six `e2e` jobs of runs 48954771577 and 48958250914
+      on `ci/flake-1a` (three attempts each), in 6.6 to 7.5 seconds,
+      each job running the whole T1a set.
