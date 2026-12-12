@@ -1766,6 +1766,21 @@ What M6 built is under Done. What is left of the rules in
       with 0 errors and its ledger entry, the setting is registered and
       read, and tests show each answer's behaviour.
 
+- [ ] The owner's answer to Q146 in the core and the shell
+      ([D81](docs/architecture.md#decision-records)). Spec change for
+      the verus-specifier, then the verus-prover (D71, D77): RL-15's
+      `SpaceEditPermit` may name a second event, the child room's
+      `m.space.parent` with `canonical: true`, decided from the
+      account's level in the child room against the level that event
+      needs. Shell: the actor sends `m.space.child` itself (not through
+      `add_child_to_space`, which also writes the parent) and the parent
+      only under a permit that names it; the add dialog shows the
+      option, in plain words, only when the core allows it; a removal
+      sends only `m.space.child` until Q146's removal part is answered.
+      Done when RL-15 verifies with 0 errors and its ledger entry, and
+      tests show an add without the option sending one event and an add
+      with it sending two.
+
 ## Testing and automation
 
 - [ ] `kyubi-ctl fixture login`'s matches, for the verus-specifier (M6
@@ -1968,6 +1983,18 @@ What M6 built is under Done. What is left of the rules in
       handles the argument file or a shorter command line, or when the
       limit is reported upstream and recorded in
       docs/implementation/verus.md.
+
+- [ ] Find why `leak::direct_account_ignores_the_hostile_environment`
+      failed once on Windows. Run 48982864250 (`ci/answers-d80`, a
+      documentation-only change, 2026-12-12) failed it in 17.2 seconds
+      with "0 of 1 logins completed ... login: the client could not be
+      built" (`kyubi_matrix::account`'s client-build error), and the
+      rerun of the failed job passed. The cause is not known: the
+      `direct` client's build may have timed out against the mock server
+      under load, or the hostile proxy variables may have reached the
+      build. Done when the cause is found and fixed, or the test has run
+      green on Windows at least 20 times in a row with the failure
+      explained.
 
 ## Feature modules
 

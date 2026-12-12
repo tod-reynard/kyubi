@@ -1712,9 +1712,12 @@ group ([Navigation panels and links](#navigation-panels-and-links)), a
 
 #### Timeline
 
-Context `Timeline`. When the timeline has focus, one event row is always
-selected and holds focus, so these bindings apply alongside the
-`TimelineEvent` ones.
+Context `Timeline`. When the timeline has focus and a row is selected,
+that row holds focus, so these bindings apply alongside the
+`TimelineEvent` ones. A focused timeline selects no row by itself, and a
+selection on the newest row stays there as messages arrive
+([Q157](open-questions.md#for-the-user),
+[D81](architecture.md#decision-records)).
 
 | Keys | Action | Not in text |
 |---|---|---|

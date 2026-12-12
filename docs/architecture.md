@@ -2225,3 +2225,24 @@ from going out unseen while letting the user send it knowingly. KS-24,
 AT-5, AT-9, AT-10, AT-19 and PL-20 to PL-24 change, so each goes through
 the verus-specifier and the verus-prover (D71, D77) before the shell
 reads the new setting.
+
+### D81. The owner's answers of 2026-12-12 to Q146, Q157 and Q165 (accepted)
+
+The owner answered on 2026-12-12 (open-questions.md has each answer):
+
+- **A space's child.** Adding a room to a space sends only
+  `m.space.child` unless the user ticks an option in the add dialog that
+  also makes the space the room's canonical parent (`m.space.parent`
+  with `canonical: true`). The option shows only where the account may
+  send that event in the child room, and the core's permit names both
+  events and both rooms (Q146). Whether a removal offers to clear the
+  parent is still open; until then it sends only `m.space.child`.
+- **Timeline selection.** A focused timeline selects no row by itself,
+  and a selection on the newest row does not follow new messages (Q157,
+  TL-10 unchanged).
+- **UI Automation.** Timeline rows stay articles in a feed; automation
+  selects with `j` and `k` through the endpoint (Q165, no change).
+
+Reason: the owner's choices. A second state event in another room is
+something the user should choose to send and see named, not a side
+effect of the SDK's call. The selection stays where the user put it.
