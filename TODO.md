@@ -1937,12 +1937,13 @@ What M6 built is under Done. What is left of the rules in
       `free_ok` and `is_residue` read `opaque_span_ok`, the span of an
       opaque ID that ends at the first space or control byte. `find` and
       `apply` keep their signatures and contracts, so the shell changes
-      nothing. Not proved: `find` still takes the text after a `!` or a
-      `$` up to the next NUL. Left: for the verus-prover,
+      nothing. Proved by the verus-prover the same day (ledger entry "Log
+      redactor (where an opaque ID's span ends), verified"):
       `longest_opaque` and `longest_free` (at a `!` the longer of a room
       ID with a domain and the span), the no-residue proof in
-      `redact/residue.rs` and the seven lemmas of LR-9, then the mutants
-      the ledger entry plans. Then the test of the third item from here,
+      `redact/residue.rs` and the seven lemmas of LR-9. Left: the
+      mutants the ledger entry plans, which under D84 the independent
+      mutation pass runs, not the prover. Then the test of the third item from here,
       and the owner's word on
       [Q266](docs/open-questions.md#for-the-user).
 

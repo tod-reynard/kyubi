@@ -18433,3 +18433,82 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   [TODO.md](../TODO.md) for the two settings are still open.
 - **Left unverified**: as in the specifier's entry. The shell does not
   pass the two settings or the room's name yet.
+
+### 2026-12-12, Log redactor (where an opaque ID's span ends), verified
+
+- **Component and properties**:
+  [6. Log redactor](verification.md#6-log-redactor), in
+  `kyubi-core::redact` (`pattern.rs`, `render.rs`, `residue.rs`). This
+  entry continues the one of the same day,
+  ["Log redactor (where an opaque ID's span ends), not verified"](#2026-12-12-log-redactor-where-an-opaque-ids-span-ends-not-verified).
+  Proved: LR-9, on top of the frozen spec and without changing it, and
+  the no-residue proof again. Not proved: none.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**:
+  - Specification: `claude-fable-5-2`, as the verus-specifier (D71), as
+    the entry "Log redactor (where an opaque ID's span ends), not
+    verified" says.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in a T3 Code
+    child task (Claude Code harness) in a git worktree of its own, one
+    session for the five components of the task, KT-19 first and the
+    layout last. The task was delegated, so the agent definition's
+    `xhigh` did not apply: the harness's reasoning-effort setting was
+    15. No switch of model. The harness's advisor tool, a reviewer model
+    whose ID the session does not show, was called once, after the
+    gate passed and before the commits. It changed no proof. It
+    asked for every failed run in the ledger, for the contracts of
+    the private lemmas changed in `residue.rs` to be named, and for
+    the docs of each commit to hold that commit's component alone.
+- **Size**: 166 lines added and 6 removed in `pattern.rs`, 86 and 0 in
+  `render.rs`, 18 and 13 in `residue.rs`, by `git diff --numstat`
+  against the frozen spec, blank lines and comments included. Exec:
+  `longest_opaque` stops at the first space, control byte or DEL;
+  `longest_free` takes, at a `!`, the longer of a room ID with a domain
+  and the opaque span. Proof: the seven lemma bodies of LR-9, four
+  private helpers in `pattern.rs` (`lemma_a_span_of`,
+  `lemma_no_colon_not_delimited`, `lemma_no_span_at`,
+  `lemma_span_ends_at`) and one in `render.rs`
+  (`lemma_scan_finds_nothing`, by recursion over the scan, for the text
+  of Q114 coming out as it went in). In `residue.rs`, private lemmas
+  only: a match and a span start with a byte that ends no span
+  (`lemma_match_start` and `lemma_span_start` say so as well as "not
+  NUL"), `lemma_no_delimited` covers a room ID with a domain, and
+  `lemma_laid_out_no_residue` asks about `opaque_span_ok` where it asked
+  about `room_id_ok` and `event_id_ok`.
+- **Effort**: two focused runs after the bodies were written. The first
+  (ended 18:46Z) verified `longest_opaque`, `longest_free` and
+  `residue.rs`, and failed in the lemmas whose bodies were not in yet; a
+  third (18:48Z) was invalid, a cache hit on sources edited while the
+  second ran, which printed no result for the changed lemmas; after the
+  sources were touched, the fourth (18:52Z) verified the module. The
+  full gate on the tree that holds all five of the task's proofs
+  (`just verify`, `--no-cheating`, with the API scan) ran from 19:03Z to
+  19:11Z: 3,628 verified and 0 errors in `kyubi-core`, and no finding of
+  the API scan.
+- **Exec bugs a failed proof exposed**: none. The failing body was the
+  old rule in `longest_opaque`, which spanned to the next NUL, and the
+  three old proofs in `residue.rs` the brief names, which leaned on the
+  restated helper.
+- **Second statements**: as the specifier's entry lists them; all are
+  now proved.
+- **Mutants**: not run by the prover, under D84 (the owner's choice of
+  2026-12-12: an independent mutation pass runs the planned mutants, not
+  the prover). The specifier's plan in the entry "Log redactor (where an
+  opaque ID's span ends), not verified" stands as it is.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none. No `assume`, `admit` or
+  `external_body`, and nothing in `trusted.rs`.
+- **Spec review**: no specification function, `requires` or `ensures` of
+  the frozen spec changed. Not reviewed by a person.
+- **Upgrade breakage**: none.
+- **Second check**: none yet; the test of the item of
+  [TODO.md](../TODO.md) for LR-9 is still open.
+- **Notes**: three private proof lemmas of `residue.rs`, none of them
+  part of the frozen spec (the freeze did not touch them):
+  `lemma_match_start` and `lemma_span_start` gained the `ensures` that
+  the first byte ends no span, and `lemma_no_delimited` admits the sigil
+  `!` in its `requires`, for a room ID with a domain.
+- **Left unverified**: as in the specifier's entry.

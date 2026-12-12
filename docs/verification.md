@@ -4407,27 +4407,27 @@ recursion on the scan position, and
   [D78](architecture.md#decision-records); it supersedes LR-4 in part,
   and the reading of 2026-11-30 that such a span reaches to the next
   NUL; specified by the verus-specifier and frozen, ledger entry "Log
-  redactor (where an opaque ID's span ends)"; not proved yet, so until
-  it is `find` still takes the text after a `!` or a `$` up to the next
-  NUL). The answer: "a span of an opaque room or event ID ends at the
-  first space or control byte, so `failed! retrying in 5s` keeps its
-  text; LR-4 still holds, as each `!x` and `$x` starts a span." An
-  opaque ID is an event ID or a room ID without a domain. Its span is
-  its sigil and one or more bytes, none of them a space (`0x20`) or a
-  control byte (`0x00` to `0x1F`, and `0x7F`), in at most 255 bytes.
-  Under the leftmost, longest rule of LR-1 such a span starts at each
-  `!` and each `$` whose next byte is neither, and it ends before the
-  first space or control byte, at the end of the value, or at 255 bytes.
-  A `!` or a `$` that stands before a space or a control byte, or at the
-  end of the value, starts no such span and is copied (LR-3). A room ID
-  with a domain keeps component 4's grammar and is a match whatever its
-  localpart holds; at a `!` the longer of the two forms is the span. For
-  these two kinds, no residue (LR-4) now reads: no substring of the
-  output is a room ID with a domain, and none is the span of an opaque
-  ID. So in the output every `!` and every `$` is the last byte or
-  stands before a space or a control byte. `find` and `apply` keep their
-  signatures and their `ensures`; `free_ok` and `is_residue`, which
-  those name, are what changed.
+  redactor (where an opaque ID's span ends)"; proved by the verus-prover
+  the same day, ledger entry "Log redactor (where an opaque ID's span
+  ends), verified"). The answer: "a span of an opaque room or event ID
+  ends at the first space or control byte, so `failed! retrying in 5s`
+  keeps its text; LR-4 still holds, as each `!x` and `$x` starts a
+  span." An opaque ID is an event ID or a room ID without a domain. Its
+  span is its sigil and one or more bytes, none of them a space (`0x20`)
+  or a control byte (`0x00` to `0x1F`, and `0x7F`), in at most 255
+  bytes. Under the leftmost, longest rule of LR-1 such a span starts at
+  each `!` and each `$` whose next byte is neither, and it ends before
+  the first space or control byte, at the end of the value, or at 255
+  bytes. A `!` or a `$` that stands before a space or a control byte, or
+  at the end of the value, starts no such span and is copied (LR-3). A
+  room ID with a domain keeps component 4's grammar and is a match
+  whatever its localpart holds; at a `!` the longer of the two forms is
+  the span. For these two kinds, no residue (LR-4) now reads: no
+  substring of the output is a room ID with a domain, and none is the
+  span of an opaque ID. So in the output every `!` and every `$` is the
+  last byte or stands before a space or a control byte. `find` and
+  `apply` keep their signatures and their `ensures`; `free_ok` and
+  `is_residue`, which those name, are what changed.
 
 Readings fixed by proof (2026-11-30, ledger entry "Log redactor"):
 
