@@ -196,6 +196,13 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     ([§15](docs/verification.md#15-keyboard-tools), KT-19): a chain of
     overlapping targets is one row, edges that touch do not overlap, a
     target of no height, and the order of targets with one left edge.
+  - [Q264](docs/open-questions.md#for-the-user), redirect hops and media
+    ([§13](docs/verification.md#redirect-hops), EG-25 to EG-27): a plain
+    hop from one onion host to another is refused, the trailing dot
+    counts on every isolated slot and not for the slot's own key, a
+    setting that cannot be read holds another server's media back, and
+    the account's own server is its user ID's server name, byte for
+    byte.
 
   Done when each is confirmed or changed, with the change recorded in
   its document and, where a specification changes, in a ledger entry.
@@ -1846,6 +1853,48 @@ What M6 built is under Done. What is left of the rules in
       each changed component verifies with 0 errors and its ledger
       entry, the settings are registered and read, and the tests show
       each answer's behaviour.
+
+      Redirect hops and media, specified and frozen on 2026-12-12
+      ([verification.md §13](docs/verification.md#redirect-hops), EG-25
+      to EG-27; ledger entry "Network decisions (two more refused hops,
+      another server's media)"): `HopRefusals` has a fifth flag,
+      `off_onion`; an isolated slot's `other_host` counts trailing dots;
+      `MediaItem` holds `own_server` and `other_servers`; and
+      `own_media_server` is new. Not proved: `redirect_hop` and
+      `media_loads` still answer by the old rules, and
+      `own_media_server` is a stub that answers no. Left: for the
+      verus-prover, the three bodies and the lemmas, then the mutants
+      the ledger entry plans. For the shell: the setting
+      `privacy.media.autoload_other_servers` (**`true`**, `false`; room
+      scope; `replace`; ordered `false` ⊑ `true`) in `kyubi-settings`
+      and in configuration.md's registry; `kyubi-net`'s `HopRefused`
+      naming the fifth rule, since a hop refused by it alone has no rule
+      in its text today; and the media fetch passing the item's server
+      and the setting, which nothing does yet (`media_loads` has no
+      caller outside tests). Then the tests of the next item, and the
+      owner's word on the readings
+      ([Q264](docs/open-questions.md#for-the-user)).
+
+- [ ] Tests of the two refused hops and of another server's media that
+      do not come from the specification (EG-25 to EG-27,
+      [D77](docs/architecture.md#decision-records)), by neither Verus
+      role. Wanted, for the hops, beside `kyubi-net`'s redirect tests: a
+      table of hosts (two onion hosts, one of them also with a trailing
+      dot and in capitals, two clear-web hosts, one also with a trailing
+      dot) under both schemes and every kind of route, each pair's
+      answer against the answer to
+      [Q119](docs/open-questions.md#for-the-user) written as code, with
+      the leak harness's `http` to `http` hop and a `direct` client's
+      hop to an onion host followed. For media, in `kyubi-matrix`'s
+      `tests/media.rs`: every item of its table under each `own_server`
+      and each reading of the setting against "held back exactly when
+      another server's and not read as on", and `own_media_server` over
+      pairs of names, an empty one, one in capitals and one with a port
+      among them. Done when the tests fail on the bodies of the frozen
+      spec, which still answer by the old rules, pass on the proved
+      ones, and the row in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      says so.
 
 - [ ] The owner's answers to Q145 and Q195 in the core and the shell
       ([D79](docs/architecture.md#decision-records)). Spec changes for

@@ -1222,6 +1222,8 @@ impl fmt::Debug for crate::egress::MediaItem {
             .field("join_rule", &self.join_rule)
             .field("membership", &self.membership)
             .field("kind", &self.kind)
+            .field("own_server", &self.own_server)
+            .field("other_servers", &self.other_servers)
             .field("clicked", &self.clicked)
             .finish()
     }
@@ -2004,6 +2006,7 @@ impl fmt::Debug for crate::egress::HopRefusals {
         f.debug_struct("HopRefusals")
             .field("unsplit", &self.unsplit)
             .field("downgrade", &self.downgrade)
+            .field("off_onion", &self.off_onion)
             .field("other_host", &self.other_host)
             .field("too_many", &self.too_many)
             .finish()

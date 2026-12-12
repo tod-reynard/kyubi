@@ -1791,6 +1791,26 @@ document in brackets at the end of an entry is the one that raised it.
   them. (5) Only the left edge orders a row: a target's right edge and
   width are not read. [verification.md, ui-and-keyboard.md]
 
+- **Q264. Are the two refused hops and another server's media read
+  right?** The answers to Q119 and Q160 are specified
+  ([verification.md §13](verification.md#redirect-hops), EG-25 to EG-27,
+  2026-12-12; not proved yet), and each left readings. Redirect hops:
+  (1) "to `http` on another host" is read as written, so a plain hop
+  from one onion host to another onion host is refused too, though Tor
+  would encrypt it. Should only a hop to a host that does not end in
+  `.onion` be refused? (2) The hop from `host` to `host.` is refused on
+  every isolated slot, under `tor` as under `tor-external`, and letters
+  still fold there. (3) EG-21 was not changed: a request to `host.`
+  still takes the isolated slot of `host`. Should the slot count the dot
+  as the redirect rule now does? Media: (4) a read of
+  `privacy.media.autoload_other_servers` that failed, or that had
+  nothing to read, holds another server's media back, though the
+  setting's default is to load. (5) The account's own server is the
+  server name of its user ID, compared byte for byte with the server
+  name of the item's `mxc://` URI, so a name in another case or with a
+  port is another server. (6) The setting covers avatars as it covers
+  the media of messages. [verification.md, privacy-and-security.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

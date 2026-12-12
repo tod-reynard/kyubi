@@ -17,8 +17,8 @@
 //! one.
 //!
 //! The submodule `redirect` holds the section's "Redirect hops", properties
-//! EG-16 to EG-20: [`redirect_hop`] says whether a client follows a redirect,
-//! under the permit it was built with.
+//! EG-16 to EG-20 with EG-25 and EG-26: [`redirect_hop`] says whether a
+//! client follows a redirect, under the permit it was built with.
 //!
 //! The submodule `link` holds the section's "Link actions", properties LA-1
 //! to LA-7: [`link_action`] says what a click on a link does. The submodule
@@ -30,9 +30,10 @@
 //! [`isolated_slot`] says which isolated slot a third party's request takes
 //! over Tor. The submodule `ice` holds "ICE servers", EG-22: [`ice_kept`]
 //! says which ICE server URIs a calls module hands to libwebrtc. The
-//! submodule `media` holds "Previews and media", EG-23 and EG-24:
+//! submodule `media` holds "Previews and media", EG-23, EG-24 and EG-27:
 //! [`preview_requested`] says whether a URL preview is asked of the
-//! homeserver, and [`media_loads`] whether one media item is fetched.
+//! homeserver, [`media_loads`] whether one media item is fetched, and
+//! [`own_media_server`] whether an item's server is the account's own.
 use vstd::prelude::*;
 
 mod ice;
@@ -44,7 +45,7 @@ mod slots;
 
 pub use ice::{IceUri, ice_keeps, ice_kept};
 pub use link::{LinkAction, LinkFacts, LinkModel, link_action};
-pub use media::{MediaItem, MediaKind, media_loads, preview_requested};
+pub use media::{MediaItem, MediaKind, media_loads, own_media_server, preview_requested};
 pub use open::{HeldRoom, LinkOpens, PanelPolicy, link_action_for, link_opens};
 pub use redirect::{HopAnswer, HopRefusals, MAX_REDIRECT_HOPS, redirect_hop};
 pub use slots::{HeldSlot, SlotChoice, isolated_slot};

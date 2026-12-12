@@ -17673,3 +17673,123 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   edges alone: if a line in `(a.top, b.top]` crosses no target, then
   neither does the line along the first top edge at or below it, and
   that edge is in the range too, since `b.top` is one such edge.
+
+### 2026-12-12, Network decisions (two more refused hops, another server's media), not verified
+
+- **Component and properties**:
+  [13. Network decisions](verification.md#13-network-decisions), in
+  `kyubi-core::egress::redirect` and `kyubi-core::egress::media`.
+  Attempted: EG-25 (no plain hop off an onion host) and EG-26 (on an
+  isolated slot a trailing dot makes another host), for the owner's
+  answer to Q119, and EG-27 (another server's media waits for its
+  setting), for the answer to Q160 (D78). EG-26 supersedes EG-17's
+  comparison of hosts, and EG-27 supersedes EG-24 in part. Specified and
+  frozen; not proved. EG-16, EG-18, EG-19, EG-20 and EG-23 keep their
+  statements, EG-20 over five flags.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-fable-5-2`, as the verus-specifier (D71)
+  in a T3 Code child task (Claude Code harness) in a git worktree of its
+  own; the same session as the entry "Keyboard tools (hint rows)" of
+  this date, with the same setting (reasoning effort 80, the task being
+  delegated) and the same single review of the plan by the harness's
+  advisor tool. No switch of model. No verus-prover has worked on this
+  yet.
+- **Size**: 18 spec lines, 215 proof lines and 13 exec lines added, by
+  the script and the method of the entry "Keyboard tools (hint rows)",
+  over `egress.rs`, `egress/redirect.rs`, `egress/media.rs` and
+  `fmt.rs`. The proof lines are `ensures` clauses and lemma statements;
+  the lemmas added have empty bodies. The exec lines are three fields,
+  their `Debug` lines, the stub `own_media_server` and
+  `off_onion: false` in `redirect_hop`.
+- **Effort**: the same agent session. The change was written as edit
+  scripts while the gate ran on the hint rows, and applied after that
+  commit. One run of the gate on the frozen spec, 6 min 20 s by the
+  times of its logs: 3,596 verified and 11 errors, where the hint-row
+  commit gives 3,596 and 3. The eight new errors are body obligations:
+  `redirect_hop` and `media_loads`, which answer by the old rules; the
+  stub `own_media_server`; and five lemmas with empty or old bodies
+  (`lemma_eg17_followed_chain_stays_on_one_host`,
+  `lemma_eg26_a_trailing_dot_is_another_host`,
+  `lemma_eg25_no_plain_hop_off_an_onion_host`,
+  `lemma_eg25_hops_the_answer_keeps_followed`,
+  `lemma_eg27_own_server_is_the_same_name`). Three new lemmas verified
+  with empty bodies (`lemma_eg25_off_onion_reads_schemes_and_hosts`,
+  `lemma_eg27_another_servers_media_waits_for_its_setting`,
+  `lemma_eg27_in_values`), and the other restated lemmas of EG-17,
+  EG-19, EG-20 and EG-24 verified with the bodies they had. The other
+  stages of `just quick` were run apiece and passed.
+- **Exec bugs a failed proof exposed**: none yet. The exec obligations
+  that fail are the old rules in `redirect_hop` and `media_loads` and
+  the stub.
+- **Second statements**: EG-25 and EG-26 are defined by
+  `spec_hop_refusals` (`spec_off_onion`, `same_slot_host`), which
+  `redirect_hop`'s contract names through `spec_hop`. They are stated
+  again in `redirect_hop`'s `ensures`, each flag's rule written out over
+  the arguments, with the two hops the answer keeps followed; and by
+  `lemma_eg25_no_plain_hop_off_an_onion_host` (cases),
+  `lemma_eg25_off_onion_reads_schemes_and_hosts` (a relation between two
+  hops), `lemma_eg25_hops_the_answer_keeps_followed`,
+  `lemma_eg26_a_trailing_dot_is_another_host` (a relation between the
+  two comparisons of hosts) and the restated lemmas of EG-17, EG-19 and
+  EG-20. EG-27 is defined by `spec_other_server_held` inside
+  `spec_autoloads`. It is stated again by the clause
+  `loads && !item.clicked ==> item.own_server || item.other_servers == Read::Value(true)`
+  of `media_loads`, by
+  `lemma_eg27_another_servers_media_waits_for_its_setting` (relations
+  between items that differ in one fact), `lemma_eg27_in_values` (seven
+  items) and `lemma_eg27_own_server_is_the_same_name`, and by
+  `own_media_server`'s second clause, which writes its rule out.
+- **Mutants**: planned by the specifier; the prover runs them once the
+  proof stands. Slips, each a change to one exec body: (1) `off_onion`
+  always clear, which is the body as it stands; (2) `off_onion` compares
+  the two hosts with their trailing dots, so `name.onion` to
+  `name.onion.` is flagged; (3) `off_onion` leaves out the next URL's
+  scheme, so a hop to `https` is refused; (4) `other_host` compares
+  without trailing dots, which is the body as it stands; (5)
+  `media_loads` holds the account's own media back too when the setting
+  is off; (6) `own_media_server` answers yes for two empty names.
+  Misreadings, each applied to the spec function and the body together:
+  (7) EG-25 refuses only a hop to a host that does not end in `.onion`,
+  which `lemma_eg25_off_onion_reads_schemes_and_hosts` must reject; (8)
+  EG-25 refuses every hop off an onion host to another host, whatever
+  the schemes, which `lemma_eg25_no_plain_hop_off_an_onion_host` must
+  reject; (9) EG-25 refuses every `http` to `http` hop to another host,
+  which the kept hops must reject; (10) an isolated slot compares hosts
+  byte for byte, case counted, which
+  `lemma_eg17_isolated_slot_stays_on_its_host` must reject; (11) a
+  setting that failed to read or was not there loads another server's
+  media, as the default would, which `media_loads`'s clause and
+  `lemma_eg27_in_values` must reject; (12) with the setting off a click
+  does not load another server's item either, which
+  `item.clicked ==> loads` must reject; (13) the account's own server is
+  compared with letters folded, which
+  `lemma_eg27_own_server_is_the_same_name` must reject. Run so far: (1)
+  and (4), which are the frozen spec's failing bodies.
+- **Second check**: none yet for the three properties. `kyubi-net`'s
+  redirect tests and `kyubi-matrix`'s `tests/media.rs` were written for
+  EG-16 to EG-20 and EG-24; the media table now runs with the account's
+  own server. The tests that do not come from this specification are an
+  open item of [TODO.md](../TODO.md), for neither Verus role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: not reviewed by a person. Component 13 is on the
+  high-stakes list: the owner has not read the changed top-level
+  statements, which the specifier's report quotes (`redirect_hop`'s
+  `ensures`, `media_loads`'s and `own_media_server`'s). Ten readings the
+  two answers leave open are in verification.md for the owner, as Q264.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: `kyubi-net`'s redirect policy, which splits the
+  URLs and counts the chain, and its `HopRefused`, which does not name
+  the fifth rule yet. The media fetch that would pass the item's server
+  and the setting is not built. Both are open in [TODO.md](../TODO.md).
+- **Notes**: until the proof lands, `redirect_hop` follows the two hops
+  the answer refuses, `media_loads` reads neither new fact, and
+  `own_media_server` answers no for every pair; the gate on `kyubi-core`
+  fails. `same_slot_host` is `same_folded` under another name, kept
+  apart so that the rule of an isolated slot has one definition to
+  change. `privacy.media.autoload_other_servers` is not registered: the
+  shell task adds it to `kyubi-settings` and to configuration.md's
+  registry.
