@@ -3344,13 +3344,14 @@ recovery key, from the verification panel's one-time display
 *Registered, 2026-12-12 (M6).* Both settings are in `kyubi-settings`
 (`groups.rs`, group `privacy.clipboard`).
 `privacy.clipboard.secret_clear_secs` is a `u32`, whose range is its
-only bound so far, as for `privacy.timing.startup_delay_max_secs`; the
-verification panel reads it at each copy of the recovery key, for its
-timer and its notice, and takes the default of 45 when the settings
-cannot be read. `privacy.clipboard.mark_messages` is registered with its
-scope and safety order and read by nothing yet: copying a message's
-source still goes through GPUI's clipboard unmarked, and the setting's
-description says so (TODO.md).
+only bound so far ([Q268](open-questions.md#for-the-user)), as for
+`privacy.timing.startup_delay_max_secs`; the verification panel reads it
+at each copy of the recovery key, for its timer and its notice, and
+takes the default of 45 when the settings cannot be read.
+`privacy.clipboard.mark_messages` is registered with its scope and
+safety order and read by nothing yet: copying a message's source still
+goes through GPUI's clipboard unmarked, and the setting's description
+says so (TODO.md).
 
 ## Defaults
 

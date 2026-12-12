@@ -1684,6 +1684,17 @@ document in brackets at the end of an entry is the one that raised it.
   longer wait. Still open: (5), how the view draws attention to a new
   tab that is out of sight.
 
+- **Q268. What bounds `privacy.clipboard.secret_clear_secs`?** The
+  design gives it as "seconds, bounded, default 45" without the bound.
+  It was registered on 2026-12-12 as a `u32`, whose range is its only
+  bound: `0` clears the clipboard as soon as the copy's timer runs, and
+  a value of days leaves a copied recovery key on the clipboard until
+  kyubi exits or something else is copied. Which minimum and maximum
+  should the setting take (the registry declares them as `min` and
+  `max`), and should `0` be refused or mean "clear at once"? The clear
+  step itself is unchanged by the answer. [configuration.md,
+  privacy-and-security.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
