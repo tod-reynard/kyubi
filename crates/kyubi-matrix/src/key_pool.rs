@@ -607,6 +607,16 @@ impl KeyPool {
         self.lock().enabled_for(profile)
     }
 
+    /// The `encryption.receive_from` `acct`'s client was built with, while
+    /// its actor holds a seat in the pool; `None` before it takes one and
+    /// after it leaves.
+    #[must_use]
+    pub fn receive_from(&self, acct: AcctId) -> Option<ReceiveFrom> {
+        self.lock()
+            .running(acct)
+            .map(|running| running.receive_from)
+    }
+
     /// The server rejected the access token of `acct`'s actor, whether or
     /// not it has taken its seat yet: the core's record notes it, and the
     /// pool does what its step says (KS-39).

@@ -43,9 +43,12 @@ fn inventory_collects_every_first_setting() {
         "privacy.receipts.public",
         "privacy.attachments.unstrippable",
         "privacy.screen_capture.exclude",
+        "privacy.clipboard.secret_clear_secs",
+        "privacy.clipboard.mark_messages",
         "privacy.timing.startup_delay_max_secs",
         "privacy.typing.send",
         "encryption.backup_download",
+        "encryption.receive_from",
         "key_pool.enabled",
         "network.require_tor",
         "network.direct.ipv4_only",
@@ -86,9 +89,12 @@ fn defaults_are_the_documented_ones() {
         ("privacy.receipts.public", json!(false)),
         ("privacy.attachments.unstrippable", json!("ask")),
         ("privacy.screen_capture.exclude", json!(cfg!(windows))),
+        ("privacy.clipboard.secret_clear_secs", json!(45)),
+        ("privacy.clipboard.mark_messages", json!(false)),
         ("privacy.timing.startup_delay_max_secs", json!(30)),
         ("privacy.typing.send", json!(false)),
         ("encryption.backup_download", json!("once")),
+        ("encryption.receive_from", json!("cross-signed-or-legacy")),
         ("key_pool.enabled", json!(true)),
         ("network.require_tor", json!(false)),
         ("network.direct.ipv4_only", json!(false)),
@@ -118,12 +124,49 @@ fn documented_scopes_and_merge_kinds() {
         "network.direct.ipv4_only",
         "network.tor.detect_environment",
         "privacy.timing.startup_delay_max_secs",
+        "privacy.clipboard.secret_clear_secs",
     ] {
         assert_eq!(meta(key).max_scope, Scope::Application, "{key}");
     }
+    // privacy-and-security.md, Clipboard: marking is the safe end of
+    // `mark_messages`, which a room may set.
+    assert_eq!(
+        meta("privacy.clipboard.mark_messages").max_scope,
+        Scope::Room
+    );
+    assert_eq!(
+        meta("privacy.clipboard.mark_messages").merge,
+        MergeKind::Replace
+    );
+    assert!(matches!(
+        meta("privacy.clipboard.mark_messages").safe_order,
+        Some(SafeOrderDecl::Bool { safe: true })
+    ));
+    assert_eq!(
+        meta("privacy.clipboard.secret_clear_secs").merge,
+        MergeKind::Replace
+    );
     assert_eq!(meta("accounts.marker_color").max_scope, Scope::Account);
     assert_eq!(meta("accounts.marker_tag").max_scope, Scope::Account);
     assert_eq!(meta("encryption.backup_download").max_scope, Scope::Account);
+    // accounts-and-crypto.md, MSC4153: account scope, tighten-only, the
+    // values in their safety order.
+    assert_eq!(meta("encryption.receive_from").max_scope, Scope::Account);
+    assert_eq!(
+        meta("encryption.receive_from").merge,
+        MergeKind::TightenOnly
+    );
+    let Some(SafeOrderDecl::Variants(order)) = meta("encryption.receive_from").safe_order else {
+        panic!("encryption.receive_from is ordered by its variants");
+    };
+    assert_eq!(
+        order().expect("variants serialize"),
+        [
+            json!("cross-signed"),
+            json!("cross-signed-or-legacy"),
+            json!("any-device")
+        ]
+    );
     assert_eq!(meta("key_pool.enabled").max_scope, Scope::Profile);
     assert_eq!(meta("composer.send_key").max_scope, Scope::Room);
     assert_eq!(meta("timeline.unsupported_events").max_scope, Scope::Room);

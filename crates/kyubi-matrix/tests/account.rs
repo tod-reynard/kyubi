@@ -110,6 +110,43 @@ async fn build_client_admits_a_harness_homeserver() {
         .expect("a listed harness homeserver is admitted");
 }
 
+/// `encryption.receive_from` (accounts-and-crypto.md, MSC4153): the value a
+/// `ClientSpec` carries is the trust requirement of the built client's
+/// decryption settings, `cross-signed` as `CrossSigned` and so on.
+#[tokio::test]
+async fn build_client_takes_the_specs_receive_from() {
+    use kyubi_matrix::account::ReceiveFrom;
+    use matrix_sdk_base::crypto::TrustRequirement;
+
+    let server = server().await;
+    for (name, receive_from) in [
+        ("cross-signed", ReceiveFrom::CrossSigned),
+        ("or-legacy", ReceiveFrom::CrossSignedOrLegacy),
+        ("any-device", ReceiveFrom::AnyDevice),
+    ] {
+        let account = Account::new(name, &server.uri(), &[&server.uri()]);
+        let spec = ClientSpec {
+            receive_from,
+            ..account.spec()
+        };
+        let client = build_client(&spec).await.expect("the client is built");
+        let built = client.decryption_settings().sender_device_trust_requirement;
+        // `TrustRequirement` has no `PartialEq` in matrix-sdk-crypto 0.20.0.
+        assert!(
+            matches!(
+                (receive_from, built),
+                (ReceiveFrom::CrossSigned, TrustRequirement::CrossSigned)
+                    | (
+                        ReceiveFrom::CrossSignedOrLegacy,
+                        TrustRequirement::CrossSignedOrLegacy
+                    )
+                    | (ReceiveFrom::AnyDevice, TrustRequirement::Untrusted)
+            ),
+            "{name} built as {built:?}"
+        );
+    }
+}
+
 /// Q74: without the allowlist the same URL is refused by NP-1, before any
 /// request leaves, and with a list that does not name it, by not-on-harness.
 #[tokio::test]

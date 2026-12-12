@@ -34,7 +34,7 @@ use std::sync::Arc;
 use kyubi_core::dirs::{BuildKind, RootChoice, RootSource};
 use kyubi_core::network::UrlParts;
 use kyubi_matrix::account::manager::{ClientSettings, Manager, RestoreInputs};
-use kyubi_matrix::account::{BackupDownload, Threading};
+use kyubi_matrix::account::{BackupDownload, ReceiveFrom, Threading};
 use kyubi_matrix::storage::{AccountBook, SecretStore};
 use kyubi_settings::groups::KeymapPreset;
 use kyubi_settings::store::{AccountInfo, Context, Place, Settings};
@@ -57,6 +57,10 @@ const DETECT_ENVIRONMENT: &str = "network.tor.detect_environment";
 
 /// The setting the account manager builds each new account's client with.
 const BACKUP_DOWNLOAD: &str = "encryption.backup_download";
+
+/// The trust a client requires of a sender's device (MSC4153), fixed when
+/// the client is built and kept by the key pool for the account's actor.
+const RECEIVE_FROM: &str = "encryption.receive_from";
 
 /// The threads module's flag and its subscriptions setting, which fix each
 /// new account's client's threading support (features-and-mscs.md, Threads).
@@ -348,6 +352,7 @@ fn restore_inputs(settings: &Settings, accounts: &[String]) -> Result<RestoreInp
             id,
             ClientSettings {
                 backup_download: resolved_backup_download(settings, &context)?,
+                receive_from: resolved_receive_from(settings, &context)?,
                 threading: resolved_threading(settings, &context),
             },
         );
@@ -378,6 +383,25 @@ fn resolved_backup_download(
         Some("once") => Ok(BackupDownload::Once),
         Some("once-and-per-message") => Ok(BackupDownload::OnceAndPerMessage),
         _ => Err("encryption.backup_download is not one of its values".to_owned()),
+    }
+}
+
+/// `encryption.receive_from` as the store resolves it in `context`,
+/// converted to the type `build_client` takes. A value that does not
+/// resolve stops the start, as for `encryption.backup_download`.
+fn resolved_receive_from(
+    settings: &Settings,
+    context: &Context<'_>,
+) -> Result<ReceiveFrom, String> {
+    let resolved = settings
+        .stack(context)
+        .and_then(|stack| stack.get(RECEIVE_FROM))
+        .map_err(|e| format!("{RECEIVE_FROM} did not resolve: {e}"))?;
+    match resolved.value.as_str() {
+        Some("cross-signed") => Ok(ReceiveFrom::CrossSigned),
+        Some("cross-signed-or-legacy") => Ok(ReceiveFrom::CrossSignedOrLegacy),
+        Some("any-device") => Ok(ReceiveFrom::AnyDevice),
+        _ => Err(format!("{RECEIVE_FROM} is not one of its values")),
     }
 }
 
@@ -699,6 +723,10 @@ fn main() -> ExitCode {
         Ok(value) => value,
         Err(reason) => return refuse(&reason),
     };
+    let receive_from = match resolved_receive_from(&settings, &window_context()) {
+        Ok(value) => value,
+        Err(reason) => return refuse(&reason),
+    };
     let threading = resolved_threading(&settings, &window_context());
     let restore = match restore_inputs(&settings, &registered) {
         Ok(inputs) => inputs,
@@ -714,6 +742,7 @@ fn main() -> ExitCode {
             .with_ipv4_only(ipv4_only)
             .with_detect_environment(detect_environment)
             .with_backup_download(backup_download)
+            .with_receive_from(receive_from)
             .with_threading(threading)
             .with_restore(restore)
             .with_room_settings(lookups)
@@ -972,6 +1001,54 @@ mod tests {
             resolved_backup_download(&settings, &window_context()),
             Ok(BackupDownload::OnceAndPerMessage)
         );
+    }
+
+    /// `encryption.receive_from` (TODO.md, "`encryption.receive_from` as a
+    /// registered setting"): the restore resolves it in each account's own
+    /// context, so an account whose layer says `cross-signed` is built
+    /// `cross-signed` while another account and the window, which a new
+    /// login takes, keep `cross-signed-or-legacy`.
+    #[test]
+    fn the_restore_resolves_receive_from_in_each_accounts_own_context() {
+        use kyubi_settings::edit::EditOp;
+        use kyubi_settings::write::{Edit, Target};
+
+        let dir = std::env::temp_dir().join(format!("kyubi-receive-from-{}", std::process::id()));
+        let mut settings = load_settings(&dir).expect("an empty config loads");
+        let strict = kyubi_matrix::storage::AcctId::new_random().to_string();
+        let other = kyubi_matrix::storage::AcctId::new_random().to_string();
+        for acct in [&strict, &other] {
+            settings.set_account(
+                acct,
+                AccountInfo {
+                    profile: kyubi_core::settings::DEFAULT_PROFILE.to_owned(),
+                    network: kyubi_core::egress::NetworkPolicy::Direct,
+                },
+            );
+        }
+        settings
+            .write(&Edit {
+                target: Target::Account(strict.clone()),
+                condition: None,
+                key: RECEIVE_FROM.to_owned(),
+                op: EditOp::Set(serde_json::Value::from("cross-signed")),
+            })
+            .expect("the layer is written");
+
+        assert_eq!(
+            resolved_receive_from(&settings, &window_context()),
+            Ok(ReceiveFrom::CrossSignedOrLegacy),
+            "the window's value, which a new login takes"
+        );
+        let inputs = restore_inputs(&settings, &[strict.clone(), other.clone()])
+            .expect("the accounts restore");
+        let receive_from = |acct: &str| {
+            let id = kyubi_matrix::storage::AcctId::parse(acct).expect("an acct-id");
+            inputs.accounts.get(&id).map(|s| s.receive_from)
+        };
+        assert_eq!(receive_from(&strict), Some(ReceiveFrom::CrossSigned));
+        assert_eq!(receive_from(&other), Some(ReceiveFrom::CrossSignedOrLegacy));
+        let _removed = std::fs::remove_dir_all(&dir);
     }
 
     /// D11: `privacy.timing.startup_delay_max_secs` resolves to 30 by

@@ -437,13 +437,17 @@ What M6 built is under Done. What is left of the rules in
       through platform code beside the Windows module. Done when a copy
       on each platform carries its markers, read back from outside the
       process.
-- [ ] `privacy.clipboard.secret_clear_secs` and
-      `privacy.clipboard.mark_messages` as registered settings
-      ([privacy-and-security.md, Defaults](docs/privacy-and-security.md#defaults)).
-      Neither is registered, so a secret copy is cleared after the
-      default's 45 seconds, a constant in `kyubi-ui`, and copied message
-      text is never marked. Done when both are registered with their
-      scopes and the clear step reads the setting.
+- [ ] `privacy.clipboard.mark_messages` read when message text is copied
+      ([privacy-and-security.md, Clipboard](docs/privacy-and-security.md#clipboard)).
+      The setting is registered (room scope, safe end `true`,
+      2026-12-12) and read by nothing: `row_actions.rs`'s copy of a
+      message's source goes through GPUI's clipboard unmarked, and the
+      setting's description says it is not applied yet. Done when a copy
+      of message text resolves the setting in its room's context and,
+      when it is `true`, places the platform marking of the Clipboard
+      table (on every platform where "Secret copies on macOS and Linux"
+      has built it), a view test shows both values, and the
+      description's "not applied yet" sentence is gone.
 - [ ] Masked inputs. The verification panel's recovery-key field
       (2026-12-07) is masked and sets
       `InputAccessibility::with_value_exposed(false)`, and the contract
@@ -1827,12 +1831,15 @@ What M6 built is under Done. What is left of the rules in
       notification settings (Q136); EG-24's `media_loads` reads whether
       the item's server is the account's own and the new media setting
       (Q160). Shell: register the three room-scope settings (names and
-      defaults per D78) in `kyubi-settings`, pass them to the core, and
-      drop the SDK's `device_id`, `curve25519_key` and `ed25519_key`
-      fields in the logging layer, with a pinned test (Q115). Done when
-      each changed component verifies with 0 errors and its ledger
-      entry, the settings are registered and read, and the tests show
-      each answer's behaviour.
+      defaults per D78) in `kyubi-settings` and pass them to the core.
+      Done when each changed component verifies with 0 errors and its
+      ledger entry, the settings are registered and read, and the tests
+      show each answer's behaviour. Built 2026-12-12 (M6 task 2C): the
+      logging layer drops the SDK's `device_id`, `curve25519_key` and
+      `ed25519_key` fields from events and spans before the redactor
+      (Q115; `crates/kyubi/src/logs.rs`, test
+      `the_sdks_device_id_and_key_fields_are_dropped`, which pins the
+      three names).
 
 - [ ] The owner's answers to Q145 and Q195 in the core and the shell
       ([D79](docs/architecture.md#decision-records)). Spec changes for
@@ -3406,15 +3413,15 @@ What is left:
       of every candidate. Left: a test that shows a row that stops
       waiting once the account's own client decrypts it.
 
-- [ ] `encryption.receive_from` as a registered setting
-      ([accounts-and-crypto.md](docs/accounts-and-crypto.md#settings-fixed-when-the-client-is-built)).
-      `ClientSpec::receive_from` carries it into `build_client` and the
-      key pool keeps the value each client was built with (M5,
-      2026-12-02), but `kyubi-settings` does not register it, so every
-      account the app starts is built with `cross-signed-or-legacy`.
-      Done when the setting is registered with max scope `account`, the
-      account manager resolves it for each account it builds, and a test
-      shows a `cross-signed` account built from the settings.
+- [ ] A changed `encryption.receive_from` restarts the account's actor
+      ([matrix-sdk.md, Building a Client](docs/implementation/matrix-sdk.md#building-a-client)).
+      The setting is registered and read when an account starts
+      (2026-12-12), so a change made while the account runs applies only
+      at its next start; the design says a change restarts the actor
+      with a rebuilt `Client` from the same store. Done when a settings
+      write that changes an account's resolved value restarts that
+      account's actor with the new value (and no other account's), and a
+      test shows the pool's record of the value change with it.
 
 - [ ] Encryption in the UI
       ([accounts-and-crypto.md](docs/accounts-and-crypto.md#encryption-per-account)).
@@ -6597,3 +6604,45 @@ choices as `D`-records.
       Q155 that the parse stays in `kyubi-ctl` (EX-5), a development
       tool's own text, so nothing changes; the core keeps `find_panel`
       and `focus_matches` over the parsed ref.
+
+- [x] `privacy.clipboard.secret_clear_secs` and
+      `privacy.clipboard.mark_messages` as registered settings
+      ([privacy-and-security.md, Defaults](docs/privacy-and-security.md#defaults)).
+      Done 2026-12-12 (M6 task 2C): both are in `kyubi-settings`'s
+      `groups.rs` as the group `privacy.clipboard`, with their scopes
+      (`application` and `room`), `replace`, and `mark_messages`' safety
+      order `true` ⊑ `false`; the registry tests check the keys,
+      defaults, scopes, merge kinds and the order, and the schema
+      snapshots carry them. The verification panel's clear step reads
+      `secret_clear_secs` at each copy for its timer and notice (view
+      test `the_secret_clear_step_reads_its_setting`: with 5 set, not
+      cleared at 4 seconds, cleared at 5; type-checked by clippy, first
+      run by CI, as it links GPUI). Reading `mark_messages` is the open
+      item "`privacy.clipboard.mark_messages` read when message text is
+      copied".
+
+- [x] `encryption.receive_from` as a registered setting
+      ([accounts-and-crypto.md](docs/accounts-and-crypto.md#settings-fixed-when-the-client-is-built)).
+      Done 2026-12-12 (M6 task 2C): registered in `kyubi-settings`'s
+      `encryption` group with max scope `account`, `tighten-only` and
+      the safety order `cross-signed`, `cross-signed-or-legacy`,
+      `any-device` (registry tests; schema snapshots; resolver test
+      `receive_from_resolves_per_account_and_only_tightens`, which also
+      shows an application `cross-signed` clamping an account's
+      `any-device`). `main.rs`'s `restore_inputs` resolves it in each
+      registry account's own context into `ClientSettings::receive_from`
+      (test
+      `the_restore_resolves_receive_from_in_each_accounts_own_context`),
+      and a new login takes the window's value through
+      `Manager::with_receive_from`. The restore builds the client from
+      that value, and the actor takes its seat in the key pool with the
+      value read back from the built client's `decryption_settings()`:
+      the test `a_restored_account_is_built_with_its_own_receive_from`
+      restores an account added with the default as `cross-signed` and
+      reads the pool's record (`KeyPool::receive_from`), and
+      `build_client_takes_the_specs_receive_from` shows each value
+      reaching the client's `decryption_settings()`. The registry and
+      resolver tests ran locally; the three tests linking matrix-sdk are
+      type-checked by clippy and first run by CI. Restarting the actor
+      on a change is the open item "A changed `encryption.receive_from`
+      restarts the account's actor".

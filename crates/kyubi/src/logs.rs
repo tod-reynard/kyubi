@@ -13,6 +13,10 @@
 //! randomness), and `apply` writes `<kind::tag>` in their place. So no
 //! unredacted value is ever stored. Records go to the in-memory ring only;
 //! files wait for `privacy.logs.to_file` (settings, M3).
+//!
+//! Before any of that, the layer drops the fields named in [`DROPPED`],
+//! the SDK's device ID and identity keys, from events and spans alike: they
+//! reach neither the redactor nor the ring (D78, Q115).
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -30,6 +34,20 @@ use tracing_subscriber::registry::LookupSpan;
 /// tracing names such an event after its source file and line, which can
 /// hold a local path, so the name is replaced.
 pub(crate) const UNNAMED: &str = "(unnamed)";
+
+/// The field names the layer drops before redacting or storing anything
+/// (D78, Q115): matrix-sdk's `warn` events and its `OlmMachine` span carry
+/// the device ID and its identity keys under these names, which identify
+/// the device to anyone who can query keys for the account, and the
+/// redactor has no category for them. Matched by name in every event and
+/// span, whatever the target: kyubi's own events never use these names,
+/// since their fields never hold an identifier.
+pub(crate) const DROPPED: [&str; 3] = ["device_id", "curve25519_key", "ed25519_key"];
+
+/// Whether the layer drops `field` ([`DROPPED`]).
+fn dropped(field: &Field) -> bool {
+    DROPPED.contains(&field.name())
+}
 
 /// The redactor as the layer uses it: the tag key and the known server
 /// names (D33: each account's homeserver host and its user ID's server).
@@ -93,43 +111,61 @@ impl Redactor {
 /// The span fields kept in a span's extensions, already redacted.
 struct SpanFields(Vec<(String, FieldValue)>);
 
-/// Collects an event's or a span's fields, redacting every string.
+/// Collects an event's or a span's fields, redacting every string and
+/// skipping the [`DROPPED`] ones before their value is read.
 struct Collect<'a> {
     redactor: &'a Redactor,
     fields: Vec<(String, FieldValue)>,
 }
 
+impl Collect<'_> {
+    /// Keeps `value` under `field`'s name.
+    fn keep(&mut self, field: &Field, value: FieldValue) {
+        self.fields.push((field.name().to_owned(), value));
+    }
+}
+
 impl Visit for Collect<'_> {
     fn record_str(&mut self, field: &Field, value: &str) {
+        if dropped(field) {
+            return;
+        }
         let value = FieldValue::Str(self.redactor.redact(value));
-        self.fields.push((field.name().to_owned(), value));
+        self.keep(field, value);
     }
 
     fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+        if dropped(field) {
+            return;
+        }
         let mut text = String::new();
         let _infallible = write!(text, "{value:?}");
         let value = FieldValue::Str(self.redactor.redact(&text));
-        self.fields.push((field.name().to_owned(), value));
+        self.keep(field, value);
     }
 
     fn record_i64(&mut self, field: &Field, value: i64) {
-        self.fields
-            .push((field.name().to_owned(), FieldValue::Int(value)));
+        if !dropped(field) {
+            self.keep(field, FieldValue::Int(value));
+        }
     }
 
     fn record_u64(&mut self, field: &Field, value: u64) {
-        self.fields
-            .push((field.name().to_owned(), FieldValue::Uint(value)));
+        if !dropped(field) {
+            self.keep(field, FieldValue::Uint(value));
+        }
     }
 
     fn record_f64(&mut self, field: &Field, value: f64) {
-        self.fields
-            .push((field.name().to_owned(), FieldValue::Float(value)));
+        if !dropped(field) {
+            self.keep(field, FieldValue::Float(value));
+        }
     }
 
     fn record_bool(&mut self, field: &Field, value: bool) {
-        self.fields
-            .push((field.name().to_owned(), FieldValue::Bool(value)));
+        if !dropped(field) {
+            self.keep(field, FieldValue::Bool(value));
+        }
     }
 }
 
@@ -368,6 +404,65 @@ mod tests {
                 "acct".to_owned(),
                 FieldValue::Str("acct-00000000-0000-4000-8000-000000000000".to_owned())
             )]
+        );
+    }
+
+    /// D78, Q115: the layer drops exactly the SDK's `device_id`,
+    /// `curve25519_key` and `ed25519_key` fields, in the shapes matrix-sdk
+    /// 0.20.0 gives them: debug-formatted fields of a `warn` event
+    /// (`identities/manager.rs`), and fields an `OlmMachine` span declares
+    /// empty and records later (`machine/mod.rs`, `from_builder`). Neither
+    /// name nor value reaches a record, in its fields, its spans or its
+    /// JSON line; the event's other fields stay, redacted as before.
+    #[test]
+    fn the_sdks_device_id_and_key_fields_are_dropped() {
+        assert_eq!(DROPPED, ["device_id", "curve25519_key", "ed25519_key"]);
+        // Each seeded value holds letters outside hex, so no tag can spell it.
+        let seeded = ["QZDEVICEXYZ", "curvekeyzzqq", "edkeyqqzz", "strdevicewvu"];
+        let records = capture(|| {
+            let span = tracing::info_span!(
+                target: "matrix_sdk_crypto::machine",
+                "from_builder",
+                user_id = tracing::field::Empty,
+                device_id = tracing::field::Empty,
+                ed25519_key = tracing::field::Empty,
+                curve25519_key = tracing::field::Empty,
+            );
+            span.record("user_id", tracing::field::display("@alice:hs.example.org"))
+                .record("device_id", tracing::field::display("QZDEVICEXYZ"))
+                .record("ed25519_key", tracing::field::display("edkeyqqzz"))
+                .record("curve25519_key", tracing::field::display("curvekeyzzqq"));
+            let _entered = span.enter();
+            tracing::warn!(
+                target: "matrix_sdk_crypto::identities::manager",
+                user_id = ?"@alice:hs.example.org",
+                device_id = ?"QZDEVICEXYZ",
+                curve25519_key = ?"curvekeyzzqq",
+                ed25519_key = ?"edkeyqqzz",
+                "Our own device might have been deleted"
+            );
+            tracing::warn!(target: "matrix_sdk_crypto", device_id = "strdevicewvu", count = 1_u64);
+        });
+        assert_eq!(records.len(), 2);
+        for record in &records {
+            for (name, _) in record.fields.iter().chain(&record.spans) {
+                assert!(!DROPPED.contains(&name.as_str()), "{name} was dropped");
+            }
+            let line = to_json(record).to_string();
+            for value in seeded {
+                assert!(!line.contains(value), "{value} reached the record");
+            }
+            assert!(!line.contains("alice"), "the user ID is still redacted");
+            let names = |list: &[(String, FieldValue)]| -> Vec<String> {
+                list.iter().map(|(name, _)| name.clone()).collect()
+            };
+            assert_eq!(names(&record.spans), ["user_id"], "the span keeps the rest");
+        }
+        let names: Vec<&str> = records[0].fields.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, ["message", "user_id"], "the event keeps the rest");
+        assert_eq!(
+            records[1].fields,
+            vec![("count".to_owned(), FieldValue::Uint(1))]
         );
     }
 

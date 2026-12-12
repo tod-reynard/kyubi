@@ -1072,8 +1072,8 @@ security-ordered, with the safe end first.
 | `log.filter` | `EnvFilter` directives; default `info` for kyubi's crates and `warn` for `matrix_sdk*`, `ruma*`, `reqwest`, `hyper*` and `gpui*` | application | replace | [D34](architecture.md#decision-records): the level filter. `kyubi --log-filter` overrides it for one run in every build, and `RUST_LOG` overrides it in development builds only. No filter disables the redactor |
 | `privacy.screen_capture.exclude` | `false`, `true`; **`true`** on Windows, **`false`** elsewhere ([D42](architecture.md#decision-records)) | profile | replace | `true` in the built-in `private` profile; on Windows a first-time notice explains a blank share |
 | `network.direct.ipv4_only` | **`false`**, `true` | application | replace | [D43](architecture.md#decision-records): `direct` clients connect over IPv4 only, for an IPv4-only VPN; an input of the egress decision |
-| `privacy.clipboard.mark_messages` | **`false`**, `true` | room | replace | ordered `true` ⊑ `false`; secrets are always marked |
-| `privacy.clipboard.secret_clear_secs` | seconds, bounded, default 45 | application | replace | |
+| `privacy.clipboard.mark_messages` | **`false`**, `true` | room | replace | ordered `true` ⊑ `false`; secrets are always marked. Registered 2026-12-12 and read by nothing yet: copied message text is not marked (TODO.md) |
+| `privacy.clipboard.secret_clear_secs` | seconds, bounded, default 45 | application | replace | Registered 2026-12-12 as a `u32`, whose range is its only bound so far ([Q268](open-questions.md#for-the-user)); read at each secret copy for the clear step's timer ([privacy-and-security.md](privacy-and-security.md#clipboard)) |
 | `notifications.enabled` | **`true`**, `false` | room | replace | session allowed; effect account |
 | `notifications.content` | **`generic`**, `sender`, `full` | room | replace | ordered; effect account |
 | `notifications.images` | **`false`**, `true` | room | replace | ordered |
@@ -1098,7 +1098,7 @@ security-ordered, with the safe end first.
 | `accounts.store_profile` | **`low-memory`**, `default` | application | replace | |
 | `accounts.cross_verify` | list of `acct-id` pairs, default empty | application | replace | |
 | `encryption.send_to` | `verified-devices`, **`cross-signed-devices`**, `all-devices` | account | tighten-only | ordered |
-| `encryption.receive_from` | `cross-signed`, **`cross-signed-or-legacy`**, `any-device` | account | tighten-only | ordered |
+| `encryption.receive_from` | `cross-signed`, **`cross-signed-or-legacy`**, `any-device` | account | tighten-only | ordered; tag `security`. Registered 2026-12-12; fixed when the account's client is built, so a change applies at the account's next start ([accounts-and-crypto.md](accounts-and-crypto.md#excluding-insecure-devices-msc4153)) |
 | `encryption.strict_shields` | **`false`**, `true` | account | tighten-only | ordered `true` ⊑ `false` |
 | `encryption.dehydrated_device` | **`false`**, `true` | account | replace | |
 | `encryption.backup_download` | **`once`**, `once-and-per-message` | account | replace | ordered `once` ⊑ `once-and-per-message`; tag `security`. Fixed when the account's client is built, so a change applies at the account's next start. `once` downloads the whole key backup once after recovery; `once-and-per-message` also fetches a missing key per message, a request at the moment the account shows the message, which D46 accepts only when the user turns it on ([D46](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#backups-and-their-download)) |

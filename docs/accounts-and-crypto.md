@@ -977,13 +977,17 @@ settings when the actor builds the `Client`. Their SDK types are in
 | `EncryptionSettings::auto_enable_backups` | `true` | A new device can read old history. Pooled decryption writes no key into a store, so nothing pooled reaches a backup ([Backups and their download](#backups-and-their-download)). |
 | `EncryptionSettings::backup_download_strategy` | from `encryption.backup_download`: `once` (default) is `OneShot`; `once-and-per-message` is proposed as `OneShot` plus kyubi's own per-message download | [D46][dr]: the whole backup is downloaded once after recovery, so a pooled decryption never fetches from the decrypting account's backup. The earlier design picked `AfterDecryptionFailure`. `Manual` is the SDK default. The mapping and its alternative are in [Backups and their download](#backups-and-their-download). |
 | Recipient strategy (`CollectStrategy`) | `IdentityBasedStrategy` | MSC4153 ([below](#excluding-insecure-devices-msc4153)). |
-| `DecryptionSettings::sender_device_trust_requirement` | `CrossSignedOrLegacy` | MSC4153. |
+| `DecryptionSettings::sender_device_trust_requirement` | from `encryption.receive_from`: `cross-signed-or-legacy` (default) is `CrossSignedOrLegacy` | MSC4153. |
 | Share history on invite | on | MSC4268, [D12][dr], kept by [D46][dr]. |
 
 *Built, 2026-12-02 (M5).* `kyubi_matrix::account::build_client` passes
-these values. The recipient strategy and the decryption settings are
-fixed at this table's defaults, because `encryption.send_to` and
-`encryption.receive_from` are not registered yet.
+these values. The recipient strategy is fixed at this table's default,
+because `encryption.send_to` is not registered yet.
+`encryption.receive_from` is registered (2026-12-12) and reaches the
+builder as `ClientSpec::receive_from`, resolved in each restored
+account's own context and in the window's profile for a new login; it is
+read when the account starts, so a change applies at its next start
+(restarting the actor on a change is not built, TODO.md).
 `encryption.backup_download` reaches the builder as
 `ClientSpec::backup_download`, resolved for the window's profile when
 the account manager adds an account. Both of its values build with
@@ -1090,8 +1094,9 @@ holds the `RecoveryKey` it answers with and shows it once, in a dialog
 whose accessible label is fixed. The key itself is drawn as plain text,
 which has no accessibility node. `c` (`CopyRecoveryKey`) copies it only
 through `kyubi_ui::secret_clipboard`, marked as sensitive, and the
-clipboard is cleared 45 seconds later if it still holds the copy. Where
-the marking is not built (macOS, Linux) the copy is refused
+clipboard is cleared `privacy.clipboard.secret_clear_secs` later (45
+seconds by default) if it still holds the copy. Where the marking is not
+built (macOS, Linux) the copy is refused
 ([privacy-and-security.md](privacy-and-security.md#clipboard)). `d`
 (`DismissRecoveryKey`) drops the key, and so do closing the panel and
 removing the account, which also drops its flows and an open field. `e`
@@ -1579,8 +1584,8 @@ Where the build differs from or adds to the text below:
   window has not told the pool about yet, are off.
   `encryption.receive_from` is fixed when the client is built
   (`ClientSpec::receive_from`) and the pool keeps the value each client
-  was built with; it is not a registered setting yet, so every account
-  the app starts is built with `cross-signed-or-legacy`.
+  was built with, resolved in each account's own context (registered
+  2026-12-12).
 - **Asking once and asking again.** The forwarding task reports every
   undecryptable row. The asker takes a row up at its first sight in the
   run only (`SeenRows::sight`, KS-30); a row of another algorithm than

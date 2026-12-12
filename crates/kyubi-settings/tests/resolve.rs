@@ -257,6 +257,71 @@ fn example_1_a_narrower_scope_cannot_loosen_a_tighten_only_setting() {
     assert_eq!(value_at(&settings, &in_account("acct-b"), key), json!(true));
 }
 
+/// `encryption.receive_from`, a registered tighten-only setting of account
+/// scope (accounts-and-crypto.md, MSC4153): an account's own `cross-signed`
+/// holds in its context while the window keeps the default, and under an
+/// application-wide `cross-signed` an account's `any-device` is clamped.
+#[test]
+fn receive_from_resolves_per_account_and_only_tightens() {
+    let key = "encryption.receive_from";
+    let dir = config("receive-from");
+    write(
+        &dir,
+        "accounts/acct-strict/settings.toml",
+        "[encryption]\nreceive_from = \"cross-signed\"\n",
+    );
+    write(
+        &dir,
+        "accounts/acct-loose/settings.toml",
+        "[encryption]\nreceive_from = \"any-device\"\n",
+    );
+    let mut settings = load(&dir);
+    account(
+        &mut settings,
+        "acct-strict",
+        "default",
+        NetworkPolicy::Direct,
+    );
+    account(
+        &mut settings,
+        "acct-loose",
+        "default",
+        NetworkPolicy::Direct,
+    );
+    let window = Context::Window { profile: "default" };
+    assert_eq!(
+        value_at(&settings, &window, key),
+        json!("cross-signed-or-legacy")
+    );
+    assert_eq!(
+        value_at(&settings, &in_account("acct-strict"), key),
+        json!("cross-signed")
+    );
+    assert_eq!(
+        value_at(&settings, &in_account("acct-loose"), key),
+        json!("any-device"),
+        "with no broader value set, the account's own anchors"
+    );
+
+    write(
+        &dir,
+        "settings.jsonc",
+        r#"{ "encryption.receive_from": "cross-signed" }"#,
+    );
+    let mut settings = load(&dir);
+    account(
+        &mut settings,
+        "acct-loose",
+        "default",
+        NetworkPolicy::Direct,
+    );
+    assert_eq!(
+        value_at(&settings, &in_account("acct-loose"), key),
+        json!("cross-signed"),
+        "an account cannot loosen the application's value"
+    );
+}
+
 /// Worked example 2: a space's value reaches a room only through a pinned
 /// binding, and the room's own table wins over it.
 #[test]
