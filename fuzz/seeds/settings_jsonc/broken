@@ -1,0 +1,8 @@
+{
+  "log.filter": "debug",
+  "log": { "filter": "warn" },
+  "appearance.mode": "purple",
+  "no.such": 1,
+  "keymap.preset": null,
+  "[dm]": { "[dm]": {}, "rooms": {} },
+  "rooms": { "!r:example.org": { "grants.share_with": ["acct-1"] } }

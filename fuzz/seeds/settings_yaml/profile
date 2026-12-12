@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=../../schemas/profile.schema.json
+extends: default
+privacy:
+  screen_capture:
+    exclude: true
+  receipts:
+    public: false
+timeline:
+  show_membership_events: false

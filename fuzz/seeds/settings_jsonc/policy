@@ -1,0 +1,6 @@
+{
+  "network.require_tor": true,
+  "encryption.backup_download": "once",
+  "key_pool.enabled": false,
+  "privacy.attachments.unstrippable": "refuse"
+}

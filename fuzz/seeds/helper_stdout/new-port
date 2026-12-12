@@ -1,0 +1,5 @@
+{"type":"listening","port":9150,"protocol":1}
+{"type":"bootstrap","frac":1.0,"ready":true,"blocked":null,"text":"done"}
+{"type":"listening","port":9151,"protocol":1}
+{"type":"bootstrap","frac":0.9,"ready":false,"blocked":"directory unreachable","text":"90%"}
+{"type":"bootstrap","frac":1.0,"ready":true,"blocked":null,"text":"done"}

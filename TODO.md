@@ -95,6 +95,11 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     is a finding, which makes almost every JPEG one to ask about with
     `privacy.attachments.strip` off, and whether the inventory lists
     each kind once);
+  - Q255, which the `attachment` fuzz target found on 2026-12-12: an MP3
+    with bytes between its ID3 tag and its first frame no longer sniffs
+    as MP3 once `lofty` has stripped the tag, which keeps those bytes.
+    The target asserts that a strip keeps the type for images only until
+    Q255 is answered (`fuzz/fuzz_targets/attachment.rs`);
   - the signatures `sniff` reads, the ISO media brands among them
     (`src/sniff.rs`), and what counts as plain text (UTF-8 with no
     control character but tab, line feed, form feed and carriage
@@ -1783,12 +1788,30 @@ What M6 built is under Done. What is left of the rules in
       snapshots: the keymap schema, golden semantic snapshots of
       views, and the log-event lists (layer 7) pinned through insta
       instead of by hand; - fuzz targets for the other parsers the
-      design names: the settings readers (JSONC, YAML, TOML), the
-      keymap parser, the helper's stdout protocol, saved layouts and
-      `session/windows.enc`. Each needs a target whose graph leaves
-      out GPUI and matrix-sdk; `kyubi-settings` pulls `jsonschema` and
-      `notify`, which is a build to measure first. EXIF and image
-      re-parsing waits on `kyubi-media`, which is empty.
+      design names: the keymap parser, once the user keymap file and
+      its loader exist (`kyubi-ui/src/keymap.rs`: "come later"; a
+      target needs its parse in a file without GPUI, as
+      `formatted_body` includes `html.rs`), and saved layouts and
+      `session/windows.enc` once they exist. Built on 2026-12-12 (M6
+      task 1C): `settings_jsonc`, `settings_yaml`, `settings_toml`,
+      `helper_stdout` and `attachment`
+      ([testing-and-automation.md](docs/testing-and-automation.md#8-fuzzing)
+      has what each asserts and its first runs); `attachment` asserts
+      that a strip keeps the type for images only, until
+      [Q255](docs/open-questions.md#for-the-user) is answered.
+
+- [ ] Keep the input of a fuzz crash
+      ([testing-and-automation.md](docs/testing-and-automation.md#8-fuzzing)).
+      On Windows a panicking target ends through Rust's abort, a
+      fail-fast (`0xc0000409`) that libFuzzer's crash handler never
+      sees, so no input lands in `fuzz/artifacts/` (seen 2026-12-12,
+      when the `attachment` target's first failure had to be captured by
+      a temporary edit that wrote the input to a file). And `fuzz.yml`
+      uploads nothing, so a crash on CI leaves only its log. Done when a
+      crash on either leaves its input where a person can fetch it (for
+      instance an `actions/upload-artifact` step on failure, pinned by
+      SHA, and on Windows a panic hook in each target that writes the
+      input before the abort), checked by a planted panic.
 
 - [ ] The end-to-end harness
       ([testing-and-automation.md](docs/testing-and-automation.md#end-to-end-matrix-tests)).

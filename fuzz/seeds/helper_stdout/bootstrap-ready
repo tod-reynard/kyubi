@@ -1,0 +1,3 @@
+{"type":"listening","port":9150,"protocol":1}
+{"type":"bootstrap","frac":0.43,"ready":false,"blocked":null,"text":"43%: fetching microdescriptors"}
+{"type":"bootstrap","frac":1.0,"ready":true,"blocked":null,"text":"done"}

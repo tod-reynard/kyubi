@@ -1,0 +1,7 @@
+extends = "default"
+
+[privacy.screen_capture]
+exclude = true
+
+[privacy.receipts]
+public = false

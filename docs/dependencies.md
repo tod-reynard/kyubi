@@ -740,7 +740,7 @@ or `kyubi-socks` ([kyubi-core](#kyubi-core)).
 | `matrix-sdk`, feature `testing` | `0.20.0` | 2026-11-25 | Apache-2.0 | 1.96 | dev: `kyubi-matrix` (`MatrixMockServer`) | `testing` = `matrix-sdk-base/testing`, `matrix-sdk-sqlite?/testing`, `matrix-sdk-indexeddb?/testing`, `wiremock`, `matrix-sdk-test`, `strass`, `dep:regex` | API |
 | `matrix-sdk-test` | `0.20.0`, through `testing` | 2026-11-25 | Apache-2.0 | 1.96 | dev: sync-response builders, `EventFactory`, `async_test` | none | API; matrix-sdk requires `^0.20.0` |
 | `wiremock` | `0.6.5`, through `testing` | 2025-08-24 | MIT/Apache-2.0 | not declared | dev: the mock server under `MatrixMockServer`, re-exported as `matrix_sdk::test_utils::wiremock` for endpoints it lacks | none | API; matrix-sdk requires `^0.6.5` |
-| `libfuzzer-sys` | `0.4.13` | 2026-06-04 | (MIT OR Apache-2.0) AND NCSA | not declared | the `fuzz/` crate only (since 2026-12-06, pinned `=0.4.13` in `fuzz/Cargo.toml`, with `html5ever` `=0.39.0` beside it for the `formatted_body` target) | default | API |
+| `libfuzzer-sys` | `0.4.13` | 2026-06-04 | (MIT OR Apache-2.0) AND NCSA | not declared | the `fuzz/` crate only (since 2026-12-06, pinned `=0.4.13` in `fuzz/Cargo.toml`, with `html5ever` `=0.39.0` beside it for the `formatted_body` target, and since 2026-12-12 `serde`, `serde_json` and `jsonschema` as the root workspace declares them, for the `helper_stdout` and settings targets) | default | API |
 
 Notes:
 
@@ -763,8 +763,13 @@ Notes:
   AddressSanitizer
   ([Q94](open-questions.md#settled-by-a-test-or-prototype), answered
   2026-12-06). `fuzz/` keeps its own `Cargo.lock` and its build output
-  in `fuzz/target/`, and `cargo deny` does not check it. The targets are
-  listed in
+  in `fuzz/target/`, and `cargo deny` does not check it. Since
+  2026-12-12 that lockfile holds every crate the root lockfile also
+  holds at the root's version (written from the root's lockfile, then
+  pruned by cargo), so the targets fuzz the parser versions kyubi ships.
+  A version change in the root's lockfile does not reach it by itself:
+  the same commit brings the crate's `fuzz/Cargo.lock` entry to the new
+  version where the fuzz graph holds it. The targets are listed in
   [testing-and-automation.md](testing-and-automation.md#8-fuzzing).
   libfuzzer-sys's `NCSA` licence is allowed for it alone
   ([cargo-deny](#cargo-deny)).

@@ -1,0 +1,17 @@
+// Synthetic application settings.
+{
+  "$schema": "./schemas/application.schema.json",
+  "appearance.mode": "dark",
+  "keymap": { "preset": "vim-like" },
+  "keyboard.hint_alphabet": "asdfghjkl",
+  "composer": { "send_key": "ctrl-enter", "confirm_send": "first-in-session" },
+  "composer.spellcheck.languages": ["en", "sv"],
+  "timeline": {
+    "show_membership_events": false,
+    "event_visibility": { "m.room.member": "collapsed", "m.room.topic": "hidden" },
+    "unsupported_events": "stub",
+  },
+  /* Delays before the first request. */
+  "privacy.timing.startup_delay_max_secs": 30,
+  "log.filter": "info",
+}

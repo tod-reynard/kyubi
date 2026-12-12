@@ -1,0 +1,13 @@
+accounts.marker_color: magenta
+notifications:
+  content: full
+  show_account: true
+"[dm][encrypted]":
+  notifications.content: generic
+rooms:
+  "!room0:example.org":
+    settings_parent: "!space0:example.org"
+    "[thread]":
+      notifications.muted: yes
+spaces:
+  "!space0:example.org": {notifications.muted: true}

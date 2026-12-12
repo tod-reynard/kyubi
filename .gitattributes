@@ -1,2 +1,4 @@
 * text=auto eol=lf
 crates/kyubi-media/tests/corpus/** binary
+# The fuzz targets' seeds are inputs byte for byte (scripts/fuzz.sh).
+fuzz/seeds/** binary

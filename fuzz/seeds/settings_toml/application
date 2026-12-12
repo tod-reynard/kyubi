@@ -1,0 +1,17 @@
+# Synthetic application settings.
+"$schema" = "./schemas/application.schema.json"
+"appearance.mode" = "system"
+"keyboard.hint_alphabet" = "asdfghjkl"
+"privacy.timing.startup_delay_max_secs" = 45
+
+[keymap]
+preset = "vim-like"
+
+[composer]
+send_key = "ctrl-enter"
+confirm_send = "never"
+spellcheck.languages = ["en"]
+
+[timeline]
+show_membership_events = false
+event_visibility = { "m.room.member" = "collapsed" }
