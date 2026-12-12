@@ -3600,6 +3600,7 @@ impl fmt::Debug for crate::notify::EventFacts<'_> {
             .field("thread", &self.thread)
             .field("sender_name", &self.sender_name.len())
             .field("body", &self.body.len())
+            .field("room_name", &self.room_name.len())
             .finish()
     }
 }
@@ -3612,6 +3613,8 @@ impl fmt::Debug for crate::notify::NotifySettings {
             .field("images", &self.images)
             .field("show_account", &self.show_account)
             .field("from_own_accounts", &self.from_own_accounts)
+            .field("encrypted_text", &self.encrypted_text)
+            .field("show_room", &self.show_room)
             .field("muted", &self.muted)
             .field("do_not_disturb", &self.do_not_disturb)
             .finish()
@@ -3647,6 +3650,8 @@ impl fmt::Debug for crate::notify::Shown {
             .field("content", &self.content)
             .field("images", &self.images)
             .field("show_account", &self.show_account)
+            .field("encrypted_text", &self.encrypted_text)
+            .field("show_room", &self.show_room)
             .finish()
     }
 }
@@ -3657,6 +3662,7 @@ impl fmt::Debug for crate::notify::Notification<'_> {
             .field("accounts", &self.accounts)
             .field("sender", &self.sender.map(str::len))
             .field("text", &self.text.len())
+            .field("room", &self.room.map(str::len))
             .field("image", &self.image)
             .field("opens", &self.opens)
             .field("record", &self.record)
@@ -3763,6 +3769,8 @@ impl fmt::Debug for crate::notify::NotifyReads {
             .field("show_account", &self.show_account)
             .field("from_own_accounts", &self.from_own_accounts)
             .field("threads_notify", &self.threads_notify)
+            .field("encrypted_text", &self.encrypted_text)
+            .field("show_room", &self.show_room)
             .finish()
     }
 }

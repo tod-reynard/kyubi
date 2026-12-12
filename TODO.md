@@ -203,6 +203,12 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     setting that cannot be read holds another server's media back, and
     the account's own server is its user ID's server name, byte for
     byte.
+  - [Q265](docs/open-questions.md#for-the-user), notifications
+    ([§10](docs/verification.md#10-notification-decision), NT-21 to
+    NT-24): a merged notification takes the stricter of each setting,
+    the room is named at every content level and in the title, and a
+    room of unknown encryption follows the setting as an encrypted one
+    does.
 
   Done when each is confirmed or changed, with the change recorded in
   its document and, where a specification changes, in a ledger entry.
@@ -1875,6 +1881,39 @@ What M6 built is under Done. What is left of the rules in
       owner's word on the readings
       ([Q264](docs/open-questions.md#for-the-user)).
 
+      Notifications, specified and frozen on 2026-12-12
+      ([verification.md §10](docs/verification.md#10-notification-decision),
+      NT-21 to NT-24; ledger entry "Notification decision (the text of
+      an encrypted room and the room's name are settings)"):
+      `spec_shows_body` takes the setting, `NotifySettings` and `Shown`
+      hold `encrypted_text` and `show_room`, `EventFacts` holds
+      `room_name`, a `Notification` holds `room`, `NotifyReads` holds
+      the two reads, and `posted_text`'s title holds the room. Not
+      proved: `decide_notification` still shows no text of an encrypted
+      room and names no room, `settings_as_read` reads neither setting
+      and fills in fixed values, and `posted_text` writes no room. Left:
+      for the verus-prover, the three bodies and the lemmas, then the
+      mutants the ledger entry plans. For the shell: the settings
+      `notifications.show_encrypted_text` (**`true`**, `false`; room
+      scope; `replace`; ordered `false` ⊑ `true`) and
+      `notifications.show_room` (**`false`**, `true`; room scope;
+      `replace`; ordered `false` ⊑ `true`) in `kyubi-settings` and in
+      configuration.md's registry; the actor's lookup reading both,
+      where `kyubi-matrix`'s `account/notify.rs` passes each as absent
+      today; and the room's name reported by the actor and passed by
+      `kyubi-ui`'s notifier, which passes an empty one today. Two design
+      passages still state the rule before the answer and change with
+      the behaviour: accounts-and-crypto.md ("no content for encrypted
+      rooms") and item 4 of the notification egress review in
+      privacy-and-security.md ("never an encrypted room's text"), a
+      review (D16) to make again before the shell passes the setting.
+      Tests that pin the old rule through the whole path, such as the
+      notifier's
+      `an_encrypted_room_never_carries_the_text`, run with the setting
+      off and need a twin with it on. Then the tests of the item after
+      next, and the owner's word on the readings
+      ([Q265](docs/open-questions.md#for-the-user)).
+
 - [ ] Tests of the two refused hops and of another server's media that
       do not come from the specification (EG-25 to EG-27,
       [D77](docs/architecture.md#decision-records)), by neither Verus
@@ -1893,6 +1932,23 @@ What M6 built is under Done. What is left of the rules in
       among them. Done when the tests fail on the bodies of the frozen
       spec, which still answer by the old rules, pass on the proved
       ones, and the row in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      says so.
+
+- [ ] Tests of the two notification settings that do not come from the
+      specification (NT-21 to NT-24,
+      [D77](docs/architecture.md#decision-records)), by neither Verus
+      role. Wanted, in `kyubi-matrix`'s `tests/notify.rs`: the table of
+      NT-2 again with `notifications.show_encrypted_text` on and off,
+      against the answer to [Q136](docs/open-questions.md#for-the-user)
+      written as code; the room named or not under each
+      `notifications.show_room`, each content level and an empty name;
+      two accounts that receive one event under every pair of the two
+      settings, with the text and the room shown only where both allow;
+      each of the two reads as a value, failed and absent through
+      `settings_as_read`; and `posted_text`'s title with a room, with
+      and without labels. Done when the tests fail on the bodies of the
+      frozen spec, pass on the proved ones, and the row in
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
       says so.
 

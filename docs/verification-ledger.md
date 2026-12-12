@@ -17696,7 +17696,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   delegated) and the same single review of the plan by the harness's
   advisor tool. No switch of model. No verus-prover has worked on this
   yet.
-- **Size**: 18 spec lines, 215 proof lines and 13 exec lines added, by
+- **Size**: 18 spec lines, 220 proof lines and 13 exec lines added, by
   the script and the method of the entry "Keyboard tools (hint rows)",
   over `egress.rs`, `egress/redirect.rs`, `egress/media.rs` and
   `fmt.rs`. The proof lines are `ensures` clauses and lemma statements;
@@ -17793,3 +17793,127 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   change. `privacy.media.autoload_other_servers` is not registered: the
   shell task adds it to `kyubi-settings` and to configuration.md's
   registry.
+
+### 2026-12-12, Notification decision (the text of an encrypted room and the room's name are settings), not verified
+
+- **Component and properties**:
+  [10. Notification decision](verification.md#10-notification-decision),
+  in `kyubi-core::notify` and `kyubi-core::notify::report`. Attempted:
+  NT-21 (the text of an encrypted room at `full` is a setting), NT-22
+  (the room's name is a setting), NT-23 (the two settings as read) and
+  NT-24 (the title with a room), for the owner's answer to Q136 (D78).
+  NT-21 supersedes NT-2's "never for an encrypted room" and NT-11's
+  conclusion, and NT-24 supersedes NT-15's "and nothing else". Specified
+  and frozen; not proved. The other properties keep their statements.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-fable-5-2`, as the verus-specifier (D71)
+  in a T3 Code child task (Claude Code harness) in a git worktree of its
+  own; the same session as the entry "Keyboard tools (hint rows)" of
+  this date, with the same setting (reasoning effort 80, the task being
+  delegated) and the same single review of the plan by the harness's
+  advisor tool. No switch of model. No verus-prover has worked on this
+  yet.
+- **Size**: 92 spec lines, 202 proof lines and 23 exec lines added, by
+  the script and the method of the entry "Keyboard tools (hint rows)"
+  (with a fault of the script mended, which left an item inside an
+  `impl` open; the counts of the two earlier entries do not change with
+  it), over `notify.rs`, `notify/report.rs` and `fmt.rs`. The proof
+  lines are `ensures` clauses and lemma statements; the lemmas added
+  have empty bodies. The exec lines are the new fields, their `Debug`
+  lines and the fixed values of the three stubbed bodies.
+- **Effort**: the same agent session. The change was written as edit
+  scripts while the gate ran on the hint rows, and applied after the
+  commit of the network decisions. One run of the gate on the frozen
+  spec, 8 min 55 s by the times of its logs: 3,594 verified and 20
+  errors, where the commit before gives 3,596 and 11. The nine new
+  errors are body obligations: `decide_notification`, `settings_as_read`
+  and `posted_text`, whose bodies hold fixed values for the new fields;
+  and six lemmas with empty or old bodies (`lemma_nt2_content`,
+  `lemma_nt2_merge_respects_every_account`,
+  `lemma_nt21_the_text_of_an_encrypted_room`,
+  `lemma_nt22_the_rooms_name`, `lemma_nt21_nt22_in_values`,
+  `lemma_nt24_the_title_with_a_room`).
+  `lemma_nt23_the_two_settings_as_read` verified with an empty body, and
+  `lemma_nt12_a_setting_as_read` and NT-11's lemma with the bodies they
+  had. The other stages of `just quick` were run apiece and passed.
+- **Exec bugs a failed proof exposed**: none yet. The exec obligations
+  that fail are the fixed values in `decide_notification`,
+  `settings_as_read` and `posted_text`.
+- **Second statements**: NT-21 and NT-22 are defined by
+  `spec_notification` (`spec_shows_body`, `spec_merged_encrypted_text`,
+  `spec_merged_show_room`), which `decide_notification`'s contract names
+  through `spec_notify`. They are stated again in its `ensures`: for a
+  new notification the text and the room written out over the event and
+  the settings, and for a merged one that neither is shown against the
+  setting of the event's own context and that a room named is the
+  event's. And by `lemma_nt21_the_text_of_an_encrypted_room` (a table,
+  and two relations), `lemma_nt22_the_rooms_name`,
+  `lemma_nt21_nt22_in_values` (one event that two accounts receive) and
+  the two clauses added to `lemma_nt2_merge_respects_every_account`.
+  NT-23 is defined by `spec_settings_as_read`; it is stated again by the
+  clauses of `settings_as_read` for each read as a value, failed and
+  absent, and by `lemma_nt23_the_two_settings_as_read`, a relation
+  between reads that differ in the two alone. NT-24 is defined by
+  `spec_title`; it is stated again by `posted_text`'s two clauses (no
+  room, and a room with no label) and by
+  `lemma_nt24_the_title_with_a_room`, in cases and in three values.
+- **Mutants**: planned by the specifier; the prover runs them once the
+  proof stands. Slips, each a change to one exec body: (1)
+  `decide_notification` shows no text of an encrypted room whatever the
+  setting, which is the body as it stands; (2) it names no room, which
+  is the body as it stands; (3) it shows the text of an encrypted room
+  below `full` when the setting is on; (4) a merge reads the two
+  settings of the event's own context only, and not the records'; (5)
+  the record it returns holds fixed flags, which is the body as it
+  stands, so the next merge reads the wrong ones; (6) it names a room
+  whose name is empty; (7) `settings_as_read` takes an absent
+  `notifications.show_room` as on; (8) it gives the defaults for a
+  failed read of either; (9) `posted_text` puts the colon before a room
+  with no label. Misreadings, each applied to the spec function and the
+  body together: (10) the setting replaces the level, so an encrypted
+  room's text is shown at `sender` with it on, which
+  `lemma_nt21_the_text_of_an_encrypted_room`'s table must reject; (11)
+  the setting hides the text of every room, which the same lemma's
+  relation outside an encrypted room must reject; (12) a merged
+  notification takes the setting of the latest account, which
+  `lemma_nt21_nt22_in_values` and
+  `lemma_nt2_merge_respects_every_account` must reject; (13) the room is
+  named from `sender` up only, which `lemma_nt22_the_rooms_name`'s last
+  clause must reject; (14) the defaults the other way round (the text
+  not shown, the room named), which `settings_as_read`'s clauses for an
+  absent read and `lemma_nt23_the_two_settings_as_read` must reject;
+  (15) the title is the room alone, the labels dropped, which
+  `lemma_nt24_the_title_with_a_room`'s values must reject. Run so far:
+  (1), (2) and (5), which are the frozen spec's failing bodies.
+- **Second check**: none yet for the four properties. `kyubi-matrix`'s
+  `tests/notify.rs` and `kyubi-ui`'s notifier tests were written for
+  NT-1 to NT-20; they now run with `notifications.show_encrypted_text`
+  off, under which NT-21 is the rule they were written for. The tests
+  that do not come from this specification are an open item of
+  [TODO.md](../TODO.md), for neither Verus role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: not reviewed by a person. Component 10 is on the
+  high-stakes list: the owner has not read the changed top-level
+  statements, which the specifier's report quotes
+  (`decide_notification`'s new clauses, `settings_as_read`'s and
+  `posted_text`'s `ensures`). Six readings the answer leaves open are in
+  verification.md for the owner, as Q265, the first of them how a merged
+  notification is cut, which Q136's last sentence still asks of the
+  content level.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the shell's part, none of which is built: the
+  actor's lookup of the two settings, which it passes as nothing to
+  read; the room's name, which the notifier passes empty; and the two
+  settings' registration. All open in [TODO.md](../TODO.md).
+- **Notes**: until the proof lands the decision shows no text of an
+  encrypted room and names no room, as before the answer, and
+  `settings_as_read` fills in `true` and `false` whatever was read; the
+  gate on `kyubi-core` fails. NT-11's lemma is renamed
+  `lemma_nt11_an_unknown_room_counts_as_encrypted`, since its old name
+  said what no longer holds. `notifications.show_encrypted_text` and
+  `notifications.show_room` are not registered: the shell task adds them
+  to `kyubi-settings` and to configuration.md's registry.

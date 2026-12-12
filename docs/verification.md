@@ -111,7 +111,7 @@ attempt, successful or not, is recorded in
 | 7 | SOCKS5 subset parser and credential map | `kyubi-socks` | SX-1 to SX-11 | Reads no more than declared lengths; only authorised credentials map to an account ([D6](architecture.md#decision-records)) |
 | 8 | Gate evaluation | `kyubi-core::gate` | GT-1 to GT-13 | A feature module is active only when all four checks pass, never with a transport beyond HTTP on a Tor account, and sends the identifiers of its server tier ([D10](architecture.md#decision-records)) |
 | 9 | Sending-account checks | `kyubi-core::send` | SA-1 to SA-15 | Receipts and typing notices come only from the focused panel's account, and a read receipt names the thread on screen; a message is sent only by the account bound to its context, and never without a confirmation that is due; a privacy setting that cannot be read gives the private receipt and no typing notice, and an unread `composer.confirm_send` sends nothing; one send waits behind a panel's confirmation, and a send that arrives while it waits is refused and never takes its place ([D11](architecture.md#decision-records), [D61](architecture.md#decision-records), [D70](architecture.md#decision-records)) |
-| 10 | Notification decision | `kyubi-core::notify` | NT-1 to NT-20 | Nothing an account's first sync of a session delivers is reported, nothing more than five minutes older than the session's start ([D65](architecture.md#decision-records), [D69](architecture.md#decision-records)), and nothing under a setting that could not be read; a timed "do not disturb" holds exactly until its end; only a process that chose to post hands a notification to the operating system ([D64](architecture.md#decision-records)); a notification is shown only when the push rules and the resolved settings allow it, reveals no more than the content level of every account it names allows, and is shown once for an event several accounts receive; a thread reply is put to the thread rules first |
+| 10 | Notification decision | `kyubi-core::notify` | NT-1 to NT-24 | Nothing an account's first sync of a session delivers is reported, nothing more than five minutes older than the session's start ([D65](architecture.md#decision-records), [D69](architecture.md#decision-records)), and nothing under a setting that could not be read; a timed "do not disturb" holds exactly until its end; only a process that chose to post hands a notification to the operating system ([D64](architecture.md#decision-records)); a notification is shown only when the push rules and the resolved settings allow it, reveals no more than the content level of every account it names allows, and is shown once for an event several accounts receive; a thread reply is put to the thread rules first |
 | 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-10 | Every delay stays within its bounds and is fixed by its seed, and an explicit multi-account action never puts two accounts in the same instant ([D11](architecture.md#decision-records)) |
 | 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-2 | The theme mode follows the setting, and the OS when the setting is `system` |
 | 13 | Network decisions | `kyubi-core::egress` (the route, redirect hops, link actions, isolated slots, ICE servers, previews and media), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-27, LA-1 to LA-11, NP-1 to NP-9, RS-1 to RS-9 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; no redirect hop from `https` to `http` outside `.onion`, none to another host on an isolated slot, and at most ten in a chain; an isolated slot serves one account and one host; a calls module keeps only relays over TLS or TCP; no URL preview is requested in an encrypted room, and media outside a joined room loads only on a click under the default; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper is started, restarted and sent its leases by a fixed rule ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
@@ -4948,6 +4948,16 @@ decisions the M6 shell work had made in `kyubi-ui`, `kyubi` and
 "do not disturb", has no caller yet ([TODO.md](../TODO.md), desktop
 notifications).
 
+On 2026-12-12 the owner's answer to
+[Q136](open-questions.md#for-the-user) made two things settings
+([D78](architecture.md#decision-records)): whether the `full` level
+shows the decrypted text of an encrypted room, and whether a
+notification names its room. NT-21 to NT-24, below, are specified and
+frozen and not proved yet (ledger entry "Notification decision (the text
+of an encrypted room and the room's name are settings)"). Until they
+are, the decision shows no text of an encrypted room and names no room,
+as before, and `settings_as_read` reads neither setting.
+
 *Sketch (as verified):*
 
 ```rust
@@ -5028,6 +5038,17 @@ pub fn muted_for_badge(read: &Read<bool>) -> (muted: bool)
     ensures muted <==> *read == Read::Value(true);
 ```
 
+*Sketch of the change of 2026-12-12 (as specified): each type keeps the
+fields above and gains these.*
+
+```rust
+pub struct EventFacts<'a> { /* .. */ pub room_name: &'a str }
+pub struct NotifySettings { /* .. */ pub encrypted_text: bool, pub show_room: bool }
+pub struct Shown { /* .. */ pub encrypted_text: bool, pub show_room: bool }
+pub struct Notification<'a> { /* .. */ pub room: Option<&'a str> }
+pub struct NotifyReads { /* .. */ pub encrypted_text: Read<bool>, pub show_room: Read<bool> }
+```
+
 `EventFacts` holds the event as one account received it: the account, as
 the layout interns it, and its room, as that account's interned key; the
 event and its sender, as identities the shell interns for the whole
@@ -5074,6 +5095,10 @@ shown for the event.
   is the event's sender name where the sender is shown. A notification
   that names several accounts (NT-4) is cut to the lowest of their
   levels, so it reveals no more than any of them allows.
+  *Superseded in part on 2026-12-12 by NT-21:* "never for an encrypted
+  room". The text of an encrypted room is shown at `full` where its
+  setting allows, and `spec_shows_body` takes that setting as a third
+  argument. The rest stands.
 - NT-3. Own accounts. An event whose sender is one of the user's local
   accounts' user IDs produces no notification unless `from_own_accounts`
   is true for that context.
@@ -5128,7 +5153,10 @@ shown for the event.
   reads a room as encrypted unless it is known not to be. A room whose
   encryption state the client does not know yet counts as encrypted, so
   by NT-2 its notification carries the fixed text at every content
-  level.
+  level. *Superseded in part on 2026-12-12 by NT-21:* the conclusion. A
+  room that counts as encrypted is treated as an encrypted room is: the
+  fixed text at every level where `notifications.show_encrypted_text` is
+  off for the context, and the text at `full` where it is on.
 - NT-12. Settings as read (added 2026-12-05). `settings_as_read` takes
   what reading each of the five `notifications.*` settings and
   `threads.notify` gave: a value, a failed read, or nothing to read.
@@ -5138,7 +5166,8 @@ shown for the event.
   registered default: enabled, `generic` (the least revealing level), no
   images, the account label shown, nothing from own accounts, and
   `subscribed` for `threads.notify`. The account's mute and
-  do-not-disturb pass through.
+  do-not-disturb pass through. Since 2026-12-12 it takes two reads more,
+  by the same rule (NT-23).
 - NT-13. Where the thread rules apply (added 2026-12-05).
   `thread_rules_apply` says whether an event is put to the thread rules
   (NT-9): exactly a reply in a thread where the threads module is active
@@ -5157,6 +5186,8 @@ shown for the event.
   exactly when the notification names the sender. So what is posted
   holds nothing the notification does not: no sender at `generic`, and
   no label of an account whose context hides it.
+  *Superseded in part on 2026-12-12 by NT-24:* "and nothing else" holds
+  of the title of a notification that names no room.
 - NT-16. Nothing more than five minutes older than the session's start
   (added 2026-12-06, [D65](architecture.md#decision-records); changed
   2026-12-07, [D69](architecture.md#decision-records)). A session starts
@@ -5214,6 +5245,96 @@ shown for the event.
   account is left out only when its mute was read and is on, so a failed
   read hides no highlight. `settings_as_read` and `badge_total` take the
   mute as a plain value, per account, as they did before D66.
+- NT-21. The text of an encrypted room (added 2026-12-12 for the owner's
+  answer to Q136; it supersedes NT-2's "never for an encrypted room";
+  not proved yet). `NotifySettings` gains `encrypted_text`, the resolved
+  `notifications.show_encrypted_text` of the event's (account, room): a
+  new boolean of room scope whose default is `true`. At `full`, the text
+  of an event of an encrypted room is shown exactly when that setting is
+  on for every account the notification names; a `Shown` record keeps
+  what its account's context allowed, as it keeps the level. Below
+  `full` no text is shown, as before, and outside an encrypted room the
+  setting is not read. So with the setting off the decision is NT-2 as
+  it was.
+- NT-22. The room's name (added 2026-12-12 for the same answer; not
+  proved yet). `EventFacts` gains `room_name`, the name of the event's
+  room as a notification could show it, and the answer gains `room`. A
+  notification names its room exactly when `notifications.show_room`, a
+  new boolean of room scope whose default is `false`, is on for every
+  account the notification names, and the room has a name. The name is
+  the event's own `room_name`, which passes through and is never
+  compared. The content level plays no part.
+- NT-23. The two settings as read (added 2026-12-12; not proved yet).
+  `NotifyReads` gains the reads of the two settings, and
+  `settings_as_read` takes them by NT-12's rule: a failed read of either
+  reports nothing, a value read is used as read, and with nothing to
+  read each takes its registered default, the text of an encrypted room
+  shown and the room not named.
+- NT-24. The title with a room (added 2026-12-12; it supersedes NT-15's
+  "and nothing else"; not proved yet). Where a notification names its
+  room, `posted_text` puts the room's name in the title: alone where the
+  title shows no label, and behind the labels, a colon and a space
+  otherwise. Where it names none the title is NT-15's. The body is
+  unchanged.
+
+Each of the four is stated twice
+([D77](architecture.md#decision-records)). `decide_notification` holds
+the mirror, `answer@ == spec_notify(..)`, and beside it, for a new
+notification, its text and its room written out over the event and the
+settings, and for a merged one that neither is shown against the setting
+of the event's own context. `settings_as_read` holds its mirror and the
+three cases of each read, and `posted_text` the title without a room and
+the title of a room alone. In another form:
+
+- `lemma_nt21_the_text_of_an_encrypted_room`: `spec_shows_body` as a
+  table of its cases; that outside an encrypted room the other value of
+  the setting gives the same text; and, for an encrypted room, that the
+  text is the event's exactly when the event's own context and every
+  record that names the event are at `full` with the setting on;
+- `lemma_nt22_the_rooms_name`: that a room named is the event's own and
+  not empty, exactly when it is named, and that the answer is the same
+  at every content level;
+- `lemma_nt21_nt22_in_values`: one event of an encrypted room that two
+  accounts receive, under the defaults, with each setting changed, and
+  merged into a notification whose first account allowed neither;
+- `lemma_nt23_the_two_settings_as_read`, a relation between reads that
+  differ in the two alone: whether anything is answered does not turn on
+  their values, a value read is the value used, nothing to read gives
+  the defaults, and nothing else of the answer changes;
+- `lemma_nt24_the_title_with_a_room`: the title's three cases, and three
+  titles in values;
+- `lemma_nt2_content`, `lemma_nt2_merge_respects_every_account` and
+  `lemma_nt12_a_setting_as_read`, restated, and NT-11's lemma, renamed
+  `lemma_nt11_an_unknown_room_counts_as_encrypted` and restated for a
+  context with the setting off.
+
+Readings made on 2026-12-12 where the answer was silent, for the owner
+to confirm ([Q265](open-questions.md#for-the-user)):
+
+- **A merged notification takes the stricter of each setting.** The
+  answer leaves open how a notification that names two accounts is cut
+  (the last sentence of Q136). NT-21 and NT-22 follow what NT-2 and NT-7
+  do for the level and the image: the text of an encrypted room and the
+  room's name are shown only where every account named allows them.
+- **The room's name at every level.** Whether a notification names its
+  room is its own setting and does not wait for `sender` or `full`: a
+  `generic` notification with the setting on shows "New message" under
+  the room's name.
+- **The name is the event's own account's.** Two accounts may hold
+  different names for one room. A merged notification carries the name
+  the account of the latest event passed, as it carries that event's
+  text.
+- **A room without a name is not named.** An empty `room_name` gives no
+  room, whatever the setting.
+- **Where the name goes.** In the title, behind the account labels and a
+  colon ("work, home: Den"), or alone where no label is shown. The
+  answer says only that the notification names its room.
+- **An unknown encryption state follows the setting too.** A room that
+  counts as encrypted (NT-11) shows its text at `full` under the
+  default, as a room known to be encrypted does.
+- **Nothing to read is the default.** As NT-12 has it for the other
+  settings: an actor without a settings route shows the text of an
+  encrypted room at `full` and names no room.
 
 Where the design did not speak, these readings were made on 2026-12-05
 (run F7), for the owner to confirm. NT-10 is the rule TODO.md proposed,
@@ -5312,7 +5433,14 @@ actor and the window pass what reading the setting gave. The actor
 reports a lookup that nothing serves, and a missing or malformed value,
 as a failed read, and no settings route as nothing to read; the window
 reads the setting at account scope with each account's marker and
-reports any failure as a failed read.
+reports any failure as a failed read. For NT-21 to NT-24, none of which
+the shell does yet ([TODO.md](../TODO.md)): that the actor reads
+`notifications.show_encrypted_text` and `notifications.show_room` for
+the event's (account, room) and passes what each read gave, where today
+it passes both as nothing to read; that it passes the room's name as its
+client holds it, where the notifier passes an empty one today; that the
+shell keeps each returned record whole, the two new flags with it; and
+that the window posts the title as `posted_text` gives it.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -12828,7 +12956,7 @@ island lands.
 | kyubi-socks | `kyubi-tor` | Handshake bytes recorded from reqwest's SOCKS5 client as fixtures; random and truncated inputs; a fuzz target on `feed` |
 | Gate evaluation | `kyubi-feature-api` | Server fact tables (spec version only, stable flag only, unstable flag only, a flag advertised `false`, a Tor account) against the flowchart in features-and-mscs.md |
 | Sending-account checks | `kyubi-matrix`; `kyubi-ui` and the actor once the wiring exists | Built: every focus state and every send command of a small universe against references written from the prose of ui-and-keyboard.md's focus rules and accounts-and-crypto.md's send rules, with the thread of D61; for SA-9 to SA-12 (2026-12-05), every command under every outcome of reading `composer.confirm_send` in a session that has and has not confirmed a send, the run of a `first-in-session` session, and every outcome of reading a privacy setting under both kinds of permit with a notice on nowhere, in the room and in another; for SA-13 and SA-14, in `kyubi-ui` (`receipts::tests`), a watch stepped through new rows, a refocus, a reactivation, a draft typed, emptied and left for another account's room, and permits not taken; for SA-15 (2026-12-06, changed 2026-12-07 for D70), a run of sends that arrive in turn with none answered, where the first one waits throughout and every later one was refused once, and a send after the answer is held. With the wiring ([TODO.md](../TODO.md)): the focus scenarios as a `kyubi-ui` view test, and an actor test that a mismatched or relation-crossing send is refused |
-| Notification decision | `kyubi-matrix` | Scenario tables from accounts-and-crypto.md: muted accounts, own-account senders, a shared event seen by two accounts, encrypted rooms under each content level; thread replies under each `threads.notify` and subscription; the badge total with a muted account and at the largest count. For NT-16 to NT-20 (2026-12-06; NT-16 again on 2026-12-07 for D69, against the rule written over 128-bit numbers, with the edges at exactly five minutes and at both ends of the clock): every pair of a session's start and an event's time from a table of the edges, with the same answer after further steps; a timed "do not disturb" over a grid of times and lengths against 128-bit arithmetic; an account's count and the badge total against 128-bit sums over lists that reach the largest count; both delivery functions on every input; the mute under each outcome of a read, for the notification and for the badge; and an actor test that an event dated more than five minutes before the session's start is not reported, and one dated exactly five minutes before it is |
+| Notification decision | `kyubi-matrix` | Scenario tables from accounts-and-crypto.md: muted accounts, own-account senders, a shared event seen by two accounts, encrypted rooms under each content level; thread replies under each `threads.notify` and subscription; the badge total with a muted account and at the largest count. For NT-16 to NT-20 (2026-12-06; NT-16 again on 2026-12-07 for D69, against the rule written over 128-bit numbers, with the edges at exactly five minutes and at both ends of the clock): every pair of a session's start and an event's time from a table of the edges, with the same answer after further steps; a timed "do not disturb" over a grid of times and lengths against 128-bit arithmetic; an account's count and the badge total against 128-bit sums over lists that reach the largest count; both delivery functions on every input; the mute under each outcome of a read, for the notification and for the badge; and an actor test that an event dated more than five minutes before the session's start is not reported, and one dated exactly five minutes before it is. For NT-21 to NT-24 (2026-12-12) no test that does not come from the specification is built ([TODO.md](../TODO.md), by neither Verus role); the tables of NT-2 and NT-11 run with `notifications.show_encrypted_text` off, where NT-21 is the rule they were written for |
 | Timing schedule | `kyubi`, `kyubi-net` (the gate delay) | Many seeds: every delay in bounds, every account once, gaps respected; every second of the gate delay's bounds reached. Built for the schedules and the phase (2026-12-05, `kyubi-net`'s `tests/timing.rs`), against a reference written from the timing table |
 | Appearance resolution | `kyubi-ui` | All six combinations of setting and OS appearance |
 | Network decisions | `kyubi-net`, `kyubi-ui` (links) | Every row of the egress inventory under every network policy, transport and stage, with and without a user action; a client built only from the permit's route; homeserver and proxy URL tables, onion and loopback cases included; a link table (`matrix:`, `matrix.to`, `https`, `mailto`, `magnet`, `file:`, UNC, unknown schemes, mixed case) under every policy; recorded helper event sequences (crash, crash loop, port change, a helper that cannot be started) with the expected commands; leases taken in every phase, each sent before its gate opens; policy lists for `helper_needed`. For EG-21 and EG-22 (2026-12-07, `kyubi-net`'s `tests/slots.rs`): held slots over two accounts and nine spellings of hosts under both Tor policies against a search over canonical hosts, no isolated slot under a permit of another route, a run that opens when told and ends with one slot for each pair, and every scheme under every transport against the design's sentence; for EG-23 and EG-24 (`kyubi-matrix`'s `tests/media.rs`): every reading of the preview setting under every encryption state, and every combination of a media item's facts against the design's sentences written as code; for EG-25 to EG-27 (2026-12-12) no test that does not come from the specification is built ([TODO.md](../TODO.md), by neither Verus role), and `tests/media.rs` passes every item as the account's own server's. For NP-9 (2026-12-07, `kyubi-matrix`'s `tests/policy.rs`): every policy, default policy, value of `network.require_tor`, system and value of the detection setting, for an `https` and an onion homeserver, against NP-5 read off the system in force; with detection off, the same answer as on a plain system |

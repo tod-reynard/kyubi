@@ -1811,6 +1811,23 @@ document in brackets at the end of an entry is the one that raised it.
   port is another server. (6) The setting covers avatars as it covers
   the media of messages. [verification.md, privacy-and-security.md]
 
+- **Q265. Are the two notification settings read right?** The answer to
+  Q136 is specified
+  ([verification.md §10](verification.md#10-notification-decision),
+  NT-21 to NT-24, 2026-12-12; not proved yet). Readings made with it:
+  (1) a notification that names two accounts shows the text of an
+  encrypted room, and the room's name, only where both accounts'
+  settings allow it, the same cut Q136 still asks about for the content
+  level. (2) The room is named at every content level, `generic`
+  included, where its setting is on. (3) A merged notification carries
+  the room's name as the account of the latest event holds it. (4) The
+  name goes in the title, behind the account labels and a colon, or
+  alone where no label is shown. (5) A room whose encryption state is
+  not known shows its text at `full` under the default, as an encrypted
+  room does. (6) With nothing to read, the defaults apply: an encrypted
+  room's text is shown at `full`, and the room is not named.
+  [verification.md, accounts-and-crypto.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
