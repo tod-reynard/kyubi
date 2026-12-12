@@ -1804,6 +1804,104 @@ document in brackets at the end of an entry is the one that raised it.
   [billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions),
   read 2026-12-12)? [D83, testing-and-automation.md]
 
+- **Q263. Are hint rows read right?** The answer to Q145 groups hint
+  targets into rows, "targets whose vertical extents overlap", and the
+  core's rule for it is specified
+  ([verification.md §15](verification.md#15-keyboard-tools), KT-19,
+  2026-12-12; not proved yet). Five readings were made. (1) A chain
+  makes one row: overlap is not transitive, so a tall target beside two
+  short ones stacked puts all three in one row, read by their left
+  edges. The other reading, a row as the targets one horizontal line
+  crosses, gives no order there. Is the chain right, or should a tall
+  target be split from the rows it bridges in some way? (2) Edges that
+  touch do not overlap: a target whose top edge is another's bottom edge
+  is in the row below. (3) A target of no height is in the row its top
+  edge lies in, or in a row of its own. (4) In one row, targets with one
+  left edge read from the higher one down, then as the shell listed
+  them. (5) Only the left edge orders a row: a target's right edge and
+  width are not read. [verification.md, ui-and-keyboard.md]
+
+- **Q264. Are the two refused hops and another server's media read
+  right?** The answers to Q119 and Q160 are specified
+  ([verification.md §13](verification.md#redirect-hops), EG-25 to EG-27,
+  2026-12-12; not proved yet), and each left readings. Redirect hops:
+  (1) "to `http` on another host" is read as written, so a plain hop
+  from one onion host to another onion host is refused too, though Tor
+  would encrypt it. Should only a hop to a host that does not end in
+  `.onion` be refused? (2) The hop from `host` to `host.` is refused on
+  every isolated slot, under `tor` as under `tor-external`, and letters
+  still fold there. (3) EG-21 was not changed: a request to `host.`
+  still takes the isolated slot of `host`. Should the slot count the dot
+  as the redirect rule now does? Media: (4) a read of
+  `privacy.media.autoload_other_servers` that failed, or that had
+  nothing to read, holds another server's media back, though the
+  setting's default is to load. (5) The account's own server is the
+  server name of its user ID, compared byte for byte with the server
+  name of the item's `mxc://` URI, so a name in another case or with a
+  port is another server. (6) The setting covers avatars as it covers
+  the media of messages. [verification.md, privacy-and-security.md]
+
+- **Q265. Are the two notification settings read right?** The answer to
+  Q136 is specified
+  ([verification.md §10](verification.md#10-notification-decision),
+  NT-21 to NT-24, 2026-12-12; not proved yet). Readings made with it:
+  (1) a notification that names two accounts shows the text of an
+  encrypted room, and the room's name, only where both accounts'
+  settings allow it, the same cut Q136 still asks about for the content
+  level. (2) The room is named at every content level, `generic`
+  included, where its setting is on. (3) A merged notification carries
+  the room's name as the account of the latest event holds it. (4) The
+  name goes in the title, behind the account labels and a colon, or
+  alone where no label is shown. (5) A room whose encryption state is
+  not known shows its text at `full` under the default, as an encrypted
+  room does. (6) With nothing to read, the defaults apply: an encrypted
+  room's text is shown at `full`, and the room is not named.
+  [verification.md, accounts-and-crypto.md]
+
+- **Q266. Should a room ID with a domain end at a space in logs too?**
+  The answer to Q114 ends the span of an opaque room or event ID at the
+  first space or control byte, and the redactor's rule for it is
+  specified ([verification.md §6](verification.md#6-log-redactor), LR-9,
+  2026-12-12; not proved yet). A room ID with a domain, `!`, a
+  localpart, `:` and a server name, was left as it is: its localpart may
+  hold spaces, as the specification allows, so
+  `failed! retrying at 12:30` is still one span from the `!` to the
+  `30`, and only a `!` with no such tail after it keeps its text. Should
+  that localpart end at a space or control byte as well, which keeps
+  more of a log readable and redacts less of a room ID that really holds
+  a space? The same could be asked of a historical user ID and of a room
+  alias, whose localparts may hold spaces too. Readings made with LR-9,
+  to confirm: (1) a space is the byte `0x20` and a control byte is
+  `0x00` to `0x1F` or `0x7F`, so bytes from `0x80` up, a no-break space
+  in UTF-8 among them, belong to a span. (2) Punctuation does not end a
+  span: `$HOME/bin` is one span. (3) An opaque ID that really holds a
+  space is redacted only up to the space. [verification.md]
+
+- **Q267. Should a layout loader refuse a session that holds a panel of
+  an account not at home, or drop the panel?** The answer to Q195 is
+  specified
+  ([verification.md §1](verification.md#1-workspace-and-layout-tree),
+  LT-48 to LT-51, 2026-12-12; not proved yet). Readings made with it:
+  (1) a checked loader gives no workspace when the one it would make
+  holds a panel of an account that is not at home in the window's
+  profile: nothing is dropped or repaired. So a session saved before an
+  account was removed, or moved to another profile, is refused whole and
+  the window starts empty. Should such panels be dropped instead, as
+  `prune` drops unavailable ones, or their region be replaced by the
+  fallback's, as `restore_session` does for a region that is not well
+  formed? (2) A loader asks about the workspace it makes, after its own
+  refusals, so a pruned panel and an unused fallback are not asked
+  about. (3) The registry's rows stay an argument of each checked call;
+  only the profile is held. (4) The plain edits and loaders stay public
+  beside the checked ones until `kyubi-ui` has moved over; should they
+  then become private to the crate? (5) `replace_context_within` and
+  `open_thread_tab_within` ask the profile first also when the context
+  is open already. (6) The edits that take no facts (`undo`, `redo`,
+  `reopen_closed`, `jump` and the rest) are not checked, and no lemma
+  says of each that it keeps a workspace within its profile. (7)
+  `shape_only` is not checked: it makes a workspace of this one's own
+  panels. [verification.md, ui-and-keyboard.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

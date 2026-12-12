@@ -36,7 +36,7 @@ use super::util::{
 };
 #[cfg(verus_only)]
 use super::*;
-use super::{ContextKey, Layout, NodeId, PanelId, PanelRole, Region};
+use super::{ContextKey, Layout, NodeId, PanelId, PanelRole, ProfileRef, Region};
 use vstd::prelude::*;
 
 verus! {
@@ -445,7 +445,10 @@ impl Layout {
     /// is strict. The result has no zoom, no preview and empty histories;
     /// thread marks are kept as given. Its nodes and panels are numbered
     /// in table order: region by region (centre, left, right, bottom),
-    /// each table from its first entry.
+    /// each table from its first entry. The workspace is of profile
+    /// `profile` (LT-48). No panel of the description is asked about:
+    /// [`Layout::from_nested_within`] is this loader behind the profile
+    /// check (LT-50).
     ///
     /// # Errors
     ///
@@ -453,10 +456,13 @@ impl Layout {
     /// centre has no root, or the tables are too large to number, and
     /// `NotWellFormed` when the arrangement described breaks a rule of the
     /// workspace (WF-1 to WF-8 and WF-10 to WF-16).
-    pub fn from_nested(d: &LayoutDesc, start: ContextKey) -> (r: Result<Layout, LoadError>)
+    pub fn from_nested(d: &LayoutDesc, start: ContextKey, profile: ProfileRef) -> (r: Result<
+        Layout,
+        LoadError,
+    >)
         ensures
             r is Ok <==> desc_wf(d@),
-            r matches Ok(l) ==> loaded(l@, d@, start),
+            r matches Ok(l) ==> loaded(l@, d@, start) && l@.profile == profile,
             r matches Err(e) ==> (e is BadIndex <==> !refs_ok(d@)) && e !is Exhausted,
     {
         match Arena::load(d) {
@@ -472,6 +478,7 @@ impl Layout {
                     next_panel,
                     resize_run: None,
                     start,
+                    profile,
                     _retired: Ghost(ISet::empty()),
                 },
             ),
@@ -487,19 +494,24 @@ impl Layout {
     /// the weights of the children that stay re-normalized by largest
     /// remainder, each time it loses one; a split left with one child is
     /// replaced by that child, which takes its weight. A start panel is
-    /// never pruned, and an entry that names no panel is skipped.
+    /// never pruned, and an entry that names no panel is skipped. The
+    /// workspace is of profile `profile` (LT-48); [`Layout::prune_within`]
+    /// is this loader behind the profile check (LT-50).
     ///
     /// # Errors
     ///
     /// As [`Layout::from_nested`], and `Exhausted` when a start panel is
     /// needed and the panel counter is spent.
     #[expect(clippy::collapsible_if, reason = "Verus does not support `if let` chains")]
-    pub fn prune(d: &LayoutDesc, unavailable: &Vec<PanelRef>, start: ContextKey) -> (r: Result<
-        Layout,
-        LoadError,
-    >)
+    pub fn prune(
+        d: &LayoutDesc,
+        unavailable: &Vec<PanelRef>,
+        start: ContextKey,
+        profile: ProfileRef,
+    ) -> (r: Result<Layout, LoadError>)
         ensures
-            r matches Ok(l) ==> desc_wf(d@) && pruned(l@, d@, unavailable@, start),
+            r matches Ok(l) ==> desc_wf(d@) && pruned(l@, d@, unavailable@, start) && l@.profile
+                == profile,
             r matches Err(e) ==> (e is BadIndex <==> !refs_ok(d@)) && (e is NotWellFormed
                 ==> !desc_wf(d@)) && (e is Exhausted ==> desc_wf(d@)),
     {
@@ -648,6 +660,7 @@ impl Layout {
                         next_panel,
                         resize_run: None,
                         start,
+                        profile,
                         _retired: Ghost(ISet::empty()),
                     },
                 )
@@ -661,7 +674,9 @@ impl Layout {
     /// layout does not hold, a panel for it is made and focused in the new
     /// layout's first centre group in reading order. It replaces a start
     /// panel there, and is otherwise the group's last tab. This workspace
-    /// is not changed.
+    /// is not changed. The new workspace has this one's profile (LT-48);
+    /// [`Layout::apply_layout_within`] is this loader behind the profile
+    /// check (LT-50).
     ///
     /// # Errors
     ///
@@ -669,7 +684,7 @@ impl Layout {
     pub fn apply_layout(&self, d: &LayoutDesc) -> (r: Result<Layout, LoadError>)
         ensures
             r is Ok <==> desc_wf(d@),
-            r matches Ok(l) ==> applied(self@, l@, d@),
+            r matches Ok(l) ==> applied(self@, l@, d@) && l@.profile == self@.profile,
             r matches Err(e) ==> (e is BadIndex <==> !refs_ok(d@)) && e !is Exhausted,
     {
         proof {
@@ -719,6 +734,7 @@ impl Layout {
                 next_panel,
                 resize_run: None,
                 start: self.start,
+                profile: self.profile,
                 _retired: Ghost(ISet::empty()),
             },
         )

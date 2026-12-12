@@ -13,16 +13,19 @@
 
 use super::pattern::Kind;
 #[cfg(verus_only)]
-use super::pattern::{ascii_lower, auth_ok, is_host_byte, name_at, secret_ok, token_ok};
+use super::pattern::{
+    ascii_lower, auth_ok, is_host_byte, name_at, opaque_span_ok, secret_ok, starts_free, token_ok,
+};
 #[cfg(verus_only)]
 use super::residue::{lemma_lr4_marker_no_residue, lemma_lr4_no_residue};
 use super::scan::Found;
 #[cfg(verus_only)]
-use super::scan::{SpanModel, covered, spans_in_order};
+use super::scan::{SpanModel, covered, spans_in_order, spec_find};
 use crate::ids::{digit, dns_char};
 #[cfg(verus_only)]
 use crate::ids::{
-    event_id_ok, is_digit, mxc_split, mxc_uri_ok, room_alias_ok, room_id_ok, user_id_acceptable,
+    event_id_ok, is_digit, mxc_split, mxc_uri_ok, room_alias_ok, room_id_has_domain, room_id_ok,
+    user_id_acceptable,
 };
 use vstd::prelude::*;
 #[cfg(verus_only)]
@@ -172,15 +175,18 @@ pub open spec fn known_name_at(o: Seq<u8>, known: Seq<Seq<u8>>, a: int, b: int) 
     &&& b == o.len() || !is_host_byte(o[b])
 }
 
-/// LR-4. `o[a..b]` is a residue: text one of the identifier parsers accepts
-/// (a user ID, compliant or historical, a room ID, a room alias, an event ID
-/// or an `mxc` URI), text a secret pattern matches, or a kept server name
-/// between hostname boundaries.
+/// LR-4, LR-9. `o[a..b]` is a residue: text one of the identifier parsers
+/// accepts as a user ID, compliant or historical, a room ID with a domain, a
+/// room alias or an `mxc` URI; the span of an opaque ID, which is `!` or `$`
+/// and bytes none of which is a space or a control byte (LR-9); text a
+/// secret pattern matches; or a kept server name between hostname
+/// boundaries.
 pub open spec fn is_residue(o: Seq<u8>, known: Seq<Seq<u8>>, a: int, b: int) -> bool {
     ||| user_id_acceptable(o.subrange(a, b))
-    ||| room_id_ok(o.subrange(a, b))
+    ||| room_id_has_domain(o.subrange(a, b))
+    ||| opaque_span_ok(o.subrange(a, b), b'!')
     ||| room_alias_ok(o.subrange(a, b))
-    ||| event_id_ok(o.subrange(a, b))
+    ||| opaque_span_ok(o.subrange(a, b), b'$')
     ||| mxc_uri_ok(o.subrange(a, b))
     ||| secret_ok(o.subrange(a, b))
     ||| known_name_at(o, known, a, b)
@@ -640,6 +646,80 @@ pub proof fn lemma_lr6_bounded(o: Seq<u8>)
         let t = spec_truncate(o);
         assert(t.subrange(t.len() - 11, t.len() as int) =~= truncation_marker());
     }
+}
+
+/// LR-9 with LR-4. What no residue says of the two sigils of opaque IDs: in
+/// a value with no residue, a `!` or a `$` is the last byte or stands before
+/// a space or a control byte, and no room ID with a domain starts at it. So
+/// each `!x` and each `$x` of the input went into a span.
+pub proof fn lemma_lr9_no_sigil_before_a_visible_byte(o: Seq<u8>, known: Seq<Seq<u8>>, a: int)
+    requires
+        residue_free(o, known),
+        0 <= a < o.len(),
+        o[a] == b'!' || o[a] == b'$',
+    ensures
+        a + 1 == o.len() || o[a + 1] <= 0x20 || o[a + 1] == 0x7f,
+        forall|b: int| a < b <= o.len() ==> !room_id_has_domain(#[trigger] o.subrange(a, b)),
+{
+}
+
+/// LR-9 against LR-4 as it stood. Every residue of LR-9 is text the room ID
+/// or the event ID parser accepts, so LR-9 asks for no more than LR-4 did.
+/// It asks for less by the opaque IDs that hold a space or a control byte
+/// after their sigil, and by nothing else: `!`, a space and `r` are a room
+/// ID to the parser and no residue.
+pub proof fn lemma_lr9_what_lr4_gives_up(w: Seq<u8>)
+    ensures
+        opaque_span_ok(w, b'!') || room_id_has_domain(w) ==> room_id_ok(w),
+        opaque_span_ok(w, b'$') ==> event_id_ok(w),
+        room_id_ok(w) && !room_id_has_domain(w) && !opaque_span_ok(w, b'!') ==> exists|k: int|
+            1 <= k < w.len() && ((#[trigger] w[k]) <= 0x20 || w[k] == 0x7f),
+        event_id_ok(w) && !opaque_span_ok(w, b'$') ==> exists|k: int|
+            1 <= k < w.len() && ((#[trigger] w[k]) <= 0x20 || w[k] == 0x7f),
+        ({
+            let left = seq![b'!', b' ', b'r'];
+            room_id_ok(left) && !room_id_has_domain(left) && !opaque_span_ok(left, b'!')
+        }),
+{
+}
+
+/// LR-9. The text of Q114 keeps its text. No match of a kind other than
+/// `server` starts at any byte of `failed! retrying in 5s`; with no known
+/// server name the redactor finds no span in it; and what `apply` then
+/// writes for it is the text itself.
+pub proof fn lemma_lr9_the_text_of_q114_is_kept()
+    ensures
+        ({
+            let s = seq![
+                b'f',
+                b'a',
+                b'i',
+                b'l',
+                b'e',
+                b'd',
+                b'!',
+                b' ',
+                b'r',
+                b'e',
+                b't',
+                b'r',
+                b'y',
+                b'i',
+                b'n',
+                b'g',
+                b' ',
+                b'i',
+                b'n',
+                b' ',
+                b'5',
+                b's',
+            ];
+            let none = Seq::<Seq<u8>>::empty();
+            &&& forall|j: int| 0 <= j < s.len() ==> !#[trigger] starts_free(s, j)
+            &&& spec_find(s, none) == Seq::<SpanModel>::empty()
+            &&& spec_truncate(spec_apply(s, spec_find(s, none), none)) == s
+        }),
+{
 }
 
 } // verus!

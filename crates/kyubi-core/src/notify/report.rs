@@ -6,8 +6,9 @@
 //! count as, and the text that is posted.
 //!
 //! Component 10 of [verification.md](../../../../docs/verification.md),
-//! properties NT-10 to NT-16 and NT-20. The account's actor and the window's
-//! notifier pass what they read, as it is, and the core picks what an
+//! properties NT-10 to NT-16, NT-20, NT-23 and NT-24. The account's actor
+//! and the window's notifier pass what they read, as it is, and the core
+//! picks what an
 //! unknown, unread or missing fact counts as (D15):
 //!
 //! - [`NotifySession::step`] hears, in the order they arrive, each event the
@@ -27,7 +28,9 @@
 //! - [`thread_rules_apply`] says whether a reply in a thread is put to the
 //!   thread rules: where the threads module is active for the room, and
 //!   where the room's own answer is not known, for the account.
-//! - [`posted_text`] puts a notification's title and body together.
+//! - [`posted_text`] puts a notification's title and body together; the
+//!   title holds the room's name where the notification names its room
+//!   (NT-24).
 use super::{ContentLevel, Notification, NotifySettings};
 #[cfg(verus_only)]
 use super::{
@@ -122,20 +125,25 @@ pub closed spec fn spec_settings_as_read(
             Some(show_account),
             Some(from_own_accounts),
             Some(threads_notify),
-        ) => Some(
-            AsRead {
-                settings: NotifySettings {
-                    enabled,
-                    content,
-                    images,
-                    show_account,
-                    from_own_accounts,
-                    muted,
-                    do_not_disturb,
+        ) => match (spec_read(reads.encrypted_text, true), spec_read(reads.show_room, false)) {
+            (Some(encrypted_text), Some(show_room)) => Some(
+                AsRead {
+                    settings: NotifySettings {
+                        enabled,
+                        content,
+                        images,
+                        show_account,
+                        from_own_accounts,
+                        encrypted_text,
+                        show_room,
+                        muted,
+                        do_not_disturb,
+                    },
+                    threads_notify,
                 },
-                threads_notify,
-            },
-        ),
+            ),
+            _ => None,
+        },
         _ => None,
     }
 }
@@ -195,6 +203,21 @@ pub closed spec fn spec_title_labels(
         } else {
             before
         }
+    }
+}
+
+/// NT-24. A notification's title: the labels its title shows, joined, and
+/// the room's name where the notification names its room. The name stands
+/// alone where no label is shown, and behind the labels, a colon and a
+/// space otherwise.
+pub closed spec fn spec_title(labels: Seq<Seq<char>>, room: Option<Seq<char>>) -> Seq<char> {
+    match room {
+        None => spec_joined(labels),
+        Some(name) => if labels.len() == 0 {
+            name
+        } else {
+            spec_joined(labels) + ": "@ + name
+        },
     }
 }
 
@@ -433,6 +456,10 @@ pub struct NotifyReads {
     pub from_own_accounts: Read<bool>,
     /// `threads.notify`, which the threads module registers.
     pub threads_notify: Read<ThreadNotify>,
+    /// `notifications.show_encrypted_text` (NT-23).
+    pub encrypted_text: Read<bool>,
+    /// `notifications.show_room` (NT-23).
+    pub show_room: Read<bool>,
 }
 
 /// The settings of a notification as they were read.
@@ -465,17 +492,25 @@ fn read_or<T>(read: Read<T>, default: T) -> (value: Option<T>)
 /// could not be read. A setting read is taken as read. One that is absent
 /// takes its registered default: notifications enabled, the `generic`
 /// content level, no images, the account label shown, nothing from own
-/// accounts, and `subscribed` for `threads.notify`. The function has no
-/// precondition and never panics.
+/// accounts, and `subscribed` for `threads.notify`.
+///
+/// NT-23: the same holds of the two settings of NT-21 and NT-22. A failed
+/// read of either reports nothing, a value read is used as read, and an
+/// absent one takes its registered default: the text of an encrypted room
+/// shown (`notifications.show_encrypted_text`) and the room not named
+/// (`notifications.show_room`). The function has no precondition and never
+/// panics.
 pub fn settings_as_read(reads: NotifyReads, muted: bool, do_not_disturb: bool) -> (r: Option<
     AsRead,
 >)
     ensures
         r == spec_settings_as_read(reads, muted, do_not_disturb),
-        // NT-12. A failed read reports nothing, and nothing else does.
+        // NT-12, NT-23. A failed read reports nothing, and nothing else
+        // does.
         r is None <==> reads.enabled is Failed || reads.content is Failed || reads.images is Failed
             || reads.show_account is Failed || reads.from_own_accounts is Failed
-            || reads.threads_notify is Failed,
+            || reads.threads_notify is Failed || reads.encrypted_text is Failed
+            || reads.show_room is Failed,
         // NT-12. A value read is the value used.
         r matches Some(read) ==> {
             &&& (reads.enabled matches Read::Value(v) ==> read.settings.enabled == v)
@@ -485,6 +520,8 @@ pub fn settings_as_read(reads: NotifyReads, muted: bool, do_not_disturb: bool) -
             &&& (reads.from_own_accounts matches Read::Value(v) ==> read.settings.from_own_accounts
                 == v)
             &&& (reads.threads_notify matches Read::Value(v) ==> read.threads_notify == v)
+            &&& (reads.encrypted_text matches Read::Value(v) ==> read.settings.encrypted_text == v)
+            &&& (reads.show_room matches Read::Value(v) ==> read.settings.show_room == v)
             &&& read.settings.muted == muted
             &&& read.settings.do_not_disturb == do_not_disturb
         },
@@ -496,6 +533,8 @@ pub fn settings_as_read(reads: NotifyReads, muted: bool, do_not_disturb: bool) -
             &&& (reads.show_account is Absent ==> read.settings.show_account)
             &&& (reads.from_own_accounts is Absent ==> !read.settings.from_own_accounts)
             &&& (reads.threads_notify is Absent ==> read.threads_notify is Subscribed)
+            &&& (reads.encrypted_text is Absent ==> read.settings.encrypted_text)
+            &&& (reads.show_room is Absent ==> !read.settings.show_room)
         },
 {
     let enabled = read_or(reads.enabled, true);
@@ -520,6 +559,11 @@ pub fn settings_as_read(reads: NotifyReads, muted: bool, do_not_disturb: bool) -
                     images,
                     show_account,
                     from_own_accounts,
+                    // A stub (D77): the two settings of NT-23 are not read
+                    // here, and each holds one fixed value. The code and
+                    // its proof are the verus-prover's.
+                    encrypted_text: true,
+                    show_room: false,
                     muted,
                     do_not_disturb,
                 },
@@ -590,7 +634,8 @@ pub fn thread_rules_apply(in_thread: bool, room_active: Option<bool>, account_ac
 
 /// The text of a notification as it is posted.
 pub struct Posted {
-    /// The title: the labels of the accounts the notification names.
+    /// The title: the labels of the accounts the notification names, and
+    /// the room's name where it names its room.
     pub title: String,
     /// The body.
     pub body: String,
@@ -601,16 +646,32 @@ pub struct Posted {
 /// has for it, or `None` where it has none.
 ///
 /// NT-15: the title holds the label of each account the notification names
-/// with `label`, in the order named, separated by a comma and a space, and
-/// nothing else. The body is the notification's text, behind the sender's
-/// name and a colon exactly when the notification names the sender. So what
-/// is posted holds no more than the notification does (NT-2, NT-7). The
-/// function has no precondition and never panics.
+/// with `label`, in the order named, separated by a comma and a space. The
+/// body is the notification's text, behind the sender's name and a colon
+/// exactly when the notification names the sender. So what is posted holds
+/// no more than the notification does (NT-2, NT-7).
+///
+/// NT-24: where the notification names its room, the title holds the
+/// room's name too: alone where the title shows no label, and behind the
+/// labels, a colon and a space otherwise. Where it names none, the title is
+/// the labels and nothing else. The function has no precondition and never
+/// panics.
 pub fn posted_text(notification: &Notification<'_>, labels: &[Option<String>]) -> (posted: Posted)
     ensures
-        posted.title@ == spec_joined(
+        posted.title@ == spec_title(
+            spec_title_labels(notification@.accounts, labels@, notification@.accounts.len()),
+            notification@.room,
+        ),
+        // NT-15. Without a room the title is the labels and nothing else.
+        notification@.room is None ==> posted.title@ == spec_joined(
             spec_title_labels(notification@.accounts, labels@, notification@.accounts.len()),
         ),
+        // NT-24. A room with no label before it is the whole title.
+        notification@.room matches Some(name) ==> (spec_title_labels(
+            notification@.accounts,
+            labels@,
+            notification@.accounts.len(),
+        ).len() == 0 ==> posted.title@ == name),
         posted.body@ == spec_body(notification@.sender, notification@.text),
         notification@.sender is None ==> posted.body@ == notification@.text,
 {
@@ -795,10 +856,13 @@ pub proof fn lemma_nt14_an_invite_is_not_reported(synced: bool, state: ListState
 {
 }
 
-/// NT-11. A room whose encryption state is not known shows no message
-/// text: it counts as encrypted, and the notification of an event of a room
-/// that counts as encrypted carries the fixed text at every content level.
-pub proof fn lemma_nt11_an_unknown_room_shows_no_text(
+/// NT-11. A room whose encryption state is not known is read as an
+/// encrypted room: it counts as encrypted, and the notification of an event
+/// of a room that counts as encrypted carries the fixed text at every
+/// content level unless the context's `notifications.show_encrypted_text`
+/// is on (NT-21). Until 2026-12-12 the lemma was
+/// `lemma_nt11_an_unknown_room_shows_no_text`, and held without the setting.
+pub proof fn lemma_nt11_an_unknown_room_counts_as_encrypted(
     ev: EventModel,
     s: NotifySettings,
     already: Seq<Shown>,
@@ -810,16 +874,22 @@ pub proof fn lemma_nt11_an_unknown_room_shows_no_text(
         spec_counts_as_encrypted(RoomEncryption::Unknown),
         spec_counts_as_encrypted(RoomEncryption::Encrypted),
         !spec_counts_as_encrypted(RoomEncryption::NotEncrypted),
-        !(state is NotEncrypted) ==> spec_notification(ev, s, already).text == spec_fixed_text(),
+        !(state is NotEncrypted) && !s.encrypted_text ==> spec_notification(ev, s, already).text
+            == spec_fixed_text(),
         forall|level: ContentLevel|
-            !#[trigger] spec_shows_body(level, spec_counts_as_encrypted(RoomEncryption::Unknown)),
+            !#[trigger] spec_shows_body(
+                level,
+                spec_counts_as_encrypted(RoomEncryption::Unknown),
+                false,
+            ),
 {
     lemma_nt2_content(ev, s, already);
 }
 
-/// NT-12. Reading the settings: a failed read gives nothing; a value read
-/// is used as read; an absent setting takes its registered default, which
-/// for the content level is the least revealing one.
+/// NT-12, NT-23. Reading the settings: a failed read gives nothing; a value
+/// read is used as read; an absent setting takes its registered default,
+/// which for the content level is the least revealing one, for the text of
+/// an encrypted room is shown, and for the room's name is not shown.
 pub proof fn lemma_nt12_a_setting_as_read(reads: NotifyReads, muted: bool, do_not_disturb: bool)
     ensures
         forall|read: Read<bool>, default: bool|
@@ -830,18 +900,17 @@ pub proof fn lemma_nt12_a_setting_as_read(reads: NotifyReads, muted: bool, do_no
             }),
         reads.enabled is Failed || reads.content is Failed || reads.images is Failed
             || reads.show_account is Failed || reads.from_own_accounts is Failed
-            || reads.threads_notify is Failed ==> spec_settings_as_read(
+            || reads.threads_notify is Failed || reads.encrypted_text is Failed
+            || reads.show_room is Failed ==> spec_settings_as_read(
             reads,
             muted,
             do_not_disturb,
         ) is None,
         reads.enabled is Absent && reads.content is Absent && reads.images is Absent
             && reads.show_account is Absent && reads.from_own_accounts is Absent
-            && reads.threads_notify is Absent ==> spec_settings_as_read(
-            reads,
-            muted,
-            do_not_disturb,
-        ) == Some(
+            && reads.threads_notify is Absent && reads.encrypted_text is Absent
+            && reads.show_room is Absent ==> spec_settings_as_read(reads, muted, do_not_disturb)
+            == Some(
             AsRead {
                 settings: NotifySettings {
                     enabled: true,
@@ -849,12 +918,79 @@ pub proof fn lemma_nt12_a_setting_as_read(reads: NotifyReads, muted: bool, do_no
                     images: false,
                     show_account: true,
                     from_own_accounts: false,
+                    encrypted_text: true,
+                    show_room: false,
                     muted,
                     do_not_disturb,
                 },
                 threads_notify: ThreadNotify::Subscribed,
             },
         ),
+{
+}
+
+/// NT-23. The two settings of NT-21 and NT-22 as they were read, as a
+/// relation between reads that differ in those two alone. Whether anything
+/// is answered does not turn on their values. A value read is the value
+/// used, and nothing to read gives the defaults, the text of an encrypted
+/// room shown and the room not named. Nothing else of the answer changes
+/// with them. And a failed read of either gives nothing.
+pub proof fn lemma_nt23_the_two_settings_as_read(
+    reads: NotifyReads,
+    muted: bool,
+    do_not_disturb: bool,
+    text: bool,
+    room: bool,
+)
+    ensures
+        ({
+            let read = spec_settings_as_read(
+                NotifyReads {
+                    encrypted_text: Read::Value(text),
+                    show_room: Read::Value(room),
+                    ..reads
+                },
+                muted,
+                do_not_disturb,
+            );
+            let unset = spec_settings_as_read(
+                NotifyReads { encrypted_text: Read::Absent, show_room: Read::Absent, ..reads },
+                muted,
+                do_not_disturb,
+            );
+            &&& read is Some <==> unset is Some
+            &&& unset matches Some(b) ==> b.settings.encrypted_text && !b.settings.show_room
+            &&& read matches Some(a) ==> (unset matches Some(b) ==> a == AsRead {
+                settings: NotifySettings { encrypted_text: text, show_room: room, ..b.settings },
+                threads_notify: b.threads_notify,
+            })
+        }),
+        spec_settings_as_read(
+            NotifyReads { encrypted_text: Read::Failed, ..reads },
+            muted,
+            do_not_disturb,
+        ) is None,
+        spec_settings_as_read(
+            NotifyReads { show_room: Read::Failed, ..reads },
+            muted,
+            do_not_disturb,
+        ) is None,
+{
+}
+
+/// NT-24. The title with a room, in cases and in values. Without a room it
+/// is the labels joined, as NT-15 has it. A room with no label shown is the
+/// whole title, and a room behind labels follows them, a colon and a space.
+/// So two labels "work" and "home" and the room "Den" give
+/// "work, home: Den", and the room alone gives "Den".
+pub proof fn lemma_nt24_the_title_with_a_room(labels: Seq<Seq<char>>, name: Seq<char>)
+    ensures
+        spec_title(labels, None) == spec_joined(labels),
+        spec_title(Seq::empty(), Some(name)) == name,
+        labels.len() > 0 ==> spec_title(labels, Some(name)) == spec_joined(labels) + ": "@ + name,
+        spec_title(seq!["work"@, "home"@], Some("Den"@)) == "work, home: Den"@,
+        spec_title(Seq::empty(), Some("Den"@)) == "Den"@,
+        spec_title(seq!["work"@], None) == "work"@,
 {
 }
 

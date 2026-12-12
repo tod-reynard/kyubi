@@ -133,6 +133,9 @@ pub ghost struct WorkspaceModel {
     /// The context key of the start panel, which takes the place of the
     /// centre's last panel when it goes (D29).
     pub start: super::ContextKey,
+    /// LT-48: the profile of the window the workspace belongs to. It is
+    /// set when the workspace is made, and no edit changes it.
+    pub profile: super::ProfileRef,
     /// LT-10: every node ID that an edit of this workspace removed. None
     /// of them names a node again.
     pub retired: ISet<NodeId>,

@@ -53,7 +53,6 @@ mod restore;
 mod shape;
 mod tiling;
 mod trace;
-mod transfer;
 mod tree;
 mod util;
 mod weights;
@@ -68,12 +67,11 @@ pub use links::FilterPair;
 pub use load::LoadError;
 pub use model::{KindModel, LayoutModel, NodeModel, PanelInfoModel, Rect, WorkspaceModel};
 pub use open::{OpenKind, OpenPlan, OpenTarget};
-pub use profile::{AccountHome, ProfileError, ProfileRef, admits};
+pub use profile::{AccountHome, ProfileError, ProfileLoadError, ProfileRef, admits};
 pub use rects::{Area, GroupRect};
 pub use relocate::Plan;
 pub use restore::{SessionCase, SessionReport};
 pub use trace::CloseTrace;
-pub use transfer::{TransferItem, Transferred};
 pub use weights::normalize_weights;
 
 verus! {
@@ -567,6 +565,7 @@ pub struct Layout {
     next_panel: u64,
     resize_run: Option<NodeId>,
     start: ContextKey,
+    profile: ProfileRef,
     _retired: Ghost<ISet<NodeId>>,
 }
 
@@ -584,6 +583,7 @@ impl View for Layout {
             next_panel: self.next_panel as nat,
             resize_run: self.resize_run,
             start: self.start,
+            profile: self.profile,
             retired: self._retired@,
         }
     }
@@ -612,10 +612,12 @@ verus! {
 
 impl Layout {
     /// A workspace with one start panel in the centre, empty hidden docks
-    /// at their minimum sizes, no links and empty histories (LT-0).
-    pub fn single(start: ContextKey) -> (r: Layout)
+    /// at their minimum sizes, no links and empty histories (LT-0), for a
+    /// window of profile `profile` (LT-48).
+    pub fn single(start: ContextKey, profile: ProfileRef) -> (r: Layout)
         ensures
             model::is_single(r@, start),
+            r@.profile == profile,
     {
         let p = PanelId { raw: 0 };
         let facts = PanelFacts {
@@ -638,6 +640,7 @@ impl Layout {
             next_panel: 1,
             resize_run: None,
             start,
+            profile,
             _retired: Ghost(ISet::empty()),
         }
     }

@@ -9,10 +9,9 @@
 
 #[cfg(verus_only)]
 use crate::ids::{
-    delimited_ok, dns_name_ok, event_id_ok, ipv6_literal_ok, is_dns_char, is_ipv6_char,
-    is_server_byte, lemma_delimited_is_opaque, lemma_localpart_end_unique, lemma_server_name_bytes,
-    localpart_ends, mxc_uri_ok, opaque_ok, room_alias_ok, room_id_ok, server_name_ok,
-    user_id_acceptable,
+    delimited_ok, dns_name_ok, ipv6_literal_ok, is_dns_char, is_ipv6_char, is_server_byte,
+    lemma_delimited_is_opaque, lemma_localpart_end_unique, lemma_server_name_bytes, localpart_ends,
+    mxc_uri_ok, opaque_ok, room_alias_ok, room_id_has_domain, server_name_ok, user_id_acceptable,
 };
 use crate::ids::{digit, dns_char, mxc_longest, server_name_split};
 use vstd::prelude::*;
@@ -36,6 +35,22 @@ pub open spec fn encoded_ok(s: Seq<u8>, hi: u8, lo: u8) -> bool {
     &&& s[1] == hi
     &&& s[2] == lo
     &&& forall|k: int| 3 <= k < s.len() ==> is_segment_byte(#[trigger] s[k])
+}
+
+/// LR-9. A byte that ends the span of an opaque ID: a space, or a control
+/// byte (`0x00` to `0x1F`, and `0x7F`).
+pub open spec fn is_span_end(b: u8) -> bool {
+    b <= 0x20 || b == 0x7f
+}
+
+/// LR-9. The span of an opaque ID, which is an event ID or a room ID without
+/// a domain: `sigil` and one or more bytes, none of them a space or a control
+/// byte, in at most 255 bytes. It is the opaque form of [`crate::ids`] cut
+/// at the first such byte.
+pub open spec fn opaque_span_ok(s: Seq<u8>, sigil: u8) -> bool {
+    &&& 2 <= s.len() <= 255
+    &&& s[0] == sigil
+    &&& forall|k: int| 1 <= k < s.len() ==> !is_span_end(#[trigger] s[k])
 }
 
 /// A byte of an `access_token=` value: a visible ASCII byte that does not end
@@ -182,13 +197,16 @@ pub open spec fn name_at(s: Seq<u8>, known: Seq<Seq<u8>>, i: int, e: int) -> boo
 }
 
 /// What a kind other than `Server` matches: the kind's grammar of
-/// [`crate::ids`], or its percent-encoded form, or a secret pattern.
+/// [`crate::ids`], or its percent-encoded form, or a secret pattern. LR-9: of
+/// an opaque ID, which is an event ID or a room ID without a domain, the
+/// match is the span, which ends at the first space or control byte; a room
+/// ID with a domain keeps its grammar.
 pub open spec fn free_ok(kind: Kind, s: Seq<u8>) -> bool {
     match kind {
         Kind::User => user_id_acceptable(s) || encoded_ok(s, b'4', b'0'),
-        Kind::Room => room_id_ok(s) || encoded_ok(s, b'2', b'1'),
+        Kind::Room => room_id_has_domain(s) || opaque_span_ok(s, b'!') || encoded_ok(s, b'2', b'1'),
         Kind::Alias => room_alias_ok(s) || encoded_ok(s, b'2', b'3'),
-        Kind::Event => event_id_ok(s) || encoded_ok(s, b'2', b'4'),
+        Kind::Event => opaque_span_ok(s, b'$') || encoded_ok(s, b'2', b'4'),
         Kind::Mxc => mxc_uri_ok(s),
         Kind::Secret => secret_ok(s),
         Kind::Server => false,
@@ -639,18 +657,20 @@ fn longest_server_name(b: &[u8], start: usize, top: usize) -> (r: Option<usize>)
     None
 }
 
-/// The end of the longest text at `i` that is `sigil` and an opaque part in
-/// at most 255 bytes.
+/// LR-9. The end of the longest text at `i` that is `sigil` and one or more
+/// bytes, none of them a space or a control byte, in at most 255 bytes.
 fn longest_opaque(b: &[u8], i: usize, Ghost(sigil): Ghost<u8>) -> (r: Option<usize>)
     requires
         i < b@.len(),
         b@[i as int] == sigil,
     ensures
         r is None ==> forall|e: int|
-            i < e <= b@.len() ==> !opaque_ok(#[trigger] b@.subrange(i as int, e), sigil),
-        r matches Some(m) ==> i < m <= b@.len() && opaque_ok(b@.subrange(i as int, m as int), sigil)
-            && forall|e: int|
-            m < e <= b@.len() ==> !opaque_ok(#[trigger] b@.subrange(i as int, e), sigil),
+            i < e <= b@.len() ==> !opaque_span_ok(#[trigger] b@.subrange(i as int, e), sigil),
+        r matches Some(m) ==> i < m <= b@.len() && opaque_span_ok(
+            b@.subrange(i as int, m as int),
+            sigil,
+        ) && forall|e: int|
+            m < e <= b@.len() ==> !opaque_span_ok(#[trigger] b@.subrange(i as int, e), sigil),
 {
     let len = b.len();
     let limit = if len - i > 255 {
@@ -1323,6 +1343,132 @@ pub proof fn lemma_lr8_no_names_no_server_match(s: Seq<u8>, i: int, e: int, fres
     ensures
         !server_at(s, Seq::<Seq<u8>>::empty(), i, e, fresh),
         !match_at(s, Seq::<Seq<u8>>::empty(), i, e, Kind::Server, fresh),
+{
+}
+
+/// LR-9. What the span of an opaque ID is, in bytes: its sigil, then one to
+/// 254 bytes, each above `0x20` and none of them `0x7F`. A span is an ID of
+/// the opaque form of [`crate::ids`]; such an ID that holds no space and no
+/// control byte is a span whole; and one whose second byte is neither starts
+/// with a span. A space, NUL, a tab, a line feed, `0x1F` and `0x7F` end a
+/// span; `!`, `~`, `0x80` and `0xFF` do not.
+pub proof fn lemma_lr9_what_an_opaque_span_is(s: Seq<u8>, sigil: u8)
+    ensures
+        opaque_span_ok(s, sigil) <==> 2 <= s.len() <= 255 && s[0] == sigil && forall|k: int|
+            1 <= k < s.len() ==> (#[trigger] s[k]) > 0x20 && s[k] != 0x7f,
+        opaque_span_ok(s, sigil) ==> opaque_ok(s, sigil),
+        opaque_ok(s, sigil) && (forall|k: int|
+            1 <= k < s.len() ==> (#[trigger] s[k]) > 0x20 && s[k] != 0x7f) ==> opaque_span_ok(
+            s,
+            sigil,
+        ),
+        opaque_ok(s, sigil) && s[1] > 0x20 && s[1] != 0x7f ==> opaque_span_ok(
+            s.subrange(0, 2),
+            sigil,
+        ),
+        is_span_end(0x20) && is_span_end(0x00) && is_span_end(0x09) && is_span_end(0x0a)
+            && is_span_end(0x1f) && is_span_end(0x7f),
+        !is_span_end(0x21) && !is_span_end(0x7e) && !is_span_end(0x80) && !is_span_end(0xff),
+{
+}
+
+/// LR-9. Where the span of an opaque ID ends. At a `$`, and at a `!` where
+/// no room ID with a domain starts, the kind has a match exactly when the
+/// next byte is neither a space nor a control byte, so each `$x` and each
+/// `!x` starts a span. The longest match runs up to the first space or
+/// control byte, the end of the value or 255 bytes, whichever comes first.
+pub proof fn lemma_lr9_where_an_opaque_span_ends(
+    s: Seq<u8>,
+    known: Seq<Seq<u8>>,
+    i: int,
+    kind: Kind,
+    fresh: bool,
+    r: Option<usize>,
+)
+    requires
+        0 <= i < s.len(),
+        kind_longest(s, known, i, kind, fresh, r),
+        (kind is Event && s[i] == b'$') || (kind is Room && s[i] == b'!' && forall|e: int|
+            i < e <= s.len() ==> !room_id_has_domain(#[trigger] s.subrange(i, e))),
+    ensures
+        r is Some <==> i + 1 < s.len() && s[i + 1] > 0x20 && s[i + 1] != 0x7f,
+        r matches Some(m) ==> {
+            &&& i + 2 <= m <= s.len()
+            &&& m <= i + 255
+            &&& forall|k: int| i < k < m ==> (#[trigger] s[k]) > 0x20 && s[k] != 0x7f
+            &&& m == s.len() || m == i + 255 || s[m as int] <= 0x20 || s[m as int] == 0x7f
+        },
+{
+}
+
+/// LR-9. What a match of kind `room` and of kind `event` is, in cases. A
+/// room ID with a domain keeps its grammar: it is a match whatever bytes its
+/// localpart holds, a space among them, as a user ID and a room alias are of
+/// theirs. So the longest match of kind `room` at a position is no shorter
+/// than the room ID with a domain that starts there, and no shorter than the
+/// span of an opaque ID that starts there.
+pub proof fn lemma_lr9_a_room_id_with_a_domain_is_a_match(
+    s: Seq<u8>,
+    known: Seq<Seq<u8>>,
+    i: int,
+    e: int,
+    fresh: bool,
+    m: usize,
+)
+    requires
+        0 <= i < e <= s.len(),
+        kind_longest(s, known, i, Kind::Room, fresh, Some(m)),
+    ensures
+        free_at(s, i, e, Kind::Room) <==> room_id_has_domain(s.subrange(i, e)) || opaque_span_ok(
+            s.subrange(i, e),
+            b'!',
+        ) || encoded_ok(s.subrange(i, e), b'2', b'1'),
+        free_at(s, i, e, Kind::Event) <==> opaque_span_ok(s.subrange(i, e), b'$') || encoded_ok(
+            s.subrange(i, e),
+            b'2',
+            b'4',
+        ),
+        room_id_has_domain(s.subrange(i, e)) ==> e <= m,
+        opaque_span_ok(s.subrange(i, e), b'!') ==> e <= m,
+{
+}
+
+/// LR-9 in values. In `see !abc now` the room span at the `!` is `!abc`. In
+/// `$a b` the event span is `$a`. No room span starts at the `!` of `! x`,
+/// and no event span at the `$` of a `$`, a tab and `x`. A byte above `0x7F`
+/// belongs to a span: of a `$`, the two bytes of `é` and a space, the span
+/// is the first three bytes. And `0x7F` ends a span: of `!a`, `0x7F` and
+/// `b`, it is `!a`.
+pub proof fn lemma_lr9_spans_in_values()
+    ensures
+        ({
+            let s = seq![b's', b'e', b'e', b' ', b'!', b'a', b'b', b'c', b' ', b'n', b'o', b'w'];
+            &&& free_at(s, 4, 8, Kind::Room)
+            &&& forall|e: int| e > 8 ==> !#[trigger] free_at(s, 4, e, Kind::Room)
+        }),
+        ({
+            let s = seq![b'$', b'a', b' ', b'b'];
+            &&& free_at(s, 0, 2, Kind::Event)
+            &&& forall|e: int| e > 2 ==> !#[trigger] free_at(s, 0, e, Kind::Event)
+        }),
+        ({
+            let s = seq![b'!', b' ', b'x'];
+            forall|e: int| !#[trigger] free_at(s, 0, e, Kind::Room)
+        }),
+        ({
+            let s = seq![b'$', 0x09u8, b'x'];
+            forall|e: int| !#[trigger] free_at(s, 0, e, Kind::Event)
+        }),
+        ({
+            let s = seq![b'$', 0xc3u8, 0xa9u8, b' '];
+            &&& free_at(s, 0, 3, Kind::Event)
+            &&& forall|e: int| e > 3 ==> !#[trigger] free_at(s, 0, e, Kind::Event)
+        }),
+        ({
+            let s = seq![b'!', b'a', 0x7fu8, b'b'];
+            &&& free_at(s, 0, 2, Kind::Room)
+            &&& forall|e: int| e > 2 ==> !#[trigger] free_at(s, 0, e, Kind::Room)
+        }),
 {
 }
 

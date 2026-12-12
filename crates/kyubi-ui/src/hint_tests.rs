@@ -20,15 +20,19 @@ fn letters(text: &str) -> Vec<u32> {
     text.chars().map(u32::from).collect()
 }
 
-/// Targets at places that repeat rows, columns and whole corners.
+/// Targets at places that repeat rows, columns and whole corners. Each is
+/// 20 pixels high and the rows are 25 apart, so no two rows overlap and the
+/// order by top and left edge is the order by rows too (KT-19).
 fn targets(count: usize) -> Vec<HintTarget> {
     (0..count)
         .map(|n| {
             let n = i64::try_from(n).expect("a small count");
+            let top = (n * 11) % 4 * 25;
             HintTarget {
                 id: 1000 + u64::try_from(n).expect("not negative"),
                 left: (n * 37) % 5 * 40 - 60,
-                top: (n * 11) % 4 * 25,
+                top,
+                bottom: top + 20,
             }
         })
         .collect()

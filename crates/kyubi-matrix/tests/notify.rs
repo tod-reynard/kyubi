@@ -51,11 +51,14 @@ fn event() -> EventFacts<'static> {
         thread: None,
         sender_name: SENDER,
         body: BODY,
+        room_name: "",
     }
 }
 
 /// The defaults of configuration.md: enabled, `generic`, no images, the
-/// account label shown, nothing from own accounts.
+/// account label shown, nothing from own accounts, and of the two settings
+/// of 2026-12-12 (NT-23): the text of an encrypted room shown, the room not
+/// named.
 fn defaults() -> NotifySettings {
     NotifySettings {
         enabled: true,
@@ -63,6 +66,8 @@ fn defaults() -> NotifySettings {
         images: false,
         show_account: true,
         from_own_accounts: false,
+        encrypted_text: true,
+        show_room: false,
         muted: false,
         do_not_disturb: false,
     }
@@ -176,8 +181,11 @@ fn nt2_content_follows_the_level_and_encryption() {
                 encrypted,
                 ..event()
             };
+            // The table is of the rule before NT-21, which is NT-21 with
+            // `notifications.show_encrypted_text` off.
             let s = NotifySettings {
                 content,
+                encrypted_text: false,
                 ..defaults()
             };
             let n = shown(decide_notification(&ev, s, &OWN, &[]));
@@ -671,8 +679,11 @@ fn nt11_a_room_of_unknown_encryption_counts_as_encrypted() {
             encrypted: counts_as_encrypted(RoomEncryption::Unknown),
             ..event()
         };
+        // With `notifications.show_encrypted_text` off: the rule before
+        // NT-21.
         let s = NotifySettings {
             content: level,
+            encrypted_text: false,
             ..defaults()
         };
         let n = shown(decide_notification(&ev, s, &OWN, &[]));
@@ -689,6 +700,8 @@ fn absent() -> NotifyReads {
         show_account: Read::Absent,
         from_own_accounts: Read::Absent,
         threads_notify: Read::Absent,
+        encrypted_text: Read::Absent,
+        show_room: Read::Absent,
     }
 }
 
@@ -717,6 +730,10 @@ fn nt12_an_unread_setting_reports_nothing_and_an_absent_one_takes_its_default() 
         show_account: Read::Value(false),
         from_own_accounts: Read::Value(true),
         threads_notify: Read::Value(ThreadNotify::Mentions),
+        // The two settings of NT-23 are read as their defaults here: the
+        // test of the two is a TODO.md item.
+        encrypted_text: Read::Value(true),
+        show_room: Read::Value(false),
     };
     let read = settings_as_read(all, false, false).expect("every setting read");
     assert_eq!(
@@ -727,6 +744,8 @@ fn nt12_an_unread_setting_reports_nothing_and_an_absent_one_takes_its_default() 
             images: true,
             show_account: false,
             from_own_accounts: true,
+            encrypted_text: true,
+            show_room: false,
             muted: false,
             do_not_disturb: false,
         }
@@ -1140,6 +1159,7 @@ mod facts {
                 thread: facts.thread,
                 sender_name: &facts.sender_name,
                 body: &facts.body,
+                room_name: "",
             };
             let answer = decide_notification(&event, facts.settings, &facts.own, &[]);
             assert_eq!(

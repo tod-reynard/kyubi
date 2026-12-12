@@ -88,6 +88,15 @@ impl fmt::Debug for crate::layout::BackgroundPlan {
     }
 }
 
+impl fmt::Debug for crate::layout::ProfileLoadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::OtherProfile => f.write_str("OtherProfile"),
+            Self::Load(e) => f.debug_tuple("Load").field(e).finish(),
+        }
+    }
+}
+
 impl fmt::Debug for Axis {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
@@ -852,25 +861,6 @@ impl fmt::Debug for crate::layout::GroupRect {
     }
 }
 
-impl fmt::Debug for crate::layout::TransferItem {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Panel(panel) => f.debug_tuple("Panel").field(panel).finish(),
-            Self::Group(group) => f.debug_tuple("Group").field(group).finish(),
-        }
-    }
-}
-
-impl fmt::Debug for crate::layout::Transferred {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Transferred")
-            .field("panels", &self.panels)
-            .field("group", &self.group)
-            .field("lost_thread_place", &self.lost_thread_place)
-            .finish()
-    }
-}
-
 impl fmt::Debug for crate::layout::LoadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
@@ -1222,6 +1212,8 @@ impl fmt::Debug for crate::egress::MediaItem {
             .field("join_rule", &self.join_rule)
             .field("membership", &self.membership)
             .field("kind", &self.kind)
+            .field("own_server", &self.own_server)
+            .field("other_servers", &self.other_servers)
             .field("clicked", &self.clicked)
             .finish()
     }
@@ -1434,6 +1426,7 @@ impl fmt::Debug for crate::keys::HintTarget {
             .field("id", &self.id)
             .field("left", &self.left)
             .field("top", &self.top)
+            .field("bottom", &self.bottom)
             .finish()
     }
 }
@@ -2003,6 +1996,7 @@ impl fmt::Debug for crate::egress::HopRefusals {
         f.debug_struct("HopRefusals")
             .field("unsplit", &self.unsplit)
             .field("downgrade", &self.downgrade)
+            .field("off_onion", &self.off_onion)
             .field("other_host", &self.other_host)
             .field("too_many", &self.too_many)
             .finish()
@@ -3596,6 +3590,7 @@ impl fmt::Debug for crate::notify::EventFacts<'_> {
             .field("thread", &self.thread)
             .field("sender_name", &self.sender_name.len())
             .field("body", &self.body.len())
+            .field("room_name", &self.room_name.len())
             .finish()
     }
 }
@@ -3608,6 +3603,8 @@ impl fmt::Debug for crate::notify::NotifySettings {
             .field("images", &self.images)
             .field("show_account", &self.show_account)
             .field("from_own_accounts", &self.from_own_accounts)
+            .field("encrypted_text", &self.encrypted_text)
+            .field("show_room", &self.show_room)
             .field("muted", &self.muted)
             .field("do_not_disturb", &self.do_not_disturb)
             .finish()
@@ -3643,6 +3640,8 @@ impl fmt::Debug for crate::notify::Shown {
             .field("content", &self.content)
             .field("images", &self.images)
             .field("show_account", &self.show_account)
+            .field("encrypted_text", &self.encrypted_text)
+            .field("show_room", &self.show_room)
             .finish()
     }
 }
@@ -3653,6 +3652,7 @@ impl fmt::Debug for crate::notify::Notification<'_> {
             .field("accounts", &self.accounts)
             .field("sender", &self.sender.map(str::len))
             .field("text", &self.text.len())
+            .field("room", &self.room.map(str::len))
             .field("image", &self.image)
             .field("opens", &self.opens)
             .field("record", &self.record)
@@ -3759,6 +3759,8 @@ impl fmt::Debug for crate::notify::NotifyReads {
             .field("show_account", &self.show_account)
             .field("from_own_accounts", &self.from_own_accounts)
             .field("threads_notify", &self.threads_notify)
+            .field("encrypted_text", &self.encrypted_text)
+            .field("show_room", &self.show_room)
             .finish()
     }
 }

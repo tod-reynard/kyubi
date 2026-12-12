@@ -13,7 +13,7 @@ use std::fmt::Write as _;
 
 use kyubi_core::layout::{
     Axis, ContextKey, Dest, Direction, Layout, NodeId, NodeView, PanelAccounts, PanelFacts,
-    PanelId, PanelRole, Region, Side, Visibility,
+    PanelId, PanelRole, ProfileRef, Region, Side, Visibility,
 };
 use proptest::prelude::*;
 
@@ -274,7 +274,7 @@ proptest! {
 
     #[test]
     fn edits_keep_the_layout_sound(ops in proptest::collection::vec(op(), 1..40)) {
-        let mut layout = Layout::single(ContextKey::new(START));
+        let mut layout = Layout::single(ContextKey::new(START), ProfileRef::new(0));
         for op in &ops {
             let before = picture(&layout);
             let count_before = placement(&layout).len();
@@ -315,7 +315,7 @@ proptest! {
 
 #[test]
 fn single_has_one_start_panel_in_the_centre() {
-    let layout = Layout::single(ContextKey::new(START));
+    let layout = Layout::single(ContextKey::new(START), ProfileRef::new(0));
     let placed = placement(&layout);
     assert_eq!(placed.len(), 1);
     let (region, _) = placed.values().next().unwrap()[0];
@@ -329,7 +329,7 @@ fn single_has_one_start_panel_in_the_centre() {
 
 #[test]
 fn closing_the_last_centre_panel_leaves_a_start_panel() {
-    let mut layout = Layout::single(ContextKey::new(START));
+    let mut layout = Layout::single(ContextKey::new(START), ProfileRef::new(0));
     let g = layout.focus();
     let log = layout.insert(facts(5), g, 0).unwrap();
     // Inserting replaced the start panel (WF-10).
@@ -347,7 +347,7 @@ fn closing_the_last_centre_panel_leaves_a_start_panel() {
 
 #[test]
 fn split_refuses_a_start_panel_and_moves_lose_nothing() {
-    let mut layout = Layout::single(ContextKey::new(START));
+    let mut layout = Layout::single(ContextKey::new(START), ProfileRef::new(0));
     let g = layout.focus();
     let start_facts = PanelFacts {
         context: ContextKey::new(START),
@@ -400,7 +400,7 @@ fn tabs(layout: &Layout, group: NodeId) -> Vec<PanelId> {
 /// is focused, and nothing is made. No link is made.
 #[test]
 fn a_thread_tab_takes_the_place_of_the_timelines_earlier_one() {
-    let mut layout = Layout::single(ContextKey::new(START));
+    let mut layout = Layout::single(ContextKey::new(START), ProfileRef::new(0));
     let g = layout.focus();
     let room = layout.insert(timeline(10), g, 0).unwrap();
     let other = layout.insert(facts(5), g, 1).unwrap();
@@ -439,7 +439,7 @@ fn a_thread_tab_takes_the_place_of_the_timelines_earlier_one() {
 /// and a refused open changes nothing (LT-2).
 #[test]
 fn a_thread_tab_needs_a_live_timeline() {
-    let mut layout = Layout::single(ContextKey::new(START));
+    let mut layout = Layout::single(ContextKey::new(START), ProfileRef::new(0));
     let g = layout.focus();
     let log = layout.insert(facts(5), g, 0).unwrap();
     let before = picture(&layout);
@@ -456,7 +456,7 @@ fn a_thread_tab_needs_a_live_timeline() {
 /// open does, in the centre, so nothing enters a dock without a link.
 #[test]
 fn a_docked_timelines_thread_tab_stays_out_of_the_dock() {
-    let mut layout = Layout::single(ContextKey::new(START));
+    let mut layout = Layout::single(ContextKey::new(START), ProfileRef::new(0));
     let g = layout.focus();
     let log = layout.insert(facts(5), g, 0).unwrap();
     let room = layout.insert(timeline(10), g, 1).unwrap();

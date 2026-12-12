@@ -471,6 +471,8 @@ fn reads(answer: &Reads<'_>) -> NotifyReads {
                 show_account: SettingRead::Absent,
                 from_own_accounts: SettingRead::Absent,
                 threads_notify: SettingRead::Absent,
+                encrypted_text: SettingRead::Absent,
+                show_room: SettingRead::Absent,
             };
         }
         Reads::Gone => {
@@ -481,6 +483,8 @@ fn reads(answer: &Reads<'_>) -> NotifyReads {
                 show_account: SettingRead::Failed,
                 from_own_accounts: SettingRead::Failed,
                 threads_notify: SettingRead::Failed,
+                encrypted_text: SettingRead::Failed,
+                show_room: SettingRead::Failed,
             };
         }
         Reads::Answered(values) => values,
@@ -506,6 +510,12 @@ fn reads(answer: &Reads<'_>) -> NotifyReads {
                 _ => SettingRead::Failed,
             },
         },
+        // TODO (TODO.md, "The owner's answers of 2026-12-12 in the core and
+        // the shell"): `notifications.show_encrypted_text` and
+        // `notifications.show_room` are not in the lookup yet, so each is
+        // absent here and takes its default (NT-23).
+        encrypted_text: SettingRead::Absent,
+        show_room: SettingRead::Absent,
     }
 }
 

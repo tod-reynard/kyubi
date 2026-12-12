@@ -787,6 +787,7 @@ impl Layout {
                 Ok(l) => {
                     &&& shape_post(self@.now, l@.now, self@.next_panel, l@.next_panel, self@.start)
                     &&& fresh(l@, self@.start)
+                    &&& l@.profile == self@.profile
                 },
                 Err(e) => e is Exhausted,
             },
@@ -808,6 +809,7 @@ impl Layout {
                     next_panel,
                     resize_run: None,
                     start: self.start,
+                    profile: self.profile,
                     _retired: Ghost(ISet::empty()),
                 },
             ),

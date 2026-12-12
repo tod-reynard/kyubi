@@ -28,7 +28,7 @@ use super::util::{get, vec_copy};
 use super::util::{keep, lemma_keep_step};
 #[cfg(verus_only)]
 use super::*;
-use super::{ContextKey, Layout, Region};
+use super::{ContextKey, Layout, ProfileRef, Region};
 use vstd::prelude::*;
 
 verus! {
@@ -716,8 +716,10 @@ fn merge(d: &LayoutDesc, f: &LayoutDesc, mask: (bool, bool, bool, bool), plain: 
     out
 }
 
-/// A workspace with the arrangement `arena` and empty histories.
-fn fresh_layout(arena: Arena, next_panel: u64, start: ContextKey) -> (l: Layout)
+/// A workspace of profile `profile` with the arrangement `arena` and empty
+/// histories.
+fn fresh_layout(arena: Arena, next_panel: u64, start: ContextKey, profile: ProfileRef) -> (l:
+    Layout)
     requires
         arena.repr_ok(),
         arena@.wf(),
@@ -726,6 +728,7 @@ fn fresh_layout(arena: Arena, next_panel: u64, start: ContextKey) -> (l: Layout)
         l@.now == arena@,
         l@.next_panel == next_panel,
         fresh(l@, start),
+        l@.profile == profile,
 {
     Layout {
         arena,
@@ -737,6 +740,7 @@ fn fresh_layout(arena: Arena, next_panel: u64, start: ContextKey) -> (l: Layout)
         next_panel,
         resize_run: None,
         start,
+        profile,
         _retired: Ghost(ISet::empty()),
     }
 }
@@ -995,13 +999,20 @@ impl Layout {
     /// The report names the case, the rejected regions with the reason each
     /// check gave, and every link, focus-history entry and thread mark of
     /// the session that was dropped. No repair is made without it.
-    pub fn restore_session(d: &LayoutDesc, fallback: &LayoutDesc, start: ContextKey) -> (r: (
-        Layout,
-        SessionReport,
-    ))
+    ///
+    /// The workspace is of profile `profile` (LT-48). No panel is asked
+    /// about: [`Layout::restore_session_within`] is this loader behind the
+    /// profile check (LT-50).
+    pub fn restore_session(
+        d: &LayoutDesc,
+        fallback: &LayoutDesc,
+        start: ContextKey,
+        profile: ProfileRef,
+    ) -> (r: (Layout, SessionReport))
         ensures
             session_restored(r.0@, r.1.case, r.1.rejected@, d@, fallback@, start),
             reported(r.1, d@, fallback@),
+            r.0@.profile == profile,
     {
         hide(merged);
         hide(desc_wf);
@@ -1022,32 +1033,35 @@ impl Layout {
                 focus_dropped: false,
                 cleared_marks: Vec::new(),
             };
-            return (fresh_layout(arena, next, start), rep);
+            return (fresh_layout(arena, next, start, profile), rep);
         }
         let (mask, rejected) = region_checks(d, fallback);
         if mask.0 || mask.1 || mask.2 || mask.3 {
             let main = merge(d, fallback, mask, false);
             if let Ok((arena, next)) = Arena::load(&main) {
                 let rep = report(SessionCase::Merged, rejected, d, mask, false);
-                return (fresh_layout(arena, next, start), rep);
+                return (fresh_layout(arena, next, start, profile), rep);
             }
             let plain = merge(d, fallback, mask, true);
             if let Ok((arena, next)) = Arena::load(&plain) {
                 let rep = report(SessionCase::Plain, rejected, d, mask, true);
-                (fresh_layout(arena, next, start), rep)
+                (fresh_layout(arena, next, start, profile), rep)
             } else {
                 proof {
                     // The plain merge is the last check that passed.
                     lemma_lt37_passing_regions_are_sound_together(d@, fallback@);
                     assert(false);
                 }
-                (Layout::single(start), report(SessionCase::Start, rejected, d, none, true))
+                (
+                    Layout::single(start, profile),
+                    report(SessionCase::Start, rejected, d, none, true),
+                )
             }
         } else if let Ok((arena, next)) = Arena::load(fallback) {
             let rep = report(SessionCase::Fallback, rejected, d, none, true);
-            (fresh_layout(arena, next, start), rep)
+            (fresh_layout(arena, next, start, profile), rep)
         } else {
-            (Layout::single(start), report(SessionCase::Start, rejected, d, none, true))
+            (Layout::single(start, profile), report(SessionCase::Start, rejected, d, none, true))
         }
     }
 }

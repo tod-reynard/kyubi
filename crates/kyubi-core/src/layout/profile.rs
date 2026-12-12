@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Profiles hold accounts (D37): the edits that bring a panel into a
-//! window never bring an account's panel into a window of another profile
-//! (LT-44 to LT-46).
+//! Profiles hold accounts (D37, D79): a workspace holds its window's
+//! profile, and the edits and loaders that add a panel add no account's
+//! panel to a workspace of another profile (LT-44 to LT-46 and LT-48 to
+//! LT-51).
 //!
 //! A window belongs to one profile and shows only that profile's accounts.
 //! The layout sees an account as an [`AcctRef`] and a profile as a
@@ -13,40 +14,67 @@
 //! panel that names no account or all of them, anywhere, since "all
 //! accounts" in a window means all accounts of its profile.
 //!
-//! [`Layout::open_within`] and [`Layout::transfer_within`] are `open` and
-//! `transfer` behind that check: they refuse with
-//! [`ProfileError::OtherProfile`] and change nothing when a panel they
-//! would make or move is not admitted, and otherwise do exactly what `open`
-//! and `transfer` do. `transfer_within` is the only public way to move a
-//! panel between windows.
+//! A [`Layout`] holds the profile of its window from the moment it is made
+//! (LT-48), and no edit changes it. No edit moves a panel from one
+//! workspace to another: the `transfer` of LT-25 is withdrawn (D79).
 //!
-//! The lemmas of LT-45 say what that buys over a run: an `open` or a
-//! `transfer` names no account its workspace did not name before, apart
-//! from those of the panels it was handed, so a workspace that holds only
+//! The checked edits ([`Layout::open_within`], [`Layout::insert_within`],
+//! [`Layout::split_within`], [`Layout::replace_context_within`] and
+//! [`Layout::open_thread_tab_within`]) are `open`, `insert`, `split`,
+//! `replace_context` and `open_thread_tab` behind that check, read against
+//! the workspace's own profile: they refuse with
+//! [`ProfileError::OtherProfile`] and change nothing when the panel they
+//! would make is not admitted, and otherwise do exactly what the edit does
+//! (LT-49). The checked loaders ([`Layout::from_nested_within`],
+//! [`Layout::prune_within`], [`Layout::apply_layout_within`] and
+//! [`Layout::restore_session_within`]) are the loaders followed by the
+//! check of what they made: they give no workspace, with
+//! [`ProfileLoadError::OtherProfile`], when the workspace the loader makes
+//! holds a panel that is not admitted (LT-50).
+//!
+//! The lemmas of LT-45, LT-49 and LT-51 say what that buys over a run: a
+//! checked edit names no account its workspace did not name before, apart
+//! from the one of the panel it was handed, so a workspace that holds only
 //! its profile's accounts (in its panels, its closed-panel and jump lists
-//! and what undo or redo could bring back) still does after an admitted
-//! edit. LT-46 says the same of `close_account` once an account has moved
-//! to another profile. These lemmas are stated over the contracts of
-//! `open`, `transfer` and `close_account` as those functions give them, and
-//! nothing else in the crate depends on them.
+//! and what undo or redo could bring back) still does after it; and a
+//! workspace a checked loader gives holds only its profile's accounts.
+//! LT-46 says the same of `close_account` once an account has moved to
+//! another profile. These lemmas are stated over the contracts of the
+//! edits as those functions give them, and nothing else in the crate
+//! depends on them. They hold of a workspace that is edited through the
+//! checked forms: the unchecked edits and loaders are still public
+//! (TODO.md, "The owner's answers to Q145 and Q195 in the core and the
+//! shell").
 #[cfg(verus_only)]
 use super::account::*;
 #[cfg(verus_only)]
+use super::desc::*;
+#[cfg(verus_only)]
 use super::edit::*;
 #[cfg(verus_only)]
+use super::history::*;
+#[cfg(verus_only)]
+use super::load::*;
+#[cfg(verus_only)]
 use super::model::*;
+#[cfg(verus_only)]
+use super::moves::*;
 #[cfg(verus_only)]
 use super::open::*;
 #[cfg(verus_only)]
 use super::ops::*;
 #[cfg(verus_only)]
-use super::transfer::*;
-use super::transfer::{TransferItem, Transferred};
+use super::restore::*;
+#[cfg(verus_only)]
+use super::tree::*;
 #[cfg(verus_only)]
 use super::util::*;
 #[cfg(verus_only)]
 use super::*;
-use super::{AcctRef, Dest, EditError, Layout, OpenKind, PanelAccounts, PanelFacts, PanelId};
+use super::{
+    AcctRef, Axis, ContextKey, EditError, Layout, LayoutDesc, LoadError, NodeId, OpenKind,
+    PanelAccounts, PanelFacts, PanelId, PanelRef, SessionReport, Side,
+};
 use vstd::prelude::*;
 
 verus! {
@@ -98,7 +126,8 @@ pub open spec fn spec_names(w: WorkspaceModel, a: AcctRef) -> bool {
 }
 
 /// LT-45. The workspace of a window of profile `window` holds only that
-/// profile's accounts: every account it names is at home there.
+/// profile's accounts: every account it names is at home there. Since
+/// LT-48 the profile asked about is the workspace's own, `w.profile`.
 pub open spec fn spec_confined(
     w: WorkspaceModel,
     homes: Seq<AccountHome>,
@@ -107,14 +136,60 @@ pub open spec fn spec_confined(
     forall|a: AcctRef| #[trigger] spec_names(w, a) ==> spec_at_home(homes, a, window)
 }
 
-/// LT-45. One of the panels `item` names in arrangement `m` is bound to
-/// account `a`.
-pub open spec fn item_names(m: LayoutModel, item: TransferItem, a: AcctRef) -> bool {
-    exists|i: int|
-        0 <= i < item_panels(m, item).len() && bound_to(
-            m.info[#[trigger] item_panels(m, item)[i]].facts,
-            a,
+/// LT-50. Every panel of arrangement `m` may be in a window of profile
+/// `window`.
+pub open spec fn arrangement_admitted(
+    m: LayoutModel,
+    homes: Seq<AccountHome>,
+    window: ProfileRef,
+) -> bool {
+    forall|q: PanelId| #[trigger]
+        m.info.contains_key(q) ==> spec_admits(homes, window, m.info[q].facts.accounts)
+}
+
+/// LT-50. Every panel in the tables of description `d` may be in a window
+/// of profile `window`.
+pub open spec fn desc_admitted(d: LayoutSpec, homes: Seq<AccountHome>, window: ProfileRef) -> bool {
+    forall|r: Region, i: int|
+        0 <= i < region_desc(d, r).panels.len() ==> spec_admits(
+            homes,
+            window,
+            (#[trigger] region_desc(d, r).panels[i]).facts.accounts,
         )
+}
+
+/// LT-50. Every panel of description `d` that `unavailable` does not prune
+/// may be in a window of profile `window`.
+pub open spec fn pruned_admitted(
+    d: LayoutSpec,
+    unavailable: Seq<PanelRef>,
+    homes: Seq<AccountHome>,
+    window: ProfileRef,
+) -> bool {
+    forall|q: PanelId| #[trigger]
+        described(d).info.contains_key(q) && !pruned_upto(
+            d,
+            described(d),
+            unavailable,
+            unavailable.len() as int,
+            q,
+        ) ==> spec_admits(homes, window, described(d).info[q].facts.accounts)
+}
+
+/// LT-49. The answer of a checked edit is the profile's refusal.
+pub open spec fn is_other_profile<T>(r: Result<T, ProfileError>) -> bool {
+    match r {
+        Err(ProfileError::OtherProfile) => true,
+        _ => false,
+    }
+}
+
+/// LT-50. The answer of a checked loader is the profile's refusal.
+pub open spec fn load_is_other_profile<T>(r: Result<T, ProfileLoadError>) -> bool {
+    match r {
+        Err(ProfileLoadError::OtherProfile) => true,
+        _ => false,
+    }
 }
 
 /// What `open(from, facts, kind)` leaves when it succeeds and returns `p`,
@@ -138,52 +213,92 @@ pub open spec fn open_contract(
     })
 }
 
-/// What `transfer(item, to, dest)` leaves in the source `s2` and the
-/// destination `d2` when it succeeds, as `transfer` states it (LT-25):
-/// `panels` are the old and new IDs it returns, `group` the destination's
-/// group, and `lost_thread_place` its flag.
-pub open spec fn transfer_contract(
-    s: WorkspaceModel,
-    d: WorkspaceModel,
-    s2: WorkspaceModel,
-    d2: WorkspaceModel,
-    item: TransferItem,
-    dest: Dest,
-    panels: Seq<(PanelId, PanelId)>,
+/// What `insert(facts, group, index)` leaves when it succeeds and returns
+/// `p`, as `insert` states it (LT-3).
+pub open spec fn insert_contract(
+    w: WorkspaceModel,
+    w2: WorkspaceModel,
+    facts: PanelFacts,
     group: NodeId,
-    lost_thread_place: bool,
+    index: int,
+    p: PanelId,
 ) -> bool {
-    let olds = item_panels(s.now, item);
-    let news = new_ids(panels);
-    let facts = facts_seq(s.now, olds);
-    &&& item_ok(s.now, item)
-    &&& panels.len() == olds.len()
-    &&& forall|i: int| 0 <= i < olds.len() ==> (#[trigger] panels[i]).0 == olds[i]
-    &&& closed_set_post(
-        s.now,
-        s2.now,
-        olds,
-        item_region(s.now, item),
-        s.next_panel,
-        s2.next_panel,
-        s.start,
-    )
-    &&& arrived(d.now, d2.now, facts, news, group, d.next_panel)
-    &&& (item matches TransferItem::Group(g) ==> !d.now.nodes.contains_key(group) && d2.now.tabs(
+    &&& w.now.is_group(group)
+    &&& insert_post(w.now, w2.now, group, index, p, facts, w.next_panel)
+    &&& insert_frame(w.now, w2.now, group, p)
+    &&& w2 == pushed(w, w2.now, 1, Seq::empty())
+}
+
+/// What `split(group, axis, side, facts)` leaves when it succeeds and
+/// returns `p`, as `split` states it (LT-3).
+pub open spec fn split_contract(
+    w: WorkspaceModel,
+    w2: WorkspaceModel,
+    group: NodeId,
+    axis: Axis,
+    side: Side,
+    facts: PanelFacts,
+    p: PanelId,
+) -> bool {
+    &&& w.now.is_group(group)
+    &&& split_post(w.now, w2.now, group, p, facts, w.next_panel)
+    &&& split_frame(w.now, w2.now, group, p, axis, side)
+    &&& w2 == pushed(w, w2.now, 1, Seq::empty())
+}
+
+/// Why `split(group, axis, side, facts)` refuses with `e`, as `split`
+/// states it.
+pub open spec fn split_refusal(
+    w: WorkspaceModel,
+    group: NodeId,
+    axis: Axis,
+    facts: PanelFacts,
+    e: EditError,
+) -> bool {
+    &&& split_err(w.now, group, facts, w.next_panel, e)
+    &&& (w.now.is_group(group) && facts.role !is Start && w.next_panel < u64::MAX ==> beside_err(
+        w.now,
         group,
-    ) == news && d2.now.nodes[group].kind->active == s.now.nodes[g].kind->active)
-    &&& forall|l: Link| #[trigger]
-        d2.now.links.contains(l) ==> d.now.links.contains(l) || carried(
-            s.now.links,
-            olds,
-            news,
-        ).contains(l)
-    &&& forall|l: Link| #[trigger]
-        carried(s.now.links, olds, news).contains(l) ==> d2.now.links.contains(l)
-    &&& lost_thread_place == lost_place(s.now, s2.now)
-    &&& s2 == transferred(s, s2.now, s2.next_panel)
-    &&& d2 == transferred(d, d2.now, d.next_panel + olds.len())
-    &&& transfer_frame(s, d, s2, d2, item, dest, news, group)
+        axis,
+        e,
+    ))
+}
+
+/// What `replace_context(panel, facts)` leaves when it succeeds and
+/// returns `n`, as `replace_context` states it (LT-31).
+pub open spec fn replace_context_contract(
+    w: WorkspaceModel,
+    w2: WorkspaceModel,
+    panel: PanelId,
+    facts: PanelFacts,
+    n: PanelId,
+) -> bool {
+    &&& w.now.info.contains_key(panel)
+    &&& replace_context_post(w.now, w2.now, panel, facts, n, w.next_panel)
+    &&& w2 == (if found(w.now, facts.context) is None {
+        pushed(w, w2.now, 1, entry_seq(close_entry(w.now, panel)))
+    } else {
+        replaced(w, w2.now)
+    })
+}
+
+/// What `open_thread_tab(from, facts)` leaves when it succeeds and returns
+/// `p`, as `open_thread_tab` states it (LT-43).
+pub open spec fn thread_tab_contract(
+    w: WorkspaceModel,
+    w2: WorkspaceModel,
+    from: PanelId,
+    facts: PanelFacts,
+    p: PanelId,
+) -> bool {
+    let m = w.now;
+    &&& m.info.contains_key(from)
+    &&& thread_tab_post(m, w2.now, from, facts, p, w.next_panel)
+    &&& w2 == (if found(m, facts.context) is None {
+        pushed(w, w2.now, 1, entry_seq(thread_tab_closes(m, from, facts)))
+    } else {
+        replaced(w, w2.now)
+    })
 }
 
 /// What `close_account(a)` leaves when it succeeds, as `close_account`
@@ -243,11 +358,21 @@ pub struct AccountHome {
 /// Why an edit behind the profile check was refused. Nothing changed.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ProfileError {
-    /// A panel the edit would make or move is bound to an account that is
-    /// not at home in the window's profile (D37).
+    /// The panel the edit would make is bound to an account that is not at
+    /// home in the workspace's profile (D37, D79).
     OtherProfile,
     /// The edit itself was refused, for the reason given.
     Edit(EditError),
+}
+
+/// Why a loader behind the profile check gave no workspace.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ProfileLoadError {
+    /// The workspace the loader makes holds a panel bound to an account
+    /// that is not at home in the workspace's profile (D79).
+    OtherProfile,
+    /// The loader itself refused, for the reason given.
+    Load(LoadError),
 }
 
 /// Whether account `a` is at home in profile `window`.
@@ -278,26 +403,6 @@ fn at_home(homes: &[AccountHome], a: AcctRef, window: ProfileRef) -> (r: bool)
     listed
 }
 
-/// Whether every one of `facts` is admitted.
-fn all_admitted(homes: &[AccountHome], window: ProfileRef, facts: &[PanelFacts]) -> (r: bool)
-    ensures
-        r == spec_all_admitted(homes@, window, facts@),
-{
-    let mut at: usize = 0;
-    while at < facts.len()
-        invariant
-            forall|i: int|
-                0 <= i < at ==> spec_admits(homes@, window, (#[trigger] facts@[i]).accounts),
-        decreases facts.len() - at,
-    {
-        if !admits(homes, window, facts[at].accounts) {
-            return false;
-        }
-        at += 1;
-    }
-    true
-}
-
 /// Decides whether a panel whose context names `accounts` may be in a
 /// window of profile `window`, from the registry's rows.
 ///
@@ -319,31 +424,40 @@ pub fn admits(homes: &[AccountHome], window: ProfileRef, accounts: PanelAccounts
 }
 
 impl Layout {
-    /// Opens the context of `facts` from panel `from` in a window of
-    /// profile `window`, as [`Layout::open`] does, unless the panel is
-    /// bound to an account of another profile.
+    /// The profile of the window this workspace belongs to (LT-48): the one
+    /// it was made with. No edit changes it.
+    pub fn profile(&self) -> (r: ProfileRef)
+        ensures
+            r == self@.profile,
+    {
+        self.profile
+    }
+
+    /// Opens the context of `facts` from panel `from`, as [`Layout::open`]
+    /// does, unless the panel is bound to an account of another profile
+    /// than the workspace's own.
     ///
-    /// LT-44: when `facts` are not admitted ([`admits`]) nothing changes
-    /// and the answer is `OtherProfile`, before any other refusal.
-    /// Otherwise the edit is `open(from, facts, kind)`, with its result and
-    /// its refusals.
+    /// LT-49: when `facts` are not admitted in the workspace's profile
+    /// ([`admits`]) nothing changes and the answer is `OtherProfile`,
+    /// before any other refusal, and also when the context is open already
+    /// and `open` would only focus its panel. Otherwise the edit is
+    /// `open(from, facts, kind)`, with its result and its refusals.
     ///
     /// # Errors
     ///
     /// `OtherProfile` when the panel is bound to an account that is not at
-    /// home in `window`; `Edit` with `open`'s reason when `open` refuses.
-    /// The workspace is unchanged (LT-2).
+    /// home in the workspace's profile; `Edit` with `open`'s reason when
+    /// `open` refuses. The workspace is unchanged (LT-2).
     pub fn open_within(
         &mut self,
         from: PanelId,
         facts: PanelFacts,
         kind: OpenKind,
         homes: &[AccountHome],
-        window: ProfileRef,
     ) -> (r: Result<PanelId, ProfileError>)
         ensures
             match r {
-                Ok(p) => spec_admits(homes@, window, facts.accounts) && open_contract(
+                Ok(p) => spec_admits(homes@, old(self)@.profile, facts.accounts) && open_contract(
                     old(self)@,
                     final(self)@,
                     from,
@@ -352,17 +466,22 @@ impl Layout {
                     p,
                 ),
                 Err(ProfileError::OtherProfile) => {
-                    &&& !spec_admits(homes@, window, facts.accounts)
+                    &&& !spec_admits(homes@, old(self)@.profile, facts.accounts)
                     &&& final(self)@ == old(self)@
                 },
                 Err(ProfileError::Edit(e)) => {
-                    &&& spec_admits(homes@, window, facts.accounts)
+                    &&& spec_admits(homes@, old(self)@.profile, facts.accounts)
                     &&& final(self)@ == old(self)@
                     &&& open_err(old(self)@.now, from, facts, kind, old(self)@.next_panel, e)
                 },
             },
+            // LT-49, by what was asked: the profile's refusal is the answer
+            // exactly when the panel is not admitted.
+            is_other_profile(r) <==> !spec_admits(homes@, old(self)@.profile, facts.accounts),
+            // LT-48.
+            final(self)@.profile == old(self)@.profile,
     {
-        if !admits(homes, window, facts.accounts) {
+        if !admits(homes, self.profile, facts.accounts) {
             return Err(ProfileError::OtherProfile);
         }
         match self.open(from, facts, kind) {
@@ -371,102 +490,418 @@ impl Layout {
         }
     }
 
-    /// Moves a panel or a whole tab group to the workspace `to` of a window
-    /// of profile `window`, as `transfer` does (LT-25), unless a panel it
-    /// would move is bound to an account of another profile. It is the one
-    /// public edit that moves a panel between windows.
+    /// Opens a new panel with `facts` as tab `index` of `group`, as
+    /// [`Layout::insert`] does, unless the panel is bound to an account of
+    /// another profile than the workspace's own.
     ///
-    /// LT-44: when the item can leave and one of its panels is not
-    /// admitted in `window` ([`admits`]), nothing changes in either
-    /// workspace and the answer is `OtherProfile`. So on success every
-    /// panel that arrived is bound to no account, to all of them, or to an
-    /// account at home in the destination's profile. Otherwise the edit is
-    /// the transfer of LT-25, with its result and its refusals.
+    /// LT-49: when `facts` are not admitted in the workspace's profile
+    /// ([`admits`]) nothing changes and the answer is `OtherProfile`,
+    /// before any other refusal. Otherwise the edit is
+    /// `insert(facts, group, index)`, with its result and its refusals.
     ///
     /// # Errors
     ///
-    /// `Edit` with `Stale`, `NotTabGroup` or `StartPanel` when the item
-    /// cannot leave; then `OtherProfile`; then `Edit` with the transfer's
-    /// other reasons, in its order. Both workspaces are unchanged (LT-2).
-    pub fn transfer_within(
+    /// `OtherProfile` when the panel is bound to an account that is not at
+    /// home in the workspace's profile; `Edit` with `insert`'s reason when
+    /// `insert` refuses. The workspace is unchanged (LT-2).
+    pub fn insert_within(
         &mut self,
-        item: TransferItem,
-        to: &mut Layout,
-        dest: Dest,
+        facts: PanelFacts,
+        group: NodeId,
+        index: usize,
         homes: &[AccountHome],
-        window: ProfileRef,
-    ) -> (r: Result<Transferred, ProfileError>)
+    ) -> (r: Result<PanelId, ProfileError>)
         ensures
             match r {
-                Ok(t) => {
-                    &&& spec_all_admitted(
-                        homes@,
-                        window,
-                        facts_seq(old(self)@.now, item_panels(old(self)@.now, item)),
-                    )
-                    &&& transfer_contract(
-                        old(self)@,
-                        old(to)@,
-                        final(self)@,
-                        final(to)@,
-                        item,
-                        dest,
-                        t.panels@,
-                        t.group,
-                        t.lost_thread_place,
-                    )
-                },
+                Ok(p) => spec_admits(homes@, old(self)@.profile, facts.accounts) && insert_contract(
+                    old(self)@,
+                    final(self)@,
+                    facts,
+                    group,
+                    index as int,
+                    p,
+                ),
                 Err(ProfileError::OtherProfile) => {
+                    &&& !spec_admits(homes@, old(self)@.profile, facts.accounts)
                     &&& final(self)@ == old(self)@
-                    &&& final(to)@ == old(to)@
-                    &&& item_refusal(old(self)@.now, item) is None
-                    &&& !spec_all_admitted(
-                        homes@,
-                        window,
-                        facts_seq(old(self)@.now, item_panels(old(self)@.now, item)),
-                    )
                 },
                 Err(ProfileError::Edit(e)) => {
+                    &&& spec_admits(homes@, old(self)@.profile, facts.accounts)
                     &&& final(self)@ == old(self)@
-                    &&& final(to)@ == old(to)@
-                    &&& transfer_err(
+                    &&& insert_err(
                         old(self)@.now,
+                        group,
+                        index as int,
+                        facts,
                         old(self)@.next_panel,
-                        old(to)@.now,
-                        old(to)@.next_panel,
-                        item,
-                        dest,
                         e,
-                    )
-                    &&& item_refusal(old(self)@.now, item) is None ==> spec_all_admitted(
-                        homes@,
-                        window,
-                        facts_seq(old(self)@.now, item_panels(old(self)@.now, item)),
                     )
                 },
             },
+            is_other_profile(r) <==> !spec_admits(homes@, old(self)@.profile, facts.accounts),
+            final(self)@.profile == old(self)@.profile,
     {
-        proof {
-            use_type_invariant(&*self);
-        }
-        // When the item cannot leave, `transfer` says why.
-        let admitted = match self.arena.item_victims(item) {
-            Ok((victims, _active)) => {
-                let facts = self.arena.facts_of(&victims);
-                proof {
-                    assert(facts@ =~= facts_seq(self@.now, item_panels(self@.now, item)));
-                }
-                all_admitted(homes, window, facts.as_slice())
+        // A stub (D77): the code and its proof are the verus-prover's. It
+        // reads its arguments so that the build without Verus has no
+        // unused one.
+        let _ = (self.profile, facts, group, index, homes);
+        Err(ProfileError::OtherProfile)
+    }
+
+    /// Puts a new tab group holding a new panel with `facts` beside
+    /// `group`, as [`Layout::split`] does, unless the panel is bound to an
+    /// account of another profile than the workspace's own.
+    ///
+    /// LT-49: when `facts` are not admitted in the workspace's profile
+    /// ([`admits`]) nothing changes and the answer is `OtherProfile`,
+    /// before any other refusal. Otherwise the edit is
+    /// `split(group, axis, side, facts)`, with its result and its
+    /// refusals.
+    ///
+    /// # Errors
+    ///
+    /// `OtherProfile` when the panel is bound to an account that is not at
+    /// home in the workspace's profile; `Edit` with `split`'s reason when
+    /// `split` refuses. The workspace is unchanged (LT-2).
+    pub fn split_within(
+        &mut self,
+        group: NodeId,
+        axis: Axis,
+        side: Side,
+        facts: PanelFacts,
+        homes: &[AccountHome],
+    ) -> (r: Result<PanelId, ProfileError>)
+        ensures
+            match r {
+                Ok(p) => spec_admits(homes@, old(self)@.profile, facts.accounts) && split_contract(
+                    old(self)@,
+                    final(self)@,
+                    group,
+                    axis,
+                    side,
+                    facts,
+                    p,
+                ),
+                Err(ProfileError::OtherProfile) => {
+                    &&& !spec_admits(homes@, old(self)@.profile, facts.accounts)
+                    &&& final(self)@ == old(self)@
+                },
+                Err(ProfileError::Edit(e)) => {
+                    &&& spec_admits(homes@, old(self)@.profile, facts.accounts)
+                    &&& final(self)@ == old(self)@
+                    &&& split_refusal(old(self)@, group, axis, facts, e)
+                },
             },
-            Err(_) => true,
-        };
-        if !admitted {
-            return Err(ProfileError::OtherProfile);
-        }
-        match self.transfer(item, to, dest) {
-            Ok(t) => Ok(t),
-            Err(e) => Err(ProfileError::Edit(e)),
-        }
+            is_other_profile(r) <==> !spec_admits(homes@, old(self)@.profile, facts.accounts),
+            final(self)@.profile == old(self)@.profile,
+    {
+        // A stub (D77), as `insert_within`'s.
+        let _ = (self.profile, group, axis, side, facts, homes);
+        Err(ProfileError::OtherProfile)
+    }
+
+    /// Replaces `panel` by a new panel with `facts`, as
+    /// [`Layout::replace_context`] does, unless the new panel is bound to
+    /// an account of another profile than the workspace's own.
+    ///
+    /// LT-49: when `facts` are not admitted in the workspace's profile
+    /// ([`admits`]) nothing changes and the answer is `OtherProfile`,
+    /// before any other refusal, and also when a panel already shows the
+    /// context and `replace_context` would only focus it. Otherwise the
+    /// edit is `replace_context(panel, facts)`, with its result and its
+    /// refusals.
+    ///
+    /// # Errors
+    ///
+    /// `OtherProfile` when the new panel is bound to an account that is
+    /// not at home in the workspace's profile; `Edit` with
+    /// `replace_context`'s reason when it refuses. The workspace is
+    /// unchanged (LT-2).
+    pub fn replace_context_within(
+        &mut self,
+        panel: PanelId,
+        facts: PanelFacts,
+        homes: &[AccountHome],
+    ) -> (r: Result<PanelId, ProfileError>)
+        ensures
+            match r {
+                Ok(n) => spec_admits(homes@, old(self)@.profile, facts.accounts)
+                    && replace_context_contract(old(self)@, final(self)@, panel, facts, n),
+                Err(ProfileError::OtherProfile) => {
+                    &&& !spec_admits(homes@, old(self)@.profile, facts.accounts)
+                    &&& final(self)@ == old(self)@
+                },
+                Err(ProfileError::Edit(e)) => {
+                    &&& spec_admits(homes@, old(self)@.profile, facts.accounts)
+                    &&& final(self)@ == old(self)@
+                    &&& replace_context_err(old(self)@.now, panel, facts, old(self)@.next_panel, e)
+                },
+            },
+            is_other_profile(r) <==> !spec_admits(homes@, old(self)@.profile, facts.accounts),
+            final(self)@.profile == old(self)@.profile,
+    {
+        // A stub (D77), as `insert_within`'s.
+        let _ = (self.profile, panel, facts, homes);
+        Err(ProfileError::OtherProfile)
+    }
+
+    /// Opens the thread with `facts` from timeline `from` as a tab of the
+    /// timeline's own group, as [`Layout::open_thread_tab`] does, unless
+    /// the panel is bound to an account of another profile than the
+    /// workspace's own.
+    ///
+    /// LT-49: when `facts` are not admitted in the workspace's profile
+    /// ([`admits`]) nothing changes and the answer is `OtherProfile`,
+    /// before any other refusal, and also when the context is open already.
+    /// Otherwise the edit is `open_thread_tab(from, facts)`, with its
+    /// result and its refusals.
+    ///
+    /// # Errors
+    ///
+    /// `OtherProfile` when the panel is bound to an account that is not at
+    /// home in the workspace's profile; `Edit` with `open_thread_tab`'s
+    /// reason when it refuses. The workspace is unchanged (LT-2).
+    pub fn open_thread_tab_within(
+        &mut self,
+        from: PanelId,
+        facts: PanelFacts,
+        homes: &[AccountHome],
+    ) -> (r: Result<PanelId, ProfileError>)
+        ensures
+            match r {
+                Ok(p) => spec_admits(homes@, old(self)@.profile, facts.accounts)
+                    && thread_tab_contract(old(self)@, final(self)@, from, facts, p),
+                Err(ProfileError::OtherProfile) => {
+                    &&& !spec_admits(homes@, old(self)@.profile, facts.accounts)
+                    &&& final(self)@ == old(self)@
+                },
+                Err(ProfileError::Edit(e)) => {
+                    &&& spec_admits(homes@, old(self)@.profile, facts.accounts)
+                    &&& final(self)@ == old(self)@
+                    &&& thread_tab_err(old(self)@.now, from, facts, old(self)@.next_panel, e)
+                },
+            },
+            is_other_profile(r) <==> !spec_admits(homes@, old(self)@.profile, facts.accounts),
+            final(self)@.profile == old(self)@.profile,
+    {
+        // A stub (D77), as `insert_within`'s.
+        let _ = (self.profile, from, facts, homes);
+        Err(ProfileError::OtherProfile)
+    }
+
+    /// The workspace a description means, of profile `profile`, as
+    /// [`Layout::from_nested`] makes it, unless it holds a panel bound to
+    /// an account of another profile.
+    ///
+    /// LT-50: the loader's own refusals come first. A description that
+    /// loads is then refused with `OtherProfile` exactly when one of its
+    /// panels is not admitted in `profile` ([`admits`]); otherwise the
+    /// result is `from_nested`'s, and it holds only accounts at home in
+    /// `profile`.
+    ///
+    /// # Errors
+    ///
+    /// `Load` with `from_nested`'s reason when the description does not
+    /// load; `OtherProfile` when it loads and one of its panels is bound
+    /// to an account that is not at home in `profile`.
+    pub fn from_nested_within(
+        d: &LayoutDesc,
+        start: ContextKey,
+        profile: ProfileRef,
+        homes: &[AccountHome],
+    ) -> (r: Result<Layout, ProfileLoadError>)
+        ensures
+            match r {
+                Ok(l) => {
+                    &&& desc_wf(d@)
+                    &&& loaded(l@, d@, start)
+                    &&& l@.profile == profile
+                    &&& arrangement_admitted(l@.now, homes@, profile)
+                },
+                Err(ProfileLoadError::Load(e)) => {
+                    &&& !desc_wf(d@)
+                    &&& (e is BadIndex <==> !refs_ok(d@))
+                    &&& e !is Exhausted
+                },
+                Err(ProfileLoadError::OtherProfile) => {
+                    &&& desc_wf(d@)
+                    &&& !arrangement_admitted(described(d@), homes@, profile)
+                },
+            },
+            // LT-50, over the description's own tables.
+            r is Ok <==> desc_wf(d@) && desc_admitted(d@, homes@, profile),
+            // LT-51. What it gives holds only its profile's accounts.
+            r matches Ok(l) ==> spec_confined(l@, homes@, profile),
+    {
+        // A stub (D77), as `insert_within`'s.
+        let _ = (d, start, profile, homes);
+        Err(ProfileLoadError::OtherProfile)
+    }
+
+    /// The workspace a preset means without the panels whose view is
+    /// unavailable, of profile `profile`, as [`Layout::prune`] makes it,
+    /// unless it holds a panel bound to an account of another profile.
+    ///
+    /// LT-50: the loader's own refusals come first. A description that
+    /// `prune` loads is then refused with `OtherProfile` exactly when a
+    /// panel that stays is not admitted in `profile` ([`admits`]): a panel
+    /// that `unavailable` prunes is not asked about. Otherwise the result
+    /// is `prune`'s, and it holds only accounts at home in `profile`.
+    ///
+    /// # Errors
+    ///
+    /// `Load` with `prune`'s reason when `prune` refuses; `OtherProfile`
+    /// when it would not and a panel that stays is bound to an account
+    /// that is not at home in `profile`.
+    pub fn prune_within(
+        d: &LayoutDesc,
+        unavailable: &Vec<PanelRef>,
+        start: ContextKey,
+        profile: ProfileRef,
+        homes: &[AccountHome],
+    ) -> (r: Result<Layout, ProfileLoadError>)
+        ensures
+            match r {
+                Ok(l) => {
+                    &&& desc_wf(d@)
+                    &&& pruned(l@, d@, unavailable@, start)
+                    &&& l@.profile == profile
+                    &&& arrangement_admitted(l@.now, homes@, profile)
+                },
+                Err(ProfileLoadError::Load(e)) => {
+                    &&& (e is BadIndex <==> !refs_ok(d@))
+                    &&& (e is NotWellFormed ==> !desc_wf(d@))
+                    &&& (e is Exhausted ==> desc_wf(d@))
+                },
+                Err(ProfileLoadError::OtherProfile) => {
+                    &&& desc_wf(d@)
+                    &&& exists|l: WorkspaceModel| #[trigger]
+                        pruned(l, d@, unavailable@, start) && !arrangement_admitted(
+                            l.now,
+                            homes@,
+                            profile,
+                        )
+                },
+            },
+            // LT-50, over the description's own tables.
+            r is Ok ==> pruned_admitted(d@, unavailable@, homes@, profile),
+            load_is_other_profile(r) ==> !pruned_admitted(d@, unavailable@, homes@, profile),
+            // LT-51.
+            r matches Ok(l) ==> spec_confined(l@, homes@, profile),
+    {
+        // A stub (D77), as `insert_within`'s.
+        let _ = (d, unavailable, start, profile, homes);
+        Err(ProfileLoadError::OtherProfile)
+    }
+
+    /// The workspace that replaces this one when layout `d` is applied, as
+    /// [`Layout::apply_layout`] makes it, unless it holds a panel bound to
+    /// an account of another profile than this workspace's. The new
+    /// workspace has this one's profile. This workspace is not changed.
+    ///
+    /// LT-50: the loader's own refusals come first. A description that
+    /// loads is then refused with `OtherProfile` exactly when the
+    /// workspace `apply_layout` makes holds a panel that is not admitted
+    /// in this workspace's profile ([`admits`]): a panel of the
+    /// description, or the focused panel carried over. Otherwise the
+    /// result is `apply_layout`'s.
+    ///
+    /// # Errors
+    ///
+    /// `Load` with `apply_layout`'s reason when the description does not
+    /// load; `OtherProfile` when it loads and the new workspace would hold
+    /// a panel bound to an account that is not at home in this workspace's
+    /// profile.
+    pub fn apply_layout_within(&self, d: &LayoutDesc, homes: &[AccountHome]) -> (r: Result<
+        Layout,
+        ProfileLoadError,
+    >)
+        ensures
+            match r {
+                Ok(l) => {
+                    &&& desc_wf(d@)
+                    &&& applied(self@, l@, d@)
+                    &&& l@.profile == self@.profile
+                    &&& arrangement_admitted(l@.now, homes@, self@.profile)
+                },
+                Err(ProfileLoadError::Load(e)) => {
+                    &&& !desc_wf(d@)
+                    &&& (e is BadIndex <==> !refs_ok(d@))
+                    &&& e !is Exhausted
+                },
+                Err(ProfileLoadError::OtherProfile) => {
+                    &&& desc_wf(d@)
+                    &&& exists|l: WorkspaceModel| #[trigger]
+                        applied(self@, l, d@) && !arrangement_admitted(l.now, homes@, self@.profile)
+                },
+            },
+            // LT-50, over the description's own tables: its panels are
+            // all asked about, and for a workspace that holds only its
+            // profile's accounts nothing else is.
+            r is Ok ==> desc_admitted(d@, homes@, self@.profile),
+            spec_confined(self@, homes@, self@.profile) ==> (r is Ok <==> desc_wf(d@)
+                && desc_admitted(d@, homes@, self@.profile)),
+            // LT-51.
+            r matches Ok(l) ==> spec_confined(l@, homes@, self@.profile),
+    {
+        // A stub (D77), as `insert_within`'s.
+        let _ = (self.profile, d, homes);
+        Err(ProfileLoadError::OtherProfile)
+    }
+
+    /// The workspace of a session file, of profile `profile`, and what was
+    /// done to it, as [`Layout::restore_session`] gives them, unless the
+    /// workspace holds a panel bound to an account of another profile.
+    ///
+    /// LT-50: `restore_session` gives a workspace whatever the file says.
+    /// That workspace is refused with `OtherProfile` exactly when one of
+    /// its panels is not admitted in `profile` ([`admits`]), whether the
+    /// panel came from the session or from the fallback; no region is
+    /// repaired for it and nothing is reported. A panel of a region that
+    /// `restore_session` did not use is not asked about.
+    ///
+    /// # Errors
+    ///
+    /// `OtherProfile` when the workspace `restore_session` gives holds a
+    /// panel bound to an account that is not at home in `profile`. It
+    /// never answers `Load`.
+    pub fn restore_session_within(
+        d: &LayoutDesc,
+        fallback: &LayoutDesc,
+        start: ContextKey,
+        profile: ProfileRef,
+        homes: &[AccountHome],
+    ) -> (r: Result<(Layout, SessionReport), ProfileLoadError>)
+        ensures
+            match r {
+                Ok(x) => {
+                    &&& session_restored(x.0@, x.1.case, x.1.rejected@, d@, fallback@, start)
+                    &&& reported(x.1, d@, fallback@)
+                    &&& x.0@.profile == profile
+                    &&& arrangement_admitted(x.0@.now, homes@, profile)
+                },
+                Err(ProfileLoadError::Load(_)) => false,
+                Err(ProfileLoadError::OtherProfile) => exists|
+                    l: WorkspaceModel,
+                    case: SessionCase,
+                    rejected: Seq<(Region, LoadError)>,
+                | #[trigger]
+                    session_restored(l, case, rejected, d@, fallback@, start)
+                        && !arrangement_admitted(l.now, homes@, profile),
+            },
+            // LT-50, over the two descriptions' own tables: when every
+            // panel of both is admitted, nothing is refused.
+            desc_admitted(d@, homes@, profile) && desc_admitted(fallback@, homes@, profile)
+                ==> r is Ok,
+            // A session that is well formed is refused for its own panels
+            // alone.
+            desc_wf(d@) ==> (r is Ok <==> desc_admitted(d@, homes@, profile)),
+            // LT-51.
+            r matches Ok(x) ==> spec_confined(x.0@, homes@, profile),
+    {
+        // A stub (D77), as `insert_within`'s.
+        let _ = (d, fallback, start, profile, homes);
+        Err(ProfileLoadError::OtherProfile)
     }
 }
 
@@ -486,6 +921,100 @@ pub proof fn lemma_lt44_an_account_has_one_home(
         spec_admits(homes, p, PanelAccounts::NoAccount),
         spec_admits(homes, p, PanelAccounts::All),
         spec_admits(homes, p, PanelAccounts::One(a)) <==> spec_at_home(homes, a, p),
+{
+}
+
+/// LT-44 in values, for four accounts and two profiles. The rows list
+/// `a` under `p`, `b` under `q` and `c` under both, and do not list `e`.
+/// A panel of `a` is admitted in a window of `p` and not in one of `q`; a
+/// panel of `b`, in one of `q`; a panel of `c`, listed twice, in neither;
+/// a panel of `e`, not listed, in neither; and a panel that names no
+/// account, or all of them, in both.
+pub proof fn lemma_lt44_who_is_admitted_in_values(
+    a: AcctRef,
+    b: AcctRef,
+    c: AcctRef,
+    e: AcctRef,
+    p: ProfileRef,
+    q: ProfileRef,
+)
+    requires
+        a != b,
+        a != c,
+        b != c,
+        e != a,
+        e != b,
+        e != c,
+        p != q,
+    ensures
+        ({
+            let homes = seq![
+                AccountHome { account: a, profile: p },
+                AccountHome { account: b, profile: q },
+                AccountHome { account: c, profile: p },
+                AccountHome { account: c, profile: q },
+            ];
+            &&& spec_admits(homes, p, PanelAccounts::One(a))
+            &&& !spec_admits(homes, q, PanelAccounts::One(a))
+            &&& spec_admits(homes, q, PanelAccounts::One(b))
+            &&& !spec_admits(homes, p, PanelAccounts::One(b))
+            &&& !spec_admits(homes, p, PanelAccounts::One(c))
+            &&& !spec_admits(homes, q, PanelAccounts::One(c))
+            &&& !spec_admits(homes, p, PanelAccounts::One(e))
+            &&& !spec_admits(homes, q, PanelAccounts::One(e))
+            &&& spec_admits(homes, p, PanelAccounts::NoAccount)
+            &&& spec_admits(homes, q, PanelAccounts::All)
+        }),
+{
+}
+
+/// LT-48. No edit changes the profile. Each workspace that an edit's
+/// contract names is made from the old one by one of these functions, and
+/// each gives a workspace of the old one's profile.
+pub proof fn lemma_lt48_no_edit_changes_the_profile(
+    w: WorkspaceModel,
+    now: LayoutModel,
+    n: nat,
+    entries: Seq<ClosedPanel>,
+    split: NodeId,
+    a: AcctRef,
+    created: bool,
+)
+    ensures
+        pushed(w, now, n, entries).profile == w.profile,
+        replaced(w, now).profile == w.profile,
+        resized(w, now, split).profile == w.profile,
+        pushed_many(w, now, n, entries).profile == w.profile,
+        undone(w, now).profile == w.profile,
+        redone(w, now).profile == w.profile,
+        reopened(w, now, created, entries).profile == w.profile,
+        jumped(w, now, n, created, entries).profile == w.profile,
+        account_closed(w, now, a, n).profile == w.profile,
+{
+}
+
+/// LT-48. The edits that add a panel, and `close_account`, leave the
+/// workspace its profile, as their contracts give it.
+pub proof fn lemma_lt48_an_adding_edit_keeps_the_profile(
+    w: WorkspaceModel,
+    w2: WorkspaceModel,
+    from: PanelId,
+    facts: PanelFacts,
+    kind: OpenKind,
+    group: NodeId,
+    index: int,
+    axis: Axis,
+    side: Side,
+    a: AcctRef,
+    p: PanelId,
+)
+    ensures
+        open_contract(w, w2, from, facts, kind, p) ==> w2.profile == w.profile,
+        insert_contract(w, w2, facts, group, index, p) ==> w2.profile == w.profile,
+        split_contract(w, w2, group, axis, side, facts, p) ==> w2.profile == w.profile,
+        replace_context_contract(w, w2, from, facts, p) ==> w2.profile == w.profile,
+        thread_tab_contract(w, w2, from, facts, p) ==> w2.profile == w.profile,
+        close_account_contract(w, w2, a) ==> w2.profile == w.profile,
 {
 }
 
@@ -530,51 +1059,85 @@ pub proof fn lemma_lt45_an_open_names_no_new_account(
     }
 }
 
-/// LT-45. A transfer names no new account. The source names nothing it did
-/// not name before. The destination names only what it named before and
-/// the accounts the moved panels are bound to.
-pub proof fn lemma_lt45_a_transfer_names_no_new_account(
-    s: WorkspaceModel,
-    d: WorkspaceModel,
-    s2: WorkspaceModel,
-    d2: WorkspaceModel,
-    item: TransferItem,
-    dest: Dest,
-    panels: Seq<(PanelId, PanelId)>,
+/// LT-49. An insert names no new account: every account the workspace
+/// names after `insert` succeeded it named before, or it is the account
+/// the new panel is bound to.
+pub proof fn lemma_lt49_an_insert_names_no_new_account(
+    w: WorkspaceModel,
+    w2: WorkspaceModel,
+    facts: PanelFacts,
     group: NodeId,
-    lost_thread_place: bool,
+    index: int,
+    p: PanelId,
 )
     requires
-        s.wf(),
-        d.wf(),
-        s2.wf(),
-        d2.wf(),
-        transfer_contract(s, d, s2, d2, item, dest, panels, group, lost_thread_place),
+        w.wf(),
+        w2.wf(),
+        insert_contract(w, w2, facts, group, index, p),
     ensures
-        forall|a: AcctRef| #[trigger] spec_names(s2, a) ==> spec_names(s, a),
-        forall|a: AcctRef| #[trigger]
-            spec_names(d2, a) ==> spec_names(d, a) || item_names(s.now, item, a),
+        forall|a: AcctRef| #[trigger] spec_names(w2, a) ==> spec_names(w, a) || bound_to(facts, a),
 {
-    // A panel of the source is one it had, with its facts, or a start
-    // panel, which names no account (`closed_set_post`). A panel of the
-    // destination is one it had, or a moved one with the facts it had in
-    // the source (`arrived`). Neither keeps an undo or redo stack.
-    assert forall|a: AcctRef| #[trigger] spec_names(s2, a) implies spec_names(s, a) by {
-        if exists|i: int| 0 <= i < s2.jumps.len() && bound_to(#[trigger] s2.jumps[i], a) {
-            let i = choose|i: int| 0 <= i < s2.jumps.len() && bound_to(#[trigger] s2.jumps[i], a);
-            lemma_jumps_after_names(s.jumps, s.jump_at, s2.now, a, i);
-        }
-    }
-    assert forall|a: AcctRef| #[trigger] spec_names(d2, a) implies spec_names(d, a) || item_names(
-        s.now,
-        item,
-        a,
-    ) by {
-        if exists|i: int| 0 <= i < d2.jumps.len() && bound_to(#[trigger] d2.jumps[i], a) {
-            let i = choose|i: int| 0 <= i < d2.jumps.len() && bound_to(#[trigger] d2.jumps[i], a);
-            lemma_jumps_after_names(d.jumps, d.jump_at, d2.now, a, i);
-        }
-    }
+}
+
+/// LT-49. A split names no new account: every account the workspace names
+/// after `split` succeeded it named before, or it is the account the new
+/// panel is bound to.
+pub proof fn lemma_lt49_a_split_names_no_new_account(
+    w: WorkspaceModel,
+    w2: WorkspaceModel,
+    group: NodeId,
+    axis: Axis,
+    side: Side,
+    facts: PanelFacts,
+    p: PanelId,
+)
+    requires
+        w.wf(),
+        w2.wf(),
+        split_contract(w, w2, group, axis, side, facts, p),
+    ensures
+        forall|a: AcctRef| #[trigger] spec_names(w2, a) ==> spec_names(w, a) || bound_to(facts, a),
+{
+}
+
+/// LT-49. A replaced context names no new account: every account the
+/// workspace names after `replace_context` succeeded it named before, or
+/// it is the account the new panel is bound to. The panel that was
+/// replaced is still named, in the closed-panel list and in what undo
+/// brings back.
+pub proof fn lemma_lt49_a_replaced_context_names_no_new_account(
+    w: WorkspaceModel,
+    w2: WorkspaceModel,
+    panel: PanelId,
+    facts: PanelFacts,
+    n: PanelId,
+)
+    requires
+        w.wf(),
+        w2.wf(),
+        replace_context_contract(w, w2, panel, facts, n),
+    ensures
+        forall|a: AcctRef| #[trigger] spec_names(w2, a) ==> spec_names(w, a) || bound_to(facts, a),
+{
+}
+
+/// LT-49. A thread tab names no new account: every account the workspace
+/// names after `open_thread_tab` succeeded it named before, or it is the
+/// account the thread's panel is bound to.
+pub proof fn lemma_lt49_a_thread_tab_names_no_new_account(
+    w: WorkspaceModel,
+    w2: WorkspaceModel,
+    from: PanelId,
+    facts: PanelFacts,
+    p: PanelId,
+)
+    requires
+        w.wf(),
+        w2.wf(),
+        thread_tab_contract(w, w2, from, facts, p),
+    ensures
+        forall|a: AcctRef| #[trigger] spec_names(w2, a) ==> spec_names(w, a) || bound_to(facts, a),
+{
 }
 
 /// LT-45. A window stays within its profile through an admitted open: a
@@ -602,59 +1165,166 @@ pub proof fn lemma_lt45_an_open_keeps_a_window_to_its_profile(
     lemma_lt45_an_open_names_no_new_account(w, w2, from, facts, kind, p);
 }
 
-/// LT-45. Both windows stay within their profiles through an admitted
-/// transfer: the destination, when every moved panel is admitted there,
-/// and the source, whatever its profile is.
-pub proof fn lemma_lt45_a_transfer_keeps_both_windows_to_their_profiles(
-    s: WorkspaceModel,
-    d: WorkspaceModel,
-    s2: WorkspaceModel,
-    d2: WorkspaceModel,
-    item: TransferItem,
-    dest: Dest,
-    panels: Seq<(PanelId, PanelId)>,
-    group: NodeId,
-    lost_thread_place: bool,
+/// LT-51. A workspace stays within its own profile through an edit that
+/// names no account but the one of an admitted panel: when `w2` has `w`'s
+/// profile and names only what `w` named and the account `facts` are bound
+/// to, `facts` are admitted in that profile and `w` held only its
+/// profile's accounts, `w2` holds only them. With the five lemmas above
+/// and `lemma_lt48_an_adding_edit_keeps_the_profile`, that is every
+/// checked edit that succeeded.
+pub proof fn lemma_lt51_an_admitted_panel_keeps_a_workspace_to_its_profile(
+    w: WorkspaceModel,
+    w2: WorkspaceModel,
+    facts: PanelFacts,
     homes: Seq<AccountHome>,
-    window: ProfileRef,
-    source_window: ProfileRef,
 )
     requires
-        s.wf(),
-        d.wf(),
-        s2.wf(),
-        d2.wf(),
-        transfer_contract(s, d, s2, d2, item, dest, panels, group, lost_thread_place),
-        spec_all_admitted(homes, window, facts_seq(s.now, item_panels(s.now, item))),
+        w2.profile == w.profile,
+        forall|a: AcctRef| #[trigger] spec_names(w2, a) ==> spec_names(w, a) || bound_to(facts, a),
+        spec_admits(homes, w.profile, facts.accounts),
+        spec_confined(w, homes, w.profile),
     ensures
-        spec_confined(d, homes, window) ==> spec_confined(d2, homes, window),
-        spec_confined(s, homes, source_window) ==> spec_confined(s2, homes, source_window),
+        spec_confined(w2, homes, w2.profile),
 {
-    lemma_lt45_a_transfer_names_no_new_account(
-        s,
-        d,
-        s2,
-        d2,
-        item,
-        dest,
-        panels,
-        group,
-        lost_thread_place,
-    );
-    if spec_confined(d, homes, window) {
-        assert forall|a: AcctRef| #[trigger] spec_names(d2, a) implies spec_at_home(
+}
+
+/// LT-50. A description is admitted as its tables are: the arrangement a
+/// description means holds exactly the panels of its four tables, so
+/// every panel of it is admitted exactly when every entry of the tables
+/// is, and the same holds of an arrangement loaded from it. The
+/// description's indices are in range, so that its tables can be numbered.
+pub proof fn lemma_lt50_a_description_is_admitted_as_its_tables_are(
+    d: LayoutSpec,
+    m: LayoutModel,
+    homes: Seq<AccountHome>,
+    window: ProfileRef,
+)
+    requires
+        refs_ok(d),
+    ensures
+        arrangement_admitted(described(d), homes, window) <==> desc_admitted(d, homes, window),
+        loaded_now(m, d) ==> (arrangement_admitted(m, homes, window) <==> desc_admitted(
+            d,
+            homes,
+            window,
+        )),
+        // With nothing to prune, `pruned_admitted` asks about every panel.
+        pruned_admitted(d, Seq::empty(), homes, window) <==> desc_admitted(d, homes, window),
+{
+}
+
+/// LT-50. What `prune` makes is admitted as the panels that stay are:
+/// every workspace `prune` could give for `d` and `unavailable` holds
+/// admitted panels only exactly when every panel of `d` that is not pruned
+/// is admitted. So the answer does not turn on which workspace it is, and
+/// a panel that is pruned is not asked about.
+pub proof fn lemma_lt50_a_pruned_workspace_is_admitted_as_what_stays(
+    l: WorkspaceModel,
+    d: LayoutSpec,
+    unavailable: Seq<PanelRef>,
+    start: ContextKey,
+    homes: Seq<AccountHome>,
+    window: ProfileRef,
+)
+    requires
+        desc_wf(d),
+        pruned(l, d, unavailable, start),
+    ensures
+        arrangement_admitted(l.now, homes, window) <==> pruned_admitted(
+            d,
+            unavailable,
+            homes,
+            window,
+        ),
+{
+}
+
+/// LT-50. What `apply_layout` makes is admitted as the description and the
+/// carried panel are. Every panel of the description is in it, apart from
+/// a start panel that the carried panel replaced, and a start panel names
+/// no account; so when every panel of what it makes is admitted, every
+/// panel of the description is. And every panel of it is the description's
+/// or the focused panel of `w`, carried over; so when those are admitted,
+/// every panel of it is.
+pub proof fn lemma_lt50_an_applied_layout_is_admitted_as_its_parts(
+    w: WorkspaceModel,
+    l: WorkspaceModel,
+    d: LayoutSpec,
+    homes: Seq<AccountHome>,
+    window: ProfileRef,
+)
+    requires
+        w.wf(),
+        desc_wf(d),
+        applied(w, l, d),
+    ensures
+        arrangement_admitted(l.now, homes, window) ==> desc_admitted(d, homes, window),
+        desc_admitted(d, homes, window) && spec_admits(
+            homes,
+            window,
+            w.now.info[w.now.focused_panel()].facts.accounts,
+        ) ==> arrangement_admitted(l.now, homes, window),
+{
+}
+
+/// LT-51. A workspace that was just made names what its arrangement does:
+/// its histories are empty, so it holds only its profile's accounts
+/// exactly when every panel of its arrangement is admitted. A workspace
+/// of one start panel names no account, so it is within every profile.
+pub proof fn lemma_lt51_a_fresh_workspace_is_confined_as_its_panels_are(
+    w: WorkspaceModel,
+    start: ContextKey,
+    homes: Seq<AccountHome>,
+    window: ProfileRef,
+    a: AcctRef,
+)
+    ensures
+        fresh(w, start) ==> (spec_confined(w, homes, window) <==> arrangement_admitted(
+            w.now,
+            homes,
+            window,
+        )),
+        spec_confined(w, homes, window) ==> arrangement_admitted(w.now, homes, window),
+        is_single(w, start) ==> !spec_names(w, a) && spec_confined(w, homes, window),
+{
+}
+
+/// LT-51, by where an account is named. In a workspace within a profile,
+/// the account of a panel on screen is at home there, and so is the
+/// account of an entry of the closed-panel list, of an entry of the jump
+/// list, and of a panel of an arrangement that undo or redo could bring
+/// back: `reopen_closed`, `jump`, `undo` and `redo` make panels from those.
+pub proof fn lemma_lt51_within_its_profile_by_where_an_account_is_named(
+    w: WorkspaceModel,
+    homes: Seq<AccountHome>,
+    window: ProfileRef,
+    a: AcctRef,
+    q: PanelId,
+    i: int,
+)
+    requires
+        spec_confined(w, homes, window),
+    ensures
+        w.now.info.contains_key(q) && bound_to(w.now.info[q].facts, a) ==> spec_at_home(
             homes,
             a,
             window,
-        ) by {
-            if !spec_names(d, a) {
-                let olds = item_panels(s.now, item);
-                let i = choose|i: int|
-                    0 <= i < olds.len() && bound_to(s.now.info[#[trigger] olds[i]].facts, a);
-                assert(facts_seq(s.now, olds)[i] == s.now.info[olds[i]].facts);
-            }
-        }
-    }
+        ),
+        0 <= i < w.closed.len() && bound_to(w.closed[i].facts, a) ==> spec_at_home(
+            homes,
+            a,
+            window,
+        ),
+        0 <= i < w.jumps.len() && bound_to(w.jumps[i], a) ==> spec_at_home(homes, a, window),
+        0 <= i < w.undo.len() && w.undo[i].info.contains_key(q) && bound_to(
+            w.undo[i].info[q].facts,
+            a,
+        ) ==> spec_at_home(homes, a, window),
+        0 <= i < w.redo.len() && w.redo[i].info.contains_key(q) && bound_to(
+            w.redo[i].info[q].facts,
+            a,
+        ) ==> spec_at_home(homes, a, window),
+{
 }
 
 /// LT-46. A closed account is named nowhere: after `close_account(a)` the

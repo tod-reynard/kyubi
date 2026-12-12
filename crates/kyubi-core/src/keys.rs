@@ -7,7 +7,7 @@
 //!
 //! Component 15 of [verification.md](../../../docs/verification.md):
 //! properties KT-1 to KT-3 and KT-8 for [`which_key`], KT-9 to KT-11 for
-//! [`rank`], KT-4 to KT-8 for [`hint_labels`] and [`hint_narrow`], which
+//! [`rank`], KT-4 to KT-8 and KT-19 for [`hint_labels`] and [`hint_narrow`], which
 //! are in the `hints` module, and KT-12 to KT-18 for [`conflict_findings`]
 //! and [`finding_severity`], which are in the `conflicts` module.
 //!
