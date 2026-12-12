@@ -1727,12 +1727,15 @@ What M6 built is under Done. What is left of the rules in
       notification settings (Q136); EG-24's `media_loads` reads whether
       the item's server is the account's own and the new media setting
       (Q160). Shell: register the three room-scope settings (names and
-      defaults per D78) in `kyubi-settings`, pass them to the core, and
-      drop the SDK's `device_id`, `curve25519_key` and `ed25519_key`
-      fields in the logging layer, with a pinned test (Q115). Done when
-      each changed component verifies with 0 errors and its ledger
-      entry, the settings are registered and read, and the tests show
-      each answer's behaviour.
+      defaults per D78) in `kyubi-settings` and pass them to the core.
+      Done when each changed component verifies with 0 errors and its
+      ledger entry, the settings are registered and read, and the tests
+      show each answer's behaviour. Built 2026-12-12 (M6 task 2C): the
+      logging layer drops the SDK's `device_id`, `curve25519_key` and
+      `ed25519_key` fields from events and spans before the redactor
+      (Q115; `crates/kyubi/src/logs.rs`, test
+      `the_sdks_device_id_and_key_fields_are_dropped`, which pins the
+      three names).
 
 - [ ] The owner's answers to Q145 and Q195 in the core and the shell
       ([D79](docs/architecture.md#decision-records)). Spec changes for

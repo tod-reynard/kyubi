@@ -3119,6 +3119,16 @@ read by outline without seeing their values.
   serializes the records itself rather than through tracing-subscriber's
   `json` feature, which [dependencies.md](dependencies.md) does not
   enable, because redaction has to happen before serialization.
+- **Dropped fields.** Before anything is redacted or stored, the layer
+  drops every field named `device_id`, `curve25519_key` or
+  `ed25519_key`, from events and spans alike, whatever their target
+  ([D78](architecture.md#decision-records), Q115). matrix-sdk's `warn`
+  events and its `OlmMachine` span carry the account's device ID and
+  identity keys under these names, which the redactor has no category
+  for. kyubi's own events never use the names, so matching by name alone
+  loses nothing. *Built 2026-12-12* in `kyubi`'s `logs.rs`, with a test
+  that pins the three names and feeds the layer the SDK's shapes (a
+  debug-formatted event field and an empty span field recorded later).
 - **Stable event names.** Each event's name is a written-out string
   constant given with the macros' `name:` argument (present in tracing
   0.1.44's `event!`, checked on docs.rs on 2026-11-29), never a format
