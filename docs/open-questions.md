@@ -756,6 +756,12 @@ document in brackets at the end of an entry is the one that raised it.
   a reader sees them. Should the order put targets into rows first, or
   read the centre of the bounds? [ui-and-keyboard.md, verification.md]
 
+  *Answered by the user, 2026-12-12:* rows first. Hint targets are
+  grouped into rows (targets whose vertical extents overlap read as one
+  row), rows go top to bottom, and targets go left to right within a
+  row. A spec change of KT-5 for the verus-specifier
+  ([D79](architecture.md#decision-records)).
+
 - **Q146. Does the child's `m.space.parent` need a check of its own?**
   `spaces::AddChild` and `spaces::RemoveChild` send their edit under the
   core's `SpaceEditPermit`, which names the account and the space
@@ -1317,6 +1323,16 @@ document in brackets at the end of an entry is the one that raised it.
   and the layout loaders also take a panel's facts from the shell:
   should they get the same check, and should every edit be proved to
   keep a window to its profile? [architecture.md, verification.md]
+
+  *Answered by the user, 2026-12-12:* the workspace holds its window's
+  profile, so the shell cannot pass another, and a panel never moves
+  between windows: there is no edit that carries a panel to another
+  window, so the all-accounts panel's move (2) does not arise. Every
+  edit that adds a panel (`open`, `insert`, `split`, `replace_context`,
+  `open_thread_tab`, the loaders) is checked against the workspace's
+  profile (4), and an `open` of an account not at home is refused (3). A
+  spec change of LT-44 to LT-46 for the verus-specifier
+  ([D79](architecture.md#decision-records)).
 
 - **Q202. Which feature-module bindings does the `standard` preset
   keep?** The `standard` keymap preset (D28, D50) has no binding of the
