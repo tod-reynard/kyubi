@@ -2124,3 +2124,35 @@ outage took more of the day than the work. `just quick` already checks
 formatting, clippy on both workspaces and every proof, so the full run's
 remaining value (tests, the GUI tiers, other platforms) matters once a
 feature is done, where the gate keeps it.
+
+### D77. Each specification states its rules twice and is mutated before it counts (accepted)
+
+The owner chose it on 2026-12-12, on the
+[2026-12-06 audit](audits/2026-12-06-verus.md)'s finding that Verus
+accepted 12 of 30 misreadings applied to an exec body and its spec
+function together, and that the specifications' second check (the
+property tests and review by a person) was mostly missing. It refines
+D71's two roles. The `verus-specifier` writes exec bodies as stubs only,
+writes the properties from the design rather than from code, states
+every property's rule a second time in another form than the spec
+function its contract names (literal cases, a lemma in values, worked
+examples or a relational property), makes each contract determine its
+result, and plans for each property a slip and a misreading it should
+catch. The `verus-prover`, once the gate passes, runs those mutants on a
+copy of the tree; one Verus accepts goes back to the specifier. Each
+component's test that checks the spec apart from its author is named, or
+has a `TODO.md` item, and is written by neither role. For the
+high-stakes components listed in
+[implementation/verus.md](implementation/verus.md#specifications-that-catch-a-wrong-rule)
+the owner reads the top-level statements. The ledger gains the fields
+*Exec bugs a failed proof exposed*, *Second statements*, *Mutants* and
+*Second check*.
+
+Reason: a rule written once, in a spec function every other statement
+names, verifies however it is read, and a spec checked only by the agent
+that wrote it, against code written in the same session, has no
+independent check at all. Restating the rule, mutating it and testing it
+from the design are cheap next to the proofs, and they are what makes
+"verified" say that the spec is the intended one. Existing components
+are not rewritten for this rule; a change that touches one brings the
+properties it changes up to it.

@@ -8,7 +8,9 @@ description: >-
   vstd lookups; for trusted specifications (assume_specification,
   external_body, external_type_specification, the verus::trusted
   module); when cargo verus verify fails, exceeds rlimit, times out or is
-  flaky; when reviewing a spec, proof or trusted-code diff; when setting
+  flaky; when reviewing a spec, proof or trusted-code diff, or judging
+  whether a specification is strong enough to catch a wrong rule; when
+  setting
   up cargo-verus, package.metadata.verus, verusfmt or CI for verified
   crates; and when bumping Verus, vstd or the pinned Rust toolchain. Also
   use before writing unverified code that decides over plain data in a
@@ -24,9 +26,10 @@ postconditions and iterator specs ([migration-mut-ref.md][mig-mut],
 [migration-iterators.md][mig-iter]), so recalled syntax is often stale.
 Every example in this skill's references is quoted from upstream Verus
 at release `release/0.2026.11.22.1ce6a59` (commit `1ce6a59bd727`, as of
-2026-11-29) with a permalink. Copy from those, from `vstd`, or from
-`rust_verify_test/tests/` at the project's pinned commit, never from
-memory.
+2026-11-29) with a permalink, or, where a reference says so, was run
+with that release's `verus` binary. Copy from those, from `vstd`, or
+from `rust_verify_test/tests/` at the project's pinned commit, never
+from memory.
 
 - [First move](#first-move-read-the-projects-pins-and-conventions)
 - [One change, start to finish](#one-change-start-to-finish)
@@ -71,66 +74,85 @@ memory.
    converted, it goes in the core, inside `verus!{}`, with `ensures`
    that state its property. That includes a helper an unverified change
    needs.
-2. State the property in plain language as the doc comment of the
-   `spec fn` that will carry it. If the project keeps a property list
-   and has no such property, add it there in the same change rather than
-   inventing one in code.
+2. State the property in plain language, from the requirement and not
+   from existing code, as the doc comment of the `spec fn` that will
+   carry it. If the project keeps a property list and has no such
+   property, add it there in the same change rather than inventing one
+   in code. List every reading you chose where the requirement is
+   silent.
 3. Write or adjust the `spec fn` model and the `View` impl that maps
    exec state to it.
-4. Write the exec code with `requires` and `ensures`. Every public exec
-   function's `ensures` states its documented property. Public functions
+4. Write the exec signatures with `requires` and `ensures`. Every public
+   exec function's `ensures` states its documented property, determines
+   the result (gotcha 22), and names every argument. Public functions
    called from unverified code get no `requires` (gotcha 10).
+5. State each rule a second time, in another form: cases in literal
+   terms, a lemma in values, worked examples, or a relational property
+   (gotcha 21). Read the caller, or write it, before freezing the
+   contract (gotcha 24).
+   [references/spec-quality.md](references/spec-quality.md) shows each
+   with a run example.
 
 ### Iterate
 
 Focused runs, without `--no-cheating`, which rejects the focus flags.
 
-5. Verify one function:
+6. Verify one function:
    `cargo verus focus -p <crate> -- --verify-only-module <module> --verify-function <function> --expand-errors`.
    For a crate in another workspace, add
    `--manifest-path <dir>/Cargo.toml` before `--`. `--verify-function`
    needs `--verify-only-module` or `--verify-root`, and Verus rejects it
    alongside `--verify-module`.
-6. Read the whole error output, every note and every `--expand-errors`
+7. Read the whole error output, every note and every `--expand-errors`
    span, before editing.
    [references/debugging-proofs.md](references/debugging-proofs.md) maps
    each error to a fix.
-7. Fix with intermediate `assert`s, `assert … by`, and extracted lemmas.
+8. Fix with intermediate `assert`s, `assert … by`, and extracted lemmas.
    Temporary `assume`s may bisect a failure during this phase only.
-8. Once it verifies, trim: delete each assert or lemma call you added
+9. Once it verifies, trim: delete each assert or lemma call you added
    and keep it only if verification fails without it (the guide's LLM
    chapter finds model proofs two to three times longer than needed,
-   [llmforverusproof.md][llm]). If it will not verify, stop: the
+   [llmforverusproof.md][llm]). Trim proof hints only, never the second
+   statement of a rule from step 5. If it will not verify, stop: the
    function keeps its real `ensures`, failing, and is reported as an
    open item (gotcha 1). If the project lets an unproved verified kernel
    in an unverified crate fall back to tested code, follow that rule and
    record why.
+10. Check the spec by mutating it: seed a slip in the body, and one
+    misreading of the rule in the body and the spec function together,
+    and confirm Verus rejects both
+    ([spec-quality.md](references/spec-quality.md#check-the-spec-by-mutating-it)).
 
 ### Gate
 
 Unfocused, with `--no-cheating`.
 
-9. `cargo verus verify -p <crate> --fwd-verus-args-to roots -- --no-cheating -V check-api-safety`.
-   CI also passes `--check-toolchain`. `-V check-api-safety` matters for
-   crates whose public API unverified code calls.
-10. Plain `cargo build` and `cargo test` of the workspace on the same
+11. `cargo verus verify -p <crate> --fwd-verus-args-to roots -- --no-cheating`.
+    CI also passes `--check-toolchain`. Add `-V check-api-safety` only
+    if the project has chosen it, knowing its cost (gotcha 10).
+12. Plain `cargo build` and `cargo test` of the workspace on the same
     toolchain. This proves ghost erasure and runs the unverified side's
-    tests.
-11. `cargo verus fmt` (CI runs `cargo verus fmt --check`; it needs
+    tests, including the second check of the spec (gotcha 23).
+13. `cargo verus fmt` (CI runs `cargo verus fmt --check`; it needs
     `verusfmt` on `PATH` or in `VERUSFMT`).
-12. Diff every `spec fn`, `requires`, `ensures`, `invariant` and type
+14. Diff every `spec fn`, `requires`, `ensures`, `invariant` and type
     invariant against the base revision, and grep the diff for `assume`,
     `admit`, `external_body`, `axiom`, `assume_specification`,
     `verus::trusted` and `verifier::external`. Check that no deciding
     code was added outside `verus!{}` or in an unverified crate; neither
     the gate nor `--no-cheating` sees that. State in the report any exec
     behaviour you changed.
-13. **Record the attempt** if the project keeps a proof log or ledger:
+15. **Record the attempt** if the project keeps a proof log or ledger:
     in the same commit, verified or not, with failures, the stop and any
-    human help recorded as plainly as success.
+    human help recorded as plainly as success. Record any exec bug a
+    failed proof exposed (what, and on which input), the mutants tried
+    and which survived, and what second check the spec has.
 
 ### References
 
+- Read [references/spec-quality.md](references/spec-quality.md) before
+  writing or reviewing any `ensures`, spec function or property lemma,
+  and before calling a component verified.
 - Read [references/syntax.md](references/syntax.md) before writing any
   Verus construct you have not copied from the surrounding file.
 - Read [references/vstd-map.md](references/vstd-map.md) before calling
@@ -227,12 +249,20 @@ Each of these defeats a reasonable assumption. Hold them before writing.
    the body relies on) to get a proof through.
 10. **Public functions take no `requires`** when unverified code calls
     them. A precondition there is an assumption about a caller nothing
-    checks. `-V check-api-safety` fails on "safe API violation:
-    `requires` clause is nontrivial". Validate inside and return
-    `Result` or `Option`; carry invariants in private-field types with
+    checks. Validate inside and return `Result` or `Option`; carry
+    invariants in private-field types with
     `#[verifier::type_invariant]`. The guide's other pattern, an
     `unsafe fn` wrapper, only hands the obligation to the caller, and is
     unavailable where the project forbids `unsafe`.
+    `-V check-api-safety` (marked experimental) enforces the rule, at a
+    price: it also refuses every call the crate makes to a function with
+    a `requires`, `vstd`'s included, so Vec indexing, a `for` loop over
+    a range, `?`, `unwrap` and `vec!` all fail it (run 2026-12-12), and
+    `String ==` panics it. Verus already proves a callee's precondition
+    at each call, so those refusals guard nothing. A source scan for
+    `requires` on public exec functions enforces the rule without the
+    cost
+    ([cargo-and-ci.md](references/cargo-and-ci.md#what--v-check-api-safety-costs)).
 11. **Exec arithmetic is overflow-checked.** `x + y` on `u64` fails with
     "possible arithmetic underflow/overflow" unless bounds are known.
     Carry bounds in `requires` (private functions) or `invariant`, use
@@ -261,10 +291,13 @@ Each of these defeats a reasonable assumption. Hold them before writing.
 16. **Keep unsupported Rust out of `verus!{}`.** No `async`/`.await`,
     function pointers, `Pin`, std `Mutex`/`RwLock`, user `Drop`,
     `transmute`, destructuring assignment, I/O, printing, closures with
-    mutable captures, or `Debug`/serde derives. Floats and `dyn` are
-    partial. Put `Debug` and `Display` impls outside `verus!{}`; how
-    derives inside `verus!{}` behave was untested as of 2026-11-29. The
-    decision itself stays inside `verus!{}` (gotcha 1).
+    mutable captures, or serde derives. Floats and `dyn` are partial.
+    `#[derive(Debug, Clone, Copy, PartialEq, Eq)]` on a struct inside
+    `verus!{}` builds and verifies at this release (run 2026-12-12), so
+    hand-written `Debug` impls are needed only where a value must print
+    differently from its fields, such as a secret printed as its length.
+    `Display` impls go outside `verus!{}`. The decision itself stays
+    inside `verus!{}` (gotcha 1).
 17. **On Windows, `link` may be Git's coreutils.** Git for Windows'
     `/usr/bin/link` can shadow MSVC's `link.exe`. Run cargo from
     PowerShell, or put the MSVC tools first on `PATH`.
@@ -281,16 +314,63 @@ Each of these defeats a reasonable assumption. Hold them before writing.
     as `len_mono` that do not exist; the real one here is
     `vstd::set_lib::lemma_len_subset`. Find the name in `vstd`
     ([references/vstd-map.md](references/vstd-map.md)) first.
+21. **A rule written in one place verifies however it is read.** An
+    `ensures` of the form `r == spec_f(args)`, where `spec_f` is the
+    body in other words, catches a slip in the body but not a misreading
+    of the rule: change the body and `spec_f` together and everything
+    verifies. Every lemma that reaches the rule only through `spec_f`
+    agrees with it. State each rule a second time, in another form:
+    cases in literal terms as extra `ensures`, a lemma in values, the
+    requirement's worked examples, or a relational property. Write that
+    statement from the requirement, not from `spec_f`
+    ([spec-quality.md](references/spec-quality.md#state-each-rule-twice-in-another-form)).
+22. **A contract that an always-failing implementation meets is
+    under-determined.** `r is Ok ==> P` is satisfied by a function that
+    always refuses, and an edit whose `ensures` only says the result is
+    well formed is satisfied by one that changes nothing, or everything.
+    State success and each refusal as `<==>`, give every refusal variant
+    its condition, state a frame, and make every argument appear in the
+    contract. Try the trivial implementations against a new contract
+    ([spec-quality.md](references/spec-quality.md#contracts-that-determine-the-result)).
+23. **Verified means the code meets the spec, not that the spec is
+    right.** A spec needs a second check that its author did not write:
+    tests or a differential comparison whose expected values come from
+    the requirement or an established implementation, committed beside
+    the consuming code, or a person's review of the top-level
+    statements. A randomized comparison run once and thrown away guards
+    nothing. For a function over a few enums and booleans, an exhaustive
+    test is that check, and a mirror spec adds only totality. A
+    component without its second check is verified against an unchecked
+    spec; record it so.
+24. **Specify against the caller and the world as it is.** A function
+    verified before anything calls it gets properties chosen without
+    knowing how they will be used, and inputs from a library encode an
+    assumption about how that library delivers them (one batch or
+    several, in order or not). Write or read the call site before
+    freezing the contract, read the library's source at the pinned
+    version, and write the assumption beside the property. When code
+    moves into a verified crate, the old code is not the oracle: a spec
+    written from it proves the new code agrees with the old, bugs
+    included.
 
 ## Reviewing a Verus diff
 
-Run the gate (steps 9 to 11) first. Then spend attention on what Verus
+Run the gate (steps 11 to 13) first. Then spend attention on what Verus
 cannot check:
 
 - whether each changed `spec fn` still says what its documented property
   says;
 - whether any `requires` grew or `ensures` shrank, and whether a new or
   changed public `ensures` is missing or trivially true;
+- whether each new or changed rule is stated a second time in another
+  form, outside the spec function the contract names, and where (gotcha
+  21);
+- whether an always-refusing or do-nothing implementation would meet a
+  new contract, and whether every argument appears in it (gotcha 22);
+- which mutants were tried against the change and which survived;
+- whether the spec has a committed second check, and whether the
+  function has a caller that relies on what it proves (gotchas 23 and
+  24);
 - whether exec behaviour changed;
 - whether the trusted module changed, whether the commit records its
   review, and whether each new trusted specification is sourced, tested

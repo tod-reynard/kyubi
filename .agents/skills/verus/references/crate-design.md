@@ -59,7 +59,10 @@ A recommended order for each component module:
    trivially true is a defect.
 4. **The property lemmas**, named for the property they carry (for
    example `lemma_<property-id>_<what_it_states>`), and private helper
-   lemmas.
+   lemmas. A property lemma that matters states the rule in terms other
+   than the spec function it is about: in values, cases or a relation. A
+   lemma that only unfolds the definition holds for any definition
+   ([spec-quality.md](spec-quality.md#state-each-rule-twice-in-another-form)).
 
 Keep each component's list of properties, and of what is not proved,
 next to the design. A new property goes into that list in the same
@@ -133,8 +136,12 @@ whose public API unverified code calls:
   forbids `unsafe`.
 
 - `-V check-api-safety` (marked experimental upstream) enforces the
-  first rule. Reading [`vir/src/safe_api.rs`][safe-api-rs] at the pinned
-  commit, it also rejects:
+  first rule, but also refuses every call to a function with a
+  `requires`, `vstd`'s standard-library specifications included
+  ([cargo-and-ci.md](cargo-and-ci.md#what--v-check-api-safety-costs)),
+  so a project may enforce the rules below with a source scan instead.
+  Reading [`vir/src/safe_api.rs`][safe-api-rs] at the pinned commit, it
+  also rejects:
   - any `impl Trait` return type;
   - `requires` on a provided method, or on an implementation of a public
     trait's method that has one;
@@ -176,6 +183,31 @@ dependency. Each test names the properties it exercises. When a test and
 a proof disagree about intent, the spec is wrong: fix it, re-prove, and
 keep the case as a fixed test.
 
+A test is a check on the spec only if it does not come from the spec:
+
+- Take expected values from the requirement's prose and worked examples,
+  or from a reference model or an established library written apart from
+  the spec. A test that calls the spec's logic for its expected values,
+  or was written by reading the spec function, repeats its mistakes.
+- For a function over a few enums and booleans, test every input, and
+  build the input list through a `match` with no wildcard so that a new
+  variant breaks the test until it is covered.
+- For a parser or encoder that stands in for an existing library,
+  compare the two on random and corpus input, and record each
+  disagreement with the side the specification text takes.
+- Commit every such check. A randomized comparison run once during proof
+  work and thrown away guards no later change.
+
+A component whose tests do not exist yet is verified against a spec
+nothing has checked; record that where its status is kept
+([spec-quality.md](spec-quality.md#the-second-check-outside-the-prover)).
+
+A capability token's effect path needs its own test: that the effect
+cannot run without the token, and that it acts on what the token names
+(the account, room or destination) rather than on a value passed beside
+it. A parameter taken as `_permit` and never read passes the type check
+and checks nothing.
+
 ## Verified kernels in unverified crates
 
 Verification need not stop at the core. A verified kernel (sometimes
@@ -199,7 +231,8 @@ crate whose inputs or outputs are library types.
 - List each trusted item wherever the project lists its assumptions, so
   every result states what it rests on.
 - Public functions follow the same rules as the core: no `requires`,
-  invariants in types, capability tokens, `-V check-api-safety`.
+  invariants in types, capability tokens, and whatever enforces the
+  first rule in the core (`-V check-api-safety` or a source scan).
 - Write the kernel's properties down before its code lands.
 - If a kernel will not verify, the project decides what happens. A
   common rule: unlike a core function, it is not deleted and does not
@@ -241,7 +274,16 @@ with "none" rather than a gap:
   corrected, and what each was;
 - unsupported features met, and the workaround or the stop;
 - trusted assumptions added;
-- spec review;
+- spec review: who reviewed the spec against what, and whether a person
+  did;
+- second checks: the tests or differential comparisons that check the
+  spec, committed or not yet written;
+- mutants: which misreadings and slips were seeded, and which Verus
+  rejected;
+- bugs a failed proof exposed in exec code: what, and the input it
+  failed on (this is the datum that shows what the proofs caught; a
+  failed run that only needed a hint is effort, not a bug);
+- failed runs, itemised with their cause, not only counted;
 - upgrade breakage (dated lines appended later);
 - what was left unverified, and why;
 - notes.

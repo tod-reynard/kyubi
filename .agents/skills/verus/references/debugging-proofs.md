@@ -96,6 +96,7 @@ The exact strings, so a search of the output finds the row.
 | ``could not automatically infer triggers for this quantifier; use `#[trigger]` annotations to manually mark trigger terms instead`` | No usable trigger term | Mark one with `#[trigger]` that mentions every bound variable |
 | ``cannot call function `NAME` with mode proof`` | A lemma called from exec code outside `proof { }` | Wrap the call in `proof { ... }` |
 | ``to dereference a mutable reference parameter in a postcondition, disambiguate by wrapping it in either `old` or `final` `` | Bare `*x` in `ensures` | `*final(x)` or `*old(x)` |
+| ``safe API violation: `requires` clause is nontrivial for function `vstd::…` `` or `` `core::…` `` (or `` `unwind` clause is nontrivial for trait method `core::ops::try_trait::Try::branch` ``) | `-V check-api-safety` refuses a call to a library function with a `requires` (indexing, `for`, `?`, `unwrap`, `vec!`), not a fault in your API | Rewrite without the call, or drop the flag and enforce its rule another way ([cargo-and-ci.md](cargo-and-ci.md#what--v-check-api-safety-costs)) |
 | ``safe API violation: `requires` clause is nontrivial`` | `-V check-api-safety` found a public fn with `requires` | Remove it: validate inside and return `Result`/`Option`, or make the fn private |
 | ``unexpected extended option `-V check-safe-api` `` | Misspelled flag from the guide | `-V check-api-safety` |
 | `` `--verify-function` is not allowed with `--no-cheating` `` | Focus flag in a gate run | Drop the focus flags, or drop `--no-cheating` while iterating |
