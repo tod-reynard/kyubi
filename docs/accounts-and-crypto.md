@@ -1090,8 +1090,9 @@ holds the `RecoveryKey` it answers with and shows it once, in a dialog
 whose accessible label is fixed. The key itself is drawn as plain text,
 which has no accessibility node. `c` (`CopyRecoveryKey`) copies it only
 through `kyubi_ui::secret_clipboard`, marked as sensitive, and the
-clipboard is cleared 45 seconds later if it still holds the copy. Where
-the marking is not built (macOS, Linux) the copy is refused
+clipboard is cleared `privacy.clipboard.secret_clear_secs` later (45
+seconds by default) if it still holds the copy. Where the marking is not
+built (macOS, Linux) the copy is refused
 ([privacy-and-security.md](privacy-and-security.md#clipboard)). `d`
 (`DismissRecoveryKey`) drops the key, and so do closing the panel and
 removing the account, which also drops its flows and an open field. `e`

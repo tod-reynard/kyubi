@@ -471,6 +471,37 @@ expression: s
         ]
       }
     },
+    "privacy.clipboard.mark_messages": {
+      "type": "boolean",
+      "title": "Mark messages",
+      "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+      "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+      "default": false,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": true
+      }
+    },
+    "privacy.clipboard.secret_clear_secs": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "title": "Clear secrets after",
+      "description": "How many seconds a secret you copy stays on the clipboard. kyubi then\nclears it, but only if it is still what the clipboard holds: anything\nyou copied since is never wiped.",
+      "markdownDescription": "How many seconds a secret you copy stays on the clipboard. kyubi then\nclears it, but only if it is still what the clipboard holds: anything\nyou copied since is never wiped.",
+      "default": 45,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
+    },
     "privacy.media.autoload": {
       "description": "When media loads without a click.",
       "type": "string",
@@ -1300,6 +1331,37 @@ expression: s
             ]
           }
         },
+        "clipboard.mark_messages": {
+          "type": "boolean",
+          "title": "Mark messages",
+          "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+          "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": true
+          }
+        },
+        "clipboard.secret_clear_secs": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "title": "Clear secrets after",
+          "description": "How many seconds a secret you copy stays on the clipboard. kyubi then\nclears it, but only if it is still what the clipboard holds: anything\nyou copied since is never wiped.",
+          "markdownDescription": "How many seconds a secret you copy stays on the clipboard. kyubi then\nclears it, but only if it is still what the clipboard holds: anything\nyou copied since is never wiped.",
+          "default": 45,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
         "media.autoload": {
           "description": "When media loads without a click.",
           "type": "string",
@@ -1447,6 +1509,43 @@ expression: s
                   "ask"
                 ]
               }
+            }
+          },
+          "additionalProperties": false
+        },
+        "clipboard": {
+          "type": "object",
+          "properties": {
+            "mark_messages": {
+              "type": "boolean",
+              "title": "Mark messages",
+              "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+              "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": true
+              }
+            },
+            "secret_clear_secs": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0,
+              "title": "Clear secrets after",
+              "description": "How many seconds a secret you copy stays on the clipboard. kyubi then\nclears it, but only if it is still what the clipboard holds: anything\nyou copied since is never wiped.",
+              "markdownDescription": "How many seconds a secret you copy stays on the clipboard. kyubi then\nclears it, but only if it is still what the clipboard holds: anything\nyou copied since is never wiped.",
+              "default": 45,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
             }
           },
           "additionalProperties": false

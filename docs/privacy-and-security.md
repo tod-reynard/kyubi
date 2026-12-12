@@ -3330,17 +3330,27 @@ marking (Q40, answered from source). `kyubi_ui::secret_clipboard` copies
 a secret with Win32 calls of its own: the text as `CF_UNICODETEXT` and
 the three registered formats of the table, each a DWORD 0. It keeps the
 clipboard's sequence number after the copy, never the text, and the view
-that copied asks it 45 seconds later to empty the clipboard, which it
-does only while that number is still the clipboard's, read with the
-clipboard held open. A copy another program makes in the moment between
-kyubi's close and its read of the number would be taken for kyubi's
-(inferred, not tested). On macOS and Linux the copy is refused with an
-error and nothing reaches the clipboard: a secret is never copied
-unmarked. Not built: the marking on macOS and Linux, and
-`privacy.clipboard.secret_clear_secs` as a registered setting, so the 45
-seconds are its default, fixed (TODO.md). The one secret copied so far
-is the recovery key, from the verification panel's one-time display
+that copied asks it `privacy.clipboard.secret_clear_secs` later (45
+seconds by default) to empty the clipboard, which it does only while
+that number is still the clipboard's, read with the clipboard held open.
+A copy another program makes in the moment between kyubi's close and its
+read of the number would be taken for kyubi's (inferred, not tested). On
+macOS and Linux the copy is refused with an error and nothing reaches
+the clipboard: a secret is never copied unmarked. Not built: the marking
+on macOS and Linux (TODO.md). The one secret copied so far is the
+recovery key, from the verification panel's one-time display
 ([accounts-and-crypto.md](accounts-and-crypto.md#recovery-and-key-backup)).
+
+*Registered, 2026-12-12 (M6).* Both settings are in `kyubi-settings`
+(`groups.rs`, group `privacy.clipboard`).
+`privacy.clipboard.secret_clear_secs` is a `u32`, whose range is its
+only bound so far, as for `privacy.timing.startup_delay_max_secs`; the
+verification panel reads it at each copy of the recovery key, for its
+timer and its notice, and takes the default of 45 when the settings
+cannot be read. `privacy.clipboard.mark_messages` is registered with its
+scope and safety order and read by nothing yet: copying a message's
+source still goes through GPUI's clipboard unmarked, and the setting's
+description says so (TODO.md).
 
 ## Defaults
 

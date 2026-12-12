@@ -372,6 +372,38 @@ impl Default for ScreenCapture {
     }
 }
 
+/// # Clipboard
+/// How kyubi treats what it puts on the clipboard. Secrets, such as a
+/// recovery key, are always marked as sensitive, which keeps them out of
+/// clipboard history and cloud clipboards where the system supports it.
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "privacy.clipboard", order = 635)]
+pub struct Clipboard {
+    /// # Clear secrets after
+    /// How many seconds a secret you copy stays on the clipboard. kyubi then
+    /// clears it, but only if it is still what the clipboard holds: anything
+    /// you copied since is never wiped.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["copy", "recovery key", "secret", "clear"])]
+    pub secret_clear_secs: u32,
+
+    /// Mark message text you copy as sensitive, as secrets always are. Not
+    /// applied yet: kyubi does not mark copied message text, whatever this
+    /// says.
+    #[setting(safe = true, tags = ["privacy"], keywords = ["copy", "clipboard history", "cloud clipboard"])]
+    pub mark_messages: bool,
+}
+
+impl Default for Clipboard {
+    /// 45 seconds, and copied message text unmarked
+    /// ([privacy-and-security.md, Clipboard](../../../docs/privacy-and-security.md#clipboard)).
+    fn default() -> Self {
+        Self {
+            secret_clear_secs: 45,
+            mark_messages: false,
+        }
+    }
+}
+
 /// # Timing
 /// Delays that keep your accounts from acting at the same moment, so a
 /// server cannot link them by when they connect.

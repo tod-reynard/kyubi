@@ -437,13 +437,17 @@ What M6 built is under Done. What is left of the rules in
       through platform code beside the Windows module. Done when a copy
       on each platform carries its markers, read back from outside the
       process.
-- [ ] `privacy.clipboard.secret_clear_secs` and
-      `privacy.clipboard.mark_messages` as registered settings
-      ([privacy-and-security.md, Defaults](docs/privacy-and-security.md#defaults)).
-      Neither is registered, so a secret copy is cleared after the
-      default's 45 seconds, a constant in `kyubi-ui`, and copied message
-      text is never marked. Done when both are registered with their
-      scopes and the clear step reads the setting.
+- [ ] `privacy.clipboard.mark_messages` read when message text is copied
+      ([privacy-and-security.md, Clipboard](docs/privacy-and-security.md#clipboard)).
+      The setting is registered (room scope, safe end `true`,
+      2026-12-12) and read by nothing: `row_actions.rs`'s copy of a
+      message's source goes through GPUI's clipboard unmarked, and the
+      setting's description says it is not applied yet. Done when a copy
+      of message text resolves the setting in its room's context and,
+      when it is `true`, places the platform marking of the Clipboard
+      table (on every platform where "Secret copies on macOS and Linux"
+      has built it), a view test shows both values, and the
+      description's "not applied yet" sentence is gone.
 - [ ] Masked inputs. The verification panel's recovery-key field
       (2026-12-07) is masked and sets
       `InputAccessibility::with_value_exposed(false)`, and the contract
@@ -6414,3 +6418,18 @@ choices as `D`-records.
       Q155 that the parse stays in `kyubi-ctl` (EX-5), a development
       tool's own text, so nothing changes; the core keeps `find_panel`
       and `focus_matches` over the parsed ref.
+
+- [x] `privacy.clipboard.secret_clear_secs` and
+      `privacy.clipboard.mark_messages` as registered settings
+      ([privacy-and-security.md, Defaults](docs/privacy-and-security.md#defaults)).
+      Done 2026-12-12 (M6 task 2C): both are in `kyubi-settings`'s
+      `groups.rs` as the group `privacy.clipboard`, with their scopes
+      (`application` and `room`), `replace`, and `mark_messages`' safety
+      order `true` ⊑ `false`; the registry tests check the keys,
+      defaults, scopes, merge kinds and the order, and the schema
+      snapshots carry them. The verification panel's clear step reads
+      `secret_clear_secs` at each copy for its timer and notice (view
+      test `the_secret_clear_step_reads_its_setting`: with 5 set, not
+      cleared at 4 seconds, cleared at 5). Reading `mark_messages` is
+      the open item "`privacy.clipboard.mark_messages` read when message
+      text is copied".

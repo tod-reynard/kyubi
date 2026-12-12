@@ -85,6 +85,7 @@ impl AccountHandle for Verifying {
 #[derive(Default)]
 struct FakeClipboard {
     copies: RefCell<Vec<String>>,
+    clears: RefCell<usize>,
 }
 
 impl SecretClipboard for FakeClipboard {
@@ -94,6 +95,7 @@ impl SecretClipboard for FakeClipboard {
     }
 
     fn clear_if_current(&self, _copy: SecretCopy) -> Result<bool, ClipboardError> {
+        *self.clears.borrow_mut() += 1;
         Ok(true)
     }
 }
@@ -235,6 +237,76 @@ fn a_verification_is_accepted_and_its_emoji_confirmed(cx: &mut TestAppContext) {
     cx.dispatch_action(verification::Cancel);
     cx.run_until_parked();
     assert_eq!(seen(&sent), ["accept", "start_sas", "confirm"]);
+}
+
+/// The copied recovery key is cleared after
+/// `privacy.clipboard.secret_clear_secs`, read from the settings at the
+/// copy (privacy-and-security.md, Clipboard): with 5 seconds set, the
+/// clipboard is not cleared at 4 and is at 5, and the notice says 5.
+#[gpui::test]
+fn the_secret_clear_step_reads_its_setting(cx: &mut TestAppContext) {
+    use std::time::Duration;
+
+    use kyubi_settings::schema::FileFormat;
+    use kyubi_settings::store::{Options, Settings};
+
+    use crate::settings::SettingsGlobal;
+
+    let dir = std::env::temp_dir().join(format!("kyubi-clear-secs-{}", std::process::id()));
+    let _clean = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("the config directory");
+    std::fs::write(
+        dir.join("settings.jsonc"),
+        "{ \"privacy.clipboard.secret_clear_secs\": 5 }",
+    )
+    .expect("the user file");
+    let settings = Settings::load(Options {
+        config: dir.clone(),
+        machine_policy: None,
+        env: kyubi_core::network::EnvFindings {
+            whonix_workstation_file: false,
+            whonix_marker_file: false,
+            tails_version_file: false,
+            tor_socks_vars: false,
+        },
+        new_file_format: FileFormat::Jsonc,
+    })
+    .expect("the settings load");
+    cx.update(|cx| cx.set_global(SettingsGlobal(settings)));
+    let handle: Arc<dyn AccountHandle> = Arc::new(Verifying {
+        acct: AcctId::new_random(),
+        seen: Seen::default(),
+        asked: Arc::default(),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    let clipboard = Rc::new(FakeClipboard::default());
+    let installed: Rc<dyn SecretClipboard> = Rc::<FakeClipboard>::clone(&clipboard);
+    cx.update(|_, cx| cx.set_global(SecretClipboardGlobal(installed)));
+    open(&workspace, cx);
+    cx.dispatch_action(verification::SetUpRecovery);
+    cx.run_until_parked();
+
+    cx.dispatch_action(verification::CopyRecoveryKey);
+    cx.run_until_parked();
+    assert_eq!(*clipboard.copies.borrow(), [KEY]);
+    let notice = cx.update(|_, cx| workspace.read(cx).notice.clone());
+    assert_eq!(
+        notice.as_deref(),
+        Some("Recovery key copied; the clipboard is cleared in 5 seconds")
+    );
+    cx.executor().advance_clock(Duration::from_secs(4));
+    cx.run_until_parked();
+    assert_eq!(
+        *clipboard.clears.borrow(),
+        0,
+        "not cleared before 5 seconds"
+    );
+    assert_eq!(panel(&workspace, cx).clipboard, Some("copied"));
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    assert_eq!(*clipboard.clears.borrow(), 1, "cleared at 5 seconds");
+    assert_eq!(panel(&workspace, cx).clipboard, Some("cleared"));
+    let _removed = std::fs::remove_dir_all(&dir);
 }
 
 /// The recovery key is shown once: it is in no snapshot, it reaches the

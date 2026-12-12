@@ -369,6 +369,22 @@ expression: s
         ]
       }
     },
+    "privacy.clipboard.mark_messages": {
+      "type": "boolean",
+      "title": "Mark messages",
+      "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+      "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+      "default": false,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": true
+      }
+    },
     "privacy.media.autoload": {
       "description": "When media loads without a click.",
       "type": "string",
@@ -1007,6 +1023,22 @@ expression: s
             ]
           }
         },
+        "clipboard.mark_messages": {
+          "type": "boolean",
+          "title": "Mark messages",
+          "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+          "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": true
+          }
+        },
         "media.autoload": {
           "description": "When media loads without a click.",
           "type": "string",
@@ -1138,6 +1170,28 @@ expression: s
                   "refuse",
                   "ask"
                 ]
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "clipboard": {
+          "type": "object",
+          "properties": {
+            "mark_messages": {
+              "type": "boolean",
+              "title": "Mark messages",
+              "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+              "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": true
               }
             }
           },
@@ -1574,6 +1628,22 @@ expression: s
             ]
           }
         },
+        "privacy.clipboard.mark_messages": {
+          "type": "boolean",
+          "title": "Mark messages",
+          "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+          "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": true
+          }
+        },
         "privacy.media.autoload": {
           "description": "When media loads without a click.",
           "type": "string",
@@ -1993,6 +2063,22 @@ expression: s
                 ]
               }
             },
+            "clipboard.mark_messages": {
+              "type": "boolean",
+              "title": "Mark messages",
+              "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+              "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": true
+              }
+            },
             "media.autoload": {
               "description": "When media loads without a click.",
               "type": "string",
@@ -2092,6 +2178,28 @@ expression: s
                       "refuse",
                       "ask"
                     ]
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "clipboard": {
+              "type": "object",
+              "properties": {
+                "mark_messages": {
+                  "type": "boolean",
+                  "title": "Mark messages",
+                  "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+                  "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+                  "default": false,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": true
                   }
                 }
               },

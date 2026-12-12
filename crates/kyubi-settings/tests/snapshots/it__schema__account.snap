@@ -1,6 +1,6 @@
 ---
 source: crates/kyubi-settings/tests/it/../schema.rs
-expression: schema(file)
+expression: s
 ---
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -325,6 +325,22 @@ expression: schema(file)
           "refuse",
           "ask"
         ]
+      }
+    },
+    "privacy.clipboard.mark_messages": {
+      "type": "boolean",
+      "title": "Mark messages",
+      "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+      "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+      "default": false,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": true
       }
     },
     "privacy.media.autoload": {
@@ -882,6 +898,22 @@ expression: schema(file)
             ]
           }
         },
+        "clipboard.mark_messages": {
+          "type": "boolean",
+          "title": "Mark messages",
+          "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+          "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": true
+          }
+        },
         "media.autoload": {
           "description": "When media loads without a click.",
           "type": "string",
@@ -1000,6 +1032,28 @@ expression: schema(file)
                   "refuse",
                   "ask"
                 ]
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "clipboard": {
+          "type": "object",
+          "properties": {
+            "mark_messages": {
+              "type": "boolean",
+              "title": "Mark messages",
+              "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+              "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": true
               }
             }
           },
@@ -1431,6 +1485,22 @@ expression: schema(file)
             ]
           }
         },
+        "privacy.clipboard.mark_messages": {
+          "type": "boolean",
+          "title": "Mark messages",
+          "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+          "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": true
+          }
+        },
         "privacy.media.autoload": {
           "description": "When media loads without a click.",
           "type": "string",
@@ -1850,6 +1920,22 @@ expression: schema(file)
                 ]
               }
             },
+            "clipboard.mark_messages": {
+              "type": "boolean",
+              "title": "Mark messages",
+              "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+              "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": true
+              }
+            },
             "media.autoload": {
               "description": "When media loads without a click.",
               "type": "string",
@@ -1949,6 +2035,28 @@ expression: schema(file)
                       "refuse",
                       "ask"
                     ]
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "clipboard": {
+              "type": "object",
+              "properties": {
+                "mark_messages": {
+                  "type": "boolean",
+                  "title": "Mark messages",
+                  "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+                  "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+                  "default": false,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": true
                   }
                 }
               },
@@ -2336,6 +2444,22 @@ expression: schema(file)
             ]
           }
         },
+        "privacy.clipboard.mark_messages": {
+          "type": "boolean",
+          "title": "Mark messages",
+          "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+          "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": true
+          }
+        },
         "privacy.media.autoload": {
           "description": "When media loads without a click.",
           "type": "string",
@@ -2754,6 +2878,22 @@ expression: schema(file)
                 ]
               }
             },
+            "clipboard.mark_messages": {
+              "type": "boolean",
+              "title": "Mark messages",
+              "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+              "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": true
+              }
+            },
             "media.autoload": {
               "description": "When media loads without a click.",
               "type": "string",
@@ -2853,6 +2993,28 @@ expression: schema(file)
                       "refuse",
                       "ask"
                     ]
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "clipboard": {
+              "type": "object",
+              "properties": {
+                "mark_messages": {
+                  "type": "boolean",
+                  "title": "Mark messages",
+                  "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+                  "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+                  "default": false,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": true
                   }
                 }
               },
@@ -3239,6 +3401,22 @@ expression: schema(file)
                   "refuse",
                   "ask"
                 ]
+              }
+            },
+            "privacy.clipboard.mark_messages": {
+              "type": "boolean",
+              "title": "Mark messages",
+              "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+              "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": true
               }
             },
             "privacy.media.autoload": {
@@ -3659,6 +3837,22 @@ expression: schema(file)
                     ]
                   }
                 },
+                "clipboard.mark_messages": {
+                  "type": "boolean",
+                  "title": "Mark messages",
+                  "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+                  "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+                  "default": false,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": true
+                  }
+                },
                 "media.autoload": {
                   "description": "When media loads without a click.",
                   "type": "string",
@@ -3758,6 +3952,28 @@ expression: schema(file)
                           "refuse",
                           "ask"
                         ]
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "clipboard": {
+                  "type": "object",
+                  "properties": {
+                    "mark_messages": {
+                      "type": "boolean",
+                      "title": "Mark messages",
+                      "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+                      "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+                      "default": false,
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "never",
+                      "x-kyubi-tags": [
+                        "privacy"
+                      ],
+                      "x-kyubi-safe-order": {
+                        "safe": true
                       }
                     }
                   },
@@ -4145,6 +4361,22 @@ expression: schema(file)
             ]
           }
         },
+        "privacy.clipboard.mark_messages": {
+          "type": "boolean",
+          "title": "Mark messages",
+          "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+          "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": true
+          }
+        },
         "privacy.media.autoload": {
           "description": "When media loads without a click.",
           "type": "string",
@@ -4563,6 +4795,22 @@ expression: schema(file)
                 ]
               }
             },
+            "clipboard.mark_messages": {
+              "type": "boolean",
+              "title": "Mark messages",
+              "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+              "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": true
+              }
+            },
             "media.autoload": {
               "description": "When media loads without a click.",
               "type": "string",
@@ -4662,6 +4910,28 @@ expression: schema(file)
                       "refuse",
                       "ask"
                     ]
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "clipboard": {
+              "type": "object",
+              "properties": {
+                "mark_messages": {
+                  "type": "boolean",
+                  "title": "Mark messages",
+                  "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+                  "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+                  "default": false,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": true
                   }
                 }
               },
@@ -5048,6 +5318,22 @@ expression: schema(file)
                   "refuse",
                   "ask"
                 ]
+              }
+            },
+            "privacy.clipboard.mark_messages": {
+              "type": "boolean",
+              "title": "Mark messages",
+              "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+              "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": true
               }
             },
             "privacy.media.autoload": {
@@ -5468,6 +5754,22 @@ expression: schema(file)
                     ]
                   }
                 },
+                "clipboard.mark_messages": {
+                  "type": "boolean",
+                  "title": "Mark messages",
+                  "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+                  "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+                  "default": false,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": true
+                  }
+                },
                 "media.autoload": {
                   "description": "When media loads without a click.",
                   "type": "string",
@@ -5567,6 +5869,28 @@ expression: schema(file)
                           "refuse",
                           "ask"
                         ]
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "clipboard": {
+                  "type": "object",
+                  "properties": {
+                    "mark_messages": {
+                      "type": "boolean",
+                      "title": "Mark messages",
+                      "description": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+                      "markdownDescription": "Mark message text you copy as sensitive, as secrets always are. Not\napplied yet: kyubi does not mark copied message text, whatever this\nsays.",
+                      "default": false,
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "never",
+                      "x-kyubi-tags": [
+                        "privacy"
+                      ],
+                      "x-kyubi-safe-order": {
+                        "safe": true
                       }
                     }
                   },
