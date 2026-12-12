@@ -1902,6 +1902,73 @@ document in brackets at the end of an entry is the one that raised it.
   `shape_only` is not checked: it makes a workspace of this one's own
   panels. [verification.md, ui-and-keyboard.md]
 
+- **Q271. What does `enter` do in the composer while a completion menu
+  is open and no entry is selected?** The design has `enter` "accept the
+  completion" while a menu is open and send otherwise, which assumes a
+  selected entry. The specification of 2026-12-12
+  ([verification.md §32](verification.md#32-the-composers-draft), SL-12
+  and SL-13) sends in that case, as with no menu, and treats a selection
+  the menu does not hold as none. The other reading is that such a press
+  sends nothing: it does nothing, or closes the menu. It matters if the
+  menu opens with nothing selected, which the design does not say.
+  Confirm, or name the other. [verification.md, ui-and-keyboard.md]
+
+- **Q272. What do the timeline's paging keys do (`ctrl-d`, `ctrl-u`,
+  `pagedown`, `pageup`)?** The design's whole text is the key table's
+  row, "half a page / a page". The specification of 2026-12-12
+  ([verification.md §36](verification.md#36-timeline-list), TL-15 to
+  TL-17, readings 14 to 19) reads it so: the keys move the selection and
+  the list follows, as with `j` and `k`, and do not scroll under a
+  selection that stays; a page is as many rows as the selection may rest
+  on among the rows on screen, and half a page is half of that, rounded
+  down and at least one row; no key wraps; a list whose rows on screen
+  are not known moves one row; and from no selection a paging key does
+  what `j` or `k` does. Confirm, or say which differ. No action is bound
+  to these keys until this is answered. [verification.md,
+  ui-and-keyboard.md]
+
+- **Q273. Which chords does kyubi treat as reserved by the operating
+  system?** The design's conflict table names five examples (`alt-f4`
+  and `alt-space` on Windows, `cmd-space` and `cmd-tab` on macOS,
+  `ctrl-space`) and no list. The specification of 2026-12-12
+  ([verification.md §15](verification.md#15-keyboard-tools), KT-20 to
+  KT-22) proposes a table for each system, from Microsoft's, Apple's and
+  GNOME's own lists of shortcuts, with the rows that are inferred marked
+  so: every chord with the Windows key or the Super key; `ctrl-space`
+  everywhere; and a short list for each system, matched with its exact
+  modifiers. It also reads a reserved keystroke anywhere in a sequence
+  as the finding, and one table for every Linux desktop. Confirm the
+  table, or say which rows to add or drop. The loader reports no
+  reserved chord beyond the five examples until this is answered.
+  [verification.md, ui-and-keyboard.md]
+
+- **Q274. Where do `j` and `k` go from no selection when the screen
+  gives no row to select?** The owner's answer to Q158 (D82) sends `j`
+  to the oldest row on screen and `k` to the newest. The specification
+  of 2026-12-12
+  ([verification.md §36](verification.md#36-timeline-list), TL-18,
+  readings 20 and 21) adds two cases the answer does not name. While the
+  panel does not know the rows on screen (a list not yet laid out) both
+  keys select the newest row, the rule until now. When the screen holds
+  no row the selection may rest on, `j` goes on downwards to the nearest
+  such row and `k` upwards, and turns to the other side only where its
+  own has none. Confirm, or name the other (the newest row of the list,
+  or nothing). [verification.md]
+
+- **Q275. May a loaded page ask for one page more than the panel
+  needs?** The owner's answer to Q170 (D82) steps the watch after an
+  answer that loaded rows. The specification of 2026-12-12
+  ([verification.md §36](verification.md#36-timeline-list), TL-19,
+  readings 22 and 23) steps after every loaded page that was waited for.
+  When that answer arrives before its rows, the step reads the panel as
+  it was before the page and, if it is still near the start, asks for
+  the next page at once, though the page's own rows might have moved the
+  panel away from the start. The cost is at most one page more for each
+  loaded page, never two requests at once. The alternative is for the
+  panel to tell the core whether the page's rows have arrived, and to
+  step only then. Confirm the simpler rule, or ask for the other.
+  [verification.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

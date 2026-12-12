@@ -7,14 +7,16 @@
 //! Component 32 of [verification.md](../../../docs/verification.md),
 //! properties SL-1 to SL-5
 //! ([features-and-mscs.md](../../../docs/features-and-mscs.md#composer-slash-commands))
-//! and SL-6 to SL-11
+//! and SL-6 to SL-13
 //! ([ui-and-keyboard.md](../../../docs/ui-and-keyboard.md#the-composer)).
 //!
 //! A mention is an atomic range of the draft: [`edit_mentions`] takes the
 //! draft's length, its mentions and one edit, all in UTF-8 bytes, and
 //! answers the edit to carry out on the text and the mentions afterwards.
 //! [`escape_step`] takes what is open in the composer and answers the one
-//! thing a press of `escape` does. Neither reads the draft's text.
+//! thing a press of `escape` does. [`enter_step`] takes the key and the
+//! completion menu and answers whether `enter` accepts a completion or
+//! sends. None of them reads the draft's text.
 //!
 //! The composer passes the draft's bytes to [`split_draft`] before it sends
 //! anything (D15):
@@ -403,6 +405,30 @@ pub closed spec fn spec_escape_carried(before: ComposerState, after: ComposerSta
     }
 }
 
+/// SL-12. Whether a completion menu has a selected entry: one is selected,
+/// and the menu holds it.
+pub closed spec fn spec_menu_selects(menu: CompletionMenu, entry: usize) -> bool {
+    menu.selected == Some(entry) && entry < menu.entries
+}
+
+/// SL-12, SL-13. What a press of `enter` or of `secondary-enter` in the
+/// composer does. `enter` accepts the selected entry of an open completion
+/// menu, and sends when no menu is open or the open one has no selected
+/// entry. `secondary-enter` sends, whatever is open.
+pub closed spec fn spec_enter_step(key: EnterKey, menu: Option<CompletionMenu>) -> EnterStep {
+    match (key, menu) {
+        (EnterKey::Enter, Some(open)) => match open.selected {
+            Some(entry) => if spec_menu_selects(open, entry) {
+                EnterStep::Accept { entry }
+            } else {
+                EnterStep::Send
+            },
+            None => EnterStep::Send,
+        },
+        (EnterKey::Enter, None) | (EnterKey::SecondaryEnter, _) => EnterStep::Send,
+    }
+}
+
 /// A mention in the draft: the bytes from `start` up to `end` of the
 /// draft's UTF-8 text. A mention is atomic: an edit takes it whole or
 /// leaves it whole (SL-7).
@@ -481,6 +507,38 @@ pub enum EscapeStep {
     CancelReply,
     /// Leave the composer: focus goes to the selected event.
     Leave,
+}
+
+/// The key that asks what `enter` does in the composer (SL-12, SL-13).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum EnterKey {
+    /// `enter`.
+    Enter,
+    /// `secondary-enter`: `cmd-enter` on macOS and `ctrl-enter` elsewhere.
+    SecondaryEnter,
+}
+
+/// An open completion menu, as far as `enter` reads it (SL-12).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct CompletionMenu {
+    /// How many entries the menu holds.
+    pub entries: usize,
+    /// The place of the selected entry, from 0, or `None` when no entry is
+    /// selected.
+    pub selected: Option<usize>,
+}
+
+/// What a press of `enter` or of `secondary-enter` does (SL-12, SL-13).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum EnterStep {
+    /// Accept the completion: the menu's entry at `entry` goes into the
+    /// draft, and nothing is sent.
+    Accept {
+        /// The place of the accepted entry in the menu.
+        entry: usize,
+    },
+    /// Send the draft.
+    Send,
 }
 
 /// Whether `mentions` is the mention list of a draft of `len` bytes.
@@ -753,6 +811,40 @@ pub fn escape_step(state: ComposerState) -> (step: EscapeStep)
     }
 }
 
+/// Decides what a press of `enter` or of `secondary-enter` in the composer
+/// does: accept a completion, or send the draft. `menu` is the completion
+/// menu while one is open, with the number of its entries and the place of
+/// the selected one, and `None` while none is open. The shell asks on each
+/// press, with the menu as it is then, and carries the answer out.
+///
+/// - SL-12: `enter` accepts the selected entry of an open menu, and the
+///   answer names that entry. Nothing else accepts: not `secondary-enter`,
+///   and not `enter` on a menu with no selected entry or with a selection
+///   the menu does not hold.
+/// - SL-13: every other press sends. `secondary-enter` always sends, and
+///   `enter` sends while no menu is open.
+/// - SL-5: the function has no precondition and never panics.
+pub fn enter_step(key: EnterKey, menu: Option<CompletionMenu>) -> (step: EnterStep)
+    ensures
+        step == spec_enter_step(key, menu),
+        // SL-12. A completion is accepted exactly on `enter` with a menu
+        // open that holds its selected entry, and it is that entry.
+        step is Accept <==> key is Enter && (menu matches Some(open) && (open.selected matches Some(
+            entry,
+        ) && entry < open.entries)),
+        step matches EnterStep::Accept { entry } ==> (menu matches Some(open) && open.selected
+            == Some(entry)),
+        // SL-13. Every other press sends.
+        key is SecondaryEnter ==> step is Send,
+        menu is None ==> step is Send,
+        (menu matches Some(open) && open.selected is None) ==> step is Send,
+{
+    // A stub (D77): the code and its proof are the verus-prover's. It reads
+    // its arguments so that the build without Verus has no unused one.
+    let _ = (key, menu);
+    EnterStep::Send
+}
+
 /// SL-6. When an edit is carried out, and what stands afterwards. An edit
 /// has no fault exactly when the mentions are the mention list of the
 /// draft, the edit lies in the draft, new text said to be a mention is not
@@ -968,6 +1060,49 @@ pub proof fn lemma_sl11_four_presses_leave_the_composer(
         spec_escape_step(first) is CancelReply ==> !second.completing && !second.editing
             && !second.replying,
         spec_escape_step(first) is Leave ==> second == first,
+{
+}
+
+/// SL-12. `enter` on a completion menu, in values. With a menu of three
+/// entries open, `enter` accepts the selected one, the first, the second or
+/// the third, and names it. A selection the menu does not hold, at its
+/// length or past it, accepts nothing, and neither does a menu with no
+/// selected entry or an empty one: the press sends.
+pub proof fn lemma_sl12_enter_accepts_the_selected_entry()
+    ensures
+        spec_enter_step(EnterKey::Enter, Some(CompletionMenu { entries: 3, selected: Some(0) }))
+            == (EnterStep::Accept { entry: 0 }),
+        spec_enter_step(EnterKey::Enter, Some(CompletionMenu { entries: 3, selected: Some(1) }))
+            == (EnterStep::Accept { entry: 1 }),
+        spec_enter_step(EnterKey::Enter, Some(CompletionMenu { entries: 3, selected: Some(2) }))
+            == (EnterStep::Accept { entry: 2 }),
+        spec_enter_step(EnterKey::Enter, Some(CompletionMenu { entries: 3, selected: Some(3) }))
+            == EnterStep::Send,
+        spec_enter_step(EnterKey::Enter, Some(CompletionMenu { entries: 3, selected: None }))
+            == EnterStep::Send,
+        spec_enter_step(EnterKey::Enter, Some(CompletionMenu { entries: 0, selected: Some(0) }))
+            == EnterStep::Send,
+        spec_enter_step(EnterKey::Enter, Some(CompletionMenu { entries: 0, selected: None }))
+            == EnterStep::Send,
+{
+}
+
+/// SL-13. What sends. `secondary-enter` sends whatever the menu is, so a
+/// message can be sent with a completion menu open; without a menu both
+/// keys send; and the two keys differ only where `enter` accepts. A press
+/// does one of the two, and an accepted entry is one the menu holds.
+pub proof fn lemma_sl13_every_other_press_sends(key: EnterKey, menu: Option<CompletionMenu>)
+    ensures
+        spec_enter_step(EnterKey::SecondaryEnter, menu) == EnterStep::Send,
+        spec_enter_step(key, None) == EnterStep::Send,
+        spec_enter_step(EnterKey::Enter, menu) != spec_enter_step(EnterKey::SecondaryEnter, menu)
+            <==> spec_enter_step(EnterKey::Enter, menu) is Accept,
+        spec_enter_step(key, menu) matches EnterStep::Accept { entry } ==> (menu matches Some(open)
+            && entry < open.entries),
+        spec_enter_step(
+            EnterKey::SecondaryEnter,
+            Some(CompletionMenu { entries: 3, selected: Some(1) }),
+        ) == EnterStep::Send,
 {
 }
 

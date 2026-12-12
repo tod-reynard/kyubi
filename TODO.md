@@ -1680,10 +1680,84 @@ What M6 built is under Done. What is left of the rules in
       [Q176](docs/open-questions.md#for-the-user). The composer's
       `enter` (accept a completion or send,
       [ui-and-keyboard.md](docs/ui-and-keyboard.md#what-kyubi-core-decides))
-      has no section in verification.md and is not on its list of
-      decisions without one: it still needs a specification. Done when
-      the gate passes with these functions in it and the composer calls
-      both.
+      is specified since 2026-12-12 and has the item after this one.
+      Done when the gate passes with these functions in it and the
+      composer calls both.
+
+- [ ] The timeline's paging keys, for the verus-prover, then a shell
+      task, and a test by neither Verus role. Specified 2026-12-12 by
+      the verus-specifier in `kyubi_core::timeline_list`
+      ([verification.md §36](docs/verification.md#36-timeline-list),
+      TL-15 to TL-17), in the frozen-spec commit "Freeze the spec of the
+      timeline's paging keys (TL-15 to TL-17)" (D77). `page_selection`
+      takes the mirror's rows, the selected key, the rows on screen (the
+      list's visible range, or none) and one of four moves, and answers
+      where the selection goes, as `move_selection` does.
+
+      Open for the verus-prover: the body, a stub that answers none and
+      fails its postconditions on purpose; the proofs of the five lemmas
+      (`lemma_tl15_counting_the_rows`,
+      `lemma_tl15_a_page_is_the_rows_on_screen`,
+      `lemma_tl16_paging_in_values`,
+      `lemma_tl16_only_rows_the_selection_may_rest_on_count`,
+      `lemma_tl17_paging_beside_next_and_prev`), which fail with empty
+      bodies; and then the mutants the ledger entry "Timeline list (the
+      paging keys)" plans.
+
+      Open for the shell (plan task 7B), once the proof has landed and
+      the owner has answered: four actions (`ctrl-d`, `ctrl-u`,
+      `pagedown`, `pageup`, D25) that ask `page_selection` and do with
+      the answer what the panel does with `move_selection`'s. Every call
+      builds in readings the owner has not confirmed
+      ([Q272](docs/open-questions.md#for-the-user)): that the keys move
+      the selection and do not scroll under it, that a page is the rows
+      on screen the selection may rest on, that half a page rounds down
+      to at least one row, that an unknown screen moves one row, and
+      that from no selection a paging key does what `j` or `k` does.
+      Nothing of this function rests on no reading, so no call is built
+      before the answer.
+
+      Open for a test (D77, written from ui-and-keyboard.md and §36's
+      properties by an agent that has not read `spec_page_move`): in
+      `kyubi-matrix`'s `tests/timeline_list.rs`, every key on every list
+      of up to six rows, every selection and every range of rows on
+      screen, against a rule that walks the rows one press of `j` or `k`
+      at a time. Done when the gate passes with the function in it, the
+      panel calls it and the test runs.
+
+- [ ] The composer's `enter`, for the verus-prover, then a shell task,
+      and a test by neither Verus role. Specified 2026-12-12 by the
+      verus-specifier in `kyubi_core::composer`
+      ([verification.md §32](docs/verification.md#32-the-composers-draft),
+      SL-12 and SL-13), in the frozen-spec commit "Freeze the spec of
+      the composer's enter (SL-12, SL-13)" (D77). `enter_step` takes the
+      key (`enter` or `secondary-enter`) and the completion menu while
+      one is open (how many entries, and the place of the selected one)
+      and answers `Accept` with the entry's place, or `Send`.
+
+      Open for the verus-prover: the body, a stub that answers `Send`
+      and fails its postconditions on purpose, and then the mutants the
+      ledger entry "The composer's draft (what `enter` does)" plans.
+
+      Open for the shell (plan task 7B), once the proof has landed: the
+      composer's handler asks `enter_step` on each press, accepts the
+      entry answered or sends. The design binds both keys to
+      `composer::Send`, and a handler of one action cannot tell which
+      key was pressed, so the two keys need two actions or an argument
+      (D25); `secondary-enter` has no binding yet. Until the composer
+      has a completion menu the call passes no menu, and that rests on
+      no reading: without a menu both keys send. With a menu, a call
+      builds in one reading the owner has not confirmed, that `enter`
+      sends on a menu with no selected entry
+      ([Q271](docs/open-questions.md#for-the-user)).
+
+      Open for a test (D77, written from ui-and-keyboard.md by an agent
+      that has not read `spec_enter_step`): in `kyubi-ui`'s
+      `composer_tests`, both keys with no menu and with every menu of up
+      to three entries and every selection, a place past the end
+      included, against the Composer table's rows. Done when the gate
+      passes with the function in it, the composer calls it and the test
+      runs.
 
 - [ ] Custom-event edits and reaction rows, for the verus-prover and
       then a shell task. Specified 2026-12-07 by the verus-specifier as
@@ -1811,13 +1885,51 @@ What M6 built is under Done. What is left of the rules in
       with `KeyBindingContextPredicate::depth_of`, and passes the
       probes with each binding's layer (`KeyBindingMetaIndex`); a
       test runs it over the defaults and every module and fails on an
-      error; the keymap editor shows the findings. Not specified:
-      which chords an operating system reserves, which the design
-      gives by example; the loader needs that table from the core
-      before it reports one. The owner's answer to
+      error; the keymap editor shows the findings. Which chords an
+      operating system reserves is specified since 2026-12-12 as a
+      proposed table (KT-20 to KT-22, the open item "The chords the OS
+      reserves"); the loader reports one through `first_reserved`. The
+      owner's answer to
       [Q175](docs/open-questions.md#for-the-user) may change what a
       clash is. Done when the gate passes with these functions in it
       and the test over the shipped keymap runs the checker.
+
+- [ ] The chords the OS reserves, for the verus-prover, then a shell
+      task, and a test by neither Verus role. Specified 2026-12-12 by
+      the verus-specifier in `kyubi_core::keys` (the `chords` module;
+      [verification.md §15](docs/verification.md#15-keyboard-tools),
+      KT-20 to KT-22), in the frozen-spec commit "Freeze the spec of the
+      chords the OS reserves (KT-20 to KT-22)" (D77). `reserved_chord`
+      takes an operating system and one keystroke (five modifiers and a
+      key) and answers whether that system reserves it; `first_reserved`
+      takes a binding's keystrokes and answers the place of the first
+      reserved one.
+
+      Open for the verus-prover: the two bodies, stubs that answer
+      `false` and none and fail their postconditions on purpose, and
+      then the mutants the ledger entry "Keyboard tools (chords the OS
+      reserves)" plans. The five lemmas are accepted with empty bodies.
+
+      Open for the shell (plan task 17C, with the keymap loader), once
+      the proof has landed: the loader converts each keystroke of each
+      binding and asks `first_reserved` with the system kyubi runs on,
+      and reports a finding of the kind `Reserved` with
+      `finding_severity`'s severity. Only the design's five examples
+      rest on no reading: `alt-f4` and `alt-space` on Windows,
+      `cmd-space` and `cmd-tab` on macOS, and `ctrl-space`. Every other
+      row of the table, that a reserved keystroke anywhere in a
+      sequence makes the finding, and one table for every Linux desktop
+      are a proposal the owner has not confirmed
+      ([Q273](docs/open-questions.md#for-the-user)), so a loader built
+      before the answer reports the five examples alone.
+
+      Open for a test (D77, written from ui-and-keyboard.md's table and
+      §15's by an agent that has not read `spec_reserved_chord`): in
+      `kyubi-ui`, each row as a keystroke GPUI parses, on its system and
+      on the two others; the five examples; every default binding of
+      kyubi's on every system, none reserved; and each row with one
+      modifier more. Done when the gate passes with the functions in
+      it, the loader calls them and the test runs.
 
 - [ ] Verified islands in the shell crates (D18): timeline merging and
       local-echo reconciliation, the SOCKS handshake in `kyubi-tor` (the
@@ -2144,6 +2256,48 @@ What M6 built is under Done. What is left of the rules in
       and its ledger entry, and tests show `j` and `k` from no selection
       landing on the screen's top and bottom rows and a page whose rows
       came before its answer going on loading.
+
+      Specified 2026-12-12 by the verus-specifier
+      ([verification.md §36](docs/verification.md#36-timeline-list),
+      TL-18 and TL-19), in the frozen-spec commit "Freeze the spec
+      change of the timeline's first move and a loaded page (TL-18,
+      TL-19)". `move_selection` takes the rows on screen
+      (`Option<Screen>`), and `PageWatch::answered` answers whether the
+      shell steps the watch again.
+
+      Open for the verus-prover: the code of `move_selection`, which
+      still computes the rule of 2026-12-07 and fails its new clauses;
+      the answer of `answered`, a stub that says `false`; the proofs of
+      `lemma_tl5_a_move_goes_to_the_nearest_row` (it now holds for any
+      screen), of `lemma_tl18_from_no_selection_to_the_rows_on_screen`
+      and of `lemma_tl18_a_screen_of_rows_the_selection_may_not_rest_on`;
+      and then the mutants
+      the ledger entry "Timeline list (the owner's answers to Q158 and
+      Q170)" plans.
+
+      Open for the shell (plan task 7B), once the proof has landed: the
+      panel passes the list's visible range to `move_selection`, read
+      from the list at the press (`logical_scroll_top` and
+      `bounds_for_item`) and never taken from an earlier scroll event,
+      whose places a later batch has moved; and it calls `step` when
+      `answered` says so. It passes `None` and ignores
+      the answer today, which is the behaviour of 2026-12-07. What
+      rests on no reading: `j` and `k` from no selection with a row the
+      selection may rest on on screen, and no step after a failed page.
+      A call builds in readings the owner has not confirmed: with the
+      rows on screen passed, what the keys do when the screen holds no
+      such row ([Q274](docs/open-questions.md#for-the-user)); with the
+      step after an answer, that an answer which arrives before its
+      rows may ask for one page more
+      ([Q275](docs/open-questions.md#for-the-user)).
+
+      Open for a test (D77, written from the owner's answers in
+      open-questions.md by an agent that has not read `spec_first_move`
+      or `spec_steps_again`): in `kyubi-matrix`'s
+      `tests/timeline_list.rs`, `j` and `k` from no selection on every
+      list of up to six rows under every range of rows on screen, and
+      runs of the watch in which a step follows each loaded answer and
+      no failed one.
 
 - [ ] Run the first independent mutation pass (D84) over the components
       specified or changed since D77 (2026-12-12): CT-13, CT-14, MB-8,
@@ -3464,8 +3618,10 @@ What is left:
     - rows hold no focus handle, so the selected row does not take GPUI
       focus and `Replace` splices with none (ui-and-keyboard.md,
       Keyboard selection and focusable rows);
-    - `ctrl-d`, `ctrl-u`, `pagedown`, `pageup` and `g u` have no action
-      and no rule (§36 reading 13);
+    - `ctrl-d`, `ctrl-u`, `pagedown`, `pageup` and `g u` have no action,
+      and `g u` no rule (§36 reading 13); the four paging keys are
+      specified since 2026-12-12 (TL-15 to TL-17) and are the open item
+      "The timeline's paging keys";
     - a page whose rows arrive before its answer stops `g g`'s loading
       until the next move ([Q170](docs/open-questions.md#for-the-user));
     - scrolling, revealing and the tail state run only in a live

@@ -18591,3 +18591,607 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: `all_panels_admitted` reads the registry's rows once per
   panel (`admits` walks the rows), so a loader's check takes a number of
   steps of the panels times the rows.
+
+### 2026-12-12, The composer's draft (what `enter` does), not verified
+
+- **Component and properties**:
+  [32. The composer's draft](verification.md#32-the-composers-draft), in
+  `kyubi-core::composer`. This entry continues the entries "The
+  composer's draft and a module's declaration" and "The composer's draft
+  (mention ranges and the order of `escape`)". Attempted, new: SL-12 and
+  SL-13, what a press of `enter` or of `secondary-enter` in the composer
+  does, which
+  [ui-and-keyboard.md](ui-and-keyboard.md#what-kyubi-core-decides) gives
+  the core and no section specified ([TODO.md](../TODO.md), "The
+  composer's `enter`"). It is `enter_step`, over the key and the
+  completion menu while one is open, with `spec_enter_step` and
+  `spec_menu_selects`.
+  - SL-12, `enter` accepts the selected entry of an open menu;
+    `lemma_sl12_enter_accepts_the_selected_entry`.
+  - SL-13, every other press sends;
+    `lemma_sl13_every_other_press_sends`.
+
+  No existing specification changed: `split_draft`, `edit_mentions`,
+  `escape_step` and SL-1 to SL-11 are as they were.
+
+  Nothing of it is proved at the frozen-spec commit. Left to the
+  verus-prover: `enter_step`, whose body is a stub
+  ([D77](architecture.md#decision-records)) that answers `Send` and
+  fails two postconditions. The two lemmas are accepted as committed,
+  with empty bodies: they are statements in values over the
+  specification function, and say nothing of the function until it is
+  proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)), in a T3 Code child task
+    (Claude Code harness) in a git worktree of its own: milestone M6,
+    plan task 3B, the first of its four specifications. The session was
+    a delegated task told to read the agent definition and follow it,
+    not one started from that definition, so the definition's effort
+    (xhigh) did not apply: the harness ran it with a reasoning-effort
+    setting of 10. No switch of model. The harness's advisor tool was
+    called once before anything was written, after the reading. Of this
+    component it said: to take the three inputs the design's table names
+    (the key, whether a menu is open, which entry is selected); that "a
+    menu open with nothing selected" is a reading for the owner; and
+    that the second check is an exhaustive test in the shell, which is a
+    TODO.md item and not the specifier's to write. All of it was taken
+    up.
+  - Proof: not started.
+
+- **Size**: 22 exec lines and 58 proof lines (the specification
+  functions, the function's clauses and the lemmas' statements), counted
+  by hand from the commit's diff of `composer.rs`, comments and blank
+  lines left out, plus 20 lines of `Debug` in `fmt.rs`. The earlier
+  entries count with a script this session does not have, so the figures
+  are not comparable to theirs to the line.
+
+- **Effort**: one session for the four specifications of plan task 3B.
+  The first file this session wrote is from 16:04 UTC, after the reading
+  and the advisor call, which were not timed; this specification was
+  committed at about 16:58 UTC, by the commit's time. Runs: two of the
+  pinned `verus` binary on copies of `composer.rs` in a scratch
+  directory outside the repository, the module as committed, 50 verified
+  and 1 error (the stub, on two postconditions), and the same with a
+  throwaway body, 51 verified and 0 errors, so the contract can be met;
+  then the stages of `just quick` apiece on the tree as committed
+  (Notes).
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**:
+  - SL-12: the function's clause that the answer is `Accept` exactly on
+    `enter` with a menu open whose selected place is below its number of
+    entries, and the clause that the entry named is the selected one,
+    both written over the key and the menu;
+    `lemma_sl12_enter_accepts_the_selected_entry`, seven cases in
+    values.
+  - SL-13: the function's clauses for `secondary-enter`, for no menu and
+    for a menu with no selected entry;
+    `lemma_sl13_every_other_press_sends`, relational, with one case in
+    values.
+
+- **Mutants**: planned, for the verus-prover to apply once the body is
+  written; the specifier ran none.
+  - Slips in the body: `entry <= open.entries` for `<`; the entry named
+    is 0 whatever is selected; `secondary-enter` accepts as `enter`
+    does; `enter` with no selected entry accepts entry 0; the two keys
+    swapped.
+  - Misreadings, each applied to the body and to `spec_enter_step` (with
+    `spec_menu_selects`) together:
+    - "with a menu open, `enter` accepts the first entry when none is
+      selected": the clause for `Accept`, the clause for no selected
+      entry and the fifth case of the SL-12 lemma reject it;
+    - "any selected place is accepted, held or not": the clause for
+      `Accept` and the fourth and sixth cases reject it;
+    - "`secondary-enter` accepts too while a menu is open": the clause
+      for `secondary-enter` and the first and last clauses of the SL-13
+      lemma reject it;
+    - "`enter` never sends while a menu is open" (a third answer, or
+      accept of nothing): there is no third answer to give, and the
+      clauses for no selected entry reject an `Accept` there;
+    - "the menu's places count from 1": the first and fourth cases of
+      the SL-12 lemma reject it.
+
+- **Second check**: the row "The composer's draft (`enter`)" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell).
+  The test does not exist; it is an open part of the
+  [TODO.md](../TODO.md) item "The composer's `enter`", for an agent that
+  is neither Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the specifier checked the specification against
+  ui-and-keyboard.md's table of what the core decides and its Composer
+  table, which are the whole of the design on it; against the trivial
+  implementations (always `Send` fails the clause for `Accept`, and
+  always `Accept` fails three clauses); and against a throwaway body,
+  which the contract accepts. The shell's handler of `composer::Send`
+  was read after the properties were written: it sends, and knows no
+  menu, so there is no difference to list. Not on the high-stakes list.
+  The owner has not read it; Q271 asks about the one reading that
+  changes behaviour.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: the composer's reading of its menu and its
+  carrying out of the answer, which are GPUI calls, and IME composition
+  (Q44).
+
+- **Notes**: nothing calls the function. The planned caller is plan task
+  7B, in milestone M6. The gate's count at this commit is in the
+  commit's message.
+
+### 2026-12-12, Timeline list (the paging keys), not verified
+
+- **Component and properties**:
+  [36. Timeline list](verification.md#36-timeline-list), in
+  `kyubi-core::timeline_list`. This entry continues the entry "Timeline
+  list". Attempted, new: TL-15 to TL-17, where the selection goes on the
+  key table's half page and page (`ctrl-d`, `ctrl-u`, `pagedown`,
+  `pageup`), which the section's reading 13 left without a rule. It is
+  `page_selection`, over the mirror's rows, the selected key, the rows
+  on screen (`Screen`, or none) and a `PageMove`, with
+  `spec_rests_between`, `spec_page_rows`, `spec_page_stride`,
+  `spec_pages_down`, `spec_rows_down`, `spec_rows_up` and
+  `spec_page_move`.
+  - TL-15, a page is the rows on screen the selection may rest on, and
+    half a page half of it; `lemma_tl15_counting_the_rows`,
+    `lemma_tl15_a_page_is_the_rows_on_screen`.
+  - TL-16, a paging key moves that many rows and stops at the ends;
+    `lemma_tl16_paging_in_values`,
+    `lemma_tl16_only_rows_the_selection_may_rest_on_count`.
+  - TL-17, no selection and a page of one go as `Next` and `Prev` go;
+    `lemma_tl17_paging_beside_next_and_prev`.
+
+  No existing specification changed: `spec_move`, `move_selection` and
+  TL-1 to TL-14 are as they were, and `Move` has no new variant, so the
+  proofs of the entry "Timeline list" stand.
+
+  Nothing of it is proved at the frozen-spec commit. Left to the
+  verus-prover: `page_selection`, whose body is a stub
+  ([D77](architecture.md#decision-records)) that answers none, and the
+  five lemmas, which Verus does not accept with empty bodies: the
+  specification functions recurse, and their values need unfolding.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)), in the session of the
+    entry "The composer's draft (what `enter` does)" of this date (plan
+    task 3B, the second of its four specifications), at that entry's
+    setting: a reasoning-effort setting of 10, not the definition's
+    xhigh. No switch of model. The advisor call of that entry said of
+    this component: a new function with a stub and not new variants of
+    `Move`, which would reopen a proved function; the rows on screen as
+    an `Option` with no `requires`, clamped to the list; a reading and a
+    question for an unknown screen and for a range the selection may
+    rest on no row of; and to walk the rule through a panel that never
+    scrolled and through a stale range. All of it was taken up.
+  - Proof: not started.
+
+- **Size**: 22 exec lines and 325 proof lines (the specification
+  functions, the function's clauses and the lemmas' statements), counted
+  by hand from the commit's diff of `timeline_list.rs`, comments and
+  blank lines left out, plus 14 lines of `Debug` in `fmt.rs`.
+
+- **Effort**: the second specification of the session; written between
+  the first's commit and about 17:16 UTC, by the commit's time, with its
+  code drafted while the first's checks ran. Runs: three of the pinned
+  `verus` binary on a copy of `timeline_list.rs` beside a stub of
+  `key_pool` in a scratch directory outside the repository: the module
+  at the parent commit, 59 verified and 0 errors; and the module as
+  committed, 64 verified and 6 errors, the stub and the five lemmas,
+  once with every failing clause listed; then the stages of `just quick`
+  apiece on the tree as committed (Notes).
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**:
+  - TL-15: `lemma_tl15_counting_the_rows` (the count step by step, its
+    bound, and ranges the selection may rest on all or none of) and
+    `lemma_tl15_a_page_is_the_rows_on_screen` (pages and halves in
+    values and bounds), against `spec_page_rows` and `spec_page_stride`.
+  - TL-16: the function's two clauses over `spec_rests_between`, which
+    count the rows between the selected row and the answer and do not
+    walk them; the clauses of TL-4 and TL-7 as `move_selection` has
+    them; and the two lemmas in values, 24 moves in all.
+  - TL-17: the function's last clause, written over `spec_move`, and
+    `lemma_tl17_paging_beside_next_and_prev`, relational.
+
+  The values of the lemmas were worked out by hand from the design's row
+  and the properties, not by running the specification functions: no
+  proof of them exists yet, and a value the prover cannot prove is to
+  come back to the specifier, not to be changed.
+
+- **Mutants**: planned, for the verus-prover to apply once the body is
+  written; the specifier ran none.
+  - Slips in the body: a stride one too long, or one too short; half a
+    page rounded up; a page of an unknown screen taken as zero rows, so
+    the key stays; the mirror rows on screen counted, not those the
+    selection may rest on; the range's `end` not clamped, so a range
+    past the list reads out of bounds or counts too many; `Up` walking
+    down; the walk stopping one row short of the newest row; `newest`
+    answered as false at the last row; from no selection, a page walked
+    from the newest row.
+  - Misreadings, each applied to the body and to the specification
+    functions together:
+    - "a page is the mirror rows on screen": the fourth and fifth
+      clauses of `lemma_tl15_a_page_is_the_rows_on_screen` and the lemma
+      on rows the selection may not rest on reject it;
+    - "half a page rounds up": the halves of five and seven reject it;
+    - "a page of one halves to nothing, and the key stays": the clause
+      that a stride is at least one and the lemma's one-row cases reject
+      it;
+    - "a paging key wraps at the end": the clauses `at <= s.place` and
+      `s.place <= at` and the six-row screen of the values reject it;
+    - "the stride counts places, not rows the selection may rest on":
+      the lemma on a mixed list rejects it;
+    - "from no selection a page down pages from the newest row, or from
+      the first row on screen": the function's last clause and the
+      relational lemma reject it;
+    - "an unknown screen pages by a fixed number of rows (ten)": the
+      four `None` cases of the values reject it.
+
+- **Second check**: the row "Timeline list" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell).
+  The test of the paging keys does not exist; it is an open part of the
+  [TODO.md](../TODO.md) item "The timeline's paging keys", for an agent
+  that is neither Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the specifier checked the specification against the
+  Timeline key table's row, which is the whole of the design on it, and
+  against `gpui-pre` 0.3.14's list for what a panel can know of the rows
+  on screen (`ListScrollEvent::visible_range`, whose end may be one past
+  the list, and which is sent only on a scroll); against the trivial
+  implementations (always none fails the clause that none is answered
+  only for a list the selection may rest on no row of; staying on the
+  selected row fails the count; `move_selection`'s answer fails the
+  count for a stride of two or more); and walked the rule through a
+  panel that never scrolled and one whose range is stale, which the
+  section records. No throwaway body was written: the contract's clauses
+  were checked by hand against the 24 moves of the lemmas. The shell's
+  `move_selection` caller was read after the properties were written.
+  Not on the high-stakes list. The owner has not read it; Q272 asks.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: how the panel learns the rows on screen and that
+  it gives them as they are at the press; the reveal of the answered
+  row.
+
+- **Notes**: nothing calls the function. The planned caller is plan task
+  7B, in milestone M6, and not before the owner answers Q272. `g u` (the
+  first unread row) is still without a rule. The gate's count at this
+  commit is in the commit's message.
+
+### 2026-12-12, Keyboard tools (chords the OS reserves), not verified
+
+- **Component and properties**:
+  [15. Keyboard tools](verification.md#15-keyboard-tools), in
+  `kyubi-core::keys`, the new private module `chords`. This entry
+  continues the entry "Keyboard tools (keymap conflict findings)".
+  Attempted, new: KT-20 to KT-22, which chords an operating system
+  reserves, for the finding of that kind in
+  [ui-and-keyboard.md](ui-and-keyboard.md#conflict-detection)'s table,
+  which the design gives by five examples and that entry left
+  unspecified. They are `reserved_chord` and `first_reserved`, over
+  `System`, `Chord` and `ChordKey`, with `spec_reserved_chord`, one
+  specification function for each system and one for every system, and
+  `spec_mods`. KT-19 is another specification's of the same day.
+  - KT-20, the table; `lemma_kt20_the_designs_examples`,
+    `lemma_kt20_the_table_by_key`, `lemma_kt20_macos_in_values`.
+  - KT-21, the rules of the table; `lemma_kt21_the_rules_of_the_table`.
+  - KT-22, the first reserved keystroke of a binding;
+    `lemma_kt22_the_first_reserved_keystroke_in_values`.
+
+  No existing specification changed: `conflict_findings`,
+  `finding_severity` and KT-1 to KT-18 are as they were.
+
+  Nothing of the two functions is proved at the frozen-spec commit. Left
+  to the verus-prover: their bodies, stubs
+  ([D77](architecture.md#decision-records)) that answer `false` and
+  none. The five lemmas are accepted as committed, with empty bodies:
+  they are statements over the specification functions, which do not
+  recurse, and say nothing of the functions until those are proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)), in the session of the
+    entry "The composer's draft (what `enter` does)" of this date (plan
+    task 3B, the third of its four specifications), at that entry's
+    setting: a reasoning-effort setting of 10, not the definition's
+    xhigh. No switch of model. The advisor call of that entry said of
+    this component: the operating system is an argument of the contract
+    and not read from the build; the chord is shaped as GPUI's
+    keystroke; the table is checked against kyubi's own default
+    bindings; KT-19 is taken; and the TODO.md item says that only the
+    design's five examples rest on no reading. All of it was taken up.
+  - Proof: not started.
+
+- **Size**: 37 exec lines and 277 proof lines (the specification
+  functions, the functions' clauses and the lemmas' statements), counted
+  by hand from `keys/chords.rs`, comments and blank lines left out, plus
+  32 lines of `Debug` in `fmt.rs`.
+
+- **Effort**: the third specification of the session; committed at about
+  17:43 UTC, by the commit's time, with its code drafted while the
+  first's checks ran. Three pages were read for the table
+  (verification.md §15 names them). Runs: two of the pinned `verus`
+  binary on the module alone in a scratch directory outside the
+  repository, 8 verified and 2 errors both times (the two stubs; the
+  second run after naming the quantifiers' triggers); then the stages of
+  `just quick` apiece on the tree as committed (Notes).
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**:
+  - KT-20: `spec_reserved_chord` is written by system, a function for
+    each; `lemma_kt20_the_table_by_key` states the table by key, for
+    every chord, and Verus accepts it against the functions without a
+    proof, so the two forms agree; `lemma_kt20_the_designs_examples` and
+    `lemma_kt20_macos_in_values` are in values.
+  - KT-21: the function's clauses over the chord's own fields, and
+    `lemma_kt21_the_rules_of_the_table`.
+  - KT-22: the function's clauses, which quantify over the places and
+    name no specification function for "first";
+    `lemma_kt22_the_first_reserved_keystroke_in_values`.
+
+- **Mutants**: planned, for the verus-prover to apply once the bodies
+  are written; the specifier ran none.
+  - Slips in the bodies: a row matched with a modifier too many allowed
+    (`alt-f4` also with `shift`); a row's system swapped (`alt-f4`
+    reserved on macOS); the platform-key rule applied on macOS;
+    `ctrl-space` on Windows alone; `f2` for `f4`; `ctrl-alt-f13`
+    reserved on Linux; the function key read; `first_reserved` answering
+    the last reserved place, or the place after it; an empty binding
+    answering `Some(0)`.
+  - Misreadings, each applied to a body and to the specification
+    functions together:
+    - "a row matches whatever further modifiers are held": the by-key
+      lemma's lines for `space`, `tab`, `escape` and `delete` reject it;
+    - "every chord with Command is reserved on macOS": the four chords
+      of `lemma_kt20_macos_in_values` that are not rows reject it;
+    - "`ctrl-space` is Windows's alone": the examples lemma rejects it;
+    - "only a binding's first keystroke counts": the clause of
+      `first_reserved` that none means none of them, and the values of
+      the KT-22 lemma, reject it;
+    - "Linux reserves what Windows does" (`ctrl-escape`,
+      `ctrl-shift-escape`): the by-key lemma's line for `escape` rejects
+      it;
+    - "a bare key can be reserved" (`f11`, `printscreen`): the
+      function's first rule clause rejects it.
+
+- **Second check**: the row "Keyboard tools" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell).
+  The test of the reserved chords does not exist; it is an open part of
+  the [TODO.md](../TODO.md) item "The chords the OS reserves", for an
+  agent that is neither Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the specifier checked the specification against the
+  design's table row, which with its five examples is the whole of the
+  design on it; against the three pages read for the rows; against
+  kyubi's default bindings in `kyubi-ui`'s `keymap.rs`, none of which
+  the table reserves on any system (the `alt` chords, the `secondary`
+  chords as control and as Command, and the bare keys); and against the
+  trivial implementations (always `false` fails three clauses, always
+  `true` fails two; none for every binding fails the clause that none
+  means no reserved keystroke). The table is a proposal and may be wrong
+  about a system in a way no proof shows: the proof will say only that
+  the code follows the table. Not on the high-stakes list. The owner has
+  not read it; Q273 asks.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: that the table is what the systems do; the
+  loader's conversion of GPUI's keystrokes.
+
+- **Notes**: nothing calls the functions. The planned caller is the
+  keymap loader, plan task 17C. The gate's count at this commit is in
+  the commit's message.
+
+### 2026-12-12, Timeline list (the owner's answers to Q158 and Q170), not verified
+
+- **Component and properties**:
+  [36. Timeline list](verification.md#36-timeline-list), in
+  `kyubi-core::timeline_list`. This entry continues the entries
+  "Timeline list" and "Timeline list (the paging keys)". A change of a
+  frozen and proved specification
+  ([D71](architecture.md#decision-records)), on the owner's answers of
+  2026-12-12 ([D82](architecture.md#decision-records)). Attempted, new:
+  - TL-18, from no selection `Next` and `Prev` go to the oldest and the
+    newest row on screen, in place of TL-6's last sentence.
+    `move_selection` and `spec_move` take the rows on screen
+    (`Option<Screen>`), with the new `spec_first_move`;
+    `lemma_tl18_from_no_selection_to_the_rows_on_screen`,
+    `lemma_tl18_from_no_selection_in_values`,
+    `lemma_tl18_a_screen_of_rows_the_selection_may_not_rest_on`.
+  - TL-19, a loaded page steps the watch again, in place of the part of
+    reading 10 that had no step after an answer. `PageWatch::answered`
+    answers `again`, with the new `spec_steps_again`;
+    `lemma_tl19_a_loaded_page_steps_again`.
+
+  What changed of what was proved: `spec_move` (a parameter, and its two
+  cases for no selection); the `ensures` of `move_selection` (the clause
+  "from no selection, to the newest row" is replaced by four); the last
+  clause of `lemma_tl5_a_move_goes_to_the_nearest_row`, which now speaks
+  of an unknown screen, and its other clauses, which now hold for any
+  screen; `answered`, which gains an answer and three clauses, its
+  clause on the watch's state untouched. `spec_page_move`,
+  `page_selection`'s last clause and
+  `lemma_tl17_paging_beside_next_and_prev` pass the screen on (they are
+  of the entry before this one and not yet proved). The rule "from no
+  selection" was stated in three places, and each was rewritten from
+  D82, not from the others. Unchanged: TL-1 to TL-5, TL-7 to TL-17 as
+  properties, `selection_place`, `selection_after`, `list_call`, `step`,
+  `replaced` and their lemmas.
+
+  Nothing of the change is proved at the frozen-spec commit, and no code
+  of the two functions changed beyond what compiles: the body of
+  `move_selection` is the one proved on 2026-12-07 and does not read the
+  screen, and `answered` answers `false`. Both fail, with
+  `lemma_tl5_a_move_goes_to_the_nearest_row` and two of the three lemmas
+  of TL-18. `lemma_tl18_from_no_selection_in_values` and the lemma of
+  TL-19 are accepted as committed, with empty bodies.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier, in the
+    session of the entry "The composer's draft (what `enter` does)" of
+    this date (plan task 3B, the last of its four specifications), at
+    that entry's setting: a reasoning-effort setting of 10, not the
+    definition's xhigh. No switch of model. The advisor call of that
+    entry said of this change: to make it last, on a base that holds
+    D82; to follow the pattern of the commit "Freeze the spec change of
+    hint rows (KT-19)"; to put the answer to Q170 in the contract, as a
+    value `answered` returns, and not only in the prose of when the
+    shell steps; and to walk three runs through it (an answer before its
+    rows, a loaded page with no rows, and an answer to a request the
+    list was replaced under), which the section records. All of it was
+    taken up.
+  - Proof: not started.
+
+- **Size**: 10 exec lines changed and 179 proof lines added or changed,
+  counted by hand from the commit's diff of `timeline_list.rs`, comments
+  and blank lines left out; 6 lines of the shell and its tests, which
+  pass `None` and ignore the answer.
+
+- **Effort**: the fourth specification of the session; committed at
+  about 17:57 UTC, by the commit's time, with its code drafted while the
+  second's checks ran. Runs: two of the pinned `verus` binary on a copy
+  of `timeline_list.rs` beside a stub of `key_pool` in a scratch
+  directory outside the repository, 63 verified and 11 errors both
+  times: the two functions of this entry,
+  `lemma_tl5_a_move_goes_to_the_nearest_row` and two lemmas of TL-18,
+  and the stub and five lemmas of the paging keys, which fail as before;
+  then the stages of `just quick` apiece on the tree as committed
+  (Notes).
+
+- **Exec bugs a failed proof exposed**: none. The code is the old rule's
+  on purpose.
+
+- **Second statements**:
+  - TL-18: `spec_first_move` searches from the screen's edges with the
+    searches of TL-5; the function's four clauses state the answer by
+    quantifiers over the places, with the two cases of each key as a
+    disjunction; `lemma_tl18_from_no_selection_to_the_rows_on_screen` is
+    D82's sentence, for any screen that holds a row the selection may
+    rest on; two lemmas in values, 18 moves.
+  - TL-19: the function's clause
+    `again <==> outstanding && !(outcome is Failed)` beside
+    `spec_steps_again`'s `outcome is Loaded`, and
+    `lemma_tl19_a_loaded_page_steps_again`, eight steps of four runs.
+
+  The values of the TL-18 lemmas were worked out by hand from D82 and
+  the readings, not by running the specification functions.
+
+- **Mutants**: planned, for the verus-prover to apply once the bodies
+  are changed; the specifier ran none.
+  - Slips in the bodies: `Next` from no selection searching from the
+    screen's `end`; `Prev` searching before `first`; the range's `end`
+    not clamped to the list; `Next` falling back to the oldest row and
+    `Prev` to the newest; the screen read with a row selected; `again`
+    true after a failed page; `again` true with nothing outstanding;
+    `again` computed after the state was updated, so always false;
+    `again` false when the start was reached.
+  - Misreadings, each applied to a body and to its specification
+    functions together:
+    - "`j` selects the newest row on screen and `k` the oldest" (the
+      keys swapped): the first lemma of TL-18 and the first two values
+      reject it;
+    - "the oldest row on screen is its first mirror row, whether or not
+      the selection may rest on it": TL-4's clause and the mixed list's
+      values reject it;
+    - "with no selection `j` still goes to the newest row of the list"
+      (the rule of 2026-12-07): the clause for `Next` and the values
+      reject it;
+    - "a screen with no row to rest on selects the newest row of the
+      list": the mixed list's first four values reject it;
+    - "every answer steps the watch": the clauses for a failed page
+      reject it;
+    - "only a page that did not reach the start steps": the lemma's
+      fourth clause and its second run reject it;
+    - "an answer nobody waits for steps too": the lemma's third and
+      fifth clauses reject it.
+
+- **Second check**: the row "Timeline list" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell).
+  The tests of 2026-12-07 pass no rows on screen and never step after an
+  answer, so they test the rule of that date; the tests of the change do
+  not exist and are an open part of the [TODO.md](../TODO.md) item "The
+  owner's answers to Q158 and Q170", for an agent that is neither Verus
+  role.
+
+- **Human help**: the owner's two answers (D82), which are the change.
+  None in the specification.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the specifier checked the change against the owner's
+  two answers as open-questions.md records them and against D82; traced
+  a failed page, a stale answer and a second answer through the rule of
+  when the shell steps; and read `gpui-pre` 0.3.14's list for what the
+  panel can pass (the visible range of a scroll event, or the scroll top
+  and the items' bounds on demand). The trivial implementations fail:
+  the old code fails the clauses for `Next` and `Prev` with a screen,
+  and an `again` that is always `false` or always `true` fails. The
+  shell's two callers were read after the properties were written; they
+  pass `None` and ignore the answer for now. High stakes: no. The owner
+  has not read the specification; Q274 and Q275 ask about what the
+  answers left open.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: that the panel passes the rows on screen as they
+  are, and that it steps when told to and only then.
+
+- **Notes**: the callers are `kyubi-ui`'s `workspace/timeline_list.rs`
+  and `kyubi-matrix`'s `tests/timeline_list.rs`; plan task 7B changes
+  the first. The gate's count at this commit is in the commit's message.
+  A second call of the harness's advisor tool, made after the four
+  specifications were committed, found that the section gave no rule for
+  how fresh the rows on screen must be for `move_selection`, where a
+  stale range selects a row off screen. The commit "Say that the
+  timeline reads the rows on screen at the key press (TL-18)" adds it to
+  the section and to TODO.md: the panel reads the range from its list at
+  the press. No specification function or `ensures` changed. The same
+  call checked the values of the lemmas of TL-15 to TL-18 against the
+  specification functions by reading them, and reported no mismatch;
+  that is a review, not a proof.

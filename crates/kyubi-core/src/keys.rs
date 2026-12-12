@@ -2,14 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Keyboard tools: what the which-key overlay shows, how the command palette
 //! and the quick switcher rank their entries, which labels hint mode gives
-//! and what a key does to them, and what the keymap's conflict checker
-//! reports.
+//! and what a key does to them, what the keymap's conflict checker
+//! reports, and which chords an operating system reserves.
 //!
 //! Component 15 of [verification.md](../../../docs/verification.md):
 //! properties KT-1 to KT-3 and KT-8 for [`which_key`], KT-9 to KT-11 for
-//! [`rank`], KT-4 to KT-8 and KT-19 for [`hint_labels`] and [`hint_narrow`], which
-//! are in the `hints` module, and KT-12 to KT-18 for [`conflict_findings`]
-//! and [`finding_severity`], which are in the `conflicts` module.
+//! [`rank`], KT-4 to KT-8 and KT-19 for [`hint_labels`] and [`hint_narrow`],
+//! which are in the `hints` module, KT-12 to KT-18 for [`conflict_findings`]
+//! and [`finding_severity`], which are in the `conflicts` module, and KT-20
+//! to KT-22 for [`reserved_chord`] and [`first_reserved`], which are in the
+//! `chords` module.
 //!
 //! The shell interns keystrokes, actions and group names to integers before it
 //! calls [`which_key`]. It numbers keystrokes in the order their entries must
@@ -17,9 +19,11 @@
 //! case-folds the query and each entry's name into code points.
 use vstd::prelude::*;
 
+mod chords;
 mod conflicts;
 mod hints;
 
+pub use chords::{Chord, ChordKey, System, first_reserved, reserved_chord};
 pub use conflicts::{
     BindingSeen, Finding, FindingKind, Layer, Match, Owner, Probe, Severity, Site,
     conflict_findings, finding_severity,

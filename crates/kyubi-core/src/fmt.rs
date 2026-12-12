@@ -687,6 +687,42 @@ debug_variants!(crate::keys::Layer {
     User,
 });
 debug_variants!(crate::keys::Owner { Shipped, User });
+debug_variants!(crate::keys::System {
+    Windows,
+    MacOs,
+    Linux,
+});
+
+// A chord of a keymap (KT-20 to KT-22): modifiers and a key's name, which
+// are the keymap's own and name nothing of an account.
+impl fmt::Debug for crate::keys::ChordKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Space => f.write_str("Space"),
+            Self::Tab => f.write_str("Tab"),
+            Self::Escape => f.write_str("Escape"),
+            Self::Delete => f.write_str("Delete"),
+            Self::Up => f.write_str("Up"),
+            Self::Down => f.write_str("Down"),
+            Self::F(number) => f.debug_tuple("F").field(number).finish(),
+            Self::Char(key) => f.debug_tuple("Char").field(key).finish(),
+            Self::Other => f.write_str("Other"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::keys::Chord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Chord")
+            .field("control", &self.control)
+            .field("alt", &self.alt)
+            .field("shift", &self.shift)
+            .field("platform", &self.platform)
+            .field("function", &self.function)
+            .field("key", &self.key)
+            .finish()
+    }
+}
 debug_variants!(crate::keys::Severity {
     Info,
     Warning,
@@ -4118,6 +4154,31 @@ debug_variants!(crate::composer::EscapeStep {
     Leave,
 });
 
+// What `enter` in the composer finds and does (SL-12, SL-13): a key, counts
+// and places in a completion menu.
+debug_variants!(crate::composer::EnterKey {
+    Enter,
+    SecondaryEnter,
+});
+
+impl fmt::Debug for crate::composer::CompletionMenu {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CompletionMenu")
+            .field("entries", &self.entries)
+            .field("selected", &self.selected)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::composer::EnterStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Accept { entry } => f.debug_struct("Accept").field("entry", entry).finish(),
+            Self::Send => f.write_str("Send"),
+        }
+    }
+}
+
 // A module's own declaration (RG-9, RG-10): classes, kinds and flags.
 debug_variants!(crate::registry::DeclaredClass {
     Homeserver,
@@ -4567,7 +4628,7 @@ impl fmt::Debug for crate::ctl::Dialogs {
     }
 }
 
-// The timeline's list (TL-1 to TL-14): places, counts, interned row keys
+// The timeline's list (TL-1 to TL-19): places, counts, interned row keys
 // and flags.
 impl fmt::Debug for crate::timeline_list::ListRow {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -4630,6 +4691,22 @@ debug_variants!(crate::timeline_list::Move {
     Oldest,
     Newest,
 });
+
+debug_variants!(crate::timeline_list::PageMove {
+    HalfDown,
+    HalfUp,
+    Down,
+    Up,
+});
+
+impl fmt::Debug for crate::timeline_list::Screen {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Screen")
+            .field("first", &self.first)
+            .field("end", &self.end)
+            .finish()
+    }
+}
 
 impl fmt::Debug for crate::timeline_list::Selected {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

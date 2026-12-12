@@ -329,7 +329,10 @@ impl Workspace {
             .get(&panel.raw())
             .and_then(|u| u.selected)
             .map(|k| k.0);
-        let to = move_selection(&rows, selected, step);
+        // The rows on screen are not passed yet, so from no selection `j`
+        // and `k` still go to the newest row (TODO.md, "The owner's answers
+        // to Q158 and Q170").
+        let to = move_selection(&rows, selected, None, step);
         self.settle_selection(panel.raw(), &rows, to, true);
         self.step_paging(panel.raw(), account, room, to.map(|s| s.place), cx);
         self.data_revision += 1;
@@ -428,7 +431,9 @@ impl Workspace {
     ) {
         let report = move |watch: &Weak<RefCell<PageWatch>>, outcome: PageOutcome| {
             if let Some(watch) = watch.upgrade() {
-                watch.borrow_mut().answered(outcome);
+                // The watch is not stepped after a loaded page yet (TODO.md,
+                // "The owner's answers to Q158 and Q170").
+                let _again = watch.borrow_mut().answered(outcome);
             }
         };
         let (done, answer) = page_reply();

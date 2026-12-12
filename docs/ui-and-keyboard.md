@@ -2534,7 +2534,10 @@ The classification is specified since 2026-12-07 as KT-12 to KT-18 of
 bindings to be "from the same layer", whether a deeper binding over a
 shallower one is a finding, and what the component library's own
 bindings count as, are readings made there:
-[Q175](open-questions.md#for-the-user).
+[Q175](open-questions.md#for-the-user). Which chords an operating system
+reserves is a table proposed there on 2026-12-12 (KT-20 to KT-22), of
+which only the five examples above are this document's:
+[Q273](open-questions.md#for-the-user).
 
 ## The timeline
 
@@ -2622,15 +2625,21 @@ is a `kyubi-core` decision.
 *Specified and verified, 2026-12-07:* the mapping, the selection's moves
 and its place after a batch, and the trigger are
 [verification.md, Timeline list](verification.md#36-timeline-list) (TL-1
-to TL-14, `kyubi-core::timeline_list`); the panel calls them since
-2026-12-07 (`kyubi-ui`'s `workspace/timeline_list.rs`, through
-`Command::Paginate`, which loads 20 events back and answers how it
-went). That section lists where it reads this one: a diff that names a
-place the list does not hold is refused and applied to neither the
-mirror nor the list; a row that is gone gives the selection to the
-nearest row left, the one after it first; the trigger also reads the
-selected row's place, and the core keeps the in-flight flag and whether
-the timeline's start is reached. Two readings are the owner's to confirm
+to TL-14, `kyubi-core::timeline_list`; the half page and the page of the
+key table are specified since 2026-12-12 as TL-15 to TL-17, not yet
+proved and with no action yet, and their readings are
+[Q272](open-questions.md#for-the-user); the owner's answers of
+2026-12-12 on `j` and `k` from no selection and on a loaded page (D82)
+are TL-18 and TL-19, specified that day, not yet proved, and not yet
+what the panel does); the panel calls them since 2026-12-07
+(`kyubi-ui`'s `workspace/timeline_list.rs`, through `Command::Paginate`,
+which loads 20 events back and answers how it went). That section lists
+where it reads this one: a diff that names a place the list does not
+hold is refused and applied to neither the mirror nor the list; a row
+that is gone gives the selection to the nearest row left, the one after
+it first; the trigger also reads the selected row's place, and the core
+keeps the in-flight flag and whether the timeline's start is reached.
+Two readings are the owner's to confirm
 ([Q157](open-questions.md#for-the-user),
 [Q158](open-questions.md#for-the-user)).
 
@@ -2846,7 +2855,11 @@ handling, and stable accessibility IDs.
   binding route keeps send an action that the palette lists and the user
   can rebind, and it lets one handler choose between sending and
   accepting a completion, a choice the core makes
-  ([What kyubi-core decides](#what-kyubi-core-decides)). If the test for
+  ([What kyubi-core decides](#what-kyubi-core-decides)), specified since
+  2026-12-12 as SL-12 and SL-13 of
+  [verification.md](verification.md#32-the-composers-draft); what
+  `enter` does on a menu with no selected entry is
+  [Q271](open-questions.md#for-the-user). If the test for
   [Q44](open-questions.md#settled-by-a-test-or-prototype) shows that the
   override breaks IME composition, the design switches to the event
   route (`submit_on_enter(true)` and a `PressEnter` subscription) and
