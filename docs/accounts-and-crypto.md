@@ -1222,10 +1222,26 @@ L53). A late decryption does not count. Without the subscription, one of
 two T1a runs stalled after kyubi confirmed, and the peer's SAS never
 finished (observed 2026-12-02). The likely cause is that kyubi missed
 the peer's MAC, which the peer sends immediately before its done
-*[inferred]*. With the subscription, every run passed. Only kyubi as the
-requester is tested; a request from the other user is not. A room
+*[inferred]*. With the subscription, every run passed. A room
 subscription carries up to 20 events. A request that a room subscription
 delivers again maps to the flow already held.
+
+A request from another user is lost when kyubi cannot decrypt it as its
+sync brings it, for the reason above
+([Q247](open-questions.md#waiting-on-upstream)). That happens when the
+request is the user's first event in the room: it comes with a new room
+key, sent to-device, and the room list brought the event before the
+encryption sync brought the key in a traced CI run (2026-12-12). It also
+happens under `cross-signed-or-legacy` when kyubi holds nothing about
+the sending device *[source]*. And the verification machine ignores a
+request whose sending device it cannot load (`receive_any_event`,
+`verification/machine.rs`) *[source]*. Only a later sync response that
+carries the event again, such as the first response of a new room
+subscription when the room is opened, gives the SDK another look
+*[inferred]*. So a user who asks before ever writing in the DM, or from
+a device new to kyubi, may never be shown the request. The T1a test
+`a_peer_user_asks_kyubi_to_verify_in_the_room_they_share` therefore has
+the two exchange a message before the peer asks.
 
 The T1a test
 `sas_verification_between_two_users_verifies_both_identities` runs in a
@@ -1237,8 +1253,9 @@ SDK does not yet count it as one, so a request then would open a second
 DM. The owner decided on 2026-12-02 that kyubi waits ([D47][dr]): when
 no DM exists, it creates one, shows that it is waiting for the other
 user to join, and sends the request once they have joined and `m.direct`
-has come back with a sync. Not built yet (TODO.md). Kyubi sometimes sees
-the other side's event about 30 seconds late, one sliding-sync long poll
+has come back with a sync. Not built yet (TODO.md). Kyubi often sees the
+other side's event about 30 seconds late, one sliding-sync long poll; a
+traced run placed the delay on the server's side
 ([Q125](open-questions.md#settled-by-a-test-or-prototype)).
 
 The actor cannot tell whether the other user is another local account.

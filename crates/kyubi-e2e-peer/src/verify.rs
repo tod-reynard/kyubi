@@ -22,6 +22,18 @@
 //! gives itself a cross-signing identity first when it has none, so both
 //! identities can end verified.
 //!
+//! The other side must be able to decrypt the request when its sync
+//! brings it: matrix-sdk 0.20.0 hands an in-room request to its
+//! verification machine only then, and never again (Q247). A request that
+//! is the peer's first event in the room comes with a new room key, which
+//! travels to-device and can arrive after the event. Before calling
+//! [`Verify::run`] with [`Side::Request`], give a fresh peer its identity
+//! ([`Peer::bootstrap_cross_signing`]), have the other side send into the
+//! room (which fetches the peer's keys), let the peer sync that message
+//! (its first sync of the room can be `limited`, and the send after one starts
+//! a new room key), then send from the peer and wait until the other side
+//! shows that message.
+//!
 //! Both setups last for the rest of the seed: the marking puts the room in
 //! the peer's `m.direct` for every member of it, so a room of two is the
 //! one to use, and a device the peer logs in later (after `join` logs its

@@ -1679,9 +1679,9 @@ The test names are:
   trusts kyubi's device. The actor subscribes to the DM while the flow
   runs. Without that, one of two runs stalled after kyubi confirmed,
   most likely because kyubi missed the peer's MAC *[inferred]*. A
-  request from the peer user to kyubi is not tested. Why the test uses
-  an existing DM is [Q124](open-questions.md#waiting-on-upstream). Why
-  its SAS steps allow 150 seconds is
+  request from the peer user to kyubi is the next test's. Why the test
+  uses an existing DM is [Q124](open-questions.md#waiting-on-upstream).
+  Why its SAS steps allow 150 seconds is
   [Q125](open-questions.md#settled-by-a-test-or-prototype).
   *Built, 2026-12-07 (M6), as a view test:* kyubi's side of the scenario
   runs in `kyubi-ui`'s `TestAppContext` test
@@ -1692,12 +1692,26 @@ The test names are:
   not allow at the step sends nothing. The T1b run in the window is not
   built.
 - `a_peer_user_asks_kyubi_to_verify_in_the_room_they_share` (written
-  2026-12-07, its first run in CI pending). A peer user asks a kyubi
-  account to verify in the direct room they share and starts SAS,
-  through `kyubi_e2e_peer::verify`, the code
-  `kyubi-ctl peer <role> verify` runs; kyubi accepts the request and the
-  SAS through the actor, shows the emoji the peer saw and confirms, and
-  trusts the peer's device.
+  2026-12-07). A peer user asks a kyubi account to verify in the direct
+  room they share and starts SAS, through `kyubi_e2e_peer::verify`, the
+  code `kyubi-ctl peer <role> verify` runs. Kyubi accepts the request
+  and the SAS through the actor, shows the emoji the peer saw and
+  confirms. It trusts the peer's device, and each user's identity ends
+  verified by the other (2026-12-12). Before the peer asks, the peer
+  sets up cross-signing, kyubi opens the room and sends (which fetches
+  the peer's keys), the peer syncs until it has kyubi's message, and the
+  peer sends a message that kyubi shows decrypted. So the request goes
+  out under a room key kyubi holds. The peer's sync comes first because
+  its first sync of the room can be `limited`, after which its next send
+  reloads the members and starts a new room key. Without that, the test
+  timed out waiting for the request in three CI runs (2026-12-07 and
+  2026-12-12). A traced run showed the request, the peer's first event
+  in the room, reaching kyubi before its room key. matrix-sdk then never
+  hands it to the verification machine
+  ([Q247](open-questions.md#waiting-on-upstream)). Because kyubi has the
+  room open, the flow's room subscription is no longer new when the flow
+  starts, so the redelivery of a request that a new subscription causes
+  is no longer sure to happen in this test.
 - `a_second_device_recovers_and_reads_old_messages_from_the_backup`. The
   account sends in an encrypted room and sets up recovery. A second
   kyubi device of the same user recovers with the key, becomes
