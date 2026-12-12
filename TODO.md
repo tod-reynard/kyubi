@@ -6447,11 +6447,12 @@ choices as `D`-records.
       (test
       `the_restore_resolves_receive_from_in_each_accounts_own_context`),
       and a new login takes the window's value through
-      `Manager::with_receive_from`. The restore builds the client and
-      the actor's seat in the key pool from that one value: the test
-      `a_restored_account_is_built_with_its_own_receive_from` restores
-      an account added with the default as `cross-signed` and reads the
-      pool's record (`KeyPool::receive_from`), and
+      `Manager::with_receive_from`. The restore builds the client from
+      that value, and the actor takes its seat in the key pool with the
+      value read back from the built client's `decryption_settings()`:
+      the test `a_restored_account_is_built_with_its_own_receive_from`
+      restores an account added with the default as `cross-signed` and
+      reads the pool's record (`KeyPool::receive_from`), and
       `build_client_takes_the_specs_receive_from` shows each value
       reaching the client's `decryption_settings()`. Restarting the
       actor on a change is the open item "A changed

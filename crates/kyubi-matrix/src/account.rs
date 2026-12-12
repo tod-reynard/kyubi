@@ -218,6 +218,18 @@ impl ReceiveFrom {
             Self::AnyDevice => TrustRequirement::Untrusted,
         }
     }
+
+    /// The value a built client's trust requirement stands for, the inverse
+    /// of [`ReceiveFrom::requirement`]: what the client was built with, read
+    /// back from `Client::decryption_settings()`.
+    #[must_use]
+    pub fn of_requirement(requirement: TrustRequirement) -> Self {
+        match requirement {
+            TrustRequirement::CrossSigned => Self::CrossSigned,
+            TrustRequirement::CrossSignedOrLegacy => Self::CrossSignedOrLegacy,
+            TrustRequirement::Untrusted => Self::AnyDevice,
+        }
+    }
 }
 
 /// `encryption.backup_download`

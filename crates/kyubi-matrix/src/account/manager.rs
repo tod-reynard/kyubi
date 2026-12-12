@@ -759,8 +759,9 @@ async fn start_restored(
     };
     let options = actor::Options {
         pool: Some(shared.key_pool.clone()),
-        // The value the client was built with (KS-22 reads it).
-        receive_from: settings.receive_from,
+        // The value the client was built with, read back from it (KS-22
+        // reads it), so the pool and the client cannot differ.
+        receive_from: built_receive_from(&client),
         room_settings: shared.room_settings.clone(),
         notify: Some(shared.notify.profile(&entry.profile)),
         facts_timer: Some(facts_timer),
@@ -772,6 +773,12 @@ async fn start_restored(
         tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "actor");
         let _stepped = state.stopped();
     }
+}
+
+/// The `encryption.receive_from` `client` was built with, from its
+/// decryption settings.
+fn built_receive_from(client: &matrix_sdk::Client) -> ReceiveFrom {
+    ReceiveFrom::of_requirement(client.decryption_settings().sender_device_trust_requirement)
 }
 
 async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> {
@@ -869,7 +876,7 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
     let pool_after = key_pool.clone();
     let options = actor::Options {
         pool: Some(key_pool),
-        receive_from,
+        receive_from: built_receive_from(&client),
         room_settings,
         notify: Some(notify.profile(&login.profile)),
         facts_timer: Some(facts_timer),

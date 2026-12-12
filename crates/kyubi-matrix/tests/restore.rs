@@ -630,8 +630,9 @@ async fn pooled_receive_from(pool: &KeyPool, acct: AcctId) -> ReceiveFrom {
 /// resolved in its own context (TODO.md, "`encryption.receive_from` as a
 /// registered setting"): an account added while the manager's value, the
 /// window's, is the default restarts `cross-signed` when its own settings
-/// say so. Its client and its seat in the key pool take the one value, and
-/// the pool's record shows it.
+/// say so. The actor takes its seat in the key pool with the value read
+/// back from the built client's decryption settings, so the pool's record
+/// shows what the client was built with.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_restored_account_is_built_with_its_own_receive_from() {
     let temp = Temp::new("receive-from");
@@ -660,6 +661,17 @@ async fn a_restored_account_is_built_with_its_own_receive_from() {
         .expect("answered")
         .expect("the account is added");
     let acct = started.acct;
+    let mut events = started.events;
+    // Synced once, as the other restore tests have it before they stop.
+    tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            if let AccountEvent::Rooms(_) = events.recv().await.expect("the actor runs") {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("the account syncs");
     assert_eq!(
         pooled_receive_from(first.key_pool(), acct).await,
         ReceiveFrom::CrossSignedOrLegacy,
@@ -671,7 +683,7 @@ async fn a_restored_account_is_built_with_its_own_receive_from() {
         .command(Command::Stop { done })
         .expect("the actor runs");
     stopped.await.expect("the actor stopped");
-    drop((started.events, started.handle, first));
+    drop((events, started.handle, first));
 
     let own = ClientSettings {
         backup_download: BackupDownload::Once,
@@ -696,5 +708,12 @@ async fn a_restored_account_is_built_with_its_own_receive_from() {
         pooled_receive_from(second.key_pool(), acct).await,
         ReceiveFrom::CrossSigned
     );
-    drop(listed);
+    // Stopped through a command, so no restore is in flight when the
+    // runtime shuts down (TODO.md, "An account still starting at exit").
+    let (done, stopped) = oneshot::channel();
+    listed[0]
+        .handle
+        .command(Command::Stop { done })
+        .expect("the actor runs");
+    stopped.await.expect("the restored actor stopped");
 }
