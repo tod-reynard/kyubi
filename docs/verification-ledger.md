@@ -18592,8 +18592,6 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   panel (`admits` walks the rows), so a loader's check takes a number of
   steps of the panels times the rows.
 
-### 2026-12-12, The composer's draft (what `enter` does), not verified
-
 ### 2026-12-12, The composer's draft (what `enter` does), verified
 
 - **Component and properties**:
