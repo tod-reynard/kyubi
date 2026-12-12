@@ -224,9 +224,10 @@ unfinished code is an open `TODO.md` item and returns a real error. Any
 
 ## Committing
 
-Commit finished work without waiting to be asked. GitHub CI is the gate
-([D72](docs/architecture.md#decision-records)): `master` only receives
-commits whose CI runs passed; this machine runs cheap local checks.
+Commit finished work without waiting to be asked
+([D76](docs/architecture.md#decision-records)): `just quick` gates every
+commit, and GitHub CI gates only pushes to `origin/master`. A commit
+waits for no CI run.
 
 **Where you work.** Commit in your assigned git worktree when delegated
 one, otherwise on the checked-out branch. Other agents may be working in
@@ -237,8 +238,8 @@ the same tree concurrently.
 - **Documentation only** (Markdown in `docs/`, `TODO.md`, `AGENTS.md`,
   skills, research records, and HTML/CSS/SVG/images/scripts under
   `docs/`): run `just md-check`, `just skills-check` and `just reuse`.
-  CI still runs every job (e2e tests read `docs/implementation/rust.md`
-  and `docs/privacy-and-security.md`).
+  The CI run before `origin/master` still runs every job (e2e tests read
+  `docs/implementation/rust.md` and `docs/privacy-and-security.md`).
 - **Everything else** (or when unsure): run `just quick` (those three
   plus `fmt-check`, clippy on both workspaces with warnings denied,
   `verify` and `erasure`, in the worktree's own `target/quick`). Name
@@ -250,40 +251,52 @@ recipe catalogue and when to run local tiers (`just check`, `just e2e`,
 [docs/testing-and-automation.md](docs/testing-and-automation.md#what-an-agent-runs-before-committing)
 for per-area rules.
 
-**Landing a commit on master.** Pick a short lowercase slug (`a-z`,
-`0-9`, `-`):
+**A full CI run is your call during the work.** Push to a scratch branch
+when you want one, for instance after adding tests that Verus and
+`just quick` do not run, or to see a full pass:
+`git push origin <sha>:refs/heads/ci/<task>` (a short lowercase slug;
+agents may push `ci/*` without asking). Watch its runs with
+`gh run list --commit <sha> --branch ci/<task>` and
+`gh run watch <id> --exit-status` in the background, or carry on and
+read them later.
 
-1. Push by refspec without creating a local branch:
-   `git push origin <sha>:refs/heads/ci/<task>` (agents may push `ci/*`
-   without asking; multiple commits may go in one push).
-2. Watch every workflow run started
-   (`gh run list --commit <sha> --branch ci/<task>`, then
-   `gh run watch <id> --exit-status` for each in the background). Every
-   run must conclude `success`.
-3. On failure, inspect `gh run view <id> --log-failed`, fix in a new
-   commit, push to `ci/<task>` and wait again. A suspected flake in an
-   unreachable test may be rerun once (`gh run rerun <id> --failed`) and
-   reported; a second failure is a real failure.
-4. Once every run passes, `git fetch origin master`. If `origin/master`
-   is an ancestor of `<sha>`, fast-forward master:
-   `git push origin <sha>:refs/heads/master`, then delete the scratch
-   branch: `git push origin --delete ci/<task>`.
-5. If master moved, rebase your unmerged commits onto `origin/master`,
-   re-run local checks if anything changed, force-push your own
-   `ci/<task>`, and return to step 2.
+**Landing a finished feature on `origin/master`.** Work in your worktree
+as incremental commits, each after `just quick`. When the feature is
+done, CI checks it once, and only then is it squash-merged:
 
-Never push untested commits to `master`, never force-push `master`, and
-never push to another agent's `ci/*` branch. Pushing any other branch,
-force-pushing anything but your own `ci/<task>`, or rewriting history
-already on `master` requires the user's go-ahead.
+1. Rebase your unmerged commits onto a fresh `origin/master`
+   (`git fetch origin master`), and run `just quick` again if the rebase
+   changed anything.
+2. Push the tip to `ci/<task>` and wait until every run concludes
+   `success`. On a failure, read `gh run view <id> --log-failed`, fix it
+   in a new commit, and push again. A suspected flake in a test the
+   change cannot reach may be rerun once (`gh run rerun <id> --failed`)
+   and reported; a second failure is a real failure.
+3. Squash the tested tip into one commit with the same tree, without
+   touching a working tree:
+   `git commit-tree <tip>^{tree} -p origin/master -F <message>`, the
+   message summing up the feature and keeping every `Co-Authored-By`
+   trailer. A Verus feature lands as two commits, its frozen spec and
+   then its proof (D71), built the same way.
+4. If `origin/master` has not moved since step 1, push the squashed
+   commit: `git push origin <squash>:refs/heads/master`, then
+   `git push origin --delete ci/<task>`. If it moved, go back to step 1.
+   Do not wait for the run the push to `master` starts; fix a failure
+   there forward.
+
+Never push to `origin/master` a tree whose CI runs have not all passed,
+never force-push `master`, and never push to another agent's `ci/*`
+branch. Pushing any other branch, force-pushing anything but your own
+`ci/<task>`, or rewriting history already on `master` requires the
+user's go-ahead.
 
 **Which paths a commit holds.** Do not create, switch or delete local
 branches, or stash, reset or rewrite history unless asked (except `ci/*`
-pushes and rebasing your own unmerged commits above). Never run
-`git checkout -- <file>` or `git restore` on files you did not create.
-Commit only your own edited paths, named explicitly after `--` (never
-from `git diff --name-only`); new files need `git add -- <path>` first.
-Inspect diffs of shared files (`docs/architecture.md`,
+pushes, rebasing your own unmerged commits and the squash above). Never
+run `git checkout -- <file>` or `git restore` on files you did not
+create. Commit only your own edited paths, named explicitly after `--`
+(never from `git diff --name-only`); new files need `git add -- <path>`
+first. Inspect diffs of shared files (`docs/architecture.md`,
 `docs/open-questions.md`, `AGENTS.md`, `TODO.md`) before committing; if
 a file contains foreign edits, stage only your hunks and commit without
 a pathspec only after verifying `git diff --cached` holds solely your

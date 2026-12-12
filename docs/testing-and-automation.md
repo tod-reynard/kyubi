@@ -3144,36 +3144,45 @@ rule does not filter loopback
 
 ### CI as the gate
 
-**Decided** ([D72](architecture.md#decision-records), 2026-12-06). CI on
-GitHub, not the local machine, decides whether a commit may reach
-master. An agent commits locally, runs the cheap checks
-([below](#what-an-agent-runs-before-committing)), pushes the commit to a
-scratch branch `ci/<task>`, and waits for every workflow run that push
-started. If every run passed and master has not moved, it pushes the
-same commit to master, a fast-forward, and deletes the scratch branch;
-if master moved, it rebases its own commits onto it and pushes to the
-scratch branch again; if a run failed, it fixes the cause in a new
-commit and repeats. [AGENTS.md](../AGENTS.md#committing) has the
-commands.
+**Decided** ([D76](architecture.md#decision-records), 2026-12-12,
+superseding D72 of 2026-12-06). `just quick` gates every commit
+([below](#what-an-agent-runs-before-committing)); CI on GitHub gates
+only a push to `origin/master`. During the work a full CI run is the
+agent's call: it pushes to a scratch branch `ci/<task>` when it wants
+one, for instance after adding tests that Verus and `just quick` do not
+run. A finished feature is checked once: its tip, rebased onto the
+current `origin/master`, goes to `ci/<task>`, and only when every run
+passed is it squash-merged into one commit with the same tree (a Verus
+feature into two, its frozen spec and its proof, D71), built with
+`git commit-tree` on that `origin/master`, and pushed to master, a
+fast-forward. If master moved in between, the feature is rebased and
+checked again. The agent then deletes the scratch branch and does not
+wait for the run master's push starts.
+[AGENTS.md](../AGENTS.md#committing) has the commands.
+
+The squashed commit has a SHA of its own on which no run reported, so a
+ruleset that requires `gate` on the commit pushed to master (below)
+would refuse it. The ruleset was never turned on; with squash merges it
+would need the check matched some other way, which is not designed.
 
 *Built, 2026-12-06:* ci.yml, release-check.yml, fuzz.yml and
 a11y-linux.yml run on pushes to `ci/**` as well as master. Since
-2026-12-07 codeql.yml does too, on every push, so a landing waits for
-its run as well. It is not part of `gate`, and a finding does not fail
-it; a failed analysis or upload does. ci.yml has a job `gate` that needs
-every other job of the run except the trial `gui-windows` (`gui-linux`
-was a trial too until it joined on 2026-12-07), and passes only when
-each of them succeeded; a job skipped or cancelled fails it. Master's
-ruleset is meant to require that one name, which a new job or a renamed
-matrix entry leaves unchanged (the verify jobs' names carry the Verus
-checksum). ci.yml has no path filter, so `gate` reports on every commit,
-documentation-only ones included: a required check that a path filter
-skipped would never report, and the push would wait for it for ever. A
-documentation change can fail a test anyway, since kyubi-e2e's inventory
-test reads `docs/implementation/rust.md` and
-`docs/privacy-and-security.md`. rust-cache saves caches only on master
-runs: a run restores only its own branch's caches and the default
-branch's (GitHub's
+2026-12-07 codeql.yml does too, on every push, so the run before
+`origin/master` waits for it as well. It is not part of `gate`, and a
+finding does not fail it; a failed analysis or upload does. ci.yml has a
+job `gate` that needs every other job of the run except the trial
+`gui-windows` (`gui-linux` was a trial too until it joined on
+2026-12-07), and passes only when each of them succeeded; a job skipped
+or cancelled fails it. Master's ruleset is meant to require that one
+name, which a new job or a renamed matrix entry leaves unchanged (the
+verify jobs' names carry the Verus checksum). ci.yml has no path filter,
+so `gate` reports on every commit, documentation-only ones included: a
+required check that a path filter skipped would never report, and the
+push would wait for it for ever. A documentation change can fail a test
+anyway, since kyubi-e2e's inventory test reads
+`docs/implementation/rust.md` and `docs/privacy-and-security.md`.
+rust-cache saves caches only on master runs: a run restores only its own
+branch's caches and the default branch's (GitHub's
 [dependency caching reference](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache),
 read 2026-12-06), so a `ci/*` run reads master's caches, and caches it
 saved would serve nobody and evict master's from the repository's 10 GB.
@@ -3292,17 +3301,17 @@ live, and moved to master after.
 
 ### What an agent runs before committing
 
-**Decided** with [D72](architecture.md#decision-records), consistent
+**Decided** with [D76](architecture.md#decision-records), consistent
 with [AGENTS.md](../AGENTS.md#committing): `just fmt`, then the local
-checks for the change, and commit only when they pass; CI then runs
-everything else before the commit may reach master
-([CI as the gate](#ci-as-the-gate)). A documentation-only commit runs
-`just md-check`, `just skills-check` and `just reuse`; every other
-commit runs `just quick`, which adds the format check, clippy on both
-workspaces with warnings denied, `verify` and `erasure`. AGENTS.md says
-which files count as documentation. `just check`, which links and runs
-the tests, is for reproducing a CI failure locally, no longer for every
-commit.
+checks for the change, and commit only when they pass; no commit waits
+for CI, which runs everything else before a finished feature reaches
+`origin/master` ([CI as the gate](#ci-as-the-gate)). A
+documentation-only commit runs `just md-check`, `just skills-check` and
+`just reuse`; every other commit runs `just quick`, which adds the
+format check, clippy on both workspaces with warnings denied, `verify`
+and `erasure`. AGENTS.md says which files count as documentation.
+`just check`, which links and runs the tests, is for reproducing a CI
+failure locally, no longer for every commit.
 
 *Measured 2026-12-06*, one run on the Windows development machine (a
 laptop-class machine) while another project's builds shared it: a cold
@@ -3326,8 +3335,8 @@ In addition:
   touches, where nightly is available (fuzz.yml runs every target for 60
   seconds on a push that touches a fuzzed parser);
 - a change visible in the UI is checked once in a live automation
-  session with `kyubi-ctl` before it reaches master: from the build CI
-  made of its `ci/<task>` push
+  session with `kyubi-ctl` before it reaches `origin/master`: from the
+  build CI made of a `ci/<task>` push
   ([CI-built binaries](#ci-built-binaries-for-live-sessions)), or from
   `just dev-run`, then the subcommands of
   [the agent loop](#the-agent-loop), and the commit message or the
