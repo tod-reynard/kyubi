@@ -2017,11 +2017,12 @@ What M6 built is under Done. What is left of the rules in
       ([verification.md §15](docs/verification.md#15-keyboard-tools),
       KT-19; ledger entry "Keyboard tools (hint rows)"): `reads_before`
       orders by rows, `HintTarget` holds the bottom edge, and `kyubi-ui`
-      passes it (`workspace/hints.rs`). Not proved: `hint_labels` still
-      orders by the top edge and then the left edge. Left: for the
-      verus-prover, the private `comes_before` and `reading_order` by
-      rows and the four lemmas of KT-19, then the mutants the ledger
-      entry plans; the test of the next item; and the owner's word on
+      passes it (`workspace/hints.rs`). Proved by the verus-prover the
+      same day (ledger entry "Keyboard tools (hint rows), verified"):
+      the private `comes_before` and `reading_order` by rows and the
+      four lemmas of KT-19. Left: the mutants the ledger entry plans,
+      which under D84 the independent mutation pass runs, not the
+      prover; the test of the next item; and the owner's word on
       the readings ([Q263](docs/open-questions.md#for-the-user)).
 
       The layout, specified and frozen on 2026-12-12

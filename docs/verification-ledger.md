@@ -18218,3 +18218,75 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `space m w`, `ctrl-w shift-t` and dragging a tab out of the window,
   which have no edit behind them since D79; its table of edit operations
   marks `transfer` withdrawn.
+
+### 2026-12-12, Keyboard tools (hint rows), verified
+
+- **Component and properties**:
+  [15. Keyboard tools](verification.md#15-keyboard-tools), in
+  `kyubi-core::keys::hints`. This entry continues the one of the same
+  day,
+  ["Keyboard tools (hint rows), not verified"](#2026-12-12-keyboard-tools-hint-rows-not-verified).
+  Proved: KT-19, on top of the frozen spec and without changing it. Not
+  proved: none.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**:
+  - Specification: `claude-fable-5-2`, as the verus-specifier (D71), as
+    the entry "Keyboard tools (hint rows), not verified" says.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in a T3 Code
+    child task (Claude Code harness) in a git worktree of its own, one
+    session for the five components of the task, KT-19 first and the
+    layout last. The task was delegated, so the agent definition's
+    `xhigh` did not apply: the harness's reasoning-effort setting was
+    15. No switch of model. The harness's advisor tool, a reviewer model
+    whose ID the session does not show, was called once, after the
+    gate passed and before the commits. It changed no proof. It
+    asked for every failed run in the ledger, for the contracts of
+    the private lemmas changed in `residue.rs` to be named, and for
+    the docs of each commit to hold that commit's component alone.
+- **Size**: 275 lines added and 7 removed in `hints.rs`, by
+  `git diff --numstat` against the frozen spec, blank lines and comments
+  included. Exec: `line_clear` (whether the line at a height crosses no
+  target), `clear_lines` (that answer for the line along each target's
+  top edge, computed once), `row_is_above` (a clear line among the top
+  edges in `(a.top, b.top]`), and `comes_before`, `first_unread` and
+  `reading_order` taking those lines. Proof: the loop invariants, the
+  bodies of `lemma_kt19_a_clear_line_parts_two_rows` and
+  `lemma_kt19_reading_order_in_values`, and three private lemmas:
+  `lemma_kt19_clear_line_at_a_top_edge` (a clear line in
+  `(a.top, b.top]` gives a clear line along a top edge in that range, by
+  recursion on the distance to `b.top`, which is the reading the
+  specifier's notes give), `lemma_kt19_row_above_at` and
+  `lemma_kt19_no_row_above`.
+- **Effort**: two attempts. The first ran inside the session's first
+  full gate (18:29Z to 18:36Z), which had the first version of the KT
+  bodies in: `row_is_above`'s loop failed an index bound and an
+  assertion, since a loop does not carry the function's `requires`. With
+  `a`, `b` and `clear`'s length and contents in the loop invariant, the
+  first focused run of the module (ended 18:41Z) verified it. The full
+  gate on the tree that holds all five of the task's proofs
+  (`just verify`, `--no-cheating`, with the API scan) ran from 19:03Z to
+  19:11Z: 3,628 verified and 0 errors in `kyubi-core`, and no finding of
+  the API scan.
+- **Exec bugs a failed proof exposed**: none. The failing body was the
+  old rule in `comes_before`, which is what the change was for.
+- **Second statements**: as the specifier's entry lists them; the four
+  lemmas of KT-19 are now proved.
+- **Mutants**: not run by the prover, under D84 (the owner's choice of
+  2026-12-12: an independent mutation pass runs the planned mutants, not
+  the prover). The specifier's plan in the entry "Keyboard tools (hint
+  rows), not verified" stands as it is.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none. No `assume`, `admit` or
+  `external_body`, and nothing in `trusted.rs`.
+- **Spec review**: no specification function, `requires` or `ensures` of
+  the frozen spec changed. Not reviewed by a person.
+- **Upgrade breakage**: none.
+- **Second check**: none yet; the test of rows grouped apart from the
+  core's definition is still the open item of [TODO.md](../TODO.md).
+- **Left unverified**: as in the specifier's entry.
+- **Notes**: a comparison asks for a clear line among the top edges, so
+  `reading_order` takes a number of steps cubic in the number of
+  targets, against quadratic before. Hint mode has tens of targets.

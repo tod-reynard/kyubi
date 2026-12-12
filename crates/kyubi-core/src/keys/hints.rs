@@ -477,18 +477,157 @@ fn label_at(position: usize, len: usize, letters: &[u32]) -> (label: Vec<u32>)
     label
 }
 
-/// Whether target `a` comes before target `b` in reading order.
-fn comes_before(targets: &[HintTarget], a: usize, b: usize) -> (r: bool)
+/// KT-19. A line that crosses no target, at or below `y`, has a top edge at
+/// or above target `b`'s top edge on it: the line along the top edge of the
+/// first target that begins at or below `y`.
+proof fn lemma_kt19_clear_line_at_a_top_edge(targets: Seq<HintTarget>, y: int, b: int) -> (c: int)
+    requires
+        0 <= b < targets.len(),
+        spec_row_line(targets, y),
+        y <= targets[b].top,
+    ensures
+        0 <= c < targets.len(),
+        y <= targets[c].top <= targets[b].top,
+        spec_row_line(targets, targets[c].top as int),
+    decreases targets[b].top - y,
+{
+    if spec_row_line(targets, targets[b].top as int) {
+        b
+    } else {
+        let s = choose|s: int|
+            0 <= s < targets.len() && (#[trigger] targets[s]).top < targets[b].top && targets[b].top
+                < targets[s].bottom;
+        assert(!(targets[s].top < y && y < targets[s].bottom));
+        lemma_kt19_clear_line_at_a_top_edge(targets, y, s)
+    }
+}
+
+/// Whether the horizontal line at `y` crosses no target.
+fn line_clear(targets: &[HintTarget], y: i64) -> (r: bool)
+    ensures
+        r == spec_row_line(targets@, y as int),
+{
+    let mut t: usize = 0;
+    while t < targets.len()
+        invariant
+            t <= targets@.len(),
+            forall|s: int|
+                0 <= s < t ==> !((#[trigger] targets@[s]).top < y && y < targets@[s].bottom),
+        decreases targets@.len() - t,
+    {
+        if targets[t].top < y && y < targets[t].bottom {
+            return false;
+        }
+        t += 1;
+    }
+    true
+}
+
+/// For each target, whether the line along its top edge crosses no target.
+fn clear_lines(targets: &[HintTarget]) -> (clear: Vec<bool>)
+    ensures
+        clear@.len() == targets@.len(),
+        forall|c: int|
+            0 <= c < targets@.len() ==> #[trigger] clear@[c] == spec_row_line(
+                targets@,
+                targets@[c].top as int,
+            ),
+{
+    let mut clear: Vec<bool> = Vec::new();
+    let mut c: usize = 0;
+    while c < targets.len()
+        invariant
+            c <= targets@.len(),
+            clear@.len() == c,
+            forall|d: int|
+                0 <= d < c ==> #[trigger] clear@[d] == spec_row_line(
+                    targets@,
+                    targets@[d].top as int,
+                ),
+        decreases targets@.len() - c,
+    {
+        clear.push(line_clear(targets, targets[c].top));
+        c += 1;
+    }
+    clear
+}
+
+/// Whether target `a`'s row is above target `b`'s, with `clear` as
+/// [`clear_lines`] gives it.
+fn row_is_above(targets: &[HintTarget], clear: &[bool], a: usize, b: usize) -> (r: bool)
     requires
         a < targets@.len(),
         b < targets@.len(),
+        clear@.len() == targets@.len(),
+        forall|c: int|
+            0 <= c < targets@.len() ==> #[trigger] clear@[c] == spec_row_line(
+                targets@,
+                targets@[c].top as int,
+            ),
+    ensures
+        r == row_above(targets@, a as int, b as int),
+{
+    let low = targets[a].top;
+    let high = targets[b].top;
+    let mut c: usize = 0;
+    while c < targets.len()
+        invariant
+            c <= targets@.len(),
+            a < targets@.len(),
+            b < targets@.len(),
+            clear@.len() == targets@.len(),
+            forall|e: int|
+                0 <= e < targets@.len() ==> #[trigger] clear@[e] == spec_row_line(
+                    targets@,
+                    targets@[e].top as int,
+                ),
+            low == targets@[a as int].top,
+            high == targets@[b as int].top,
+            forall|d: int|
+                0 <= d < c ==> !(#[trigger] clear@[d] && low < targets@[d].top && targets@[d].top
+                    <= high),
+        decreases targets@.len() - c,
+    {
+        if clear[c] && low < targets[c].top && targets[c].top <= high {
+            proof {
+                assert(spec_row_line(targets@, targets@[c as int].top as int));
+            }
+            return true;
+        }
+        c += 1;
+    }
+    proof {
+        if row_above(targets@, a as int, b as int) {
+            let y = choose|y: int| #[trigger]
+                spec_row_line(targets@, y) && targets@[a as int].top < y <= targets@[b as int].top;
+            let d = lemma_kt19_clear_line_at_a_top_edge(targets@, y, b as int);
+            assert(clear@[d]);
+        }
+    }
+    false
+}
+
+/// Whether target `a` comes before target `b` in reading order, with `clear`
+/// as [`clear_lines`] gives it.
+fn comes_before(targets: &[HintTarget], clear: &[bool], a: usize, b: usize) -> (r: bool)
+    requires
+        a < targets@.len(),
+        b < targets@.len(),
+        clear@.len() == targets@.len(),
+        forall|c: int|
+            0 <= c < targets@.len() ==> #[trigger] clear@[c] == spec_row_line(
+                targets@,
+                targets@[c].top as int,
+            ),
     ensures
         r == reads_before(targets@, a as int, b as int),
 {
+    let above = row_is_above(targets, clear, a, b);
+    let below = row_is_above(targets, clear, b, a);
     let first = targets[a];
     let second = targets[b];
-    first.top < second.top || (first.top == second.top && (first.left < second.left || (first.left
-        == second.left && a < b)))
+    above || (!above && !below && (first.left < second.left || (first.left == second.left && (
+    first.top < second.top || (first.top == second.top && a < b)))))
 }
 
 /// The flags with the one at `at` set.
@@ -517,9 +656,15 @@ fn set_flag(flags: &[bool], at: usize) -> (next: Vec<bool>)
 
 /// The first target in reading order among those whose flag is not set, if
 /// there is one.
-fn first_unread(targets: &[HintTarget], done: &[bool]) -> (best: Option<usize>)
+fn first_unread(targets: &[HintTarget], clear: &[bool], done: &[bool]) -> (best: Option<usize>)
     requires
         done@.len() == targets@.len(),
+        clear@.len() == targets@.len(),
+        forall|c: int|
+            0 <= c < targets@.len() ==> #[trigger] clear@[c] == spec_row_line(
+                targets@,
+                targets@[c].top as int,
+            ),
     ensures
         match best {
             Some(best) => {
@@ -541,6 +686,12 @@ fn first_unread(targets: &[HintTarget], done: &[bool]) -> (best: Option<usize>)
         invariant
             j <= targets@.len(),
             done@.len() == targets@.len(),
+            clear@.len() == targets@.len(),
+            forall|c: int|
+                0 <= c < targets@.len() ==> #[trigger] clear@[c] == spec_row_line(
+                    targets@,
+                    targets@[c].top as int,
+                ),
             match best {
                 Some(best) => {
                     &&& best < j
@@ -558,7 +709,7 @@ fn first_unread(targets: &[HintTarget], done: &[bool]) -> (best: Option<usize>)
     {
         if !done[j] {
             let better = match best {
-                Some(held) => comes_before(targets, j, held),
+                Some(held) => comes_before(targets, clear, j, held),
                 None => true,
             };
             if better {
@@ -584,6 +735,7 @@ fn reading_order(targets: &[HintTarget]) -> (order: Vec<usize>)
         forall|j: usize| j < targets@.len() ==> #[trigger] order@.contains(j),
 {
     let count = targets.len();
+    let clear = clear_lines(targets);
     let mut done: Vec<bool> = Vec::new();
     let mut i: usize = 0;
     while i < count
@@ -605,6 +757,12 @@ fn reading_order(targets: &[HintTarget]) -> (order: Vec<usize>)
         invariant
             count == targets@.len(),
             done@.len() == count,
+            clear@.len() == targets@.len(),
+            forall|c: int|
+                0 <= c < targets@.len() ==> #[trigger] clear@[c] == spec_row_line(
+                    targets@,
+                    targets@[c].top as int,
+                ),
             order@.len() <= count,
             count_set(done@) == order@.len(),
             forall|i: int|
@@ -623,7 +781,7 @@ fn reading_order(targets: &[HintTarget]) -> (order: Vec<usize>)
     {
         let ghost before = order@;
         let ghost flags = done@;
-        let next = first_unread(targets, done.as_slice());
+        let next = first_unread(targets, clear.as_slice(), done.as_slice());
         if let Some(best) = next {
             proof {
                 lemma_count_set_one_more(flags, best as int);
@@ -1296,6 +1454,36 @@ pub proof fn lemma_kt19_a_clear_line_parts_two_rows(
         reads_before(targets, a, b),
         !reads_before(targets, b, a),
 {
+    lemma_kt19_row_above_at(targets, a, b, y);
+    lemma_kt19_reading_order_is_total(targets, a, b, a);
+}
+
+/// A line that crosses no target, below target `a`'s top edge and not below
+/// target `b`'s, puts `a`'s row above `b`'s.
+proof fn lemma_kt19_row_above_at(targets: Seq<HintTarget>, a: int, b: int, y: int)
+    requires
+        0 <= a < targets.len(),
+        0 <= b < targets.len(),
+        forall|t: int|
+            0 <= t < targets.len() ==> !((#[trigger] targets[t]).top < y && y < targets[t].bottom),
+        targets[a].top < y <= targets[b].top,
+    ensures
+        row_above(targets, a, b),
+{
+    assert(spec_row_line(targets, y));
+}
+
+/// When every line below target `a`'s top edge and not below target `b`'s
+/// crosses a target, `a`'s row is not above `b`'s.
+proof fn lemma_kt19_no_row_above(targets: Seq<HintTarget>, a: int, b: int)
+    requires
+        0 <= a < targets.len(),
+        0 <= b < targets.len(),
+        forall|y: int|
+            targets[a].top < y <= targets[b].top ==> !#[trigger] spec_row_line(targets, y),
+    ensures
+        !row_above(targets, a, b),
+{
 }
 
 /// KT-19. Reading order in values. The two targets of Q145, on one line of
@@ -1346,6 +1534,86 @@ pub proof fn lemma_kt19_reading_order_in_values()
             reads_before(t, 1, 0) && reads_before(t, 0, 2) && reads_before(t, 1, 2)
         }),
 {
+    // The two targets of Q145: every line between their tops crosses the
+    // first.
+    let t = seq![
+        HintTarget { id: 0, left: 300, top: 100, bottom: 120 },
+        HintTarget { id: 1, left: 10, top: 101, bottom: 121 },
+    ];
+    assert forall|y: int| t[0].top < y <= t[1].top implies !#[trigger] spec_row_line(t, y) by {
+        assert(t[0].top < y && y < t[0].bottom);
+    }
+    lemma_kt19_no_row_above(t, 0, 1);
+    lemma_kt19_no_row_above(t, 1, 0);
+    // The staircase: the first target covers the lines down to the second's
+    // top, the second those down to the third's.
+    let t = seq![
+        HintTarget { id: 0, left: 30, top: 0, bottom: 10 },
+        HintTarget { id: 1, left: 20, top: 8, bottom: 18 },
+        HintTarget { id: 2, left: 10, top: 16, bottom: 26 },
+    ];
+    assert forall|y: int| t[0].top < y <= t[2].top implies !#[trigger] spec_row_line(t, y) by {
+        if y < 10 {
+            assert(t[0].top < y && y < t[0].bottom);
+        } else {
+            assert(t[1].top < y && y < t[1].bottom);
+        }
+    }
+    lemma_kt19_no_row_above(t, 0, 1);
+    lemma_kt19_no_row_above(t, 1, 2);
+    lemma_kt19_no_row_above(t, 0, 2);
+    lemma_kt19_no_row_above(t, 1, 0);
+    lemma_kt19_no_row_above(t, 2, 1);
+    lemma_kt19_no_row_above(t, 2, 0);
+    // Touching edges: the line along them crosses neither target.
+    let t = seq![
+        HintTarget { id: 0, left: 50, top: 0, bottom: 10 },
+        HintTarget { id: 1, left: 0, top: 10, bottom: 20 },
+    ];
+    assert forall|k: int| 0 <= k < t.len() implies !((#[trigger] t[k]).top < 10 && 10
+        < t[k].bottom) by {
+        if k == 0 {
+        } else {
+        }
+    }
+    lemma_kt19_row_above_at(t, 0, 1, 10);
+    lemma_kt19_no_row_above(t, 1, 0);
+    // A tall target beside two stacked ones covers every line between them.
+    let t = seq![
+        HintTarget { id: 0, left: 0, top: 0, bottom: 10 },
+        HintTarget { id: 1, left: 100, top: 0, bottom: 30 },
+        HintTarget { id: 2, left: 0, top: 20, bottom: 30 },
+    ];
+    assert forall|y: int| t[0].top < y <= t[2].top implies !#[trigger] spec_row_line(t, y) by {
+        assert(t[1].top < y && y < t[1].bottom);
+    }
+    lemma_kt19_no_row_above(t, 0, 2);
+    lemma_kt19_no_row_above(t, 1, 2);
+    lemma_kt19_no_row_above(t, 2, 0);
+    lemma_kt19_no_row_above(t, 2, 1);
+    lemma_kt19_no_row_above(t, 0, 1);
+    lemma_kt19_no_row_above(t, 1, 0);
+    // Targets of no height: the first lies in the tall one's row, and the
+    // line along the third's top edge crosses no target.
+    let t = seq![
+        HintTarget { id: 0, left: 5, top: 10, bottom: 10 },
+        HintTarget { id: 1, left: 0, top: 0, bottom: 20 },
+        HintTarget { id: 2, left: 9, top: 20, bottom: 20 },
+    ];
+    assert forall|y: int| t[1].top < y <= t[0].top implies !#[trigger] spec_row_line(t, y) by {
+        assert(t[1].top < y && y < t[1].bottom);
+    }
+    lemma_kt19_no_row_above(t, 1, 0);
+    lemma_kt19_no_row_above(t, 0, 1);
+    assert forall|k: int| 0 <= k < t.len() implies !((#[trigger] t[k]).top < 20 && 20
+        < t[k].bottom) by {
+        if k == 0 {
+        } else if k == 1 {
+        } else {
+        }
+    }
+    lemma_kt19_row_above_at(t, 0, 2, 20);
+    lemma_kt19_row_above_at(t, 1, 2, 20);
 }
 
 /// KT-6. Narrowing: `escape` always cancels; a key that leaves no label

@@ -7418,8 +7418,8 @@ only; its targets are tab groups and timeline rows so far
 ([TODO.md](../TODO.md)). On 2026-12-12 the reading order of hint targets
 changed for the owner's answer to Q145
 ([D79](architecture.md#decision-records)): KT-19, below, is specified
-and frozen, and not proved yet, so until it is `hint_labels` still
-orders by the top edge and then the left edge.
+and frozen, and was proved the same day (ledger entry "Keyboard tools
+(hint rows), verified"): `hint_labels` orders by rows.
 
 *As verified (2026-12-05), hint mode:*
 
@@ -7535,16 +7535,17 @@ mode)"), each for the owner to confirm:
 **Hint rows** (added 2026-12-12 for
 [D79](architecture.md#decision-records), the owner's answer to
 [Q145](open-questions.md#for-the-user); specified by the verus-specifier
-and frozen, ledger entry "Keyboard tools (hint rows)"; not proved yet).
-The answer: "Hint targets are grouped into rows (targets whose vertical
-extents overlap read as one row), rows go top to bottom, and targets go
-left to right within a row." KT-5 itself stands: the labels follow
-reading order. What changes is the reading order of hint targets, which
-the reading of 2026-12-05 took from tab groups. A row needs the bottom
-edge of a target's bounds, so `HintTarget` gains it, and `kyubi-ui`
-passes it since this date. `hint_labels` keeps its signature and its
-`ensures`; `labels_ok` orders by `reads_before`, whose definition is the
-one that changed.
+and frozen, ledger entry "Keyboard tools (hint rows)"; proved by the
+verus-prover the same day, ledger entry "Keyboard tools (hint rows),
+verified"). The answer: "Hint targets are grouped into rows (targets
+whose vertical extents overlap read as one row), rows go top to bottom,
+and targets go left to right within a row." KT-5 itself stands: the
+labels follow reading order. What changes is the reading order of hint
+targets, which the reading of 2026-12-05 took from tab groups. A row
+needs the bottom edge of a target's bounds, so `HintTarget` gains it,
+and `kyubi-ui` passes it since this date. `hint_labels` keeps its
+signature and its `ensures`; `labels_ok` orders by `reads_before`, whose
+definition is the one that changed.
 
 *Sketch (as specified):*
 
