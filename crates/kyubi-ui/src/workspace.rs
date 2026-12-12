@@ -59,6 +59,7 @@ pub use attachment_review::ReviewSnap;
 mod dividers;
 mod focused;
 mod hints;
+mod link_opener;
 mod members;
 /// One resize keystroke moves 5 % of the parent (ui-and-keyboard.md,
 /// Weights and integer geometry).
@@ -99,6 +100,7 @@ pub use account_manager::manager_actions as account_manager_actions;
 pub use account_manager::rename_actions as device_rename_actions;
 pub use attachment_review::actions as attachment_review_actions;
 pub use hints::actions as hint_actions;
+pub use link_opener::actions as link_actions;
 pub use members::actions as members_actions;
 pub use pins::actions as pins_actions;
 pub use poll_dialog::actions as poll_dialog_actions;
@@ -639,6 +641,7 @@ impl Workspace {
         let policy = start.network.kind();
         self.accounts.push(AccountModel {
             removed: false,
+            policy,
             acct: start.acct,
             handle: start.handle,
             label: start.added.label,
@@ -1585,6 +1588,7 @@ impl Workspace {
                             send: s.name(),
                             text: send_as::confirm_text(&model.label),
                         }),
+                    link: self.link_snap(panel.raw()),
                     poll: self.poll_draft_snap(panel.raw(), cx),
                     attachment: self.review_snap(panel.raw(), cx),
                 })
@@ -1884,6 +1888,7 @@ impl Workspace {
                 {
                     "Timeline send_confirming"
                 }
+                PanelKind::Timeline(..) if self.link_asking(panel.raw()) => "Timeline link_asking",
                 PanelKind::Timeline(..) => "Timeline",
                 PanelKind::Settings(_) => ViewKind::Settings.key_context(),
                 PanelKind::SpaceBrowser(context) => self
@@ -2530,6 +2535,7 @@ impl Workspace {
             .children(self.render_source(p, account, room))
             .children(confirm)
             .children(send_confirm)
+            .children(self.render_link_ask(p))
             .children(self.render_report(p, &room_name))
             .children(self.render_poll_dialog(p))
             .children(self.render_review(p, &model.label, cx))
@@ -3187,6 +3193,19 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, a: &rich_rows::actions::OpenLink, w, cx| {
                     this.open_link(a, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &link_opener::actions::Confirm, w, cx| {
+                    this.link_confirm(w, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, _: &link_opener::actions::Copy, _, cx| {
+                this.link_copy(cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &link_opener::actions::Cancel, _, cx| {
+                    this.link_cancel(cx);
                 }),
             )
             .on_action(cx.listener(|this, _: &pins::actions::ShowPinned, _, cx| {

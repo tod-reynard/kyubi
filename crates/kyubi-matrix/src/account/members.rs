@@ -30,6 +30,7 @@
 
 use std::collections::HashMap;
 
+use kyubi_core::egress::LinkOpens;
 use kyubi_core::ids::{MatrixUri, UserId};
 use matrix_sdk::Client;
 use matrix_sdk::RoomMemberships;
@@ -42,7 +43,7 @@ use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, Busy, BusyGuard};
-use super::links::{self, LinkError, LinkTarget};
+use super::links;
 use super::rows::{Keys, RoomKey, UserKey};
 use crate::log_events;
 
@@ -169,15 +170,6 @@ pub enum ChatError {
     /// The core's parser, or ruma's, refused the member's identifier.
     #[error("the member's identifier is not valid")]
     Identifier,
-}
-
-impl From<LinkError> for ChatError {
-    fn from(e: LinkError) -> Self {
-        match e {
-            LinkError::NoChat | LinkError::NotJoined => Self::NoChat,
-            LinkError::NotMatrix | LinkError::Identifier => Self::Identifier,
-        }
-    }
 }
 
 impl ChatError {
@@ -517,9 +509,16 @@ fn chat(client: &Client, keys: &Keys, member: UserKey) -> ChatOutcome {
     let user = keys.user_id(member).ok_or(ChatError::NoSuchMember)?;
     // The core's parser reads the ruma identifier; a refusal there is an
     // error, never a panic (TODO.md, Matrix links in the shell).
-    let parsed = UserId::parse(user.as_str()).map_err(|_refused| LinkError::Identifier)?;
+    let parsed = UserId::parse(user.as_str()).map_err(|_refused| ChatError::Identifier)?;
     let uri = MatrixUri::of_user(&parsed);
     let rooms: Vec<matrix_sdk::Room> = client.get_dm_rooms(&user).collect();
-    let LinkTarget::Room(room) = links::opens(&uri, &rooms, keys)?;
-    Ok(room)
+    // Never confirmed here: the members view starts no chat yet (TODO.md,
+    // "Matrix links in the shell"), so the core answers a room or a
+    // question.
+    match links::opens(&uri, &rooms, keys, false) {
+        LinkOpens::Room { room, .. } => Ok(RoomKey(room)),
+        LinkOpens::AskChat | LinkOpens::Chat | LinkOpens::AskJoin | LinkOpens::Join => {
+            Err(ChatError::NoChat)
+        }
+    }
 }

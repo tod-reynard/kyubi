@@ -178,6 +178,8 @@ pub enum ModelSnap {
         /// The confirmation `composer.confirm_send` asks for, while a send
         /// waits for it.
         send_as: Option<SendAsSnap>,
+        /// A link's question, while it waits (`link_opener.rs`).
+        link: Option<LinkAskSnap>,
         /// The poll dialog, while it is open (polls module).
         poll: Option<crate::workspace::PollDraftSnap>,
         /// The attachment review dialog, while it is open.
@@ -627,6 +629,21 @@ pub struct SendAsSnap {
     /// `message`, `reply`, `react` or `thread_reply`.
     pub send: &'static str,
     /// The dialog's text, which names the panel's account.
+    pub text: String,
+}
+
+/// A link's question in a timeline panel. It names what is asked, never
+/// the link, which may hold a Matrix identifier.
+#[derive(Debug)]
+pub struct LinkAskSnap {
+    /// `open` (in the browser, after the confirmation), `copy` (the
+    /// account copies only), `join` (a room the account has not joined) or
+    /// `chat` (a user it has no direct room with).
+    pub ask: &'static str,
+    /// Whether the question warns that the browser misses the account's
+    /// proxy.
+    pub bypasses_proxy: bool,
+    /// The question's text, without the link.
     pub text: String,
 }
 

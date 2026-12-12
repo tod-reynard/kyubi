@@ -427,6 +427,18 @@ fn rows() -> Vec<Row> {
         crate::workspace::rich_text_actions::OpenLink::default(),
         "Timeline && !Input && !confirming",
     ));
+    // A link's question (privacy-and-security.md, Links and permalinks),
+    // which the panel's context names `link_asking` while it waits.
+    {
+        use crate::workspace::link_actions as link;
+        const LINK: &str = "Timeline && link_asking && !Input";
+        rows.extend([
+            both("enter", link::Confirm, LINK),
+            both("ctrl-c", link::Copy, LINK),
+            vim("c", link::Copy, LINK),
+            both("escape", link::Cancel, LINK),
+        ]);
+    }
     // The pinned-events list of a timeline panel, offered where the pins
     // module is active for the account, and the report dialog, whose field
     // pushes `Input` inside `ReportDialog` (features-and-mscs.md, Pinned

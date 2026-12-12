@@ -182,6 +182,15 @@ pub const ACCOUNT_SPACE_EDITED: &str = "account.space_edited";
 pub const ACCOUNT_LINK_OPENED: &str = "account.link_opened";
 /// A Matrix link opens nothing; `reason` a written-out word.
 pub const ACCOUNT_LINK_REFUSED: &str = "account.link_refused";
+/// A Matrix link names a room the account has not joined, or a user it has
+/// no direct room with: the UI asks the user; `ask` is `join` or `chat`.
+pub const ACCOUNT_LINK_ASKED: &str = "account.link_asked";
+/// The user confirmed a link's join; `ok` whether the homeserver let the
+/// account join.
+pub const ACCOUNT_LINK_JOINED: &str = "account.link_joined";
+/// The user confirmed a link's chat; `ok` whether the direct room was
+/// created.
+pub const ACCOUNT_LINK_CHAT_STARTED: &str = "account.link_chat_started";
 
 /// `key_pool.enabled` changed for a profile.
 pub const KEY_POOL_ENABLED: &str = "key_pool.enabled";
@@ -513,6 +522,21 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_LINK_REFUSED,
         level: "info",
         fields: &[("reason", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_LINK_ASKED,
+        level: "info",
+        fields: &[("ask", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_LINK_JOINED,
+        level: "info",
+        fields: &[("ok", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_LINK_CHAT_STARTED,
+        level: "info",
+        fields: &[("ok", "boolean")],
     },
     EventDecl {
         name: KEY_POOL_ENABLED,

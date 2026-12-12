@@ -140,6 +140,7 @@ impl AccountHandle for Joined {
 fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel {
     let mut model = AccountModel {
         removed: false,
+        policy: kyubi_core::egress::NetworkPolicy::Direct,
         acct: handle.acct(),
         handle,
         label: format!("Account {}", order + 1),
@@ -1565,6 +1566,9 @@ fn open_and_join_do_what_the_core_answers(cx: &mut TestAppContext) {
 
 /// The members view's own tests (`view_tests/members.rs`).
 mod members;
+
+/// The link opener's tests (`view_tests/links.rs`).
+mod links;
 
 /// A feature module the slash-command test registers, which no build
 /// links: `/probe <n>` dispatches `kyubi_probe::Probe`, whose handler

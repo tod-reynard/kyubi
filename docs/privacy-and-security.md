@@ -1796,6 +1796,7 @@ is open.
 | 44 | Automatic read receipts and typing notices ([ui-and-keyboard.md](ui-and-keyboard.md#focus-rules)): `POST /rooms/{roomId}/receipt/{type}/{eventId}` (`m.read.private` by default, `m.read` with `privacy.receipts.public`; unthreaded, `main` or a thread root, D61), the `m.marked_unread` room account data the SDK clears when it marks a room read, and `PUT /rooms/{roomId}/typing/{userId}` while `privacy.typing.send` is on. Part of row 1, listed because each tells when the user read or typed, and only the focused panel's account may send them (D11) | the account's homeserver; a public receipt and a typing notice go on to the room's other servers over federation | TCP | To the homeserver: how far and when the account read each room or thread, and when it typed. A public receipt and a typing notice also to the room's members and their servers | account slot | account slot | proxy | direct | private receipts from the focused panel at its tail in an active window; no typing notices | P |
 | 45 | Space edits ([features-and-mscs.md](features-and-mscs.md#spaces)): an `m.space.child` state event in the space, and the `m.space.parent` the SDK also writes in the child where the account may (matrix-sdk-ui 0.20.0 `add_child_to_space` and `remove_child_from_space`). Part of row 1, listed because it links two rooms in the open, under the core's `SpaceEditPermit` (RL-15) | the account's homeserver, and the rooms' other servers over federation | TCP | To both rooms' members and servers: that the account linked or unlinked the child and the space, and the child's `via` servers | account slot | account slot | proxy | direct | only on the user's action | P |
 | 46 | Attachment uploads ([Metadata in content](#metadata-in-content)): the bytes `kyubi-media`'s processing step produced, or the file as the user gave it when the step left it as it is, to the account's media repository (`POST /_matrix/media/v3/upload`, encrypted on the device first in an encrypted room), then the `m.room.message` media event with its `body`, `filename` and MIME type, through the room's send queue (matrix-sdk-ui 0.20.0 `Timeline::send_attachment` with `use_send_queue`). Part of row 1, listed because it sends new content and metadata | the account's homeserver, which federates the event and serves the media to the room's members' servers on request | TCP | To the homeserver, in every room: the upload's size, its time, and that this account sent it. In an unencrypted room also the bytes, the MIME type and the event's `body` and `filename` (the neutral name, or the original name when the user kept it), which the room's members and their servers read. In an encrypted room the event's content and the file are encrypted, but the size and timing are not. The stored file outlives a redaction of the event. The upload request carries no file name (the plain upload's `filename` query parameter is not set by matrix-sdk 0.20.0's `upload_plain_media_and_thumbnail`). Before its first upload the client asks the homeserver for its media configuration (`GET /_matrix/client/v1/media/config`, or the legacy `/_matrix/media/v3/config`, for `m.upload.size`; matrix-sdk 0.20.0 `Client::load_or_fetch_max_upload_size`), once per client. Before the send the SDK keeps a copy of the bytes in its media cache and send-queue store, under the account's store key | account slot | account slot | proxy | direct | only on the user's `Send` in the review panel | P |
+| 47 | A direct chat started from a Matrix link ([ui-and-keyboard.md](ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model)): when the account has no joined direct room with the user a link names and the user confirms the question, the SDK's `create_dm` (`createRoom` with `is_direct`, encrypted, inviting the user, and the `m.direct` account data). Part of row 1, listed because it creates a lasting record between two users | the account's homeserver, which sends the invite to the user's homeserver over federation when that is another server (inferred) | TCP | To both homeservers: that the account opened a direct room with the user, and when; the user sees the invite. The room outlives the chat on both servers | account slot | account slot | proxy | direct | only when the user confirms the link's question | P |
 
 **Row 43's review (2026-12-03).** Reporting sends new content, the
 reason, but only to the account's own homeserver, so D16 asks for its
@@ -1918,9 +1919,10 @@ it.
 | 1 | `kyubi_matrix::account::build_client`, `kyubi_net::make_http_client`, `kyubi_matrix::account::actor::start`; and `kyubi_matrix::account::removal::sign_out` (since 2026-12-07: the actor's `SignOut` command calls the SDK's logout on the account's own client, which is the matrix-auth `/logout` or, for an OAuth session, token revocation at the account's OAuth issuer, row 1's account-management destination) |
 | 2 | `kyubi_matrix::account::login_password`, `kyubi_matrix::account::build_client` |
 | 3 | `kyubi_matrix::account::build_client` (media travels on the account's client) |
-| 29 | `kyubi_matrix::account::spaces::page` (`/hierarchy`, which the homeserver fetches over federation for a remote space) and `kyubi_matrix::account::spaces::join` (a join over a space child's `via` servers) and `kyubi_matrix::account::spaces::preview` (the room summary of a child the account has not joined, over its `via` servers), on the account's own client |
+| 29 | `kyubi_matrix::account::spaces::page` (`/hierarchy`, which the homeserver fetches over federation for a remote space) and `kyubi_matrix::account::spaces::join` (a join over a space child's `via` servers) and `kyubi_matrix::account::spaces::preview` (the room summary of a child the account has not joined, over its `via` servers), and `kyubi_matrix::account::links::join` (since 2026-12-07: a join over the `via` servers a Matrix link names, or of the room an alias resolves to, only after the user confirms the link's question), on the account's own client |
 | 6 | `kyubi_net::tor::start` (the supervisor, which spawns `tor/kyubi-tor`; arti makes the connections) |
 | 8 | `kyubi_matrix::account::admit` (the core's revocation answer), `kyubi_net::make_http_client` (platform verifier or bundled roots) |
+| 9 | `kyubi_ui::workspace::link_opener::open_in_browser` (since 2026-12-07: the one call of GPUI's `open_url`, made only when the core's `link_action_for` answers `Confirm` for the panel's policy as it stands when the user confirms the dialog that shows the full link) |
 | 30 | `kyubi_automation::listen` |
 | 41 | `kyubi_matrix::account::login_password` (no `initial_device_display_name`), and `kyubi_matrix::account::device::rename` (a name the user generated or typed, after the warning and the core's `check_typed`), on the account's own client |
 | 42 | `kyubi_matrix::account::actor::request_verification`, and `kyubi_matrix::account::actor::serve` for the verification commands on a request another user sent |
@@ -1928,6 +1930,7 @@ it.
 | 44 | `kyubi_matrix::account::receipts::command` (the `Receipts` of each account, the only automatic caller of the SDK's receipt and typing calls), on the account's own client, under `ReceiptPermit` |
 | 45 | `kyubi_matrix::account::space_edits::edit`, on the account's own client, under `SpaceEditPermit` |
 | 46 | `kyubi_matrix::account::attachments::upload` (the only call of the SDK's upload and attachment methods, under the core's `AttachmentPermit`, with the send-as permit and the processed item), after `kyubi_matrix::account::attachments::prepare` (the processing step, which sends nothing), on the account's own client |
+| 47 | `kyubi_matrix::account::links::start_chat` (the SDK's `create_dm`, on the account's own client, only when the core's `link_opens` answers `Chat`, which it does only for a confirmed link) |
 | 25 | `kyubi_matrix::account::notify::watch` (the facts of a flagged event, read from local state), `kyubi_ui::notify::init` (the process's identity, activation, and the history cleared on exit) and `kyubi_ui::notify::clear_history` (the Windows toast history); the notifier posts through GPUI's `show_system_notification` |
 
 **Row 6 against the
@@ -1960,6 +1963,33 @@ not in a pull request). The Tor network is the third party.
   client; nothing names kyubi.
 - *Item 17.* The leak harness's `tor` run, through the supervisor with
   the fake helper, and the end-to-end `tor` tier.
+
+**Row 47 against the
+[third-party egress review](#third-party-egress-review)** (M6 R11-B,
+2026-12-07). The direct room goes to the account's own homeserver, which
+invites the user, so under D16 the path needs its inventory row and item
+13; the other items are answered because it sends new metadata.
+
+- *Items 2, 3 and 10.* The request is the SDK's own on the account's
+  client (row 1's), so it takes the account slot under `tor` and
+  `tor-external` and fails closed with it. It needs a running account,
+  so no request leaves before the account's network policy exists.
+- *Items 4 and 13.* The homeservers learn that the account opened a
+  direct room with the user, and when; the room is encrypted (matrix-sdk
+  0.20.0 `create_dm`'s initial state), so no content reaches them, and
+  the user sees the invite.
+- *Item 9.* Only `link::Confirm` on the question a Matrix link asks
+  starts it: the core's `link_opens` answers `Chat` only for a confirmed
+  link (LA-9), never on receive, render or hover.
+- *Items 12 and 14.* The request is the SDK's own, with its own
+  User-Agent (D23), and nothing in it names kyubi. Whether a link that
+  names another local account's user should start a chat at all, which
+  links the two accounts on their homeservers, is
+  [Q239](open-questions.md#for-the-user).
+- *Item 16.* The question names the panel's account before the chat
+  starts.
+- *Item 17.* `just leak-test` was not run for this change; the request
+  takes the account's client, which the leak tier exercises.
 
 **Row 46 against the
 [third-party egress review](#third-party-egress-review)** (M6 R5-A,

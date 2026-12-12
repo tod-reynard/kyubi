@@ -228,6 +228,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             reply_to,
             confirm,
             send_as,
+            link,
             poll,
             attachment,
         } => {
@@ -274,6 +275,13 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                     Node::new("alertdialog", send_as.text.clone())
                         .attr("send", send_as.send.clone())
                         .attr("account", send_as.account.clone()),
+                );
+            }
+            if let Some(link) = link {
+                panel = panel.child(
+                    Node::new("alertdialog", link.text.clone())
+                        .attr("link", link.ask.clone())
+                        .flag("bypasses-proxy", link.bypasses_proxy),
                 );
             }
             if let Some(pinned) = pinned {

@@ -43,6 +43,9 @@ enum Class {
     AttachmentUpload,
     /// A dev-only probe of the transport that uploads bytes it made itself.
     DevUpload,
+    /// The one hand-over of a link to the operating system's browser, on
+    /// the core's `Confirm` (inventory row 9).
+    LinkOpener,
 }
 
 /// Every exception site: file, the item that follows the attribute (or
@@ -113,6 +116,11 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         "crates/kyubi-matrix/src/account/removal.rs",
         "sleep",
         Class::BlockingSleep,
+    ),
+    (
+        "crates/kyubi-ui/src/workspace/link_opener.rs",
+        "open_in_browser",
+        Class::LinkOpener,
     ),
 ];
 

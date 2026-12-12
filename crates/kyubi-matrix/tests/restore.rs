@@ -495,6 +495,17 @@ async fn an_added_account_restores_offline_with_its_stored_rooms() {
         !states.contains(&AccountState::Stopped) && !states.contains(&AccountState::Unsupported),
         "the client was built and the actor started"
     );
+    // The room list can arrive before the restore has spawned the actor
+    // itself, and a runtime that shuts down while the restore spawns it
+    // aborts the process (TODO.md, "An account still starting at exit").
+    // A command waits until the actor runs, so its answer ends the test
+    // with no restore in flight.
+    let (done, stopped) = oneshot::channel();
+    restored
+        .handle
+        .command(Command::Stop { done })
+        .expect("the actor runs");
+    stopped.await.expect("the restored actor stopped");
 }
 
 /// Whether a sliding-sync request `server` received asked for the MSC4308

@@ -57,6 +57,8 @@ pub(super) struct TimelineUi {
     pub(super) confirm: Option<Pending>,
     /// The row whose source the panel shows (`timeline::ViewSource`).
     pub(super) source: Option<RowKey>,
+    /// A link's question that waits for the user (`link_opener.rs`).
+    pub(super) link: Option<super::link_opener::LinkAsk>,
 }
 
 /// What the user does with a row, as the panel carries it out.

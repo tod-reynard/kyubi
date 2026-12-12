@@ -271,6 +271,9 @@ pub struct AccountModel {
     pub removed: bool,
     /// The account's `acct-id`.
     pub acct: AcctId,
+    /// The network policy it was started under, which the link opener
+    /// gives the core's `link_action_for` (D6; LA-11).
+    pub policy: kyubi_core::egress::NetworkPolicy,
     /// The route to the actor.
     pub handle: Arc<dyn AccountHandle>,
     /// The label the registry gave it ("Account N"), shown in its marker.

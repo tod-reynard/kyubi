@@ -334,6 +334,7 @@ impl Workspace {
             opened_from: match focused.target {
                 FocusTarget::Pinned(_) => "pinned",
                 FocusTarget::Thread(_) => "thread",
+                FocusTarget::Link(_) => "link",
             },
             state: focused.loading.name(),
             rows,

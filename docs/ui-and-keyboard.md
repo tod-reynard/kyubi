@@ -2717,6 +2717,41 @@ handling, and stable accessibility IDs.
   same policy covers the permalinks `shift-y` copies: they are text and
   contact nothing.
 
+  *Built (2026-12-07, M6 R11-B):* every link the sanitizer keeps is
+  drawn clickable, and a click on it, or `o` on the selected message
+  (its first link), runs `timeline::OpenLink`, which asks the core's
+  `link_action_for` with the panel's policy as `PanelPolicy::Known`: the
+  workspace keeps the policy each account was started under and reads
+  the resolved `network.require_tor` for it, and where that cannot be
+  read the policy is not known (LA-11). A Matrix link opens in the app.
+  A link the core confirms waits in the panel as a question, which adds
+  `link_asking` to the panel's context: the `AlertDialog`
+  (`kyubi.panel.timeline.<p>.link`) says what the site learns, and for a
+  `proxy` account that the browser does not use the proxy, then shows
+  the full link as text with no role or label. `enter` (`link::Confirm`)
+  opens it in the browser, `ctrl-c` or `c` (`link::Copy`) copies it
+  instead, and `escape` (`link::Cancel`) drops the question, in
+  `Timeline && link_asking && !Input`. Where the core answers "copy
+  only" (a `tor` or `tor-external` account, `network.require_tor`, a
+  `magnet` link, or a policy not known), the dialog offers "Copy link"
+  alone and `enter` copies; a refused link opens nothing and the status
+  line says so. The browser is reached only through
+  `kyubi_ui::workspace::link_opener::open_in_browser`, which asks the
+  core again with the policy as it stands when the user confirms. One
+  question waits a panel: while it, a pooled row's confirmation or a
+  send's confirmation waits, another link is refused with "Refused: a
+  question waits for an answer in this panel". Snapshots show the
+  question as the timeline's `link` (`open` or `copy`, whether it warns
+  of the proxy, and its text), never the link itself (automation
+  protocol 18). A Matrix link to a room the account has not joined, or
+  to a user it has no direct room with, asks the same way (`join` or
+  `chat` in the snapshot, the core's `AskJoin` and `AskChat`):
+  `link::Confirm` joins over the link's routing servers or starts the
+  direct chat, and the room opens. A link to an event selects it where
+  the room's timeline has loaded it, and opens it in an event panel
+  beside the timeline where it has not (D68; the event panel's snapshot
+  says `opened_from: link`).
+
 - **Inline images** render only if the setting allows; otherwise their
   `alt` text shows. Any image fetch goes through the account actor.
 

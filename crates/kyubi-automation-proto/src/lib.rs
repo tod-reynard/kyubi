@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 17;
+pub const PROTOCOL_VERSION: u32 = 18;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -446,6 +446,9 @@ pub enum PanelModel {
         /// waits for it.
         #[serde(default)]
         send_as: Option<SendAsSnapshot>,
+        /// A link's question, while it waits (protocol 18).
+        #[serde(default)]
+        link: Option<Box<LinkAskSnapshot>>,
         /// The poll dialog, while it is open (polls module).
         #[serde(default)]
         poll: Option<PollDraftSnapshot>,
@@ -1117,6 +1120,21 @@ pub struct SendAsSnapshot {
     /// `acct:<n>`: the account the send goes out as.
     pub account: String,
     /// The dialog's text, which names that account, or a length marker.
+    pub text: String,
+}
+
+/// A link's question in a timeline panel (protocol 18). It names what is
+/// asked, never the link.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct LinkAskSnapshot {
+    /// `open` (in the browser, after the confirmation), `copy` (the
+    /// account copies only), `join` (a room the account has not joined) or
+    /// `chat` (a user it has no direct room with).
+    pub ask: String,
+    /// Whether the question warns that the browser misses the account's
+    /// proxy.
+    pub bypasses_proxy: bool,
+    /// The question's text, or a length marker.
     pub text: String,
 }
 

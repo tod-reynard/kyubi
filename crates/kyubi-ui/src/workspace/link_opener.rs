@@ -1,0 +1,376 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The link opener
+//! ([privacy-and-security.md, Links and permalinks](../../../../docs/privacy-and-security.md#matrix-leak-controls);
+//! inventory row 9; D6, D16).
+//!
+//! A link in a message (`timeline::OpenLink`) gets the action the core's
+//! `link_action_for` gives for the panel's network policy (LA-1 to LA-11):
+//! the workspace keeps the policy each account was started under, and reads
+//! the resolved `network.require_tor` for it when a link is opened
+//! ([`Workspace::panel_policy`]). Where the setting cannot be read, the
+//! policy is not known, and the core answers as for the strictest one
+//! (LA-11). The answer is carried out as it stands:
+//!
+//! - `OpenInApp`: the panel's account finds what the Matrix link names
+//!   (`rich_rows.rs`), and the core's `link_opens` says what opens: a
+//!   joined room, or a question before a join or a new chat, which the
+//!   panel asks here; `link::Confirm` sends the link again, confirmed;
+//! - `Confirm`: the panel asks first, showing the full link and, for a
+//!   `proxy` account, that the browser does not use the proxy;
+//!   `link::Confirm` (`enter`) opens it in the browser and `link::Copy`
+//!   (`c`, `ctrl-c`) copies it instead;
+//! - `CopyOnly`: the panel offers "Copy link" alone, and `link::Confirm`
+//!   copies;
+//! - `Refuse`: the status line says so, and nothing happens.
+//!
+//! The one call that hands a link to the operating system is
+//! [`open_in_browser`]. It asks the core again with the policy as it stands
+//! when the user confirms, and opens nothing unless the answer is still
+//! `Confirm`. The question keeps the link it showed; it is never read again
+//! from the message, which an edit could change. `link::Cancel` (`escape`)
+//! drops the question.
+//!
+//! One question waits a panel: while it, a pooled row's confirmation or a
+//! send's confirmation waits, another link is refused with a reason in the
+//! status line (TODO.md, "Matrix links in the shell", for the core's rule).
+//! The dialog's label and the snapshot name what is asked, never the link,
+//! which may hold a Matrix identifier: the link itself is drawn as text
+//! with no role or label, as the source panel's JSON is.
+
+use gpui::{
+    AnyElement, App, ClipboardItem, Context, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    div,
+};
+use kyubi_core::egress::{LinkAction, LinkFacts, PanelPolicy, link_action_for};
+use kyubi_core::ids::MatrixUri;
+
+use super::{PanelKind, Workspace};
+use crate::settings::SettingsGlobal;
+use crate::snapshot::LinkAskSnap;
+
+/// The answers to a link's question.
+pub mod actions {
+    gpui::actions!(
+        link,
+        [
+            /// Do what the link's question asks: open the link in the
+            /// browser, copy it where the account copies only, join the room
+            /// or start the chat it names.
+            Confirm,
+            /// Copy the link the question shows, and open nothing.
+            Copy,
+            /// Drop the question; nothing happens.
+            Cancel,
+        ]
+    );
+}
+
+/// What the status line says of a link refused because a question waits
+/// in its panel.
+pub(super) const LINK_WAITS: &str = "Refused: a question waits for an answer in this panel";
+
+/// A question a timeline panel asks before it acts on a link, with the link
+/// it shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum LinkAsk {
+    /// The core's `Confirm`: open the link in the browser.
+    Open {
+        /// The link, as the dialog shows it.
+        href: String,
+        /// Whether the browser's traffic misses the account's proxy.
+        bypasses_proxy: bool,
+    },
+    /// The core's `CopyOnly`: offer to copy the link.
+    Copy {
+        /// The link.
+        href: String,
+    },
+    /// The core's `AskJoin`: join the room the Matrix link names.
+    Join {
+        /// The link.
+        href: String,
+    },
+    /// The core's `AskChat`: start a direct chat with the user the Matrix
+    /// link names.
+    Chat {
+        /// The link.
+        href: String,
+    },
+}
+
+impl LinkAsk {
+    /// The link the question shows.
+    pub(super) fn href(&self) -> &str {
+        match self {
+            Self::Open { href, .. }
+            | Self::Copy { href }
+            | Self::Join { href }
+            | Self::Chat { href } => href,
+        }
+    }
+
+    /// What is asked, as snapshots name it.
+    pub(super) fn name(&self) -> &'static str {
+        match self {
+            Self::Open { .. } => "open",
+            Self::Copy { .. } => "copy",
+            Self::Join { .. } => "join",
+            Self::Chat { .. } => "chat",
+        }
+    }
+
+    /// Whether the dialog warns that the browser misses the proxy.
+    pub(super) fn bypasses_proxy(&self) -> bool {
+        matches!(
+            self,
+            Self::Open {
+                bypasses_proxy: true,
+                ..
+            }
+        )
+    }
+
+    /// The question, without the link, which the dialog draws below it.
+    pub(super) fn text(&self) -> String {
+        match self {
+            Self::Open {
+                bypasses_proxy: true,
+                ..
+            } => "Open this link in the browser? The browser does not use this account's proxy: \
+                  the site learns your real address, your browser and the time."
+                .to_owned(),
+            Self::Open { .. } => "Open this link in the browser? The site learns your address, \
+                                  your browser and the time."
+                .to_owned(),
+            Self::Copy { .. } => {
+                "This account never opens links in the browser. Copy the link?".to_owned()
+            }
+            Self::Join { .. } => "This account has not joined the room this link names. Join \
+                                  it? The servers the link names may learn that it was followed."
+                .to_owned(),
+            Self::Chat { .. } => "This account has no direct chat with the user this link \
+                                  names. Start one? It creates a room and invites them."
+                .to_owned(),
+        }
+    }
+
+    /// The keys the dialog lists.
+    fn keys(&self) -> Vec<&'static str> {
+        match self {
+            Self::Open { .. } => vec![
+                "enter: open in the browser",
+                "ctrl-c: copy link",
+                "escape: cancel",
+            ],
+            Self::Copy { .. } => vec!["enter: copy link", "escape: cancel"],
+            Self::Join { .. } => vec!["enter: join", "ctrl-c: copy link", "escape: cancel"],
+            Self::Chat { .. } => vec![
+                "enter: start the chat",
+                "ctrl-c: copy link",
+                "escape: cancel",
+            ],
+        }
+    }
+}
+
+/// What the core's link decision reads of a link (`LinkFacts`). EX-5: the
+/// scheme is what stands before the first `:`, and a UNC path starts with
+/// two backslashes. Whether the link is a Matrix link is the answer of the
+/// core's parser (HS-3), never the shell's.
+pub(super) fn facts(href: &str) -> LinkFacts {
+    LinkFacts {
+        scheme: href
+            .split_once(':')
+            .map_or("", |(scheme, _)| scheme)
+            .to_owned(),
+        matrix: MatrixUri::parse_link(href).is_some(),
+        unc_path: href.starts_with("\\\\"),
+    }
+}
+
+/// Hands `href` to the operating system's browser: the one call that does
+/// (rust.md, Sanctioned sites; privacy-and-security.md, inventory row 9).
+/// It asks the core's `link_action_for` with `policy`, the panel's policy
+/// as it stands now, and opens the link only on `Confirm` (LA-2, LA-6,
+/// LA-11), so a `tor` or `tor-external` account, `network.require_tor`, or
+/// a policy not known never reaches the browser.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the link opener: the browser hop happens only on the core's Confirm for the panel's policy (D6, D16; inventory row 9)"
+)]
+pub(super) fn open_in_browser(
+    href: &str,
+    policy: PanelPolicy,
+    cx: &App,
+) -> Result<(), &'static str> {
+    match link_action_for(&facts(href), policy) {
+        LinkAction::Confirm { .. } => {
+            cx.open_url(href);
+            Ok(())
+        }
+        LinkAction::OpenInApp | LinkAction::CopyOnly | LinkAction::Refuse => {
+            Err("Refused: this account does not open links in the browser")
+        }
+    }
+}
+
+impl Workspace {
+    /// What the workspace knows of account `account`'s network policy: the
+    /// policy it was started under, and the resolved `network.require_tor`
+    /// for it. Where the setting cannot be read, or there is no settings
+    /// store, the policy is not known, which the core answers as the
+    /// strictest one (LA-11).
+    pub(super) fn panel_policy(&self, account: usize, cx: &App) -> PanelPolicy {
+        let Some(model) = self.accounts.get(account) else {
+            return PanelPolicy::Unknown;
+        };
+        let acct = model.acct.to_string();
+        let require_tor = cx
+            .try_global::<SettingsGlobal>()
+            .and_then(|settings| {
+                settings
+                    .0
+                    .stack(&kyubi_settings::store::Context::Account {
+                        account: &acct,
+                        place: kyubi_settings::store::Place::Account,
+                    })
+                    .and_then(|stack| stack.group::<kyubi_settings::groups::Network>())
+                    .ok()
+            })
+            .map(|group| group.require_tor);
+        match require_tor {
+            Some(require_tor) => PanelPolicy::Known {
+                policy: model.policy,
+                require_tor,
+            },
+            None => PanelPolicy::Unknown,
+        }
+    }
+
+    /// Puts `ask` before the user in timeline panel `panel`, unless a
+    /// question already waits there.
+    pub(super) fn ask_link(&mut self, panel: u64, ask: LinkAsk, cx: &mut Context<'_, Self>) {
+        let ui = self.timeline_ui.entry(panel).or_default();
+        if ui.link.is_some() || ui.confirm.is_some() || ui.send_confirm.is_some() {
+            self.status = Some(LINK_WAITS.into());
+        } else {
+            ui.link = Some(ask);
+            self.status = None;
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// The focused timeline panel's question, taken from it, with the
+    /// panel's account.
+    fn take_link(&mut self) -> Option<(u64, usize, LinkAsk)> {
+        let panel = self.layout.focused_panel();
+        let PanelKind::Timeline(account, _) = self.panel_kind(panel) else {
+            return None;
+        };
+        let ask = self.timeline_ui.get_mut(&panel.raw())?.link.take()?;
+        Some((panel.raw(), account, ask))
+    }
+
+    /// `link::Confirm`: does what the focused panel's question asks.
+    pub(super) fn link_confirm(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some((panel, account, ask)) = self.take_link() else {
+            return;
+        };
+        match ask {
+            LinkAsk::Open { href, .. } => {
+                let policy = self.panel_policy(account, cx);
+                self.status = Some(match open_in_browser(&href, policy, cx) {
+                    Ok(()) => "Link opened in the browser".into(),
+                    Err(why) => why.into(),
+                });
+            }
+            LinkAsk::Copy { href } => self.copy_link(href, cx),
+            LinkAsk::Join { href } | LinkAsk::Chat { href } => {
+                self.send_link(panel, account, href, true, window, cx);
+            }
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// `link::Copy`: copies the link the focused panel's question shows.
+    pub(super) fn link_copy(&mut self, cx: &mut Context<'_, Self>) {
+        let Some((_, _, ask)) = self.take_link() else {
+            return;
+        };
+        self.copy_link(ask.href().to_owned(), cx);
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// `link::Cancel`: drops the focused panel's question.
+    pub(super) fn link_cancel(&mut self, cx: &mut Context<'_, Self>) {
+        if self.take_link().is_some() {
+            self.status = None;
+            self.data_revision += 1;
+            cx.notify();
+        }
+    }
+
+    /// Puts `href` on the clipboard, as `timeline::CopySource` puts a
+    /// row's source.
+    fn copy_link(&mut self, href: String, cx: &mut Context<'_, Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(href));
+        self.status = Some("Link copied".into());
+    }
+
+    /// Whether timeline panel `panel` waits for an answer to a link's
+    /// question.
+    pub(super) fn link_asking(&self, panel: u64) -> bool {
+        self.timeline_ui
+            .get(&panel)
+            .is_some_and(|ui| ui.link.is_some())
+    }
+
+    /// Timeline panel `panel`'s question, as snapshots show it.
+    pub(super) fn link_snap(&self, panel: u64) -> Option<LinkAskSnap> {
+        let ask = self.timeline_ui.get(&panel)?.link.as_ref()?;
+        Some(LinkAskSnap {
+            ask: ask.name(),
+            bypasses_proxy: ask.bypasses_proxy(),
+            text: ask.text(),
+        })
+    }
+
+    /// Timeline panel `p`'s question, while one waits: an `AlertDialog`
+    /// labelled with the question, the full link as text with no role or
+    /// label, and the keys that answer it.
+    pub(super) fn render_link_ask(&self, p: u64) -> Option<AnyElement> {
+        let ask = self.timeline_ui.get(&p)?.link.as_ref()?;
+        let t = &self.tokens;
+        let text = ask.text();
+        Some(
+            div()
+                .id(SharedString::from(format!("link-ask-{p}")))
+                .role(Role::AlertDialog)
+                .aria_label(text.clone())
+                .accessibility_id(format!("kyubi.panel.timeline.{p}.link"))
+                .border_1()
+                .border_color(t.border)
+                .p_1()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(text)
+                .child(div().text_sm().child(ask.href().to_owned()))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap_2()
+                        .text_color(t.muted)
+                        .children(ask.keys()),
+                )
+                .into_any_element(),
+        )
+    }
+}

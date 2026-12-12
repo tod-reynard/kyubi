@@ -1310,6 +1310,7 @@ pub async fn start_prepared(
             pins,
             members,
             focused,
+            links: links::Links::default(),
             threads,
             polls,
             receipts,
@@ -1376,6 +1377,8 @@ struct Actor {
     members: Members,
     /// The open event-focused timelines (D68).
     focused: Focused,
+    /// The events Matrix links named that were not loaded.
+    links: links::Links,
     /// Thread timelines, thread lists and the thread memory.
     threads: Threads,
     /// The relations of the polls shown, and poll sends.
@@ -1931,6 +1934,7 @@ async fn serve(mut actor: Actor) {
                         .root_of(thread)
                         .filter(|(room_id, _)| actor.keys.room_id(room).as_ref() == Some(room_id))
                         .map(|(_, root)| root),
+                    FocusTarget::Link(key) => actor.links.event(key, room),
                 };
                 actor.focused.open(room, focus, event).await;
             }
@@ -1978,7 +1982,19 @@ async fn serve(mut actor: Actor) {
             }
             Command::Links(command) => {
                 let _busy = actor.busy.raise();
-                links::command(&actor.client, &actor.keys, command);
+                let timelines = &actor.timelines;
+                links::command(
+                    &actor.client,
+                    &actor.keys,
+                    &mut actor.links,
+                    |room| {
+                        timelines
+                            .get(&room)
+                            .map(|open| (Arc::clone(&open.timeline), open.generation))
+                    },
+                    command,
+                )
+                .await;
             }
             Command::ReadKeyLoss { done } => {
                 let _busy = actor.busy.raise();

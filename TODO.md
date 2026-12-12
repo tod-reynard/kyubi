@@ -184,6 +184,25 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Workspace
 
+- [ ] An account still starting at exit.
+      `kyubi_matrix::account::actor`'s start spawns the account's tasks
+      (the room list among them) and then the actor itself,
+      `tokio::spawn(serve(..))`, with no await between. When the runtime
+      is shutting down at that moment, tokio drops the actor inside the
+      spawn, while it holds its context; the client's SQLite store
+      enters the runtime from its `Drop` and the process aborts with
+      "RefCell already borrowed" (tokio 1.54.1
+      `runtime/context/current.rs`). Seen 2026-12-12 in CI, in
+      `restore::an_added_account_restores_offline_with_its_stored_rooms`,
+      which ended once the restored room list arrived, before the
+      restore had spawned the actor; the test now stops the actor first
+      (M6 R11-B). The same order can abort the app when it quits while a
+      restored account is still starting. Wanted: no client is dropped
+      inside a spawn on a runtime that is shutting down, for example by
+      building the actor inside its own task or by holding shutdown
+      until starts finish. Done when a test that shuts the runtime down
+      during a start passes.
+
 - [ ] The tor tier in CI (from "CI as the gate before master", now under
       Done). CI's `e2e` job skips the tor tier
       (`SKIPPED tier=tor reason=no-tor-runtime`):
@@ -547,7 +566,20 @@ What M6 built is under Done. What is left of the rules in
     2026-12-05), which opens Matrix links in the app and nothing else.
     Ordinary links are drawn but open nothing until the link opener
     exists, with its confirmation, "Copy link" and the panel's real
-    policy, passed as `PanelPolicy::Known`;
+    policy, passed as `PanelPolicy::Known`. Built 2026-12-07 (M6 R11-B,
+    `kyubi-ui`'s `workspace/link_opener.rs`; view tests in
+    `workspace/view_tests/links.rs`, compiled here and first run in CI):
+    the workspace keeps each account's policy and reads the resolved
+    `network.require_tor`, a confirmed link waits in a dialog with the
+    full link, `link::Confirm`, `link::Copy` and `link::Cancel` answer
+    it, and `open_in_browser` is the one call of `open_url`, made only
+    on the core's `Confirm` (inventory row 9). Left: a link refused
+    because a question already waits in its panel is the shell's rule
+    (one question a panel, as D70 says of sends). For the
+    verus-specifier: a decision over (the panel's waiting pooled-row
+    confirmation, send and link question, the arriving question) that
+    says which waits and which is refused, as `hold_send` does for sends
+    (SA-15);
   - what a Matrix link opens is the core's since 2026-12-05:
     `kyubi_matrix::account::links` collects the rooms the client holds
     for the link and asks `kyubi_core::egress::link_opens` (LA-8 to
@@ -558,7 +590,20 @@ What M6 built is under Done. What is left of the rules in
     the user's confirmation to `link_opens`, whose `Join` and `Chat` it
     then carries out with the link's `via`. A link to an event opens its
     room and should select the event (`LinkOpens::Room` says so in
-    `event`);
+    `event`). Built 2026-12-07 (M6 R11-B, `kyubi_matrix::account::links`
+    and `kyubi-ui`'s `link_opener.rs`, compiled here and first run in
+    CI): `AskJoin` and `AskChat` are the panel's questions,
+    `link::Confirm` sends the link again confirmed, and the actor asks
+    `link_opens` again over what the client holds then and carries out
+    `Join` (`join_room_by_id_or_alias` over the link's `via`, inventory
+    row 29) or `Chat` (`create_dm`, inventory row 47, reviewed in
+    privacy-and-security.md). A link to an event selects its row where
+    the room's live timeline has loaded it, and otherwise opens it in an
+    event panel (D68, `FocusTarget::Link`, a number the actor gives so
+    no event ID leaves it). Left: whether a link may start a chat with
+    another local account ([Q239](docs/open-questions.md#for-the-user));
+    the members view's `AskChat` still creates nothing (its item below);
+    a T1b step (R17-A);
   - a `matrix:` URI that the operating system hands over is read with
     `MatrixUri::parse`, and its `action` asks the user before a join or
     a new chat;
@@ -582,7 +627,16 @@ What M6 built is under Done. What is left of the rules in
     privacy-and-security batch", under Done); nothing sends a `matrix:`
     URI yet;
   - the differential test against ruma's `MatrixUri` and `MatrixToUri`
-    that section 4's row of the test table asks for.
+    that section 4's row of the test table asks for. Built 2026-12-07
+    (M6 R11-B, `kyubi-matrix`'s `tests/uri_differential.rs`, compiled
+    here and first run in CI): the specification's examples, a recorded
+    example of each disagreement found in both parsers' source
+    ([verification.md §4](docs/verification.md#4-matrix-identifier-and-uri-parsers)),
+    4,000 links generated with a fixed seed and four mutants of each.
+    Left: report upstream that ruma-common 0.21.0's
+    `MatrixId::parse_with_sigil` panics on an empty piece of a
+    `matrix.to` path (`https://matrix.to/#///$event`), which the test
+    records.
 
   Done when a click on a Matrix link in a timeline row opens what it
   names, a T1b test shows it, and no shell code decides whether a link
