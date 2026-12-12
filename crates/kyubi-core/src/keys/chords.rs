@@ -223,10 +223,99 @@ pub fn reserved_chord(os: System, chord: Chord) -> (reserved: bool)
         // platform key.
         chord.key is Other && !chord.platform ==> !reserved,
 {
-    // A stub (D77): the code and its proof are the verus-prover's. It reads
-    // its arguments so that the build without Verus has no unused one.
-    let _ = (os, chord);
-    false
+    let mods = (chord.control, chord.alt, chord.shift, chord.platform);
+    let everywhere = matches!(chord.key, ChordKey::Space)
+        && matches!(
+        mods,
+        (true, false, false, false)
+    );
+    everywhere || match os {
+        System::Windows => reserved_windows(chord),
+        System::MacOs => reserved_macos(chord),
+        System::Linux => reserved_linux(chord),
+    }
+}
+
+/// The rows of Windows (KT-20).
+#[expect(
+    clippy::unnested_or_patterns,
+    reason = "one pattern a row of the table, with its four modifiers as `spec_mods` reads them"
+)]
+fn reserved_windows(chord: Chord) -> (reserved: bool)
+    ensures
+        reserved == spec_reserved_windows(chord),
+{
+    let mods = (chord.control, chord.alt, chord.shift, chord.platform);
+    chord.platform || match chord.key {
+        ChordKey::F(n) => n == 4 && matches!(mods, (false, true, false, false)),
+        ChordKey::Space => matches!(mods, (false, true, false, false)),
+        ChordKey::Tab => matches!(
+            mods,
+            (false, true, false, false) | (false, true, true, false) | (true, true, false, false)
+        ),
+        ChordKey::Escape => matches!(
+            mods,
+            (false, true, false, false) | (false, true, true, false) | (true, false, false, false)
+                | (true, false, true, false)
+        ),
+        ChordKey::Delete => matches!(mods, (true, true, false, false)),
+        _ => false,
+    }
+}
+
+/// The rows of macOS (KT-20).
+#[expect(
+    clippy::unnested_or_patterns,
+    reason = "one pattern a row of the table, with its four modifiers as `spec_mods` reads them"
+)]
+fn reserved_macos(chord: Chord) -> (reserved: bool)
+    ensures
+        reserved == spec_reserved_macos(chord),
+{
+    let mods = (chord.control, chord.alt, chord.shift, chord.platform);
+    match chord.key {
+        ChordKey::Space => matches!(
+            mods,
+            (false, false, false, true) | (false, true, false, true) | (true, true, false, false)
+        ),
+        ChordKey::Tab => matches!(mods, (false, false, false, true) | (false, false, true, true)),
+        ChordKey::Escape => matches!(mods, (false, true, false, true)),
+        ChordKey::Up | ChordKey::Down => matches!(mods, (true, false, false, false)),
+        ChordKey::Char(c) => if c == 'q' {
+            matches!(mods, (true, false, false, true) | (false, false, true, true) | (false, true, true, true))
+        } else if c == '3' || c == '4' || c == '5' {
+            matches!(mods, (false, false, true, true))
+        } else if c == 'd' {
+            matches!(mods, (false, true, false, true))
+        } else {
+            false
+        },
+        _ => false,
+    }
+}
+
+/// The rows of a Linux desktop (KT-20).
+#[expect(
+    clippy::unnested_or_patterns,
+    reason = "one pattern a row of the table, with its four modifiers as `spec_mods` reads them"
+)]
+fn reserved_linux(chord: Chord) -> (reserved: bool)
+    ensures
+        reserved == spec_reserved_linux(chord),
+{
+    let mods = (chord.control, chord.alt, chord.shift, chord.platform);
+    chord.platform || match chord.key {
+        ChordKey::F(n) => ((n == 2 || n == 4) && matches!(mods, (false, true, false, false))) || (
+        matches!(n, 1..=12) && matches!(mods, (true, true, false, false))),
+        ChordKey::Space => matches!(mods, (false, true, false, false)),
+        ChordKey::Tab => matches!(
+            mods,
+            (false, true, false, false) | (false, true, true, false) | (true, true, false, false)
+        ),
+        ChordKey::Escape => matches!(mods, (false, true, false, false) | (false, true, true, false)),
+        ChordKey::Delete => matches!(mods, (true, true, false, false)),
+        _ => false,
+    }
 }
 
 /// Finds the first keystroke of a binding that the operating system
@@ -246,8 +335,20 @@ pub fn first_reserved(os: System, strokes: &[Chord]) -> (at: Option<usize>)
             #![trigger strokes@[j]]
             0 <= j < strokes@.len() ==> !spec_reserved_chord(os, strokes@[j]),
 {
-    // A stub (D77), as in `reserved_chord`.
-    let _ = (os, strokes);
+    let mut at: usize = 0;
+    while at < strokes.len()
+        invariant
+            at <= strokes@.len(),
+            forall|j: int|
+                #![trigger strokes@[j]]
+                0 <= j < at ==> !spec_reserved_chord(os, strokes@[j]),
+        decreases strokes.len() - at,
+    {
+        if reserved_chord(os, strokes[at]) {
+            return Some(at);
+        }
+        at += 1;
+    }
     None
 }
 

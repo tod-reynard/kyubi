@@ -116,7 +116,7 @@ attempt, successful or not, is recorded in
 | 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-2 | The theme mode follows the setting, and the OS when the setting is `system` |
 | 13 | Network decisions | `kyubi-core::egress` (the route, redirect hops, link actions, isolated slots, ICE servers, previews and media), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-27, LA-1 to LA-11, NP-1 to NP-9, RS-1 to RS-9 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; no redirect hop from `https` to `http` outside `.onion`, none to another host on an isolated slot, and at most ten in a chain; an isolated slot serves one account and one host; a calls module keeps only relays over TLS or TCP; no URL preview is requested in an encrypted room, and media outside a joined room loads only on a click under the default; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper is started, restarted and sent its leases by a fixed rule ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
 | 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-20 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the pinned tab and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it; a tab whose space is gone gives way to the pinned tab, and not while the list of spaces is only being replaced, through which the tab strip keeps the tabs it draws; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)) |
-| 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-22 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order; the keymap's conflict checker reports exactly the clashes, overrides, ambiguities, bindings reachable in text and bindings no view handles that the matcher's answers show, each with the severity of the design's table; a keystroke is reported as reserved by the operating system exactly when a table of each system's chords holds it (KT-20 to KT-22, a proposed table, specified 2026-12-12 and not yet proved) |
+| 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-22 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order; the keymap's conflict checker reports exactly the clashes, overrides, ambiguities, bindings reachable in text and bindings no view handles that the matcher's answers show, each with the severity of the design's table; a keystroke is reported as reserved by the operating system exactly when a table of each system's chords holds it (KT-20 to KT-22, a proposed table, specified and proved 2026-12-12) |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-8 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded |
 | 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-23 | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory; an item kyubi cannot clean is asked about or refused, never sent silently with what its parse found; a stripped image keeps only the parts on its format's keep list and nothing after its end; the one EXIF block kyubi writes holds the orientation alone; the name a save dialog offers for an inbound file takes its extension from the sniffed type and is never one the shell interprets; a re-encoded image has no side above `privacy.attachments.max_dimension` unless original quality is asked for, its short edge is the nearest whole pixel, and it is written as PNG exactly when it has an alpha channel (AT-20 to AT-23, specified and proved on 2026-12-12, not yet asked by `kyubi-media`) |
 | 18 | Account state | `kyubi-core::account_state` | AS-1 to AS-15 | An `UnknownToken` error always ends in a state that neither syncs nor sends, soft only when the server said so; a signed-out account stays signed out, and no sync report starts an account that does not sync or send; only the user's unlock, resume or login starts an account that does not sync or send; a `tor` account whose bridge is down is in no state that reaches the network, and no other account waits for Tor; a paused account sends nothing; an account keeps its store through a login only after a soft sign-out answered with the same device |
@@ -133,11 +133,11 @@ attempt, successful or not, is recorded in
 | 29 | Registry duplicates | `kyubi-core::registry` | RG-1 to RG-12 | Of the feature modules' registrations the first of each key is kept and no two kept ones share a key; every other registration is reported with the one it lost to; a debug build refuses to start on any duplicate, and every build on two renderers for one key; a slash command is a key by its name and a default binding by its keystrokes and context ([D10](architecture.md#decision-records)) |
 | 30 | Timeline filter | `kyubi-core::timeline` | EF-1 to EF-11 | Beside what the SDK shows, a timeline admits an event exactly when an active module claims its type as an item, or it is message-like and its type is neither on the protocol deny table nor declared an aggregation by a compiled module; an inactive module claims nothing; an open timeline is built again exactly when those two terms would answer differently for some event under the new gates ([D10](architecture.md#decision-records)) |
 | 31 | Renderer choice and fallback row | `kyubi-core::renderer` | RN-1 to RN-11 | A row is looked up by the key its content's shape gives; an inactive module's renderer never draws, and a row no renderer draws goes to the generic fallback, where one row of its table applies and `timeline.unsupported_events` governs only the rows the design gives it ([D10](architecture.md#decision-records)) |
-| 32 | The composer's draft | `kyubi-core::composer` | SL-1 to SL-13 | A draft is a message, an escaped message or a slash command, exactly one of them, and a command's name and arguments are found at fixed offsets ([features-and-mscs.md](features-and-mscs.md#composer-slash-commands)); no edit cuts a mention, a mention an edit does not take keeps its text, and `escape` closes the menu, cancels the edit and the reply and leaves the composer in that order, within four presses; `enter` accepts the selected completion and every other press of `enter` or `secondary-enter` sends (SL-12 and SL-13, specified 2026-12-12 and not yet proved) ([ui-and-keyboard.md](ui-and-keyboard.md#the-composer)) |
+| 32 | The composer's draft | `kyubi-core::composer` | SL-1 to SL-13 | A draft is a message, an escaped message or a slash command, exactly one of them, and a command's name and arguments are found at fixed offsets ([features-and-mscs.md](features-and-mscs.md#composer-slash-commands)); no edit cuts a mention, a mention an edit does not take keeps its text, and `escape` closes the menu, cancels the edit and the reply and leaves the composer in that order, within four presses; `enter` accepts the selected completion and every other press of `enter` or `secondary-enter` sends (SL-12 and SL-13, specified and proved 2026-12-12) ([ui-and-keyboard.md](ui-and-keyboard.md#the-composer)) |
 | 33 | The idle settle rule | `kyubi-core::settle` | IS-1 to IS-6 | `kyubi-ctl` takes the app as settled only when nothing was busy and neither revision moved between two observations at least the quiet period apart, and with a clock that never goes back whenever that holds ([D25](architecture.md#decision-records)) |
 | 34 | Announcements | `kyubi-core::announce` | AN-1 to AN-9 | The live region announces new messages for the focused panel's room alone, as one announcement and at most once every two seconds; a failed send and a lost Tor connection of the focused panel's account are said at once, assertively; typing is never announced ([ui-and-keyboard.md](ui-and-keyboard.md#accessibility)) |
 | 35 | kyubi-ctl's decisions | `kyubi-core::ctl` | CT-1 to CT-14 | A `kyubi-ctl` call takes its data root from a flag before the environment and from the environment before the scan, uses the newest instance of a root (of `--pid`'s process when one is given), and uses a scanned root only when it is the one whose instance answered, never one of several; a `wait` condition holds exactly when the app's answer says so; a snapshot blocks exactly when a panel holds a dialog open; a panel's ref finds the panel of its number, and only when the view it names is that panel's; `fixture login` finds the account an earlier login recorded exactly when the snapshot lists one of that `acct-id` that is not removed, and takes a new login as made exactly when the account at the first new place syncs (CT-13 and CT-14, specified and proved on 2026-12-12; `fixture login` does not ask them yet) ([D25](architecture.md#decision-records), [D26](architecture.md#decision-records)) |
-| 36 | Timeline list | `kyubi-core::timeline_list` | TL-1 to TL-19 | After every diff of a timeline's rows the panel's list holds the rows eyeball-im leaves in the mirror, and only the rows the diff names are measured again; the selection rests only on a row KS-35 allows, moves to the nearest such row without wrapping, stays on its row wherever a batch moves it, and gives way to the nearest row that is left when its own is gone, never to a row that is new; a paging key moves it half a page or a page of the rows on screen that it may rest on, and stops at the ends (TL-15 to TL-17, specified 2026-12-12 and not yet proved); from no selection `j` and `k` select the oldest and the newest row on screen, and a loaded page steps the watch again (TL-18 and TL-19, D82, specified 2026-12-12 and not yet proved); older rows are asked for only near the start of the list, one request at a time, and never once the start of the timeline is reached ([ui-and-keyboard.md](ui-and-keyboard.md#the-timeline)) |
+| 36 | Timeline list | `kyubi-core::timeline_list` | TL-1 to TL-19 | After every diff of a timeline's rows the panel's list holds the rows eyeball-im leaves in the mirror, and only the rows the diff names are measured again; the selection rests only on a row KS-35 allows, moves to the nearest such row without wrapping, stays on its row wherever a batch moves it, and gives way to the nearest row that is left when its own is gone, never to a row that is new; a paging key moves it half a page or a page of the rows on screen that it may rest on, and stops at the ends (TL-15 to TL-17, specified and proved 2026-12-12); from no selection `j` and `k` select the oldest and the newest row on screen, and a loaded page steps the watch again (TL-18 and TL-19, D82, specified and proved 2026-12-12); older rows are asked for only near the start of the list, one request at a time, and never once the start of the timeline is reached ([ui-and-keyboard.md](ui-and-keyboard.md#the-timeline)) |
 | 37 | Theme contrast | `kyubi-core::theme` | BC-1 to BC-5 | A theme's findings are exactly the pairs the design names whose colours lack their contrast: each text token on each surface below 4.5:1, the focus ring, the border, the accent and each account colour beside each surface below 3:1, by WCAG's ratio over the sanitizer's luminance table; each once, in one order ([ui-and-keyboard.md](ui-and-keyboard.md#theme-files-and-tokens)) |
 | 38 | Member order and filter | `kyubi-core::members` | MB-1 to MB-8 | The members view lists exactly the members its filter matches, each once; creators first, then by power level and by name, members the rule does not tell apart in the order given; the rule orders every two members, the list is the only one it allows, and a filter never reorders; the selection stays on its member when the list changes, and is dropped when the member is no longer listed (MB-8, specified and proved on 2026-12-12; the view does not ask it yet) ([ui-and-keyboard.md](ui-and-keyboard.md#views), MSC4289) |
 | 39 | Custom-event edits and reaction rows | `kyubi-core::custom_event` | CE-1 to CE-13 | Only a valid edit of a custom event applies (one of the event's room, sender and type, no state event, with an `m.new_content`, not redacted, and encrypted where the event is), and of the valid ones the most recent, by timestamp and then by the larger event ID, in whatever order they arrived; a reaction row counts each user once for a key, leaves out redacted reactions and those of ignored users, and stands in the order of its earliest reactions, so a later reaction moves no group ([features-and-mscs.md](features-and-mscs.md#limits-of-the-module-path), Matrix v1.19) |
@@ -7763,10 +7763,10 @@ three):
 verus-specifier under [D77](architecture.md#decision-records), in the
 frozen-spec commit "Freeze the spec of the chords the OS reserves (KT-20
 to KT-22)"; ledger entry "Keyboard tools (chords the OS reserves)"). The
-two functions' bodies are stubs, so nothing is proved of them yet. The
-design's table has the finding "A chord the OS reserves (for example
-`alt-f4` and `alt-space` on Windows, `cmd-space` and `cmd-tab` on macOS,
-`ctrl-space` for IME switching)"
+verus-prover proved both functions the same day, without a change to the
+specification. The design's table has the finding "A chord the OS
+reserves (for example `alt-f4` and `alt-space` on Windows, `cmd-space`
+and `cmd-tab` on macOS, `ctrl-space` for IME switching)"
 ([Conflict detection](ui-and-keyboard.md#conflict-detection)), and KT-12
 gives it its severity. Which chords those are was not specified: the
 design gives five examples, not a list. The table below is a
@@ -7885,12 +7885,11 @@ owner ([Q273](open-questions.md#for-the-user)):
 The functions keep no state and read nothing but their arguments, so no
 answer is taken from a stale input.
 
-**Not proved.** For the reserved chords: anything about the two bodies,
-which are stubs until the verus-prover writes them; that the table is
-what each system does, which rests on the pages read and on the rows
-marked inferred, and changes with the systems; that the loader converts
-each keystroke as GPUI parsed it, modifier for modifier, with a key of
-one character as GPUI writes it and every key the table does not read as
+**Not proved.** For the reserved chords: that the table is what each
+system does, which rests on the pages read and on the rows marked
+inferred, and changes with the systems; that the loader converts each
+keystroke as GPUI parsed it, modifier for modifier, with a key of one
+character as GPUI writes it and every key the table does not read as
 `Other`; that it passes the system kyubi runs on; and that it asks for
 every binding and reports the finding with `finding_severity`'s
 severity. GPUI's pending-input behaviour, including its 1 s timeout and
@@ -11610,12 +11609,13 @@ owner ([Q176](open-questions.md#for-the-user) asks about the first two):
 **What `enter` does** (specified 2026-12-12 by the verus-specifier under
 [D77](architecture.md#decision-records), in the frozen-spec commit
 "Freeze the spec of the composer's enter (SL-12, SL-13)"; ledger entry
-"The composer's draft (what `enter` does)"). The function's body is a
-stub, so nothing is proved of it yet. It is the composer's third
-decision over plain data: "What `enter` does in the composer: accept the
-selected completion while a completion menu is open (`completing`),
-otherwise send; `secondary-enter` always sends", over "the key pressed,
-whether a completion menu is open and which entry is selected"
+"The composer's draft (what `enter` does)"). The verus-prover proved it
+the same day, without a change to the specification. It is the
+composer's third decision over plain data: "What `enter` does in the
+composer: accept the selected completion while a completion menu is open
+(`completing`), otherwise send; `secondary-enter` always sends", over
+"the key pressed, whether a completion menu is open and which entry is
+selected"
 ([What kyubi-core decides](ui-and-keyboard.md#what-kyubi-core-decides),
 [Composer](ui-and-keyboard.md#composer)). No shell code calls it yet:
 the composer has no completion menu, `enter` is bound to
@@ -11707,12 +11707,11 @@ menu again, after which a press closes it again; GPUI's own handling of
 `escape` during IME composition and pending input
 ([Q44](open-questions.md#settled-by-a-test-or-prototype),
 [Q43](open-questions.md#settled-by-a-test-or-prototype)). For
-`enter_step`: anything about its body, which is a stub until the
-verus-prover writes it; that the composer asks on every press of `enter`
-and of `secondary-enter`, with the key that was pressed and the menu as
-it is then, accepts the entry answered and no other, and sends only on
-`Send`; that the count and the selected place are the menu's; and what a
-press does during IME composition
+`enter_step`: that the composer asks on every press of `enter` and of
+`secondary-enter`, with the key that was pressed and the menu as it is
+then, accepts the entry answered and no other, and sends only on `Send`;
+that the count and the selected place are the menu's; and what a press
+does during IME composition
 ([Q44](open-questions.md#settled-by-a-test-or-prototype)).
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
@@ -12659,14 +12658,14 @@ panel now follows each reading.
 **The paging keys** (specified 2026-12-12 by the verus-specifier under
 [D77](architecture.md#decision-records), in the frozen-spec commit
 "Freeze the spec of the timeline's paging keys (TL-15 to TL-17)"; ledger
-entry "Timeline list (the paging keys)"). The function's body is a stub
-and its lemmas have no proofs, so nothing is proved of it yet. The
-Timeline key table gives four keys that reading 13 left without a rule:
-"`ctrl-d` / `ctrl-u`, `pagedown` / `pageup`: half a page / a page"
-([Timeline](ui-and-keyboard.md#timeline)). They move the selection, as
-`j` and `k` do, and where it goes is a decision over the same plain data
-and the rows on screen. No shell code calls the function yet, and the
-four keys have no action.
+entry "Timeline list (the paging keys)"). The verus-prover proved the
+function and its lemmas the same day, without a change to the
+specification. The Timeline key table gives four keys that reading 13
+left without a rule: "`ctrl-d` / `ctrl-u`, `pagedown` / `pageup`: half a
+page / a page" ([Timeline](ui-and-keyboard.md#timeline)). They move the
+selection, as `j` and `k` do, and where it goes is a decision over the
+same plain data and the rows on screen. No shell code calls the function
+yet, and the four keys have no action.
 
 *Sketch (as frozen):*
 
@@ -12783,9 +12782,8 @@ the verus-specifier under [D71](architecture.md#decision-records) and
 "Freeze the spec change of the timeline's first move and a loaded page
 (TL-18, TL-19)"; ledger entry "Timeline list (the owner's answers to
 Q158 and Q170)"). This changes two proved functions, `move_selection`
-and `PageWatch::answered`. Their code is as it was proved on 2026-12-07
-and does not yet do what the new clauses say, so both fail the gate
-until the verus-prover has changed them, and nothing below is proved.
+and `PageWatch::answered`. The verus-prover changed their code and
+proved the change the same day, without a change to the specification.
 The owner answered [Q158](open-questions.md#for-the-user): "from no
 selection `j` selects the oldest row on screen (the top of the view) and
 `k` the newest row on screen (the bottom), so neither jumps away from
@@ -12923,26 +12921,21 @@ sent no scroll event and is read the same way, at the press. `None` is
 for a list that is not laid out, and for nothing else. The contract
 cannot say any of this: it takes the range it is given.
 
-**Not proved.** For the change of 2026-12-12: anything about the two
-bodies, which the verus-prover has yet to change; the two lemmas of
-TL-18 that Verus does not accept as committed (the general one and the
-one on a screen of rows the selection may not rest on), whose proofs are
-the prover's; that the panel passes the rows on screen to
-`move_selection`, read from the list at the press and never taken from
-an earlier scroll event (it passes `None` today, which keeps the rule of
-2026-12-07); and that it steps the watch when `answered` says so and at
-no answer else (it does not step after an answer today). For
-`page_selection`: anything about its body, which is a stub until the
-verus-prover writes it, and its five lemmas, whose proofs are the
-prover's; that the panel has an action for each of the four keys and
-asks on each press, with the mirror's rows, the selected key and the
-rows on screen as the list has them then; that the range it gives is the
-list's (for the paging keys alone, where a stale range changes only the
-stride, `gpui-pre` 0.3.14's `ListScrollEvent::visible_range` of the
-latest scroll event will do; otherwise, and for a list that has sent
-none, what `ListState::logical_scroll_top` and `bounds_for_item` give at
-the press), and `None` only when the list is not laid out; and that it
-then does with the answer what it does with `move_selection`'s. That
+**Not proved.** For the change of 2026-12-12: that the panel passes the
+rows on screen to `move_selection`, read from the list at the press and
+never taken from an earlier scroll event (it passes `None` today, which
+keeps the rule of 2026-12-07); and that it steps the watch when
+`answered` says so and at no answer else (it does not step after an
+answer today). For `page_selection`: that the panel has an action for
+each of the four keys and asks on each press, with the mirror's rows,
+the selected key and the rows on screen as the list has them then; that
+the range it gives is the list's (for the paging keys alone, where a
+stale range changes only the stride, `gpui-pre` 0.3.14's
+`ListScrollEvent::visible_range` of the latest scroll event will do;
+otherwise, and for a list that has sent none, what
+`ListState::logical_scroll_top` and `bounds_for_item` give at the
+press), and `None` only when the list is not laid out; and that it then
+does with the answer what it does with `move_selection`'s. That
 `kyubi-ui` asks: it does since 2026-12-07, and its view tests of a
 selection across a splice and of one request for older rows at a time
 (first run by CI) are tests, not proofs. That the panel converts each

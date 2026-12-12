@@ -1694,15 +1694,10 @@ What M6 built is under Done. What is left of the rules in
       list's visible range, or none) and one of four moves, and answers
       where the selection goes, as `move_selection` does.
 
-      Open for the verus-prover: the body, a stub that answers none and
-      fails its postconditions on purpose; the proofs of the five lemmas
-      (`lemma_tl15_counting_the_rows`,
-      `lemma_tl15_a_page_is_the_rows_on_screen`,
-      `lemma_tl16_paging_in_values`,
-      `lemma_tl16_only_rows_the_selection_may_rest_on_count`,
-      `lemma_tl17_paging_beside_next_and_prev`), which fail with empty
-      bodies; and then the mutants the ledger entry "Timeline list (the
-      paging keys)" plans.
+      Proved by the verus-prover on 2026-12-12, without a change to a
+      specification function, a `requires` or an `ensures` (ledger
+      entry "Timeline list (the paging keys)"): the body and the five
+      lemmas. The mutants it plans were not run (D84).
 
       Open for the shell (plan task 7B), once the proof has landed and
       the owner has answered: four actions (`ctrl-d`, `ctrl-u`,
@@ -1735,9 +1730,10 @@ What M6 built is under Done. What is left of the rules in
       one is open (how many entries, and the place of the selected one)
       and answers `Accept` with the entry's place, or `Send`.
 
-      Open for the verus-prover: the body, a stub that answers `Send`
-      and fails its postconditions on purpose, and then the mutants the
-      ledger entry "The composer's draft (what `enter` does)" plans.
+      Proved by the verus-prover on 2026-12-12, without a change to a
+      specification function, a `requires` or an `ensures` (ledger
+      entry "The composer's draft (what `enter` does)"). The mutants
+      it plans were not run (D84).
 
       Open for the shell (plan task 7B), once the proof has landed: the
       composer's handler asks `enter_step` on each press, accepts the
@@ -1905,10 +1901,10 @@ What M6 built is under Done. What is left of the rules in
       takes a binding's keystrokes and answers the place of the first
       reserved one.
 
-      Open for the verus-prover: the two bodies, stubs that answer
-      `false` and none and fail their postconditions on purpose, and
-      then the mutants the ledger entry "Keyboard tools (chords the OS
-      reserves)" plans. The five lemmas are accepted with empty bodies.
+      Proved by the verus-prover on 2026-12-12, without a change to a
+      specification function, a `requires` or an `ensures` (ledger
+      entry "Keyboard tools (chords the OS reserves)"). The mutants it
+      plans were not run (D84).
 
       Open for the shell (plan task 17C, with the keymap loader), once
       the proof has landed: the loader converts each keystroke of each
@@ -2265,15 +2261,11 @@ What M6 built is under Done. What is left of the rules in
       (`Option<Screen>`), and `PageWatch::answered` answers whether the
       shell steps the watch again.
 
-      Open for the verus-prover: the code of `move_selection`, which
-      still computes the rule of 2026-12-07 and fails its new clauses;
-      the answer of `answered`, a stub that says `false`; the proofs of
-      `lemma_tl5_a_move_goes_to_the_nearest_row` (it now holds for any
-      screen), of `lemma_tl18_from_no_selection_to_the_rows_on_screen`
-      and of `lemma_tl18_a_screen_of_rows_the_selection_may_not_rest_on`;
-      and then the mutants
-      the ledger entry "Timeline list (the owner's answers to Q158 and
-      Q170)" plans.
+      Proved by the verus-prover on 2026-12-12, without a change to a
+      specification function, a `requires` or an `ensures` (ledger
+      entry "Timeline list (the owner's answers to Q158 and Q170)"):
+      the new code of `move_selection` and `answered`, and the lemmas.
+      The mutants it plans were not run (D84).
 
       Open for the shell (plan task 7B), once the proof has landed: the
       panel passes the list's visible range to `move_selection`, read
