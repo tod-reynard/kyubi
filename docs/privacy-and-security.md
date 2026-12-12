@@ -1389,7 +1389,7 @@ user of this"
   user name, compared case-insensitively over ASCII. The caller collects
   that list locally and never sends it anywhere.
 - Whether a typed name is sent at all is the core's decision too,
-  specified since 2026-12-12 and neither proved nor asked yet
+  specified and proved since 2026-12-12 and not asked yet
   ([verification.md §5](verification.md#5-device-name-generator), DN-9
   to DN-13): never an empty name (D23), and a flagged name only when the
   user confirmed that very name. Two rules more are **proposed** there
@@ -2017,11 +2017,10 @@ are answered because the path sends new content.
   AT-6). The name, `body` and `filename` are the core's (AT-1 to AT-4,
   AT-7): the neutral name unless the user keeps the original one. A
   still image's re-encode stops before the scaled size and the output
-  format, which are specified since 2026-12-12 and neither proved nor
-  asked yet
-  ([verification.md §17](verification.md#17-attachment-decisions), AT-20
-  to AT-23), so such an image is not sent at all unless the user asks
-  for original quality. A file whose parse failed is never sent
+  format, which are specified and proved since 2026-12-12 and not asked
+  yet ([verification.md §17](verification.md#17-attachment-decisions),
+  AT-20 to AT-23), so such an image is not sent at all unless the user
+  asks for original quality. A file whose parse failed is never sent
   ([Q141](open-questions.md#for-the-user), read fail closed until the
   owner answers).
 - *Item 9.* Only the user's `Send` in the review panel uploads; opening
@@ -2818,8 +2817,8 @@ coding segments, and that an upright image gets no orientation block.
 Since 2026-12-07 `kyubi-media` calls them: its processing step sniffs an
 item, parses it into the inventory, asks `attachment_action` and strips
 by the keep lists, while a re-encode stops before the scaled size and
-the output format, which are specified since 2026-12-12 and neither
-proved nor asked yet (AT-20 to AT-23; the readings are
+the output format, which are specified and proved since 2026-12-12 and
+not asked yet (AT-20 to AT-23; the readings are
 [Q260](open-questions.md#for-the-user)), and the ffmpeg routes are not
 built ([TODO.md](../TODO.md)). Since 2026-12-07 the account actor runs
 the processing step on an attached file

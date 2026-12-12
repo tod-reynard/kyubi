@@ -1072,8 +1072,9 @@ What M6 built is under Done. What is left of the rules in
     refuses that, and bounds the length (the generator's DN-3 says 64
     bytes; a typed name has no bound), is the specifier's to propose.
 
-    Specified on 2026-12-12 by the verus-specifier (M6 task 2B), not yet
-    proved and not yet called: DN-9 to DN-13
+    Specified on 2026-12-12 by the verus-specifier (M6 task 2B) and
+    proved the same day by the verus-prover (M6 task 3A), not yet
+    called: DN-9 to DN-13
     ([verification.md §5](docs/verification.md#5-device-name-generator)),
     in the frozen-spec commit "Freeze the spec of the typed device name
     (DN-9 to DN-13)". `typed_permit` answers a permit that holds the
@@ -1085,10 +1086,15 @@ What M6 built is under Done. What is left of the rules in
     proposals, and the readings are
     [Q261](docs/open-questions.md#for-the-user).
 
-    Open for the verus-prover (plan task 3A): the body of
-    `typed_permit`, a stub that answers `Empty`, and the proofs of
-    `lemma_dn11_the_bound` and `lemma_dn13_cases`, with the mutants the
-    ledger entry plans.
+    Done by the verus-prover (plan task 3A), 2026-12-12: the body of
+    `typed_permit`, which walks the name's characters with
+    `char::is_whitespace` and asks `check_typed`, and the proofs of
+    `lemma_dn11_the_bound` and `lemma_dn13_cases`, against the frozen
+    spec (ledger entry "Device-name generator (whether a typed name is
+    sent)"). The planned mutants were not run by the prover, under D84,
+    the owner's amendment of D77 of 2026-12-12
+    ([decision records](docs/architecture.md#decision-records)); they
+    are left for the independent mutation pass.
 
     Open for the shell (plan task 4C): `rename_step` asks `typed_permit`
     for every rename command and refuses nothing itself,
@@ -1543,8 +1549,9 @@ What M6 built is under Done. What is left of the rules in
       verified in `kyubi-core` with their ledger entries, and
       `kyubi-media`'s re-encode takes size and format from them alone.
 
-      Specified on 2026-12-12 by the verus-specifier (M6 task 2B), not
-      yet proved and not yet called: AT-20 to AT-23
+      Specified on 2026-12-12 by the verus-specifier (M6 task 2B) and
+      proved the same day by the verus-prover (M6 task 3A), not yet
+      called: AT-20 to AT-23
       ([verification.md §17](docs/verification.md#17-attachment-decisions)),
       in the frozen-spec commit "Freeze the spec of the size and format of a re-encoded image (AT-20 to AT-23)".
       `scaled_size` answers the size, or a refusal, from the width, the
@@ -1558,10 +1565,15 @@ What M6 built is under Done. What is left of the rules in
       [Q260](docs/open-questions.md#for-the-user), which also asks for
       the JPEG quality, which no design document gives.
 
-      Open for the verus-prover (plan task 3A): the bodies of
-      `scaled_size`, `image_encoding` and `encoded_as`, stubs that
-      answer `Empty`, JPEG and a file without a type, and the proofs of
-      the six lemmas the ledger entry names, with the mutants it plans.
+      Done by the verus-prover (plan task 3A), 2026-12-12: the bodies of
+      `scaled_size`, `image_encoding` and `encoded_as`, and the proofs of
+      the six lemmas, against the frozen spec; the product of the short
+      edge and the bound is taken in 64 bits and the sum in 128 (ledger
+      entry "Attachment decisions (the size and the format of a
+      re-encoded image)"). The planned mutants were not run by the
+      prover, under D84, the owner's amendment of D77 of 2026-12-12
+      ([decision records](docs/architecture.md#decision-records)); they
+      are left for the independent mutation pass.
 
       Open for the shell (plan task 5C): `kyubi-media`'s re-encode asks
       the three functions as "When the shell asks" says there, where it
@@ -3522,8 +3534,9 @@ What is left:
       when it verifies and a test shows a request between two local
       accounts refused.
 
-      Specified on 2026-12-12 by the verus-specifier (M6 task 2B), not
-      yet proved and not yet called: KV-13 to KV-16
+      Specified on 2026-12-12 by the verus-specifier (M6 task 2B) and
+      proved the same day by the verus-prover (M6 task 3A), not yet
+      called: KV-13 to KV-16
       ([verification.md §25](docs/verification.md#25-verification-actions)),
       in the frozen-spec commit "Freeze the spec of the refusal to
       verify between own accounts (KV-13 to KV-16)". `party` says who
@@ -3542,11 +3555,15 @@ What is left:
       the high-stakes list, so the owner reads the four functions'
       top-level `ensures`.
 
-      Open for the verus-prover (plan task 3A): the bodies of `party`,
-      `request_permit`, `allowed_with` and `permits_with`, stubs that
-      answer `Unread`, no permit, the empty set and `false`, and the
-      proofs of the lemmas the ledger entry names, with the mutants it
-      plans.
+      Done by the verus-prover (plan task 3A), 2026-12-12: the bodies of
+      `party`, `request_permit`, `allowed_with` and `permits_with`, and
+      the proofs of `lemma_kv13_what_the_list_changes` and
+      `lemma_kv14_who_is_refused`, against the frozen spec; the gate on
+      `kyubi-core` accepts them (ledger entry "Verification actions (no
+      flow between own accounts)"). The planned mutants were not run by
+      the prover, under D84, the owner's amendment of D77 of 2026-12-12
+      ([decision records](docs/architecture.md#decision-records)); they
+      are left for the independent mutation pass.
 
       Open for the shell (plan task 4C): the actor asks `request_permit`
       before each call an outgoing request makes, and `party` then

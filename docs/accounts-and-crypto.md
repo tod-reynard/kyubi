@@ -1263,13 +1263,13 @@ So nothing yet enforces the rule against interactive verification
 between kyubi's own accounts
 ([below](#cross-verifying-own-accounts-optional-off)). That check is a
 `kyubi-core` decision over the account list, marked in the actor
-(TODO.md). It is specified since 2026-12-12, and not proved or asked yet
-([verification.md §25](verification.md#25-verification-actions), KV-13
-to KV-16): a request to another of the user's accounts gets no permit, a
-flow with one takes `Cancel` alone, and every user but the account's own
-is refused while the list of accounts cannot be read. Which accounts the
-list holds is [Q258](open-questions.md#for-the-user), and what kyubi
-does with a request from one is
+(TODO.md). It is specified and proved since 2026-12-12, and not asked
+yet ([verification.md §25](verification.md#25-verification-actions),
+KV-13 to KV-16): a request to another of the user's accounts gets no
+permit, a flow with one takes `Cancel` alone, and every user but the
+account's own is refused while the list of accounts cannot be read.
+Which accounts the list holds is [Q258](open-questions.md#for-the-user),
+and what kyubi does with a request from one is
 [Q259](open-questions.md#for-the-user).
 
 ### Dehydrated devices

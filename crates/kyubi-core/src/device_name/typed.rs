@@ -22,8 +22,10 @@
 //! Unicode 18.0 (`PropList.txt`), which is what `char::is_whitespace`
 //! tests. The length is counted in bytes of UTF-8, as DN-3 counts a
 //! generated name's.
+use super::{Verdict, check_typed};
 #[cfg(verus_only)]
-use super::{spec_flags, spec_texts};
+use super::{lemma_text_and_bytes_are_empty_together, spec_flags, spec_texts};
+use crate::registry::same_text;
 use vstd::prelude::*;
 
 verus! {
@@ -166,10 +168,93 @@ pub fn typed_permit<'a>(name: &'a str, avoid: &[String], confirmed: Option<&str>
         // DN-13. Every name that none of the four rules refuses is sent.
         (answer is Ok) <==> spec_sent(name@, spec_texts(avoid@), spec_confirms(confirmed, name@)),
 {
-    // A stub (D77): the code and its proof are the verus-prover's. It reads
-    // its arguments so that the build without Verus has no unused one.
-    let _ = (name, avoid, confirmed);
-    Err(NameRefusal::Empty)
+    proof {
+        lemma_text_and_bytes_are_empty_together(name@);
+        assert forall|i: int| 0 <= i < name@.len() implies (spec_space(#[trigger] name@[i])
+            <==> vstd::std_specs::char::is_white_space(name@[i])) by {
+            lemma_dn10_white_space(name@[i]);
+        }
+    }
+    if name.is_empty() {
+        return Err(NameRefusal::Empty);
+    }
+    // The bytes' view is the UTF-8 encoding, whose length the bound is on.
+
+    let bytes = name.as_bytes();
+    if bytes.len() > TYPED_NAME_MAX {
+        return Err(NameRefusal::TooLong);
+    }
+    if blank(name) {
+        return Err(NameRefusal::Blank);
+    }
+    match check_typed(name, avoid) {
+        Verdict::Clear => Ok(NamePermit { name }),
+        Verdict::Flagged(k) => {
+            if confirms(confirmed, name) {
+                Ok(NamePermit { name })
+            } else {
+                Err(NameRefusal::Flagged(k))
+            }
+        },
+    }
+}
+
+/// DN-10. Whether a name holds no character but white space, as
+/// `char::is_whitespace` tells it.
+fn blank(name: &str) -> (all_space: bool)
+    ensures
+        all_space == forall|i: int|
+            0 <= i < name@.len() ==> vstd::std_specs::char::is_white_space(#[trigger] name@[i]),
+{
+    for c in it: name.chars()
+        invariant
+            it.seq() == name@,
+            forall|j: int|
+                0 <= j < it.index() ==> vstd::std_specs::char::is_white_space(#[trigger] name@[j]),
+    {
+        if !c.is_whitespace() {
+            proof {
+                assert(!vstd::std_specs::char::is_white_space(name@[it.index()]));
+            }
+            return false;
+        }
+    }
+    true
+}
+
+/// DN-12. Whether the confirmation is for this very name.
+fn confirms(confirmed: Option<&str>, name: &str) -> (yes: bool)
+    ensures
+        yes == spec_confirms(confirmed, name@),
+{
+    match confirmed {
+        Some(asked) => same_text(asked, name),
+        None => false,
+    }
+}
+
+/// DN-11. A name has at least as many bytes as characters and at most four
+/// times as many, and at least twice as many when no character is ASCII.
+proof fn lemma_bytes_per_char(name: Seq<char>)
+    ensures
+        name.len() <= vstd::utf8::encode_utf8(name).len() <= 4 * name.len(),
+        (forall|i: int| 0 <= i < name.len() ==> (#[trigger] name[i]) as u32 >= 0x80) ==> 2
+            * name.len() <= vstd::utf8::encode_utf8(name).len(),
+    decreases name.len(),
+{
+    if name.len() > 0 {
+        let rest = name.drop_first();
+        lemma_bytes_per_char(rest);
+        assert(vstd::utf8::encode_utf8(name) == vstd::utf8::encode_scalar(name[0] as u32)
+            + vstd::utf8::encode_utf8(rest));
+        let first = vstd::utf8::encode_scalar(name[0] as u32);
+        if forall|i: int| 0 <= i < name.len() ==> (#[trigger] name[i]) as u32 >= 0x80 {
+            assert forall|i: int| 0 <= i < rest.len() implies (#[trigger] rest[i]) as u32
+                >= 0x80 by {
+                assert(rest[i] == name[i + 1]);
+            }
+        }
+    }
 }
 
 /// DN-10. The white space of the rule is Unicode's `White_Space` as vstd
@@ -207,6 +292,10 @@ pub proof fn lemma_dn11_the_bound(name: Seq<char>)
         name.len() >= 33 && (forall|i: int|
             0 <= i < name.len() ==> (#[trigger] name[i]) as u32 >= 0x80) ==> spec_too_long(name),
 {
+    lemma_bytes_per_char(name);
+    if vstd::utf8::is_ascii_chars(name) {
+        vstd::utf8::is_ascii_chars_encode_utf8(name);
+    }
 }
 
 /// DN-12. What a confirmation changes. It sends no name that is empty, too
@@ -261,6 +350,13 @@ pub proof fn lemma_dn13_cases(avoid: Seq<Seq<char>>, confirmed: bool)
             &&& spec_too_long(Seq::new(65, |i: int| ' '))
         }),
 {
+    vstd::utf8::is_ascii_chars_encode_utf8(seq!['a']);
+    vstd::utf8::is_ascii_chars_encode_utf8(seq![' ', 'a', ' ']);
+    vstd::utf8::is_ascii_chars_encode_utf8(Seq::new(64, |i: int| 'a'));
+    vstd::utf8::is_ascii_chars_encode_utf8(Seq::new(65, |i: int| 'a'));
+    vstd::utf8::is_ascii_chars_encode_utf8(Seq::new(65, |i: int| ' '));
+    lemma_bytes_per_char(seq!['\u{200B}']);
+    assert(!spec_space(seq!['\u{200B}'][0]));
 }
 
 } // verus!
