@@ -1781,6 +1781,18 @@ What M6 built is under Done. What is left of the rules in
       tests show an add without the option sending one event and an add
       with it sending two.
 
+- [ ] The owner's answers to Q158 and Q170 in the core and the timeline
+      ([D82](docs/architecture.md#decision-records)). Spec changes for
+      the verus-specifier, then the verus-prover (D71, D77): TL-6 takes
+      the range of rows on screen and sends `j` from no selection to its
+      oldest row and `k` to its newest; verification.md §36's reading 10
+      steps the watch after an answer that loaded rows. Shell: the
+      timeline panel passes the rows on screen and steps the watch on
+      such an answer. Done when the timeline list verifies with 0 errors
+      and its ledger entry, and tests show `j` and `k` from no selection
+      landing on the screen's top and bottom rows and a page whose rows
+      came before its answer going on loading.
+
 ## Testing and automation
 
 - [ ] `kyubi-ctl fixture login`'s matches, for the verus-specifier (M6
