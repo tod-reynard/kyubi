@@ -9,15 +9,21 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 ## Decisions waiting on the user
 
 - [ ] Answer the user-owned questions still open in
-      [open-questions.md](docs/open-questions.md#for-the-user) (9 on
-      2026-12-03, after Q19, Q20, Q68, Q102, Q106 and Q112 were answered
-      for M6): Q84 (Kani on Linux), Q85 (live keystroke sessions in a
-      separate Windows session), Q114 and Q115 (identifier spans and
-      device keys in logs), Q116 and Q117 (the typeface and the design
-      language), Q119 (redirect hops left followed), Q120 (Tor gate
-      delays) and Q121 (the key request a pooled decryption can still
-      queue). Done when each has a recorded answer and the documents
-      that link to it are updated.
+      [open-questions.md](docs/open-questions.md#for-the-user). Those
+      listed on 2026-12-03, after Q19, Q20, Q68, Q102, Q106 and Q112
+      were answered for M6: Q84 (Kani on Linux), Q85 (live keystroke
+      sessions in a separate Windows session), Q114 and Q115 (identifier
+      spans and device keys in logs), Q116 and Q117 (the typeface and
+      the design language), Q119 (redirect hops left followed) and Q120
+      (Tor gate delays). Q121 (the key request a pooled decryption can
+      still queue), listed here then, had been answered on 2026-12-02
+      (corrected 2026-12-12). Later questions are listed in the file
+      alone; among them [Q138](docs/open-questions.md#for-the-user)
+      (whether unpinning a pooled row, and reporting its sender, ask
+      first), which the item "The owner's 2026-12-03 answers that change
+      verified components", now under Done, left open. Done when each
+      has a recorded answer and the documents that link to it are
+      updated.
 
 - [ ] Review what the M6 F4c run wrote where the design was silent
       (2026-12-04). Each is in the code and proposed in its document:
@@ -149,46 +155,57 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   Done when each is confirmed or changed, with the change recorded in
   its document and, where a specification changes, in a ledger entry.
 
+- [ ] Keep the trial `gui-windows` job or drop it (from "CI as the gate
+      before master", now under Done). ci.yml's `gui-windows` job builds
+      the Windows automation build, uploads it as an artifact and runs
+      the gui tier with it. It has passed on every run read since
+      2026-12-07, ci.yml run 48952110096 (`ci/stack3` at `25c5314`,
+      whose tree master `67393e1` carries; every job passed, 2026-12-12)
+      among them, but it is a trial outside `gate`'s `needs`
+      ([testing-and-automation.md](docs/testing-and-automation.md#ci-as-the-gate)).
+      Keeping it adds it to `gate`'s `needs`; dropping it removes the
+      tier and keeps the build, which `just ctl-fetch` downloads. The
+      owner decides; it has no Q-number. Done when the choice is
+      recorded in testing-and-automation.md and ci.yml matches it.
+
+- [ ] Whether master gets a ruleset under D76 (from "CI as the gate
+      before master", now under Done). Master has no ruleset and no
+      branch protection (`gh api` read 2026-12-07). Under
+      [D76](docs/architecture.md#decision-records) the commit pushed to
+      master is a squash whose SHA no run reported on, so a ruleset that
+      requires `gate` on it would refuse it, and matching the check
+      another way is not designed. The four-push probe in
+      [testing-and-automation.md](docs/testing-and-automation.md#ci-as-the-gate)
+      also pushes a branch that is not `ci/*`, which needs the owner's
+      go-ahead. The owner decides; it has no Q-number. Done when
+      testing-and-automation.md records why master stays without a
+      ruleset, or a ruleset that admits the squashed commit is designed,
+      probed and turned on, with its evidence.
+
 ## Workspace
 
-- [ ] CI as the gate before master
-      ([D72](docs/architecture.md#decision-records),
-      [testing-and-automation.md](docs/testing-and-automation.md#ci-as-the-gate)).
-      Built locally on 2026-12-06 and not yet run: ci.yml and the
-      path-filtered workflows on `ci/**`, the `gate` job, the gui tier
-      under Xvfb in the `gui-linux` job, the `gui-windows` job (the
-      Windows automation build as an artifact, then the gui tier in
-      WSL2), `just quick` (measured), `just ctl-fetch` and
-      `just e2e-up --fetched` (tested from a local directory only), and
-      AGENTS.md's landing steps. The session that built them could not
-      push. The changes to `gui.rs` (window mode, screenshots by
-      platform) and to `fixture reset` (relaunching in the noted window
-      mode) are compiled but have not run on any platform.
+- [ ] The tor tier in CI (from "CI as the gate before master", now under
+      Done). CI's `e2e` job skips the tor tier
+      (`SKIPPED tier=tor reason=no-tor-runtime`):
+      `e2e/harness/install-tor.sh` installs its pinned package on a
+      Debian 13 runtime only, so the runner has no tor runtime the tier
+      finds
+      ([testing-and-automation.md](docs/testing-and-automation.md#commands-ci-and-the-pre-commit-gate)),
+      and Tor changes run the tier locally on Windows. Install the
+      runtime in the job, or record in testing-and-automation.md why the
+      tier stays local. Done when the `e2e` job's log has
+      `RAN tier=tor`, or the reason it has not is recorded there.
 
-      Run since 2026-12-07 (checked with `gh run view` that day): the
-      first `ci/*` run, 47721849142 on `ci/ci-gate`, passed every job,
-      and its commit `2e85763` landed on master (run 47725510267,
-      green); `ci/s6a` and `ci/prove9` landed the same way, `ci/prove9`
-      after one failed run (47748643840: two `unused_qualifications`
-      warnings in `kyubi-ui`'s view tests failed every build job, fixed
-      in `2e75c6e`). Every job of master `2e75c6e`'s run 47752327392
-      passed, both gui jobs included, so `gui.rs`'s window modes and
-      `fixture reset` have run on Linux and Windows. `gui-linux` passed
-      on every run whose build compiled, which answered
-      [Q100](docs/open-questions.md#settled-by-a-test-or-prototype), and
-      it is in `gate`'s `needs` since 2026-12-07 (M6 R1-B). `gui-windows`
-      passed on the same runs (six). The rulesets API returns an empty
-      list and master has no branch protection (2026-12-07).
-
-      Left: the Windows gui trial's result (keep it and add it to
-      `gate`'s `needs`, or drop the tier and keep the build), which
-      waits on the owner; CI's `e2e` job skips the tor tier for want of
-      a tor runtime (`no-tor-runtime`), so install it there or say why
-      not; `just ctl-fetch` end to end against a real artifact; the
-      four-push probe of a ruleset on a throwaway branch, then the
-      master ruleset turned on or the reason it stays off recorded. Done
-      when a commit has landed through a `ci/*` branch with every run
-      green and the ruleset's state is recorded with its evidence.
+- [ ] `just ctl-fetch` end to end (from "CI as the gate before master",
+      now under Done). `scripts/ctl-fetch.sh` was tested from a local
+      directory only (`--from <dir>`, 2026-12-06); the download of
+      `gui-windows`'s artifact `automation-windows-<sha>` from a CI run
+      has not run
+      ([CI-built binaries for live sessions](docs/testing-and-automation.md#ci-built-binaries-for-live-sessions)).
+      Done when `just ctl-fetch <commit>` has downloaded a CI run's
+      artifact, checked it against its sidecar and installed it, and
+      `just e2e-up --fetched` and a launch ran from it, recorded in that
+      section.
 
 - [ ] GitHub's Dependabot security update for `rsa` fails on every push
       to `master` (runs 47499688773, 47544222174 and 47627560085, from
@@ -361,41 +378,6 @@ What M6 built is under Done. What is left of the rules in
       carry, and the unread count in a room entry's, which the navigator
       model does not carry. Done when both are in the labels and the GUI
       tier reads them.
-- [ ] The rest of "one a11y action per user-facing action" and "truthful
-      state" (ui-and-keyboard.md, Accessibility). Built 2026-12-07 (M6
-      R2-C), not yet run:
-      - `Status` nodes for sync and send state: a timeline panel's
-      `.sync` ("Account 1: syncing") in its heading line, the
-      navigator's `.sync` for the browsed account, and a pending or
-      failed row's `.row.<k>.send`; the labels keep the state too. -
-      `aria_keyshortcuts` from the binding in force
-      (`kyubi_ui::a11y::shortcut`, read from the element's panel):
-      rail markers (`1` to `9`), the copy-source button and palette
-      entries, which had shown action names through
-      `keystroke_text_for`. - Accessibility Click handlers (UIA
-      `Select`) on tabs, rail markers, space tabs, room entries,
-      timeline rows, settings rows and scope tabs. Each dispatches
-      `tab_group::ActivatePanel`, then `navigator::BrowseAccount`,
-      `navigator::ShowTab`, `navigator::Select`,
-      `timeline::SelectRow`, `settings_editor::Select` or
-      `settings_editor::SetTarget`. The new actions take arguments and
-      have no default binding, as `settings_editor::Select` has none.
-      View tests: `kyubi-ui` `workspace/select_tests.rs` (compiled,
-      not run here). - The contract test (`a11y::contract`, both
-      tiers) checks that every node with a selected state has Click
-      and that no shortcut is an action's name; the `a11y` tier checks
-      palette shortcuts against `kyubi-ctl actions` and presses a
-      setting; the GUI tier checks the sync `Status` nodes and the
-      rail markers' shortcuts, and presses a rail marker and a space
-      tab of the unfocused navigator. A row's handler is reached by
-      AT-SPI's `click` only: UIA gives an `Article` no SelectionItem
-      or Invoke ([Q165](docs/open-questions.md#for-the-user)). Left:
-      green runs of the `a11y` tier and of `gui-linux` and
-      `gui-windows`, and of `just test-ui` for the view tests. Which
-      bound elements carry a shortcut is listed by hand in
-      `select.rs`'s `FrameKeys`; the contract test cannot tell an
-      unbound action from a missing shortcut on an element other than
-      a palette entry or a rail marker.
 - [ ] Accessibility Click handlers on the other elements with a selected
       state: member list items, pinned-list entries, the space browser's
       rows and leave list, thread panel rows, thread list entries and
@@ -405,23 +387,6 @@ What M6 built is under Done. What is left of the rules in
       selected-state rule does not reach them yet. Done when each has a
       handler and the GUI tier runs the contract check with each view
       open.
-- [ ] Widen the contract test. The 2026-12-03 patch was never run and
-      was lost; it was rewritten on 2026-12-07 (M6 R2-C), not yet run.
-      The `a11y` tier's contract test (`kyubi-e2e/tests/a11y.rs`) now
-      reads which-key's hints while `space` is pending, and checks that
-      after `settings_editor::SelectNext` the dump's
-      `active_descendant_focus` is the node of the setting the snapshot
-      reports selected (matched by element name, `setting-<p>-<i>`). The
-      GUI tier (`gui.rs`, `accessibility_contract`) runs the same check,
-      `a11y::contract`, over two timelines, the navigator with entries
-      and the composers, after counting them in the tree; CI's
-      `gui-linux` job now starts the AT-SPI bus for it. Left: a green
-      run of the `a11y` tier (a11y-linux.yml, or by hand on Windows) and
-      of `gui-linux` and `gui-windows`, and the active-descendant result
-      it prints (`active_descendant_focus is ...`). Until then the
-      active-descendant wiring is unverified: the only dump read, on
-      2026-12-03, had `active_descendant_focus: null`, with no selection
-      made.
 - [ ] Q88's open half: whether UIA Invoke reaches an `on_click` through
       GPUI's fallback (a synthesized mouse click at the node's centre)
       in a minimized window. Done when a control is invocable in
@@ -510,47 +475,6 @@ What M6 built is under Done. What is left of the rules in
       [Q127](docs/open-questions.md#settled-by-a-test-or-prototype).
 
 ## Verified core
-
-- [ ] The owner's 2026-12-03 answers that change verified components:
-      KS-35's `selectable` admits rows a module or the generic fallback
-      draws ([D55](docs/architecture.md#decision-records), Q129), and
-      KS-24's `needs_confirmation` has pin, unpin and report
-      `RowAction`s that ask first on a pooled row
-      ([D56](docs/architecture.md#decision-records), Q130). Built
-      2026-12-04: `RowKind::{Module, Fallback, Undrawn}` and
-      `RowAction::{Pin, Unpin, Report}` in `kyubi-core::key_pool`, and
-      `kyubi-core::renderer::fallback_kind` (RN-10), which says that the
-      fallback's hidden row is a row nothing draws; all verified (ledger
-      entry "Key-pool policy (D55 and D56) and the fallback row's
-      kind"). The timeline panel's selection and drawing go through
-      `row_actions::row_kind` and the core's `selectable`, so `j`/`k`
-      and view source reach poll rows and fallback rows (`kyubi-ui` test
-      `the_selection_reaches_module_and_fallback_rows`). The actor's own
-      refusals are gone: `PinCommand::{Pin, Unpin}` and `ReportCommand`
-      carry `confirmed`, which the actor passes to the core's
-      `needs_confirmation` (`kyubi_matrix::account::{pins, reporting}`),
-      and the timeline panel's pooled-row confirmation carries pin,
-      unpin and report as it carries reply (`row_actions::Act`). Left:
-      the actor's refusal of an unconfirmed pin, unpin or report of a
-      pooled row is tested by cases added to the T1a test
-      `e2ee::key_pool_decrypts_for_another_account_of_the_profile`,
-      which passed in CI's real tier (master `2e75c6e`'s CI run
-      47752327392, 2026-12-07), so that half of the condition holds; and
-      the owner's answer to [Q138](docs/open-questions.md#for-the-user)
-      on the unpin and the report of a sender. Built 2026-12-07 (M6
-      R1-C): a test drives the panel's confirmation for a pin, an unpin
-      and a report, `kyubi-ui`'s
-      `workspace::view_tests::pin_unpin_and_report_on_a_pooled_row_ask_first`
-      (compiled under `just quick`; CI's test job is its first run).
-      `polls::Vote` and `polls::End` given no row act on the panel's
-      selected row, in a thread panel on its thread, through the view
-      host's `place` (since 2026-12-06): `kyubi-feature-polls`'s
-      `confirm::actions_without_a_row_act_on_the_selection`, and the
-      host's answer for a timeline's selection and a thread panel's
-      thread in `kyubi-ui`'s
-      `workspace::view_tests::a_slash_command_runs_from_either_composer`.
-      Done when the T1a case has passed and a test drives the
-      confirmation.
 
 - [ ] Every other verified component, in
   [verification.md](docs/verification.md#order-of-work)'s order. Left:
@@ -655,8 +579,8 @@ What M6 built is under Done. What is left of the rules in
     stands, so the URI is the one a plain matrix-rust-sdk client writes
     (D23), and ID-11's round trip holds of the new text. The
     verus-prover proved it the same day (the item "The
-    privacy-and-security batch" below); nothing sends a `matrix:` URI
-    yet;
+    privacy-and-security batch", under Done); nothing sends a `matrix:`
+    URI yet;
   - the differential test against ruma's `MatrixUri` and `MatrixToUri`
     that section 4's row of the test table asks for.
 
@@ -827,7 +751,10 @@ What M6 built is under Done. What is left of the rules in
     for a room is not known; an invite shows nothing; the title joins
     labels with a comma and the body is "sender: text".
   - [Q147](docs/open-questions.md#for-the-user): which events of an
-    account's backlog may notify.
+    account's backlog may notify. Answered 2026-12-06: an event older
+    than the session's start is held back too
+    ([D65](docs/architecture.md#decision-records)), and built, so
+    nothing of it is left to review here (corrected 2026-12-12).
   - the readings section 13 lists under "Link actions" (LA-8 to LA-11):
     the first joined room wins where several are held for one link; a
     link to an event in a room not joined asks about the join; a link's
@@ -1008,8 +935,8 @@ What M6 built is under Done. What is left of the rules in
   - With the strip on and original quality off, a still JPEG, PNG, WebP
     or GIF cannot be sent: the re-encode stops with
     `MediaError::Undecided` until the scaled size and the output format
-    have core decisions (the verus-specifier item under the processing
-    step). The dialog says why.
+    have core decisions (the item "The size and format of a re-encoded
+    image, for the verus-specifier"). The dialog says why.
   - The dialog does not show whether the room is encrypted, dimensions
     and duration, a thumbnail and blurhash, or what was removed beside
     what remains; `alt-c` confirms every finding at once, not one by
@@ -1142,8 +1069,8 @@ What M6 built is under Done. What is left of the rules in
     spec of NP-9": `policy_check` takes the resolved setting and reads a
     plain system while it is off; the verus-prover's gate run confirmed
     it the same day. Since 2026-12-07 the account's client passes the
-    resolved setting; what is left is in the item "The
-    privacy-and-security batch": onboarding asking `env_in_force`;
+    resolved setting; what is left is in the item "Onboarding asks
+    `env_in_force`";
   - the redirect hops that EG-16 to EG-20 leave followed
     ([Q119](docs/open-questions.md#for-the-user)); a non-web scheme is
     refused by reqwest itself;
@@ -1414,303 +1341,104 @@ What M6 built is under Done. What is left of the rules in
       ui-and-keyboard.md's table is left on the list. Done when the list
       is empty.
 
-- [ ] The accounts batch (M6 R4-C), specified on 2026-12-07 by the
-  verus-specifier, one frozen-spec commit for each part: the account
-  state's other edges (AS-9 to AS-15), account removal (ST-13 to ST-17),
-  cross-verifying own accounts (KV-9 to KV-12), profiles in the layout
-  (LT-44 to LT-46) and the marker position (MK-2 and MK-3). What the
-  verus-prover is to prove, and what the shell is to call, is in the
-  item of each part: "The account actor's next steps", "Removing an
-  account, and the marker colour after it", "Cross-verifying own
-  accounts, off by default" and "Profiles hold accounts". Done when the
-  gate passes on every part, each ledger entry has its prover's line and
-  outcome, and each function has its caller or an open item of its own.
-
-  State at the tip of the five commits (2026-12-07): the gate on
-  `kyubi-core` gives 3,328 verified and 20 errors, where it gave 3,259
-  and 0 before the batch. The errors are the body obligations of 19
-  items (Verus counts one loop apart from its function): two of AS-15,
-  one of ST-14, two of KV-9 and KV-10, nine of LT-44 to LT-46 and five
-  of MK-2 and MK-3. None is a well-formedness, trigger or API-safety
-  error. `kyubi-socks` verifies, and clippy and the erasure builds pass.
-  Two parts stand apart. The nine of LT-44 to LT-46 are used by nothing
-  else in the crate, so the rest can be proved and landed without them.
-  The five of MK-2 and MK-3 wait on the owner's answer to
-  [Q191](docs/open-questions.md#for-the-user). The batch added no
-  `AccountState` variant and changed no signature a shell crate calls,
-  so it builds without a shell change; `Layout::transfer`, which no
-  shell crate called, is private to the crate now. The readings the
-  owner is to confirm are gathered in the item "Review what the M6 R4-C
-  specifications read" under "Decisions waiting on the user".
-
-  Proved 2026-12-07 by the verus-prover (M6 R5-C), without changing a
-  specification function, a `requires` or an `ensures`: the two lemmas
-  of AS-15, the one of ST-14 and the two loops of KV-9 and KV-10, so the
-  account state's edges, the removal and cross-verification are
-  verified. The gate on `kyubi-core`, with these proofs and the markers'
-  in the tree, gave 3,342 verified and 9 errors, the nine items of the
-  layout's profiles. The marker position (MK-2, MK-3) was proved in a
-  commit of its own, and the nine items of the layout's profiles (LT-44
-  to LT-46) in a third, after which the gate gave 3,356 verified and 0
-  errors, and `kyubi-socks` 124 and 0. Left: CI's run on the pushed
-  commits, then this item moves to Done; the shell's part of each is in
-  the part's own item.
-
-- [ ] The privacy-and-security batch of that list (M6 R2-B), specified on
-  2026-12-07 by the verus-specifier, one frozen-spec commit for each
-  part. Each part says what the verus-prover is to prove, without
-  changing a specification function, a `requires` or an `ensures` (loop
-  invariants, `decreases` clauses, proof bodies and private helpers
-  change none), and what the shell is to call. Done when the gate passes
-  on every part, each ledger entry has its prover's line and outcome,
-  and each function has its caller or an open item of its own.
-
-  State at the tip of the six commits (2026-12-07): the gate on
-  `kyubi-core` gives 3,136 verified and 27 errors, where it gave 3,097
-  and 0 before the batch. The errors are the body obligations of the 22
-  items the parts below name (Verus counts a loop apart from its
-  function), none of them a well-formedness, trigger or API-safety
-  error. `kyubi-socks` verifies, and clippy and the erasure builds pass.
-  The readings the owner is to confirm are gathered in the item "Review
-  what the M6 R2-B specifications read" under "Decisions waiting on the
-  user".
-
-  Proved 2026-12-07 by the verus-prover (M6 R3-B), without changing a
-  specification function, a `requires` or an `ensures`: every item the
-  parts below leave to it, so ST-11, ST-12, ID-15, EG-21, EG-22 and
-  AT-10, AT-13, AT-15, AT-17, AT-18 and AT-19 are proved, and ID-11
-  again under ID-15's encoding. The gate on `kyubi-core`, run in the
-  prover's worktree, gave 3,207 verified and 27 errors at the tip of the
-  six commits and 3,259 verified and 0 errors with the proofs. The
-  figures above most likely come from a base without CT-12, RL-20 and
-  the timeline list, whose specifications and proofs take master from
-  3,097 to 3,168 verified: the batch adds 39 to either base (inferred
-  from the counts, not checked by a run on that base). What is left is
-  the shell's part of each, below.
-
-  - The Unix mode
-    ([verification.md §20](docs/verification.md#20-storage-decisions),
-    ST-11 and ST-12; ledger entry "Storage decisions (the Unix mode)";
-    commit "Freeze the spec of ST-11 and ST-12").
-    - For the verus-prover: `mode_acceptable`,
-      `lemma_st11_only_the_owner_gets_in` and
-      `lemma_st12_only_six_bits_are_read` in `kyubi-core::storage` fail,
-      each on a postcondition that relates two masks of one number.
-      `mode_refusals` verifies as committed. Proved 2026-12-07, through
-      a private lemma of `bit_vector` assertions about the masks.
-    - For the shell: the startup check of
-      [File permissions](docs/privacy-and-security.md#file-permissions)
-      is not built. On Unix it reads `st_mode` of `<config>`, `<data>`,
-      `<cache>` and each store's directory, asks `mode_acceptable`,
-      refuses to open the store when the answer is no and says why from
-      `mode_refusals`; the shell compares no bit itself. The test
-      `st11_` in `kyubi-matrix`'s `tests/storage.rs` runs first in CI.
+- [ ] The Unix startup check of file modes (from "The
+      privacy-and-security batch", now under Done).
+      `kyubi_core::storage::mode_acceptable` and `mode_refusals` are
+      verified
+      ([verification.md §20](docs/verification.md#20-storage-decisions),
+      ST-11 and ST-12) and nothing calls them. On Unix, at startup, the
+      shell is to read `st_mode` of `<config>`, `<data>`, `<cache>` and
+      each store's directory, ask `mode_acceptable`, refuse to open the
+      store when it answers no and say why from `mode_refusals`,
+      comparing no bit itself
+      ([File permissions](docs/privacy-and-security.md#file-permissions)).
       Whether the check also reads the owner is
-      [Q159](docs/open-questions.md#for-the-user).
-  - The `matrix:` writer's encoding
-    ([verification.md §4](docs/verification.md#4-matrix-identifier-and-uri-parsers),
-    ID-15; ledger entry "Matrix identifier and URI parsers (the
-    `matrix:` writer takes ruma's encoding)"; commit "Freeze the spec of
-    ID-15").
-    - For the verus-prover: `lemma_id15_format_writes_what_ruma_writes`
-      in `kyubi-core::ids::uri` fails, on its body alone. `format`, its
-      helpers and `lemma_id11_uri_round_trip` verify as committed, under
-      the specifier's renaming of the round trip's private helpers from
-      the old encoder to `to_encode`; run the gate, and trim what the
-      renaming left that the proofs do not need. Proved 2026-12-07: the
-      lemma, with one extensional assertion for each shape of the text
-      (the two actions share one). Trimmed: the wrapper
-      `lemma_encoded_has_no_stops` (its callers call
-      `lemma_to_encode_bytes`), an assertion that repeated
-      `lemma_read_via_item`'s postcondition, and two unused bindings and
-      a `match` in `lemma_format_shape`.
-    - For the shell: nothing calls `format` yet. A `matrix:` URI kyubi
-      writes, when something does, comes from `format` alone. The tests
-      `id15_` in `kyubi-matrix`'s `tests/matrix_to.rs` compare it with
-      ruma's `MatrixUri` and run first in CI.
-  - Detection as an input of the account policy
-    ([verification.md §13](docs/verification.md#account-policy-and-accepted-urls),
-    NP-9; ledger entry "Network decisions (detection as an input of the
-    account policy)"; commit "Freeze the spec of NP-9").
-    - For the verus-prover: nothing fails. `policy_check`,
-      `env_in_force`, `lemma_np9_detection_off_is_a_plain_system` and
-      `lemma_sr15_tor_is_required_on_the_system_in_force` verify as
-      committed; run the gate and add the prover's line. Done
-      2026-12-07: the gate confirmed them, and the ledger entry has the
-      prover's line.
-    - For the shell: built 2026-12-07 (M6 R4-A). The binary resolves
-      `network.tor.detect_environment` of the application scope at
-      startup (`resolved_detect_environment` in `kyubi`'s `main.rs`,
-      which refuses the start when it does not resolve, as for
-      `network.direct.ipv4_only`), the account manager takes it through
-      `with_detect_environment`, and `ClientSpec::detect_environment`
-      carries it to the one `policy_check` call in
-      `kyubi_matrix::account`. Tested, by CI's run of the commit:
-      `np9_build_client_reads_detection_from_its_setting` in
-      `kyubi-matrix`'s `tests/account.rs` (a `tor` account on Tails
-      refused as Tor over Tor with detection on, and admitted with it
-      off, failing only for want of its Tor lease) and
-      `the_detect_environment_setting_resolves` in `main.rs`; the tests
-      `np9_` in `tests/policy.rs` run first. Left: onboarding is to ask
-      `env_in_force` before it prefills a new `tor-external` account's
-      endpoint or preselects a policy, and no onboarding form exists
-      yet. Done when it does and a view test shows the Tails
-      preselection made with detection on and not with it off.
-  - Isolated slots, ICE servers, previews and media
-    ([verification.md §13](docs/verification.md#isolated-slots), EG-21
-    to EG-24; ledger entry "Network decisions (isolated slots, ICE
-    servers, previews and media)"; commit "Freeze the spec of EG-21 to
-    EG-24").
-    - For the verus-prover: seven items of `kyubi-core::egress` fail,
-      each on body obligations alone (a loop with a `decreases` and no
-      invariant, lemmas with empty bodies): `isolated_slot`,
-      `lemma_eg21_the_slot_of_an_account_and_a_host`,
-      `lemma_eg21_a_slot_serves_one_account_and_one_host` and
-      `lemma_eg21_an_opened_slot_is_reused` in `egress/slots.rs`;
-      `ice_kept`, `lemma_eg22_only_tls_and_tcp_relays_are_kept` and
-      `lemma_eg22_the_kept_uris_are_those_that_pass` in `egress/ice.rs`.
-      `slot_serves`, `ice_keeps`, and all of `egress/media.rs`
-      (`preview_requested`, `media_loads` and the lemmas of EG-23 and
-      EG-24) verify as committed. Proved 2026-12-07: both loops got
-      invariants, and the lemmas private helpers by induction over the
-      list's first `count` items.
-    - For the shell, isolated slots (`kyubi-net`): the route
-      `Tor(PerDestination)` is refused as not wired. When it is built,
-      `kyubi-net` keeps one list of the isolated slots it has opened or
-      is opening, asks `isolated_slot` before every request under such a
-      permit and acts on the answer before any await: on `Open` it adds
-      the entry at once, with the ID and credentials it drew, and
-      registers the slot as `per_destination`; on `Reuse` it takes the
-      slot of that ID; a request on a slot still being registered waits
-      and fails when the registration fails or the slot is gone, and
-      never goes out on another slot; an entry leaves the list when its
-      registration failed and when the view that needed it closes. Done
-      when a test shows two requests for one pair made together on one
-      slot, a second host on another, and a failed registration that
-      leaves no entry.
-    - For the shell, ICE servers: no calls module exists
-      ([Calls](docs/privacy-and-security.md#calls)). One that is written
-      splits each ICE server URI into its scheme and `transport` value,
-      asks `ice_kept` and hands libwebrtc the URIs at the places it
-      names and no other.
-    - For the shell, previews and media (`kyubi-matrix`, `kyubi-ui`):
-      nothing requests a URL preview, and media is fetched without
-      asking. The one call site of `Media::get_media_preview` asks
-      `preview_requested` first, with what reading
-      `privacy.url_previews.server` gave and the room's encryption state
-      as the SDK reports it. Every fetch of a media item or an avatar
-      asks `media_loads` first, with what reading
-      `privacy.media.autoload` gave, the two homeserver settings as
-      SR-19 resolves them, the room's join rule, the account's
-      membership of the room the item is shown in and whether the user
-      clicked the item. Done when a view test shows an invite's avatar
-      and a room preview's media waiting for a click under the default,
-      and a T1a test shows no `/preview_url` request in an encrypted
-      room with the setting on.
-    - The tests `eg21_` and `eg22_` in `kyubi-net`'s `tests/slots.rs`
-      and `eg23_` and `eg24_` in `kyubi-matrix`'s `tests/media.rs` run
-      first in CI. Whether media of other servers, and items of no room,
-      should load is [Q160](docs/open-questions.md#for-the-user).
-  - The attachment processing step
-    ([verification.md §17](docs/verification.md#17-attachment-decisions),
-    AT-9 to AT-17; ledger entry "Attachment decisions (the processing
-    step)"; commit "Freeze the spec of AT-9 to AT-17").
-    - For the verus-prover: seven items of `kyubi-core::attachment`
-      fail, each on body obligations alone:
-      `lemma_at10_an_unprocessed_item_gets_the_permits_answer` in
-      `attachment/action.rs`; `starts_with`, `kept_places`,
-      `lemma_at15_nothing_after_the_end_is_written` and
-      `lemma_at13_only_the_alpha_and_animation_flags_stay` in
-      `attachment/keep.rs`; `orientation_exif` and
-      `orientation_of_block` in `attachment/orient.rs`. The other
-      functions and lemmas of the three files verify as committed.
-      Proved 2026-12-07: loop invariants, private helpers for AT-15 by
-      induction, `bit_vector` assertions for AT-13, and a witness among
-      the findings for AT-10.
-    - For the shell (`kyubi-media`): built 2026-12-07 (M6 R4-A), as
-      `kyubi_media::process`, with the tests in `tests/pipeline.rs`,
-      which run in CI. What it does, against the paragraph below: it
-      sniffs, parses with the real parsers into an `Inventory`
-      (`src/inventory.rs`), asks `attachment_action` and does what it
-      answers. `Strip` of a JPEG, PNG, WebP or GIF image lists the
-      file's parts in order (kyubi's own JPEG and GIF walks, img-parts'
-      PNG and WebP chunks, the chunks inside each `ANMF` frame), asks
-      the four verdicts, `kept_places` and `webp_flags`, and inserts
-      `orientation_block`'s block through img-parts; `Strip` of audio
-      removes the tags `lofty` reads. The re-parse of what it wrote is
-      the inventory handed on, and leaves out exactly an EXIF block
-      `orientation_of_block` recognises. A part a keep list drops is a
-      finding of the item as given
-      ([Q187](docs/open-questions.md#for-the-user)), and a type with no
-      parser counts as failed
-      ([Q186](docs/open-questions.md#for-the-user)). Tested:
-      `a_stripped_jpeg_with_an_orientation_passes_the_permit` (the
-      clause below), and PNG, animated GIF, WebP, audio, text, WebM, PDF
-      and ZIP items. Left: `ReEncode` decodes, orients and converts to
-      sRGB (`decode::prepare`) and then returns `MediaError::Undecided`,
-      since the size and the output format have no core decision
-      (below), and `decode::encode` takes both from its caller; once
-      they exist, the JPEG it writes carries a JFIF segment the re-parse
-      lists (Q187). `ReEncode` of HEIC or AVIF and `Strip` of video
-      return `MediaError::FfmpegNotBuilt` (the HEIC and AVIF item under
-      Workspace). The corpus test of section 17's row runs through the
-      real parsers since 2026-12-07 (M6 R5-A, `tests/corpus.rs`): 20
-      files that ffmpeg, ExifTool and Python's zipfile wrote with
-      made-up metadata (`scripts/media-corpus.sh`), first run by CI.
-      `kyubi_media::Prepared` is the processed item the send permit's
-      `item` names: only a run of the step builds one, so the inventory
-      the permit reads and the bytes uploaded come from the same run. As
-      specified: the processing step sniffs an item, parses it into an
-      `Inventory` and asks `attachment_action`, then does what it
-      answers and nothing else. For `Strip` of an image it lists the
-      file's parts in order, asks `jpeg_verdict`, `png_verdict`,
-      `webp_verdict` (also of the chunks inside an animation frame) or
-      `gif_verdict` for each, asks `kept_places` which to write, and for
-      a WebP file writes the `VP8X` flags `webp_flags` gives. For
-      `ReEncode` it applies the transform `orientation_transform` names;
-      for `Strip` it inserts the block `orientation_block` gives, when
-      it gives one. The independent re-parse leaves an EXIF block that
-      `orientation_of_block` recognises out of the inventory it hands
-      `attachment_permit`, and lists every other as a finding. It
-      compares no marker, chunk type, flag or tag value itself. Done
-      when the corpus test of section 17's row runs through the real
-      parsers and a test shows a stripped JPEG with an orientation
-      passing the permit with no finding.
-    - For the verus-specifier, found while writing these: two decisions
-      of the image pipeline have no core function. The size an image is
-      scaled to, from its width and height,
+      [Q159](docs/open-questions.md#for-the-user). Done when the check
+      runs at startup on Unix and a test shows a store whose directory
+      others can read refused with the core's reasons.
+
+- [ ] Previews and media ask the core first (from "The
+      privacy-and-security batch", now under Done).
+      `kyubi_core::egress`'s `preview_requested` and `media_loads` are
+      verified
+      ([verification.md §13](docs/verification.md#isolated-slots), EG-23
+      and EG-24) and nothing calls them: nothing requests a URL preview,
+      and media is fetched without asking. The one call site of
+      `Media::get_media_preview` is to ask `preview_requested` first,
+      and every fetch of a media item or an avatar `media_loads`, with
+      the inputs the Done entry lists. Whether media of other servers,
+      and items of no room, load is
+      [Q160](docs/open-questions.md#for-the-user). Done when a view test
+      shows an invite's avatar and a room preview's media waiting for a
+      click under the default, and a T1a test shows no `/preview_url`
+      request in an encrypted room with the setting on.
+
+- [ ] Isolated slots for the per-destination Tor route (from "The
+      privacy-and-security batch", now under Done).
+      `kyubi_core::egress::isolated_slot` is verified (EG-21,
+      [verification.md §13](docs/verification.md#isolated-slots)), and
+      nothing calls it: `kyubi-net` refuses the route
+      `Tor(PerDestination)` as not wired, and M6 does not build it. Once
+      it is built, `kyubi-net` keeps one list of the slots it has opened
+      or is opening and acts on `isolated_slot`'s answer before any
+      await, as the Done entry says. Done when a test shows two requests
+      for one pair made together on one slot, a second host on another,
+      and a failed registration that leaves no entry.
+
+- [ ] ICE servers from `ice_kept` (from "The privacy-and-security
+      batch", now under Done). `kyubi_core::egress::ice_kept` is
+      verified (EG-22,
+      [verification.md §13](docs/verification.md#isolated-slots)), and
+      nothing calls it: no calls module exists
+      ([Calls](docs/privacy-and-security.md#calls)), and M6 builds none.
+      A calls module splits each ICE server URI into its scheme and
+      `transport` value, asks `ice_kept` and hands libwebrtc the URIs it
+      names and no other. Done when that module exists and a test shows
+      a relay that is not over TLS or TCP left out of what libwebrtc is
+      given.
+
+- [ ] The saved-file name in a "Save as" dialog (from "The
+      privacy-and-security batch", now under Done).
+      `kyubi_core::attachment::saved::saved_name` is verified
+      ([verification.md §17](docs/verification.md#17-attachment-decisions),
+      AT-18 and AT-19), and nothing calls it: no "Save as" exists, and
+      M6 builds none. When one exists, its dialog pre-fills what
+      `saved_name` answers for the type sniffed from the file's bytes
+      and the name the event carries, and the shell compares no
+      extension itself. Which further extensions the shell interprets,
+      and whether the rest of the name is cleaned, are
+      [Q162](docs/open-questions.md#for-the-user). Done when the dialog
+      exists and a view test shows it pre-filled with the core's answer.
+
+- [ ] Onboarding asks `env_in_force` (from "The privacy-and-security
+      batch", now under Done). The core's `env_in_force` is verified
+      (NP-9,
+      [verification.md §13](docs/verification.md#account-policy-and-accepted-urls)),
+      and no shell code asks it. Onboarding is to ask it before it
+      prefills a new `tor-external` account's endpoint or preselects a
+      policy, and no onboarding form exists yet. Done when one does and
+      a view test shows the Tails preselection made with detection on
+      and not with it off.
+
+- [ ] The size and format of a re-encoded image, for the verus-specifier
+      (from "The privacy-and-security batch", now under Done). Two
+      decisions of the image pipeline have no core function
+      ([verification.md §17](docs/verification.md#17-attachment-decisions)).
+      The size an image is scaled to: inputs its width and height,
       `privacy.attachments.max_dimension` and whether original quality
-      was asked for, with the rounding; and whether the output is JPEG
-      or PNG, from whether the image has alpha. Until they are specified
-      `kyubi-media` does not decide them: its re-encode stops with
-      `MediaError::Undecided` (2026-12-07).
-    - The tests of `kyubi-media`'s `tests/processing.rs` run first in
-      CI. Three readings of the action are
-      [Q161](docs/open-questions.md#for-the-user).
-  - The saved-file name
-    ([verification.md §17](docs/verification.md#17-attachment-decisions),
-    AT-18 and AT-19; ledger entry "Attachment decisions (the saved-file
-    name)"; commit "Freeze the spec of AT-18 and AT-19").
-    - For the verus-prover: four items of
-      `kyubi-core::attachment::saved` fail, each on body obligations
-      alone: `trimmed_len`, `saved_name`,
-      `lemma_at18_the_extension_is_the_sniffed_types` and
-      `lemma_at19_never_a_name_the_shell_interprets`.
-      `shell_interpreted` verifies as committed. vstd's
-      `encode_utf8_concat` gives the bytes of an appended extension.
-      Proved 2026-12-07, by the cases the specifier read: every answer
-      ends in a full stop and an allow-list extension or in `.bin`,
-      whose last two bytes end none of the six extensions. `network`
-      gained a crate-private lemma, `lemma_ends_folded`, that states
-      `ends_folded`'s definition for proofs outside `network`, which do
-      not see its body.
-    - For the shell: no "Save as" exists. When it does, the save dialog
-      pre-fills what `saved_name` answers for the type sniffed from the
-      file's bytes and the name the event carries, and the shell
-      compares no extension itself. The tests of `kyubi-media`'s
-      `tests/saved.rs` run first in CI. Which further extensions the
-      shell interprets, and whether the rest of the name is cleaned, are
-      [Q162](docs/open-questions.md#for-the-user).
+      was asked for; wanted, a long edge no greater than the setting
+      unless original quality was asked for, the aspect ratio kept up to
+      a rounding the specification states, and an image already within
+      the bound left at its size (the design says "downscale"). The
+      output format: input whether the image has alpha; wanted, PNG when
+      it has, otherwise JPEG
+      ([privacy-and-security.md, Images](docs/privacy-and-security.md#images),
+      steps 5 and 6). Until they exist `kyubi-media`'s re-encode stops
+      with `MediaError::Undecided` (2026-12-07), so a still image with
+      the strip on and original quality off cannot be sent
+      ("Attachments: what is left"). Done when both are specified and
+      verified in `kyubi-core` with their ledger entries, and
+      `kyubi-media`'s re-encode takes size and format from them alone.
 
 - [ ] The draft's mentions and the order of `escape`, for the
       verus-prover and then a shell task. Specified 2026-12-07 by the
@@ -2033,7 +1761,7 @@ What M6 built is under Done. What is left of the rules in
       Linux ran mock (15 tests), real (28) and leak, `gui-linux` ran the
       gui tier's three tests under Xvfb (Q100, answered that day) and
       `gui-windows` the same on Windows; CI skips the tor tier
-      (`no-tor-runtime`, the item "CI as the gate before master"). Left:
+      (`no-tor-runtime`, the item "The tor tier in CI"). Left:
       continuwuity (Q7, Q91); the E2EE scenarios beyond the three T1a
       ones built in M5 (Done below): their T0 level, their steps through
       named actions (T1b), key rotation, device names and the key
@@ -2092,185 +1820,65 @@ What M6 built is under Done. What is left of the rules in
       kyubi-ctl test (`just e2e --tier gui` with a filter, or a live
       session).
 
-- [ ] The automation endpoint and `kyubi-ctl` (D25, D26). Built (M1 to
-      M3): `kyubi-automation` serves `hello`, `actions`, `do`, `keys`,
-      `snapshot`, `screenshot` and `shutdown` on an owner-only named
-      pipe behind the core's gate (AG-1 to AG-4), with the owner-only
-      ACL from `kyubi-platform` (D35); `kyubi-ctl` has those subcommands
-      plus `launch` (`--fixture`, `--fixture-file`, `--window`),
-      `fixture login`, `peer send|wait`, `type`, `wait idle|text` and
-      `logs` (`--since`, `--show`); the snapshot carries the view models
-      (navigator, timeline rows with their account label, draft length,
-      accounts), with text redacted to a length marker unless
-      `--unredacted` in a fixture automation session. `do` and
-      `screenshot` draw a frame first, because GPUI routes actions and
-      rasterizes from the last frame drawn (found 2026-11-30). Built in
-      M6 (2026-12-03): `--data-root`; session recordings under
-      `target/kyubi-ctl/sessions/` and `replay` (volatile fields
-      ignored); `find`; `snapshot --format aria` and `--panel`; the
-      stale-build check (`just automation-build` writes a SHA-256
-      sidecar, `launch` notes it in the root, and every later call adds
-      `stale_build: true` when they differ, rather than comparing
-      `hello`'s `build_id`, which is the same for every build); the idle
-      engine (the app answers `idle` after drawing a frame, and
-      `kyubi-ctl`'s settle rule waits for busy 0 and both revisions
-      still for the quiet period; `do`, `keys` and `type` settle through
-      it, with `--no-settle`, `--timeout` and `SettleTimeout`, in place
-      of the fixed 150 ms); `fixture load` (a check of the seeded
-      scenario, not a seeder) and `fixture reset`; peer state (session
-      and crypto store per peer in `<root>/peers/<role>/` under a lock,
-      `Busy`) and `peer react`; the Unix peer-credential check
-      (`peer_creds().euid()` against the owner of the 0700 automation
-      directory, under `cfg(unix)`, with a test only Linux CI compiles);
-      `screenshot` refused outside a fixture automation session; the
-      [app-automation skill](.agents/skills/app-automation/SKILL.md) and
-      its companion [kyubi-ctl.md](docs/implementation/kyubi-ctl.md).
-      Tested: `crates/kyubi-ctl/tests/ctl.rs` runs the binary against a
-      fake endpoint (usage errors, `--data-root`, ASCII output, `aria`,
-      `find`, `--panel`, recording and `replay`, `stale_build`), and the
-      settle rule has unit tests. Run once by hand against the live,
-      minimized window on the `empty` fixture (2026-12-03): `do` with
-      and without `--no-settle`, `keys`, `wait idle`, `snapshot --format
-      aria` and `--panel`, `find`, `screenshot`, `fixture reset`, and a
-      `replay` of that session's recording against the reset instance,
-      whose 11 steps all matched. Built in M6 (2026-12-06, protocol
-      7): `{revision, frame}` on every
-      answer from the app; `actions` with argument schemas, bindings,
-      `available`, `--available`, `--filter` and a name; `do --panel`;
-      `snapshot --root`, `--depth` and `--only tree|layout|focus`;
-      `wait gone|focus|layout|action|account|revision`; `--pid`,
-      `KYUBI_DATA_ROOT` and the bare scan with `AmbiguousInstance`;
-      `just ctl` and `just dev-run`. Tested: `tests/ctl.rs` against the
-      fake endpoint, and two T1b tests in `kyubi-e2e/tests/gui.rs` that
-      launch a dev build against the harness, open `general`, send a
-      message and read it back with `kyubi-ctl` alone, with `fixture
-      load`, `peer send`, `peer react`, the peer store, every new
-      subcommand, and on `empty` a `replay` against a reset instance.
-      Left: `fixture load` as a seeder (only the `default` scenario
-      exists, and the registration token it would need is in the
-      fixture file `just e2e-up` writes, so the check it is now covers
-      the one scenario); `fixture remove` against the live window (built
-      2026-12-07 and tested against a fake endpoint, `tests/ctl.rs`); a
-      live run of `peer verify` (built 2026-12-07, R8-A, as
-      `peer <role> verify <room> [<other role>]`, through
-      `kyubi_e2e_peer::verify`) against the verification panel, which
-      waits for CI's automation build of the commit (R18-A); the
-      release-artifact check's local binary scan, which needs
-      `cargo build --release -p kyubi`, not run in M6 for want of disk
-      beside the other builds. Its CI run passed on 2026-12-07
-      (release-check.yml run 47748442497 on master `deeab56`, Linux
-      and Windows): the release graph holds no dev crate or feature,
-      the release binary lacks the sentinel, and the automation
-      binary, the positive control, has it. The bare scan's liveness
-      asks the
-      endpoint for `hello`, until the single-instance lock is designed.
-      The decisions `kyubi-ctl` makes over plain data are the core's by
-      D15. Specified 2026-12-07 as `kyubi-core::ctl`
-      ([verification.md §35](docs/verification.md#35-kyubi-ctls-decisions),
-      CT-1 to CT-11), in the frozen-spec commit "Freeze the spec of
-      kyubi-ctl's decisions": where a call's root comes from
-      (`root_source`), which discovery file of a root it uses under
-      `--pid` (`discovery_choice`), what the scan chooses
-      (`scan_choice`: one live root, `NoInstance` or
-      `AmbiguousInstance`), the `wait` conditions (`text_present`,
-      `text_gone`, `focus_matches`, `account_in_state`,
-      `revision_reached`, `text_contains`, `action_available`) and the
-      open dialogs with `blocking` (`open_dialogs`). `kyubi-ctl` calls
-      each of them since 2026-12-07.
+- [ ] `kyubi-ctl fixture load` as a seeder (from "The automation
+      endpoint and `kyubi-ctl`", now under Done).
+      `fixture load <scenario>` checks the seeded scenario and lists its
+      users and rooms; it seeds nothing, where
+      [testing-and-automation.md](docs/testing-and-automation.md#test-account-control)
+      has it seed the running harness or check that `just e2e-up` did.
+      Only the `default` scenario exists, which `just e2e-up` seeds, and
+      the registration token a seeder needs is in the fixture file
+      `just e2e-up` writes. It waits on a second scenario
+      (`e2e/scenarios/*.toml`, in "The end-to-end harness"). Done when
+      `fixture load` seeds a scenario `just e2e-up` did not, with a
+      test.
 
-      Proved 2026-12-07 by the verus-prover, without changing a
-      specification: the thirteen functions the frozen spec left
-      failing (`discovery_choice`, `scan_choice`, `text_present`,
-      `names_account`, `account_in_state`, `occurs_at`,
-      `text_contains`, `action_available`, `open_dialogs` and the
-      lemmas of CT-2, CT-3, CT-8 and CT-10), with the twelve Verus
-      accepted as committed confirmed by the same gate run (3,097
-      verified, 0 errors; ledger entry "kyubi-ctl's decisions",
-      verified).
+- [ ] A live run of `kyubi-ctl peer verify` (from "The automation
+      endpoint and `kyubi-ctl`", now under Done).
+      `peer <role> verify <room> [<other role>]` (built 2026-12-07,
+      through `kyubi_e2e_peer::verify`) has run only as library code
+      inside the T1a test
+      `e2ee::a_peer_user_asks_kyubi_to_verify_in_the_room_they_share`,
+      never as `kyubi-ctl` against kyubi's verification panel
+      ([kyubi-ctl.md](docs/implementation/kyubi-ctl.md)). Done when a
+      live session or a gui-tier test has the peer verify with kyubi
+      through the panel, and kyubi-ctl.md's row no longer says "untested
+      live".
 
-      Wired in the shell on 2026-12-07 (`kyubi-ctl`'s `main.rs` and
-      `view.rs`): `resolve_root` reports the flags, whether the
-      subcommand is `launch` and the variable (unset, empty or a value)
-      to `root_source` and takes the path of the source it answers, with
-      the two refusals as usage errors (the `launch` arm of `run` no
-      longer refuses `--data-root` itself; clap still refuses
-      `--data-root` beside `--fixture` or `--instance` before the core
-      is asked); `discover` passes every discovery file it read, as
-      (pid, started_at), to `discovery_choice` and takes the one it
-      names; `scan_roots` sorts the roots, reports each as
-      `NoDiscovery`, `Silent` or `Answered` to `scan_choice` and uses,
-      or names as candidates, the roots it answers; each arm of `wait`
-      passes what it read to its function (every string of the
-      unredacted snapshot; the focus with the view of the panel of the
-      focused number and the ref as parsed, by the parse `find_panel`
-      uses; the accounts' refs and states with the argument as given;
-      the revision; the layout part's ARIA text and the pattern, both in
-      lower case; the action list); and `focus_part` passes the tree's
-      nodes in document order, each with whether a panel's node stands
-      above it, to `open_dialogs` and prints the dialogs it names and
-      its `blocking`. None of these arms and functions compares for
-      itself. `tests/decisions.rs` (ten tests) and `tests/ctl.rs`
-      (seventeen) passed in CI on Linux and Windows (master `2e75c6e`'s CI run 47752327392, 2026-12-07).
-      Since 2026-12-07 (M6 R5-B) the fake endpoint of `tests/ctl.rs`
-      can serve the timeline with its send-as confirmation open, and
-      `the_focus_part_names_an_open_dialog_and_blocks` checks that the
-      focus part names that dialog with its panel's ref, role and name
-      and gives `blocking: true`; first run by CI.
+- [ ] The release-artifact check's local run (from "The automation
+      endpoint and `kyubi-ctl`", now under Done). `just release-check`
+      passes in CI on Linux and Windows (release-check.yml runs
+      47748442497 and 48941235629) but has never run locally: it needs
+      `cargo build --release -p kyubi`, which M6 did not build for want
+      of disk
+      ([testing-and-automation.md](docs/testing-and-automation.md#gating-dev-builds-only)).
+      Done when it has run locally once with its result recorded, or
+      testing-and-automation.md says the CI run stands for it.
 
-      Found 2026-12-07 while wiring the above: `find_panel` (`view.rs`)
-      still decides whether a full ref's view is the view of the panel
-      of its number, when `do --panel` and `snapshot --panel` resolve a
-      ref (the tree and the focus part look the focused panel up by its
-      bare number, which names no view). It is CT-5's view rule without
-      the focus. Specified 2026-12-07 by the verus-specifier as
-      `kyubi_core::ctl::find_panel`
-      ([verification.md §35](docs/verification.md#35-kyubi-ctls-decisions),
-      CT-12), in the frozen-spec commit "Freeze the spec of find_panel
-      (CT-12)": it takes the layout's panels as `PanelSeen` (number and
-      view) in the snapshot's order and the ref's number and named view
-      as parsed (EX-5, [Q155](docs/open-questions.md#for-the-user)), and
-      answers the place of the first panel of that number when the ref
-      names no view or names that panel's view, and otherwise none.
+- [ ] The parse of a `kyubi-ctl` ref (from "The automation endpoint and
+      `kyubi-ctl`", now under Done). `kyubi-ctl` splits a panel ref into
+      its number and view itself, under EX-5, and passes them parsed to
+      the core's `find_panel` (CT-12) and `focus_matches` (CT-5)
+      ([verification.md §35](docs/verification.md#35-kyubi-ctls-decisions)).
+      Whether the parse is the core's is
+      [Q155](docs/open-questions.md#for-the-user). Done when Q155 is
+      answered and, if the core is to parse, `kyubi-ctl` calls it and
+      keeps no parse of its own.
 
-      Proved 2026-12-07 by the verus-prover, without changing a
-      specification: the private `panel_numbered`, `find_panel` and
-      `lemma_ct12_a_ref_finds_the_panel_of_its_number_and_view`, with
-      `view_allows` and
-      `lemma_ct12_the_focus_matches_a_ref_that_finds_the_focused_panel`
-      confirmed as committed (ledger entry "kyubi-ctl's decisions (the
-      panel a ref names)", verified; the gate gave 3,168 verified, 0
-      errors).
-
-      Wired in the shell on 2026-12-07 (M6 R5-B): `kyubi-ctl`'s
-      `find_panel` lists the layout's panels (`layout_panels`, region by
-      region and each tree depth first, the order `panel_by_id` walks
-      them) as `PanelSeen`s, passes them with the parts
-      `panel_ref_parts` gives to the core's `find_panel`, takes the
-      panel at the place answered and keeps no comparison of its own.
-      `tests/decisions.rs` has the test of the rule (`ct12_`), and
-      `tests/ctl.rs`'s `snapshot --panel` and `do --panel` tests run the
-      wired lookup, a full ref with another view refused included; both
-      first run by CI with this change.
-
-      Left in `kyubi-ctl` and not specified: the parse of a ref (EX-5),
-      the lower-casing before `wait layout` (EX-3), the names `empty`
-      and `default` for what a call does not give, which answer each
-      `wait` condition reads (the unredacted snapshot for `text` and
-      `gone`), and the polling loop's timeout. Whether the ref's parse
-      is the core's is [Q155](docs/open-questions.md#for-the-user).
-
-      The two `kyubi-core` decisions the shell held or borrowed, the
-      reveal decision and the settle rule, are in the core since
-      2026-12-05 (under Done).
-      Done when an agent can launch a dev build against the harness,
-      open a room, send a message and read it back with `kyubi-ctl`
-      alone, and the release-artifact check proves the endpoint is
-      absent from release builds. Both halves hold in CI since
-      2026-12-07: the gui test
-      `gui::with_kyubi_ctl_alone_a_room_is_opened_and_a_message_read_back`
-      passed on Linux and Windows (master `2e75c6e`, run 47752327392)
-      and release-check.yml passed (run 47748442497). The item stays
-      open for what is left above, which later M6 tasks own.
+- [ ] kyubi's single-instance lock on `<data>` (from "The automation
+      endpoint and `kyubi-ctl`", now under Done).
+      [accounts-and-crypto.md](docs/accounts-and-crypto.md#store-configuration-with-many-accounts)
+      has kyubi take a single-instance lock on `<data>` at startup, so
+      two processes never sync one account, and `kyubi-ctl` is to judge
+      an instance alive from it
+      ([testing-and-automation.md](docs/testing-and-automation.md#shape),
+      Liveness). The lock is neither designed nor built (no code takes
+      it, 2026-12-12), so the bare scan counts an instance alive when
+      its endpoint answers `hello`
+      ([verification.md §35](docs/verification.md#35-kyubi-ctls-decisions)).
+      Done when kyubi takes the lock, a test shows a second process on
+      the same `<data>` refused, and `kyubi-ctl`'s liveness reads the
+      lock.
 
 - [ ] verify-heavy on Windows. CI's first run of `just verify-heavy`
       (2026-12-07, run 47910437402) checked kyubi-matrix's and
@@ -2365,10 +1973,6 @@ What is left:
       representations (drawn as text with markup removed now). A module
       row's text in the panel's snapshot (`RowSnap::text` is `None` for
       it). Done when each has its view test.
-
-- [ ] `AccountHooks::on_removed` is never called, because no account can
-      be removed yet. Done when account removal calls it for every
-      module.
 
 - [ ] Spaces: the rest of the module
   ([Spaces](docs/features-and-mscs.md#spaces)). Built 2026-12-03:
@@ -5691,7 +5295,11 @@ choices as `D`-records.
       stops at a failed step calls none. Evidence: the view test
       `a_removed_account_leaves_its_slot_and_every_module_hears_once`
       in `crates/kyubi-ui/src/workspace/removal_tests.rs`, with two
-      modules, each heard once (run by CI).
+      modules, each heard once (run by CI). Passed again on Linux and
+      Windows in ci.yml run 48952110096 (`ci/stack3` at `25c5314`, whose
+      tree master `67393e1` carries; every job passed, 2026-12-12). The
+      open copy of this item, left under Feature modules, was removed on
+      2026-12-12.
 
 - [x] Removing the registry entry of an account whose actor fails to
       start (from "Kyubi's state at rest", above).
@@ -5734,3 +5342,715 @@ choices as `D`-records.
       than 2.5 s past it), and the restore tests in
       `crates/kyubi-matrix/tests/restore.rs`, which now hand two seeds
       an account.
+
+- [x] The owner's 2026-12-03 answers that change verified components:
+      KS-35's `selectable` admits rows a module or the generic fallback
+      draws ([D55](docs/architecture.md#decision-records), Q129), and
+      KS-24's `needs_confirmation` has pin, unpin and report
+      `RowAction`s that ask first on a pooled row
+      ([D56](docs/architecture.md#decision-records), Q130). Built
+      2026-12-04: `RowKind::{Module, Fallback, Undrawn}` and
+      `RowAction::{Pin, Unpin, Report}` in `kyubi-core::key_pool`, and
+      `kyubi-core::renderer::fallback_kind` (RN-10), which says that the
+      fallback's hidden row is a row nothing draws; all verified (ledger
+      entry "Key-pool policy (D55 and D56) and the fallback row's
+      kind"). The timeline panel's selection and drawing go through
+      `row_actions::row_kind` and the core's `selectable`, so `j`/`k`
+      and view source reach poll rows and fallback rows (`kyubi-ui` test
+      `the_selection_reaches_module_and_fallback_rows`). The actor's own
+      refusals are gone: `PinCommand::{Pin, Unpin}` and `ReportCommand`
+      carry `confirmed`, which the actor passes to the core's
+      `needs_confirmation` (`kyubi_matrix::account::{pins, reporting}`),
+      and the timeline panel's pooled-row confirmation carries pin,
+      unpin and report as it carries reply (`row_actions::Act`). Left:
+      the actor's refusal of an unconfirmed pin, unpin or report of a
+      pooled row is tested by cases added to the T1a test
+      `e2ee::key_pool_decrypts_for_another_account_of_the_profile`,
+      which passed in CI's real tier (master `2e75c6e`'s CI run
+      47752327392, 2026-12-07), so that half of the condition holds; and
+      the owner's answer to [Q138](docs/open-questions.md#for-the-user)
+      on the unpin and the report of a sender. Built 2026-12-07 (M6
+      R1-C): a test drives the panel's confirmation for a pin, an unpin
+      and a report, `kyubi-ui`'s
+      `workspace::view_tests::pin_unpin_and_report_on_a_pooled_row_ask_first`
+      (compiled under `just quick`; CI's test job is its first run).
+      `polls::Vote` and `polls::End` given no row act on the panel's
+      selected row, in a thread panel on its thread, through the view
+      host's `place` (since 2026-12-06): `kyubi-feature-polls`'s
+      `confirm::actions_without_a_row_act_on_the_selection`, and the
+      host's answer for a timeline's selection and a thread panel's
+      thread in `kyubi-ui`'s
+      `workspace::view_tests::a_slash_command_runs_from_either_composer`.
+      Done when the T1a case has passed and a test drives the
+      confirmation.
+
+      Done 2026-12-12 (M6 R0), both halves of the done condition checked
+      in CI. The T1a case
+      `e2ee::key_pool_decrypts_for_another_account_of_the_profile`
+      passed in master `2e75c6e`'s run 47752327392 (2026-12-07) and
+      again in the `e2e` job of ci.yml run 48952110096 (`ci/stack3` at
+      `25c5314`, whose tree master `67393e1` carries; every job passed,
+      2026-12-12). The view test
+      `workspace::view_tests::pin_unpin_and_report_on_a_pooled_row_ask_first`
+      passed in that run's `test` jobs on Linux and Windows.
+      [Q138](docs/open-questions.md#for-the-user) stays open, under
+      "Answer the user-owned questions" in Decisions waiting on the
+      user.
+
+- [x] The accounts batch (M6 R4-C), specified on 2026-12-07 by the
+  verus-specifier, one frozen-spec commit for each part: the account
+  state's other edges (AS-9 to AS-15), account removal (ST-13 to ST-17),
+  cross-verifying own accounts (KV-9 to KV-12), profiles in the layout
+  (LT-44 to LT-46) and the marker position (MK-2 and MK-3). What the
+  verus-prover is to prove, and what the shell is to call, is in the
+  item of each part: "The account actor's next steps", "Removing an
+  account, and the marker colour after it", "Cross-verifying own
+  accounts, off by default" and "Profiles hold accounts". Done when the
+  gate passes on every part, each ledger entry has its prover's line and
+  outcome, and each function has its caller or an open item of its own.
+
+  State at the tip of the five commits (2026-12-07): the gate on
+  `kyubi-core` gives 3,328 verified and 20 errors, where it gave 3,259
+  and 0 before the batch. The errors are the body obligations of 19
+  items (Verus counts one loop apart from its function): two of AS-15,
+  one of ST-14, two of KV-9 and KV-10, nine of LT-44 to LT-46 and five
+  of MK-2 and MK-3. None is a well-formedness, trigger or API-safety
+  error. `kyubi-socks` verifies, and clippy and the erasure builds pass.
+  Two parts stand apart. The nine of LT-44 to LT-46 are used by nothing
+  else in the crate, so the rest can be proved and landed without them.
+  The five of MK-2 and MK-3 wait on the owner's answer to
+  [Q191](docs/open-questions.md#for-the-user). The batch added no
+  `AccountState` variant and changed no signature a shell crate calls,
+  so it builds without a shell change; `Layout::transfer`, which no
+  shell crate called, is private to the crate now. The readings the
+  owner is to confirm are gathered in the item "Review what the M6 R4-C
+  specifications read" under "Decisions waiting on the user".
+
+  Proved 2026-12-07 by the verus-prover (M6 R5-C), without changing a
+  specification function, a `requires` or an `ensures`: the two lemmas
+  of AS-15, the one of ST-14 and the two loops of KV-9 and KV-10, so the
+  account state's edges, the removal and cross-verification are
+  verified. The gate on `kyubi-core`, with these proofs and the markers'
+  in the tree, gave 3,342 verified and 9 errors, the nine items of the
+  layout's profiles. The marker position (MK-2, MK-3) was proved in a
+  commit of its own, and the nine items of the layout's profiles (LT-44
+  to LT-46) in a third, after which the gate gave 3,356 verified and 0
+  errors, and `kyubi-socks` 124 and 0. Left: CI's run on the pushed
+  commits, then this item moves to Done; the shell's part of each is in
+  the part's own item.
+
+  Done 2026-12-12 (M6 R0). The proofs are on master (`1e8d739`,
+  `661d186` and `ea932cc`); the ledger entries of AS-9 to AS-15, ST-13
+  to ST-17, KV-9 to KV-12, LT-44 to LT-46 and MK-2 and MK-3 have their
+  prover's lines; and the `verify` jobs passed on Linux and Windows in
+  ci.yml run 48952110096 (`ci/stack3` at `25c5314`, whose tree master
+  `67393e1` carries; every job passed, 2026-12-12). The shell's part of
+  each is open in the part's own item: "The account actor's next steps",
+  "Removing an account, and the marker colour after it",
+  "Cross-verifying own accounts, off by default" and "Profiles hold
+  accounts".
+
+- [x] The rest of "one a11y action per user-facing action" and "truthful
+      state" (ui-and-keyboard.md, Accessibility). Built 2026-12-07 (M6
+      R2-C), not yet run:
+      - `Status` nodes for sync and send state: a timeline panel's
+      `.sync` ("Account 1: syncing") in its heading line, the
+      navigator's `.sync` for the browsed account, and a pending or
+      failed row's `.row.<k>.send`; the labels keep the state too. -
+      `aria_keyshortcuts` from the binding in force
+      (`kyubi_ui::a11y::shortcut`, read from the element's panel):
+      rail markers (`1` to `9`), the copy-source button and palette
+      entries, which had shown action names through
+      `keystroke_text_for`. - Accessibility Click handlers (UIA
+      `Select`) on tabs, rail markers, space tabs, room entries,
+      timeline rows, settings rows and scope tabs. Each dispatches
+      `tab_group::ActivatePanel`, then `navigator::BrowseAccount`,
+      `navigator::ShowTab`, `navigator::Select`,
+      `timeline::SelectRow`, `settings_editor::Select` or
+      `settings_editor::SetTarget`. The new actions take arguments and
+      have no default binding, as `settings_editor::Select` has none.
+      View tests: `kyubi-ui` `workspace/select_tests.rs` (compiled,
+      not run here). - The contract test (`a11y::contract`, both
+      tiers) checks that every node with a selected state has Click
+      and that no shortcut is an action's name; the `a11y` tier checks
+      palette shortcuts against `kyubi-ctl actions` and presses a
+      setting; the GUI tier checks the sync `Status` nodes and the
+      rail markers' shortcuts, and presses a rail marker and a space
+      tab of the unfocused navigator. A row's handler is reached by
+      AT-SPI's `click` only: UIA gives an `Article` no SelectionItem
+      or Invoke ([Q165](docs/open-questions.md#for-the-user)). Left:
+      green runs of the `a11y` tier and of `gui-linux` and
+      `gui-windows`, and of `just test-ui` for the view tests. Which
+      bound elements carry a shortcut is listed by hand in
+      `select.rs`'s `FrameKeys`; the contract test cannot tell an
+      unbound action from a missing shortcut on an element other than
+      a palette entry or a rail marker.
+
+      Done 2026-12-12 (M6 R0): every run its "Left" names is green. In
+      ci.yml run 48952110096 (`ci/stack3` at `25c5314`, whose tree
+      master `67393e1` carries; every job passed, 2026-12-12),
+      `gui-linux` and `gui-windows` passed
+      `gui::two_accounts_send_read_and_pool_keys_in_their_own_panels`,
+      which runs the GUI tier's checks of this item
+      (`accessibility_contract` in `kyubi-e2e/tests/gui.rs`, and
+      `selecting_through_the_os_tree` on Windows), and the `test` jobs
+      on Linux and Windows passed the `kyubi-ui` view tests that `just
+      test-ui` runs, `workspace::select_tests` among them. a11y-linux
+      run 48952110097 (the same commit) and master `67393e1`'s run
+      48954330319 passed
+      `a11y::every_view_meets_the_accessibility_contract`. The hand-kept
+      `FrameKeys` list is a recorded limit, not open work.
+
+- [x] Widen the contract test. The 2026-12-03 patch was never run and
+      was lost; it was rewritten on 2026-12-07 (M6 R2-C), not yet run.
+      The `a11y` tier's contract test (`kyubi-e2e/tests/a11y.rs`) now
+      reads which-key's hints while `space` is pending, and checks that
+      after `settings_editor::SelectNext` the dump's
+      `active_descendant_focus` is the node of the setting the snapshot
+      reports selected (matched by element name, `setting-<p>-<i>`). The
+      GUI tier (`gui.rs`, `accessibility_contract`) runs the same check,
+      `a11y::contract`, over two timelines, the navigator with entries
+      and the composers, after counting them in the tree; CI's
+      `gui-linux` job now starts the AT-SPI bus for it. Left: a green
+      run of the `a11y` tier (a11y-linux.yml, or by hand on Windows) and
+      of `gui-linux` and `gui-windows`, and the active-descendant result
+      it prints (`active_descendant_focus is ...`). Until then the
+      active-descendant wiring is unverified: the only dump read, on
+      2026-12-03, had `active_descendant_focus: null`, with no selection
+      made.
+
+      Done 2026-12-12 (M6 R0). a11y-linux run 48952110097 (`ci/stack3`
+      at `25c5314`, the tree of master `67393e1`), master `67393e1`'s
+      run 48954330319 and master `0bbd474`'s run 48941235509 passed
+      `a11y::every_view_meets_the_accessibility_contract`. That test
+      fails when there is no active descendant after
+      `settings_editor::SelectNext` or when it names another setting
+      than the selected one
+      (`active_descendant_is_the_selected_setting`,
+      `kyubi-e2e/tests/a11y.rs`), so the wiring held. nextest prints a
+      test's output only when it fails, so the printed
+      `active_descendant_focus is ...` line is not in the log: the
+      passing test is the evidence. The GUI tier's run of the same check
+      passed in `gui-linux` and `gui-windows` of ci.yml run 48952110096.
+
+- [x] CI as the gate before master
+      ([D72](docs/architecture.md#decision-records),
+      [testing-and-automation.md](docs/testing-and-automation.md#ci-as-the-gate)).
+      Built locally on 2026-12-06 and not yet run: ci.yml and the
+      path-filtered workflows on `ci/**`, the `gate` job, the gui tier
+      under Xvfb in the `gui-linux` job, the `gui-windows` job (the
+      Windows automation build as an artifact, then the gui tier in
+      WSL2), `just quick` (measured), `just ctl-fetch` and
+      `just e2e-up --fetched` (tested from a local directory only), and
+      AGENTS.md's landing steps. The session that built them could not
+      push. The changes to `gui.rs` (window mode, screenshots by
+      platform) and to `fixture reset` (relaunching in the noted window
+      mode) are compiled but have not run on any platform.
+
+      Run since 2026-12-07 (checked with `gh run view` that day): the
+      first `ci/*` run, 47721849142 on `ci/ci-gate`, passed every job,
+      and its commit `2e85763` landed on master (run 47725510267,
+      green); `ci/s6a` and `ci/prove9` landed the same way, `ci/prove9`
+      after one failed run (47748643840: two `unused_qualifications`
+      warnings in `kyubi-ui`'s view tests failed every build job, fixed
+      in `2e75c6e`). Every job of master `2e75c6e`'s run 47752327392
+      passed, both gui jobs included, so `gui.rs`'s window modes and
+      `fixture reset` have run on Linux and Windows. `gui-linux` passed
+      on every run whose build compiled, which answered
+      [Q100](docs/open-questions.md#settled-by-a-test-or-prototype), and
+      it is in `gate`'s `needs` since 2026-12-07 (M6 R1-B). `gui-windows`
+      passed on the same runs (six). The rulesets API returns an empty
+      list and master has no branch protection (2026-12-07).
+
+      Left: the Windows gui trial's result (keep it and add it to
+      `gate`'s `needs`, or drop the tier and keep the build), which
+      waits on the owner; CI's `e2e` job skips the tor tier for want of
+      a tor runtime (`no-tor-runtime`), so install it there or say why
+      not; `just ctl-fetch` end to end against a real artifact; the
+      four-push probe of a ruleset on a throwaway branch, then the
+      master ruleset turned on or the reason it stays off recorded. Done
+      when a commit has landed through a `ci/*` branch with every run
+      green and the ruleset's state is recorded with its evidence.
+
+      Done 2026-12-12 (M6 R0). The done condition holds: commits land
+      through `ci/*` with every run green (since 2026-12-07; under D76
+      the run before origin/master, such as ci.yml run 48952110096 on
+      `ci/stack3` for master `67393e1`, every job green on 2026-12-12),
+      and the ruleset's state is recorded with its evidence in
+      [testing-and-automation.md](docs/testing-and-automation.md#ci-as-the-gate)
+      (never turned on; under squash merges it would need the check
+      matched some other way). What "Left" names is open in items of its
+      own: "Keep the trial `gui-windows` job or drop it" and "Whether
+      master gets a ruleset under D76" (Decisions waiting on the user),
+      and "The tor tier in CI" and "`just ctl-fetch` end to end"
+      (Workspace).
+
+- [x] The automation endpoint and `kyubi-ctl` (D25, D26). Built (M1 to
+      M3): `kyubi-automation` serves `hello`, `actions`, `do`, `keys`,
+      `snapshot`, `screenshot` and `shutdown` on an owner-only named
+      pipe behind the core's gate (AG-1 to AG-4), with the owner-only
+      ACL from `kyubi-platform` (D35); `kyubi-ctl` has those subcommands
+      plus `launch` (`--fixture`, `--fixture-file`, `--window`),
+      `fixture login`, `peer send|wait`, `type`, `wait idle|text` and
+      `logs` (`--since`, `--show`); the snapshot carries the view models
+      (navigator, timeline rows with their account label, draft length,
+      accounts), with text redacted to a length marker unless
+      `--unredacted` in a fixture automation session. `do` and
+      `screenshot` draw a frame first, because GPUI routes actions and
+      rasterizes from the last frame drawn (found 2026-11-30). Built in
+      M6 (2026-12-03): `--data-root`; session recordings under
+      `target/kyubi-ctl/sessions/` and `replay` (volatile fields
+      ignored); `find`; `snapshot --format aria` and `--panel`; the
+      stale-build check (`just automation-build` writes a SHA-256
+      sidecar, `launch` notes it in the root, and every later call adds
+      `stale_build: true` when they differ, rather than comparing
+      `hello`'s `build_id`, which is the same for every build); the idle
+      engine (the app answers `idle` after drawing a frame, and
+      `kyubi-ctl`'s settle rule waits for busy 0 and both revisions
+      still for the quiet period; `do`, `keys` and `type` settle through
+      it, with `--no-settle`, `--timeout` and `SettleTimeout`, in place
+      of the fixed 150 ms); `fixture load` (a check of the seeded
+      scenario, not a seeder) and `fixture reset`; peer state (session
+      and crypto store per peer in `<root>/peers/<role>/` under a lock,
+      `Busy`) and `peer react`; the Unix peer-credential check
+      (`peer_creds().euid()` against the owner of the 0700 automation
+      directory, under `cfg(unix)`, with a test only Linux CI compiles);
+      `screenshot` refused outside a fixture automation session; the
+      [app-automation skill](.agents/skills/app-automation/SKILL.md) and
+      its companion [kyubi-ctl.md](docs/implementation/kyubi-ctl.md).
+      Tested: `crates/kyubi-ctl/tests/ctl.rs` runs the binary against a
+      fake endpoint (usage errors, `--data-root`, ASCII output, `aria`,
+      `find`, `--panel`, recording and `replay`, `stale_build`), and the
+      settle rule has unit tests. Run once by hand against the live,
+      minimized window on the `empty` fixture (2026-12-03): `do` with
+      and without `--no-settle`, `keys`, `wait idle`, `snapshot --format
+      aria` and `--panel`, `find`, `screenshot`, `fixture reset`, and a
+      `replay` of that session's recording against the reset instance,
+      whose 11 steps all matched. Built in M6 (2026-12-06, protocol
+      7): `{revision, frame}` on every
+      answer from the app; `actions` with argument schemas, bindings,
+      `available`, `--available`, `--filter` and a name; `do --panel`;
+      `snapshot --root`, `--depth` and `--only tree|layout|focus`;
+      `wait gone|focus|layout|action|account|revision`; `--pid`,
+      `KYUBI_DATA_ROOT` and the bare scan with `AmbiguousInstance`;
+      `just ctl` and `just dev-run`. Tested: `tests/ctl.rs` against the
+      fake endpoint, and two T1b tests in `kyubi-e2e/tests/gui.rs` that
+      launch a dev build against the harness, open `general`, send a
+      message and read it back with `kyubi-ctl` alone, with `fixture
+      load`, `peer send`, `peer react`, the peer store, every new
+      subcommand, and on `empty` a `replay` against a reset instance.
+      Left: `fixture load` as a seeder (only the `default` scenario
+      exists, and the registration token it would need is in the
+      fixture file `just e2e-up` writes, so the check it is now covers
+      the one scenario); `fixture remove` against the live window (built
+      2026-12-07 and tested against a fake endpoint, `tests/ctl.rs`); a
+      live run of `peer verify` (built 2026-12-07, R8-A, as
+      `peer <role> verify <room> [<other role>]`, through
+      `kyubi_e2e_peer::verify`) against the verification panel, which
+      waits for CI's automation build of the commit (R18-A); the
+      release-artifact check's local binary scan, which needs
+      `cargo build --release -p kyubi`, not run in M6 for want of disk
+      beside the other builds. Its CI run passed on 2026-12-07
+      (release-check.yml run 47748442497 on master `deeab56`, Linux
+      and Windows): the release graph holds no dev crate or feature,
+      the release binary lacks the sentinel, and the automation
+      binary, the positive control, has it. The bare scan's liveness
+      asks the
+      endpoint for `hello`, until the single-instance lock is designed.
+      The decisions `kyubi-ctl` makes over plain data are the core's by
+      D15. Specified 2026-12-07 as `kyubi-core::ctl`
+      ([verification.md §35](docs/verification.md#35-kyubi-ctls-decisions),
+      CT-1 to CT-11), in the frozen-spec commit "Freeze the spec of
+      kyubi-ctl's decisions": where a call's root comes from
+      (`root_source`), which discovery file of a root it uses under
+      `--pid` (`discovery_choice`), what the scan chooses
+      (`scan_choice`: one live root, `NoInstance` or
+      `AmbiguousInstance`), the `wait` conditions (`text_present`,
+      `text_gone`, `focus_matches`, `account_in_state`,
+      `revision_reached`, `text_contains`, `action_available`) and the
+      open dialogs with `blocking` (`open_dialogs`). `kyubi-ctl` calls
+      each of them since 2026-12-07.
+
+      Proved 2026-12-07 by the verus-prover, without changing a
+      specification: the thirteen functions the frozen spec left
+      failing (`discovery_choice`, `scan_choice`, `text_present`,
+      `names_account`, `account_in_state`, `occurs_at`,
+      `text_contains`, `action_available`, `open_dialogs` and the
+      lemmas of CT-2, CT-3, CT-8 and CT-10), with the twelve Verus
+      accepted as committed confirmed by the same gate run (3,097
+      verified, 0 errors; ledger entry "kyubi-ctl's decisions",
+      verified).
+
+      Wired in the shell on 2026-12-07 (`kyubi-ctl`'s `main.rs` and
+      `view.rs`): `resolve_root` reports the flags, whether the
+      subcommand is `launch` and the variable (unset, empty or a value)
+      to `root_source` and takes the path of the source it answers, with
+      the two refusals as usage errors (the `launch` arm of `run` no
+      longer refuses `--data-root` itself; clap still refuses
+      `--data-root` beside `--fixture` or `--instance` before the core
+      is asked); `discover` passes every discovery file it read, as
+      (pid, started_at), to `discovery_choice` and takes the one it
+      names; `scan_roots` sorts the roots, reports each as
+      `NoDiscovery`, `Silent` or `Answered` to `scan_choice` and uses,
+      or names as candidates, the roots it answers; each arm of `wait`
+      passes what it read to its function (every string of the
+      unredacted snapshot; the focus with the view of the panel of the
+      focused number and the ref as parsed, by the parse `find_panel`
+      uses; the accounts' refs and states with the argument as given;
+      the revision; the layout part's ARIA text and the pattern, both in
+      lower case; the action list); and `focus_part` passes the tree's
+      nodes in document order, each with whether a panel's node stands
+      above it, to `open_dialogs` and prints the dialogs it names and
+      its `blocking`. None of these arms and functions compares for
+      itself. `tests/decisions.rs` (ten tests) and `tests/ctl.rs`
+      (seventeen) passed in CI on Linux and Windows (master `2e75c6e`'s CI run 47752327392, 2026-12-07).
+      Since 2026-12-07 (M6 R5-B) the fake endpoint of `tests/ctl.rs`
+      can serve the timeline with its send-as confirmation open, and
+      `the_focus_part_names_an_open_dialog_and_blocks` checks that the
+      focus part names that dialog with its panel's ref, role and name
+      and gives `blocking: true`; first run by CI.
+
+      Found 2026-12-07 while wiring the above: `find_panel` (`view.rs`)
+      still decides whether a full ref's view is the view of the panel
+      of its number, when `do --panel` and `snapshot --panel` resolve a
+      ref (the tree and the focus part look the focused panel up by its
+      bare number, which names no view). It is CT-5's view rule without
+      the focus. Specified 2026-12-07 by the verus-specifier as
+      `kyubi_core::ctl::find_panel`
+      ([verification.md §35](docs/verification.md#35-kyubi-ctls-decisions),
+      CT-12), in the frozen-spec commit "Freeze the spec of find_panel
+      (CT-12)": it takes the layout's panels as `PanelSeen` (number and
+      view) in the snapshot's order and the ref's number and named view
+      as parsed (EX-5, [Q155](docs/open-questions.md#for-the-user)), and
+      answers the place of the first panel of that number when the ref
+      names no view or names that panel's view, and otherwise none.
+
+      Proved 2026-12-07 by the verus-prover, without changing a
+      specification: the private `panel_numbered`, `find_panel` and
+      `lemma_ct12_a_ref_finds_the_panel_of_its_number_and_view`, with
+      `view_allows` and
+      `lemma_ct12_the_focus_matches_a_ref_that_finds_the_focused_panel`
+      confirmed as committed (ledger entry "kyubi-ctl's decisions (the
+      panel a ref names)", verified; the gate gave 3,168 verified, 0
+      errors).
+
+      Wired in the shell on 2026-12-07 (M6 R5-B): `kyubi-ctl`'s
+      `find_panel` lists the layout's panels (`layout_panels`, region by
+      region and each tree depth first, the order `panel_by_id` walks
+      them) as `PanelSeen`s, passes them with the parts
+      `panel_ref_parts` gives to the core's `find_panel`, takes the
+      panel at the place answered and keeps no comparison of its own.
+      `tests/decisions.rs` has the test of the rule (`ct12_`), and
+      `tests/ctl.rs`'s `snapshot --panel` and `do --panel` tests run the
+      wired lookup, a full ref with another view refused included; both
+      first run by CI with this change.
+
+      Left in `kyubi-ctl` and not specified: the parse of a ref (EX-5),
+      the lower-casing before `wait layout` (EX-3), the names `empty`
+      and `default` for what a call does not give, which answer each
+      `wait` condition reads (the unredacted snapshot for `text` and
+      `gone`), and the polling loop's timeout. Whether the ref's parse
+      is the core's is [Q155](docs/open-questions.md#for-the-user).
+
+      The two `kyubi-core` decisions the shell held or borrowed, the
+      reveal decision and the settle rule, are in the core since
+      2026-12-05 (under Done).
+      Done when an agent can launch a dev build against the harness,
+      open a room, send a message and read it back with `kyubi-ctl`
+      alone, and the release-artifact check proves the endpoint is
+      absent from release builds. Both halves hold in CI since
+      2026-12-07: the gui test
+      `gui::with_kyubi_ctl_alone_a_room_is_opened_and_a_message_read_back`
+      passed on Linux and Windows (master `2e75c6e`, run 47752327392)
+      and release-check.yml passed (run 47748442497). The item stays
+      open for what is left above, which later M6 tasks own.
+
+      Done 2026-12-12 (M6 R0). Both halves of the done condition hold,
+      again on 2026-12-12: in ci.yml run 48952110096 (`ci/stack3` at
+      `25c5314`, whose tree master `67393e1` carries; every job passed),
+      `gui::with_kyubi_ctl_alone_a_room_is_opened_and_a_message_read_back`
+      passed in `gui-linux` and `gui-windows`, and release-check.yml run
+      48941235629 (master `0bbd474`) passed. What "Left" names is open
+      elsewhere: `fixture remove` against the live window in "Removing
+      an account, and the marker colour after it"; "`kyubi-ctl fixture
+      load` as a seeder", "A live run of `kyubi-ctl peer verify`", "The
+      release-artifact check's local run", "The parse of a `kyubi-ctl`
+      ref" (Q155) and "kyubi's single-instance lock on `<data>`" under
+      Testing and automation. The rest of what `kyubi-ctl` decides
+      outside the core (EX-3's lower-casing, the names `empty` and
+      `default`, which answer each `wait` reads, the polling's interval
+      and timeout) is recorded under "Not proved" in [verification.md
+      §35](docs/verification.md#35-kyubi-ctls-decisions), not open work.
+
+- [x] The privacy-and-security batch of that list (M6 R2-B), specified on
+  2026-12-07 by the verus-specifier, one frozen-spec commit for each
+  part. Each part says what the verus-prover is to prove, without
+  changing a specification function, a `requires` or an `ensures` (loop
+  invariants, `decreases` clauses, proof bodies and private helpers
+  change none), and what the shell is to call. Done when the gate passes
+  on every part, each ledger entry has its prover's line and outcome,
+  and each function has its caller or an open item of its own.
+
+  State at the tip of the six commits (2026-12-07): the gate on
+  `kyubi-core` gives 3,136 verified and 27 errors, where it gave 3,097
+  and 0 before the batch. The errors are the body obligations of the 22
+  items the parts below name (Verus counts a loop apart from its
+  function), none of them a well-formedness, trigger or API-safety
+  error. `kyubi-socks` verifies, and clippy and the erasure builds pass.
+  The readings the owner is to confirm are gathered in the item "Review
+  what the M6 R2-B specifications read" under "Decisions waiting on the
+  user".
+
+  Proved 2026-12-07 by the verus-prover (M6 R3-B), without changing a
+  specification function, a `requires` or an `ensures`: every item the
+  parts below leave to it, so ST-11, ST-12, ID-15, EG-21, EG-22 and
+  AT-10, AT-13, AT-15, AT-17, AT-18 and AT-19 are proved, and ID-11
+  again under ID-15's encoding. The gate on `kyubi-core`, run in the
+  prover's worktree, gave 3,207 verified and 27 errors at the tip of the
+  six commits and 3,259 verified and 0 errors with the proofs. The
+  figures above most likely come from a base without CT-12, RL-20 and
+  the timeline list, whose specifications and proofs take master from
+  3,097 to 3,168 verified: the batch adds 39 to either base (inferred
+  from the counts, not checked by a run on that base). What is left is
+  the shell's part of each, below.
+
+  - The Unix mode
+    ([verification.md §20](docs/verification.md#20-storage-decisions),
+    ST-11 and ST-12; ledger entry "Storage decisions (the Unix mode)";
+    commit "Freeze the spec of ST-11 and ST-12").
+    - For the verus-prover: `mode_acceptable`,
+      `lemma_st11_only_the_owner_gets_in` and
+      `lemma_st12_only_six_bits_are_read` in `kyubi-core::storage` fail,
+      each on a postcondition that relates two masks of one number.
+      `mode_refusals` verifies as committed. Proved 2026-12-07, through
+      a private lemma of `bit_vector` assertions about the masks.
+    - For the shell: the startup check of
+      [File permissions](docs/privacy-and-security.md#file-permissions)
+      is not built. On Unix it reads `st_mode` of `<config>`, `<data>`,
+      `<cache>` and each store's directory, asks `mode_acceptable`,
+      refuses to open the store when the answer is no and says why from
+      `mode_refusals`; the shell compares no bit itself. The test
+      `st11_` in `kyubi-matrix`'s `tests/storage.rs` runs first in CI.
+      Whether the check also reads the owner is
+      [Q159](docs/open-questions.md#for-the-user).
+  - The `matrix:` writer's encoding
+    ([verification.md §4](docs/verification.md#4-matrix-identifier-and-uri-parsers),
+    ID-15; ledger entry "Matrix identifier and URI parsers (the
+    `matrix:` writer takes ruma's encoding)"; commit "Freeze the spec of
+    ID-15").
+    - For the verus-prover: `lemma_id15_format_writes_what_ruma_writes`
+      in `kyubi-core::ids::uri` fails, on its body alone. `format`, its
+      helpers and `lemma_id11_uri_round_trip` verify as committed, under
+      the specifier's renaming of the round trip's private helpers from
+      the old encoder to `to_encode`; run the gate, and trim what the
+      renaming left that the proofs do not need. Proved 2026-12-07: the
+      lemma, with one extensional assertion for each shape of the text
+      (the two actions share one). Trimmed: the wrapper
+      `lemma_encoded_has_no_stops` (its callers call
+      `lemma_to_encode_bytes`), an assertion that repeated
+      `lemma_read_via_item`'s postcondition, and two unused bindings and
+      a `match` in `lemma_format_shape`.
+    - For the shell: nothing calls `format` yet. A `matrix:` URI kyubi
+      writes, when something does, comes from `format` alone. The tests
+      `id15_` in `kyubi-matrix`'s `tests/matrix_to.rs` compare it with
+      ruma's `MatrixUri` and run first in CI.
+  - Detection as an input of the account policy
+    ([verification.md §13](docs/verification.md#account-policy-and-accepted-urls),
+    NP-9; ledger entry "Network decisions (detection as an input of the
+    account policy)"; commit "Freeze the spec of NP-9").
+    - For the verus-prover: nothing fails. `policy_check`,
+      `env_in_force`, `lemma_np9_detection_off_is_a_plain_system` and
+      `lemma_sr15_tor_is_required_on_the_system_in_force` verify as
+      committed; run the gate and add the prover's line. Done
+      2026-12-07: the gate confirmed them, and the ledger entry has the
+      prover's line.
+    - For the shell: built 2026-12-07 (M6 R4-A). The binary resolves
+      `network.tor.detect_environment` of the application scope at
+      startup (`resolved_detect_environment` in `kyubi`'s `main.rs`,
+      which refuses the start when it does not resolve, as for
+      `network.direct.ipv4_only`), the account manager takes it through
+      `with_detect_environment`, and `ClientSpec::detect_environment`
+      carries it to the one `policy_check` call in
+      `kyubi_matrix::account`. Tested, by CI's run of the commit:
+      `np9_build_client_reads_detection_from_its_setting` in
+      `kyubi-matrix`'s `tests/account.rs` (a `tor` account on Tails
+      refused as Tor over Tor with detection on, and admitted with it
+      off, failing only for want of its Tor lease) and
+      `the_detect_environment_setting_resolves` in `main.rs`; the tests
+      `np9_` in `tests/policy.rs` run first. Left: onboarding is to ask
+      `env_in_force` before it prefills a new `tor-external` account's
+      endpoint or preselects a policy, and no onboarding form exists
+      yet. Done when it does and a view test shows the Tails
+      preselection made with detection on and not with it off.
+  - Isolated slots, ICE servers, previews and media
+    ([verification.md §13](docs/verification.md#isolated-slots), EG-21
+    to EG-24; ledger entry "Network decisions (isolated slots, ICE
+    servers, previews and media)"; commit "Freeze the spec of EG-21 to
+    EG-24").
+    - For the verus-prover: seven items of `kyubi-core::egress` fail,
+      each on body obligations alone (a loop with a `decreases` and no
+      invariant, lemmas with empty bodies): `isolated_slot`,
+      `lemma_eg21_the_slot_of_an_account_and_a_host`,
+      `lemma_eg21_a_slot_serves_one_account_and_one_host` and
+      `lemma_eg21_an_opened_slot_is_reused` in `egress/slots.rs`;
+      `ice_kept`, `lemma_eg22_only_tls_and_tcp_relays_are_kept` and
+      `lemma_eg22_the_kept_uris_are_those_that_pass` in `egress/ice.rs`.
+      `slot_serves`, `ice_keeps`, and all of `egress/media.rs`
+      (`preview_requested`, `media_loads` and the lemmas of EG-23 and
+      EG-24) verify as committed. Proved 2026-12-07: both loops got
+      invariants, and the lemmas private helpers by induction over the
+      list's first `count` items.
+    - For the shell, isolated slots (`kyubi-net`): the route
+      `Tor(PerDestination)` is refused as not wired. When it is built,
+      `kyubi-net` keeps one list of the isolated slots it has opened or
+      is opening, asks `isolated_slot` before every request under such a
+      permit and acts on the answer before any await: on `Open` it adds
+      the entry at once, with the ID and credentials it drew, and
+      registers the slot as `per_destination`; on `Reuse` it takes the
+      slot of that ID; a request on a slot still being registered waits
+      and fails when the registration fails or the slot is gone, and
+      never goes out on another slot; an entry leaves the list when its
+      registration failed and when the view that needed it closes. Done
+      when a test shows two requests for one pair made together on one
+      slot, a second host on another, and a failed registration that
+      leaves no entry.
+    - For the shell, ICE servers: no calls module exists
+      ([Calls](docs/privacy-and-security.md#calls)). One that is written
+      splits each ICE server URI into its scheme and `transport` value,
+      asks `ice_kept` and hands libwebrtc the URIs at the places it
+      names and no other.
+    - For the shell, previews and media (`kyubi-matrix`, `kyubi-ui`):
+      nothing requests a URL preview, and media is fetched without
+      asking. The one call site of `Media::get_media_preview` asks
+      `preview_requested` first, with what reading
+      `privacy.url_previews.server` gave and the room's encryption state
+      as the SDK reports it. Every fetch of a media item or an avatar
+      asks `media_loads` first, with what reading
+      `privacy.media.autoload` gave, the two homeserver settings as
+      SR-19 resolves them, the room's join rule, the account's
+      membership of the room the item is shown in and whether the user
+      clicked the item. Done when a view test shows an invite's avatar
+      and a room preview's media waiting for a click under the default,
+      and a T1a test shows no `/preview_url` request in an encrypted
+      room with the setting on.
+    - The tests `eg21_` and `eg22_` in `kyubi-net`'s `tests/slots.rs`
+      and `eg23_` and `eg24_` in `kyubi-matrix`'s `tests/media.rs` run
+      first in CI. Whether media of other servers, and items of no room,
+      should load is [Q160](docs/open-questions.md#for-the-user).
+  - The attachment processing step
+    ([verification.md §17](docs/verification.md#17-attachment-decisions),
+    AT-9 to AT-17; ledger entry "Attachment decisions (the processing
+    step)"; commit "Freeze the spec of AT-9 to AT-17").
+    - For the verus-prover: seven items of `kyubi-core::attachment`
+      fail, each on body obligations alone:
+      `lemma_at10_an_unprocessed_item_gets_the_permits_answer` in
+      `attachment/action.rs`; `starts_with`, `kept_places`,
+      `lemma_at15_nothing_after_the_end_is_written` and
+      `lemma_at13_only_the_alpha_and_animation_flags_stay` in
+      `attachment/keep.rs`; `orientation_exif` and
+      `orientation_of_block` in `attachment/orient.rs`. The other
+      functions and lemmas of the three files verify as committed.
+      Proved 2026-12-07: loop invariants, private helpers for AT-15 by
+      induction, `bit_vector` assertions for AT-13, and a witness among
+      the findings for AT-10.
+    - For the shell (`kyubi-media`): built 2026-12-07 (M6 R4-A), as
+      `kyubi_media::process`, with the tests in `tests/pipeline.rs`,
+      which run in CI. What it does, against the paragraph below: it
+      sniffs, parses with the real parsers into an `Inventory`
+      (`src/inventory.rs`), asks `attachment_action` and does what it
+      answers. `Strip` of a JPEG, PNG, WebP or GIF image lists the
+      file's parts in order (kyubi's own JPEG and GIF walks, img-parts'
+      PNG and WebP chunks, the chunks inside each `ANMF` frame), asks
+      the four verdicts, `kept_places` and `webp_flags`, and inserts
+      `orientation_block`'s block through img-parts; `Strip` of audio
+      removes the tags `lofty` reads. The re-parse of what it wrote is
+      the inventory handed on, and leaves out exactly an EXIF block
+      `orientation_of_block` recognises. A part a keep list drops is a
+      finding of the item as given
+      ([Q187](docs/open-questions.md#for-the-user)), and a type with no
+      parser counts as failed
+      ([Q186](docs/open-questions.md#for-the-user)). Tested:
+      `a_stripped_jpeg_with_an_orientation_passes_the_permit` (the
+      clause below), and PNG, animated GIF, WebP, audio, text, WebM, PDF
+      and ZIP items. Left: `ReEncode` decodes, orients and converts to
+      sRGB (`decode::prepare`) and then returns `MediaError::Undecided`,
+      since the size and the output format have no core decision
+      (below), and `decode::encode` takes both from its caller; once
+      they exist, the JPEG it writes carries a JFIF segment the re-parse
+      lists (Q187). `ReEncode` of HEIC or AVIF and `Strip` of video
+      return `MediaError::FfmpegNotBuilt` (the HEIC and AVIF item under
+      Workspace). The corpus test of section 17's row runs through the
+      real parsers since 2026-12-07 (M6 R5-A, `tests/corpus.rs`): 20
+      files that ffmpeg, ExifTool and Python's zipfile wrote with
+      made-up metadata (`scripts/media-corpus.sh`), first run by CI.
+      `kyubi_media::Prepared` is the processed item the send permit's
+      `item` names: only a run of the step builds one, so the inventory
+      the permit reads and the bytes uploaded come from the same run. As
+      specified: the processing step sniffs an item, parses it into an
+      `Inventory` and asks `attachment_action`, then does what it
+      answers and nothing else. For `Strip` of an image it lists the
+      file's parts in order, asks `jpeg_verdict`, `png_verdict`,
+      `webp_verdict` (also of the chunks inside an animation frame) or
+      `gif_verdict` for each, asks `kept_places` which to write, and for
+      a WebP file writes the `VP8X` flags `webp_flags` gives. For
+      `ReEncode` it applies the transform `orientation_transform` names;
+      for `Strip` it inserts the block `orientation_block` gives, when
+      it gives one. The independent re-parse leaves an EXIF block that
+      `orientation_of_block` recognises out of the inventory it hands
+      `attachment_permit`, and lists every other as a finding. It
+      compares no marker, chunk type, flag or tag value itself. Done
+      when the corpus test of section 17's row runs through the real
+      parsers and a test shows a stripped JPEG with an orientation
+      passing the permit with no finding.
+    - For the verus-specifier, found while writing these: two decisions
+      of the image pipeline have no core function. The size an image is
+      scaled to, from its width and height,
+      `privacy.attachments.max_dimension` and whether original quality
+      was asked for, with the rounding; and whether the output is JPEG
+      or PNG, from whether the image has alpha. Until they are specified
+      `kyubi-media` does not decide them: its re-encode stops with
+      `MediaError::Undecided` (2026-12-07).
+    - The tests of `kyubi-media`'s `tests/processing.rs` run first in
+      CI. Three readings of the action are
+      [Q161](docs/open-questions.md#for-the-user).
+  - The saved-file name
+    ([verification.md §17](docs/verification.md#17-attachment-decisions),
+    AT-18 and AT-19; ledger entry "Attachment decisions (the saved-file
+    name)"; commit "Freeze the spec of AT-18 and AT-19").
+    - For the verus-prover: four items of
+      `kyubi-core::attachment::saved` fail, each on body obligations
+      alone: `trimmed_len`, `saved_name`,
+      `lemma_at18_the_extension_is_the_sniffed_types` and
+      `lemma_at19_never_a_name_the_shell_interprets`.
+      `shell_interpreted` verifies as committed. vstd's
+      `encode_utf8_concat` gives the bytes of an appended extension.
+      Proved 2026-12-07, by the cases the specifier read: every answer
+      ends in a full stop and an allow-list extension or in `.bin`,
+      whose last two bytes end none of the six extensions. `network`
+      gained a crate-private lemma, `lemma_ends_folded`, that states
+      `ends_folded`'s definition for proofs outside `network`, which do
+      not see its body.
+    - For the shell: no "Save as" exists. When it does, the save dialog
+      pre-fills what `saved_name` answers for the type sniffed from the
+      file's bytes and the name the event carries, and the shell
+      compares no extension itself. The tests of `kyubi-media`'s
+      `tests/saved.rs` run first in CI. Which further extensions the
+      shell interprets, and whether the rest of the name is cleaned, are
+      [Q162](docs/open-questions.md#for-the-user).
+
+  Done 2026-12-12 (M6 R0). The gate passes on every part: the proofs are
+  `747f493`, and the `verify` jobs passed on Linux and Windows in ci.yml
+  run 48952110096 (`ci/stack3` at `25c5314`, whose tree master `67393e1`
+  carries; every job passed, 2026-12-12). Each ledger entry has its
+  prover's line, and each function has its caller or an open item of its
+  own. NP-9's `policy_check` and the processing step are called
+  (`kyubi-matrix`'s account client, `kyubi_media::process`), and the
+  `st11_`, `id15_`, `np9_`, `eg21_` to `eg24_` tests and `kyubi-media`'s
+  `processing::` and `saved::` tests passed in that run. Open in items
+  of their own under Verified core: "The Unix startup check of file
+  modes", "Previews and media ask the core first", "Isolated slots for
+  the per-destination Tor route", "ICE servers from `ice_kept`", "The
+  saved-file name in a "Save as" dialog", "Onboarding asks
+  `env_in_force`" and "The size and format of a re-encoded image, for
+  the verus-specifier". `format`'s caller (ID-15) is open in "Matrix
+  links in the shell".
