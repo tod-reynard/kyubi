@@ -339,12 +339,23 @@ What M6 built is under Done. What is left of the rules in
 [ui-and-keyboard.md](docs/ui-and-keyboard.md#accessibility):
 
 - [ ] Split dividers as `Splitter`s with `aria_numeric_value` (the
-      weight as a percentage) and Increment and Decrement. The core edit
-      exists (`Layout::resize(split, child, delta)`), but D25 needs a
-      named action for one divider, with arguments that name the split
-      and the child, before an a11y action may call it. Done when the
+      weight as a percentage) and Increment and Decrement. Done when the
       contract test sees a labelled `Splitter` per divider and
-      `kyubi-ctl a11y` can change a weight through it.
+      `kyubi-ctl a11y` can change a weight through it. Built 2026-12-07
+      (M6 R11-C), not yet run: `tab_group::ResizeSplit { split, child,
+      delta }` names the split (`index.generation`) and the child before
+      the divider and makes one core `resize` edit; each divider is a
+      `Splitter` (`kyubi.split.<i>.<g>.divider.<c>`, `kyubi-ui`
+      `workspace/dividers.rs`) whose Increment, Decrement and SetValue
+      dispatch it; `kyubi-ctl a11y increment` and `decrement` step a
+      numeric control. Tests: the view test
+      `resize_split_moves_the_divider_it_names` (`select_tests.rs`), and
+      the `a11y` tier's contract test, which checks every drawn divider in
+      GPUI's tree and moves the centre's divider through the OS tree (on
+      Linux by name, through AT-SPI). Left: green runs of `just test-ui`,
+      of the `a11y` tier on Windows (UIA, `just e2e --tier a11y`) and of
+      a11y-linux.yml. Not built: dragging a divider with the mouse
+      ([ui-and-keyboard.md](docs/ui-and-keyboard.md#reconcile-into-gpui-entities)).
 - [ ] Labels that need data the models lack: the time in a timeline
       row's label ("sender, time, text"), which `TimelineRow` does not
       carry, and the unread count in a room entry's, which the navigator
@@ -413,9 +424,20 @@ What M6 built is under Done. What is left of the rules in
       made.
 - [ ] Q88's open half: whether UIA Invoke reaches an `on_click` through
       GPUI's fallback (a synthesized mouse click at the node's centre)
-      in a minimized window. No kyubi control is invocable in
-      AccessKit's sense yet (clickable, with no selected, toggled or
-      expanded state). Done when one is, and the `a11y` tier presses it.
+      in a minimized window. Done when a control is invocable in
+      AccessKit's sense (clickable, with no selected, toggled or
+      expanded state), and the `a11y` tier presses it. Built 2026-12-07
+      (M6 R11-C), not yet run: the start panel's "Open accounts" button
+      (`kyubi.panel.start.<p>.accounts`, an `on_click` that dispatches
+      `workspace::OpenAccountManager` and no accessibility Click
+      handler), which the Invoke test (`kyubi-e2e/tests/a11y.rs`,
+      `invoke_reaches_an_on_click_in_a_minimized_window`) presses
+      through the OS tree and then waits for an account manager in the
+      snapshot. Left: a run of the `a11y` tier on Windows
+      (`just e2e --tier a11y`), whose result is Q88's answer; if Invoke
+      does not reach `on_click` in a minimized window, give the button
+      an accessibility Click handler that dispatches the action, as
+      `a11y::select_handler` does, and record that.
 - [ ] Secret copies on macOS and Linux
       ([privacy-and-security.md, Clipboard](docs/privacy-and-security.md#clipboard)).
       `kyubi_ui::secret_clipboard` marks a copy on Windows only (Q40,

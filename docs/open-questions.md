@@ -1420,6 +1420,7 @@ document in brackets at the end of an entry is the one that raised it.
   (D2) with its commit checked against Zed, or switch to a pinned Zed
   git revision and own the components? Decide before the first public
   build.
+
 - **Q7. Servers without simplified sliding sync.** Which servers kyubi
   users run lack MSC4186? Check continuwuity, tuwunel, Dendrite and
   Conduit. Is a `/v3/sync` fallback worth its cost? Until then, D13.
@@ -1438,6 +1439,7 @@ document in brackets at the end of an entry is the one that raised it.
   other side against a mocked `/versions`: without the flag, `build()`
   fails. Left open: continuwuity v26.9.4, Dendrite and Conduit, and
   whether a `/v3/sync` fallback is worth its cost.
+
 - **Q8. Lossless YAML editing.** Does `yaml-edit` 0.3.x round-trip
   comments under set and remove on nested mappings, flow style and
   anchors? Do `serde-saphyr` (the reader) and `yaml-edit` (the editor)
@@ -1460,6 +1462,7 @@ document in brackets at the end of an entry is the one that raised it.
   *Revised by the owner, 2026-12-01 (D40):* the failures change
   formatting, not meaning, so YAML is editable after all, under a weaker
   guarantee that its own property test checks.
+
 - **Q9. Imported keys and server-side backup.**
   *Partly answered from source, 2026-11-28, untested:*
   `Client::import_room_keys` passes no backup version, so imported
@@ -1471,6 +1474,7 @@ document in brackets at the end of an entry is the one that raised it.
   imported sessions. [accounts-and-crypto.md]
   *Does not arise under D46, 2026-12-02:* no keys are imported between
   accounts, so no account's backup holds another's sessions.
+
 - **Q10. Imported keys under strict trust.** With
   `TrustRequirement::CrossSignedOrLegacy`, do file-imported sessions
   still decrypt after sender-data recalculation? An integration test
@@ -1504,6 +1508,7 @@ document in brackets at the end of an entry is the one that raised it.
   received before it recorded sender data), and how often A's and B's
   views of a sender differ in practice, which needs real accounts with
   verification histories.
+
 - **Q11. Screen readers and the virtualized timeline.** How do NVDA,
   Orca and VoiceOver handle GPUI AccessKit lists whose off-screen rows
   are not in the tree? Test with each. *Not settled, 2026-12-03 (M6):*
@@ -1535,6 +1540,7 @@ document in brackets at the end of an entry is the one that raised it.
     about 10 GB. The distribution's disk image lives on the Windows
     drive, which had about 10 GB free, so the build was not attempted.
   - **VoiceOver** needs a Mac: [Q127](#settled-by-a-test-or-prototype).
+
 - **Q12. Device names under OAuth.** Does `rename_device` after an OAuth
   login stick on MAS-backed homeservers, or does MAS keep the name it
   derived from the browser? *Not settled in M5, 2026-12-02:* kyubi has
@@ -1545,6 +1551,7 @@ document in brackets at the end of an entry is the one that raised it.
   itself is built (`kyubi_matrix::account::device::rename`, after the
   account manager's dialog), but there is still no OAuth login and no
   MAS in the harness to measure against.
+
 - **Q13. Erased `vstd` on stable.** Does `kyubi-core` build with plain
   `cargo build` on the pinned toolchain, with ghost code erased, and do
   `#[derive(Debug)]` and similar derives inside `verus!` behave as
@@ -1563,6 +1570,7 @@ document in brackets at the end of an entry is the one that raised it.
   `cargo verus verify --no-cheating -V check-api-safety` reported 4
   verified, 0 errors. Under Verus, `verus!` adds undocumented `pub`
   methods to each `pub` enum (Q56).
+
 - **Q14. Onion homeservers.** Do matrix-sdk discovery and login work end
   to end against an `http://….onion` homeserver through the SOCKS
   bridge? *Partly answered by a test, 2026-12-02, on the private Tor
@@ -1590,6 +1598,7 @@ document in brackets at the end of an entry is the one that raised it.
   client work end to end against an `http://….onion` homeserver through
   the bridge. Left open: `.well-known` discovery over an onion server
   name.
+
 - **Q33. Memory per account.** What do memory, file handles and SQLite
   connections cost per account with
   `SqliteStoreConfig::with_low_memory_config` versus the default (four
@@ -1615,6 +1624,7 @@ document in brackets at the end of an entry is the one that raised it.
   rooms, and the account count at which the default becomes a problem.
   Settling it needs a release-profile run against a seeded server with
   large rooms, under both profiles.
+
 - **Q34. Re-decryption after a key import.** After `import_room_keys`
   into account B, does the event cache's redecryptor re-decrypt
   undecryptable events in B's open timelines without a reload, and are
@@ -1644,6 +1654,7 @@ document in brackets at the end of an entry is the one that raised it.
   rows new row keys, but the pool keeps each row by its event, so a
   reloaded row shows its pooled result again at once and is not asked
   again.
+
 - **Q35. arti guard sharing.** Do `isolated_client()` handles share one
   guard set, as the design assumes? Confirm in the `tor-circmgr` and
   `tor-guardmgr` source. [privacy-and-security.md] *Answered from
@@ -1668,6 +1679,7 @@ document in brackets at the end of an entry is the one that raised it.
   meant to show the persisted guard sample, but arti had not written it
   before the helper exited, 20 s after its bootstrap: the run's
   `guards.json` held an empty sample, so it adds no evidence either way.
+
 - **Q36. OAuth through Tor Browser.** Does a loopback redirect URI reach
   kyubi when the user opens the authorization URL in Tor Browser, or
   must Tor accounts always paste the redirect URL back?
@@ -1698,6 +1710,7 @@ document in brackets at the end of an entry is the one that raised it.
   this; arti's client refuses local addresses by default too
   (`address_filter.allow_local_addrs`, arti-client 0.48.0), so the
   answer is expected to hold (inferred).
+
 - **Q37. Sessions in Windows Credential Manager.** Does a serialized
   `MatrixSession` or `OAuthSession` fit the 2,560-byte credential blob,
   and does `windows-native-keyring-store` 1.1.0 handle larger secrets?
@@ -1730,9 +1743,11 @@ document in brackets at the end of an entry is the one that raised it.
   same limit (`crates/kyubi-matrix/tests/storage.rs`). Left open: the
   size of an `OAuthSession`, since the harness has no OAuth login yet
   (T2).
+
 - **Q38. Crash dumps on Windows.** Does
   `WerAddExcludedApplication(exe, FALSE)` also suppress WER LocalDumps
   an administrator configured? [privacy-and-security.md]
+
 - **Q39. Native window handles in the pinned GPUI.** Does `gpui-pre`
   0.3.14 implement `raw_window_handle::HasWindowHandle` for `Window`, so
   kyubi can call `SetWindowDisplayAffinity` and set
@@ -1750,6 +1765,7 @@ document in brackets at the end of an entry is the one that raised it.
   GPUI's `Window` also has an inherent `window_handle()` returning its
   own `AnyWindowHandle`, so the trait method must be called by its path.
   macOS is untested.
+
 - **Q40. Clipboard formats in the pinned GPUI.** Can `gpui-pre` 0.3.14's
   clipboard write custom formats (Windows registered formats,
   `org.nspasteboard.ConcealedType`, `x-kde-passwordManagerHint`)? If
@@ -1764,6 +1780,7 @@ document in brackets at the end of an entry is the one that raised it.
   and places the three marking formats beside the text. macOS and Linux
   were not read; there the copy is refused until their marking is built
   (TODO.md, "Secret copies on macOS and Linux").
+
 - **Q41. Timeouts with a custom HTTP client.** When matrix-sdk 0.20 gets
   a `reqwest::Client` through `http_client()`, do `RequestConfig`
   timeouts still apply per request, or must every timeout be set on the
@@ -1790,6 +1807,7 @@ document in brackets at the end of an entry is the one that raised it.
   `make_http_client` therefore sets no client-wide timeout. Not settled
   by M2 (2026-11-30): the Tor timeout values, which wait on the Tor
   client (M4).
+
 - **Q42. Does gpui-component fetch URLs?** Does `gpui-component` 0.11
   call `App::set_http_client` or `Application::with_http_client`, or
   fetch URLs itself (for example in its Markdown or HTML renderer)?
@@ -1804,6 +1822,7 @@ document in brackets at the end of an entry is the one that raised it.
   kyubi, so the load fails and nothing leaves. A view that uses that
   renderer passes `with_image_source` with a resolver to kyubi's own
   media bytes, so no image is attempted from a URL (D16).
+
 - **Q43. Multi-stroke edge cases.** On macOS and Linux, do ctrl-letter
   keystrokes carry a `key_char` that would arm GPUI's 1 s pending-input
   timeout inside text inputs? When escape is pressed during a pending
@@ -1812,16 +1831,19 @@ document in brackets at the end of an entry is the one that raised it.
   Windows 11 only, with no text input inside a pending sequence beyond
   the palette; the macOS and Linux half needs those platforms, and the
   escape half a test with a pending sequence over a focused input.
+
 - **Q44. Composer overrides.** Do the composer's overrides of gpui-base
   `Input`'s enter, escape, up and tab, and parenthesized predicates such
   as `(Composer && empty) > Input`, parse and work without breaking IME
   composition or the input's own menus? [ui-and-keyboard.md]
+
 - **Q45. Layout-dependent keys.** Do bindings written as `?`, `<`, `>`,
   `+`, `:` and `alt-1..9` match as intended on non-US keyboard layouts
   and on macOS (where Option-digit types a character)?
   [ui-and-keyboard.md] *Not settled by M1 (2026-11-30):* the M1 bindings
   were exercised only on a US layout on Windows 11; non-US layouts and
   macOS remain untested.
+
 - **Q46. Relative `$schema` paths.** Do editors (VS Code's JSON language
   service in particular) resolve a relative `"$schema"` path in a JSONC
   file from the file's own location? Kyubi writes relative paths so no
@@ -1839,11 +1861,13 @@ document in brackets at the end of an entry is the one that raised it.
   ([research/json-schema-relative-paths.md](research/json-schema-relative-paths.md)).
   kyubi writes `./schemas/...` in `<config>` and `../../schemas/...` in
   profile and account directories (`kyubi_settings::schema::new_file`).
+
 - **Q47. Reopening a timeline after a gate change.** When a gate change
   alters a timeline's composed event filter, what does reopening it cost
   (re-pagination, event-cache reads), and can the scroll position be
   restored by event ID? Measure with a large room.
   [features-and-mscs.md]
+
 - **Q48. Raw JSON of encrypted items.** For an item that arrived
   encrypted, does `original_json()` / `latest_json()` return the
   decrypted event that module renderers need, or the `m.room.encrypted`
@@ -1859,9 +1883,11 @@ document in brackets at the end of an entry is the one that raised it.
   neither side shares a room key with, or accepts one from, a device its
   owner never cross-signed, and the test's peer now bootstraps
   cross-signing.
+
 - **Q49. Reactions on custom-type items.** Does matrix-sdk-ui 0.20
   aggregate `m.reaction` onto `MsgLikeKind::Other` items, or must
   modules aggregate reactions themselves? [features-and-mscs.md]
+
 - **Q50. Verifying through the whole graph.** Does `cargo verus verify`
   (and `cargo verus build`) work through the root workspace graph, GPUI
   and matrix-sdk included, in acceptable CI time, or should verification
@@ -1889,6 +1915,7 @@ document in brackets at the end of an entry is the one that raised it.
   crate with only a binary target verifies, and a verified dependency
   listed under `trusted_crates` is compiled without being verified again
   while its specifications stay usable (scratch crates).
+
 - **Q51. `--no-cheating` and vstd.** Does
   `cargo verus verify -- --no-cheating` fail on vstd, because
   cargo-verus forwards arguments to every verified package and
@@ -1908,6 +1935,7 @@ document in brackets at the end of an entry is the one that raised it.
   as `kyubi-core` and `kyubi-socks` now have it, `vstd` is compiled but
   not verified, and the gate on `kyubi-core` took 59 s including
   compiling Verus's crates. `just verify` uses `-p` with roots.
+
 - **Q52. The first Windows build.** Does the vendored `gpui_tokio`
   compile against `gpui-pre` 0.3.14 and `gpui-pre-util` with only the
   renames? Settle it with the first MSVC build of the whole graph
@@ -1932,6 +1960,7 @@ document in brackets at the end of an entry is the one that raised it.
   `exr`, `tiff`, `dds`, `rayon` and seven other features from `gpui-pre`
   and `gpui-pre-windows`, far beyond kyubi-media's `jpeg`, `png`, `gif`
   and `webp` (TODO.md, *Workspace*).
+
 - **Q53. `inventory` under `forbid(unsafe_code)`.** `inventory::submit!`
   expands an unsafe block, an `unsafe extern "C"` function and
   `link_section` statics into the calling crate. Does a crate that uses
@@ -1948,6 +1977,7 @@ document in brackets at the end of an entry is the one that raised it.
   `link_section` attributes and are untested until CI runs.
   `kyubi-feature-api` and `kyubi-settings` now carry
   `#![forbid(unsafe_code)]`.
+
 - **Q54. `disallowed-methods` across the workspace.** How does clippy
   treat a disallowed path such as `reqwest::Client::builder` in a crate
   that does not depend on reqwest: error, warning, or silence? Settle it
@@ -1964,6 +1994,7 @@ document in brackets at the end of an entry is the one that raised it.
   `tokio::task::block_in_place` without tokio's `rt-multi-thread`
   feature, now marked `allow-invalid`. `just lint` fails if the canary
   passes clippy.
+
 - **Q55. The edition of verified crates.** `vstd` is edition 2021, while
   the rest of the graph is 2024. Does a `verify = true` crate in edition
   2024 verify and build under cargo-verus on the pinned release? [rust
@@ -1972,6 +2003,7 @@ document in brackets at the end of an entry is the one that raised it.
   `cargo verus verify --no-cheating` and builds with plain cargo, and so
   did the Q13 probe inside it. `vstd` stays edition 2021 in the same
   run.
+
 - **Q56. Workspace lints on verified crates.** Does the workspace lint
   table (clippy `all` and `pedantic`, the restriction lints,
   `unexpected_cfgs` for `verus_only`) pass on a crate whose code is
@@ -1987,6 +2019,7 @@ document in brackets at the end of an entry is the one that raised it.
   there and only there. `just verify` therefore runs with
   `CARGO_BUILD_WARNINGS=warn`, while clippy, rustdoc and the plain build
   keep denying warnings on the source.
+
 - **Q57. Build-script allowlist.** Should `deny.toml` adopt cargo-deny's
   `[bans.build]` allowlist of crates permitted to run build scripts?
   Decide once the first lockfile shows them. [rust skill]
@@ -1995,6 +2028,7 @@ document in brackets at the end of an entry is the one that raised it.
   them in `allow-build-scripts`, so a new build script is reviewed
   before it runs, and sets `executables = "deny"`; no crate in either
   graph ships a native executable.
+
 - **Q58. Testing the appearance glue.**
   `TestWindow::simulate_appearance_change` is not reachable from
   downstream crates in `gpui-pre` 0.3.14. The design moves the decision
@@ -2008,6 +2042,7 @@ document in brackets at the end of an entry is the one that raised it.
   mode: `kyubi-ctl snapshot` reported `"appearance":"dark"` and the
   screenshot showed the dark theme. No better seam was found; the change
   callback stays checked by hand per OS.
+
 - **Q59. Lifetime of decrypted images in GPUI.** Images handed over as
   `ImageSource::Image` go into the app's asset cache keyed by a hash of
   their bytes, with no eviction tied to view release. Does
@@ -2015,6 +2050,7 @@ document in brackets at the end of an entry is the one that raised it.
   `App::drop_image`, actually free decoded data and textures when a
   panel closes? [gpui skill] *Not settled by M1 (2026-11-30):* M1's
   panels draw no images; it is settled with media in the timeline.
+
 - **Q60. Restoring component default bindings.** After
   `App::clear_key_bindings`, how are gpui-component's and gpui-base's
   own default bindings restored when their init functions are
@@ -2024,6 +2060,7 @@ document in brackets at the end of an entry is the one that raised it.
   its keymap once, after `gpui_component::init`, and never rebuilds it,
   so the restore was not exercised. It is settled with the keymap
   loader.
+
 - **Q71. Restoring an account offline.** `ClientBuilder::build()` with
   sliding-sync discovery needs the network. How does an account restore
   and show its cached rooms while offline? [matrix-sdk skill]
@@ -2046,6 +2083,7 @@ document in brackets at the end of an entry is the one that raised it.
   manager: the client is built, the session restored and the room list
   shows the room the store holds. A restore whose store holds no answer
   still needs the server; what it then shows is [Q227](#for-the-user).
+
 - **Q72. Offline mode versus staggered restarts.** `SyncService` offline
   mode probes and brings every account back within about a second, which
   defeats D11's independent delays. Use it, or restart each account
@@ -2064,12 +2102,14 @@ document in brackets at the end of an entry is the one that raised it.
   try again is a decision over plain data that the core does not have
   yet ([TODO.md](../TODO.md), timed delays). Until then such an account
   stays in the state the core gave it, with the rooms its store holds.
+
 - **Q73. An authenticated-only media fetcher.** How is the media fetcher
   built so it can never fall back to unauthenticated media endpoints,
   and how are its caches keyed per account? [matrix-sdk skill,
   privacy-and-security.md] *Not settled by M2 (2026-11-30):* M2 shows no
   media, and `build_client` keeps the SDK's `DefaultMediaFetcher`. The
   fetcher waits for the media work.
+
 - **Q74. Loopback homeservers in tests.** The accepted homeserver URLs
   allow `http://` only for `.onion` hosts, but matrix-sdk's
   `MatrixMockServer` and local test homeservers serve plain HTTP on
@@ -2090,6 +2130,7 @@ document in brackets at the end of an entry is the one that raised it.
   exactly when the core's `choose_secret_store` picks the fixture store,
   whose conditions are D26's (ST-3), and the empty list otherwise. The
   production rule is unchanged.
+
 - **Q75. gpui-base's test support.** Is gpui-base's `test_support`
   module (and gpui-kit's query helpers) suitable for kyubi's
   accessibility assertions under `gpui-pre`? [gpui skill]
@@ -2099,6 +2140,7 @@ document in brackets at the end of an entry is the one that raised it.
   their role, label, value, states, bounds and visibility to a test. It
   needs no test-only state in the app, so it suits kyubi's assertions.
   Not yet used by a kyubi test.
+
 - **Q76. Revocation checks outside the proxy.** On Windows, and possibly
   macOS, the platform certificate verifier can fetch CRLs or OCSP
   responses itself, outside the account's proxy and outside Tor. Does
@@ -2118,15 +2160,18 @@ document in brackets at the end of an entry is the one that raised it.
   test CA with a loopback CRL or OCSP URL installed in the user's trust
   store, which this work did not do. `proxy` waits on its route;
   `direct` keeps OS revocation and enterprise roots.
+
 - **Q77. WebRTC with relay-only ICE.** With `ice_transport_type` relay,
   does libwebrtc still open TURN allocations on every interface,
   exposing the ISP address under split tunnelling? Does forced relay
   work against LiveKit's built-in TURN?
   [research/privacy-third-party-egress.md]
+
 - **Q78. IME and on-screen keyboard cloud suggestions.** Do Windows IME
   cloud suggestions or touch-keyboard prediction send composer text off
   the machine, and can a GPUI input opt out?
   [research/privacy-third-party-egress.md]
+
 - **Q79. The rustls extension order seed.** Is rustls's ClientHello
   extension order seeded per connection or per client configuration? If
   per configuration, a stable order could link an account's
@@ -2143,6 +2188,7 @@ document in brackets at the end of an entry is the one that raised it.
   ClientHellos from three clients, three connections each, and asserts
   that the order changes. The order does not link an account's
   reconnections; JA4, which sorts extensions, stays the same.
+
 - **Q86.** Does `Window::render_to_image()` work on a live Windows
   window, including hidden, minimized, occluded and rescaled windows,
   and on macOS? [testing-and-automation.md]
@@ -2162,6 +2208,7 @@ document in brackets at the end of an entry is the one that raised it.
   `handle_size_msg`). A window that was never shown (`show: false`)
   renders a 1 by 1 image, so `kyubi-ctl` does not offer that mode.
   Occluded and rescaled windows, and macOS, are still untested.
+
 - **Q87.** Can GPUI's AccessKit tree be activated deterministically for
   the in-app endpoint, for example by an in-process `WM_GETOBJECT` on
   Windows or by setting `org.a11y.Status.IsEnabled` on Linux, or does it
@@ -2183,6 +2230,7 @@ document in brackets at the end of an entry is the one that raised it.
   endpoint's `a11y_dump` until the tree holds more than its root, which
   took under a second on Windows. The app still has no switch of its
   own. Linux is [Q89](#settled-by-a-test-or-prototype).
+
 - **Q88.** On Windows 11, does a fresh kyubi window expose a populated
   UIA tree with the expected AutomationIds to xa11y without switching
   windows, and do Invoke and `ValuePattern.SetValue` reach `on_click`
@@ -2220,6 +2268,21 @@ document in brackets at the end of an entry is the one that raised it.
      Click only when the option is not already selected, and is a silent
      no-op on the selected one. `Select` on an unselected option reached
      its Click handler, and the palette ran the action.
+
+  *Set up, not yet run, 2026-12-07 (M6 R11-C):* the start panel's
+  accounts button (`kyubi.panel.start.<p>.accounts`) is the first kyubi
+  control that is invocable in AccessKit's sense: a `Button` with an
+  `on_click` that dispatches `workspace::OpenAccountManager`, no
+  selected, toggled or expanded state, and no accessibility Click
+  handler of its own, so UIA Invoke on it takes GPUI's fallback, the
+  click synthesized at the node's centre (`gpui-pre` 0.3.14
+  `Window::handle_a11y_action`). The `a11y` tier's Invoke test
+  (`invoke_reaches_an_on_click_in_a_minimized_window`) checks that the
+  button is invocable in GPUI's tree, prints its node and its `find`
+  output, presses it in the minimized window and waits for an account
+  manager in the snapshot. Its first run on Windows answers the open
+  half; until then it stays open.
+
 - **Q89.** Does Xvfb with `at-spi-bus-launcher` and `IsEnabled = true`
   activate `accesskit_unix` without Orca, so the AT-SPI smoke test can
   run on a stock GitHub runner? [testing-and-automation.md]
@@ -2244,6 +2307,7 @@ document in brackets at the end of an entry is the one that raised it.
   0.19.1 implements no AT-SPI `EditableText`, which xa11y-linux 0.16.2
   writes through (both read in the locked source, 2026-12-03); the Linux
   tier types the value through the keymap instead.
+
 - **Q90.** Do GitHub's Windows runners allow `auditpol` and firewall
   changes, and do Filtering Platform events 5156 and 5157 record
   loopback connections? [testing-and-automation.md]
@@ -2267,6 +2331,7 @@ document in brackets at the end of an entry is the one that raised it.
   the OS-level tier can audit every connection, loopback included,
   through 5156, and its block rule works only on non-loopback addresses,
   as testing-and-automation.md already plans.
+
 - **Q91.** Can matrix-sdk 0.20 register through the registration-token
   UIAA stage against tuwunel v2.1.0 and continuwuity v26.9.4 without
   custom code? [testing-and-automation.md]
@@ -2282,12 +2347,15 @@ document in brackets at the end of an entry is the one that raised it.
   the spec's two-step flow. `just e2e` seeds the default scenario that
   way and the T1a tests register further users the same way, all passing
   on Windows. Left open: continuwuity v26.9.4.
+
 - **Q92.** Is Synapse v1.166.0 with matrix-sdk 0.20 stable enough to be
   the default T1a server, given upstream tests v1.117 and v1.151?
   [testing-and-automation.md]
+
 - **Q93.** *Moot since D25, 2026-11-29: kyubi builds no MCP server.*
   Which MCP revision do current Claude Code and Codex clients negotiate
   with an rmcp 3.12 stdio server? [testing-and-automation.md]
+
 - **Q94.** Does cargo-fuzz work on Windows with MSVC AddressSanitizer on
   the pinned nightly, as the Rust Fuzz Book describes and the cargo-fuzz
   README denies? [testing-and-automation.md]
@@ -2300,17 +2368,22 @@ document in brackets at the end of an entry is the one that raised it.
   `scripts/fuzz.sh` adds the directory, so `just fuzz` runs on Windows
   as on Linux
   ([testing-and-automation.md, 8. Fuzzing](testing-and-automation.md#8-fuzzing)).
+
 - **Q95.** Can the Matrix proxy for coding agents be pointed at the
   local harness homeserver with throwaway accounts?
   [testing-and-automation.md]
+
 - **Q96.** Does enabling GPUI's `test-support` in an automation build
   change runtime behaviour on Windows beyond the extra dependencies?
   [testing-and-automation.md]
+
 - **Q97.** How should the real MAS login page be driven in the nightly
   T2 test: a headless browser limited to the MAS page, or an HTTP client
   posting the form? [testing-and-automation.md]
+
 - **Q98.** How is real IME composition (CJK input) tested, given that
   `dispatch_keystroke` simulates IME? [testing-and-automation.md]
+
 - **Q99.** Can a client built through kyubi's `build_client` take part
   in matrix-sdk 0.20's encryption mocks by restoring the session token
   that `client_builder_for_crypto_end_to_end` registered, so the T0 E2EE
@@ -2327,6 +2400,7 @@ document in brackets at the end of an entry is the one that raised it.
   restores TOKEN_0 and runs `exchange_e2ee_identities`; alice's crypto
   store then holds bob's device. The T0 E2EE scenarios can therefore run
   through kyubi's own constructor; they are not written yet.
+
 - **Q100.** Does GPUI's wgpu renderer present a live window under Xvfb
   with Mesa lavapipe on a GitHub runner, so T1b and the Linux automation
   smoke test can run there? [testing-and-automation.md]
@@ -2341,6 +2415,7 @@ document in brackets at the end of an entry is the one that raised it.
   warning that failed every build job, not the window. `gate` needs
   `gui-linux` since. `screenshot` is not asserted on Linux, where
   kyubi-ctl does not build it.
+
 - **Q101.** Does interprocess 2.4.10 expose the peer's credentials
   (`SO_PEERCRED`, `getpeereid`, the named-pipe client's process ID and
   SID) without `unsafe`, or does the peer-credential check need a small
@@ -2360,20 +2435,25 @@ document in brackets at the end of an entry is the one that raised it.
   `peer_creds().euid()` differs from the owner of its 0700 automation
   directory, which it reads with `std` alone, so no `unsafe` is needed;
   it is compiled and tested only in Linux CI.
+
 - **Q107. ffmpeg's network whitelist.** Do `-protocol_whitelist` and
   `-format_whitelist` stop all network access on crafted input, such as
   an HLS playlist disguised as MP4? Until a test shows they do, ffmpeg
   never runs for Tor accounts. [privacy-and-security.md]
+
 - **Q108. Shared drafts across panels.** When two panels show the same
   context, how is one composer draft shared between two GPUI inputs
   without losing IME state? [ui-and-keyboard.md]
+
 - **Q109. Unmatched pending sequences.** When a multi-stroke sequence
   matches nothing, does GPUI type the pending keystrokes into a focused
   text input? [ui-and-keyboard.md]
+
 - **Q113. `kyubi logs` against a running release build.** How does the
   log outline reach a release build's in-memory ring buffer without a
   listening socket, which fail-closed rule 5 forbids outside the
   dev-only automation feature (D22, D25)? [privacy-and-security.md]
+
 - **Q122. The one-time backup download.** Under D46 each account
   downloads its whole key backup once after recovery
   (`BackupDownloadStrategy::OneShot`). matrix-sdk 0.20.0's own comment
@@ -2383,6 +2463,7 @@ document in brackets at the end of an entry is the one that raised it.
   of realistic size against tuwunel; and how does kyubi notice a failed
   download through the public API, to retry it room by room with
   `download_room_keys_for_room`? [accounts-and-crypto.md]
+
 - **Q125. Late in-room verification events.** In the T1a test
   `sas_verification_between_two_users_verifies_both_identities` (tuwunel
   v2.1.0, 2026-12-02), kyubi received the peer's SAS accept about 30
@@ -2399,6 +2480,7 @@ document in brackets at the end of an entry is the one that raised it.
   does matrix-sdk-ui's `SyncService` hold the request? A verification
   works with the delay, but the user waits half a minute at the emoji.
   The test allows 150 seconds for these steps. [accounts-and-crypto.md]
+
 - **Q126. ffmpeg and tiled HEIC on a pipe.** D51 had ffmpeg read a HEIC
   or AVIF attachment on stdin. Can it decode a tiled (grid) HEIF image,
   the form iPhones write, from a pipe? [privacy-and-security.md]
@@ -2411,6 +2493,7 @@ document in brackets at the end of an entry is the one that raised it.
   seekable input (`read_image_grid` returns `AVERROR_PATCHWELCOME`
   otherwise, FFmpeg commit 41e349c). Recorded as D52, which replaces
   D51's stdin clause with a private temporary file.
+
 - **Q127. VoiceOver and the virtualized timeline.** How does VoiceOver
   on macOS read kyubi's timeline, a feed whose off-screen rows are not
   in the tree, while `j` and `k` move the selected row and with

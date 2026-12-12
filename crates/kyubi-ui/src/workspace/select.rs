@@ -38,6 +38,8 @@ pub(super) struct FrameKeys {
     rail: HashMap<(u64, usize), SharedString>,
     /// A timeline panel's copy-source button: `timeline::CopySource`'s.
     copy_source: HashMap<u64, SharedString>,
+    /// A start panel's accounts button: `workspace::OpenAccountManager`'s.
+    start_accounts: HashMap<u64, SharedString>,
 }
 
 impl FrameKeys {
@@ -49,6 +51,11 @@ impl FrameKeys {
     /// The shortcut of timeline panel `panel`'s copy-source button.
     pub(super) fn copy_source(&self, panel: u64) -> Option<SharedString> {
         self.copy_source.get(&panel).cloned()
+    }
+
+    /// The shortcut of start panel `panel`'s accounts button.
+    pub(super) fn start_accounts(&self, panel: u64) -> Option<SharedString> {
+        self.start_accounts.get(&panel).cloned()
     }
 }
 
@@ -74,6 +81,12 @@ impl Workspace {
                 PanelKind::Timeline(..) => {
                     if let Some(text) = shortcut(&accounts::CopySource, handle, window, cx) {
                         keys.copy_source.insert(p, text);
+                    }
+                }
+                PanelKind::View(ViewKind::Start) => {
+                    let action = crate::actions::OpenAccountManager;
+                    if let Some(text) = shortcut(&action, handle, window, cx) {
+                        keys.start_accounts.insert(p, text);
                     }
                 }
                 _ => {}

@@ -2330,7 +2330,7 @@ absolute.
 | `logs` (D25) | `--since <seq>`, `--level`, `--target`, `--event`, `--show <field>...` | the in-memory ring buffer, fed by the logging layer after the redactor ([privacy-and-security.md](privacy-and-security.md#logs-and-the-verified-redactor)) | Follows [D22](architecture.md#decision-records). By default it prints the outline that `kyubi logs` prints: per record its sequence number, time, level, target, event name, and the names and JSON types of its span fields and fields, with no values, not even redacted ones. `--show` adds the stored, redacted values of the named fields only. Every automation session is a fixture automation session ([Gating](#gating-dev-builds-only)), so the values are synthetic, and the core's reveal decision that allows `--unredacted` ([Redaction and the D16 review](#redaction-and-the-d16-review)) also allows `--show`. The session recording keeps every `--show` with its field names, like any other call |
 | `fixture` | `load <scenario>`, `login <user>`, `remove <account>`, `reset` | `kyubi-ctl` and the harness | [Test-account control](#test-account-control) |
 | `peer` (D25) | `<peer> send\|react\|invite\|join\|verify ...` | `kyubi-e2e-peer` in the `kyubi-ctl` process | [Test-account control](#test-account-control) |
-| `a11y` (D25) | `dump`; `find <selector>`, `press <selector>`, `focus <selector>`, `set-value <selector> <text>` | `dump`: `Window::debug_a11y_tree_json()` through the app. The rest: xa11y in `kyubi-ctl`, scoped to kyubi's process ID | [The OS accessibility channel](#the-os-accessibility-channel). `dump` goes through the snapshot's redaction and returns a clear error while AccessKit is inactive; `kyubi-ctl` first attaches through xa11y, which activates it ([Q87](open-questions.md#settled-by-a-test-or-prototype), answered 2026-12-03). `find`, `press`, `focus` and `set-value` read the OS tree, which bypasses that redaction, so they work in fixture automation sessions only |
+| `a11y` (D25) | `dump`; `find <selector>`, `press <selector>`, `focus <selector>`, `set-value <selector> <text>`, `increment <selector>`, `decrement <selector>` | `dump`: `Window::debug_a11y_tree_json()` through the app. The rest: xa11y in `kyubi-ctl`, scoped to kyubi's process ID | [The OS accessibility channel](#the-os-accessibility-channel). `dump` goes through the snapshot's redaction and returns a clear error while AccessKit is inactive; `kyubi-ctl` first attaches through xa11y, which activates it ([Q87](open-questions.md#settled-by-a-test-or-prototype), answered 2026-12-03). `find`, `press`, `focus`, `set-value`, `increment` and `decrement` read the OS tree, which bypasses that redaction, so they work in fixture automation sessions only. `increment` and `decrement` step a numeric control such as a split divider by its own step (UIA `RangeValue.SetValue` of its value plus or minus its small change; AT-SPI's `increment` action or its Value interface) |
 | `replay` | `<file>.jsonl`, `--stop-on-diff` | `kyubi-ctl` | Runs a recorded session's subcommands in order and prints, per step, whether the response matched the recording. Reliable while the recorded calls refer only to objects the scenario names, whose aliases are the same in every seed ([The semantic snapshot](#the-semantic-snapshot)) |
 
 **How `launch` detaches** (proposed). A detached child that inherits its
@@ -2874,11 +2874,26 @@ for the host terminal.
     rather than a binding; checks that each palette entry has a shortcut
     exactly when `kyubi-ctl actions` reports a binding for it; and on
     Windows presses a setting that is not selected and waits for the
-    editor to select it.
+    editor to select it. Since 2026-12-07 (M6 R11-C, not yet run) it
+    checks that every divider of a split the snapshot reports drawn is a
+    labelled `Splitter` in GPUI's tree, with the weight before it as its
+    value and Increment, Decrement and SetValue; and once the centre is
+    split, that `kyubi-ctl a11y increment` on its divider (by
+    AutomationId on Windows, by name on Linux) raises the first weight
+    by 500 basis points and `decrement` lowers it back, read from the
+    snapshot.
   - **The smoke test** checks a fresh minimized window. Its tree must
     fill, the structural IDs must be found, `SetValue` on the palette
     query must filter the palette, and pressing an entry must run its
     action.
+  - **The Invoke test** (2026-12-07, M6 R11-C, not yet run) answers
+    Q88's open half in a window of its own. It checks in GPUI's tree
+    that the start panel's accounts button is invocable (Click, no
+    selected, toggled or expanded state), prints its node and its `find`
+    output, presses it (UIA Invoke, AT-SPI `click`) in the minimized
+    window, and waits for the account manager it opens: the button has
+    only an `on_click`, so the press reaches it through GPUI's
+    synthesized click.
 - **The GUI tier** adds the IDs that need accounts (composer, rows,
   navigator entries), and `SetValue` on the composer. Since 2026-12-07
   it runs the contract test's check over two timeline panels, their

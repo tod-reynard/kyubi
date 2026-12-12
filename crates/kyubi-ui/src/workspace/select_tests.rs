@@ -7,20 +7,22 @@
 //! choose a tab and an entry by the keys their accessibility IDs carry,
 //! and `timeline::SelectRow` selects a listed row of the focused timeline.
 //! Each refuses a key it cannot find and leaves the selection as it was.
+//! `tab_group::ResizeSplit`, behind a divider's Increment, Decrement and
+//! `SetValue` (`dividers.rs`), moves the divider it names.
 //! The accessibility tree itself is not built under GPUI's test platform;
 //! the GUI tier presses the elements through UI Automation.
 
 use std::sync::Arc;
 
 use gpui::{Entity, TestAppContext, VisualTestContext};
-use kyubi_core::layout::{OpenKind, PanelId};
+use kyubi_core::layout::{MIN_WEIGHT, NodeView, OpenKind, PanelId, Region, WEIGHT_TOTAL};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, Tab};
 use kyubi_matrix::account::rows::{RoomEntry, RoomKey, RowContent, RowKey, SendState, TimelineRow};
 use kyubi_matrix::storage::AcctId;
 
 use super::Workspace;
 use crate::accounts::{AccountModel, Marker, navigator};
-use crate::actions::{self, ActivatePanel};
+use crate::actions::{self, ActivatePanel, ResizeSplit};
 
 /// An actor that takes every command and answers none.
 struct Quiet {
@@ -218,4 +220,69 @@ fn select_row_selects_a_listed_row_of_the_focused_timeline(cx: &mut TestAppConte
         Some(RowKey(6)),
         "an unlisted row moves nothing"
     );
+}
+
+/// The centre's root split, by the name its dividers' IDs carry, and its
+/// weights.
+fn centre_split(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> (String, Vec<u32>) {
+    cx.update(|_, cx| {
+        let layout = &workspace.read(cx).layout;
+        let root = layout.root(Region::Centre).expect("the centre has a tree");
+        match layout.node(root) {
+            Some(NodeView::Split { weights, .. }) => (super::node_name(root), weights),
+            _ => (String::new(), Vec::new()),
+        }
+    })
+}
+
+/// `tab_group::ResizeSplit`, what a divider's Increment, Decrement and
+/// `SetValue` dispatch, moves weight across the divider it names through the
+/// core's `resize`, which clamps it; a split name no split has, and a
+/// child with no divider after it, are refused and change nothing.
+#[gpui::test]
+fn resize_split_moves_the_divider_it_names(cx: &mut TestAppContext) {
+    let (workspace, cx) = workspace(cx);
+    // A timeline to split: the core refuses to split a start panel.
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    cx.dispatch_action(actions::SplitRight);
+    cx.run_until_parked();
+    let (split, before) = centre_split(&workspace, cx);
+    assert_eq!(before.len(), 2, "two groups side by side: {before:?}");
+    assert_eq!(before.iter().sum::<u32>(), WEIGHT_TOTAL);
+
+    let resize = |split: &str, child: usize, delta: i64| ResizeSplit {
+        split: split.to_owned(),
+        child,
+        delta,
+    };
+    cx.dispatch_action(resize(&split, 0, 500));
+    cx.run_until_parked();
+    let (_, grown) = centre_split(&workspace, cx);
+    assert_eq!(grown, vec![before[0] + 500, before[1] - 500]);
+
+    cx.dispatch_action(resize(&split, 0, -1000));
+    cx.run_until_parked();
+    let (_, shrunk) = centre_split(&workspace, cx);
+    assert_eq!(shrunk, vec![before[0] - 500, before[1] + 500]);
+
+    // The core clamps: the second child keeps the minimum weight.
+    cx.dispatch_action(resize(&split, 0, i64::from(WEIGHT_TOTAL)));
+    cx.run_until_parked();
+    let (_, clamped) = centre_split(&workspace, cx);
+    assert_eq!(clamped, vec![WEIGHT_TOTAL - MIN_WEIGHT, MIN_WEIGHT]);
+
+    let refused = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| workspace.read(cx).status.clone())
+            .is_some_and(|s| s.starts_with("Refused"))
+    };
+    cx.dispatch_action(resize("999.999", 0, 500));
+    cx.run_until_parked();
+    assert!(refused(cx), "no split has that name");
+    cx.dispatch_action(resize(&split, 1, 500));
+    cx.run_until_parked();
+    assert!(refused(cx), "the last child has no divider after it");
+    assert_eq!(centre_split(&workspace, cx).1, clamped, "nothing moved");
 }

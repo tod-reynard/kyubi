@@ -3,8 +3,9 @@
 
 //! `kyubi-ctl a11y` (D25; testing-and-automation.md, The OS accessibility
 //! channel). `dump` asks the app for GPUI's own accessibility tree, through
-//! the snapshot's redaction. `find`, `press`, `focus` and `set-value` read
-//! and act on the operating system's tree (UI Automation, AT-SPI, AX)
+//! the snapshot's redaction. `find`, `press`, `focus`, `set-value`,
+//! `increment` and `decrement` read and act on the operating system's tree
+//! (UI Automation, AT-SPI, AX)
 //! through xa11y, scoped to the app's process ID, and only in a fixture
 //! automation session, because that tree carries labels in clear.
 //!
@@ -60,6 +61,19 @@ pub(crate) enum Op {
         /// The new value.
         text: String,
     },
+    /// Step the one numeric control a selector matches up by its own step,
+    /// such as a split divider (UIA `RangeValue.SetValue` of its value
+    /// plus its small change, AT-SPI's `increment` action).
+    Increment {
+        /// As for `find`.
+        selector: String,
+    },
+    /// Step the one numeric control a selector matches down by its own
+    /// step.
+    Decrement {
+        /// As for `find`.
+        selector: String,
+    },
 }
 
 /// How long the OS tree may take to fill after the first request.
@@ -104,13 +118,27 @@ pub(crate) fn run(root: &Path, op: &Op, timeout: Duration) -> Result<Value, Fail
                 .map_err(|e| xa11y_failure(&e))?;
             Ok(json!({ "set": true, "selector": selector }))
         }
+        Op::Increment { selector } => {
+            let app = os_tree(root, &d, timeout)?;
+            one(root, &app, selector, timeout)?
+                .increment()
+                .map_err(|e| xa11y_failure(&e))?;
+            Ok(json!({ "incremented": true, "selector": selector }))
+        }
+        Op::Decrement { selector } => {
+            let app = os_tree(root, &d, timeout)?;
+            one(root, &app, selector, timeout)?
+                .decrement()
+                .map_err(|e| xa11y_failure(&e))?;
+            Ok(json!({ "decremented": true, "selector": selector }))
+        }
     }
 }
 
 /// The one element `selector` matches, once it appears.
 ///
 /// The action then goes to that element's own accessibility pattern
-/// (Invoke, Value, Focus), not through xa11y's `Locator` actions: those
+/// (Invoke, Value, `RangeValue`, Focus), not through xa11y's `Locator` actions: those
 /// wait until the target is visible, and `kyubi-ctl launch` starts the
 /// window minimized, where every element reports itself hidden although
 /// the patterns work (Q88, 2026-12-03).

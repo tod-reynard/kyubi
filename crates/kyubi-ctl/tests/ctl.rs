@@ -477,6 +477,8 @@ fn a11y_reads_the_os_tree_only_in_a_fixture_session() {
     for args in [
         ["a11y", "find", "*", "--timeout", "1s"],
         ["a11y", "press", "kyubi.status", "--timeout", "1s"],
+        ["a11y", "increment", "kyubi.status", "--timeout", "1s"],
+        ["a11y", "decrement", "kyubi.status", "--timeout", "1s"],
     ] {
         let (code, value, _) = ctl(&[&["--data-root", r.as_str()][..], &args[..]].concat());
         assert_eq!(code, 1, "{value}");
