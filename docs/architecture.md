@@ -2156,3 +2156,23 @@ from the design are cheap next to the proofs, and they are what makes
 "verified" say that the spec is the intended one. Existing components
 are not rewritten for this rule; a change that touches one brings the
 properties it changes up to it.
+
+### D78. The owner's answers of 2026-12-12 to Q114, Q115, Q119, Q135, Q136 and Q160 (accepted)
+
+The owner answered on 2026-12-12 (open-questions.md has each answer): an
+opaque ID's span in a log value ends at the first space or control byte
+(Q114); the logging layer drops the SDK's device ID and key fields
+(Q115); EG-16 to EG-20 refuse an `http` hop from a `.onion` host to
+another host's `http` and a hop from `host` to `host.` on an isolated
+slot (Q119); a deliberate mark-read sends no permit (Q135, no change);
+two room-scope settings decide whether `notifications.content = full`
+shows an encrypted room's decrypted text (default shown) and whether a
+notification names its room (default not) (Q136); and a room-scope
+setting decides whether media on another server than the account's own
+loads without a click (default it loads) (Q160).
+
+Reason: the owner's choices. Q114, Q119, Q136 and Q160 change verified
+components (LR-4's span, EG-16 to EG-20, NT-2's `spec_shows_body` and
+the posted text, EG-24's `media_loads`), so each goes through the
+verus-specifier and the verus-prover (D71, D77) before the shell reads
+the new settings.
