@@ -136,7 +136,7 @@ attempt, successful or not, is recorded in
 | 32 | The composer's draft | `kyubi-core::composer` | SL-1 to SL-11 | A draft is a message, an escaped message or a slash command, exactly one of them, and a command's name and arguments are found at fixed offsets ([features-and-mscs.md](features-and-mscs.md#composer-slash-commands)); no edit cuts a mention, a mention an edit does not take keeps its text, and `escape` closes the menu, cancels the edit and the reply and leaves the composer in that order, within four presses ([ui-and-keyboard.md](ui-and-keyboard.md#the-composer)) |
 | 33 | The idle settle rule | `kyubi-core::settle` | IS-1 to IS-6 | `kyubi-ctl` takes the app as settled only when nothing was busy and neither revision moved between two observations at least the quiet period apart, and with a clock that never goes back whenever that holds ([D25](architecture.md#decision-records)) |
 | 34 | Announcements | `kyubi-core::announce` | AN-1 to AN-9 | The live region announces new messages for the focused panel's room alone, as one announcement and at most once every two seconds; a failed send and a lost Tor connection of the focused panel's account are said at once, assertively; typing is never announced ([ui-and-keyboard.md](ui-and-keyboard.md#accessibility)) |
-| 35 | kyubi-ctl's decisions | `kyubi-core::ctl` | CT-1 to CT-12 | A `kyubi-ctl` call takes its data root from a flag before the environment and from the environment before the scan, uses the newest instance of a root (of `--pid`'s process when one is given), and uses a scanned root only when it is the one whose instance answered, never one of several; a `wait` condition holds exactly when the app's answer says so; a snapshot blocks exactly when a panel holds a dialog open; a panel's ref finds the panel of its number, and only when the view it names is that panel's ([D25](architecture.md#decision-records), [D26](architecture.md#decision-records)) |
+| 35 | kyubi-ctl's decisions | `kyubi-core::ctl` | CT-1 to CT-14 | A `kyubi-ctl` call takes its data root from a flag before the environment and from the environment before the scan, uses the newest instance of a root (of `--pid`'s process when one is given), and uses a scanned root only when it is the one whose instance answered, never one of several; a `wait` condition holds exactly when the app's answer says so; a snapshot blocks exactly when a panel holds a dialog open; a panel's ref finds the panel of its number, and only when the view it names is that panel's; `fixture login` finds the account an earlier login recorded exactly when the snapshot lists one of that `acct-id` that is not removed, and takes a new login as made exactly when the account at the first new place syncs (CT-13 and CT-14, specified on 2026-12-12 and not yet proved) ([D25](architecture.md#decision-records), [D26](architecture.md#decision-records)) |
 | 36 | Timeline list | `kyubi-core::timeline_list` | TL-1 to TL-14 | After every diff of a timeline's rows the panel's list holds the rows eyeball-im leaves in the mirror, and only the rows the diff names are measured again; the selection rests only on a row KS-35 allows, moves to the nearest such row without wrapping, stays on its row wherever a batch moves it, and gives way to the nearest row that is left when its own is gone, never to a row that is new; older rows are asked for only near the start of the list, one request at a time, and never once the start of the timeline is reached ([ui-and-keyboard.md](ui-and-keyboard.md#the-timeline)) |
 | 37 | Theme contrast | `kyubi-core::theme` | BC-1 to BC-5 | A theme's findings are exactly the pairs the design names whose colours lack their contrast: each text token on each surface below 4.5:1, the focus ring, the border, the accent and each account colour beside each surface below 3:1, by WCAG's ratio over the sanitizer's luminance table; each once, in one order ([ui-and-keyboard.md](ui-and-keyboard.md#theme-files-and-tokens)) |
 | 38 | Member order and filter | `kyubi-core::members` | MB-1 to MB-7 | The members view lists exactly the members its filter matches, each once; creators first, then by power level and by name, members the rule does not tell apart in the order given; the rule orders every two members, the list is the only one it allows, and a filter never reorders ([ui-and-keyboard.md](ui-and-keyboard.md#views), MSC4289) |
@@ -408,7 +408,7 @@ existing one:
 | What an edit of the draft does to its mentions and which edit is carried out on the text; what one press of `escape` in the composer does | [32. The composer's draft](#32-the-composers-draft), SL-6 to SL-11 | [ui-and-keyboard.md](ui-and-keyboard.md#the-composer) |
 | Whether the automation endpoint may show a snapshot's text, a named log value, the window's pixels or the OS accessibility tree in clear, and the `RevealPermit` | [19. Data root and the automation gate](#19-data-root-and-the-automation-gate), AG-5 to AG-8 | [testing-and-automation.md](testing-and-automation.md#redaction-and-the-d16-review), [D25](architecture.md#decision-records) |
 | Whether the app has settled, from the answers to `kyubi-ctl`'s idle polls | [33. The idle settle rule](#33-the-idle-settle-rule) | [testing-and-automation.md](testing-and-automation.md#waiting-for-idle) |
-| Where a `kyubi-ctl` call's data root comes from, which instance of a root it uses and what a scan of the roots chooses; whether a `wait` condition holds of the app's answer; which dialogs the panels hold open and whether one blocks | [35. kyubi-ctl's decisions](#35-kyubi-ctls-decisions) | [testing-and-automation.md](testing-and-automation.md#shape), [D25](architecture.md#decision-records) |
+| Where a `kyubi-ctl` call's data root comes from, which instance of a root it uses and what a scan of the roots chooses; whether a `wait` condition holds of the app's answer; which dialogs the panels hold open and whether one blocks; which listed account an earlier `fixture login` made and whether a new login's account syncs | [35. kyubi-ctl's decisions](#35-kyubi-ctls-decisions) | [testing-and-automation.md](testing-and-automation.md#shape), [D25](architecture.md#decision-records) |
 | Which rows of a batch of timeline changes are new messages, which events the live region announces, how new messages are put together, how often, and at which politeness | [34. Announcements](#34-announcements) | [ui-and-keyboard.md](ui-and-keyboard.md#accessibility), [D25](architecture.md#decision-records) |
 | Which call on a timeline panel's list follows each diff of its rows; where the selection stands, where it goes on a move and where it stands once the rows have changed; and when the panel asks its account's actor for older rows | [36. Timeline list](#36-timeline-list) | [ui-and-keyboard.md](ui-and-keyboard.md#the-timeline) |
 | Which of a theme's colours lack the contrast the design asks of them, and whether two colours have a given contrast | [37. Theme contrast](#37-theme-contrast) | [ui-and-keyboard.md](ui-and-keyboard.md#theme-files-and-tokens) |
@@ -10430,6 +10430,17 @@ proved it the same day (verified), and `kyubi-ctl`'s `find_panel` calls
 it since 2026-12-07 and keeps no comparison of its own
 ([TODO.md](../TODO.md)).
 
+Two more were left in `fixture login` when it learnt to find a user's
+account again (2026-12-07, M6 R7-A): which listed account an earlier
+login of the user made, and which account a new login made and whether
+it syncs. They are CT-13 (`login_known`) and CT-14 (`login_made`),
+specified on 2026-12-12 by the verus-specifier in the frozen-spec commit
+"Freeze the spec of fixture login's matches (CT-13, CT-14)" (ledger
+entry "kyubi-ctl's decisions (fixture login's matches)"). Their bodies
+are stubs ([D77](architecture.md#decision-records)): the code and the
+proofs are the verus-prover's, and until `fixture_login` asks them its
+own code decides ([TODO.md](../TODO.md)).
+
 *Sketch (as verified):*
 
 ```rust
@@ -10497,6 +10508,30 @@ pub fn find_panel(panels: &[PanelSeen<'_>], id: u64, view: Option<&[u8]>) -> (fo
                 0 <= j < panels@.len() && panels@[j].id == id);
 ```
 
+*Sketch (CT-13 and CT-14, as frozen; `REMOVED` and `SYNCING` stand for
+the two names' bytes, which the code writes out):*
+
+```rust
+pub struct LoginSeen<'a> { pub id: &'a [u8], pub state: &'a [u8] }
+pub fn login_known(accounts: &[LoginSeen<'_>], recorded: Option<&[u8]>) -> (known: Option<usize>)
+    ensures known matches Some(at) ==> spec_login_known(accounts@, recorded) == Some(at as int),
+            known is None ==> spec_login_known(accounts@, recorded) is None,
+            recorded is None ==> known is None,
+            known matches Some(at) ==> (recorded matches Some(id) && at < accounts@.len()
+                && accounts@[at as int].id@ == id@ && accounts@[at as int].state@ != REMOVED
+                && forall|j: int| 0 <= j < at ==>
+                    !(accounts@[j].id@ == id@ && accounts@[j].state@ != REMOVED)),
+            known is None ==> (recorded matches Some(id) ==> forall|j: int|
+                0 <= j < accounts@.len() ==>
+                    !(accounts@[j].id@ == id@ && accounts@[j].state@ != REMOVED));
+pub fn login_made(accounts: &[LoginSeen<'_>], before: usize) -> (made: Option<usize>)
+    ensures made matches Some(at) ==> spec_login_made(accounts@, before) == Some(at as int),
+            made is None ==> spec_login_made(accounts@, before) is None,
+            made is Some <==> before < accounts@.len()
+                && accounts@[before as int].state@ == SYNCING,
+            made matches Some(at) ==> at == before;
+```
+
 Text is given as its UTF-8 bytes and compared byte for byte, which for
 two texts is the same as comparing them. A `RootGiven` holds what a call
 gives that bears on its root: which of the three flags were given,
@@ -10511,6 +10546,8 @@ in the snapshot's layout, or none when the layout holds no such panel. A
 `NodeSeen` is one node of the semantic tree: its role, and whether it
 stands under a panel's node. A `PanelSeen` is one panel of the
 snapshot's layout: its number and its view, by the name the snapshot
+writes. A `LoginSeen` is one account of a snapshot as `fixture login`
+reads it: its `acct-id` and its state, each by the bytes the snapshot
 writes.
 
 **Properties.**
@@ -10602,6 +10639,57 @@ writes.
   of the panel of the focused number, a panel's ref matches the focus
   (CT-5) exactly when it gives the focused number and finds a panel
   here.
+- CT-13. The account an earlier login made (added 2026-12-12).
+  `login_known` takes the accounts a snapshot lists, in its order, each
+  with its `acct-id` and its state, and the `acct-id` an earlier
+  `fixture login` of the user recorded in this root, if one did
+  ([testing-and-automation.md](testing-and-automation.md#test-account-control)).
+  The answer is the place of the first listed account that has the
+  recorded `acct-id`, byte for byte, and is not in the state `removed`.
+  It is none when nothing is recorded, when no listed account has the
+  `acct-id`, and when every listed account that has it is `removed`. So
+  the account is found in whatever other state it is listed, `starting`
+  or `offline` as much as `syncing`: finding it does not say that it
+  syncs, which is CT-6's to say. An account removed in this session is
+  the user's no longer, so the login is made again, and a removed entry
+  does not hide a live one listed after it. Stated a second time by the
+  literal clauses of `login_known`'s `ensures` (the account found has
+  the id and is not `removed`, none listed before it is such a one, and
+  none is answered only when no listed account is), and by
+  `lemma_ct13_cases`, which gives the answer for seven lists written
+  out, the states by their bytes.
+- CT-14. The account a login made (added 2026-12-12). `login_made` takes
+  the accounts of a snapshot read after `fixture login` asked the app to
+  add the account, and the number of accounts the snapshot before that
+  request listed. The account the login made is the one at that place,
+  the first past the old list, and the answer is that place exactly when
+  the snapshot lists an account there whose state is `syncing`, byte for
+  byte. It is none while the list has not grown, and none while the
+  account there is in another state. The answer is never another place:
+  an earlier account that syncs is not the new one, and neither is the
+  last of several new ones. Stated a second time by the literal clauses
+  of `login_made`'s `ensures` and by `lemma_ct14_cases`, six lists
+  written out.
+
+**When `fixture login` asks** (CT-13 and CT-14). It asks `login_known`
+once in a call, of a snapshot read after the app settled
+([component 33](#33-the-idle-settle-rule)), with the record it holds for
+the user in this root. A relaunched app lists the accounts it restores
+only once its window opened and counts itself busy until then; asked of
+a snapshot read earlier, `login_known` finds nothing and the user is
+logged in a second time. When it answers a place, `fixture login` adds
+nothing and waits for that account's ref by CT-6. When it answers none,
+`fixture login` keeps the number of accounts of that same snapshot, asks
+the app to add the account, and asks `login_made` of every snapshot it
+reads afterwards, with that number, until it answers or the time is up.
+Walked by hand: a request the app refuses, or a login that fails, puts
+no account in `syncing` at that place, so the wait ends by its timeout
+and nothing is recorded; a number kept from an older snapshot than the
+one before the request, or a second login running in the same instance,
+can put another login's account at the place, so one login runs at a
+time in an instance, which the harness keeps and nothing here proves.
+The `acct-id` `fixture login` records is that of the account
+`login_made` answered.
 
 Where the design did not speak, these readings were made on 2026-12-07,
 for the owner to confirm. Each is what `kyubi-ctl` did unless it says
@@ -10651,6 +10739,40 @@ otherwise.
     a panel whose view is the empty text. `kyubi-ctl`'s parse gives no
     view for `panel:#<id>`, so no ref it reads names the empty view.
 
+For CT-13 and CT-14 the design says that a second login of a user "finds
+it by the snapshot's account `id` and only waits until it syncs"
+([testing-and-automation.md](testing-and-automation.md#test-account-control)),
+and [TODO.md](../TODO.md)'s item adds "in a state other than `removed`".
+Where they did not speak, these readings were made on 2026-12-12 by the
+verus-specifier, for the owner to confirm:
+
+- Nothing recorded finds nothing. `login_known` does not look for the
+  user by a label or by any other field, so a root whose record is lost
+  logs the user in again.
+- Of two listed accounts that both have the recorded `acct-id` and are
+  not `removed`, the first listed is the answer. The app gives each
+  account its own `acct-id`, so a snapshot lists no such two.
+- Only `removed` rules an account out. An account listed as
+  `signed_out`, `error` or `locked` is found, and `fixture login` then
+  waits for it to sync, which ends by its timeout if it never does. The
+  login is not made again for such an account: a second account of the
+  same user beside one that is signed out would be the harness's doing,
+  and the design gives no rule for it.
+- A state is compared byte for byte with the name the snapshot writes. A
+  name in other letter case, or with a space, is another state: not
+  `removed` for CT-13, so the account is kept, and not `syncing` for
+  CT-14, so the login is not made yet.
+- CT-14 names the new account by its place, the number of accounts
+  listed before the request. That holds while the app lists accounts in
+  the order they were added and keeps a removed account listed, which it
+  does today (see "Not proved"). A rule that named it by an `acct-id`
+  the earlier snapshot did not list would not rest on the app's order;
+  it is not what `fixture login` does and not what is specified.
+- A new account in `starting`, `offline` or `waiting_for_tor` is not
+  made yet, and neither is one in `error`: `login_made` answers none and
+  `fixture login`'s timeout ends the wait. Telling a login that failed
+  from one still under way is not decided here.
+
 **Not proved.** That `kyubi-ctl` asks: until it calls these functions
 its own code decides ([TODO.md](../TODO.md)). That it reports the flags,
 the subcommand and the environment variable as they are. The names
@@ -10679,7 +10801,19 @@ does not yet; that it passes every panel of the snapshot's layout, in
 the order the snapshot lists its regions and their trees, each with the
 number and view the snapshot gives; the parse of the ref (EX-5); and
 that `do --panel` and `snapshot --panel` act on the panel at the place
-answered and on no other.
+answered and on no other. For CT-13 and CT-14: that `fixture login`
+asks, which it does not yet, and at the moments "When `fixture login`
+asks" gives; that it passes every account of the snapshot, in the
+snapshot's order, each with the `id` and `state` the snapshot gives;
+that the record it passes is the one written for this user in this root
+and for no other; that the app lists accounts in the order they were
+added and keeps a removed account listed in the state `removed` (as
+built on 2026-12-12 `kyubi-ui` numbers them by their place and does
+both); that one login runs at a time in an instance; that the snapshot
+read before the request is the newest one; and the record's file, its
+reading and its writing, which are I/O. The code and the proofs of
+`login_known`, `login_made` and their lemmas are not written: the
+frozen-spec commit leaves them failing for the verus-prover.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -11717,7 +11851,7 @@ island lands.
 | The idle settle rule | `kyubi-ctl` | Fixed runs of observations: one observation never settles; a revision bump and a busy observation restart the quiet period; a quiet period of zero still takes two observations that agree; a clock set back counts as no time |
 | The composer's draft (mentions and `escape`) | `kyubi-ui` | In `composer_tests`: every edit of up to two new bytes, as text and as a mention, on every mention list of every draft of up to six bytes, against a draft written as cells marked with their mention, where the rule is a splice of the cells; that no mention is cut and an edit around mentions is carried out as given; the design's cases; each fault, the first first; every composer state against the Composer table's order; and over every state a step can leave, that the fourth press of `escape` at the latest leaves the composer |
 | Announcements | `kyubi-ui` | Random runs of steps on a clock that never goes back against a model that keeps the waiting senders as a list: what each step says, a wake time exactly while messages wait, polite announcements two seconds apart; the same run without its typing notices says the same; what waits is said at the wake time; the design's example, three messages from one sender |
-| kyubi-ctl's decisions | `kyubi-ctl` | In `tests/decisions.rs`, each against a rule written apart from its specification: every combination of the root flags and the three states of `KYUBI_DATA_ROOT`; every list of up to four discovery files of two processes and three start times, under no `--pid`, each process's and a third's; every list of up to five scanned roots; whole strings against parts and other case for `wait text` and `gone`; the focus cases over two panels and three views; account arguments with and without `acct:`; revisions at both ends of the range; every text of up to five bytes against every pattern of up to three by a search over the text's windows; the action list; and every list of up to three nodes of six roles, under a panel and not; for CT-12 (`ct12_`), every list of up to three panels of two numbers and three views against every ref, by the standard library's search, and its tie to `wait focus` |
+| kyubi-ctl's decisions | `kyubi-ctl` | In `tests/decisions.rs`, each against a rule written apart from its specification: every combination of the root flags and the three states of `KYUBI_DATA_ROOT`; every list of up to four discovery files of two processes and three start times, under no `--pid`, each process's and a third's; every list of up to five scanned roots; whole strings against parts and other case for `wait text` and `gone`; the focus cases over two panels and three views; account arguments with and without `acct:`; revisions at both ends of the range; every text of up to five bytes against every pattern of up to three by a search over the text's windows; the action list; and every list of up to three nodes of six roles, under a panel and not; for CT-12 (`ct12_`), every list of up to three panels of two numbers and three views against every ref, by the standard library's search, and its tie to `wait focus`. Not yet for CT-13 and CT-14: their test is an open item ([TODO.md](../TODO.md)), to be written with the call in `fixture login` and by neither Verus role ([D77](architecture.md#decision-records)) |
 | Timeline list | `kyubi-matrix` | In `tests/timeline_list.rs`: every run of up to three `VectorDiff`s, places past the end included, on lists of up to three rows, where the core's call carried out on a plain list must leave what eyeball-im's own `apply` leaves in the mirror, and the core refuses exactly the diffs `apply` panics on; the design's table row by row; the selected row's place and every move on every list of up to five rows against a rule over the places the selection may rest on; the selection after a change, for every list of up to three rows over five keys against a rule written with the standard library's searches, and through eyeball-im's diffs for the cases the panel meets; and every run of up to five events of the back-pagination watch against a history of the run kept apart from the watch |
 | Theme contrast | `kyubi-ui` | In `contrast_tests`: the answer for both needs against WCAG 2.2's formula in floating point, over every pair of 270 colours and every pair of greys, a pair within a hundredth of a ratio left open; the usual examples at 4.5:1 and 3:1; the design's sentence written as a table, which a theme of one colour fails whole, in order, for 0, 1, 8 and 11 account colours, and a theme of black on white passes; and one foreground, one surface or the hint labels' background changed, which fails exactly the table's pairs for it |
 | Member order and filter | `kyubi-ui` | In `member_order_tests`, against a rule written apart with the standard library, a stable sort by a key and a search over the name's windows: every list of up to two members of forty-eight kinds (both creator flags, four power levels, six names, one empty) and a sample of the lists of three, under six filters; that a filter keeps each member it matches once and no other, and that the list without a filter is a permutation; the rule's cases, the smallest and largest power level included; and that the list under a filter is the list without one with the dropped places taken out |
