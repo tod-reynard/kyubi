@@ -53,7 +53,7 @@ use super::{EgressPermit, Route, Slot};
 use super::{PermitFacts, permit_safe};
 #[cfg(verus_only)]
 use crate::network::{UrlModel, http, https, onion_host, same_folded, same_host};
-use crate::network::{UrlParts, is_http, is_https, is_onion, is_same_host, utf8};
+use crate::network::{UrlParts, eq_folded, is_http, is_https, is_onion, is_same_host, utf8};
 use vstd::prelude::*;
 
 verus! {
@@ -280,25 +280,77 @@ pub fn redirect_hop(
 {
     let facts = permit.facts();
     let on_isolated_slot = matches!(facts.route, Route::Tor(Slot::PerDestination));
-    let (unsplit, downgrade, other_host) = match from {
+    let (unsplit, downgrade, off_onion, other_host) = match from {
         Some(current) => match to {
             Some(next) => {
+                let current_scheme = utf8(current.scheme.as_str());
+                let current_host = utf8(current.host.as_str());
+                let next_scheme = utf8(next.scheme.as_str());
                 let next_host = utf8(next.host.as_str());
                 (
                     false,
-                    is_https(utf8(current.scheme.as_str())) && is_http(utf8(next.scheme.as_str()))
-                        && !is_onion(next_host),
-                    on_isolated_slot && !is_same_host(utf8(current.host.as_str()), next_host),
+                    is_https(current_scheme) && is_http(next_scheme) && !is_onion(next_host),
+                    is_http(current_scheme) && is_onion(current_host) && is_http(next_scheme)
+                        && !is_same_host(current_host, next_host),
+                    on_isolated_slot && !eq_folded(current_host, next_host),
                 )
             },
-            None => (true, false, false),
+            None => (true, false, false, false),
         },
-        None => (true, false, false),
+        None => (true, false, false, false),
     };
     let too_many = chain_len > MAX_REDIRECT_HOPS;
+    proof {
+        // `http` and `https` differ in length, so no scheme is both.
+        crate::network::lemma_np1_words_are_their_ascii_bytes();
+        if let Some(current) = from {
+            crate::network::lemma_np1_comparison_is_ascii_case_insensitive(current@.scheme, http());
+            crate::network::lemma_np1_comparison_is_ascii_case_insensitive(
+                current@.scheme,
+                https(),
+            );
+        }
+    }
     HopAnswer {
-        follow: !(unsplit || downgrade || other_host || too_many),
-        refusals: HopRefusals { unsplit, downgrade, off_onion: false, other_host, too_many },
+        follow: !(unsplit || downgrade || off_onion || other_host || too_many),
+        refusals: HopRefusals { unsplit, downgrade, off_onion, other_host, too_many },
+    }
+}
+
+/// Two hosts that are one host to an isolated slot are one host as NP-1
+/// compares them: equal bytes with `A` to `Z` folded end in a dot together,
+/// so they keep their equality once their trailing dots are gone.
+proof fn lemma_same_folded_is_same_host(a: Seq<u8>, b: Seq<u8>)
+    requires
+        same_folded(a, b),
+    ensures
+        same_host(a, b),
+{
+    crate::network::lemma_np1_comparison_is_ascii_case_insensitive(a, b);
+    crate::network::lemma_np1_trailing_dots_are_ignored(a);
+    crate::network::lemma_np1_trailing_dots_are_ignored(b);
+    crate::network::lemma_np1_same_host_is_an_equivalence(a, b, b);
+    let da = crate::network::dotless(a);
+    let db = crate::network::dotless(b);
+    // A byte folds to a dot exactly when it is a dot.
+    assert forall|i: int| 0 <= i < a.len() implies (#[trigger] a[i] == 0x2eu8) == (b[i]
+        == 0x2eu8) by {
+        assert(crate::network::fold(a[i]) == crate::network::fold(b[i]));
+    }
+    if da.len() < db.len() {
+        assert(db.last() == b[db.len() - 1]);
+        assert(a[db.len() - 1] == 0x2eu8);
+    }
+    if db.len() < da.len() {
+        assert(da.last() == a[da.len() - 1]);
+        assert(b[da.len() - 1] == 0x2eu8);
+    }
+    assert(da.len() == db.len());
+    crate::network::lemma_np1_comparison_is_ascii_case_insensitive(da, db);
+    assert forall|i: int| 0 <= i < da.len() implies crate::network::fold(#[trigger] da[i])
+        == crate::network::fold(db[i]) by {
+        assert(da[i] == a[i]);
+        assert(db[i] == b[i]);
     }
 }
 
@@ -422,6 +474,20 @@ pub proof fn lemma_eg26_a_trailing_dot_is_another_host(
             &&& route == Route::Tor(Slot::PerDestination) ==> !there.follow && !back.follow
         }),
 {
+    if same_slot_host(from.host, to.host) {
+        lemma_same_folded_is_same_host(from.host, to.host);
+    }
+    if route == Route::Tor(Slot::PerDestination) && !same_host(from.host, to.host) {
+        crate::network::lemma_np1_comparison_is_an_equivalence(from.host, to.host, to.host);
+        if same_folded(from.host, to.host) {
+            lemma_same_folded_is_same_host(from.host, to.host);
+        }
+    }
+    let dotted = from.host.push(0x2eu8);
+    crate::network::lemma_np1_same_host_is_an_equivalence(from.host, from.host, from.host);
+    crate::network::lemma_np1_same_host_is_an_equivalence(from.host, dotted, from.host);
+    crate::network::lemma_np1_comparison_is_ascii_case_insensitive(from.host, dotted);
+    crate::network::lemma_np1_comparison_is_ascii_case_insensitive(dotted, from.host);
 }
 
 /// EG-17 and EG-26 with EG-4. A permit's route is an isolated slot exactly
@@ -462,7 +528,7 @@ pub proof fn lemma_eg17_followed_chain_stays_on_one_host(route: Route, urls: Seq
     decreases j,
 {
     if j == 0 {
-        crate::network::lemma_np1_same_host_is_an_equivalence(
+        crate::network::lemma_np1_comparison_is_an_equivalence(
             urls[0].host,
             urls[0].host,
             urls[0].host,
@@ -470,12 +536,13 @@ pub proof fn lemma_eg17_followed_chain_stays_on_one_host(route: Route, urls: Seq
     } else {
         lemma_eg17_followed_chain_stays_on_one_host(route, urls, j - 1);
         assert(spec_hop_at(route, urls, j - 1));
-        crate::network::lemma_np1_same_host_is_an_equivalence(
+        crate::network::lemma_np1_comparison_is_an_equivalence(
             urls[0].host,
             urls[j - 1].host,
             urls[j].host,
         );
     }
+    lemma_same_folded_is_same_host(urls[0].host, urls[j].host);
 }
 
 /// EG-18. The hop limit: a hop is refused when the chain has requested more
@@ -617,6 +684,12 @@ pub proof fn lemma_eg25_no_plain_hop_off_an_onion_host(
             &&& same_folded(to.scheme, https()) ==> !answer.refusals.off_onion
         }),
 {
+    // `http` and `https` differ in length, so no scheme is both.
+    crate::network::lemma_np1_words_are_their_ascii_bytes();
+    crate::network::lemma_np1_comparison_is_ascii_case_insensitive(from.scheme, http());
+    crate::network::lemma_np1_comparison_is_ascii_case_insensitive(from.scheme, https());
+    crate::network::lemma_np1_comparison_is_ascii_case_insensitive(to.scheme, http());
+    crate::network::lemma_np1_comparison_is_ascii_case_insensitive(to.scheme, https());
 }
 
 /// EG-25. What the rule reads: the two schemes and the two hosts, and
@@ -681,6 +754,12 @@ pub proof fn lemma_eg25_hops_the_answer_keeps_followed(
         same_folded(from.scheme, http()) && same_folded(to.scheme, http()) && !onion_host(from.host)
             ==> spec_hop(route, Some(from), Some(to), chain_len).follow,
 {
+    // `http` and `https` differ in length, so no scheme is both.
+    crate::network::lemma_np1_words_are_their_ascii_bytes();
+    crate::network::lemma_np1_comparison_is_ascii_case_insensitive(from.scheme, http());
+    crate::network::lemma_np1_comparison_is_ascii_case_insensitive(from.scheme, https());
+    crate::network::lemma_np1_comparison_is_ascii_case_insensitive(to.scheme, http());
+    crate::network::lemma_np1_comparison_is_ascii_case_insensitive(to.scheme, https());
 }
 
 } // verus!

@@ -18218,3 +18218,376 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `space m w`, `ctrl-w shift-t` and dragging a tab out of the window,
   which have no edit behind them since D79; its table of edit operations
   marks `transfer` withdrawn.
+
+### 2026-12-12, Keyboard tools (hint rows), verified
+
+- **Component and properties**:
+  [15. Keyboard tools](verification.md#15-keyboard-tools), in
+  `kyubi-core::keys::hints`. This entry continues the one of the same
+  day,
+  ["Keyboard tools (hint rows), not verified"](#2026-12-12-keyboard-tools-hint-rows-not-verified).
+  Proved: KT-19, on top of the frozen spec and without changing it. Not
+  proved: none.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**:
+  - Specification: `claude-fable-5-2`, as the verus-specifier (D71), as
+    the entry "Keyboard tools (hint rows), not verified" says.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in a T3 Code
+    child task (Claude Code harness) in a git worktree of its own, one
+    session for the five components of the task, KT-19 first and the
+    layout last. The task was delegated, so the agent definition's
+    `xhigh` did not apply: the harness's reasoning-effort setting was
+    15. No switch of model. The harness's advisor tool, a reviewer model
+    whose ID the session does not show, was called once, after the
+    gate passed and before the commits. It changed no proof. It
+    asked for every failed run in the ledger, for the contracts of
+    the private lemmas changed in `residue.rs` to be named, and for
+    the docs of each commit to hold that commit's component alone.
+- **Size**: 275 lines added and 7 removed in `hints.rs`, by
+  `git diff --numstat` against the frozen spec, blank lines and comments
+  included. Exec: `line_clear` (whether the line at a height crosses no
+  target), `clear_lines` (that answer for the line along each target's
+  top edge, computed once), `row_is_above` (a clear line among the top
+  edges in `(a.top, b.top]`), and `comes_before`, `first_unread` and
+  `reading_order` taking those lines. Proof: the loop invariants, the
+  bodies of `lemma_kt19_a_clear_line_parts_two_rows` and
+  `lemma_kt19_reading_order_in_values`, and three private lemmas:
+  `lemma_kt19_clear_line_at_a_top_edge` (a clear line in
+  `(a.top, b.top]` gives a clear line along a top edge in that range, by
+  recursion on the distance to `b.top`, which is the reading the
+  specifier's notes give), `lemma_kt19_row_above_at` and
+  `lemma_kt19_no_row_above`.
+- **Effort**: two attempts. The first ran inside the session's first
+  full gate (18:29Z to 18:36Z), which had the first version of the KT
+  bodies in: `row_is_above`'s loop failed an index bound and an
+  assertion, since a loop does not carry the function's `requires`. With
+  `a`, `b` and `clear`'s length and contents in the loop invariant, the
+  first focused run of the module (ended 18:41Z) verified it. The full
+  gate on the tree that holds all five of the task's proofs
+  (`just verify`, `--no-cheating`, with the API scan) ran from 19:03Z to
+  19:11Z: 3,628 verified and 0 errors in `kyubi-core`, and no finding of
+  the API scan.
+- **Exec bugs a failed proof exposed**: none. The failing body was the
+  old rule in `comes_before`, which is what the change was for.
+- **Second statements**: as the specifier's entry lists them; the four
+  lemmas of KT-19 are now proved.
+- **Mutants**: not run by the prover, under D84 (the owner's choice of
+  2026-12-12: an independent mutation pass runs the planned mutants, not
+  the prover). The specifier's plan in the entry "Keyboard tools (hint
+  rows), not verified" stands as it is.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none. No `assume`, `admit` or
+  `external_body`, and nothing in `trusted.rs`.
+- **Spec review**: no specification function, `requires` or `ensures` of
+  the frozen spec changed. Not reviewed by a person.
+- **Upgrade breakage**: none.
+- **Second check**: none yet; the test of rows grouped apart from the
+  core's definition is still the open item of [TODO.md](../TODO.md).
+- **Left unverified**: as in the specifier's entry.
+- **Notes**: a comparison asks for a clear line among the top edges, so
+  `reading_order` takes a number of steps cubic in the number of
+  targets, against quadratic before. Hint mode has tens of targets.
+
+### 2026-12-12, Network decisions (two more refused hops, another server's media), verified
+
+- **Component and properties**:
+  [13. Network decisions](verification.md#13-network-decisions), in
+  `kyubi-core::egress` (`redirect.rs`, `media.rs`). This entry continues
+  the one of the same day,
+  ["Network decisions (two more refused hops, another server's media), not verified"](#2026-12-12-network-decisions-two-more-refused-hops-another-servers-media-not-verified).
+  Proved: EG-25 to EG-27, on top of the frozen spec and without changing
+  it. Not proved: none.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**:
+  - Specification: `claude-fable-5-2`, as the verus-specifier (D71), as
+    the entry "Network decisions (two more refused hops, another
+    server's media), not verified" says.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in a T3 Code
+    child task (Claude Code harness) in a git worktree of its own, one
+    session for the five components of the task, KT-19 first and the
+    layout last. The task was delegated, so the agent definition's
+    `xhigh` did not apply: the harness's reasoning-effort setting was
+    15. No switch of model. The harness's advisor tool, a reviewer model
+    whose ID the session does not show, was called once, after the
+    gate passed and before the commits. It changed no proof. It
+    asked for every failed run in the ledger, for the contracts of
+    the private lemmas changed in `residue.rs` to be named, and for
+    the docs of each commit to hold that commit's component alone.
+- **Size**: 90 lines added and 11 removed in `redirect.rs`, 26 and 4 in
+  `media.rs`, by `git diff --numstat` against the frozen spec, blank
+  lines and comments included. Exec: `redirect_hop` sets `off_onion`
+  (plain `http` on an onion host to plain `http` on another host) and
+  compares an isolated slot's hosts with `eq_folded`, which counts
+  trailing dots; `media_loads` holds back another server's item unless
+  the setting was read as on; `own_media_server` compares the names'
+  bytes with `A` to `Z` folded. Proof: the bodies of EG-25's two lemmas,
+  EG-26's and EG-27's, and a private lemma,
+  `lemma_same_folded_is_same_host`, by which
+  `lemma_eg17_followed_chain_stays_on_one_host` now follows from the
+  folded comparison where it followed from the comparison that dropped
+  trailing dots.
+- **Effort**: one attempt. The session's first full gate (18:29Z to
+  18:36Z) ran before these bodies were written and showed the frozen
+  spec's failures; the first focused run of the two modules with the
+  bodies in (ended 18:41Z) verified them with no error. The full gate on
+  the tree that holds all five of the task's proofs (`just verify`,
+  `--no-cheating`, with the API scan) ran from 19:03Z to 19:11Z: 3,628
+  verified and 0 errors in `kyubi-core`, and no finding of the API scan.
+- **Exec bugs a failed proof exposed**: none. The failing bodies were
+  the old rules and the stub of `own_media_server`, which is what the
+  change was for.
+- **Second statements**: as the specifier's entry lists them; all are
+  now proved.
+- **Mutants**: not run by the prover, under D84 (the owner's choice of
+  2026-12-12: an independent mutation pass runs the planned mutants, not
+  the prover). The specifier's plan in the entry "Network decisions (two
+  more refused hops, another server's media), not verified" stands as it
+  is.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none. No `assume`, `admit` or
+  `external_body`, and nothing in `trusted.rs`.
+- **Spec review**: no specification function, `requires` or `ensures` of
+  the frozen spec changed. Not reviewed by a person.
+- **Upgrade breakage**: none.
+- **Second check**: none yet; the tests of the next item of
+  [TODO.md](../TODO.md) are still open.
+- **Left unverified**: as in the specifier's entry. The shell's part is
+  not built: `kyubi-net`'s `HopRefused` does not name the fifth rule,
+  and no caller passes the item's server or the setting. No proof needed
+  either.
+
+### 2026-12-12, Notification decision (the text of an encrypted room and the room's name are settings), verified
+
+- **Component and properties**:
+  [10. Notification decision](verification.md#10-notification-decision),
+  in `kyubi-core::notify` (`notify.rs`, `notify/report.rs`). This entry
+  continues the one of the same day,
+  ["Notification decision (the text of an encrypted room and the room's name are settings), not verified"](#2026-12-12-notification-decision-the-text-of-an-encrypted-room-and-the-rooms-name-are-settings-not-verified).
+  Proved: NT-21 to NT-24, on top of the frozen spec and without changing
+  it. Not proved: none.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**:
+  - Specification: `claude-fable-5-2`, as the verus-specifier (D71), as
+    the entry "Notification decision (the text of an encrypted room and
+    the room's name are settings), not verified" says.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in a T3 Code
+    child task (Claude Code harness) in a git worktree of its own, one
+    session for the five components of the task, KT-19 first and the
+    layout last. The task was delegated, so the agent definition's
+    `xhigh` did not apply: the harness's reasoning-effort setting was
+    15. No switch of model. The harness's advisor tool, a reviewer model
+    whose ID the session does not show, was called once, after the
+    gate passed and before the commits. It changed no proof. It
+    asked for every failed run in the ledger, for the contracts of
+    the private lemmas changed in `residue.rs` to be named, and for
+    the docs of each commit to hold that commit's component alone.
+- **Size**: 89 lines added and 5 removed in `notify.rs`, 45 and 18 in
+  `notify/report.rs`, by `git diff --numstat` against the frozen spec,
+  blank lines and comments included. Exec: `decide_notification` carries
+  the two settings through the loop over the accounts that receive the
+  event, as it carries the content level, and shows the text of an
+  encrypted room and the room's name only where every one of them allows
+  it; `settings_as_read` reads the two settings by NT-12's rule;
+  `posted_text` puts the room behind the labels. Proof: loop invariants
+  against `spec_merged_encrypted_text` and `spec_merged_show_room`, the
+  lemma bodies, and three private lemmas, each by recursion over the
+  records: a merged setting is on exactly when the first record's is and
+  every record that names the event has it on
+  (`lemma_merged_encrypted_text_needs_all`,
+  `lemma_merged_show_room_needs_all`,
+  `lemma_merged_level_full_needs_all`).
+- **Effort**: three focused runs. The first (ended 18:41Z) failed in the
+  two lemmas in values alone: Verus did not know the lengths of the
+  string literals `"Den"` and `"work, home: Den"`. `reveal_strlit` fixed
+  NT-21 and NT-22's at the second (18:46Z); NT-24's needed `spec_joined`
+  of two labels unfolded by hand, and verified at the third (18:52Z).
+  The full gate on the tree that holds all five of the task's proofs
+  (`just verify`, `--no-cheating`, with the API scan) ran from 19:03Z to
+  19:11Z: 3,628 verified and 0 errors in `kyubi-core`, and no finding of
+  the API scan.
+- **Exec bugs a failed proof exposed**: none. The failing bodies were
+  the old rules, which is what the change was for.
+- **Second statements**: as the specifier's entry lists them; all are
+  now proved.
+- **Mutants**: not run by the prover, under D84 (the owner's choice of
+  2026-12-12: an independent mutation pass runs the planned mutants, not
+  the prover). The specifier's plan in the entry "Notification decision
+  (the text of an encrypted room and the room's name are settings), not
+  verified" stands as it is.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none. No `assume`, `admit` or
+  `external_body`, and nothing in `trusted.rs`.
+- **Spec review**: no specification function, `requires` or `ensures` of
+  the frozen spec changed. Not reviewed by a person.
+- **Upgrade breakage**: none.
+- **Second check**: none yet; the tests of the item of
+  [TODO.md](../TODO.md) for the two settings are still open.
+- **Left unverified**: as in the specifier's entry. The shell does not
+  pass the two settings or the room's name yet.
+
+### 2026-12-12, Log redactor (where an opaque ID's span ends), verified
+
+- **Component and properties**:
+  [6. Log redactor](verification.md#6-log-redactor), in
+  `kyubi-core::redact` (`pattern.rs`, `render.rs`, `residue.rs`). This
+  entry continues the one of the same day,
+  ["Log redactor (where an opaque ID's span ends), not verified"](#2026-12-12-log-redactor-where-an-opaque-ids-span-ends-not-verified).
+  Proved: LR-9, on top of the frozen spec and without changing it, and
+  the no-residue proof again. Not proved: none.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**:
+  - Specification: `claude-fable-5-2`, as the verus-specifier (D71), as
+    the entry "Log redactor (where an opaque ID's span ends), not
+    verified" says.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in a T3 Code
+    child task (Claude Code harness) in a git worktree of its own, one
+    session for the five components of the task, KT-19 first and the
+    layout last. The task was delegated, so the agent definition's
+    `xhigh` did not apply: the harness's reasoning-effort setting was
+    15. No switch of model. The harness's advisor tool, a reviewer model
+    whose ID the session does not show, was called once, after the
+    gate passed and before the commits. It changed no proof. It
+    asked for every failed run in the ledger, for the contracts of
+    the private lemmas changed in `residue.rs` to be named, and for
+    the docs of each commit to hold that commit's component alone.
+- **Size**: 166 lines added and 6 removed in `pattern.rs`, 86 and 0 in
+  `render.rs`, 18 and 13 in `residue.rs`, by `git diff --numstat`
+  against the frozen spec, blank lines and comments included. Exec:
+  `longest_opaque` stops at the first space, control byte or DEL;
+  `longest_free` takes, at a `!`, the longer of a room ID with a domain
+  and the opaque span. Proof: the seven lemma bodies of LR-9, four
+  private helpers in `pattern.rs` (`lemma_a_span_of`,
+  `lemma_no_colon_not_delimited`, `lemma_no_span_at`,
+  `lemma_span_ends_at`) and one in `render.rs`
+  (`lemma_scan_finds_nothing`, by recursion over the scan, for the text
+  of Q114 coming out as it went in). In `residue.rs`, private lemmas
+  only: a match and a span start with a byte that ends no span
+  (`lemma_match_start` and `lemma_span_start` say so as well as "not
+  NUL"), `lemma_no_delimited` covers a room ID with a domain, and
+  `lemma_laid_out_no_residue` asks about `opaque_span_ok` where it asked
+  about `room_id_ok` and `event_id_ok`.
+- **Effort**: two focused runs after the bodies were written. The first
+  (ended 18:46Z) verified `longest_opaque`, `longest_free` and
+  `residue.rs`, and failed in the lemmas whose bodies were not in yet; a
+  third (18:48Z) was invalid, a cache hit on sources edited while the
+  second ran, which printed no result for the changed lemmas; after the
+  sources were touched, the fourth (18:52Z) verified the module. The
+  full gate on the tree that holds all five of the task's proofs
+  (`just verify`, `--no-cheating`, with the API scan) ran from 19:03Z to
+  19:11Z: 3,628 verified and 0 errors in `kyubi-core`, and no finding of
+  the API scan.
+- **Exec bugs a failed proof exposed**: none. The failing body was the
+  old rule in `longest_opaque`, which spanned to the next NUL, and the
+  three old proofs in `residue.rs` the brief names, which leaned on the
+  restated helper.
+- **Second statements**: as the specifier's entry lists them; all are
+  now proved.
+- **Mutants**: not run by the prover, under D84 (the owner's choice of
+  2026-12-12: an independent mutation pass runs the planned mutants, not
+  the prover). The specifier's plan in the entry "Log redactor (where an
+  opaque ID's span ends), not verified" stands as it is.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none. No `assume`, `admit` or
+  `external_body`, and nothing in `trusted.rs`.
+- **Spec review**: no specification function, `requires` or `ensures` of
+  the frozen spec changed. Not reviewed by a person.
+- **Upgrade breakage**: none.
+- **Second check**: none yet; the test of the item of
+  [TODO.md](../TODO.md) for LR-9 is still open.
+- **Notes**: three private proof lemmas of `residue.rs`, none of them
+  part of the frozen spec (the freeze did not touch them):
+  `lemma_match_start` and `lemma_span_start` gained the `ensures` that
+  the first byte ends no span, and `lemma_no_delimited` admits the sigil
+  `!` in its `requires`, for a room ID with a domain.
+- **Left unverified**: as in the specifier's entry.
+
+### 2026-12-12, Workspace and layout tree (the workspace holds its profile), verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  in `kyubi-core::layout::profile`. This entry continues the one of the
+  same day,
+  ["Workspace and layout tree (the workspace holds its profile), not verified"](#2026-12-12-workspace-and-layout-tree-the-workspace-holds-its-profile-not-verified).
+  Proved: LT-48 to LT-51, on top of the frozen spec and without changing
+  it. Not proved: none.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**:
+  - Specification: `claude-fable-5-2`, as the verus-specifier (D71), as
+    the entry "Workspace and layout tree (the workspace holds its
+    profile), not verified" says.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in a T3 Code
+    child task (Claude Code harness) in a git worktree of its own, one
+    session for the five components of the task, KT-19 first and the
+    layout last. The task was delegated, so the agent definition's
+    `xhigh` did not apply: the harness's reasoning-effort setting was
+    15. No switch of model. The harness's advisor tool, a reviewer model
+    whose ID the session does not show, was called once, after the
+    gate passed and before the commits. It changed no proof. It
+    asked for every failed run in the ledger, for the contracts of
+    the private lemmas changed in `residue.rs` to be named, and for
+    the docs of each commit to hold that commit's component alone.
+- **Size**: 692 lines added and 26 removed in `profile.rs`, by
+  `git diff --numstat` against the frozen spec, blank lines and comments
+  included. Exec: the four checked edits ask `admits` and then call the
+  plain edit, as `open_within` does; the four checked loaders call the
+  loader and then a private `all_panels_admitted`, a loop over the
+  arena's panel IDs. Proof: the bodies of the seven lemmas that had none
+  and six private lemmas: an arrangement of the undo stack after a push
+  names an account only when one before it did, or the one pushed
+  (`lemma_push_bounded_names`); a loaded arrangement has the described
+  one's panels (`lemma_loaded_now_info`); entry `i` of a region's table
+  is panel `panel_base + i` (`lemma_desc_panel_at`); a description whose
+  tables are admitted means only admitted panels, with no index in range
+  needed, which the plain merge of `restore_session` uses
+  (`lemma_described_admitted`); a merge of two admitted descriptions is
+  admitted (`lemma_merged_admitted`); and what `restore_session` gives
+  is fresh or a single start panel, and admitted as its descriptions are
+  (`lemma_restored_is_admitted_as_its_descriptions`). `apply_layout`'s
+  carried panel replaces only a start panel, which names no account
+  (WF-10), so the description's panels are all asked about.
+- **Effort**: three focused runs of the module. The first (ended 18:52Z)
+  had the four checked edits and nothing else, and failed in the four
+  loaders and seven lemmas (11 errors); the second (18:59Z) failed once,
+  at `all_panels_admitted`'s call of `panel_facts`, which wanted a
+  `contains` fact the loop invariant gave only through a trigger; the
+  third (19:01Z) verified the module. The full gate on the tree that
+  holds all five of the task's proofs (`just verify`, `--no-cheating`,
+  with the API scan) ran from 19:03Z to 19:11Z: 3,628 verified and 0
+  errors in `kyubi-core`, and no finding of the API scan.
+- **Exec bugs a failed proof exposed**: none. The failing bodies were
+  the stubs, which is what the change was for.
+- **Second statements**: as the specifier's entry lists them; all are
+  now proved.
+- **Mutants**: not run by the prover, under D84 (the owner's choice of
+  2026-12-12: an independent mutation pass runs the planned mutants, not
+  the prover). The specifier's plan in the entry "Workspace and layout
+  tree (the workspace holds its profile), not verified" stands as it is.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none. No `assume`, `admit` or
+  `external_body`, and nothing in `trusted.rs`.
+- **Spec review**: no specification function, `requires` or `ensures` of
+  the frozen spec changed. Not reviewed by a person.
+- **Upgrade breakage**: none.
+- **Second check**: none yet; the tests of the item of
+  [TODO.md](../TODO.md) for the checked edits and loaders are still
+  open.
+- **Left unverified**: as in the specifier's entry: the plain edits and
+  loaders are still public, and `kyubi-ui` calls no checked form yet.
+- **Notes**: `all_panels_admitted` reads the registry's rows once per
+  panel (`admits` walks the rows), so a loader's check takes a number of
+  steps of the panels times the rows.

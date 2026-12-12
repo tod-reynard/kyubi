@@ -679,32 +679,43 @@ fn longest_opaque(b: &[u8], i: usize, Ghost(sigil): Ghost<u8>) -> (r: Option<usi
         len
     };
     let mut k = i + 1;
-    while k < limit && b[k] != 0
+    while k < limit && b[k] > 0x20 && b[k] != 0x7f
         invariant
             i < k <= limit <= len == b@.len(),
             limit - i <= 255,
-            forall|t: int| i < t < k ==> #[trigger] b@[t] != 0,
+            forall|t: int| i < t < k ==> !is_span_end(#[trigger] b@[t]),
         decreases limit - k,
     {
         k += 1;
     }
     proof {
-        assert forall|e: int| k < e <= b@.len() implies !opaque_ok(
+        assert forall|e: int| k < e <= b@.len() implies !opaque_span_ok(
             #[trigger] b@.subrange(i as int, e),
             sigil,
         ) by {
             let x = b@.subrange(i as int, e);
-            if opaque_ok(x, sigil) {
+            if opaque_span_ok(x, sigil) {
                 assert(x[k - i] == b@[k as int]);
             }
         }
     }
     if k - i < 2 {
+        proof {
+            assert forall|e: int| i < e <= b@.len() implies !opaque_span_ok(
+                #[trigger] b@.subrange(i as int, e),
+                sigil,
+            ) by {
+                let x = b@.subrange(i as int, e);
+                if opaque_span_ok(x, sigil) && e > k {
+                    assert(x[k - i] == b@[k as int]);
+                }
+            }
+        }
         return None;
     }
     proof {
         let x = b@.subrange(i as int, k as int);
-        assert forall|t: int| 1 <= t < x.len() implies #[trigger] x[t] != 0 by {
+        assert forall|t: int| 1 <= t < x.len() implies !is_span_end(#[trigger] x[t]) by {
             assert(x[t] == b@[i + t]);
         }
     }
@@ -963,7 +974,20 @@ pub(crate) fn longest_free(b: &[u8], i: usize, kind: Kind) -> (r: Option<usize>)
         },
         Kind::Room => {
             if first == b'!' {
-                longest_opaque(b, i, Ghost(b'!'))
+                // LR-9. A room ID with a domain keeps its grammar, and the
+                // span of an opaque ID ends at a space or a control byte:
+                // the longer of the two is the match.
+                let with_domain = longest_delimited(b, i, Ghost(b'!'));
+                let span = longest_opaque(b, i, Ghost(b'!'));
+                match (with_domain, span) {
+                    (Some(d), Some(o)) => if d >= o {
+                        Some(d)
+                    } else {
+                        Some(o)
+                    },
+                    (Some(d), None) => Some(d),
+                    (None, span) => span,
+                }
             } else {
                 longest_encoded(b, i, b'2', b'1')
             }
@@ -1399,6 +1423,23 @@ pub proof fn lemma_lr9_where_an_opaque_span_ends(
             &&& m == s.len() || m == i + 255 || s[m as int] <= 0x20 || s[m as int] == 0x7f
         },
 {
+    if i + 1 < s.len() && s[i + 1] > 0x20 && s[i + 1] != 0x7f {
+        lemma_a_span_of(s, i, i + 2);
+        assert(match_at(s, known, i, i + 2, kind, fresh));
+    }
+    if let Some(m) = r {
+        let x = s.subrange(i, m as int);
+        assert(match_at(s, known, i, m as int, kind, fresh));
+        assert(x[0] == s[i]);
+        assert(opaque_span_ok(x, s[i]));
+        assert forall|k: int| i < k < m implies (#[trigger] s[k]) > 0x20 && s[k] != 0x7f by {
+            assert(x[k - i] == s[k]);
+        }
+        if m < s.len() && m < i + 255 && s[m as int] > 0x20 && s[m as int] != 0x7f {
+            lemma_a_span_of(s, i, m + 1);
+            assert(match_at(s, known, i, m + 1, kind, fresh));
+        }
+    }
 }
 
 /// LR-9. What a match of kind `room` and of kind `event` is, in cases. A
@@ -1431,6 +1472,9 @@ pub proof fn lemma_lr9_a_room_id_with_a_domain_is_a_match(
         room_id_has_domain(s.subrange(i, e)) ==> e <= m,
         opaque_span_ok(s.subrange(i, e), b'!') ==> e <= m,
 {
+    if room_id_has_domain(s.subrange(i, e)) || opaque_span_ok(s.subrange(i, e), b'!') {
+        assert(match_at(s, known, i, e, Kind::Room, fresh));
+    }
 }
 
 /// LR-9 in values. In `see !abc now` the room span at the `!` is `!abc`. In
@@ -1470,6 +1514,122 @@ pub proof fn lemma_lr9_spans_in_values()
             &&& forall|e: int| e > 2 ==> !#[trigger] free_at(s, 0, e, Kind::Room)
         }),
 {
+    let s = seq![b's', b'e', b'e', b' ', b'!', b'a', b'b', b'c', b' ', b'n', b'o', b'w'];
+    assert forall|k: int| 4 < k < 8 implies !is_span_end(#[trigger] s[k]) by {}
+    lemma_a_span_of(s, 4, 8);
+    assert forall|e: int| e > 8 implies !#[trigger] free_at(s, 4, e, Kind::Room) by {
+        lemma_span_ends_at(s, 4, 8, e, Kind::Room);
+    }
+    let s = seq![b'$', b'a', b' ', b'b'];
+    assert forall|k: int| 0 < k < 2 implies !is_span_end(#[trigger] s[k]) by {}
+    lemma_a_span_of(s, 0, 2);
+    assert forall|e: int| e > 2 implies !#[trigger] free_at(s, 0, e, Kind::Event) by {
+        lemma_span_ends_at(s, 0, 2, e, Kind::Event);
+    }
+    let s = seq![b'!', b' ', b'x'];
+    assert forall|e: int| !#[trigger] free_at(s, 0, e, Kind::Room) by {
+        lemma_no_span_at(s, 0, e, Kind::Room);
+    }
+    let s = seq![b'$', 0x09u8, b'x'];
+    assert forall|e: int| !#[trigger] free_at(s, 0, e, Kind::Event) by {
+        lemma_no_span_at(s, 0, e, Kind::Event);
+    }
+    let s = seq![b'$', 0xc3u8, 0xa9u8, b' '];
+    assert forall|k: int| 0 < k < 3 implies !is_span_end(#[trigger] s[k]) by {}
+    lemma_a_span_of(s, 0, 3);
+    assert forall|e: int| e > 3 implies !#[trigger] free_at(s, 0, e, Kind::Event) by {
+        lemma_span_ends_at(s, 0, 3, e, Kind::Event);
+    }
+    let s = seq![b'!', b'a', 0x7fu8, b'b'];
+    assert forall|k: int| 0 < k < 2 implies !is_span_end(#[trigger] s[k]) by {}
+    lemma_a_span_of(s, 0, 2);
+    assert forall|e: int| e > 2 implies !#[trigger] free_at(s, 0, e, Kind::Room) by {
+        lemma_span_ends_at(s, 0, 2, e, Kind::Room);
+    }
+}
+
+/// The text from `i` to `m` is the span of an opaque ID with the sigil at
+/// `i`, when it has two to 255 bytes and none after the first is a space or a
+/// control byte.
+proof fn lemma_a_span_of(s: Seq<u8>, i: int, m: int)
+    requires
+        0 <= i,
+        i + 2 <= m <= s.len(),
+        m - i <= 255,
+        forall|k: int| i < k < m ==> !is_span_end(#[trigger] s[k]),
+    ensures
+        opaque_span_ok(s.subrange(i, m), s[i]),
+{
+    let x = s.subrange(i, m);
+    assert(x[0] == s[i]);
+    assert forall|k: int| 1 <= k < x.len() implies !is_span_end(#[trigger] x[k]) by {
+        assert(x[k] == s[i + k]);
+    }
+}
+
+/// Text without a `:` is no user ID, room alias or room ID with a domain.
+pub(crate) proof fn lemma_no_colon_not_delimited(x: Seq<u8>, sigil: u8)
+    requires
+        forall|k: int| 0 <= k < x.len() ==> #[trigger] x[k] != b':',
+    ensures
+        !delimited_ok(x, sigil),
+{
+    if delimited_ok(x, sigil) {
+        let c = choose|c: int| #[trigger]
+            localpart_ends(x, c) && server_name_ok(x.subrange(c + 1, x.len() as int));
+        assert(x[c] == b':');
+    }
+}
+
+/// No match of kind `room` or `event` starts at `j` of a text without a `:`
+/// where the byte after `j` ends a span, when the text from `j` on starts
+/// with no `%`.
+proof fn lemma_no_span_at(s: Seq<u8>, j: int, e: int, kind: Kind)
+    requires
+        0 <= j < s.len(),
+        s[j] != b'%',
+        kind is Room || kind is Event,
+        forall|k: int| 0 <= k < s.len() ==> #[trigger] s[k] != b':',
+        j + 1 == s.len() || is_span_end(s[j + 1]),
+    ensures
+        !free_at(s, j, e, kind),
+{
+    if free_at(s, j, e, kind) {
+        let x = s.subrange(j, e);
+        assert(x[0] == s[j]);
+        assert forall|k: int| 0 <= k < x.len() implies #[trigger] x[k] != b':' by {
+            assert(x[k] == s[j + k]);
+        }
+        lemma_no_colon_not_delimited(x, b'!');
+        if x.len() >= 2 {
+            assert(x[1] == s[j + 1]);
+        }
+    }
+}
+
+/// No match of kind `room` or `event` starting at `j` runs past `m`, in a
+/// text without a `:`, when the byte at `m` ends a span and the text from
+/// `j` on starts with no `%`.
+proof fn lemma_span_ends_at(s: Seq<u8>, j: int, m: int, e: int, kind: Kind)
+    requires
+        0 <= j < m < s.len(),
+        s[j] != b'%',
+        kind is Room || kind is Event,
+        forall|k: int| 0 <= k < s.len() ==> #[trigger] s[k] != b':',
+        is_span_end(s[m]),
+        e > m,
+    ensures
+        !free_at(s, j, e, kind),
+{
+    if free_at(s, j, e, kind) {
+        let x = s.subrange(j, e);
+        assert(x[0] == s[j]);
+        assert forall|k: int| 0 <= k < x.len() implies #[trigger] x[k] != b':' by {
+            assert(x[k] == s[j + k]);
+        }
+        lemma_no_colon_not_delimited(x, b'!');
+        assert(x[m - j] == s[m]);
+    }
 }
 
 } // verus!

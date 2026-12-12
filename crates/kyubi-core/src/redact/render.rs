@@ -661,6 +661,19 @@ pub proof fn lemma_lr9_no_sigil_before_a_visible_byte(o: Seq<u8>, known: Seq<Seq
         a + 1 == o.len() || o[a + 1] <= 0x20 || o[a + 1] == 0x7f,
         forall|b: int| a < b <= o.len() ==> !room_id_has_domain(#[trigger] o.subrange(a, b)),
 {
+    if a + 1 < o.len() && o[a + 1] > 0x20 && o[a + 1] != 0x7f {
+        let w = o.subrange(a, a + 2);
+        assert(w[0] == o[a]);
+        assert(w[1] == o[a + 1]);
+        assert(is_residue(o, known, a, a + 2));
+    }
+    assert forall|b: int| a < b <= o.len() implies !room_id_has_domain(
+        #[trigger] o.subrange(a, b),
+    ) by {
+        if room_id_has_domain(o.subrange(a, b)) {
+            assert(is_residue(o, known, a, b));
+        }
+    }
 }
 
 /// LR-9 against LR-4 as it stood. Every residue of LR-9 is text the room ID
@@ -720,6 +733,79 @@ pub proof fn lemma_lr9_the_text_of_q114_is_kept()
             &&& spec_truncate(spec_apply(s, spec_find(s, none), none)) == s
         }),
 {
+    let s = seq![
+        b'f',
+        b'a',
+        b'i',
+        b'l',
+        b'e',
+        b'd',
+        b'!',
+        b' ',
+        b'r',
+        b'e',
+        b't',
+        b'r',
+        b'y',
+        b'i',
+        b'n',
+        b'g',
+        b' ',
+        b'i',
+        b'n',
+        b' ',
+        b'5',
+        b's',
+    ];
+    let none = Seq::<Seq<u8>>::empty();
+    assert forall|k: int| 0 <= k < s.len() implies #[trigger] s[k] != b':' by {}
+    assert forall|j: int| 0 <= j < s.len() implies !#[trigger] starts_free(s, j) by {
+        assert forall|e: int, kind: Kind| !#[trigger] super::pattern::free_at(s, j, e, kind) by {
+            if super::pattern::free_at(s, j, e, kind) {
+                let x = s.subrange(j, e);
+                assert(x[0] == s[j]);
+                if j == 6 {
+                    assert(x.len() < 2 || x[1] == s[7]);
+                    assert forall|k: int| 0 <= k < x.len() implies #[trigger] x[k] != b':' by {
+                        assert(x[k] == s[j + k]);
+                    }
+                    super::pattern::lemma_no_colon_not_delimited(x, b'!');
+                } else if j == 1 {
+                    assert(x.len() < 2 || x[1] == s[2]);
+                }
+            }
+        }
+    }
+    lemma_scan_finds_nothing(s, 0, false);
+    assert(spec_apply(s, spec_find(s, none), none) =~= s);
+}
+
+/// With no kept server name, the scan finds nothing from `i` on where no
+/// match of another kind starts.
+proof fn lemma_scan_finds_nothing(s: Seq<u8>, i: int, fresh: bool)
+    requires
+        0 <= i,
+        forall|j: int| i <= j < s.len() ==> !#[trigger] starts_free(s, j),
+    ensures
+        super::scan::scan(s, Seq::<Seq<u8>>::empty(), i, fresh) == Seq::<SpanModel>::empty(),
+    decreases s.len() - i,
+{
+    if i < s.len() {
+        let none = Seq::<Seq<u8>>::empty();
+        reveal(super::scan::next_match);
+        assert(!starts_free(s, i));
+        assert forall|e: int| !#[trigger] super::scan::is_longest(s, none, i, e, fresh) by {
+            assert forall|kind: Kind|
+                !#[trigger] super::pattern::match_at(s, none, i, e, kind, fresh) by {
+                super::pattern::lemma_lr8_no_names_no_server_match(s, i, e, fresh);
+                if !(kind is Server) {
+                    assert(!super::pattern::free_at(s, i, e, kind));
+                }
+            }
+        }
+        assert(super::scan::next_match(s, none, i, fresh) is None);
+        lemma_scan_finds_nothing(s, i + 1, false);
+    }
 }
 
 } // verus!

@@ -948,12 +948,14 @@ pub fn decide_notification<'a>(
         content: s.content,
         images: s.images,
         show_account: s.show_account,
-        encrypted_text: false,
-        show_room: false,
+        encrypted_text: s.encrypted_text,
+        show_room: s.show_room,
     };
     let mut accounts: Vec<Named> = Vec::new();
     let mut level = s.content;
     let mut images = s.images;
+    let mut encrypted_text = s.encrypted_text;
+    let mut show_room = s.show_room;
     let mut event_named = false;
     let mut account_named = false;
     let mut at: usize = 0;
@@ -963,6 +965,13 @@ pub fn decide_notification<'a>(
             accounts@ == spec_named(already@, ev.event, at as nat),
             level == spec_merged_level(already@, ev.event, at as nat, s.content),
             images == spec_merged_images(already@, ev.event, at as nat, s.images),
+            encrypted_text == spec_merged_encrypted_text(
+                already@,
+                ev.event,
+                at as nat,
+                s.encrypted_text,
+            ),
+            show_room == spec_merged_show_room(already@, ev.event, at as nat, s.show_room),
             event_named <==> exists|i: int|
                 0 <= i < at && (#[trigger] already@[i]).event == ev.event,
             account_named <==> exists|i: int|
@@ -981,11 +990,18 @@ pub fn decide_notification<'a>(
             );
             level = meet(level, earlier.content);
             images = images && earlier.images;
+            encrypted_text = encrypted_text && earlier.encrypted_text;
+            show_room = show_room && earlier.show_room;
         }
         at += 1;
     }
     if account_named {
         return NotifyAnswer::Silent(Silence::AlreadyNamed);
+    }
+    proof {
+        lemma_merged_level_full_needs_all(already@, ev.event, already@.len(), s.content);
+        lemma_merged_encrypted_text_needs_all(already@, ev.event, already@.len(), s.encrypted_text);
+        lemma_merged_show_room_needs_all(already@, ev.event, already@.len(), s.show_room);
     }
     let own_named = Named { account: ev.account, room: ev.room, label: s.show_account };
     let opens = if accounts.is_empty() {
@@ -995,7 +1011,7 @@ pub fn decide_notification<'a>(
     };
     accounts.push(own_named);
     let shows_sender = !matches!(level, ContentLevel::Generic);
-    let shows_body = matches!(level, ContentLevel::Full) && !ev.encrypted;
+    let shows_body = matches!(level, ContentLevel::Full) && (!ev.encrypted || encrypted_text);
     let sender = if shows_sender {
         Some(ev.sender_name)
     } else {
@@ -1010,8 +1026,11 @@ pub fn decide_notification<'a>(
         accounts,
         sender,
         text,
-        // A stub (D77), as the record's two flags above.
-        room: None,
+        room: if show_room && !ev.room_name.is_empty() {
+            Some(ev.room_name)
+        } else {
+            None
+        },
         image: images && shows_sender,
         opens,
         record,
@@ -1196,6 +1215,63 @@ proof fn lemma_merged_images_need_all(already: Seq<Shown>, event: u64, n: nat, i
     }
 }
 
+/// The text of an encrypted room is allowed exactly where the starting value
+/// and every record that names the event allow it (NT-21).
+proof fn lemma_merged_encrypted_text_needs_all(
+    already: Seq<Shown>,
+    event: u64,
+    n: nat,
+    encrypted_text: bool,
+)
+    requires
+        n <= already.len(),
+    ensures
+        spec_merged_encrypted_text(already, event, n, encrypted_text) <==> encrypted_text && forall|
+            i: int,
+        |
+            0 <= i < n && (#[trigger] already[i]).event == event ==> already[i].encrypted_text,
+    decreases n,
+{
+    if n > 0 {
+        lemma_merged_encrypted_text_needs_all(already, event, (n - 1) as nat, encrypted_text);
+    }
+}
+
+/// The room's name is allowed exactly where the starting value and every
+/// record that names the event allow it (NT-22).
+proof fn lemma_merged_show_room_needs_all(already: Seq<Shown>, event: u64, n: nat, show_room: bool)
+    requires
+        n <= already.len(),
+    ensures
+        spec_merged_show_room(already, event, n, show_room) <==> show_room && forall|i: int|
+            0 <= i < n && (#[trigger] already[i]).event == event ==> already[i].show_room,
+    decreases n,
+{
+    if n > 0 {
+        lemma_merged_show_room_needs_all(already, event, (n - 1) as nat, show_room);
+    }
+}
+
+/// The level is `full` exactly where the starting level and every record
+/// that names the event are at `full` (NT-21).
+proof fn lemma_merged_level_full_needs_all(
+    already: Seq<Shown>,
+    event: u64,
+    n: nat,
+    level: ContentLevel,
+)
+    requires
+        n <= already.len(),
+    ensures
+        spec_merged_level(already, event, n, level) is Full <==> level is Full && forall|i: int|
+            0 <= i < n && (#[trigger] already[i]).event == event ==> already[i].content is Full,
+    decreases n,
+{
+    if n > 0 {
+        lemma_merged_level_full_needs_all(already, event, (n - 1) as nat, level);
+    }
+}
+
 /// Every account named for an event comes from a record that names the
 /// event (NT-4).
 proof fn lemma_named_come_from_records(already: Seq<Shown>, event: u64, n: nat)
@@ -1339,6 +1415,7 @@ pub proof fn lemma_nt2_content(ev: EventModel, s: NotifySettings, already: Seq<S
                 || encrypted_text),
 {
     lemma_merged_level_is_lowest(already, ev.event, already.len(), s.content);
+    lemma_merged_encrypted_text_needs_all(already, ev.event, already.len(), s.encrypted_text);
 }
 
 /// NT-21. The text of an encrypted room, as a table and as relations. The
@@ -1376,6 +1453,8 @@ pub proof fn lemma_nt21_the_text_of_an_encrypted_room(
             0 <= i < already.len() && (#[trigger] already[i]).event == ev.event
                 ==> already[i].content is Full && already[i].encrypted_text),
 {
+    lemma_merged_level_full_needs_all(already, ev.event, already.len(), s.content);
+    lemma_merged_encrypted_text_needs_all(already, ev.event, already.len(), s.encrypted_text);
 }
 
 /// NT-22. The room's name. A notification names a room only as the event's
@@ -1400,6 +1479,7 @@ pub proof fn lemma_nt22_the_rooms_name(
         spec_notification(ev, NotifySettings { content: level, ..s }, already).room
             == spec_notification(ev, s, already).room,
 {
+    lemma_merged_show_room_needs_all(already, ev.event, already.len(), s.show_room);
 }
 
 /// NT-21, NT-22 in values, for one event of an encrypted room named "Den"
@@ -1453,6 +1533,8 @@ pub proof fn lemma_nt21_nt22_in_values(first: AcctRef, second: AcctRef)
             &&& spec_notification(later, open, kept).room is None
         }),
 {
+    reveal_strlit("Den");
+    assert("Den"@.len() == 3);
 }
 
 /// NT-2, NT-4. A merged notification reveals no more than any account it
@@ -1487,6 +1569,8 @@ pub proof fn lemma_nt2_merge_respects_every_account(
 {
     lemma_merged_level_is_lowest(already, ev.event, already.len(), s.content);
     lemma_merged_images_need_all(already, ev.event, already.len(), s.images);
+    lemma_merged_encrypted_text_needs_all(already, ev.event, already.len(), s.encrypted_text);
+    lemma_merged_show_room_needs_all(already, ev.event, already.len(), s.show_room);
 }
 
 /// NT-3. Own accounts: an event whose sender is one of the local accounts'

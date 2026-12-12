@@ -188,6 +188,11 @@ pub fn media_loads(item: &MediaItem) -> (loads: bool)
     if item.clicked {
         return true;
     }
+    // EG-27. Another server's media waits unless its setting was read as on.
+
+    if !item.own_server && !matches!(item.other_servers, Read::Value(true)) {
+        return false;
+    }
     let local = match item.autoload {
         Read::Value(value) => value,
         Read::Failed | Read::Absent => Autoload::Never,
@@ -219,10 +224,26 @@ pub fn own_media_server(item_server: &[u8], account_server: &[u8]) -> (own: bool
         own == spec_own_media_server(item_server@, account_server@),
         own <==> item_server@.len() > 0 && item_server@ == account_server@,
 {
-    // A stub (D77): the code and its proof are the verus-prover's. It reads
-    // its arguments so that the build without Verus has no unused one.
-    let _ = (item_server, account_server);
-    false
+    if item_server.is_empty() || item_server.len() != account_server.len() {
+        return false;
+    }
+    let mut at: usize = 0;
+    while at < item_server.len()
+        invariant
+            item_server@.len() == account_server@.len(),
+            at <= item_server@.len(),
+            forall|t: int| 0 <= t < at ==> #[trigger] item_server@[t] == account_server@[t],
+        decreases item_server@.len() - at,
+    {
+        if item_server[at] != account_server[at] {
+            return false;
+        }
+        at += 1;
+    }
+    proof {
+        assert(item_server@ =~= account_server@);
+    }
+    true
 }
 
 /// EG-23. A preview is requested only in a room known not to be encrypted
@@ -392,6 +413,7 @@ pub proof fn lemma_eg27_own_server_is_the_same_name(item_server: Seq<u8>, accoun
         ),
         !spec_own_media_server(seq![0x41u8], seq![0x61u8]),
 {
+    assert(seq![0x41u8][0] != seq![0x61u8][0]);
 }
 
 } // verus!
