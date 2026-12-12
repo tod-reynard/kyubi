@@ -617,7 +617,7 @@ things were settled by running them:
   directory grew by about 0.3 GB (one Windows machine beside other
   builds, 2026-12-07). `kyubi-matrix` and `kyubi-tor` pull matrix-sdk
   and arti through the driver, which this machine does not build
-  ([D72](architecture.md#decision-records)); `just verify-heavy` runs
+  ([D76](architecture.md#decision-records)); `just verify-heavy` runs
   their gate, and only CI's `verify` job runs that. It had not run when
   this was written.
 - An island crate sets `fmt-as-rust = true`. `cargo verus fmt` gives

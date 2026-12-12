@@ -2002,7 +2002,7 @@ be tried, and the ledger will show how far it reaches. Before this, one
 Fable `verus-prover` did both, and most runs landed spec and proof in
 one commit.
 
-### D72. CI is the gate before master, without pull requests (accepted)
+### D72. CI is the gate before master, without pull requests (superseded by D76)
 
 The owner chose it on 2026-12-06. An agent commits locally, runs the
 cheap checks (`just quick`, or the Markdown checks for documentation),
@@ -2099,3 +2099,28 @@ precondition at each call, so those refusals guarded nothing, and the
 audit found they caused most of the correct Rust rewritten for the tool
 (the core's 342 `while` loops among it). Code already shaped by the flag
 stays as it is until a change touches it.
+
+### D76. CI gates only pushes to origin/master; `just quick` gates every commit (accepted)
+
+The owner chose it on 2026-12-12; it supersedes D72. Every commit runs
+`just fmt` and then `just quick` (for documentation alone, the Markdown,
+skills and REUSE checks). A commit waits for no CI run. A full CI run,
+by pushing to a scratch branch `ci/<task>`, is the agent's call during
+the work: when it added tests that Verus and `just quick` do not run, or
+simply wants to see a full pass. One run is required: a finished feature
+is checked once: its tip, rebased onto the current origin/master, goes
+to `ci/<task>`, and only when every run passed is it squash-merged, as
+one commit with the tested tree (a Verus feature as two, its frozen spec
+and its proof, D71), and pushed to origin/master. Code reaches
+origin/master fully checked, and the incremental commits before it wait
+for nothing. After pushing to origin/master an agent does not wait for
+the run the push starts; a failure there is fixed forward like any other
+([testing-and-automation.md, CI as the gate](testing-and-automation.md#ci-as-the-gate)).
+
+Reason: under D72 every commit waited for CI, 30 minutes to over an hour
+a run, before the next could land, and in the M6 rounds of 2026-12-07
+that waiting, the reruns after every rebase, and one GitHub Actions
+outage took more of the day than the work. `just quick` already checks
+formatting, clippy on both workspaces and every proof, so the full run's
+remaining value (tests, the GUI tiers, other platforms) matters once a
+feature is done, where the gate keeps it.

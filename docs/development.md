@@ -39,7 +39,7 @@ Milestones M0–M5 are implemented and M6 is in progress (see
 | `scripts/quick-target.sh`, `scripts/quick-seed.py` | Name the worktree's own target directory for `just quick`, and seed a new one from the main checkout's registry-crate units; `scripts/quick-target-test.sh` tests both (`just quick-target-test`) |
 | `scripts/ctl-fetch.sh` | Installs CI's Windows automation build of a pushed commit for a live session (`just ctl-fetch`; its download untested as of 2026-12-06) |
 | `REUSE.toml`, [LICENSES/](../LICENSES/) | REUSE licence metadata and texts |
-| `.github/workflows/ci.yml` | CI for Windows and Linux (macOS nightly, in `ci-macos.yml`), run by GitHub Actions on every push to `master` and to a `ci/*` branch; its `gate` job decides whether a commit may reach master |
+| `.github/workflows/ci.yml` | CI for Windows and Linux (macOS nightly, in `ci-macos.yml`), run by GitHub Actions on every push to `master` and to a `ci/*` branch; its `gate` job decides whether a commit may reach `origin/master` (D76) |
 | `justfile` | The build, check and harness recipes below |
 | [LICENSE](../LICENSE) | GPL-3.0; kyubi is GPL-3.0-or-later (D21) |
 | `.rumdl.toml` | Markdown formatting and lint settings |
@@ -119,8 +119,9 @@ checks (D25), are in
 ## What still runs locally
 
 CI runs lint, test, verify, mock, real, leak and `gui-linux` (Xvfb) on
-every push (`gui-windows` runs as a non-gating trial). Run these locally
-when relevant:
+every push to `master` or `ci/*` (`gui-windows` runs as a non-gating
+trial); an agent pushes to `ci/*` when it wants a full run and before a
+feature lands on `origin/master` (D76). Run these locally when relevant:
 
 - `just check` only to reproduce a CI failure whose log does not explain
   it.
@@ -129,7 +130,7 @@ when relevant:
   `--tier a11y` over UIA on Windows, the OS-level leak tier, and
   `--tier tor-live` (only with the user's go-ahead, D44).
 - A live `kyubi-ctl` session for a change visible in the UI, from the
-  binaries CI built for the pushed `ci/<task>` commit.
+  binaries CI built for a pushed `ci/<task>` commit.
 - `just leak-test` after a change to `kyubi-net`, `kyubi-matrix`'s
   client construction or anything that opens a connection, and
   `just fuzz <target> 60` for a parser change where the machine allows.
