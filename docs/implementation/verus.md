@@ -393,7 +393,8 @@ release; each is recorded in its ledger entry.
   lemma from the documentation of an exec item; write the name in code
   font without the link.
 - **`str::chars` panics the API-safety check** (`vir/src/safe_api.rs`,
-  line 212), as `String == String` does. Read `as_bytes()`.
+  line 212), as `String == String` does. Read `as_bytes()`. (Until D75:
+  see the findings of 2026-12-12.)
 - **`String::as_bytes` has no specification**; `as_str().as_bytes()`
   has. `str::len` is specified over the UTF-8 bytes and `str::is_empty`
   over the characters.
@@ -1127,6 +1128,35 @@ each is in its ledger entry.
   body the same in both and 21 lines of the module changed elsewhere. It
   is the module's lemma to watch for the flakiness the finding of
   2026-12-05 about functions near 30 million describes.
+
+### Findings of 2026-12-12
+
+Found by the verus-prover's run on KV-13 to KV-16, AT-20 to AT-23 and
+DN-9 to DN-13 (M6 task 3A), at the pinned release and without
+`-V check-api-safety` (D75); each is in its ledger entry.
+
+- **A `for` loop over `str::chars` verifies.** `device_name::typed`'s
+  `blank` walks `for c in it: name.chars()` with the invariant
+  `it.seq() == name@`. In the body the current character is
+  `it.seq()[it.index()]`: the index has not yet moved past it.
+- **`str::len` does not meet `encode_utf8`.** Its result is the length
+  of `spec_bytes()`, which the proof could not tie to
+  `vstd::utf8::encode_utf8(name@).len()`; `name.as_bytes()`'s view is
+  that encoding. Clippy's `needless_as_bytes` then refuses
+  `name.as_bytes().len()`: bind `let bytes = name.as_bytes();` first.
+- **A quotient of literals takes `compute_only`.** The solver did not
+  reduce `(2 * 3000 * 2048 + 4000) / (2 * 4000)` to 1536 inside a
+  specification function's value; `assert(.. == 1536) by (compute_only)`
+  did, one assertion a quotient (`attachment::encode`,
+  `lemma_at21_cases`).
+- **A product's grouping can need a hint.** A bound on
+  `2 * (short * bound)` proved with `nonlinear_arith` did not reach
+  `2 * short * bound` until an assertion said the two are equal.
+- **A loop's invariant restates what the match bound.** Inside
+  `match own_users { Some(list) => while .. }` the loop is verified
+  apart, so the postcondition over `own_users` failed until the
+  invariant said `own_users == Some(list)` (`key_verification::own`,
+  `party`; the skill's gotcha on loop isolation).
 
 ## Limits and attributes
 

@@ -16635,7 +16635,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `kyubi-settings` and `kyubi-media`, the scan of public functions and
   the erasure build.
 
-### 2026-12-12, Verification actions (no flow between own accounts), not verified
+### 2026-12-12, Verification actions (no flow between own accounts), verified
 
 - **Component and properties**:
   [25. Verification actions](verification.md#25-verification-actions),
@@ -16681,6 +16681,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   functions until those are proved. So none of the four properties holds
   of its function yet.
 
+  Proved by the verus-prover on 2026-12-12 (M6 task 3A), against the
+  frozen spec and without changing it: the bodies of `party`,
+  `request_permit`, `allowed_with` and `permits_with`, and the proofs of
+  `lemma_kv13_what_the_list_changes` and `lemma_kv14_who_is_refused`. So
+  KV-13 to KV-16 are proved, under the readings specified. Not proved:
+  none.
+
 - **Kind**: core (`kyubi-core`).
 
 - **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
@@ -16708,7 +16715,54 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     accounts that are not running; and to ask one question for the
     request that arrives from an own account. All of it was taken
     up.
-  - Proof: not started.
+
+  - Proof: claude-opus-5-5, as the verus-prover
+    ([D71](architecture.md#decision-records)), in a T3 Code child task
+    (Claude Code harness) in a git worktree of its own: milestone M6,
+    task 3A, which proved this task's three specifications. The session
+    was a delegated task told to read the agent definition and act as
+    it, not one started from that definition, so the definition's effort
+    (xhigh) did not apply: the harness ran it with a reasoning-effort
+    setting of 15. No switch of model, and no escalation to the
+    specifier. The harness's advisor tool was called once before the
+    first edit, after the reading. It said: to read the companion's
+    mutant and ledger sections, the three entries and an earlier
+    prover's commit first; to compare user IDs with `bytes_eq` and a
+    loop modelled on `listed`; to take the product of the short edge and
+    the bound in more than 64 bits; to walk the typed name's characters
+    with `str::chars` and not decode UTF-8 by hand; to record this
+    effort setting and not the definition's; to read durations from the
+    clock; and to diff the frozen spec before each commit. The advice on
+    the code, the effort, the clock and the diff was taken up. Of the
+    reading, the companion's commands, mutant and ledger sections, the
+    three entries, an earlier prover's commit and its ledger entry, and
+    the parts of §25, §17 and §5 that the three components' sketches and
+    contracts take were read before the proof; the three sections whole,
+    D71 and D77, and the companion's limits, gotchas and review
+    checklist were not. A second advisor call, after the three proof
+    commits, found figures in the second entry's proof part that its
+    logs did not bear out, an intra-doc link from an exec item to a
+    specification function, three documents that still called the three
+    components unproved, the companion's advice to read `as_bytes()` and
+    not `str::chars` standing against `blank`, and this paragraph's
+    claim that all of the reading was done; a fix-up commit corrected
+    each, the companion's limits, gotchas and review checklist were read
+    then and the diff checked against them, and the companion gained
+    this task's findings. During the task the parent passed on the
+    owner's change of 2026-12-12, to be recorded as D84, that the prover
+    no longer runs the planned mutants (Mutants).
+
+    `party` compares the other user with the account's own with
+    `settings::bytes_eq` and then searches the list with a loop whose
+    invariant keeps that the list is the one given, and names the
+    witness index when it finds the user; `request_permit` matches on
+    `party`'s answer; `allowed_with` keeps `Cancel` alone, at a step
+    that does not end the flow, for a refused party and is
+    `allowed(step)` otherwise; `permits_with` asks `allowed_with`'s set.
+    The two lemmas take two private lemmas: that `spec_holds` is
+    `Seq::contains`, and that a user a list holds is held by the list
+    grown at either end (witness `i` in `own + more`, `more.len() + i`
+    in `more + own`).
 
 - **Size**: 61 exec lines and 258 proof lines (48 spec, 210 proof, which
   are the functions' clauses and the lemmas' statements), ratio 4.2: 46
@@ -16720,6 +16774,15 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `spec fn`, proof inside a `proof fn` or inside the `ensures` of an
   exec function, and exec otherwise. The script is not committed; the
   two other entries of this task use it.
+
+  The proof added 34 exec lines and 33 proof lines to
+  `key_verification/own.rs`, by a script of the prover's that compares
+  the file with the commit "Say which readings a shell call of the three
+  frozen specs would build in", the last of the frozen spec, and counts
+  the added lines that are not blank and not comments, a line being
+  proof inside a `proof fn`, a `proof` block, an `assert .. by` or a
+  clause section and exec otherwise. The script is not committed; this
+  task's two other entries use it.
 
 - **Effort**: one session, begun at 11:21 UTC, for the three
   specifications of the task; this one was committed at about 13:30 UTC,
@@ -16744,7 +16807,33 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     postconditions, none a well-formedness or type error;
   - the stages of `just quick` apiece on the tree as committed (Notes).
 
-- **Exec bugs a failed proof exposed**: none. No body is written.
+  The proof, in the prover's session, begun at 15:55 UTC for the three
+  specifications of the task; the first edit came before 16:04. Its
+  runs, each logged to a file of its own, a focused run taking two to
+  seven minutes with the crate's build:
+  - the build directory seeded from the main checkout's, 16:04 to 16:07;
+  - one focused run of `key_verification::own` alone, 16:15 to 16:22: 13
+    verified and 1 error, `party`'s answer of `OwnAccount` from inside
+    the loop, which did not know that the list was the one given (loop
+    isolation; an invariant added);
+  - ten focused runs of the three modules of the task together
+    (`--verify-module` for each), 16:27 to 16:53: one that did not
+    compile (a private lemma of the image's, `matches` beside `&&` in an
+    `ensures`); one of 49 verified and 4 errors, none of them in this
+    module; one of 52 and 2 and one of 54 and 0, which accepted the
+    three modules; then five runs that removed hints one batch at a time
+    and put back those Verus needed (one of them did not compile: the
+    prover's own edit script cut the wrong span of this file, and the
+    file was put back from the copy that had passed); and the last, 53
+    verified and 0 errors, on the trimmed proofs. The trim removed the
+    assertion after `party`'s loop and one call of the contains lemma,
+    and kept the witness inside the loop;
+  - `just quick` on the tree of this proof's commit, with the two other
+    modules still at their frozen stubs (Notes).
+
+- **Exec bugs a failed proof exposed**: none. No body is written at the
+  frozen-spec commit, and no failed run of the proof showed a body
+  computing a wrong answer: each failure was a proof that needed a hint.
 
 - **Second statements**:
   - KV-13: the four `<==>` clauses of `party`'s `ensures`, written over
@@ -16811,6 +16900,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
       `accounts.cross_verify`": neither can be written without another
       argument, so each is a change of the signature and not a mutant;
       Q258 asks the first.
+
+  The planned mutants were not run by the prover: under D84, the owner's
+  amendment of D77 of 2026-12-12 (being recorded in
+  [the decision records](architecture.md#decision-records)), the
+  verus-prover no longer runs them, and they are left for the
+  independent mutation pass. The plan above stands as the specifier
+  wrote it.
 
 - **Second check**: the row "Verification actions" of
   [Property tests in the shell](verification.md#property-tests-in-the-shell)
@@ -16884,7 +16980,20 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   functions and the erasure build. They were run apiece, since the
   recipe stops at the first gate.
 
-### 2026-12-12, Attachment decisions (the size and the format of a re-encoded image), not verified
+  The proof's commit: `just quick` on its tree, with the image's and the
+  typed name's modules still at their frozen stubs, gave on `kyubi-core`
+  3,618 verified and 12 errors, every one a postcondition in
+  `attachment/encode.rs` or `device_name/typed.rs`, where the
+  frozen-spec commits gave 3,609 and 18. The other stages passed:
+  `just md-check`, `just skills-check`, `just reuse`, `just fmt-check`,
+  clippy on both workspaces with warnings denied (its log names this
+  worktree's `kyubi-core`); and, run apiece since the recipe stops at
+  the gate, the gates of `kyubi-socks` (124 verified), `kyubi-settings`
+  and `kyubi-media`, the scan of public functions and both erasure
+  builds. The ledger entry was written after that run, and `md-check`,
+  `skills-check` and `reuse` ran again on it.
+
+### 2026-12-12, Attachment decisions (the size and the format of a re-encoded image), verified
 
 - **Component and properties**:
   [17. Attachment decisions](verification.md#17-attachment-decisions),
@@ -16927,6 +17036,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   needs nonlinear arithmetic and the cases a computation. So none of the
   four properties holds of its function yet.
 
+  Proved by the verus-prover on 2026-12-12 (M6 task 3A), against the
+  frozen spec and without changing it: the bodies of `scaled_size`,
+  `image_encoding` and `encoded_as`, and the proofs of the six lemmas.
+  So AT-20 to AT-23 are proved, under the readings specified. Not
+  proved: none.
+
 - **Kind**: core (`kyubi-core`).
 
 - **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
@@ -16945,7 +17060,43 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     rounding so that it holds of the image that keeps one row; and to
     say which side stays the long one for a square. All of it was taken
     up.
-  - Proof: not started.
+
+  - Proof: claude-opus-5-5, as the verus-prover; harness, effort and
+    advisor call as in the prover's line of this task's first entry,
+    "Verification actions (no flow between own accounts)". The advisor
+    said of this one: to take the product in more than 64 bits, as the
+    sum reaches about 2^65; to prove the rounding first, from the
+    fundamental facts of division; to use the rounding lemma in
+    `scaled_size` for the narrowing to `u32`; and to move `MimeKey` out
+    of `cfg(verus_only)` alone. All of it was taken up. No escalation to
+    the specifier.
+
+    `scaled_size` refuses in the order of the specification and asks a
+    private `bounded_size` for an image with pixels under a bound that
+    was read and is not 0; it calls `lemma_at21_the_rounding` for the
+    side it scales. A private `scaled_short` computes the short edge as
+    `spec_scaled_short` does: the product of the short edge and the
+    bound in 64 bits, twice it plus the long edge in 128, the quotient
+    by twice the long edge, and 1 for a quotient of 0. Its narrowing to
+    `u32` rests on the rounding lemma's bound by the short edge, under
+    `#[expect(clippy::cast_possible_truncation)]`; two `nonlinear_arith`
+    hints give the product's bound and that `2 * (s * b)` is
+    `2 * s * b`. `lemma_at21_the_rounding` takes the quotient and the
+    remainder from `lemma_fundamental_div_mod` and `lemma_mod_pos_bound`
+    of `vstd::arithmetic::div_mod`, and shows each of its claims with a
+    `nonlinear_arith` assertion over those two (the quotient is at most
+    the short edge and the bound; any number that meets `nearest_short`
+    is the quotient, or 1 when the quotient is 0 or 1; the square case).
+    The three relational lemmas take a private lemma that applies the
+    rounding lemma to the side an image is scaled by, and the greater
+    bound a second, that the short edge grows with the bound
+    (`lemma_div_is_ordered`). `lemma_at21_cases` takes the eight
+    quotients of its scaled cases by `compute_only`; Verus's errors
+    named three cases whose quotient the solver did not find alone, its
+    expansions marked four more, and one was given the same way without
+    a run having flagged it; `lemma_at22_formats` reveals the five
+    string literals. `MimeKey`'s import moved out of `cfg(verus_only)`,
+    since `encoded_as` names it; `spec_neutral`'s stays.
 
 - **Size**: 58 exec lines and 242 proof lines (66 spec, 176 proof, which
   are the functions' clauses and the lemmas' statements), ratio 4.2: 42
@@ -16953,6 +17104,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   stubs with their signatures, 2 in `attachment.rs` and 14 in `fmt.rs`,
   the three types' `Debug`. Counted by the script of this task's first
   entry.
+
+  The proof added 48 exec lines and 180 proof lines to
+  `attachment/encode.rs`, counted by the script of the prover's that
+  this task's first entry describes. Most of the proof lines are the
+  rounding lemma's `nonlinear_arith` assertions with their contexts.
 
 - **Effort**: the session of this task's first entry; this specification
   was committed at 14:49 UTC, by the commit's time. The contract was
@@ -16970,7 +17126,25 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     failing items (Notes);
   - the stages of `just quick` apiece on the tree as committed (Notes).
 
-- **Exec bugs a failed proof exposed**: none. No body is written.
+  The proof, in the prover's session (whose runs the prover's part of
+  this task's first entry lists): of the focused runs of the three
+  modules together, the first did not compile (a private lemma's
+  `ensures` with `matches` beside `&&`, and the name it bound out of
+  scope; the lemma now takes the bound); the second gave four failing
+  items in all, two of them in this module: the narrowing in
+  `scaled_short`, which needed the associativity hint, and
+  `lemma_at21_cases`, on two cases whose quotients the solver did not
+  compute; with quotients given by `compute_only`, the third failed on
+  one further case (the expansion marked four more), and all eight
+  quotients were then given the same way; the fourth accepted it. The
+  trim removed two assertions of the quotient's form and that it is not
+  negative, and kept the associativity hint, which Verus needed. Then
+  `just quick` on the tree of this proof's commit, with the typed name's
+  module still at its frozen stub (Notes).
+
+- **Exec bugs a failed proof exposed**: none. No body is written at the
+  frozen-spec commit, and no failed run of the proof showed a body
+  computing a wrong answer: each failure was a proof that needed a hint.
 
 - **Second statements**:
   - AT-20: the clause of `scaled_size`'s `ensures` that, without
@@ -17030,6 +17204,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
       always a JPEG": neither can be written without another argument,
       so each is a change of the signature and not a mutant; Q260 asks
       both.
+
+  The planned mutants were not run by the prover: under D84, the owner's
+  amendment of D77 of 2026-12-12 (being recorded in
+  [the decision records](architecture.md#decision-records)), the
+  verus-prover no longer runs them, and they are left for the
+  independent mutation pass. The plan above stands as the specifier
+  wrote it.
 
 - **Second check**: the row "Attachment decisions" of
   [Property tests in the shell](verification.md#property-tests-in-the-shell)
@@ -17097,7 +17278,15 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `cfg(verus_only)` until the prover's body needs it. The gate's count
   was the same in both runs.
 
-### 2026-12-12, Device-name generator (whether a typed name is sent), not verified
+  The proof's commit: `just quick` on its tree, with the typed name's
+  module still at its frozen stub, gave on `kyubi-core` 3,641 verified
+  and 3 errors, every one a postcondition in `device_name/typed.rs`,
+  where the commit before gave 3,618 and 12. The other stages passed,
+  run as for this task's first entry's proof. The ledger entry was
+  written after that run, and `md-check`, `skills-check` and `reuse` ran
+  again on it.
+
+### 2026-12-12, Device-name generator (whether a typed name is sent), verified
 
 - **Component and properties**:
   [5. Device-name generator](verification.md#5-device-name-generator),
@@ -17141,6 +17330,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   nothing of the function until it is proved. So none of the five
   properties holds of its function yet.
 
+  Proved by the verus-prover on 2026-12-12 (M6 task 3A), against the
+  frozen spec and without changing it: the body of `typed_permit`, and
+  the proofs of `lemma_dn11_the_bound` and `lemma_dn13_cases`. So DN-9
+  to DN-13 are proved, under the readings specified. Not proved: none.
+
 - **Kind**: core (`kyubi-core`).
 
 - **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
@@ -17158,7 +17352,38 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     to the name and not to the entry that flagged it; and to date the
     claim about Synapse's limit and mark what of it is inferred. All of
     it was taken up.
-  - Proof: not started.
+
+  - Proof: claude-opus-5-5, as the verus-prover; harness, effort and
+    advisor call as in the prover's line of this task's first entry,
+    "Verification actions (no flow between own accounts)". The advisor
+    said of this one: that walking the characters was the one real risk,
+    since nothing in `kyubi-core` did it yet; to try a `for` loop over
+    `str::chars` first and, failing that, vstd's `unicode_len` and
+    `get_char`, and never a decoder of UTF-8 by hand; to bridge to
+    `spec_space` with `lemma_dn10_white_space`; and to write one
+    inductive lemma on bytes per character for both open lemmas. All of
+    it was taken up; the `for` loop went through. No escalation to the
+    specifier.
+
+    `typed_permit` refuses in the order of the specification: the empty
+    name by `str::is_empty`; a long one by the length of `as_bytes()`,
+    whose view is the UTF-8 encoding (`str::len` gives it as a `usize`
+    cast, which the proof could not take back to the encoding's length),
+    bound to a variable first, since clippy's `needless_as_bytes`
+    refuses `name.as_bytes().len()`; a blank one by a private `blank`, a
+    `for` loop over `name.chars()` with `char::is_whitespace`, whose
+    invariant keeps that the iterator's sequence is the name and that
+    every character before its index is white space; then `check_typed`,
+    and for a flagged name a private `confirms`, which compares the
+    confirmed name with `registry::same_text`. A `proof` block at the
+    top applies `lemma_dn10_white_space` to every character, which
+    carries the `Blank` clause over `is_white_space` to `spec_blank`,
+    and `lemma_text_and_bytes_are_empty_together` the empty name to its
+    bytes. A private `lemma_bytes_per_char`, by induction on the name,
+    gives one to four bytes a character and at least two for a character
+    outside ASCII; with vstd's `is_ascii_chars_encode_utf8` it proves
+    `lemma_dn11_the_bound`, and with five calls of that vstd lemma it
+    gives `lemma_dn13_cases` its lengths.
 
 - **Size**: 47 exec lines and 116 proof lines (34 spec, 82 proof, which
   are the function's clauses and the lemmas' statements), ratio 2.5: 28
@@ -17166,6 +17391,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   permit's accessor and the stub with its signature, 2 in
   `device_name.rs` and 17 in `fmt.rs`, the two types' `Debug`. Counted
   by the script of this task's first entry.
+
+  The proof added 41 exec lines and 50 proof lines to
+  `device_name/typed.rs`, counted by the script of the prover's that
+  this task's first entry describes.
 
 - **Effort**: the session of this task's first entry; this specification
   was committed at 15:15 UTC, by the commit's time. The contract was
@@ -17183,7 +17412,28 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     failing items (Notes);
   - the stages of `just quick` apiece on the tree as committed (Notes).
 
-- **Exec bugs a failed proof exposed**: none. No body is written.
+  The proof, in the prover's session (whose runs the prover's part of
+  this task's first entry lists): of the focused runs of the three
+  modules together, the second gave two errors here: the `TooLong`
+  clause, where the length came from `str::len`, and an assertion in
+  `blank` that took the character as the one before the loop's index;
+  the third, an assertion that put it there too; the fourth, with the
+  character at the loop's index, accepted it. The trim removed that
+  assertion, two assertions and a case analysis in
+  `lemma_bytes_per_char`, and the three witnesses of characters that are
+  not white space in `lemma_dn13_cases`; it kept the two calls of vstd's
+  ASCII lemma for one-letter and three-letter names, which two runs
+  showed were needed. Then `just quick` on the tree of this proof's
+  commit, with the three modules proved, 17:50 to 17:54: clippy refused
+  `name.as_bytes().len()` (`needless_as_bytes`), so the bytes were bound
+  to a variable; clippy on the root workspace and a focused run of this
+  module (13 verified, 0 errors, 17:57 to 17:58) passed, and
+  `just quick` ran again (Notes).
+
+- **Exec bugs a failed proof exposed**: none. No body is written at the
+  frozen-spec commit, and no failed run of the proof showed a body
+  computing a wrong answer: each failure was a proof that needed a hint
+  or an assertion of the prover's that was wrong about the loop.
 
 - **Second statements**:
   - DN-9: the clause that `Empty` is answered exactly for a name of no
@@ -17238,6 +17488,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     - "invisible characters count as white space": the cases of a
       zero-width space reject it, on purpose; Q261 asks whether that is
       wanted.
+
+  The planned mutants were not run by the prover: under D84, the owner's
+  amendment of D77 of 2026-12-12 (being recorded in
+  [the decision records](architecture.md#decision-records)), the
+  verus-prover no longer runs them, and they are left for the
+  independent mutation pass. The plan above stands as the specifier
+  wrote it.
 
 - **Second check**: the row "Device names" of
   [Property tests in the shell](verification.md#property-tests-in-the-shell)
@@ -17301,3 +17558,14 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   postcondition: the three items above and the fifteen that this task's
   two earlier entries left. The other stages passed on the committed
   tree, as in this task's first entry.
+
+  The proof's commit: `just quick` on its tree, the three modules of the
+  task proved, gave on `kyubi-core` 3,648 verified and 0 errors, where
+  the commit before gave 3,641 and 3. Every stage of the recipe passed
+  in that run (17:58 to 18:07): `just md-check`, `just skills-check`,
+  `just reuse`, `just fmt-check`, clippy on both workspaces with
+  warnings denied (its log names this worktree's `kyubi-core`), the
+  gates of `kyubi-socks` (124 verified), `kyubi-settings` and
+  `kyubi-media`, the scan of public functions (0 findings) and both
+  erasure builds. The ledger entry was written after that run, and
+  `md-check`, `skills-check` and `reuse` ran again on it.

@@ -23,8 +23,8 @@
 //! is `None` and refuses the image, and so does 0, which is no size. Neither
 //! is taken as "no limit".
 #[cfg(verus_only)]
-use super::{MimeKey, spec_neutral};
-use super::{Sniffed, Stem};
+use super::spec_neutral;
+use super::{MimeKey, Sniffed, Stem};
 use vstd::prelude::*;
 
 verus! {
@@ -212,10 +212,81 @@ pub fn scaled_size(
             }))
         },
 {
-    // A stub (D77): the code and its proof are the verus-prover's. It reads
-    // its arguments so that the build without Verus has no unused one.
-    let _ = (width, height, max_dimension, original_quality);
-    Err(ScaleRefusal::Empty)
+    if width == 0 || height == 0 {
+        return Err(ScaleRefusal::Empty);
+    }
+    if original_quality {
+        return Ok(Pixels { width, height });
+    }
+    match max_dimension {
+        None => Err(ScaleRefusal::Unread),
+        Some(0) => Err(ScaleRefusal::Zero),
+        Some(bound) => {
+            let size = bounded_size(width, height, bound);
+            proof {
+                if width >= height && width > bound {
+                    lemma_at21_the_rounding(height as int, width as int, bound as int);
+                }
+                if width < height && height > bound {
+                    lemma_at21_the_rounding(width as int, height as int, bound as int);
+                }
+            }
+            Ok(size)
+        },
+    }
+}
+
+/// AT-20, AT-21. The size of an image with pixels under a bound that was
+/// read and is not 0, without original quality.
+fn bounded_size(width: u32, height: u32, bound: u32) -> (size: Pixels)
+    requires
+        width > 0,
+        height > 0,
+        bound > 0,
+    ensures
+        Ok::<Pixels, ScaleRefusal>(size) == spec_scaled_size(width, height, Some(bound), false),
+{
+    if width <= bound && height <= bound {
+        Pixels { width, height }
+    } else if width >= height {
+        Pixels { width: bound, height: scaled_short(height, width, bound) }
+    } else {
+        Pixels { width: scaled_short(width, height, bound), height: bound }
+    }
+}
+
+/// AT-21. The short edge of an image of `short` by `long` pixels whose long
+/// edge becomes `bound`, as `spec_scaled_short` computes it. The product
+/// is taken in 64 bits and the sum in 128, where neither wraps.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the quotient is at most `short`, a `u32`, which the proof shows"
+)]
+fn scaled_short(short: u32, long: u32, bound: u32) -> (scaled: u32)
+    requires
+        0 < short <= long,
+        0 < bound < long,
+    ensures
+        scaled as int == spec_scaled_short(short as int, long as int, bound as int),
+{
+    proof {
+        assert(short as int * bound as int <= 0xffff_ffff * 0xffff_ffff) by (nonlinear_arith)
+            requires
+                0 <= short <= 0xffff_ffff,
+                0 <= bound <= 0xffff_ffff,
+        ;
+        assert(2 * (short as int * bound as int) == 2 * short as int * bound as int)
+            by (nonlinear_arith);
+        lemma_at21_the_rounding(short as int, long as int, bound as int);
+    }
+    let product = u64::from(short) * u64::from(bound);
+    let sum = 2 * u128::from(product) + u128::from(long);
+    let nearest = sum / (2 * u128::from(long));
+    if nearest < 1 {
+        1
+    } else {
+        nearest as u32
+    }
 }
 
 /// Decides the format a re-encoded image is written in. `has_alpha` is
@@ -231,10 +302,11 @@ pub fn image_encoding(has_alpha: bool) -> (encoding: Encoding)
         encoding is Png <==> has_alpha,
         encoding is Jpeg <==> !has_alpha,
 {
-    // A stub (D77): the code and its proof are the verus-prover's. It reads
-    // its argument so that the build without Verus has no unused one.
-    let _ = has_alpha;
-    Encoding::Jpeg
+    if has_alpha {
+        Encoding::Png
+    } else {
+        Encoding::Jpeg
+    }
 }
 
 /// The type a re-encoded image is sent as, which
@@ -252,10 +324,11 @@ pub fn encoded_as(encoding: Encoding) -> (sniffed: Sniffed)
         encoding is Jpeg ==> sniffed.mime == Some(MimeKey::Jpeg),
         encoding is Png ==> sniffed.mime == Some(MimeKey::Png),
 {
-    // A stub (D77): the code and its proof are the verus-prover's. It reads
-    // its argument so that the build without Verus has no unused one.
-    let _ = encoding;
-    Sniffed { stem: Stem::File, mime: None }
+    let mime = match encoding {
+        Encoding::Jpeg => MimeKey::Jpeg,
+        Encoding::Png => MimeKey::Png,
+    };
+    Sniffed { stem: Stem::Image, mime: Some(mime) }
 }
 
 /// AT-21. The rounding. For an image that is scaled, the short edge the
@@ -278,6 +351,87 @@ pub proof fn lemma_at21_the_rounding(short: int, long: int, bound: int)
         spec_scaled_short(short, long, bound) <= bound,
         short == long ==> spec_scaled_short(short, long, bound) == bound,
 {
+    let x = 2 * short * bound + long;
+    let d = 2 * long;
+    let q = x / d;
+    let r = x % d;
+    vstd::arithmetic::div_mod::lemma_fundamental_div_mod(x, d);
+    vstd::arithmetic::div_mod::lemma_mod_pos_bound(x, d);
+    let scaled = spec_scaled_short(short, long, bound);
+    // The quotient is not negative, and at most the short edge and the bound.
+    assert(q <= short) by (nonlinear_arith)
+        requires
+            x == d * q + r,
+            0 <= r,
+            d == 2 * long,
+            x == 2 * short * bound + long,
+            0 < short,
+            0 < bound < long,
+    ;
+    assert(q <= bound) by (nonlinear_arith)
+        requires
+            x == d * q + r,
+            0 <= r,
+            d == 2 * long,
+            x == 2 * short * bound + long,
+            0 < short <= long,
+            0 < bound,
+    ;
+    // Any number that meets the literal statement is the quotient, or 1
+    // when the quotient is 0 or 1.
+    assert forall|other: int| #[trigger] nearest_short(other, short, long, bound) implies other
+        == scaled by {
+        assert(q <= other) by (nonlinear_arith)
+            requires
+                x == d * q + r,
+                0 <= r,
+                d == 2 * long,
+                x == 2 * short * bound + long,
+                2 * short * bound - long < 2 * other * long,
+                0 < long,
+        ;
+        if other != 1 {
+            assert(other <= q) by (nonlinear_arith)
+                requires
+                    x == d * q + r,
+                    r < d,
+                    d == 2 * long,
+                    x == 2 * short * bound + long,
+                    2 * other * long <= 2 * short * bound + long,
+                    0 < long,
+            ;
+        }
+    }
+    // The number the rule computes meets the literal statement.
+    assert(2 * short * bound - long < 2 * scaled * long) by (nonlinear_arith)
+        requires
+            x == d * q + r,
+            r < d,
+            d == 2 * long,
+            x == 2 * short * bound + long,
+            0 < long,
+            q <= scaled,
+    ;
+    if q >= 1 {
+        assert(2 * scaled * long <= 2 * short * bound + long) by (nonlinear_arith)
+            requires
+                x == d * q + r,
+                0 <= r,
+                d == 2 * long,
+                x == 2 * short * bound + long,
+                scaled == q,
+        ;
+    }
+    if short == long {
+        assert(q == bound) by (nonlinear_arith)
+            requires
+                x == d * q + r,
+                0 <= r < d,
+                d == 2 * long,
+                x == 2 * long * bound + long,
+                0 < long,
+        ;
+    }
 }
 
 /// AT-20, AT-21. No answer is larger than the image on either side, none
@@ -307,6 +461,53 @@ pub proof fn lemma_at20_never_larger_never_above_the_bound(
             true,
         ),
 {
+    if let Some(bound) = max_dimension {
+        lemma_rounding_where_scaled(width, height, bound);
+    }
+}
+
+/// The rounding lemma for the side an image is scaled by, under `bound`.
+proof fn lemma_rounding_where_scaled(width: u32, height: u32, bound: u32)
+    ensures
+        width > 0 && height > 0 && bound > 0 && width >= height && width > bound ==> {
+            &&& 1 <= spec_scaled_short(height as int, width as int, bound as int) <= height
+            &&& spec_scaled_short(height as int, width as int, bound as int) <= bound
+            &&& height == width ==> spec_scaled_short(height as int, width as int, bound as int)
+                == bound
+        },
+        width > 0 && height > 0 && bound > 0 && width < height && height > bound ==> {
+            &&& 1 <= spec_scaled_short(width as int, height as int, bound as int) <= width
+            &&& spec_scaled_short(width as int, height as int, bound as int) <= bound
+        },
+{
+    if width > 0 && height > 0 && bound > 0 {
+        if width >= height && width > bound {
+            lemma_at21_the_rounding(height as int, width as int, bound as int);
+        }
+        if width < height && height > bound {
+            lemma_at21_the_rounding(width as int, height as int, bound as int);
+        }
+    }
+}
+
+/// A greater bound gives no shorter short edge.
+proof fn lemma_scaled_short_grows(short: int, long: int, low: int, high: int)
+    requires
+        0 < short <= long,
+        0 < low <= high < long,
+    ensures
+        spec_scaled_short(short, long, low) <= spec_scaled_short(short, long, high),
+{
+    assert(2 * short * low + long <= 2 * short * high + long) by (nonlinear_arith)
+        requires
+            0 < short,
+            low <= high,
+    ;
+    vstd::arithmetic::div_mod::lemma_div_is_ordered(
+        2 * short * low + long,
+        2 * short * high + long,
+        2 * long,
+    );
 }
 
 /// AT-21. An image turned a quarter turn gets the answer turned: the rule
@@ -329,6 +530,9 @@ pub proof fn lemma_at21_turned(
             ScaleRefusal,
         >(why),
 {
+    if let Some(bound) = max_dimension {
+        lemma_rounding_where_scaled(width, height, bound);
+    }
 }
 
 /// AT-20. A greater bound never gives a smaller image, on either side.
@@ -343,6 +547,16 @@ pub proof fn lemma_at20_a_greater_bound_gives_no_less(width: u32, height: u32, l
             false,
         ) matches Ok(large) && small.width <= large.width && small.height <= large.height),
 {
+    lemma_rounding_where_scaled(width, height, low);
+    lemma_rounding_where_scaled(width, height, high);
+    if width > 0 && height > 0 && low > 0 {
+        if width >= height && width > high {
+            lemma_scaled_short_grows(height as int, width as int, low as int, high as int);
+        }
+        if width < height && height > high {
+            lemma_scaled_short_grows(width as int, height as int, low as int, high as int);
+        }
+    }
 }
 
 /// AT-20, AT-21, AT-23 in values, at the default bound of 2048 and at
@@ -407,6 +621,14 @@ pub proof fn lemma_at21_cases()
         ),
         spec_scaled_size(0, 3000, None, false) == Err::<Pixels, ScaleRefusal>(ScaleRefusal::Empty),
 {
+    assert((2 * 3000 * 2048 + 4000) / (2 * 4000) == 1536) by (compute_only);
+    assert((2 * 4000 * 2048 + 6000) / (2 * 6000) == 1365) by (compute_only);
+    assert((2 * 2731 * 2048 + 4096) / (2 * 4096) == 1366) by (compute_only);
+    assert((2 * 3 * 2 + 5) / (2 * 5) == 1) by (compute_only);
+    assert((2 * 3 * 2 + 4) / (2 * 4) == 2) by (compute_only);
+    assert((2 * 4 * 5 + 8) / (2 * 8) == 3) by (compute_only);
+    assert((2 * 1 * 2048 + 16384) / (2 * 16384) == 0) by (compute_only);
+    assert((2 * 4999 * 2048 + 5000) / (2 * 5000) == 2048) by (compute_only);
 }
 
 /// AT-22 in values. An image with an alpha channel is written as PNG and
@@ -424,6 +646,13 @@ pub proof fn lemma_at22_formats()
         spec_neutral(spec_encoded_as(spec_image_encoding(true))) == "image.png"@,
         spec_neutral(spec_encoded_as(spec_image_encoding(false))) == "image.jpg"@,
 {
+    reveal_strlit("image");
+    reveal_strlit("png");
+    reveal_strlit("jpg");
+    reveal_strlit("image.png");
+    reveal_strlit("image.jpg");
+    assert(spec_neutral(spec_encoded_as(Encoding::Png)) =~= "image.png"@);
+    assert(spec_neutral(spec_encoded_as(Encoding::Jpeg)) =~= "image.jpg"@);
 }
 
 } // verus!

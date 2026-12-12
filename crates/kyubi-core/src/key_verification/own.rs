@@ -25,9 +25,10 @@
 //! compares a `UserId`. Which accounts the list holds is the caller's, and
 //! a list that could not be read is `None`: it refuses every user but the
 //! account's own, as KV-9 refuses under a setting that could not be read.
-use super::{ActionSet, FlowAction, FlowStep};
+use super::{ActionSet, FlowAction, FlowStep, allowed};
 #[cfg(verus_only)]
 use super::{only, spec_allowed, spec_allows, spec_has, spec_terminal};
+use crate::settings::bytes_eq;
 use vstd::prelude::*;
 
 verus! {
@@ -163,10 +164,32 @@ pub fn party(account_user: &[u8], other_user: &[u8], own_users: Option<&[&[u8]]>
         |
             0 <= i < list@.len() ==> (#[trigger] list@[i])@ != other_user@),
 {
-    // A stub (D77): the code and its proof are the verus-prover's. It reads
-    // its arguments so that the build without Verus has no unused one.
-    let _ = (account_user, other_user, own_users);
-    Party::Unread
+    if bytes_eq(other_user, account_user) {
+        return Party::SameUser;
+    }
+    match own_users {
+        None => Party::Unread,
+        Some(list) => {
+            let mut at: usize = 0;
+            while at < list.len()
+                invariant
+                    at <= list@.len(),
+                    own_users == Some(list),
+                    other_user@ != account_user@,
+                    forall|k: int| 0 <= k < at ==> (#[trigger] list@[k])@ != other_user@,
+                decreases list@.len() - at,
+            {
+                if bytes_eq(list[at], other_user) {
+                    proof {
+                        assert(spec_users(list@)[at as int] == other_user@);
+                    }
+                    return Party::OwnAccount;
+                }
+                at += 1;
+            }
+            Party::Other
+        },
+    }
 }
 
 /// Decides whether an account may ask a user to verify: what the shell asks
@@ -200,10 +223,10 @@ pub fn request_permit<'a>(
         // KV-14. The permit names the user it was asked about.
         permit matches Some(issued) ==> issued.spec_other() == other_user@,
 {
-    // A stub (D77): the code and its proof are the verus-prover's. It reads
-    // its arguments so that the build without Verus has no unused one.
-    let _ = (account_user, other_user, own_users);
-    None
+    match party(account_user, other_user, own_users) {
+        Party::SameUser | Party::Other => Some(RequestPermit { other: other_user }),
+        Party::OwnAccount | Party::Unread => None,
+    }
 }
 
 /// Decides which of the panel's actions a step takes in a flow with `who`:
@@ -229,10 +252,16 @@ pub fn allowed_with(step: FlowStep, who: Party) -> (set: ActionSet)
         // KV-15. Otherwise the table of KV-1.
         who is SameUser || who is Other ==> set == spec_allowed(step),
 {
-    // A stub (D77): the code and its proof are the verus-prover's. It reads
-    // its arguments so that the build without Verus has no unused one.
-    let _ = (step, who);
-    ActionSet { accept: false, start_sas: false, accept_sas: false, confirm: false, cancel: false }
+    match who {
+        Party::OwnAccount | Party::Unread => ActionSet {
+            accept: false,
+            start_sas: false,
+            accept_sas: false,
+            confirm: false,
+            cancel: !matches!(step, FlowStep::SasDone | FlowStep::Done | FlowStep::Cancelled),
+        },
+        Party::SameUser | Party::Other => allowed(step),
+    }
 }
 
 /// Decides whether a step takes one action in a flow with `who`: what the
@@ -257,10 +286,7 @@ pub fn permits_with(step: FlowStep, action: FlowAction, who: Party) -> (ok: bool
         // KV-16. Never wider than the table.
         ok ==> spec_allows(step, action),
 {
-    // A stub (D77): the code and its proof are the verus-prover's. It reads
-    // its arguments so that the build without Verus has no unused one.
-    let _ = (step, action, who);
-    false
+    allowed_with(step, who).has(action)
 }
 
 /// KV-13 in values. Account `@a`, with `@a` and `@b` on the list: `@a` is
@@ -324,6 +350,32 @@ pub proof fn lemma_kv13_what_the_list_changes(
         ) is OwnAccount,
         own.len() == 0 ==> !(spec_party(account_user, other_user, Some(own)) is OwnAccount),
 {
+    lemma_holds_is_contains(own, other_user);
+    lemma_holds_is_contains(own, account_user);
+    lemma_holds_grows(own, more, other_user);
+}
+
+/// A list holds a user exactly when it contains the user.
+proof fn lemma_holds_is_contains(own: Seq<Seq<u8>>, user: Seq<u8>)
+    ensures
+        spec_holds(own, user) == own.contains(user),
+{
+    if own.contains(user) {
+        let i = choose|i: int| 0 <= i < own.len() && own[i] == user;
+        assert(own[i] == user);
+    }
+}
+
+/// A user a list holds is held by the list grown at either end.
+proof fn lemma_holds_grows(own: Seq<Seq<u8>>, more: Seq<Seq<u8>>, user: Seq<u8>)
+    ensures
+        spec_holds(own, user) ==> spec_holds(own + more, user) && spec_holds(more + own, user),
+{
+    if spec_holds(own, user) {
+        let i = choose|i: int| 0 <= i < own.len() && #[trigger] own[i] == user;
+        assert((own + more)[i] == user);
+        assert((more + own)[more.len() + i] == user);
+    }
 }
 
 /// KV-14. Who gets a permit: the account's own user always; no other user
@@ -351,6 +403,8 @@ pub proof fn lemma_kv14_who_is_refused(
         !spec_refused(Party::SameUser),
         !spec_refused(Party::Other),
 {
+    lemma_holds_is_contains(own, other_user);
+    lemma_holds_grows(own, more, other_user);
 }
 
 /// KV-15. The table with another of the user's accounts, row by row, and
