@@ -1831,16 +1831,6 @@ What M6 built is under Done. What is left of the rules in
       Done when it has run locally once with its result recorded, or
       testing-and-automation.md says the CI run stands for it.
 
-- [ ] The parse of a `kyubi-ctl` ref (from "The automation endpoint and
-      `kyubi-ctl`", now under Done). `kyubi-ctl` splits a panel ref into
-      its number and view itself, under EX-5, and passes them parsed to
-      the core's `find_panel` (CT-12) and `focus_matches` (CT-5)
-      ([verification.md §35](docs/verification.md#35-kyubi-ctls-decisions)).
-      Whether the parse is the core's is
-      [Q155](docs/open-questions.md#for-the-user). Done when Q155 is
-      answered and, if the core is to parse, `kyubi-ctl` calls it and
-      keeps no parse of its own.
-
 - [ ] kyubi's single-instance lock on `<data>` (from "The automation
       endpoint and `kyubi-ctl`", now under Done).
       [accounts-and-crypto.md](docs/accounts-and-crypto.md#store-configuration-with-many-accounts)
@@ -6154,3 +6144,16 @@ choices as `D`-records.
       passed in all six `e2e` jobs of runs 48954771577 and 48958250914
       on `ci/flake-1a` (three attempts each), in 6.6 to 7.5 seconds,
       each job running the whole T1a set.
+
+- [x] The parse of a `kyubi-ctl` ref (from "The automation endpoint and
+      `kyubi-ctl`", now under Done). `kyubi-ctl` splits a panel ref into
+      its number and view itself, under EX-5, and passes them parsed to
+      the core's `find_panel` (CT-12) and `focus_matches` (CT-5)
+      ([verification.md §35](docs/verification.md#35-kyubi-ctls-decisions)).
+      Whether the parse is the core's is
+      [Q155](docs/open-questions.md#for-the-user). Done when Q155 is
+      answered and, if the core is to parse, `kyubi-ctl` calls it and
+      keeps no parse of its own. Closed 2026-12-12: the owner answered
+      Q155 that the parse stays in `kyubi-ctl` (EX-5), a development
+      tool's own text, so nothing changes; the core keeps `find_panel`
+      and `focus_matches` over the parsed ref.
