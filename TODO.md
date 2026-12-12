@@ -2035,11 +2035,12 @@ What M6 built is under Done. What is left of the rules in
       reads the workspace's profile; and `insert_within`,
       `split_within`, `replace_context_within`,
       `open_thread_tab_within`, `from_nested_within`, `prune_within`,
-      `apply_layout_within` and `restore_session_within` are new. Not
-      proved: those eight are stubs that refuse everything, and the
-      lemmas of LT-49 to LT-51 have no proof. Left: for the
-      verus-prover, the eight bodies and the lemmas, then the mutants
-      the ledger entry plans. For the shell: `kyubi-ui` makes every
+      `apply_layout_within` and `restore_session_within` are new. Proved
+      by the verus-prover the same day (ledger entry "Workspace and
+      layout tree (the workspace holds its profile), verified"): the
+      eight bodies and the lemmas of LT-49 to LT-51. Left: the mutants
+      the ledger entry plans, which under D84 the independent mutation
+      pass runs, not the prover. For the shell: `kyubi-ui` makes every
       workspace with `ProfileRef::new(0)` today
       (`workspace.rs`), and is to make each with its window's profile;
       its calls of `open`, `insert`, `split`, `replace_context`,

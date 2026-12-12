@@ -18512,3 +18512,82 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the first byte ends no span, and `lemma_no_delimited` admits the sigil
   `!` in its `requires`, for a room ID with a domain.
 - **Left unverified**: as in the specifier's entry.
+
+### 2026-12-12, Workspace and layout tree (the workspace holds its profile), verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  in `kyubi-core::layout::profile`. This entry continues the one of the
+  same day,
+  ["Workspace and layout tree (the workspace holds its profile), not verified"](#2026-12-12-workspace-and-layout-tree-the-workspace-holds-its-profile-not-verified).
+  Proved: LT-48 to LT-51, on top of the frozen spec and without changing
+  it. Not proved: none.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**:
+  - Specification: `claude-fable-5-2`, as the verus-specifier (D71), as
+    the entry "Workspace and layout tree (the workspace holds its
+    profile), not verified" says.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in a T3 Code
+    child task (Claude Code harness) in a git worktree of its own, one
+    session for the five components of the task, KT-19 first and the
+    layout last. The task was delegated, so the agent definition's
+    `xhigh` did not apply: the harness's reasoning-effort setting was
+    15. No switch of model. The harness's advisor tool, a reviewer model
+    whose ID the session does not show, was called once, after the
+    gate passed and before the commits. It changed no proof. It
+    asked for every failed run in the ledger, for the contracts of
+    the private lemmas changed in `residue.rs` to be named, and for
+    the docs of each commit to hold that commit's component alone.
+- **Size**: 692 lines added and 26 removed in `profile.rs`, by
+  `git diff --numstat` against the frozen spec, blank lines and comments
+  included. Exec: the four checked edits ask `admits` and then call the
+  plain edit, as `open_within` does; the four checked loaders call the
+  loader and then a private `all_panels_admitted`, a loop over the
+  arena's panel IDs. Proof: the bodies of the seven lemmas that had none
+  and six private lemmas: an arrangement of the undo stack after a push
+  names an account only when one before it did, or the one pushed
+  (`lemma_push_bounded_names`); a loaded arrangement has the described
+  one's panels (`lemma_loaded_now_info`); entry `i` of a region's table
+  is panel `panel_base + i` (`lemma_desc_panel_at`); a description whose
+  tables are admitted means only admitted panels, with no index in range
+  needed, which the plain merge of `restore_session` uses
+  (`lemma_described_admitted`); a merge of two admitted descriptions is
+  admitted (`lemma_merged_admitted`); and what `restore_session` gives
+  is fresh or a single start panel, and admitted as its descriptions are
+  (`lemma_restored_is_admitted_as_its_descriptions`). `apply_layout`'s
+  carried panel replaces only a start panel, which names no account
+  (WF-10), so the description's panels are all asked about.
+- **Effort**: three focused runs of the module. The first (ended 18:52Z)
+  had the four checked edits and nothing else, and failed in the four
+  loaders and seven lemmas (11 errors); the second (18:59Z) failed once,
+  at `all_panels_admitted`'s call of `panel_facts`, which wanted a
+  `contains` fact the loop invariant gave only through a trigger; the
+  third (19:01Z) verified the module. The full gate on the tree that
+  holds all five of the task's proofs (`just verify`, `--no-cheating`,
+  with the API scan) ran from 19:03Z to 19:11Z: 3,628 verified and 0
+  errors in `kyubi-core`, and no finding of the API scan.
+- **Exec bugs a failed proof exposed**: none. The failing bodies were
+  the stubs, which is what the change was for.
+- **Second statements**: as the specifier's entry lists them; all are
+  now proved.
+- **Mutants**: not run by the prover, under D84 (the owner's choice of
+  2026-12-12: an independent mutation pass runs the planned mutants, not
+  the prover). The specifier's plan in the entry "Workspace and layout
+  tree (the workspace holds its profile), not verified" stands as it is.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none. No `assume`, `admit` or
+  `external_body`, and nothing in `trusted.rs`.
+- **Spec review**: no specification function, `requires` or `ensures` of
+  the frozen spec changed. Not reviewed by a person.
+- **Upgrade breakage**: none.
+- **Second check**: none yet; the tests of the item of
+  [TODO.md](../TODO.md) for the checked edits and loaders are still
+  open.
+- **Left unverified**: as in the specifier's entry: the plain edits and
+  loaders are still public, and `kyubi-ui` calls no checked form yet.
+- **Notes**: `all_panels_admitted` reads the registry's rows once per
+  panel (`admits` walks the rows), so a loader's check takes a number of
+  steps of the panels times the rows.

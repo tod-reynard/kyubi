@@ -1923,12 +1923,12 @@ On 2026-12-12 the owner answered
 window's profile, no edit carries a panel to another window, and every
 edit that adds a panel, the loaders among them, is checked against the
 workspace's own profile. LT-48 to LT-51, below, are that change,
-specified and frozen and not proved yet (ledger entry "Workspace and
-layout tree (the workspace holds its profile)"). LT-47 is the number of
-another change of the same days. `transfer` and `transfer_within` are
-removed, with LT-25. `open_within` reads the workspace's profile and
-verifies as committed; the four other checked edits and the four checked
-loaders are stubs that refuse everything.
+specified and frozen, and proved the same day (ledger entry "Workspace
+and layout tree (the workspace holds its profile), verified"). LT-47 is
+the number of another change of the same days. `transfer` and
+`transfer_within` are removed, with LT-25. `open_within` reads the
+workspace's profile and verifies as committed; the four other checked
+edits and the four checked loaders are stubs that refuse everything.
 
 *Sketch (as specified on 2026-12-07; the second sketch replaces its two
 edits):*
@@ -2047,25 +2047,25 @@ checked ones ([TODO.md](../TODO.md)).
   the new ones once `close_account(a)` ran in it: its panels in the old
   profile's windows are closed, and nothing brings one back.
 - LT-48. The workspace holds its profile (added 2026-12-12 for the
-  owner's answer to Q195; not proved yet). A `Layout` holds the profile
-  of its window: `single` and the loaders that make a workspace from a
-  description take it, `apply_layout` and `shape_only` give the new
-  workspace the old one's, and `profile()` reads it. No edit changes it.
-  No edit moves a panel from one workspace to another (LT-25 is
+  owner's answer to Q195; proved the same day). A `Layout` holds the
+  profile of its window: `single` and the loaders that make a workspace
+  from a description take it, `apply_layout` and `shape_only` give the
+  new workspace the old one's, and `profile()` reads it. No edit changes
+  it. No edit moves a panel from one workspace to another (LT-25 is
   withdrawn), so a panel's account enters a workspace only through an
   edit or a loader that is handed its facts.
 - LT-49. The checked edits (added 2026-12-12; it supersedes LT-44's
-  `open_within` and `transfer_within`; not proved yet). `open_within`,
-  `insert_within`, `split_within`, `replace_context_within` and
-  `open_thread_tab_within` take the registry's rows and read the
-  workspace's own profile. Each answers `OtherProfile` and changes
-  nothing exactly when the facts it is handed are not admitted there,
-  before any other refusal, and also when the edit would make no panel
-  and only focus one that shows the context already. Otherwise it is the
-  plain edit, with its result and its refusals. After one that
-  succeeded, every account the workspace names it named before, or it is
-  the account the new panel is bound to.
-- LT-50. The checked loaders (added 2026-12-12; not proved yet).
+  `open_within` and `transfer_within`; proved the same day).
+  `open_within`, `insert_within`, `split_within`,
+  `replace_context_within` and `open_thread_tab_within` take the
+  registry's rows and read the workspace's own profile. Each answers
+  `OtherProfile` and changes nothing exactly when the facts it is handed
+  are not admitted there, before any other refusal, and also when the
+  edit would make no panel and only focus one that shows the context
+  already. Otherwise it is the plain edit, with its result and its
+  refusals. After one that succeeded, every account the workspace names
+  it named before, or it is the account the new panel is bound to.
+- LT-50. The checked loaders (added 2026-12-12; proved the same day).
   `from_nested_within`, `prune_within`, `apply_layout_within` and
   `restore_session_within` are the loaders followed by the check of what
   they made. The loader's own refusals come first. Then the answer is
@@ -2081,12 +2081,13 @@ checked ones ([TODO.md](../TODO.md)).
   fallback, and not about a region it did not use. Nothing is dropped or
   repaired for the profile.
 - LT-51. Within its profile (added 2026-12-12; it supersedes LT-45's
-  conclusion; not proved yet). A workspace is *within its profile* when
-  it is confined (LT-45) to its own. A workspace of one start panel is.
-  A workspace a checked loader gives is. And a workspace that is stays
-  so through a checked edit that succeeded, and through `close_account`
-  (LT-46). This holds of a workspace that is made and edited through the
-  checked forms: the plain forms are public and ask nothing.
+  conclusion; proved the same day). A workspace is *within its profile*
+  when it is confined (LT-45) to its own. A workspace of one start panel
+  is. A workspace a checked loader gives is. And a workspace that is
+  stays so through a checked edit that succeeded, and through
+  `close_account` (LT-46). This holds of a workspace that is made and
+  edited through the checked forms: the plain forms are public and ask
+  nothing.
 
 The lemmas of LT-45 and LT-46 are stated over what `open`, `transfer`
 and `close_account` promise when they succeed, written as
