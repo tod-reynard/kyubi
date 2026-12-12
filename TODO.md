@@ -3334,6 +3334,51 @@ What is left:
       when it verifies and the panel opens through it on an arriving
       request.
 
+      Specified on 2026-12-12 by the verus-specifier (M6 task 1B), not
+      yet proved and not yet called: LT-47, `Layout::open_background`
+      ([verification.md §1](docs/verification.md#1-workspace-and-layout-tree)),
+      a separate edit in the new `layout::background`, in the
+      frozen-spec commit "Freeze the spec of an open that leaves focus
+      (LT-47)". It takes the facts, the registry's rows and the window's
+      profile (LT-44), leaves the focused group, the focused panel, the
+      zoom and the focus history as they are, and makes its panel as a
+      tab of the centre's most recently focused group that is not
+      activated, or in the place of a start panel that is not focused.
+      It refuses a focused start panel's group with `NoPlace`. "Where
+      the account's panels are" is not an input. The readings are
+      [Q251](docs/open-questions.md#for-the-user).
+
+      **It awaits the owner's answer to
+      [Q251](docs/open-questions.md#for-the-user)**: where the panel
+      lands, that a focused start panel refuses the open (so a request
+      that arrives while the user is on the start panel still gets the
+      notice and no panel), and that the edit is an undo step are the
+      specifier's readings, not the design's. The shell's call waits for
+      the answer.
+      An answer that differs replaces the frozen-spec commit and a proof
+      of it.
+
+      Open for the verus-prover (plan task 2A), sensibly once Q251 is
+      answered: the body of `open_background`, a stub that refuses, and
+      the proofs of `lemma_lt47_a_background_panel_lands_in_the_centre`,
+      `lemma_lt47_a_repeated_background_open_makes_nothing` and
+      `lemma_lt47_a_background_open_keeps_a_window_to_its_profile`, with
+      the mutants the ledger entry plans.
+
+      Open for the shell (plan task 12B), not before Q251 is answered:
+      an arriving verification request asks `open_background` with the
+      registry's rows and the window's profile, which no call of
+      `kyubi-ui` passes yet (the item on profiles above), and leaves the
+      notice on a refusal.
+
+      Open, by neither Verus role
+      ([D77](docs/architecture.md#decision-records)): the independent
+      test in `kyubi-ui`'s layout tests, its expected arrangements
+      written from
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#where-an-open-lands),
+      [accounts-and-crypto.md](docs/accounts-and-crypto.md#verification)
+      and this item and not from the specification functions.
+
 - [ ] The per-row backup fetch of `encryption.backup_download =
       once-and-per-message` (KS-25,
       [Backups and their download](docs/accounts-and-crypto.md#backups-and-their-download)).

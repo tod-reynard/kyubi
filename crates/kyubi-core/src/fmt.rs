@@ -68,6 +68,26 @@ impl fmt::Debug for crate::layout::ProfileError {
     }
 }
 
+// A background open's refusal (LT-47): a name, which holds nothing.
+impl fmt::Debug for crate::layout::BackgroundError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::OtherProfile => "OtherProfile",
+            Self::StartPanel => "StartPanel",
+            Self::NoPlace => "NoPlace",
+            Self::Exhausted => "Exhausted",
+        })
+    }
+}
+
+// The plan of a background open is a specification's value: no code holds
+// one.
+impl fmt::Debug for crate::layout::BackgroundPlan {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BackgroundPlan").finish_non_exhaustive()
+    }
+}
+
 impl fmt::Debug for Axis {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {

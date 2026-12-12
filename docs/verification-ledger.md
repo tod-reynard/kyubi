@@ -15999,3 +15999,258 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   commit before gave 3,599 and 4: the four items above and the four that
   commit leaves open, and nothing else. The other stages passed on the
   committed tree, as in this task's first entry.
+
+### 2026-12-12, Workspace and layout tree (an open that leaves focus), not verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  in `kyubi-core::layout`, the new submodule `layout::background`. This
+  entry continues the component's earlier entries, the last of them
+  "Workspace and layout tree (profiles hold accounts)" (LT-44 to LT-46).
+  Attempted, new: LT-47, an open that leaves focus where it is, for a
+  panel the app opens without the user's action ([TODO.md](../TODO.md),
+  "An open that leaves focus where it is"). It is
+  `Layout::open_background` over the facts, the registry's rows and the
+  window's profile, with `background_plan` (the decision),
+  `background_tab`, `background_replaced` and `background_contract`, the
+  type `BackgroundError`, and three lemmas:
+  `lemma_lt47_a_background_panel_lands_in_the_centre`,
+  `lemma_lt47_a_repeated_background_open_makes_nothing` and
+  `lemma_lt47_a_background_open_keeps_a_window_to_its_profile`. The
+  readings it rests on are [Q251](open-questions.md#for-the-user).
+
+  No existing specification changed: `open`, `open_within` and every
+  other edit are as they were, and LT-47 is a separate edit, not an
+  `OpenKind`.
+
+  Nothing of it is proved at the frozen-spec commit. Left to the
+  verus-prover, each failing on postconditions alone: `open_background`,
+  whose body is a stub that refuses with `OtherProfile` and changes
+  nothing ([D77](architecture.md#decision-records)), and the three
+  lemmas. So the property does not hold of its function yet.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: claude-fable-5-2, as the verus-specifier
+    ([D71](architecture.md#decision-records)); harness and effort as in
+    this task's first entry, "kyubi-ctl's decisions (fixture login's
+    matches)". The advisor was called twice. The first call is that
+    entry's; of this specification it said that it is the only one of
+    the three that can grow, and so comes last. The second call was made
+    with this specification in the tree and not yet committed, after the
+    task's two other commits. It said:
+    - that the landing group was stated once only when focus is in a
+      dock: the literal clauses fixed "a group of the centre" and "the
+      focused group when focus is in the centre", so a reading that took
+      the centre's first group, made in the plan and the body together,
+      would have passed. The clauses now name the group, by
+      `default_group` and by the focus history;
+    - that the links' frame was one-sided: "no link is made" alone lets
+      a reading that clears links pass. The clauses now say that none is
+      dropped where no start panel left, and where one left only a link
+      that is no longer sound;
+    - to let clippy report on the first stub that takes `&mut self`
+      before the gate ran: it refused the stub (Effort);
+    - to mark the property as awaiting the owner, since Q251's readings
+      are the specifier's and the shell's call would turn them into
+      behaviour, and to lead the question with the refusal of a focused
+      start panel;
+    - to record this call here.
+
+    All of it was taken up, with one correction. The call took a new
+    window to begin with its start panel focused, so that the refusal
+    would be the first thing a user meets. `Workspace::new` and
+    `move_post` say otherwise: the default layout moves the room list to
+    the left dock, a move focuses its destination, and the centre's
+    fresh start panel is not focused. So in a new window the open
+    replaces the start panel, and the refusal is met only once the user
+    has moved focus onto the start panel. The texts were first written
+    with the call's claim and corrected before the commit.
+
+    The specifier had itself added the clause on the new tab's place a
+    little earlier, on reading its own planned mutants: "the new tab
+    goes last" would have passed too.
+
+  - Proof: not started.
+
+- **Size**: 57 exec lines and 262 proof lines (94 spec, 168 proof),
+  ratio 4.6: 40 exec lines in `background.rs` (the imports, the error
+  type, the signature and the stub), 2 in `layout.rs` and 15 in
+  `fmt.rs`, the `Debug` of the error and of the plan. Counted by the
+  script of this task's first entry.
+
+- **Effort**: the session of this task's first entry; this specification
+  was committed at about 11:05 UTC, about 45 minutes after the second,
+  by the commits' times: the stages ran twice, before and after the
+  changes the second advisor call brought. The module and the section
+  had been drafted while the first entry's stages ran. Runs:
+  - two focused runs,
+    `cargo verus focus -p kyubi-core -- --verify-only-module layout::background`,
+    one before and one after the second advisor call: each 1 verified
+    and 4 errors, the four items above, each on postconditions, none a
+    well-formedness or type error;
+  - one failed run of the stages, on the tree before that call: clippy
+    with warnings denied refused the stub for its unread `self`
+    (`clippy::unused_self`), which the build under Verus does not
+    report. The stub now reads the panel counter in its `let _`;
+  - the stages of `just quick` apiece on the tree as committed (Notes):
+    the stages that read Rust before the correction of the start panel's
+    sentence in the Markdown (Model and effort), the three that read
+    Markdown after it. The Rust files were the same, by their hashes.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: LT-47:
+  - the literal clauses of `open_background`'s `ensures`, which do not
+    go through `background_plan`: the focused group, the focused panel
+    and its record, the zoom and the focus history are what they were; a
+    refusal changes nothing, and neither does an answer that names a
+    panel that was there; the panel answered shows the context; a panel
+    that was made has the next ID, the facts given and no mark, stands
+    in a tab group of the centre that was there and is not the focused
+    panel; that group is `default_group`'s, and, without that function,
+    the focused group when focus is in the centre, with no group of the
+    centre before it in the focus history, and in the history when the
+    history holds a group of the centre; only that group's node differs,
+    and only in its tabs; every panel that is no start panel stays with
+    its record, and no other panel joins; in a group that did not hold
+    the start panel it is the tab after the one the group shows, the
+    group shows the tab it showed and its other tabs stand as they
+    stood, and in the start panel's group it is the single tab; no link
+    is made, none is dropped where no start panel left, and where one
+    left only a link that is no longer sound; the undo stack ends with
+    the arrangement replaced, the redo stack is empty and the closed
+    list is the same; and each of the four refusals and the open context
+    are given exactly when their conditions hold;
+  - `lemma_lt47_a_background_panel_lands_in_the_centre`, which says of
+    `default_group`, in a well-formed arrangement, what the property's
+    words "the centre's most recently focused group" mean: a tab group
+    of the centre, the focused one when focus is there, and no group of
+    the centre earlier in the focus history;
+  - `lemma_lt47_a_repeated_background_open_makes_nothing`, relational:
+    the same open after one that answered a panel answers that panel and
+    changes nothing;
+  - `lemma_lt47_a_background_open_keeps_a_window_to_its_profile`,
+    relational, LT-45 for this edit.
+
+  There are no cases in values: a workspace in values is a tree of nodes
+  with its records, long to write out as a specification's term. The
+  independent test (Second check) is to hold drawn workspaces.
+
+- **Mutants**: planned, for the verus-prover to apply once the body is
+  written; the specifier ran none.
+  - Slips in the body: the new tab made the active one; the tab inserted
+    at the active index, so that the group shows it; the profile check
+    left out; the edit recorded as an edit that keeps the panel set (no
+    push onto the undo stack); the start panel recorded as closed; the
+    mark of the focused panel given to the new one.
+  - Misreadings, each applied to the body and to `background_plan`,
+    `background_tab` or `background_replaced` together:
+    - "focus stays" read as the focused group only, so that the new tab
+      is activated in it: the clause on the focused panel rejects it;
+    - "a focused start panel is replaced like any other": the clauses on
+      the focused panel and on `NoPlace` reject it;
+    - "an open context is revealed, as LT-29 does": the clause that an
+      answer naming a panel that was there changes nothing rejects it;
+    - "the panel lands in the most recently focused group of any
+      region": the clause that the group is in the centre and the first
+      lemma reject it;
+    - "the panel lands in the centre's first group", with focus in a
+      dock: the clauses that name the group, by `default_group` and by
+      the focus history, reject it;
+    - "the open clears the links of the group it lands in": the clauses
+      that no link is dropped reject it;
+    - "the profile is asked after the open context is looked up", so
+      that a panel of another profile is answered: the equivalence on
+      `OtherProfile` and the third lemma reject it;
+    - "the new tab goes last in the group", or first: the clause on the
+      tab's place, the one after the tab the group shows, rejects it;
+    - "a counter that is spent is asked before the place": the
+      equivalences on `NoPlace` and `Exhausted` reject it.
+
+- **Second check**: none yet. The row "A background open (LT-47)" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  is an open item of [TODO.md](../TODO.md), to be written with the
+  shell's call (plan task 12B) and by neither Verus role. Until it
+  exists the property, once proved, is verified against an unchecked
+  specification.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person; the component is not on the
+  high-stakes list. What the specifier checked the specification
+  against:
+  - the design's sentences: focus moves only on the user's action
+    ([ui-and-keyboard.md](ui-and-keyboard.md#focus-rules)); the
+    verification panel "may be in the background when the request
+    arrives"
+    ([accounts-and-crypto.md](accounts-and-crypto.md#verification));
+    rule 5 of
+    [Where an open lands](ui-and-keyboard.md#where-an-open-lands) and
+    the layout's invariant on the start panel, by which a panel that
+    joins the start panel's group replaces it; and TODO.md's item, "the
+    focused panel and group unchanged and the new panel in a group of
+    the centre";
+  - the component's own definitions, read as specification and not as
+    code to mirror: `default_group` (where a reopened panel lands,
+    LT-34), `found` (LT-19), `replaces_start`, `pushed` (LT-36),
+    `repaired_links` (LT-18), `spec_admits`, `spec_names` and
+    `spec_confined` (LT-44, LT-45);
+  - by hand, that each arrangement `background_tab` and
+    `background_replaced` give is well formed when the one before was:
+    the tab lists stay without a panel twice, the active index stays in
+    range and names the same panel, each record names the group that
+    holds its panel, the start panel stays the single panel of a centre
+    group or leaves, and every link names panels that are there;
+  - the planned caller. Nothing in `kyubi-ui` passes the registry's rows
+    and the window's profile to the layout yet: it calls plain `open`
+    and holds one default profile. The contract was written for a caller
+    that has both, as LT-44's is.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the caller, and everything the section's "Not
+  proved" lists for LT-47: that the shell asks only for events the user
+  did not make, that its views follow without moving the keyboard, and
+  that a tab made out of sight is shown to the user in some way.
+
+- **Notes**: awaiting the owner's answer to
+  [Q251](open-questions.md#for-the-user). Where the panel lands, that a
+  focused start panel refuses the open and that the edit is an undo step
+  are the specifier's readings. A request that arrives while the user is
+  on the start panel is refused and still leaves its notice; in a new
+  window, where the room list in the left dock is focused, the start
+  panel is replaced. The shell's call waits for the answer, and an
+  answer that differs replaces the frozen-spec commit and a proof of it.
+
+  The frozen-spec commit fails `just verify` on purpose. The gate on
+  `kyubi-core` gives 3,601 verified and 12 errors, where the commit
+  before gave 3,600 and 8: the four items above and the eight the task's
+  two earlier commits leave open, and nothing else. The other stages
+  passed on the committed tree, as in this task's first entry.
+
+  With the errors of the stub Verus prints two notes, "recommendation
+  not met", on the clause that the focused panel's record is the same:
+  it indexes the panel records by the focused panel, which the stub
+  cannot show to be recorded. The workspace's invariant says it is, so a
+  body that calls on the invariant meets the recommendation.
+
+  `BackgroundPlan` is a specification's type. It is exported from
+  `layout` and has a `Debug` that prints its name alone, as
+  `BackfillEvent` and `BackfillModel` of `poll` are and do. The
+  workspace warns of a public type that nothing exports
+  (`unreachable_pub`); the build without the export was not tried.
+
+  For the prover: LT-3's `insert` makes the new tab the active one, ends
+  a preview on the focused panel when focus is in another group, and
+  clears a zoom on another group (`insert_post`, `insert_frame`). LT-47
+  allows none of the three, so the body needs a step of its own that
+  adds a tab and leaves them alone.

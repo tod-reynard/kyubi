@@ -102,7 +102,7 @@ attempt, successful or not, is recorded in
 
 | # | Component | Crate and module | Property IDs | Main guarantee |
 |---|---|---|---|---|
-| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-46 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)) |
+| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-47 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified on 2026-12-12, not yet proved and awaiting [Q251](open-questions.md#for-the-user)) |
 | 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-21 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)) |
 | 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-40 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does; under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit`; a row is taken up on its first sight in a run and never again; an account that starts, or whose key stream lagged, is asked for exactly the waiting rows it is a candidate for; a result stays exactly while a permit would still be issued to its decrypter; a row waits exactly while neither the account's own decryption nor the pool shows it, and the account's own decryption comes first; the pool is on only where `key_pool.enabled` was read as `true`; the selection rests on messages and undecryptable rows; an account whose access token the server rejected is never a candidate; one ask names the candidates in their order, each once, and ends when the row no longer waits or no candidate is left; when the pool turns on for a profile exactly the waiting rows of its accounts are asked again; a rejected token is forgotten only when the actor stops; a stopped requester loses exactly its own rows ([D46](architecture.md#decision-records)) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-15 | Accepted exactly when the spec grammar holds; round-trip; a Matrix link names only identifiers that their own parsers accept, and a link kyubi writes reads back as what it was written from; both writers write an identifier with the encoding ruma's writers use ([D23](architecture.md#decision-records)) |
@@ -375,6 +375,7 @@ existing one:
 |---|---|---|
 | Regions, links, previews, collapsed groups, what each group draws, where an opened panel lands, the closed-panel list, the jump list, layout undo and the layout loaders | [1. Workspace and layout tree](#1-workspace-and-layout-tree), LT-13 to LT-37 | [D17](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#the-layout-tree) |
 | Whether a panel may be in a window of a profile, from the registry's rows; the `open` and the `transfer` that ask first | [1. Workspace and layout tree](#1-workspace-and-layout-tree), LT-44 to LT-46 | [D37](architecture.md#decision-records) |
+| Where a panel lands that the app opens without the user's action, and that focus stays where it is | [1. Workspace and layout tree](#1-workspace-and-layout-tree), LT-47 | [ui-and-keyboard.md](ui-and-keyboard.md#focus-rules), [accounts-and-crypto.md](accounts-and-crypto.md#verification) |
 | The directional focus target, its edge step into an adjacent region, and reading order | folded into the layout tree, LT-8 and LT-21 | [ui-and-keyboard.md](ui-and-keyboard.md#directional-focus) |
 | The window's profile, the profile chain, condition facts, the `m.media_preview_config` meet, the values expected after an edit, the settings-sync merge, `permits` and `nonempty_scopes` | [2. Settings resolver](#2-settings-resolver), SR-14 to SR-21 | [configuration.md](configuration.md#properties-verificationmd-proves) |
 | Which rows the key pool takes, which accounts it asks, whether a pooled result is shown, whether an action on a pooled row needs confirmation, how a backup is downloaded, and which waiting rows are asked again; the coordinator's choices: which sight of a row takes it up, which rows are asked again when an account starts, a key stream lags or the pool turns on, whether a result stays, how a row stands between the account's own decryption and the pool's, what an unread setting counts as, which rows the selection rests on, and which actor counts as signed in and unlocked; the coordinator's bookkeeping: which candidate one ask names next and when it ends, which rows are asked again when the pool turns on, what a seat taken, a rejected token and a stop do to what the pool knows of an actor, and which rows a stopped requester loses | [3. Key-pool policy](#3-key-pool-policy), KS-17 to KS-40 | [accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool), [D46](architecture.md#decision-records) |
@@ -2005,6 +2006,168 @@ for LT-44 to LT-46, for the owner to confirm
   and redo stacks, because `reopen_closed`, `jump`, `undo` and `redo`
   make panels from them.
 
+**An open that leaves focus where it is** (added 2026-12-12; ledger
+entry "Workspace and layout tree (an open that leaves focus)"). Focus
+moves only on the user's action
+([ui-and-keyboard.md](ui-and-keyboard.md#focus-rules)), and `open`
+focuses the panel it opens. So when a verification request arrives, the
+panel the design opens for it
+([accounts-and-crypto.md](accounts-and-crypto.md#verification)) could
+not be opened, and the request leaves a notice ([TODO.md](../TODO.md),
+"An open that leaves focus where it is"). `open_background` is the open
+for what arrives unasked. It is a separate edit and not a kind of
+`open`: no panel opens it, so it follows no target link and makes no
+mark, and `open`'s proved contract is as it was. Specified by the
+verus-specifier in the new submodule `layout::background`, and frozen:
+its body is a stub ([D77](architecture.md#decision-records)), and the
+code, its proof and the proofs of the three lemmas are the
+verus-prover's. Nothing calls it yet.
+
+**LT-47 awaits the owner's answer to
+[Q251](open-questions.md#for-the-user).** The design says that the panel
+opens in the background and that focus does not move; where the panel
+lands, what it may replace and whether the edit can be undone are the
+specifier's readings, listed below. The one a user would meet: a start
+panel that is focused refuses the open with `NoPlace`, so a request that
+arrives while the user is on the start panel still leaves its notice and
+opens no panel. A start panel that is not focused is replaced, as in a
+new window, whose default layout focuses the room list in the left dock.
+The shell's call waits for the answer, since the call is what would turn
+a reading into behaviour; an answer that differs replaces the
+frozen-spec commit, and a proof with it.
+
+*Sketch (as frozen):*
+
+```rust
+pub enum BackgroundError { OtherProfile, StartPanel, NoPlace, Exhausted }
+impl Layout {
+    pub fn open_background(&mut self, facts: PanelFacts, homes: &[AccountHome], window: ProfileRef)
+        -> (r: Result<PanelId, BackgroundError>)
+        ensures background_contract(old(self)@, final(self)@, facts, homes@, window, r),
+                final(self)@.now.focus == old(self)@.now.focus,
+                final(self)@.now.focused_panel() == old(self)@.now.focused_panel(),
+                r is Err ==> final(self)@ == old(self)@;   // and the other clauses LT-47 names
+}
+```
+
+`background_contract` says what the edit leaves for each case of
+`background_plan`, the decision; the other clauses say the same without
+it. `homes` and `window` are LT-44's: the registry's rows and the
+profile of this workspace's window.
+
+- LT-47. A background open. `open_background(facts, homes, window)`
+  opens the context of `facts` and leaves focus where it is: afterwards
+  the focused group, the focused panel and what the layout records of
+  it, the zoom and the focus history are what they were, whatever it
+  answers. It decides in this order.
+  - Facts that are not admitted in `window` (LT-44) are refused with
+    `OtherProfile`, before any other refusal and also when the context
+    is open.
+  - A start panel's facts are refused with `StartPanel`.
+  - A context that a panel shows already is left exactly as it is, and
+    that panel is answered, the one LT-19 names. Its tab is not
+    activated, its dock is not shown, and nothing is pushed onto the
+    undo stack.
+  - Otherwise one panel is to be made in the *landing group*: the
+    centre's most recently focused tab group, or, when the focus history
+    holds no group of the centre, the centre's first (`default_group`,
+    where a reopened panel lands, LT-34). It is the focused group
+    whenever focus is in the centre. Where the landing group holds the
+    start panel and is focused, the answer is `NoPlace`: a panel that
+    joins the start panel's group replaces it (WF-10), and here that
+    would replace the focused panel. Else, where the panel counter is
+    spent, it is `Exhausted`.
+  - Where the landing group holds the start panel and is not focused,
+    the new panel takes the start panel's place: the group holds it
+    alone, and a link that named the start panel is dropped (LT-18).
+  - In every other case the new panel becomes the tab after the active
+    one, and the group keeps its active tab, so it shows what it showed.
+
+  The panel made takes the next panel ID and has the facts given and no
+  mark. No panel but the start panel leaves, every panel that stays
+  keeps what the layout records of it, only the landing group's node
+  differs and only in its tabs, the roots and the docks' sizes and
+  visibility are the same, and no link is made. The edit is recorded as
+  every edit that changes the panel set is (LT-36): the arrangement it
+  replaced is pushed onto the undo stack, the redo stack is emptied, and
+  nothing is recorded as closed, since a start panel never is (WF-10). A
+  refusal changes nothing (LT-2). `open_background` has no precondition
+  and never panics.
+
+  Stated a second time by the literal clauses of `open_background`'s
+  `ensures`, which do not go through `background_plan`: focus, the
+  focused panel, the zoom and the history are unchanged; a refusal and
+  an open context change nothing; a panel that was made is new, stands
+  in a tab group of the centre that was there and is not the focused
+  panel; that group is the landing group, said once by `default_group`
+  and once without it (the focused group when focus is in the centre, no
+  group of the centre before it in the focus history, and in the history
+  when the history holds a group of the centre); the panel is the tab
+  after the one its group shows, the group's other tabs standing as they
+  stood, or the group's single tab in the start panel's place; no link
+  is made, none is dropped where no start panel left, and where one left
+  only a link that is no longer sound; and each refusal is given exactly
+  when its condition holds. And by three lemmas:
+  `lemma_lt47_a_background_panel_lands_in_the_centre` (the landing group
+  is a tab group of the centre, the focused one when focus is there, and
+  otherwise no group of the centre was focused more recently);
+  `lemma_lt47_a_repeated_background_open_makes_nothing` (the same open,
+  asked again after it answered a panel, answers that panel and changes
+  nothing, so a request that arrives twice makes one panel); and
+  `lemma_lt47_a_background_open_keeps_a_window_to_its_profile` (LT-45
+  for this edit: it names no account but the one its facts are bound to,
+  and a confined workspace stays confined).
+
+**When the shell asks** (LT-47). Once for an event the user did not make
+that is to show a panel, today an arriving verification request, in the
+turn of the main thread that handles the event, with the registry's rows
+as they are at the call and the window's own profile, as for LT-44. On a
+panel answered the shell reconciles its views and moves no focus; on a
+refusal it does what it did before this edit existed and leaves the
+notice. Walked by hand: an event that is delivered twice finds its
+context open the second time and makes nothing (the lemma above); an
+event for an account that has left the window's profile is refused, and
+no panel of it appears there; an event that is stale when it is handled,
+a request that was cancelled meanwhile, still opens its panel, so the
+shell asks only for a request the verification component still holds
+([component 25](#25-verification-actions)); and when the user later
+opens the same context, `open` focuses the panel made here (LT-19).
+
+Where the design did not speak, these readings were made on 2026-12-12
+for LT-47, for the owner to confirm
+([Q251](open-questions.md#for-the-user)). The design says only that the
+panel "may be in the background when the request arrives", and
+[TODO.md](../TODO.md) asked for "the focused panel and group unchanged
+and the new panel in a group of the centre".
+
+- The new tab is never activated, also in a group that is not focused:
+  every group goes on showing what it showed, apart from a group that
+  showed the start panel. A tab that took over a group the user is
+  reading, with focus elsewhere, would change what they see without
+  their action.
+- The landing group is the centre's most recently focused one. TODO.md
+  listed "where the account's panels are" as an input; it is not read. A
+  rule that put the panel beside the account's other panels would have
+  to choose among several groups and say what it does when there is
+  none.
+- A context that is open is not revealed. LT-29's reveal activates a tab
+  and shows a dock, which is a change of what the user sees.
+- An unfocused start panel is replaced, as rule 5 of "Where an open
+  lands" and the layout's invariant on the start panel say of every
+  panel that joins its group. A focused start panel is not: the open is
+  refused with `NoPlace`, and the request leaves its notice as before. A
+  new group beside the start panel, or another group of the centre,
+  would be other answers.
+- The edit is an undo step like every edit that makes a panel. So `undo`
+  after a request arrived takes the request's panel away before it
+  undoes the user's last edit, and an arriving request empties the redo
+  stack.
+- The edit is behind the profile check and has no unchecked form, where
+  plain `open` still has one. The profile is asked first, as in LT-44.
+- A collapsed landing group gets the tab and stays collapsed, and a zoom
+  on another group stays, so the new tab may be out of sight. Whether a
+  tab strip marks such a tab is the view's.
+
 Readings fixed by proof (2026-11-29 and 2026-11-30, the five layout
 entries of the [ledger](verification-ledger.md)). Where the properties
 above leave a choice or contradict each other, the proved code reads
@@ -2165,7 +2328,16 @@ from what the workspace named, but that is not stated or proved); that
 a profile across every window, passes the registry's rows as they are at
 the call and the window's own profile, and runs `close_account` in every
 window of an account's old profile when it moves; and that the shell
-holds its `AccountHandle`s by profile, which is D37's other half.
+holds its `AccountHandle`s by profile, which is D37's other half. For
+LT-47: that `kyubi-ui` asks, which it does not yet, and only for events
+the user did not make, at the moments "When the shell asks" gives; that
+the facts it passes are those of the panel the event is to show, and the
+rows and the profile the ones LT-44 needs; that its views follow the
+workspace without moving focus, since the layout's focus is the group
+and which element of a panel holds the keyboard is GPUI's; and that a
+tab made out of sight is shown to the user in some way. The code and the
+proofs of `open_background` and of its three lemmas are not written: the
+frozen-spec commit leaves them failing for the verus-prover.
 
 **Effort.** 1,400 to 2,100 exec lines; 4,800 to 9,500 proof lines; 9 to
 14 weeks (raised on 2026-11-29 from 1,000 to 1,500, 3,500 to 7,000 and 7
@@ -11912,6 +12084,7 @@ island lands.
 |---|---|---|
 | Settings resolver | `kyubi-settings` | Random layer stacks against a naive reference resolver written from configuration.md's prose; the worked examples in configuration.md as fixed cases; "a room-scope change never alters an account-only setting" as an executable check |
 | Profiles in the layout (LT-44 to LT-46) | `kyubi-ui` | `admits` against the test's own table of homes, for every kind of panel; `open_within` and `transfer_within` refusing a panel of another profile's account, of an account listed twice and of one not listed, and changing nothing; a group with one such panel at each tab; `open`'s and `transfer`'s refusals passed on; random runs of opens, transfers, closes, undos, redos, reopens and jumps over two windows of one profile and one of another, after each of which no window holds a panel of another profile's account; `close_account` after a move, with nothing bringing a panel back (`tests/layout/profiles.rs`, 2026-12-07; `kyubi-ui` itself still calls plain `open`) |
+| A background open (LT-47) | `kyubi-ui` | Not written: an open item ([TODO.md](../TODO.md), "An open that leaves focus where it is"), to be written with the shell's call and by neither Verus role ([D77](architecture.md#decision-records)): hand-drawn workspaces with the expected arrangement written out for each case of LT-47, and random edit sequences with a background open among them, after each of which focus, the focused panel, the zoom and the focus history are what they were |
 | Workspace and layout tree | `kyubi-ui` | Random edit sequences, across regions, conserve the panel set, tile each region, leave docks unchanged under centre-wide operations, leave no dangling, cyclic or self-targeting link, and keep the focused group drawn in full, checked against an independently written model; undo and redo after random edits restore the arrangement with no stale `NodeId` resolving; hand-drawn workspaces from ui-and-keyboard.md with expected `focus_move` (edge steps included) and `open` answers |
 | Key-pool policy | `kyubi-matrix` | Random profiles, account states and settings against a naive reference written from accounts-and-crypto.md's prose; integration tests with two `Client`s against a mock homeserver that the coordinator asks only the returned candidates, in order, calls `get_encryption_info` before `decrypt_event`, never asks an account of another profile, drops pooled rows when the setting turns off or the decrypting account locks, asks for confirmation on reply, quote and react and never on a receipt, that a row refused for sender trust is never pooled, and that a pooled attempt makes no backup request under `encryption.backup_download` `once`, nor under `once-and-per-message` with the proposed mapping |
 | Identifier parsers | `kyubi-matrix` | Differential testing against ruma's parsers on random and corpus inputs, with disagreements reviewed and recorded; the spec appendix's own examples. Built for Matrix links (2026-12-05, `tests/matrix_uri.rs`): the appendix's twelve examples, the reason each refusal gets, `format` read back, and percent-decoded bytes accepted exactly when the standard library calls them UTF-8. Built for the `matrix.to` writer (2026-12-05, `tests/matrix_to.rs`): links to users, aliases, rooms and events with every list of routing servers, each compared with the text ruma's `MatrixToUri` writes and read back by both parsers. Built for ID-15 (2026-12-07, the same file): the same identifiers and routing servers written by `format`, each compared with the text ruma's `MatrixUri` writes and read back by both parsers; an action written after the routing servers; `=`, `+` and `!` as themselves, an IPv6 routing server as it stands, and `%` as `%25` where ruma leaves it. Built for the parsers (2026-12-07, `tests/uri_differential.rs`, compiled locally and first run in CI): `parse_link` against ruma's `MatrixUri::parse` and `MatrixToUri::parse` on the specification's examples, which both read alike; on 4,000 links generated with a fixed seed from identifiers, routing servers and actions in the forms both read (percent-encoding chosen byte by byte, the drafts' type names, an authority, a fragment), which both must accept and read as built; and on four mutants of each (one or two characters inserted, deleted or replaced), which both must read alike wherever both accept them, but for an action kyubi drops. Mutants one parser alone accepts are counted, not checked one by one. The disagreements found by reading both parsers' source are recorded in section 4, each with an example the test holds to its recorded answer |

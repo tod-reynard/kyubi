@@ -1642,6 +1642,32 @@ document in brackets at the end of an entry is the one that raised it.
   view remember the member while a filter hides it? [verification.md,
   ui-and-keyboard.md]
 
+- **Q251. Where does a panel go that the app opens without the user's
+  action, and what may it change?** The design opens an account's
+  verification panel when a request arrives, "in the background", and
+  focus moves only on the user's action. The core's `open_background`
+  now specifies such an open
+  ([verification.md §1](verification.md#1-workspace-and-layout-tree),
+  LT-47, specified 2026-12-12; the section lists every reading), and the
+  shell's call waits for this answer. (1) A focused start panel refuses
+  the open: a request that arrives while the user is on the start panel
+  opens no panel and leaves its notice as it does today. Replacing the
+  start panel there would hand the keyboard to a panel the user did not
+  open. Should the panel take the start panel's place all the same, or
+  open in a new group beside it? A start panel that is not focused is
+  replaced, as in a new window, whose default layout focuses the room
+  list in the left dock. (2) Elsewhere the panel becomes a tab of the
+  centre's most recently focused group and is not activated, also when
+  that group is not the focused one, so no group changes what it shows.
+  Should it be shown at once in a group that is not focused? Should it
+  land beside the account's other panels instead? (3) A context that is
+  open already is left as it is, not revealed. (4) The open is an undo
+  step: `undo` takes the panel away, and an arriving request empties the
+  redo stack. Should it stay out of the undo history? (5) A new tab in a
+  collapsed group, or behind a zoom, is out of sight; how the view draws
+  attention to it is not designed. [verification.md, ui-and-keyboard.md,
+  accounts-and-crypto.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
