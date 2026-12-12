@@ -1,0 +1,17 @@
+"accounts.marker_color" = "gold"
+
+[notifications]
+content = "sender"
+
+["[dm]"]
+"notifications.content" = "generic"
+
+[rooms."!room0:example.org"]
+settings_parent = "!space0:example.org"
+"composer.send_key" = "enter"
+
+[rooms."!room0:example.org"."[thread]"]
+"notifications.muted" = true
+
+[spaces."!space0:example.org"]
+"notifications.muted" = true

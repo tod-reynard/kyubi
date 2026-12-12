@@ -3,7 +3,9 @@
 # toolchain (`cargo +nightly fuzz run <target>`, or `just fuzz <target>`).
 # Every target here is a parser of untrusted input. The ones that would need
 # GPUI, matrix-sdk or arti are left out, because their graphs do not belong in
-# a nightly sanitizer build (TODO.md, the test layers item).
+# a nightly sanitizer build (TODO.md, the test layers item). The lockfile keeps
+# every crate the root workspace also locks at the root's version, so the
+# targets run the parsers kyubi ships.
 
 [package]
 name = "kyubi-fuzz"
@@ -18,10 +20,19 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "=0.4.13"
 kyubi-core = { path = "../crates/kyubi-core" }
+kyubi-media = { path = "../crates/kyubi-media" }
+kyubi-settings = { path = "../crates/kyubi-settings" }
 kyubi-socks = { path = "../tor/kyubi-socks" }
 # The version of the root workspace's html5ever, which kyubi-ui's parser uses
 # (`html` below includes that parser's source file).
 html5ever = "=0.39.0"
+# What kyubi-net's helper-line reader uses (`helper_stdout` includes that
+# reader's source file, as `formatted_body` does kyubi-ui's parser).
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+# The settings targets hold the compiled scope schemas that kyubi-settings'
+# reader takes, as the root workspace declares it.
+jsonschema = { version = "0.63.2", default-features = false }
 
 # Its own workspace, so neither of the other two takes it in.
 [workspace]
@@ -44,6 +55,41 @@ bench = false
 [[bin]]
 name = "socks_feed"
 path = "fuzz_targets/socks_feed.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "settings_jsonc"
+path = "fuzz_targets/settings_jsonc.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "settings_yaml"
+path = "fuzz_targets/settings_yaml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "settings_toml"
+path = "fuzz_targets/settings_toml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "helper_stdout"
+path = "fuzz_targets/helper_stdout.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "attachment"
+path = "fuzz_targets/attachment.rs"
 test = false
 doc = false
 bench = false

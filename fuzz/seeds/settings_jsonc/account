@@ -1,0 +1,18 @@
+{
+  "$schema": "../../schemas/account.schema.json",
+  "privacy.presence.publish": false,
+  "accounts.marker_color": "teal",
+  "accounts.marker_tag": "W",
+  "notifications": { "content": "sender", "images": false },
+  "[dm]": { "notifications.content": "generic", "composer.send_key": "enter" },
+  "[encrypted][dm]": { "notifications.images": false },
+  // Rooms and spaces are seen through this account only.
+  "rooms": {
+    "!room0:example.org": {
+      "settings_parent": "!space0:example.org",
+      "composer.send_key": "ctrl-enter",
+      "[thread]": { "notifications.muted": true }
+    }
+  },
+  "spaces": { "!space0:example.org": { "notifications.muted": true } }
+}

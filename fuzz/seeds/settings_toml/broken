@@ -1,0 +1,6 @@
+"log.filter" = 'debug'
+log = { filter = "warn" }
+"appearance.mode" = 3.5
+"privacy.timing.startup_delay_max_secs" = 99999999999999999
+[[rooms]]
+x = 1979-05-27T07:32:00Z

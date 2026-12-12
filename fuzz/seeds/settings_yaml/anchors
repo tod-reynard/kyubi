@@ -1,0 +1,11 @@
+base: &base
+  composer.send_key: enter
+"[dm]":
+  <<: *base
+log.filter: |
+  info
+  debug
+appearance.mode: ~
+keyboard.hint_alphabet: 'aoeu'
+---
+second: document

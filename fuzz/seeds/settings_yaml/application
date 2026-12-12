@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=./schemas/application.schema.json
+appearance:
+  mode: light
+keymap.preset: standard
+composer:
+  send_key: enter
+  confirm_send: always
+  spellcheck:
+    languages: [en, de]
+timeline:
+  show_membership_events: true
+  event_visibility:
+    m.room.member: shown
+privacy.timing.startup_delay_max_secs: 0
+log.filter: "warn"

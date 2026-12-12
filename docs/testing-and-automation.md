@@ -633,6 +633,7 @@ directory that is a third Cargo workspace on a pinned, dated nightly.
 | `kyubi-socks` `feed` | arbitrary handshake bytes | The parser is a verified component (SX-1 to SX-8, [verification.md](verification.md#7-kyubi-socks)) once its ledger entry says so; fuzzing checks the exec code, the trusted base the proof rests on, and the boundary ([verification.md](verification.md#property-tests-in-the-shell)). `kyubi-socks` depends on `vstd` only, so `fuzz/` can depend on it by path |
 | Helper stdout protocol | arbitrary lines from `kyubi-tor` | `kyubi-net` reads it; a confused supervisor could misreport Tor as up |
 | Saved layouts and `session/windows.enc` | arbitrary bytes | Read at startup |
+| Attachment processing | arbitrary bytes as a file the user picks | `kyubi-media`'s sniff, metadata parsers (EXIF, image parts, audio tags, PDF, ZIP), strip and decode run on files that may come from anyone; what they report is what the core's permit reads ([verification.md](verification.md#17-attachment-decisions)) |
 
 The SOCKS bridge glue around `feed` in `kyubi-tor` is not a `fuzz/`
 target. `kyubi-tor` is a binary that depends on arti, and a fuzz
@@ -693,13 +694,71 @@ nothing: 2,096 runs of `formatted_body` (33 a second, 415 corpus
 entries), 15,771 of `matrix_uri` and 17,131 of `socks_feed`, on a
 machine other builds were loading. Fuzzing is not part of `just check`:
 it needs the nightly toolchain and a sanitizer build of its own, about
-five minutes cold, so it runs from `just fuzz` and from
-`.github/workflows/fuzz.yml` (Linux, a dated nightly, 60 seconds per
-target on a push or pull request that touches a fuzzed parser, 15
-minutes nightly). The settings readers, the keymap parser, the helper's
-stdout protocol, saved layouts and `session/windows.enc`, and EXIF and
-image re-parsing in `kyubi-media` (an empty crate today) have no target
-yet ([TODO.md](../TODO.md), the test layers).
+five minutes cold for these three targets, so it runs from `just fuzz`
+and from `.github/workflows/fuzz.yml` (Linux, a dated nightly, 60
+seconds per target on a push or pull request that touches a fuzzed
+parser, 15 minutes nightly).
+
+*Built, 2026-12-12 (M6 task 1C):* five more targets.
+
+- `settings_jsonc`, `settings_yaml` and `settings_toml` run one scope
+  file's bytes through the store's reading pipeline
+  (`fuzz_targets/shared/settings.rs`): `store::parse` in the format,
+  then `read::read` as each of the four kinds of scope file against its
+  compiled schema, then `convert::to_core` and `convert::conditions` on
+  every value the reader keeps. They assert that every span the parser
+  and the reader give lies within the text on character boundaries, and
+  that every kept value is a known setting the core can take. The
+  registry is `kyubi-settings`' own groups; module groups are not linked
+  in, so their keys read as unknown.
+- `helper_stdout` splits the input into lines as tokio's `Lines` does,
+  parses each with `kyubi-net`'s own reader
+  (`crates/kyubi-net/src/tor/line.rs`, which the supervisor uses and the
+  target includes by path, so reqwest and tokio stay out), feeds the
+  event each line maps to into the verified `restart_step`, and ends
+  with the instance's exit. It asserts that the gates open only after a
+  `listening` line and then a ready `bootstrap` line, on the port that
+  `listening` line named, that the exit closes them, and that a
+  bootstrap percentage is at most 100. The reader is in `kyubi-net`, in
+  the root workspace, so the target is in `fuzz/` and needs no
+  `tor/fuzz/` workspace; the helper's reading of its stdin, which only
+  kyubi writes, has no target.
+- `attachment` runs `kyubi-media`'s processing step (`process`) under
+  original quality and without it, with stripping on and no ffmpeg: the
+  sniff, the metadata parsers, the core's action, then the strip and
+  re-parse or the decode under kyubi's limits. It asserts that a
+  stripped image still sniffs as its type. Its first run found that an
+  MP3 with bytes between its ID3 tag and its first frame no longer
+  sniffs as MP3 once stripped ([Q255](open-questions.md#for-the-user)),
+  so audio is left out of that assertion until Q255 is answered.
+
+Seeds: synthetic settings files in each format, made-up helper sessions,
+and eleven of `kyubi-media`'s corpus files (made-up metadata,
+[verification.md](verification.md#17-attachment-decisions)).
+`fuzz/Cargo.lock` now holds the root lockfile's version of every crate
+both workspaces lock
+([dependencies.md](dependencies.md#errors-tests-and-fuzzing)); the graph
+holds no GPUI, matrix-sdk, ruma, tokio, reqwest or SQLite crate
+(`cargo tree`, 2026-12-12). The first runs, 60 seconds each on Windows
+on 2026-12-12 with the 2026-12-04 nightly, on a machine other builds
+were loading: `helper_stdout` 43,607 runs, `settings_jsonc` 16,141,
+`settings_toml` 13,349, `settings_yaml` 3,928 (the slowest, about 65 a
+second), and `attachment` 2,600 after the change above, none failing;
+the first three targets ran 20 seconds each on the new lockfile, none
+failing; and a later 10-minute run of `attachment` made 18,014 runs,
+none failing. The cold sanitizer build of all eight targets took 26
+minutes on that machine and left 1.1 GB in `fuzz/target/`.
+
+On Windows a target that panics ends through Rust's abort, a fail-fast
+(`0xc0000409`) that libFuzzer's crash handler does not see, so the input
+is not written to `fuzz/artifacts/`, and `fuzz.yml` keeps no crash input
+either ([TODO.md](../TODO.md), "Keep the input of a fuzz crash"). The
+keymap parser, saved layouts and `session/windows.enc` have no target
+yet ([TODO.md](../TODO.md), the test layers). `scripts/fuzz.sh` sets
+`RUSTUP_AUTO_INSTALL=0`: rustup 1.29.3 installs a missing toolchain
+named with `+` on the first command that names it, so on 2026-12-12 the
+script's own check began downloading a nightly instead of reporting
+`SKIPPED`.
 
 ### 9. Bounded model checking with Kani
 

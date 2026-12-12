@@ -50,7 +50,6 @@ use kyubi_core::network::{
 };
 use kyubi_core::timing::gate_open_delay;
 use secrecy::ExposeSecret;
-use serde::Deserialize;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -59,6 +58,10 @@ use tokio::time::Instant;
 use crate::gate::ConnectGate;
 use crate::log_events;
 use crate::socks::{RandomError, SocksCredentials, SocksEndpoint, SocksSlots};
+
+mod line;
+
+use line::{HelperLine, percent};
 
 /// The helper's file name, next to the `kyubi` executable.
 #[cfg(windows)]
@@ -383,39 +386,6 @@ struct Held {
     gate: watch::Sender<Option<u16>>,
 }
 
-/// A line the helper wrote to stdout (protocol version 1).
-#[derive(Debug, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub(crate) enum HelperLine {
-    /// `listening {port, protocol}`.
-    Listening {
-        /// The SOCKS port.
-        port: u16,
-        /// The protocol version.
-        protocol: u32,
-    },
-    /// `bootstrap {frac, ready, blocked, text}`.
-    Bootstrap {
-        /// Progress from 0 to 1.
-        frac: f32,
-        /// Ready for traffic.
-        ready: bool,
-        /// Arti's blockage text, if any.
-        blocked: Option<String>,
-        /// The status text.
-        #[expect(dead_code, reason = "shown by the status bar once it exists")]
-        text: String,
-    },
-    /// `error {kind, text}`.
-    Error {
-        /// The error's kind.
-        kind: String,
-        /// Its text.
-        #[expect(dead_code, reason = "shown by the status bar once it exists")]
-        text: String,
-    },
-}
-
 /// What the helper's reader tasks report.
 enum Event {
     Line {
@@ -637,37 +607,39 @@ impl Actor {
 
     async fn event(&mut self, event: Event) {
         match event {
-            Event::Line { instance, line } if instance == self.instance => match line {
-                HelperLine::Listening { port, protocol } => {
-                    if protocol != 1 {
-                        tracing::warn!(name: log_events::TOR_HELPER_ERROR, kind = "protocol");
+            Event::Line { instance, line } if instance == self.instance => {
+                match &line {
+                    HelperLine::Listening { port, protocol } => {
+                        if *protocol != 1 {
+                            tracing::warn!(name: log_events::TOR_HELPER_ERROR, kind = "protocol");
+                        }
+                        tracing::info!(
+                            name: log_events::TOR_HELPER_LISTENING,
+                            new_port = self.core.port() != Some(*port)
+                        );
                     }
-                    tracing::info!(
-                        name: log_events::TOR_HELPER_LISTENING,
-                        new_port = self.core.port() != Some(port)
-                    );
-                    self.feed(HelperEvent::Listening { port }).await;
+                    HelperLine::Bootstrap {
+                        frac,
+                        ready,
+                        blocked,
+                        ..
+                    } => {
+                        self.percent = Some(percent(*frac));
+                        self.blocked = blocked.is_some();
+                        tracing::info!(
+                            name: log_events::TOR_BOOTSTRAP,
+                            percent = self.percent.unwrap_or(0),
+                            ready = *ready
+                        );
+                    }
+                    HelperLine::Error { kind, .. } => {
+                        tracing::warn!(name: log_events::TOR_HELPER_ERROR, kind = kind.as_str());
+                    }
                 }
-                HelperLine::Bootstrap {
-                    frac,
-                    ready,
-                    blocked,
-                    ..
-                } => {
-                    self.percent = Some(percent(frac));
-                    self.blocked = blocked.is_some();
-                    tracing::info!(
-                        name: log_events::TOR_BOOTSTRAP,
-                        percent = self.percent.unwrap_or(0),
-                        ready
-                    );
-                    let at_secs = self.now_secs();
-                    self.feed(HelperEvent::Bootstrap { ready, at_secs }).await;
+                if let Some(ev) = line.event(self.now_secs()) {
+                    self.feed(ev).await;
                 }
-                HelperLine::Error { kind, .. } => {
-                    tracing::warn!(name: log_events::TOR_HELPER_ERROR, kind = kind.as_str());
-                }
-            },
+            }
             Event::Exited { instance, code } if instance == self.instance => {
                 tracing::warn!(
                     name: log_events::TOR_HELPER_EXITED,
@@ -792,18 +764,6 @@ async fn sleep_until(at: Option<Instant>) {
     }
 }
 
-/// A bootstrap fraction as a whole percentage, clamped to 0..=100.
-fn percent(frac: f32) -> u8 {
-    let scaled = (frac.clamp(0.0, 1.0) * 100.0).round();
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "clamped to 0..=100 first"
-    )]
-    let p = scaled as u8;
-    p
-}
-
 /// Reads the helper's stdout until EOF, then waits for its exit, and
 /// reports both. A line that is not protocol v1 is skipped.
 async fn read_stdout(
@@ -815,7 +775,7 @@ async fn read_stdout(
 ) {
     let mut lines = BufReader::new(stdout).lines();
     while let Ok(Some(line)) = lines.next_line().await {
-        match serde_json::from_str::<HelperLine>(&line) {
+        match line::parse(&line) {
             Ok(line) => {
                 let _sent = events.send(Event::Line { instance, line });
             }
@@ -893,7 +853,7 @@ mod tests {
         for raw in examples.lines().filter(|l| !l.trim().is_empty()) {
             let (dir, json) = raw.split_once(' ').expect("direction and line");
             if dir == "out" {
-                serde_json::from_str::<HelperLine>(json).expect(json);
+                line::parse(json).expect(json);
                 seen += 1;
             }
         }
@@ -920,6 +880,33 @@ mod tests {
                 assert!(["account", "throwaway"].contains(&v["kind"].as_str().expect("kind")));
             }
         }
+    }
+
+    /// Each line kind reaches the core as its own event, with the time it
+    /// is given, and an `error` line not at all.
+    #[test]
+    fn lines_become_the_events_they_name() {
+        let event = |json: &str| line::parse(json).expect(json).event(42);
+        assert!(matches!(
+            event(r#"{"type":"listening","port":9150,"protocol":1}"#),
+            Some(HelperEvent::Listening { port: 9150 })
+        ));
+        assert!(matches!(
+            event(r#"{"type":"listening","port":9151,"protocol":2}"#),
+            Some(HelperEvent::Listening { port: 9151 })
+        ));
+        assert!(matches!(
+            event(r#"{"type":"bootstrap","frac":1.0,"ready":true,"blocked":null,"text":"done"}"#),
+            Some(HelperEvent::Bootstrap {
+                ready: true,
+                at_secs: 42
+            })
+        ));
+        assert!(
+            event(r#"{"type":"error","kind":"add_client","text":"duplicate username"}"#).is_none()
+        );
+        let _too_large = line::parse(r#"{"type":"listening","port":70000,"protocol":1}"#)
+            .expect_err("a port above 65535");
     }
 
     #[test]

@@ -1,0 +1,4 @@
+{"type":"listening","port":9150,"protocol":1}
+not json
+{"type":"bootstrap","frac":-0.5,"ready":false,"blocked":null,"text":""}
+{"type":"bootstrap","frac":1e9,"ready":true,"blocked":null,"text":"x"}

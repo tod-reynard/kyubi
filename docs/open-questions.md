@@ -1503,6 +1503,26 @@ document in brackets at the end of an entry is the one that raised it.
   ([TODO.md](../TODO.md), Matrix links in the shell). [D11, D46,
   privacy-and-security.md]
 
+- **Q255. Should an MP3 stripped of its tags still sniff as MP3?** The
+  `attachment` fuzz target found it on 2026-12-12 (in its first
+  60-second run, on Windows): an MP3 whose ID3v2 tag is followed by two
+  zero bytes before the first MPEG frame. `kyubi-media` sniffs it as
+  MP3, since it starts with `ID3`. The strip under original quality
+  removes the tag with `lofty`, which keeps the two bytes, so the
+  stripped file starts `00 00 FF F3`. kyubi's MP3 signature (`ID3`, or a
+  layer III frame sync at the first byte, in `sniff.rs`) no longer
+  matches it, and it sniffs as no type at all. Nothing breaks today: the
+  upload keeps the type sniffed from the original, and the permit reads
+  the re-parse `lofty` makes of the stripped bytes as MP3. But a
+  stripped file is not of the type kyubi itself would give it, and a
+  receiving client that sniffs as strictly would not play it. Which is
+  wanted: (1) the strip also drops the bytes before the first frame, so
+  its output starts at a frame sync; (2) the MP3 signature looks past
+  bytes before a frame sync; or (3) leave it, as a file malformed to
+  begin with? The signatures are under review in [TODO.md](../TODO.md)
+  ("Review `kyubi-media`'s first code"). [privacy-and-security.md,
+  verification.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

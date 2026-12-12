@@ -21,6 +21,13 @@ seconds=${2:-60}
 toolchain=${KYUBI_FUZZ_TOOLCHAIN:-nightly}
 cd "$(dirname "$0")/.."
 
+# rustup installs a toolchain named with `+` that is missing, on the first
+# command that names it; the check below would then download a nightly
+# instead of skipping. Installing one is the owner's call (AGENTS.md), and
+# CI installs its pinned one in a step of its own.
+RUSTUP_AUTO_INSTALL=0
+export RUSTUP_AUTO_INSTALL
+
 if ! cargo "+$toolchain" --version >/dev/null 2>&1; then
     echo "SKIPPED tier=fuzz reason=the $toolchain toolchain is not installed"
     exit 0
