@@ -1883,11 +1883,11 @@ What M6 built is under Done. What is left of the rules in
       another server's media)"): `HopRefusals` has a fifth flag,
       `off_onion`; an isolated slot's `other_host` counts trailing dots;
       `MediaItem` holds `own_server` and `other_servers`; and
-      `own_media_server` is new. Not proved: `redirect_hop` and
-      `media_loads` still answer by the old rules, and
-      `own_media_server` is a stub that answers no. Left: for the
-      verus-prover, the three bodies and the lemmas, then the mutants
-      the ledger entry plans. For the shell: the setting
+      `own_media_server` is new. Proved by the verus-prover the same day
+      (ledger entry "Network decisions (two more refused hops, another
+      server's media), verified"): the three bodies and the lemmas.
+      Left: the mutants the ledger entry plans, which under D84 the
+      independent mutation pass runs, not the prover. For the shell: the setting
       `privacy.media.autoload_other_servers` (**`true`**, `false`; room
       scope; `replace`; ordered `false` ⊑ `true`) in `kyubi-settings`
       and in configuration.md's registry; `kyubi-net`'s `HopRefused`

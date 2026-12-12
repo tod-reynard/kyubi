@@ -6186,9 +6186,9 @@ policy yet ([TODO.md](../TODO.md)).
 On 2026-12-12 the owner's answer to
 [Q119](open-questions.md#for-the-user) refused two of the hops these
 rules left followed ([D78](architecture.md#decision-records)). EG-25 and
-EG-26, below, are specified and frozen and not proved yet (ledger entry
-"Network decisions (two more refused hops, another server's media)"), so
-until they are `redirect_hop` answers by EG-16 to EG-20 as they stood.
+EG-26, below, are specified and frozen, and were proved the same day
+(ledger entry "Network decisions (two more refused hops, another
+server's media), verified").
 
 *Sketch (as verified on 2026-12-01; `off_onion` as specified on
 2026-12-12):*
@@ -6253,10 +6253,10 @@ passes `None` for a URL that does not split because it has no host.
   the hop is followed exactly when no flag is set. Since 2026-12-12
   there are five flags, EG-25's `off_onion` among them.
 - EG-25. No plain hop off an onion host (added 2026-12-12 for the
-  owner's answer to Q119; not proved yet). A hop from `http` on a host
-  that ends in `.onion` to `http` on another host is refused, on every
-  route and wherever the hop stands in its chain, and the refusal says
-  so with a flag of its own, `off_onion`. The request to the onion
+  owner's answer to Q119; proved the same day). A hop from `http` on a
+  host that ends in `.onion` to `http` on another host is refused, on
+  every route and wherever the hop stands in its chain, and the refusal
+  says so with a flag of its own, `off_onion`. The request to the onion
   service was encrypted by Tor; the next one would be plain HTTP to a
   host the service chose. The rule reads the two schemes and the two
   hosts and nothing else, and the two hosts are compared as NP-1
@@ -6271,12 +6271,12 @@ passes `None` for a URL that does not split because it has no host.
   too, which the leak harness relies on.
 - EG-26. On an isolated slot a trailing dot makes another host (added
   2026-12-12 for the same answer; it supersedes EG-17's comparison of
-  hosts; not proved yet). On the route `Tor(PerDestination)` the current
-  and the next host are one host exactly when they are the same bytes
-  with `A` to `Z` folded: every trailing dot is counted. So a hop from
-  `host` to `host.` is refused there, and so is the hop back. The rule
-  refuses every hop EG-17 refused, since two hosts that are the same
-  bytes are one host without their trailing dots too. Along a chain
+  hosts; proved the same day). On the route `Tor(PerDestination)` the
+  current and the next host are one host exactly when they are the same
+  bytes with `A` to `Z` folded: every trailing dot is counted. So a hop
+  from `host` to `host.` is refused there, and so is the hop back. The
+  rule refuses every hop EG-17 refused, since two hosts that are the
+  same bytes are one host without their trailing dots too. Along a chain
   every hop of which was followed on that route, every URL's host is the
   first one's, dots and all. Every other rule compares as before: the
   `.onion` tests of EG-16 and EG-25, EG-25's "another host" and EG-21's
@@ -6627,9 +6627,8 @@ verify as specified.
 On 2026-12-12 the owner's answer to
 [Q160](open-questions.md#for-the-user) made the item's server an input
 ([D78](architecture.md#decision-records)). EG-27, below, is specified
-and frozen and not proved yet (the same ledger entry as EG-25 and
-EG-26), so until it is `media_loads` reads neither of its two new facts
-and answers by EG-24 as it stood.
+and frozen, and was proved the same day (the same ledger entries as
+EG-25 and EG-26).
 
 *Sketch (as specified; `own_server`, `other_servers` and
 `own_media_server` on 2026-12-12):*
@@ -6679,11 +6678,11 @@ pub fn own_media_server(item_server: &[u8], account_server: &[u8]) -> (own: bool
   the account's own server, and for another server's only where its
   setting is on.
 - EG-27. Another server's media (added 2026-12-12 for the owner's answer
-  to Q160; not proved yet). `MediaItem` gains two facts: `own_server`,
-  whether the item's server is the account's own, and `other_servers`,
-  what reading `privacy.media.autoload_other_servers` gave for the
-  item's room. That setting is new: a boolean of room scope whose
-  default is `true`, so that another server's media loads as the
+  to Q160; proved the same day). `MediaItem` gains two facts:
+  `own_server`, whether the item's server is the account's own, and
+  `other_servers`, what reading `privacy.media.autoload_other_servers`
+  gave for the item's room. That setting is new: a boolean of room scope
+  whose default is `true`, so that another server's media loads as the
   account's own does unless the user turns it off, globally or for a
   profile, an account, a space or a room. Without a click, an item that
   another server hosts loads only where the setting was read as on, and

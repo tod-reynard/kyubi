@@ -18290,3 +18290,74 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: a comparison asks for a clear line among the top edges, so
   `reading_order` takes a number of steps cubic in the number of
   targets, against quadratic before. Hint mode has tens of targets.
+
+### 2026-12-12, Network decisions (two more refused hops, another server's media), verified
+
+- **Component and properties**:
+  [13. Network decisions](verification.md#13-network-decisions), in
+  `kyubi-core::egress` (`redirect.rs`, `media.rs`). This entry continues
+  the one of the same day,
+  ["Network decisions (two more refused hops, another server's media), not verified"](#2026-12-12-network-decisions-two-more-refused-hops-another-servers-media-not-verified).
+  Proved: EG-25 to EG-27, on top of the frozen spec and without changing
+  it. Not proved: none.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**:
+  - Specification: `claude-fable-5-2`, as the verus-specifier (D71), as
+    the entry "Network decisions (two more refused hops, another
+    server's media), not verified" says.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in a T3 Code
+    child task (Claude Code harness) in a git worktree of its own, one
+    session for the five components of the task, KT-19 first and the
+    layout last. The task was delegated, so the agent definition's
+    `xhigh` did not apply: the harness's reasoning-effort setting was
+    15. No switch of model. The harness's advisor tool, a reviewer model
+    whose ID the session does not show, was called once, after the
+    gate passed and before the commits. It changed no proof. It
+    asked for every failed run in the ledger, for the contracts of
+    the private lemmas changed in `residue.rs` to be named, and for
+    the docs of each commit to hold that commit's component alone.
+- **Size**: 90 lines added and 11 removed in `redirect.rs`, 26 and 4 in
+  `media.rs`, by `git diff --numstat` against the frozen spec, blank
+  lines and comments included. Exec: `redirect_hop` sets `off_onion`
+  (plain `http` on an onion host to plain `http` on another host) and
+  compares an isolated slot's hosts with `eq_folded`, which counts
+  trailing dots; `media_loads` holds back another server's item unless
+  the setting was read as on; `own_media_server` compares the names'
+  bytes with `A` to `Z` folded. Proof: the bodies of EG-25's two lemmas,
+  EG-26's and EG-27's, and a private lemma,
+  `lemma_same_folded_is_same_host`, by which
+  `lemma_eg17_followed_chain_stays_on_one_host` now follows from the
+  folded comparison where it followed from the comparison that dropped
+  trailing dots.
+- **Effort**: one attempt. The session's first full gate (18:29Z to
+  18:36Z) ran before these bodies were written and showed the frozen
+  spec's failures; the first focused run of the two modules with the
+  bodies in (ended 18:41Z) verified them with no error. The full gate on
+  the tree that holds all five of the task's proofs (`just verify`,
+  `--no-cheating`, with the API scan) ran from 19:03Z to 19:11Z: 3,628
+  verified and 0 errors in `kyubi-core`, and no finding of the API scan.
+- **Exec bugs a failed proof exposed**: none. The failing bodies were
+  the old rules and the stub of `own_media_server`, which is what the
+  change was for.
+- **Second statements**: as the specifier's entry lists them; all are
+  now proved.
+- **Mutants**: not run by the prover, under D84 (the owner's choice of
+  2026-12-12: an independent mutation pass runs the planned mutants, not
+  the prover). The specifier's plan in the entry "Network decisions (two
+  more refused hops, another server's media), not verified" stands as it
+  is.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none. No `assume`, `admit` or
+  `external_body`, and nothing in `trusted.rs`.
+- **Spec review**: no specification function, `requires` or `ensures` of
+  the frozen spec changed. Not reviewed by a person.
+- **Upgrade breakage**: none.
+- **Second check**: none yet; the tests of the next item of
+  [TODO.md](../TODO.md) are still open.
+- **Left unverified**: as in the specifier's entry. The shell's part is
+  not built: `kyubi-net`'s `HopRefused` does not name the fifth rule,
+  and no caller passes the item's server or the setting. No proof needed
+  either.
