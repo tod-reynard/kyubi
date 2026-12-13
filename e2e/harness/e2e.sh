@@ -20,7 +20,11 @@
 #
 # `run` prints one line per tier, `RAN tier=... tests=N`, `SKIPPED tier=...
 # reason=...` or `FAILED tier=... reason=...`, and writes the same to
-# <target>/e2e/summary.json. A skipped tier is never reported as run.
+# <target>/e2e/summary.json. A skipped tier is never reported as run. Each
+# tier that runs nextest leaves its JUnit report in <target>/e2e/junit/<tier>.xml.
+#
+# --scenario names e2e/scenarios/<N>.toml (default: `default`), which the
+# seeder makes on each tier's homeserver or on the live stack.
 #
 # With --fetched, `up` and `down` build nothing: they run the seeder that
 # `just ctl-fetch` put in <target>/kyubi-ctl/bin/dev/ from a CI build.
@@ -37,6 +41,10 @@ TARGET=${CARGO_TARGET_DIR:-$ROOT/target}
 SEED="$TARGET/debug/kyubi-e2e-seed"
 TOR_TARGET=${CARGO_TARGET_DIR:-$ROOT/tor/target}
 CHUTNEY=/opt/chutney/venv/bin/chutney
+# nextest writes the `e2e` profile's JUnit report under the workspace's own
+# target/nextest/, whatever CARGO_TARGET_DIR says (its store directory is
+# relative to the workspace root; seen with nextest 0.9.152 on 2026-12-13).
+JUNIT="$ROOT/target/nextest/e2e/junit.xml"
 
 case "$(uname -s)" in
 MINGW* | MSYS* | CYGWIN*) RUNTIME_KIND=wsl ;;
@@ -247,21 +255,36 @@ record() {
     esac
 }
 
-# Runs nextest and records the tier from its exit code and its count of tests
-# run. A tier that ran no test is a failure, never a pass.
+# Copies the JUnit report of the last nextest run under the `e2e` profile
+# (.config/nextest.toml), $JUNIT, to <target>/e2e/junit/<tier>.xml, so
+# each tier keeps its own; a run that wrote none (a build that failed)
+# leaves none.
+keep_junit() {
+    mkdir -p "$TARGET/e2e/junit"
+    rm -f "$TARGET/e2e/junit/$1.xml"
+    if [ -f "$JUNIT" ]; then
+        cp "$JUNIT" "$TARGET/e2e/junit/$1.xml"
+    fi
+}
+
+# Runs nextest under the `e2e` profile, which writes a JUnit report, and
+# records the tier from its exit code and its count of tests run. A tier
+# that ran no test is a failure, never a pass.
 run_nextest() {
     tier=$1
     shift
     log="$TARGET/e2e/$tier.log"
+    rm -f "$JUNIT"
     # No pipe into tee: plain sh has no pipefail, and the status must be
     # nextest's own. No colour either: CI sets CARGO_TERM_COLOR=always, and
     # escape codes between a count and its words defeat the greps below.
-    if cargo nextest run --locked --color never "$@" > "$log" 2>&1; then
+    if cargo nextest run --locked --color never --profile e2e "$@" > "$log" 2>&1; then
         status=0
     else
         status=1
     fi
     cat "$log"
+    keep_junit "$tier"
     # nextest's last summary line: "Summary [ ... ] N tests run: ..."
     count=$(grep -o '[0-9][0-9]* tests\{0,1\} run' "$log" | tail -n 1 | cut -d' ' -f1)
     count=${count:-0}
@@ -305,13 +328,16 @@ with_server() {
 }
 
 # T1a: kyubi's actors and the peers, no window. real_keyring_q37 writes to
-# the OS keyring; it runs only on purpose.
+# the OS keyring; it runs only on purpose. The scenarios tests drive the
+# kyubi-ctl binary that nextest builds for kyubi-ctl's own tests.
 tier_real() {
     if ! have_runtime; then
         record real skipped reason no-homeserver-runtime
         return 0
     fi
-    with_server real --workspace --run-ignored only \
+    exe=""
+    case "$RUNTIME_KIND" in wsl) exe=.exe ;; esac
+    KYUBI_E2E_CTL="$TARGET/debug/kyubi-ctl$exe" with_server real --workspace --run-ignored only \
         -E 'package(kyubi-e2e) & not test(/^gui::/) & not test(/^a11y::/) & not test(/^tor::/) & not test(real_keyring_q37)'
 }
 
@@ -372,8 +398,10 @@ tier_gui() {
 # pass and the injected direct request to be caught.
 tier_leak() {
     log="$TARGET/e2e/leak.log"
-    sh "$HERE/leak.sh" > "$log" 2>&1
+    rm -f "$JUNIT"
+    NEXTEST_PROFILE=e2e sh "$HERE/leak.sh" > "$log" 2>&1
     cat "$log"
+    keep_junit leak
     count=$(grep -o '^RAN tier=leak tests=[0-9]*' "$log" | cut -d= -f3)
     if [ -n "$count" ]; then
         record leak ran tests "$count"

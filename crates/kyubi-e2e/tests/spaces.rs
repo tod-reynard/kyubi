@@ -143,8 +143,16 @@ async fn kyubi_pages_a_space_joins_a_child_and_browses_as_another_account() {
             permit,
         })
         .expect("the actor takes commands");
-    a.until("team's children through kyubi-a", |k| {
-        children(k, 11).len() >= 2 && matches!(paging(k, 11), Some(Paging::Idle { .. }))
+    // Wait for the two rows by name, not for a count: the SDK pushes a
+    // page's children one diff at a time, the actor's forwarding task sends
+    // them as it sees them, and the paging state can arrive between two of
+    // them. The annex sorts last, its `m.space.child` event being the
+    // newest, so a wait for any two rows could end without it.
+    a.until("planning and the annex among team's children", |k| {
+        let rows = children(k, 11);
+        rows.iter().any(|c| c.name == "planning")
+            && rows.iter().any(|c| c.name == annex_name)
+            && matches!(paging(k, 11), Some(Paging::Idle { .. }))
     })
     .await;
     let rows = children(&a, 11);

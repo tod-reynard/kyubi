@@ -141,6 +141,12 @@ pub struct FixtureRoom {
     pub encrypted: bool,
     /// The roles joined to it.
     pub joined: Vec<String>,
+    /// The roles invited to it who have not joined: pending invites.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub invited: Vec<String>,
+    /// Whether it is a direct room (`is_direct`, in its members' `m.direct`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub direct: bool,
 }
 
 impl fmt::Debug for Fixture {

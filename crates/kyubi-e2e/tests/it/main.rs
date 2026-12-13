@@ -33,6 +33,8 @@ mod receipts;
 mod reporting;
 #[path = "../room_settings.rs"]
 mod room_settings;
+#[path = "../scenarios.rs"]
+mod scenarios;
 #[path = "../send_as.rs"]
 mod send_as;
 #[path = "../spaces.rs"]

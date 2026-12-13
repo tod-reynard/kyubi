@@ -175,7 +175,11 @@ jobs:
   # run natively (docs/testing-and-automation.md, Tiers). The job fails if a
   # tier it selects fails; `just e2e` prints which tiers ran. With no display
   # here it skips the gui and a11y tiers, which gui-linux and a11y-linux.yml
-  # run, and the tor tier finds no tor runtime and is skipped too.
+  # run. Since 2026-12-13 `just e2e-setup` installs Ubuntu 26.04's own tor at
+  # its pin and chutney (e2e/harness/install-tor.sh), so the tor tier runs
+  # on the private Tor network (D44) with the helper built from tor/ (D5),
+  # and the job fails unless the mock, real, leak and tor tiers all ran: a
+  # pin the archive no longer has shows as a failure, not as a skip.
   e2e:
     runs-on: ubuntu-26.04
     steps:
@@ -183,12 +187,43 @@ jobs:
       - run: .github/scripts/linux-deps.sh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          # tor/ too: the tor tier builds the kyubi-tor helper there.
+          workspaces: |
+            . -> target
+            tor -> target
           save-if: ${{ github.ref == 'refs/heads/master' }}
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: just@1.59.0,cargo-nextest@0.9.152
       - run: just e2e-setup
-      - run: just e2e
+      - name: The end-to-end tiers
+        # `shell: bash` runs with pipefail, so the tee keeps just's status.
+        shell: bash
+        run: |
+          just e2e | tee e2e.log
+          for tier in mock real leak tor; do
+            grep -q "^RAN tier=$tier " e2e.log || { echo "the $tier tier did not run" >&2; exit 1; }
+          done
+      # The harness's logs (the servers', the Tor network's and the
+      # supervisor's), when a tier failed.
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-logs-${{ github.sha }}
+          path: |
+            target/e2e/artifacts/
+            target/e2e/*.log
+            target/e2e/*.err
+          if-no-files-found: ignore
+          retention-days: 14
+      # Each tier's JUnit report (e2e/harness/e2e.sh), on failure too.
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-junit-${{ github.sha }}
+          path: target/e2e/junit/
+          if-no-files-found: ignore
+          retention-days: 14
 
   # T1b, the gui tier: the automation build in a live window, driven by
   # kyubi-ctl, under Xvfb with Mesa lavapipe (docs/testing-and-automation.md,
@@ -231,6 +266,13 @@ jobs:
           export KYUBI_E2E_WINDOW=shown
           just e2e --tier gui | tee e2e.log
           grep -q '^RAN tier=gui' e2e.log
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gui-linux-junit-${{ github.sha }}
+          path: target/e2e/junit/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: The app's stderr, when a launch failed
         if: failure()
         run: |

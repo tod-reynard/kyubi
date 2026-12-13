@@ -1,0 +1,116 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The default scenario, which `just e2e` seeds for every tier and
+# `just e2e-up` for live sessions (docs/testing-and-automation.md, "A
+# throwaway local homeserver"; the format is in
+# crates/kyubi-e2e-peer/src/scenario.rs). Tests name these roles and rooms,
+# the GUI tier's above all: change a room only with the tests that use it.
+#
+# No kyubi user is in any room but `general`, `planning` and `team` at
+# first, so the navigator's pinned tab lists `general` alone and its `team`
+# tab `planning`; a test invites a kyubi user to another room at its own
+# moment.
+
+# Registration order: tuwunel makes the first user of a server its admin,
+# so a peer goes first and the kyubi accounts stay ordinary users.
+[[users]]
+role = "peer-a"
+
+[[users]]
+role = "peer-b"
+
+# The accounts kyubi logs in to. Their seeding sessions set up a
+# cross-signing identity and recovery, and the fixture keeps the recovery
+# key, so every instance's `kyubi-ctl fixture login` recovers its device and
+# can send encrypted, whichever logged in first.
+[[users]]
+role = "kyubi-a"
+recovery = true
+
+[[users]]
+role = "kyubi-b"
+recovery = true
+
+# The room all four users share, so two kyubi accounts share a room with
+# the scripted peers.
+[[rooms]]
+name = "general"
+creator = "peer-a"
+invite = ["peer-b", "kyubi-a", "kyubi-b"]
+join = ["peer-b", "kyubi-a", "kyubi-b"]
+
+# The child room of `team`, joined by everyone.
+[[rooms]]
+name = "planning"
+creator = "peer-a"
+invite = ["peer-b", "kyubi-a", "kyubi-b"]
+join = ["peer-b", "kyubi-a", "kyubi-b"]
+
+# A public child of `team` that only peer-a has joined, for the space
+# browser to preview and join.
+[[rooms]]
+name = "lobby"
+creator = "peer-a"
+kind = "public"
+
+# The public subspace `projects` and its public room `roadmap`, both
+# peer-a's alone, so the space browser shows a subspace in place.
+[[rooms]]
+name = "roadmap"
+creator = "peer-a"
+kind = "public"
+
+[[rooms]]
+name = "projects"
+creator = "peer-a"
+kind = "public-space"
+children = ["roadmap"]
+
+# The space, joined by everyone. kyubi-b has power level 50 here, the level
+# its `m.space.child` events need, so it is the account the space browser
+# offers for adding and removing a child.
+[[rooms]]
+name = "team"
+creator = "peer-a"
+kind = "space"
+invite = ["peer-b", "kyubi-a", "kyubi-b"]
+join = ["peer-b", "kyubi-a", "kyubi-b"]
+children = ["planning", "lobby", "projects"]
+power = { kyubi-b = 50 }
+
+# The key pool's room (D46): encrypted, with `shared` history, and peer-a
+# its only member. A test invites the kyubi users one at a time.
+[[rooms]]
+name = "vault"
+creator = "peer-a"
+encrypted = true
+
+# A second encrypted room, peer-b's alone, where the kyubi-ctl test invites
+# kyubi-b and sends encrypted from its own instance.
+[[rooms]]
+name = "cellar"
+creator = "peer-b"
+encrypted = true
+
+# A room of several members for the members view: peer-a made it, peer-b is
+# a moderator.
+[[rooms]]
+name = "hall"
+creator = "peer-a"
+invite = ["peer-b"]
+join = ["peer-b"]
+power = { peer-b = 50 }
+
+# A pinned message with 150 messages after it, so a timeline opened here has
+# not loaded the pinned one: the actor's first screen is 30 events, the room
+# subscription's 20, and the panel asks for 20 more only while its first row
+# on screen is among the list's first ten (TL-11). kyubi-a may pin here; the
+# GUI tier invites it, for the event panel (D68). The GUI tier's
+# `pins_and_the_event_panel` step names the pinned text.
+[[rooms]]
+name = "archive"
+creator = "peer-a"
+power = { kyubi-a = 50 }
+pinned = "the archive's pinned message"
+messages = 150
