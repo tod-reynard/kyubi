@@ -147,27 +147,21 @@ pub fn offered_name() -> String {
 }
 
 /// The machine's host name and the operating system's user name, in that
-/// order, for the list a name is checked against. Read from what the
-/// operating system gives every process: on Windows the `COMPUTERNAME` and
-/// `USERNAME` variables, elsewhere `/proc/sys/kernel/hostname` or
-/// `/etc/hostname` and the `USER` or `LOGNAME` variable. One that cannot be
-/// read is empty, which flags nothing (TODO.md, the device-rename item).
+/// order, for the list a name is checked against. Asked of the operating
+/// system through `kyubi-platform` (D35): on Windows `GetComputerNameExW`
+/// (the DNS host name, not the 15-character `NetBIOS` name) and
+/// `GetUserNameW`, elsewhere `gethostname` and the effective user's entry
+/// of `getpwuid_r`. No environment variable is read, so a process started
+/// with another `USERNAME` or `USER` still checks against the real names.
+/// One that cannot be read is empty, which flags nothing (fail-open, as
+/// the device-rename item of TODO.md says); white space around a name is
+/// taken off.
 pub fn local_names() -> [String; 2] {
-    let var = |names: &[&str]| {
-        names
-            .iter()
-            .find_map(|name| std::env::var(name).ok().filter(|v| !v.trim().is_empty()))
-            .map_or_default(|v| v.trim().to_owned())
-    };
-    if cfg!(windows) {
-        [var(&["COMPUTERNAME"]), var(&["USERNAME"])]
-    } else {
-        let host = ["/proc/sys/kernel/hostname", "/etc/hostname"]
-            .iter()
-            .find_map(|path| std::fs::read_to_string(path).ok())
-            .map_or_default(|text| text.trim().to_owned());
-        [host, var(&["USER", "LOGNAME"])]
-    }
+    let read = |name: std::io::Result<String>| name.map_or_default(|text| text.trim().to_owned());
+    [
+        read(kyubi_platform::host_name()),
+        read(kyubi_platform::user_name()),
+    ]
 }
 
 /// Whether a name may be sent, before any request: the synchronous step of

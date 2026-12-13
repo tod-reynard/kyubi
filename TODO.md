@@ -1295,15 +1295,17 @@ What M6 built is under Done. What is left of the rules in
     no entry flags; and that the name sent is the name typed, byte for
     byte;
 
-  - `local_names` reads the host name and the OS user name from what
-    every process is given: `COMPUTERNAME` and `USERNAME` on Windows
-    (the NetBIOS name, at most 15 characters),
-    `/proc/sys/kernel/hostname` or `/etc/hostname` and `USER` or
-    `LOGNAME` elsewhere. One it cannot read is empty and flags nothing
-    (fail-open), and on macOS neither host file exists. Reading them
-    through the OS (`GetComputerNameExW` and `GetUserNameW` in
-    `kyubi-platform`, `gethostname` and `getpwuid_r` on Unix) needs a
-    dependency change;
+  - done (M6 plan task 4C, 2026-12-12): `local_names` asks the operating
+    system through `kyubi-platform`'s `host_name` and `user_name`
+    (`GetComputerNameExW` with the physical DNS host name and
+    `GetUserNameW` on Windows, `gethostname` and the effective user's
+    `getpwuid_r` entry on Unix) and reads no environment variable. One
+    it cannot read is still empty and flags nothing (fail-open). Tests:
+    `kyubi-platform`'s `names::` (each name reads and is one plain line,
+    never printed) and `kyubi-matrix`'s
+    `device_rename::the_local_names_are_the_operating_systems`, run on
+    Windows; the Unix half (`kyubi_platform::unix`) is compiled and run
+    only by CI's Linux and macOS jobs;
 
   - the chosen name is not kept as the account's `privacy.device_name`
     ([configuration.md](docs/configuration.md)), which no settings group
