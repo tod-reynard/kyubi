@@ -19891,7 +19891,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   The proof's commit: see the Notes of the entry "Key-pool policy (the
   confirmation as a setting)".
 
-### 2026-12-13, Attachment decisions (the format of a re-encoded image, from its pixels), not verified
+### 2026-12-13, Attachment decisions (the format of a re-encoded image, from its pixels), verified
 
 - **Component and properties**:
   [17. Attachment decisions](verification.md#17-attachment-decisions),
@@ -19902,7 +19902,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   ([D85](architecture.md#decision-records)): JPEG when no pixel is
   transparent, lossless WebP when one is, where AT-22 answered PNG for
   an image with an alpha channel. AT-32 supersedes AT-22. Specified and
-  frozen; not proved.
+  frozen, then proved the same day (below).
 
   What changed in the frozen, proved specification: `image_encoding`'s
   argument is `transparent`, whether a pixel of the image as written is
@@ -19925,6 +19925,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   needs the string literals revealed.
   `lemma_at32_jpeg_only_without_a_transparent_pixel` verified with an
   empty body.
+
+  Proved by the verus-prover on 2026-12-13 (M6 task 5P1), against the
+  frozen spec and without changing it: the bodies of `image_encoding`
+  and `encoded_as`, and the proof of `lemma_at32_formats`. So AT-32 is
+  proved, under the readings specified. Not proved: none.
 
 - **Kind**: core (`kyubi-core`).
 
@@ -19953,8 +19958,33 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   with its alpha kept, against this section's rule that the pixels
   judged are those written after the resize; and to say that a WebP
   kyubi writes holds only a chunk AT-13 keeps. Both were corrected in a
-  second commit of documents alone, with this sentence. No verus-prover
-  has worked on this yet.
+  second commit of documents alone, with this sentence.
+
+  Proof: `claude-opus-5-5`, as the verus-prover, in a T3 Code child task
+  (Claude Code harness) in a git worktree of its own, on the two
+  specification commits cherry-picked onto `origin/master`. The
+  session's system turns give a reasoning effort of 15; the agent
+  definition's `xhigh` did not apply, the task being delegated. No
+  switch of model and no escalation to the specifier. The harness's
+  advisor tool, a reviewer model whose ID the session does not show,
+  reviewed the work once, after the code and the focused run and before
+  the documents. It said: to take the gate's count from the log of
+  `just quick` and not from a focused run that printed nothing because
+  it was cached; to extend this entry, as the prover did for the entry
+  of 2026-12-12, and not start another; to correct the sentences here,
+  in verification.md and in TODO.md that still said the bodies were
+  stubs; and to itemise the failed runs with their cause. All of it was
+  taken up.
+
+  `image_encoding` answers WebP when `transparent` and JPEG otherwise,
+  and `encoded_as` matches the format to its `MimeKey` and answers an
+  image of that type: the shape AT-22's bodies had, with `Webp` for
+  `Png`. Both verified without a hint. `lemma_at32_formats` reveals the
+  five string literals (`image`, `webp`, `jpg`, `image.webp`,
+  `image.jpg`) and asserts each neutral name equal to its text by
+  extensionality (`=~=`), as `lemma_at22_formats` did. `MimeKey`'s
+  import moved back out of `cfg(verus_only)`, since `encoded_as` names
+  it again; `spec_neutral`'s stays.
 
 - **Size**: by `git diff --numstat` against the proved tree, 81 lines
   added and 56 removed in `attachment/encode.rs`, and one line changed
@@ -19968,6 +19998,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   Not counted with the script of the earlier entries, which this session
   did not have.
 
+  The proof, by `git diff -U0` against the frozen spec without comments
+  and blank lines: 10 exec lines added and 4 removed in
+  `attachment/encode.rs`, the two bodies in place of the two stubs; 2
+  import lines changed; 7 proof lines added, the body of
+  `lemma_at32_formats`. No other file of code changed.
+
 - **Effort**: one agent session, begun at 03:27 UTC by the time of its
   first fetch. No scratch crate and no focused run: the change is two
   two-armed functions, and the gate names the failing items. One run of
@@ -19979,8 +20015,39 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   3 min 1 s, no warning. No run failed for a cause other than the three
   items left to the prover. No baseline was run on the untouched tree.
 
+  The proof, in the prover's session, begun at 04:05 UTC, by the times
+  of its commands (the cherry-pick of the two specification commits at
+  04:08):
+  - a focused run at 04:10 refused before it built: `cargo verus verify`
+    does not take `--verify-only-module`, which needs
+    `cargo verus focus`;
+  - the same with `cargo verus focus`, 04:10:09 to 04:12:21, refused:
+    Verus does not take `--verify-only-module` with `--no-cheating`, so
+    the focused runs went without it and the gate of `just quick` ran
+    with it;
+  - the focused run of `attachment::encode`, 04:12:24 to 04:14:01, 26
+    verified and 1 error, `image_encoding`'s postconditions: its body
+    was still the stub. The script that wrote the bodies skipped an edit
+    whose new text it found in the file already, and the new body of
+    `image_encoding` is word for word the body of `spec_image_encoding`.
+    Not a proof that needed a hint;
+  - the same, after the body was written by hand, 04:14:16 to 04:17:35,
+    no error;
+  - `just fmt`, 04:18:46 to 04:21:47, which changed nothing in the code;
+  - `just quick` from 04:22:06 (Notes): clippy on the root workspace
+    with warnings denied, 1 min 50 s, no warning; the gate on
+    `kyubi-core` with `--no-cheating`, 5 min 21 s, 3,792 verified and 0
+    errors, the specifier's 3,789 and the three items; the gates on
+    `kyubi-settings` and `kyubi-media`, 20 s and 21 s, no error; the
+    erasure build of `kyubi-core`, 51 s; done at 04:32:10. Then
+    `just fmt` and `just quick` once more on the documents of this
+    entry.
+
 - **Exec bugs a failed proof exposed**: none. The bodies that fail are
-  stubs.
+  stubs. In the proof, the one run that failed on a postcondition
+  checked the stub of `image_encoding`, which the prover's edit script
+  had left in place (Effort); no run showed a written body computing a
+  wrong answer.
 
 - **Second statements**: AT-32 is defined by `spec_image_encoding` and
   `spec_encoded_as`, which the two contracts name. It is stated again
@@ -20000,7 +20067,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     [implementation/verus.md](implementation/verus.md#specifications-that-catch-a-wrong-rule)
     it does not count alone; it is there for the misreadings below.
 
-- **Mutants**: planned, for the independent mutation pass
+- **Mutants**: planned, not run by the prover (D84). As the specifier
+  left the plan: planned, for the independent mutation pass
   ([D84](architecture.md#decision-records)); the specifier ran none
   beyond the stubs, which are slips (2) and (5).
   - Slips, each a change to one exec body: (1) `image_encoding` with its
@@ -20096,7 +20164,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   that becomes an argument and a refusal of `image_encoding`.
   `MimeKey`'s import in `encode.rs` is under `cfg(verus_only)` again,
   since the stub of `encoded_as` does not name it; the prover's body
-  moves it back. The module comment of `attachment.rs` still lists AT-20
-  to AT-23 for this submodule: that file is being changed on another
-  branch for AT-24 to AT-31 and was left alone. `kyubi-core`'s `fmt.rs`
-  changed in one line, the `Debug` arm of `Encoding`.
+  moved it back. The proof's commit passes `just quick`, whose gate on
+  `kyubi-core` gives 3,792 verified and 0 errors. The module comment of
+  `attachment.rs` still lists AT-20 to AT-23 for this submodule: that
+  file is being changed on another branch for AT-24 to AT-31 and was
+  left alone. `kyubi-core`'s `fmt.rs` changed in one line, the `Debug`
+  arm of `Encoding`.
