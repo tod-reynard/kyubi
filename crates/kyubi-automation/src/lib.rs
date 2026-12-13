@@ -27,13 +27,13 @@ use interprocess::local_socket::tokio::prelude::*;
 use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOptions};
 use kyubi_automation_proto::{
     AccountSnapshot, ActionInfo, AttachmentReviewSnapshot, ConfirmSnapshot, DISCOVERY_DIR,
-    Discovery, EmojiSnapshot, EntrySnapshot, ErrorCode, FieldOutline, FlowSnapshot, HintSnapshot,
-    LinkAskSnapshot, LogOutline, MemberSnapshot, NodeSnapshot, NotificationsSnapshot,
-    PROTOCOL_VERSION, PanelModel, PanelSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
-    PollDraftSnapshot, PoolRowSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot,
-    RenameSnapshot, Reply, ReportSnapshot, Request, Response, RowSnapshot, RowThreadSnapshot,
-    SENTINEL, SendAsSnapshot, SettingRowSnapshot, SettingsTargetSnapshot, Snapshot,
-    SpaceEntrySnapshot, Stamp, TabSnapshot, ThreadEntrySnapshot,
+    Discovery, EmojiSnapshot, EntrySnapshot, ErrorCode, FeatureRowSnapshot, FieldOutline,
+    FlowSnapshot, HintSnapshot, LinkAskSnapshot, LogOutline, MemberSnapshot, NodeSnapshot,
+    NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, PinnedEntrySnapshot,
+    PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot, RailSnapshot, RegionSnapshot,
+    RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, Response, RowSnapshot,
+    RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot,
+    SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, TabSnapshot, ThreadEntrySnapshot,
 };
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
 use kyubi_ui::Workspace;
@@ -1220,6 +1220,9 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     managed_by: r.managed_by.clone(),
                     also_set_in: r.also_set_in.clone(),
                     selected: r.selected,
+                    experimental: r.experimental,
+                    next_start: r.next_start,
+                    inactive_here: r.inactive_here,
                 })
                 .collect(),
         },
@@ -1488,6 +1491,25 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 stage: r.stage.to_owned(),
                 step: r.step.map(str::to_owned),
             }),
+        },
+        ModelSnap::Features { rows } => PanelModel::Features {
+            rows: rows
+                .iter()
+                .map(|r| FeatureRowSnapshot {
+                    account: format!("acct:{}", r.account),
+                    module: r.module.to_owned(),
+                    active: r.active,
+                    reason: r.reason.to_owned(),
+                    services: r
+                        .services
+                        .iter()
+                        .map(|(service, status)| ServiceStatusSnapshot {
+                            service: (*service).to_owned(),
+                            status: (*status).to_owned(),
+                        })
+                        .collect(),
+                })
+                .collect(),
         },
         ModelSnap::Verification(v) => PanelModel::Verification {
             account: format!("acct:{}", v.account),

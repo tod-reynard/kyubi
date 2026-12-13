@@ -35,6 +35,11 @@
 //! active in a room whose timeline is open, the timeline is opened again
 //! with a new claim set, and the actor builds it again
 //! ([features-and-mscs.md, Timeline filter composition](../../docs/features-and-mscs.md#timeline-filter-composition)).
+//!
+//! The Features view ([`diagnostics`]) shows, for each account, every
+//! module with its account-level resolution and the last status word each
+//! of its services reported (`AccountEvent::ServiceStatus`), which this
+//! module keeps until the services stop.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
@@ -61,6 +66,22 @@ use kyubi_settings::store::{Context as SettingsContext, Place};
 
 use crate::settings::SettingsGlobal;
 
+pub mod diagnostics;
+
+/// The Features view's action
+/// ([features-and-mscs.md, The gate](../../docs/features-and-mscs.md#the-gate)).
+pub mod actions {
+    gpui::actions!(
+        features,
+        [
+            /// Open the Features view: each account's feature modules,
+            /// whether each is active for the account and why, and what
+            /// its services last reported.
+            Open,
+        ]
+    );
+}
+
 /// The frozen modules, as a GPUI global.
 pub struct ModulesGlobal(pub Rc<Modules>);
 
@@ -72,6 +93,21 @@ impl Global for ModulesGlobal {}
 pub struct BindingFailures(pub Vec<(&'static str, BindingError)>);
 
 impl Global for BindingFailures {}
+
+/// The key-group names the modules contribute, after the core's: each
+/// prefix spelled for this OS as the which-key overlay spells pending
+/// keystrokes, in module order; and, by group name, the groups whose
+/// prefix did not parse, which the overlay leaves out
+/// (ui-and-keyboard.md, Feature-module bindings).
+#[derive(Debug, Default)]
+pub struct ModuleKeyGroups {
+    /// Each group's prefix and name.
+    pub groups: Vec<(Vec<String>, &'static str)>,
+    /// The groups left out, by name, with why.
+    pub failures: Vec<(&'static str, BindingError)>,
+}
+
+impl Global for ModuleKeyGroups {}
 
 /// The composer's own slash commands, without the slash: none yet. The
 /// composer looks a command up among the modules' alone
@@ -92,10 +128,11 @@ pub fn core_defaults(preset: KeymapPreset) -> CoreDefaults {
     }
 }
 
-/// Installs the frozen modules: sets the global and binds the default key
+/// Installs the frozen modules: sets the global, binds the default key
 /// binding fragments of every compiled-in module, after the core defaults
 /// and before any user keymap (features-and-mscs.md, Key binding
-/// fragments). A fragment acts only where its module's handlers are
+/// fragments), and spells the modules' key-group prefixes for the
+/// which-key overlay ([`ModuleKeyGroups`]). A fragment acts only where its module's handlers are
 /// installed, which is where the core's resolution, flag tier included,
 /// says the module is active; elsewhere the key goes on to the next
 /// binding or to text input. So a flag that changes needs no rebinding.
@@ -112,6 +149,15 @@ pub fn install(modules: Modules, cx: &mut App) {
     }
     cx.bind_keys(bindings);
     cx.set_global(BindingFailures(failures));
+    let os = cx.platform_info().os;
+    let mut groups = ModuleKeyGroups::default();
+    for (_, spec) in modules.key_groups() {
+        match spec.prefix(os) {
+            Ok(prefix) => groups.groups.push((prefix, spec.name)),
+            Err(e) => groups.failures.push((spec.name, e)),
+        }
+    }
+    cx.set_global(groups);
     cx.set_global(ModulesGlobal(modules));
 }
 
@@ -171,8 +217,27 @@ struct AccountGate {
     /// Each open timeline's claim set, with which modules were active when
     /// it was made: the gates the timeline's filter was built with.
     claims: HashMap<RoomKey, (Vec<bool>, TimelineClaims)>,
+    /// The status word each running service reported last, by (module,
+    /// service): what the Features view shows. A module's are dropped when
+    /// its services are stopped.
+    services: BTreeMap<(&'static str, &'static str), &'static str>,
     /// Whether `on_ready` has run.
     ready: bool,
+}
+
+/// One module's line in the Features view, for one account.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FeatureLine {
+    /// The module's ID.
+    pub module: &'static str,
+    /// Its title.
+    pub title: &'static str,
+    /// Its account-level resolution; `None` before the account's server
+    /// facts arrived, when nothing is resolved yet.
+    pub resolution: Option<Resolution>,
+    /// Each of its services that reported a status, with the status word
+    /// it reported last, by service name.
+    pub services: Vec<(&'static str, &'static str)>,
 }
 
 /// The gate state of a window's accounts, by their index in the
@@ -387,6 +452,53 @@ impl FeatureState {
         }
     }
 
+    /// Every module's line in the Features view for account `index`, in
+    /// module order: its account-level resolution, or none before the
+    /// account's server facts arrived, and its services' last statuses.
+    pub fn lines(&self, index: usize, cx: &App) -> Vec<FeatureLine> {
+        let Some(modules) = modules(cx) else {
+            return Vec::new();
+        };
+        let gate = self.accounts.get(index);
+        let resolved = gate.is_some_and(|g| g.server.is_some());
+        modules
+            .modules()
+            .iter()
+            .map(|entry| {
+                let id = entry.id.as_str();
+                FeatureLine {
+                    module: id,
+                    title: entry.module.info().title,
+                    resolution: gate
+                        .filter(|_| resolved)
+                        .and_then(|g| previous(&g.account, entry.id)),
+                    services: gate.map_or_default(|g| {
+                        g.services
+                            .iter()
+                            .filter(|((m, _), _)| *m == id)
+                            .map(|((_, service), status)| (*service, *status))
+                            .collect()
+                    }),
+                }
+            })
+            .collect()
+    }
+
+    /// Sets account `index`'s account-level resolutions and marks its
+    /// server facts as arrived, as the gate would have resolved them: for
+    /// view tests of the Features view.
+    #[cfg(test)]
+    pub(crate) fn set_account_resolutions(
+        &mut self,
+        index: usize,
+        server: ServerFactsData,
+        resolutions: Vec<(ModuleId, Resolution)>,
+    ) {
+        let gate = self.gate(index);
+        gate.server = Some(server);
+        gate.account = resolutions;
+    }
+
     /// Whether module `id` is active for account `index` as a whole, by
     /// its account-level resolution; `None` before the account's server
     /// facts arrived. The settings editor of an account marks a module's
@@ -432,6 +544,17 @@ impl FeatureState {
             }
             AccountEvent::State(new) => {
                 self.maybe_ready(index, handle, *new, cx);
+            }
+            // A written-out word, never data (`ServiceCtx::report`): kept
+            // for the Features view.
+            AccountEvent::ServiceStatus {
+                module,
+                service,
+                status,
+            } => {
+                self.gate(index)
+                    .services
+                    .insert((*module, *service), *status);
             }
             _ => {}
         }
@@ -581,6 +704,10 @@ impl FeatureState {
                 let _sent = handle.command(Command::StopServices {
                     module: id.as_str(),
                 });
+                // A stopped service's last word no longer says anything.
+                self.gate(index)
+                    .services
+                    .retain(|(module, _), _| *module != id.as_str());
             }
             if change.notify
                 && let Some(hooks) = entry.module.account_hooks()

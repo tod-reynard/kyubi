@@ -194,6 +194,7 @@ fn rows() -> Vec<Row> {
         vim("space o a", actions::OpenAccountManager, WS),
         vim("space o s", actions::OpenSettings, WS),
         vim("space o l", actions::OpenLog, WS),
+        vim("space o f", crate::features::actions::Open, WS),
         vim("space d h", actions::FocusDock { side: Side::Left }, WS),
         vim("space d l", actions::FocusDock { side: Side::Right }, WS),
         vim("space d j", actions::FocusDock { side: Side::Bottom }, WS),

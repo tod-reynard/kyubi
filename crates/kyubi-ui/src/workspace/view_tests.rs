@@ -1712,6 +1712,9 @@ mod threads;
 /// (`view_tests/focused.rs`).
 mod focused;
 
+/// The Features view (`view_tests/features.rs`).
+mod features;
+
 /// A feature module the slash-command test registers, which no build
 /// links: `/probe <n>` dispatches `kyubi_probe::Probe`, whose handler
 /// records where it ran and what the view host says of the panel's place.

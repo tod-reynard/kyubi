@@ -574,7 +574,12 @@ fragment's predicate uses the key contexts that
 [ui-and-keyboard.md](ui-and-keyboard.md) defines (`Workspace`,
 `RoomList`, `Timeline`, `Composer`, `ThreadPanel`, `ThreadList`,
 `SpaceBrowser`, ...), and its action must be in the module's own
-namespace. Status: **proposed**.
+namespace. A module also names its key prefixes for the which-key
+overlay (`FeatureModule::key_groups`, after the core's) and declares the
+key-context identifiers it adds (`FeatureModule::key_contexts`), both
+built 2026-12-13
+([ui-and-keyboard.md](ui-and-keyboard.md#feature-module-bindings)).
+Status: **proposed**.
 
 Module fragments must not collide with each other or with core defaults
 in the same context. The startup check finds a duplicate (context,
@@ -595,7 +600,15 @@ the same metadata so that the settings editor can group the module's
 settings under its title, and mark them "inactive here" when the gate is
 closed for the context being edited. Built (2026-12-03) for an account's
 editor, by the account-level resolution; the window's and a profile's
-editors have no single context to mark.
+editors have no single context to mark. *Built, 2026-12-13:* the
+settings of a module whose maturity is `Experimental` are listed after
+every other, in a group under "Experimental" (no linked module is
+`Experimental` yet), and a key a module lists in
+`FeatureModule::start_settings`, read when an account's client is built,
+carries the note "takes effect at the account's next start"; the threads
+module lists `features.threads` and `threads.subscriptions`. The panel,
+its selection and its snapshot take the same order (`kyubi-ui`'s
+`settings_editor::ordered`).
 
 Rules. Status: **proposed**.
 
@@ -712,12 +725,13 @@ pub struct ServiceSpec {
 `ServiceCtx`, defined in `kyubi-matrix` because the actor builds it,
 carries the account's `matrix_sdk::Client` clone, a stop signal
 (`stopping`, `stopped().await`) and `report(status)`, which sends a
-written-out status word to the UI as `AccountEvent::ServiceStatus`. On
-stop the actor signals and then aborts the task, so a service that never
-looks still ends. Services are per account, so they follow the
-*account-level* resolution: the flag resolved at account scope, plus the
-server tier. Room-level overrides do not start or stop them. The actor
-knows nothing about modules, so `kyubi-ui` sends it a
+written-out status word to the UI as `AccountEvent::ServiceStatus`,
+which the Features view shows until the services stop (built
+2026-12-13). On stop the actor signals and then aborts the task, so a
+service that never looks still ends. Services are per account, so they
+follow the *account-level* resolution: the flag resolved at account
+scope, plus the server tier. Room-level overrides do not start or stop
+them. The actor knows nothing about modules, so `kyubi-ui` sends it a
 `StartServices { module, specs }` command when a module's account-level
 resolution becomes active, and `StopServices { module }` when it becomes
 inactive. The actor runs the futures on tokio and cancels them on stop
@@ -822,7 +836,11 @@ when the module is active. `kyubi-ui` calls `resolve` per (account,
 room) and caches the result. A Features diagnostics view lists account ×
 module with the `reason`, for example "unstable: org.matrix.msc4306
 advertised", or "inactive: account uses Tor and the module needs media
-outside HTTP".
+outside HTTP". *Built, 2026-12-13* (`features::Open`, `space o f`;
+[ui-and-keyboard.md](ui-and-keyboard.md#features-view)): the
+account-level resolution only, its reason in words that name the
+`GateReason` variant and the tier but not the identifier advertised, and
+under each module its services' last `ServiceStatus` words.
 
 ```mermaid
 flowchart TD
@@ -950,7 +968,9 @@ Some modules change how the account's `matrix_sdk::Client` is built.
 Threads is one: `ClientBuilder::with_threading_support`
 ([research/matrix-sdk.md §3](research/matrix-sdk.md#3-matrix-sdk-ui-building-blocks-verified-source)).
 For those modules a flag change takes effect at the account's next
-start, and the settings editor says so.
+start, and the settings editor says so (built 2026-12-13, through
+`FeatureModule::start_settings`;
+[Settings contributions](#settings-contributions)).
 
 ### Server tier
 

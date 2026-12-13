@@ -355,6 +355,9 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             for row in rows {
                 let mut node = Node::new("row", row.key.clone())
                     .flag("selected", row.selected)
+                    .flag("experimental", row.experimental)
+                    .flag("next-start", row.next_start)
+                    .flag("inactive-here", row.inactive_here)
                     .attr("origin", row.origin.clone())
                     .attr_opt("here", row.here.clone())
                     .attr_opt("refusal", row.refusal.clone())
@@ -610,6 +613,26 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         .attr_opt("step", removal.step.clone()),
                 ),
             }
+        }
+        PanelModel::Features { rows } => {
+            let mut grid = Node::new("grid", "features");
+            for row in rows {
+                let mut node = Node::new("row", format!("{} {}", row.account, row.module))
+                    .attr("account", row.account.clone())
+                    .attr("module", row.module.clone())
+                    .attr("reason", row.reason.clone());
+                if let Some(active) = row.active {
+                    node = node.flag("active", active);
+                }
+                for service in &row.services {
+                    node = node.child(
+                        Node::new("status", service.service.clone())
+                            .attr("status", service.status.clone()),
+                    );
+                }
+                grid = grid.child(node);
+            }
+            panel.child(grid)
         }
         PanelModel::Verification {
             account,

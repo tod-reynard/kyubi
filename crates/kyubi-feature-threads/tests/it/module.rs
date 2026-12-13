@@ -164,6 +164,27 @@ fn every_action_and_binding_is_in_the_threads_namespace() {
     );
 }
 
+/// The settings `kyubi_matrix::account::Threading` reads when an account's
+/// client is built are the module's flag and `threads.subscriptions`, each
+/// a setting the module registers: the settings editor says a change to
+/// them takes effect at the account's next start.
+#[test]
+fn the_flag_and_subscriptions_take_effect_at_the_next_start() {
+    assert_eq!(
+        Threads.start_settings(),
+        ["features.threads", "threads.subscriptions"]
+    );
+    for key in Threads.start_settings() {
+        assert!(
+            Threads
+                .settings()
+                .iter()
+                .any(|group| group.metas.iter().any(|m| m.key == *key)),
+            "{key} is the module's setting"
+        );
+    }
+}
+
 /// The flag: `features.threads`, on by default, `replace`, room scope; the
 /// module's own settings under `threads.`, with their defaults:
 /// subscriptions on (D49), threads opening in a split, and replies

@@ -21,7 +21,10 @@ use crate::theme::Tokens;
 /// The overlay's show delay, `keyboard.which_key_delay`'s proposed default.
 const DELAY_MS: u32 = 300;
 
-/// The key-group registry: which-key's names for prefixes.
+/// The core's part of the key-group registry: which-key's names for
+/// prefixes. The modules' part follows it ([`crate::features::ModuleKeyGroups`]),
+/// so where both name a prefix the core's name is the first, which the core
+/// shows (KT-3).
 const GROUPS: &[(&str, &str)] = &[
     ("space", "Leader"),
     ("space d", "Docks"),
@@ -117,10 +120,19 @@ impl WhichKey {
             .collect();
         let mut keys: Vec<String> = pending_text.clone();
         keys.extend(binding_keys.iter().flatten().cloned());
+        // The registry: the core's groups, then the modules'.
+        let registry: Vec<(Vec<String>, &'static str)> = GROUPS
+            .iter()
+            .map(|(prefix, name)| (prefix.split(' ').map(str::to_owned).collect(), *name))
+            .chain(
+                cx.try_global::<crate::features::ModuleKeyGroups>()
+                    .map_or_default(|m| m.groups.clone()),
+            )
+            .collect();
         keys.extend(
-            GROUPS
+            registry
                 .iter()
-                .flat_map(|(prefix, _)| prefix.split(' ').map(str::to_owned)),
+                .flat_map(|(prefix, _)| prefix.iter().cloned()),
         );
         keys.sort();
         keys.dedup();
@@ -137,11 +149,11 @@ impl WhichKey {
                 action,
             })
             .collect();
-        let groups: Vec<KeyGroup> = GROUPS
+        let groups: Vec<KeyGroup> = registry
             .iter()
             .zip(0u32..)
             .map(|((prefix, _), name)| KeyGroup {
-                prefix: prefix.split(' ').map(id).collect(),
+                prefix: prefix.iter().map(|k| id(k)).collect(),
                 name,
             })
             .collect();
@@ -169,7 +181,7 @@ impl WhichKey {
                                     .to_owned()
                             })
                         }
-                        EntryLabel::Group(g) => GROUPS
+                        EntryLabel::Group(g) => registry
                             .get(g as usize)
                             .map_or_default(|(_, n)| (*n).to_owned()),
                         EntryLabel::Unnamed => format!("+{} bindings", e.bindings),

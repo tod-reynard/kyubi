@@ -22,16 +22,20 @@ pub enum ViewKind {
     Settings,
     /// The log viewer.
     Log,
+    /// The Features view: each account's feature modules and why each is
+    /// active or not (features-and-mscs.md, The gate).
+    Features,
 }
 
 impl ViewKind {
     /// Every kind, in key order.
-    pub const ALL: [ViewKind; 5] = [
+    pub const ALL: [ViewKind; 6] = [
         ViewKind::Start,
         ViewKind::Navigator,
         ViewKind::AccountManager,
         ViewKind::Settings,
         ViewKind::Log,
+        ViewKind::Features,
     ];
 
     /// The interned context key: the kind's position plus one.
@@ -42,6 +46,7 @@ impl ViewKind {
             ViewKind::AccountManager => 3,
             ViewKind::Settings => 4,
             ViewKind::Log => 5,
+            ViewKind::Features => 6,
         };
         ContextKey::new(raw)
     }
@@ -58,7 +63,7 @@ impl ViewKind {
         let (role, accounts) = match self {
             ViewKind::Start => (PanelRole::Start, PanelAccounts::NoAccount),
             ViewKind::Navigator => (PanelRole::Navigation, PanelAccounts::All),
-            ViewKind::AccountManager => (PanelRole::Other, PanelAccounts::All),
+            ViewKind::AccountManager | ViewKind::Features => (PanelRole::Other, PanelAccounts::All),
             ViewKind::Settings | ViewKind::Log => (PanelRole::Other, PanelAccounts::NoAccount),
         };
         PanelFacts {
@@ -77,6 +82,7 @@ impl ViewKind {
             ViewKind::AccountManager => "account_manager",
             ViewKind::Settings => "settings",
             ViewKind::Log => "log",
+            ViewKind::Features => "features",
         }
     }
 
@@ -88,6 +94,7 @@ impl ViewKind {
             ViewKind::AccountManager => "Accounts",
             ViewKind::Settings => "Settings",
             ViewKind::Log => "Log",
+            ViewKind::Features => "Features",
         }
     }
 
@@ -99,6 +106,7 @@ impl ViewKind {
             ViewKind::AccountManager => "AccountManager",
             ViewKind::Settings => "SettingsEditor",
             ViewKind::Log => "Log",
+            ViewKind::Features => "Features",
         }
     }
 
@@ -112,7 +120,7 @@ impl ViewKind {
                 "ctrl-w v / s  split       ctrl-w h j k l  move focus",
                 "space m h  move to the left dock      ctrl-w m  merge tabs",
             ],
-            ViewKind::Navigator | ViewKind::AccountManager => {
+            ViewKind::Navigator | ViewKind::AccountManager | ViewKind::Features => {
                 &["No accounts", "space o a  add an account"]
             }
             ViewKind::Settings => &["No settings store in this window"],

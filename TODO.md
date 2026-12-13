@@ -3514,25 +3514,63 @@ What is left:
       tested apart (`kyubi-matrix` `tests/filter.rs`, `kyubi-ui`
       `features::tests`). Done when the T0 test passes.
 
-- [ ] The rest of the module UI: the settings editor's "Experimental"
-      grouping and "takes effect at next start" note
+- [ ] The rest of the module UI. *Built, 2026-12-13 (M6 task 11A),
+      tested by tests CI runs and not yet run locally:* the settings
+      editor's "Experimental" group and its "takes effect at the
+      account's next start" note, from `FeatureModule::start_settings`
+      (threads lists its flag and `threads.subscriptions`), with
+      `settings_editor`'s `module_settings_are_grouped_and_noted`
       ([Settings contributions](docs/features-and-mscs.md#settings-contributions));
-      the Features diagnostics view of account by module with the
-      `GateReason`; drawing `AccountEvent::ServiceStatus`; a test of the
-      editor's `module` grouping; which-key group names and new key
+      the Features view (`features::Open`, `space o f`) of account by
+      module with the account-level `GateReason` and each service's last
+      `AccountEvent::ServiceStatus` word, in the snapshot as protocol
+      19's `features` model, with `features::tests`'
+      `feature_lines_follow_the_resolution_and_service_statuses` and the
+      view test `view_tests::features`; which-key group names and key
       contexts in fragments
-      ([Feature-module bindings](docs/ui-and-keyboard.md#feature-module-bindings));
-      module action handlers on the space browser (the thread panel and
-      thread list install them, 2026-12-03). View source as a panel of
-      its own, as designed (it reaches module and fallback rows since
-      2026-12-04, [D55](docs/architecture.md#decision-records)).
-      Renderers and the fallback read the event's JSON from
-      `original_json()`, so in an encrypted room what they see is
+      ([Feature-module bindings](docs/ui-and-keyboard.md#feature-module-bindings);
+      their startup check is the item below). Not yet confirmed: a live
+      `kyubi-ctl` session over the Features view and the editor's group,
+      and the a11y tier's contract check of the Features view (the a11y
+      test opens the other views by action). Left: module action
+      handlers on the space browser (the thread panel and thread list
+      install them, 2026-12-03). View source as a panel of its own, as
+      designed (it reaches module and fallback rows since 2026-12-04,
+      [D55](docs/architecture.md#decision-records)). Renderers and the
+      fallback read the event's JSON from `original_json()`, so in an
+      encrypted room what they see is
       [Q48](docs/open-questions.md#settled-by-a-test-or-prototype). A
       formatted-message sanitizer for the fallback's non-plain `m.text`
       representations (drawn as text with markup removed now). A module
       row's text in the panel's snapshot (`RowSnap::text` is `None` for
-      it). Done when each has its view test.
+      it). The Features view keeps every `ServiceStatus` word it is
+      given, so a word a service sends after its module's services were
+      told to stop is shown again until the next stop; whether a word
+      counts only while the module's account-level resolution is active
+      is a choice over plain data, for the verus-specifier beside GT-11
+      before the shell filters it. Done when each has its view test.
+
+- [ ] Module key contexts and key groups in the startup check, for the
+      verus-specifier and then a shell task. Since 2026-12-13 (M6 task
+      11A) a module declares key-group names
+      (`FeatureModule::key_groups`) and key-context identifiers
+      (`FeatureModule::key_contexts`), and `Modules` collects them; the
+      which-key overlay shows the groups after the core's, so the core's
+      `which_key` already picks the core's name for a prefix both name
+      (KT-3), and nothing reads the contexts
+      ([ui-and-keyboard.md](docs/ui-and-keyboard.md#feature-module-bindings)).
+      Not checked: a context or group prefix two modules declare, a
+      context a module declares that the core defines, and a fragment
+      whose predicate names a context neither the core nor its module
+      defines. Each is a check over plain data, so it is a `kyubi-core`
+      function beside the registry check (RG-1 to RG-11): inputs the
+      core's key contexts and group prefixes, each module's declared
+      contexts and group prefixes, and the identifiers each fragment's
+      predicate names; wanted, each of the three reported with the
+      registrations involved, as RG-11 reports a binding. The keymap
+      loader, which would read the same identifiers from user files, is
+      not built. Done when the startup check calls it and a test with a
+      module that declares each case passes.
 
 - [ ] Spaces: the rest of the module
   ([Spaces](docs/features-and-mscs.md#spaces)). Built 2026-12-03:

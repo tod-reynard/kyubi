@@ -55,7 +55,7 @@ use crate::composer::SlashCommand;
 use crate::events::EventTypeSpec;
 use crate::gate::Gate;
 use crate::hooks::{AccountHooks, ServiceSpec};
-use crate::keys::KeyBindingSpec;
+use crate::keys::{KeyBindingSpec, KeyGroupSpec};
 use crate::render::RendererRegistry;
 
 // Planned dependencies not used yet: modules parse content with ruma types
@@ -106,7 +106,7 @@ pub struct ModuleInfo {
 ///
 /// | Contribution | Runs on | Called when |
 /// |---|---|---|
-/// | `event_types`, `gate`, `keybindings`, `settings`, `composer_commands`, `renderers`, `actions` | main thread, once | startup, to build the registries |
+/// | `event_types`, `gate`, `keybindings`, `key_groups`, `key_contexts`, `settings`, `start_settings`, `composer_commands`, `renderers`, `actions` | main thread, once | startup, to build the registries |
 /// | renderers | main thread | each frame a row is visible |
 /// | action handlers | main thread | on dispatch, where the module is active |
 /// | account hooks | main thread | account ready, gate change, removal |
@@ -141,10 +141,30 @@ pub trait FeatureModule: Send + Sync + 'static {
         &[]
     }
 
+    /// Its names for key prefixes, which the which-key overlay shows after
+    /// the core's.
+    fn key_groups(&self) -> &'static [KeyGroupSpec] {
+        &[]
+    }
+
+    /// The key-context identifiers its views set and its fragments name
+    /// that the core does not define, such as `PollDialog`.
+    fn key_contexts(&self) -> &'static [&'static str] {
+        &[]
+    }
+
     /// Its setting groups: its flag, from [`feature_flag!`], and the groups
     /// under its `<id>.` prefix, from `#[derive(Setting)]` with
     /// `feature = "<id>"`. The settings editor shows them under its title.
     fn settings(&self) -> &'static [&'static SettingGroup] {
+        &[]
+    }
+
+    /// The keys of its settings that are read when an account's client is
+    /// built, its flag among them when the flag is: a change takes effect
+    /// at the account's next start, and the settings editor says so
+    /// (features-and-mscs.md, Flag tier).
+    fn start_settings(&self) -> &'static [&'static str] {
         &[]
     }
 

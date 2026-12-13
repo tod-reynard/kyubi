@@ -31,7 +31,7 @@ use kyubi_feature_api::gate::{
     TransportNeeds,
 };
 use kyubi_feature_api::hooks::{AccountHooks, ServiceCtx, ServiceFuture, ServiceSpec};
-use kyubi_feature_api::keys::KeyBindingSpec;
+use kyubi_feature_api::keys::{KeyBindingSpec, KeyGroupSpec};
 use kyubi_feature_api::render::{RenderCx, Rendered, RendererKey, RendererRegistry};
 use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, feature_flag};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, ActorGone, Command};
@@ -149,6 +149,11 @@ static BINDINGS: [KeyBindingSpec; 1] = [KeyBindingSpec {
     args: None,
 }];
 
+static KEY_GROUPS: [KeyGroupSpec; 1] = [KeyGroupSpec {
+    keystrokes: "ctrl-alt-shift-g",
+    name: "Test group",
+}];
+
 static INFO: ModuleInfo = ModuleInfo {
     title: "Test module",
     description: "A module the tests register.",
@@ -212,6 +217,14 @@ impl FeatureModule for TestModule {
 
     fn keybindings(&self) -> &'static [KeyBindingSpec] {
         &BINDINGS
+    }
+
+    fn key_groups(&self) -> &'static [KeyGroupSpec] {
+        &KEY_GROUPS
+    }
+
+    fn key_contexts(&self) -> &'static [&'static str] {
+        &["TestPanel"]
     }
 
     fn settings(&self) -> &'static [&'static SettingGroup] {
@@ -377,6 +390,31 @@ fn the_test_module_registers() {
         registry
             .groups()
             .any(|g| g.prefix == "features" && g.feature == Some("kyubi_test"))
+    );
+}
+
+/// Installing the modules spells their key-group prefixes for the
+/// which-key overlay, which shows them after the core's; the module's key
+/// contexts are in the registry beside them.
+#[gpui::test]
+fn module_key_groups_are_spelled_at_install(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        install(Modules::collect(), cx);
+        let installed = cx.global::<ModuleKeyGroups>();
+        assert!(
+            installed
+                .groups
+                .contains(&(vec!["ctrl-alt-shift-g".to_owned()], "Test group")),
+            "{:?}",
+            installed.groups
+        );
+        assert!(installed.failures.is_empty(), "{:?}", installed.failures);
+    });
+    let modules = Modules::collect();
+    assert!(
+        modules
+            .key_contexts()
+            .contains(&(ModuleId::new("kyubi_test"), "TestPanel"))
     );
 }
 
@@ -569,6 +607,91 @@ fn flag_gate_palette_and_services(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let offer = cx.update(|window, cx| palette_offer("kyubi_test::Ping", window, cx));
     assert_eq!(offer, PaletteOffer::Unavailable);
+}
+
+/// The Features view's lines: nothing is resolved before the account's
+/// server facts arrive; then the module is active at the spec tier, a
+/// service's status word is kept, and turning the flag off stops the
+/// services, drops their statuses and gives the flag as the reason.
+#[gpui::test]
+fn feature_lines_follow_the_resolution_and_service_statuses(cx: &mut TestAppContext) {
+    let dir = config("lines", "{}");
+    let account = Arc::new(FakeAccount {
+        sent: Mutex::new(Vec::new()),
+    });
+    let handle: Arc<dyn AccountHandle> = Arc::clone(&account) as Arc<dyn AccountHandle>;
+    let mut state = FeatureState::default();
+    let line = |state: &FeatureState, cx: &App| {
+        state
+            .lines(0, cx)
+            .into_iter()
+            .find(|l| l.module == "kyubi_test")
+            .expect("the test module's line")
+    };
+    cx.update(|cx| {
+        cx.set_global(SettingsGlobal(load(&dir)));
+        install(Modules::collect(), cx);
+        state.account_added(0, &handle, NetworkPolicy::Direct, cx);
+        let before = line(&state, cx);
+        assert_eq!(before.title, "Test module");
+        assert_eq!(before.resolution, None);
+        assert_eq!(diagnostics::reason_code(before.resolution), "unresolved");
+
+        state.before_event(
+            0,
+            ACCT,
+            &handle,
+            AccountState::Syncing,
+            &AccountEvent::ServerFacts(server(&[(1, 4)], &[], NetworkPolicy::Direct)),
+            cx,
+        );
+        state.before_event(
+            0,
+            ACCT,
+            &handle,
+            AccountState::Syncing,
+            &AccountEvent::ServiceStatus {
+                module: "kyubi_test",
+                service: "idle",
+                status: "waiting",
+            },
+            cx,
+        );
+        let active = line(&state, cx);
+        assert!(active.resolution.is_some_and(|r| r.active));
+        assert_eq!(diagnostics::reason_code(active.resolution), "spec");
+        assert_eq!(active.services, vec![("idle", "waiting")]);
+        assert_eq!(
+            diagnostics::reason_text("kyubi_test", active.resolution),
+            "active: in a spec version the server supports"
+        );
+    });
+    assert_eq!(
+        account.take(),
+        vec!["refresh_server_facts", "start_services"]
+    );
+
+    std::fs::write(
+        dir.join("settings.jsonc"),
+        "{ \"features.kyubi_test\": false }",
+    )
+    .unwrap();
+    cx.update(|cx| {
+        cx.update_global::<SettingsGlobal, _>(|g, _| g.0.reload().unwrap());
+        state.settings_changed(
+            &[(ACCT.to_owned(), Arc::clone(&handle), AccountState::Syncing)],
+            cx,
+        );
+        let off = line(&state, cx);
+        assert!(off.resolution.is_some_and(|r| !r.active));
+        assert_eq!(diagnostics::reason_code(off.resolution), "flag");
+        assert_eq!(off.services, Vec::new(), "a stopped service says nothing");
+        assert_eq!(
+            diagnostics::reason_text("kyubi_test", off.resolution),
+            "inactive: features.kyubi_test is off"
+        );
+    });
+    assert_eq!(account.take(), vec!["stop_services"]);
 }
 
 /// New server facts re-evaluate the watched rooms as well as the account:

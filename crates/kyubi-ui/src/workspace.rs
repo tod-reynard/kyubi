@@ -1637,10 +1637,13 @@ impl Workspace {
             PanelKind::Settings(account) => {
                 let state = self.editors.get(&panel.raw())?;
                 let view = match (self.subject(account), cx.try_global::<SettingsGlobal>()) {
-                    (Some(subject), Some(settings)) => {
-                        settings_editor::view(&settings.0, &subject, state.target)
-                            .map_err(|e| e.to_string())
-                    }
+                    (Some(subject), Some(settings)) => settings_editor::view(
+                        &settings.0,
+                        &subject,
+                        state.target,
+                        &self.editor_notes(account, cx),
+                    )
+                    .map_err(|e| e.to_string()),
                     (None, _) => Err("this editor's account has stopped".to_owned()),
                     (_, None) => Err("no settings store in this window".to_owned()),
                 };
@@ -1691,6 +1694,9 @@ impl Workspace {
                             managed_by: r.managed_by,
                             also_set_in: r.also_set_in,
                             selected: i == state.selection,
+                            experimental: r.experimental,
+                            next_start: r.next_start,
+                            inactive_here: r.inactive_here,
                         })
                         .collect(),
                 })
@@ -1705,6 +1711,23 @@ impl Workspace {
             PanelKind::View(ViewKind::AccountManager) => Some(ModelSnap::AccountManager(
                 self.manager_snap(panel.raw(), cx),
             )),
+            PanelKind::View(ViewKind::Features) => Some(ModelSnap::Features {
+                rows: self
+                    .live_accounts()
+                    .into_iter()
+                    .flat_map(|i| {
+                        self.features.lines(i, cx).into_iter().map(move |l| {
+                            crate::snapshot::FeatureRowSnap {
+                                account: i + 1,
+                                module: l.module,
+                                active: l.resolution.map(|r| r.active),
+                                reason: crate::features::diagnostics::reason_code(l.resolution),
+                                services: l.services,
+                            }
+                        })
+                    })
+                    .collect(),
+            }),
             PanelKind::View(_) => None,
         }
     }
@@ -2007,6 +2030,9 @@ impl Workspace {
                 PanelKind::View(ViewKind::AccountManager) if !self.accounts.is_empty() => {
                     body.child(self.render_account_manager(panel))
                 }
+                PanelKind::View(ViewKind::Features) if !self.live_accounts().is_empty() => {
+                    body.child(self.render_features(panel, cx))
+                }
                 PanelKind::Timeline(account, room) => {
                     body.child(self.render_timeline(panel, account, room, cx))
                 }
@@ -2288,6 +2314,15 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// What a settings editor says about the feature modules: an account's
+    /// editor marks the settings of a module whose gate is closed for the
+    /// account, by its account-level resolution.
+    fn editor_notes(&self, account: Option<usize>, cx: &gpui::App) -> settings_editor::ModuleNotes {
+        settings_editor::ModuleNotes::installed(cx, &|id| {
+            account.is_some_and(|a| self.features.account_active(a, id) == Some(false))
+        })
+    }
+
     /// A settings editor panel: the store's rows for its context, or why
     /// there are none.
     fn render_settings(
@@ -2306,22 +2341,13 @@ impl Workspace {
             cx.try_global::<SettingsGlobal>(),
             state,
         ) {
-            (Some(subject), Some(settings), Some(state)) => {
-                settings_editor::view(&settings.0, &subject, state.target)
-                    .map(|mut view| {
-                        // An account's editor marks the settings of a module
-                        // whose gate is closed for the account.
-                        if let Some(account) = account {
-                            for row in &mut view.rows {
-                                row.inactive_here = row.module_id.is_some_and(|id| {
-                                    self.features.account_active(account, id) == Some(false)
-                                });
-                            }
-                        }
-                        view
-                    })
-                    .map_err(|e| e.to_string())
-            }
+            (Some(subject), Some(settings), Some(state)) => settings_editor::view(
+                &settings.0,
+                &subject,
+                state.target,
+                &self.editor_notes(account, cx),
+            )
+            .map_err(|e| e.to_string()),
             (_, None, _) => Err("No settings store in this window".to_owned()),
             _ => Err("This editor's account has stopped".to_owned()),
         };
@@ -2332,6 +2358,23 @@ impl Workspace {
             (Err(text), _) => div().text_color(t.muted).child(text).into_any_element(),
             (Ok(_), None) => div().into_any_element(),
         }
+    }
+
+    /// The Features view: each live account's modules, with why each is
+    /// active or not and its services' last statuses.
+    fn render_features(&self, panel: PanelId, cx: &gpui::App) -> AnyElement {
+        let accounts: Vec<crate::features::diagnostics::AccountLines<'_>> = self
+            .live_accounts()
+            .into_iter()
+            .filter_map(|i| {
+                Some(crate::features::diagnostics::AccountLines {
+                    account: i + 1,
+                    label: &self.accounts.get(i)?.label,
+                    lines: self.features.lines(i, cx),
+                })
+            })
+            .collect();
+        crate::features::diagnostics::render(&accounts, panel.raw(), &self.tokens)
     }
 
     /// The account manager: each account with its label and state.
@@ -3116,6 +3159,11 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &actions::OpenLog, w, cx| {
                 this.open_view(ViewKind::Log, w, cx);
             }))
+            .on_action(
+                cx.listener(|this, _: &crate::features::actions::Open, w, cx| {
+                    this.open_view(ViewKind::Features, w, cx);
+                }),
+            )
             .on_action(cx.listener(|this, a: &actions::OpenLayout, w, cx| {
                 this.open_layout(a.name.as_deref(), w, cx);
             }))
