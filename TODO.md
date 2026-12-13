@@ -460,14 +460,21 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       Specified 2026-12-13 by the verus-specifier as LT-53 to LT-55
       ([verification.md](docs/verification.md#1-workspace-and-layout-tree),
       "A workspace as its description"): `Layout::describe` in
-      `kyubi-core`'s `layout/describe.rs`, a frozen spec whose body is a
-      stub that refuses and whose six lemmas have empty bodies, so the
-      gate on `kyubi-core` fails on the stub and on five of them until
-      the proof lands (the sixth, for the caller, only unfolds). Open for the verus-prover: the body and the proofs. The
-      body may close the previews on a copy of the arena and read the
-      description off it; `close`'s own contract does not state the
-      focus history after a group goes, a panel's mark, or that two
-      `PanelId`s of one counter value are one, and the proof needs each.
+      `kyubi-core`'s `layout/describe.rs`, a frozen spec.
+
+      Proved 2026-12-13 by the verus-prover, without a change to the
+      frozen spec (ledger entry "Workspace and layout tree (a workspace
+      as its description), verified"). The body closes the previews on
+      a copy of the arena with `close_op`, lowest `PanelId` first,
+      pinning the focus history after each close through `set_mru` and
+      `focus_set`, since `close_op`'s contract leaves it open when a
+      group goes; then writes the marks and docks a save keeps, numbers
+      each region's nodes and panels by their place in its tables, and
+      writes the description from those tables. Two lemmas in
+      `layout/arena.rs` give the docks' domains and that live nodes are
+      at most `u32::MAX`. Evidence: the gate on `kyubi-core`
+      (`--no-cheating`, in `just quick`) passes with 3978 verified and 0
+      errors, and `just fast`'s Verus API scan passes.
 
       Open for the shell: `kyubi-ui`'s session save and
       `workspace::SaveLayout` call `describe` (after `shape_only` for

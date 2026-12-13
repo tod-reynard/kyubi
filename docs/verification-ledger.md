@@ -20868,3 +20868,136 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   counter below its end is never spent. If any of the rule's clauses
   proves false of `close`, that is a spec change for the specifier, not
   a reason to loosen the lemma.
+
+### 2026-12-13, Workspace and layout tree (a workspace as its description), verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  in `kyubi-core::layout` (`layout/describe.rs`, and two lemmas in
+  `layout/arena.rs`). This entry continues the one of the same day,
+  ["Workspace and layout tree (a workspace as its description), not verified"](#2026-12-13-workspace-and-layout-tree-a-workspace-as-its-description-not-verified).
+  Proved: LT-53 to LT-55, on top of the frozen spec and without changing
+  it. Not proved: none.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**:
+  - Specification: `claude-fable-5-2`, as the verus-specifier (D71), as
+    the entry "Workspace and layout tree (a workspace as its
+    description), not verified" says.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in a T3 Code
+    child task (Claude Code harness) in a git worktree of its own. The
+    task was delegated, so the agent definition's `xhigh` did not apply:
+    the harness's reasoning-effort setting was 15. No switch of model.
+    The session's context was summarized once, between the lemmas and
+    the exec body. The harness's advisor tool, a reviewer model whose ID
+    the session does not show, was called before the exec body was
+    written. It changed no proof. It asked for the trace of the closes
+    to be built by hand, for the marks and docks to be read from the
+    arrangement the save began from, for `Exhausted` to be decided
+    before any close so that every refusal of `close_op` is proved
+    unreachable, for the closed preview to serve as the gap that keeps
+    the panel count below `u64::MAX`, and for the links to be written
+    once each.
+- **Size**: 3,989 lines added and 10 removed in `describe.rs` and 40
+  added in `arena.rs`, by `git diff --numstat` against the frozen spec,
+  blank lines and comments included. Exec, in `describe.rs`: the body of
+  `describe`; `previews` and `insert_ascending` (the previews, lowest
+  `PanelId` first); `close_victims` (each preview closed with `close_op`
+  on a copy of the arena, the focus history then pinned through
+  `set_mru` and `focus_set`, since `close_op`'s contract leaves it open
+  when a group goes); `save_marks`, `save_docks` and `saved_vis` (the
+  marks and the docks' visibility a save keeps, and no zoom); the
+  per-region tables (`Tables`, `region_nodes`, `region_panels`,
+  `build_tables`, `find_node`, `find_panel`) and the writers
+  (`node_ref_at`, `panel_ref_at`, `write_node`, `write_panel`,
+  `write_region`, `write_link`, `write_links` with `has_link`, and
+  `write_mru`). Proof: the bodies of the five lemmas that had none, and
+  private lemmas: what the first `k` closes keep (`kept_upto`,
+  `lemma_kept_step`, `lemma_kept_trace`); that what a save keeps is well
+  formed and, without a preview, the arrangement less its zoom; that two
+  traces of one rule agree step by step (`agree`, `lemma_step_agree`,
+  `lemma_traces_agree`, with `lemma_removal_agree` for the opaque
+  `nodes_after_removal`); that a renumbering keeps well-formedness and
+  goes back (`lemma_renumber_*`); that a close re-pinned as a save pins
+  it is still a close (`lemma_repinned`) and that no close of a preview
+  is refused (`lemma_close_cannot_fail`); that the writers' description
+  is the saved arrangement renumbered by place in the tables (`renum`,
+  `lemma_written` and its parts); that the panels number fewer than
+  `u64::MAX` (`lemma_raws_fit`, with the first preview as the missing
+  value when a start panel was made); and the example of LT-54, an
+  explicit renumbering for the reordered tables (`ex_renum`) and one
+  lemma per variant over an opaque `ex_model`. In `arena.rs`:
+  `lemma_dock_domains` (the docks' maps hold the three docks alone) and
+  `lemma_live_count` (live nodes, none twice, are at most `u32::MAX`).
+- **Effort**: one agent session, begun at 04:55Z with the cherry-pick of
+  the frozen spec. Eight focused runs of the module, by the times of
+  their logs. The first (05:14Z to 05:19Z) had the lemmas without the
+  exec body: 6 verified and 6 errors, five the bodies not yet written
+  and one an assertion in `lemma_kept_step` on what the first `k + 1`
+  victims hold, which wanted `lemma_push_contains`. Between it and the
+  second, a shell command fed a script through a here-document and hung;
+  it was stopped, the process list checked, and the edit it was to make
+  done by hand. The second (05:23Z to 05:24Z) did not compile:
+  `repaired_links` and `nodes_after_removal` were not imported. The
+  third (05:24Z to 05:26Z): 23 verified and 4 errors: the stub; an
+  equality of `nodes_after_removal`, which is opaque, in
+  `lemma_step_agree`, now `lemma_removal_agree`; rlimit in the lemma on
+  a renumbering's links, now three lemmas; and the empty values lemma.
+  The fourth (05:45Z to 05:47Z) did not compile: three postconditions of
+  functions that take `&mut Arena` named `a` and not `final(a)`. The
+  fifth (05:47Z to 06:00Z): 106 verified and 1 error, rlimit in the
+  lemma for the five variants of the example. The sixth (from 06:00Z)
+  verified the example lemmas alone, split one per variant, and was
+  stopped at the harness's 30-minute limit with two of them out of
+  rlimit, `described` of the example being unfolded in each. The seventh
+  (06:32Z to 06:38Z), with the example behind the opaque `ex_model`: 7
+  verified and 3 errors, each a node whose variant (`Split` or
+  `TabGroup`) the facts lemma did not state, so `renumber_node` could
+  not be read. The eighth (06:38Z to 06:42Z): 10 verified and 0 errors.
+  `just fmt` from 06:41Z to 06:46Z, then three failed runs of the erased
+  build's clippy and a fourth that passed, none of them a proof. The
+  first `just quick` (06:46Z to 06:47Z) stopped in `clippy-root` on 19
+  warnings in the new exec code: `&Vec` parameters (now slices),
+  single-letter bindings, `np` used only in proofs (now ghost), a
+  `match` that `matches!` says better, a hand-written `map`,
+  `np = np + 1` and a redundant field name. Clippy alone, run by hand
+  with warnings denied (06:50Z to 06:51Z): 2 warnings, the trace from
+  `close_victims` unused outside proofs (it now returns `Ghost`) and a
+  one-arm `match` on a refusal (now proved unreachable in a proof
+  block). Clippy again (06:52Z to 06:53Z): `Ghost` cannot be a pattern
+  in the erased build, so the result is bound whole and read in ghost
+  lets. Clippy again (to 06:58Z): clean. `just fmt` and `just quick`
+  from 06:59Z to 07:16Z: every stage passed, the gate on `kyubi-core`
+  3905 verified and 0 errors. Its log showed two redundant paths
+  (`super::repair::lemma_links_ok`) in the new lemmas, which Verus warns
+  of and does not refuse; they were shortened, and `just fmt` and
+  `just quick` from 07:17Z to 07:28Z passed every stage again, 3905
+  verified and 0 errors. After the rebase onto `origin/master`, which
+  brought LT-52 and the attachment proofs, `just quick` from 07:30Z to
+  07:39Z passed every stage on the rebased tip, the gate on `kyubi-core`
+  3978 verified and 0 errors.
+- **Exec bugs a failed proof exposed**: none. The failing bodies were
+  the stub and the empty lemmas, which is what the change was for.
+- **Second statements**: as the specifier's entry lists them; all are
+  now proved.
+- **Mutants**: planned, not run by the prover (D84). The specifier's
+  plan in the entry "Workspace and layout tree (a workspace as its
+  description), not verified" stands as it is.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none. No `assume`, `admit` or
+  `external_body`, and nothing in `trusted.rs`.
+- **Spec review**: no specification function, `requires` or `ensures` of
+  the frozen spec changed, and no contract of an existing function. The
+  two lemmas in `arena.rs` are new. Not reviewed by a person.
+- **Upgrade breakage**: none.
+- **Second check**: none yet; the independent test of the item of
+  [TODO.md](../TODO.md) is still open.
+- **Left unverified**: as in the specifier's entry: `kyubi-ui` does not
+  call `describe` yet, and the readings a call would build in wait on
+  [Q307](open-questions.md#for-the-user).
+- **Notes**: `describe` copies the arena once and closes each preview on
+  the copy, so its cost is that of the closes plus a scan of the tables
+  per reference written: the number of steps grows with the panels times
+  the nodes, as `find_node` and `find_panel` walk a table.
