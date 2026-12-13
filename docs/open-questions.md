@@ -693,6 +693,26 @@ document in brackets at the end of an entry is the one that raised it.
   then. A change of AT-5's table for the verus-specifier
   ([D80](architecture.md#decision-records)).
 
+  *Read on 2026-12-12 by the verus-specifier (plan task 4S2); AT-5 is
+  not changed.* Element X's two clients send two texts. Both carry the
+  poll start's event ID and neither names the top answer. Element X iOS,
+  `ElementX/Sources/Services/Polls/PollInteractionHandler.swift`, line
+  29, at commit `2ddef9ad2682154e42ea4d63fa4178905fadc82f` (the head of
+  `element-hq/element-x-ios` on 2026-12-11; the file last changed in
+  `30e4e63`, 2026-06-22), passes to `endPoll` the text
+  `"The poll with event id: \(pollStartID) has ended"`, without a full
+  stop. Element X Android,
+  `features/poll/impl/src/main/kotlin/io/element/android/features/poll/impl/actions/DefaultEndPollAction.kt`,
+  line 26, at commit `ecec98d33b7786b41c9bba420da893f431036f67` (the
+  head of `element-hq/element-x-android` on 2026-12-11; the file last
+  changed in `eb31505`, 2025-11-10), passes
+  `"The poll with event id: $pollStartId has ended."`, with one;
+  `EventId` there is a value class whose `toString()` is the ID. Both
+  were read through GitHub's API. So "what Element X sends" is two
+  texts, and either needs the event ID in the text, which the core's
+  `Generated::PollEnd` does not carry. The constant stays, and which
+  text kyubi sends is [Q298](#for-the-user).
+
 - **Q141. May the user confirm an attachment whose re-parse failed?**
   AT-6 ([verification.md §17](verification.md#17-attachment-decisions))
   says a permit is issued exactly when the re-parse succeeded and the
@@ -2034,6 +2054,69 @@ document in brackets at the end of an entry is the one that raised it.
   (5) A wait that is over while sync is not running is spent. (6) A room
   of many failed polls sends one request a poll within the 30 seconds;
   the core sets no cap. [verification.md, features-and-mscs.md]
+
+- **Q296. Are the replacements `saved_name` makes the ones wanted?** The
+  owner's answer to Q162 (D80) has the core clean an offered file name
+  and leaves the exact replacements to the verus-specifier. The
+  specification of 2026-12-13
+  ([verification.md §17](verification.md#17-attachment-decisions), AT-26
+  to AT-29) makes these choices. A path separator, a colon and a control
+  character each become `_`. The embeddings U+202A to U+202C are removed
+  with the overrides and the isolates; the marks U+200E, U+200F and
+  U+061C stay. The characters `< > " | ? *`, which Windows refuses in a
+  name, stay for the save dialog to report. A reserved device name,
+  judged before its first full stop as Microsoft's naming page has it,
+  with `COM¹` to `COM³` and `LPT¹` to `LPT³` and without `COM0`, gets a
+  `_` in front (`_NUL.txt`). A name of more than 240 bytes of UTF-8 is
+  cut to 240, between two characters, keeping its last extension when
+  that has at most 16 bytes, so that the saved name never exceeds 255
+  bytes. And AT-18's "nothing is taken away from the offered name" now
+  holds only of a name that needs none of this. Confirm, or name the
+  replacement, the characters, the fix for a device name or the bound to
+  change. [verification.md, privacy-and-security.md]
+
+- **Q297. Is the JFIF header the only benign part, and are its other
+  readings right?** The owner's answer to Q187 (D80) has "a benign
+  header, such as the JFIF `APP0` segment" not be a finding and leaves
+  the list of benign parts to the verus-specifier. The specification of
+  2026-12-12
+  ([verification.md §17](verification.md#17-attachment-decisions), AT-24
+  and AT-25) names one: a JPEG's JFIF header without a thumbnail, of
+  exactly 14 bytes, whatever its version and pixel density. Nothing in a
+  PNG, a WebP or a GIF file is benign; a PNG's `pHYs`, which holds the
+  same density, stays a finding because the design names it among what
+  is dropped. Only the first such header of a file passes, and none
+  after the end of the image. A strip and a re-encode still drop the
+  header (AT-11 is unchanged). Confirm the list of one, or name the
+  parts to add; and say whether the density, which tells 72, 96 and 300
+  dots an inch apart and so hints at the program that wrote the file,
+  may pass unasked. The answer also has the re-encode run the JPEG keep
+  list over the encoder's output; whether a list is run over the
+  re-encoder's other output as well (PNG as AT-22 stands, lossless WebP
+  since D85) is left to `kyubi-media` and not built into the core.
+  [verification.md, privacy-and-security.md]
+
+- **Q298. Which of Element X's two poll-end texts does kyubi send?** The
+  owner's answer to Q140 has kyubi send what Element X sends for a
+  poll's end. Read on 2026-12-12 (Q140 names the files and commits):
+  Element X iOS sends
+  `The poll with event id: <the poll start's event ID> has ended`, and
+  Element X Android the same text with a full stop at its end. Neither
+  names the top answer. Three things are the owner's. Which of the two
+  kyubi sends: they differ by the full stop alone, so each choice makes
+  kyubi's poll ends read like one client's and unlike the other's.
+  Whether the event ID in the text is wanted: it repeats what the end
+  event's relation already says, in a field every client shows as
+  fallback text. And whether to follow a client when the two disagree,
+  or to wait until they agree. The change is to AT-5's table
+  ([verification.md §17](verification.md#17-attachment-decisions)) and
+  to its contract: `Generated::PollEnd` would carry the poll start's
+  event ID as text, and its one caller in `kyubi-matrix`
+  (`account/polls.rs`) would pass it. Since that caller is live, a
+  choice frozen in the core would become what kyubi sends once it is
+  proved; it was not frozen on a guess, and the constant
+  `The poll has ended.`, which matches neither client, stays until this
+  is answered. [verification.md, privacy-and-security.md]
 
 - **Q300. Should ffmpeg read a video from a private temporary file, as
   it reads HEIC?** The design has ffmpeg strip MP4 and `QuickTime` video

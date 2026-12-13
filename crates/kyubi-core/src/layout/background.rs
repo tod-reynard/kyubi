@@ -22,9 +22,11 @@
 //!
 //! No panel opens it, so it follows no target link and makes no mark. It
 //! stands behind the profile check of LT-44, as [`Layout::open_within`]
-//! does. `background_plan` is the decision, a spec function of the
-//! workspace, the facts and the registry's rows; `background_contract`
-//! says what carrying it out leaves.
+//! does, and since LT-52 it asks the workspace's own profile (LT-48), as
+//! the other checked edits do (LT-49): the shell hands it no profile.
+//! `background_plan` is the decision, a spec function of the workspace,
+//! the facts and the registry's rows; `background_contract` says what
+//! carrying it out leaves.
 #[cfg(verus_only)]
 use super::account::*;
 #[cfg(verus_only)]
@@ -49,7 +51,7 @@ use super::util::get;
 use super::util::*;
 #[cfg(verus_only)]
 use super::*;
-use super::{AccountHome, ClosedPanel, Layout, NodeId, PanelFacts, PanelId, ProfileRef, admits};
+use super::{AccountHome, ClosedPanel, Layout, NodeId, PanelFacts, PanelId, admits};
 use vstd::prelude::*;
 
 verus! {
@@ -58,7 +60,7 @@ verus! {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum BackgroundError {
     /// The panel is bound to an account that is not at home in the
-    /// window's profile (D37).
+    /// workspace's profile (D37, D79).
     OtherProfile,
     /// The facts are a start panel's.
     StartPanel,
@@ -83,9 +85,10 @@ pub ghost enum BackgroundPlan {
     Replace(NodeId),
 }
 
-/// LT-47. What `open_background(facts, homes, window)` does in workspace
-/// `w`, in this order. A panel that is not admitted in the window's profile
-/// is refused before anything else (LT-44), and so are a start panel's
+/// LT-47, LT-52. What `open_background(facts, homes)` does in workspace
+/// `w`, in this order. A panel that is not admitted in the workspace's own
+/// profile, `w.profile` (LT-48), is refused before anything else (LT-44),
+/// and so are a start panel's
 /// facts. A context that is open is left as it is (LT-19 names the panel).
 /// Otherwise a panel is made in the centre's most recently focused tab
 /// group: in the start panel's place when the group holds it and is not
@@ -96,11 +99,10 @@ pub open spec fn background_plan(
     w: WorkspaceModel,
     facts: PanelFacts,
     homes: Seq<AccountHome>,
-    window: ProfileRef,
 ) -> BackgroundPlan {
     let m = w.now;
     let g = default_group(m);
-    if !spec_admits(homes, window, facts.accounts) {
+    if !spec_admits(homes, w.profile, facts.accounts) {
         BackgroundPlan::Refuse(BackgroundError::OtherProfile)
     } else if facts.role is Start {
         BackgroundPlan::Refuse(BackgroundError::StartPanel)
@@ -170,7 +172,7 @@ pub open spec fn background_replaced(
     LayoutModel { links: repaired_links(trees, m.links, None, None, false), ..trees }
 }
 
-/// LT-47. What `open_background(facts, homes, window)` leaves of workspace
+/// LT-47. What `open_background(facts, homes)` leaves of workspace
 /// `w` when it answers `r`: `w2`. A refusal and a context that is open
 /// change nothing. A panel that is made takes the next panel ID, and the
 /// edit is recorded as every edit that changes the panel set is (LT-36):
@@ -182,10 +184,9 @@ pub open spec fn background_contract(
     w2: WorkspaceModel,
     facts: PanelFacts,
     homes: Seq<AccountHome>,
-    window: ProfileRef,
     r: Result<PanelId, BackgroundError>,
 ) -> bool {
-    match background_plan(w, facts, homes, window) {
+    match background_plan(w, facts, homes) {
         BackgroundPlan::Refuse(e) => r == Err::<PanelId, BackgroundError>(e) && w2 == w,
         BackgroundPlan::Shown(q) => r == Ok::<PanelId, BackgroundError>(q) && w2 == w,
         BackgroundPlan::Tab(g) => r matches Ok(p) && (p.spec_raw() == w.next_panel && w2 == pushed(
@@ -199,11 +200,19 @@ pub open spec fn background_contract(
     }
 }
 
+/// LT-52. The answer of a background open is the profile's refusal.
+pub open spec fn is_background_other_profile(r: Result<PanelId, BackgroundError>) -> bool {
+    match r {
+        Err(BackgroundError::OtherProfile) => true,
+        _ => false,
+    }
+}
+
 impl Layout {
-    /// Opens the context of `facts` in a window of profile `window` without
-    /// moving focus, and returns the panel that shows it: the one that
-    /// showed it already, or the one that was made. `homes` are the
-    /// registry's rows, as [`admits`] reads them.
+    /// Opens the context of `facts` without moving focus, and returns the
+    /// panel that shows it: the one that showed it already, or the one
+    /// that was made. `homes` are the registry's rows, as [`admits`] reads
+    /// them. The profile asked about is the workspace's own (LT-52).
     ///
     /// LT-47: the focused group, the focused panel and its record, the zoom
     /// and the focus history are the same afterwards, whatever the answer.
@@ -220,19 +229,27 @@ impl Layout {
     /// # Errors
     ///
     /// `OtherProfile` when the panel is bound to an account that is not at
-    /// home in `window`, before any other refusal (LT-44); `StartPanel`
+    /// home in the workspace's profile, before any other refusal (LT-44,
+    /// LT-52); `StartPanel`
     /// when `facts` are a start panel's; and, for a context that is not
     /// open, `NoPlace` when the centre's most recently focused group holds
     /// the start panel and is focused, then `Exhausted` when the panel
     /// counter is spent. The workspace is unchanged (LT-2).
-    pub fn open_background(
-        &mut self,
-        facts: PanelFacts,
-        homes: &[AccountHome],
-        window: ProfileRef,
-    ) -> (r: Result<PanelId, BackgroundError>)
+    pub fn open_background(&mut self, facts: PanelFacts, homes: &[AccountHome]) -> (r: Result<
+        PanelId,
+        BackgroundError,
+    >)
         ensures
-            background_contract(old(self)@, final(self)@, facts, homes@, window, r),
+            background_contract(old(self)@, final(self)@, facts, homes@, r),
+            // LT-52. The workspace keeps its profile (LT-48), and the
+            // profile's refusal is the answer exactly when the facts are
+            // not admitted in it (the clause on `OtherProfile` below).
+            final(self)@.profile == old(self)@.profile,
+            is_background_other_profile(r) <==> !spec_admits(
+                homes@,
+                old(self)@.profile,
+                facts.accounts,
+            ),
             // LT-47 a second time, without the plan. Focus is where it
             // was: the focused group, the focused panel with its record,
             // the zoom and the focus history.
@@ -339,19 +356,19 @@ impl Layout {
             // Each refusal, exactly when.
             r == Err::<PanelId, BackgroundError>(BackgroundError::OtherProfile) <==> !spec_admits(
                 homes@,
-                window,
+                old(self)@.profile,
                 facts.accounts,
             ),
             r == Err::<PanelId, BackgroundError>(BackgroundError::StartPanel) <==> spec_admits(
                 homes@,
-                window,
+                old(self)@.profile,
                 facts.accounts,
             ) && facts.role is Start,
             // A context that is open is answered, and only then is the
             // panel answered one that was there.
             (r matches Ok(p) && old(self)@.now.info.contains_key(p)) <==> spec_admits(
                 homes@,
-                window,
+                old(self)@.profile,
                 facts.accounts,
             ) && facts.role !is Start && found(old(self)@.now, facts.context) is Some,
             r matches Ok(p) ==> (old(self)@.now.info.contains_key(p) ==> found(
@@ -360,7 +377,7 @@ impl Layout {
             ) == Some(p)),
             r == Err::<PanelId, BackgroundError>(BackgroundError::NoPlace) <==> {
                 let m = old(self)@.now;
-                &&& spec_admits(homes@, window, facts.accounts)
+                &&& spec_admits(homes@, old(self)@.profile, facts.accounts)
                 &&& facts.role !is Start
                 &&& found(m, facts.context) is None
                 &&& replaces_start(m, default_group(m))
@@ -368,7 +385,7 @@ impl Layout {
             },
             r == Err::<PanelId, BackgroundError>(BackgroundError::Exhausted) <==> {
                 let m = old(self)@.now;
-                &&& spec_admits(homes@, window, facts.accounts)
+                &&& spec_admits(homes@, old(self)@.profile, facts.accounts)
                 &&& facts.role !is Start
                 &&& found(m, facts.context) is None
                 &&& !(replaces_start(m, default_group(m)) && default_group(m) == m.focus)
@@ -380,7 +397,7 @@ impl Layout {
         }
         let ghost w = self@;
         let ghost m = self@.now;
-        if !admits(homes, window, facts.accounts) {
+        if !admits(homes, self.profile, facts.accounts) {
             return Err(BackgroundError::OtherProfile);
         }
         if is_start(facts.role) {
@@ -747,22 +764,21 @@ pub proof fn lemma_lt47_a_repeated_background_open_makes_nothing(
     w3: WorkspaceModel,
     facts: PanelFacts,
     homes: Seq<AccountHome>,
-    window: ProfileRef,
     r: Result<PanelId, BackgroundError>,
     again: Result<PanelId, BackgroundError>,
 )
     requires
         w.wf(),
         w2.wf(),
-        background_contract(w, w2, facts, homes, window, r),
+        background_contract(w, w2, facts, homes, r),
         r is Ok,
-        background_contract(w2, w3, facts, homes, window, again),
+        background_contract(w2, w3, facts, homes, again),
     ensures
         again == r,
         w3 == w2,
 {
     let m = w.now;
-    match background_plan(w, facts, homes, window) {
+    match background_plan(w, facts, homes) {
         BackgroundPlan::Tab(_) | BackgroundPlan::Replace(_) => {
             let p = r->Ok_0;
             lemma_found_none(m, facts.context);
@@ -782,19 +798,21 @@ pub proof fn lemma_lt47_a_background_open_keeps_a_window_to_its_profile(
     w2: WorkspaceModel,
     facts: PanelFacts,
     homes: Seq<AccountHome>,
-    window: ProfileRef,
     r: Result<PanelId, BackgroundError>,
 )
     requires
         w.wf(),
         w2.wf(),
-        background_contract(w, w2, facts, homes, window, r),
+        background_contract(w, w2, facts, homes, r),
     ensures
         forall|a: AcctRef| #[trigger] spec_names(w2, a) ==> spec_names(w, a) || bound_to(facts, a),
-        spec_confined(w, homes, window) ==> spec_confined(w2, homes, window),
+        // LT-52: the profile is the workspace's own and stays (LT-48), so
+        // a workspace within its profile (LT-51) still is.
+        w2.profile == w.profile,
+        spec_confined(w, homes, w.profile) ==> spec_confined(w2, homes, w2.profile),
 {
     let m = w.now;
-    match background_plan(w, facts, homes, window) {
+    match background_plan(w, facts, homes) {
         BackgroundPlan::Tab(_) | BackgroundPlan::Replace(_) => {
             let p = r->Ok_0;
             let m2 = w2.now;
@@ -816,6 +834,80 @@ pub proof fn lemma_lt47_a_background_open_keeps_a_window_to_its_profile(
         },
         _ => {},
     }
+}
+
+/// LT-52. The profile a background open asks about is the workspace's own
+/// and nothing the caller hands it. The profile's refusal is the plan
+/// exactly when the facts are not admitted in `w.profile`. And of two
+/// workspaces that differ in their profile alone, each is asked about its
+/// own: the one whose profile does not admit the facts refuses them, and
+/// where both admit them the plan is the same.
+pub proof fn lemma_lt52_a_background_open_asks_the_workspaces_own_profile(
+    w: WorkspaceModel,
+    facts: PanelFacts,
+    homes: Seq<AccountHome>,
+    other: ProfileRef,
+)
+    ensures
+        background_plan(w, facts, homes) == BackgroundPlan::Refuse(BackgroundError::OtherProfile)
+            <==> !spec_admits(homes, w.profile, facts.accounts),
+        ({
+            let moved = WorkspaceModel { profile: other, ..w };
+            &&& !spec_admits(homes, other, facts.accounts) ==> background_plan(moved, facts, homes)
+                == BackgroundPlan::Refuse(BackgroundError::OtherProfile)
+            &&& spec_admits(homes, other, facts.accounts) && spec_admits(
+                homes,
+                w.profile,
+                facts.accounts,
+            ) ==> background_plan(moved, facts, homes) == background_plan(w, facts, homes)
+        }),
+{
+}
+
+/// LT-52 in values. Account `a` is at home in profile `p` and account `b`
+/// in profile `q`. A background open of a panel bound to `a` is refused
+/// with `OtherProfile` and changes nothing in a workspace of profile `q`,
+/// whatever else is true of the workspace, and is not refused for the
+/// profile in a workspace of profile `p`. A panel that spans all accounts,
+/// or names none, is never refused for the profile.
+pub proof fn lemma_lt52_which_workspace_refuses_in_values(
+    w: WorkspaceModel,
+    w2: WorkspaceModel,
+    facts: PanelFacts,
+    r: Result<PanelId, BackgroundError>,
+    a: AcctRef,
+    b: AcctRef,
+    p: ProfileRef,
+    q: ProfileRef,
+)
+    requires
+        a != b,
+        p != q,
+        background_contract(
+            w,
+            w2,
+            facts,
+            seq![AccountHome { account: a, profile: p }, AccountHome { account: b, profile: q }],
+            r,
+        ),
+    ensures
+        facts.accounts == PanelAccounts::One(a) && w.profile == q ==> r == Err::<
+            PanelId,
+            BackgroundError,
+        >(BackgroundError::OtherProfile) && w2 == w,
+        facts.accounts == PanelAccounts::One(a) && w.profile == p ==> r != Err::<
+            PanelId,
+            BackgroundError,
+        >(BackgroundError::OtherProfile),
+        facts.accounts == PanelAccounts::One(b) && w.profile == p ==> r == Err::<
+            PanelId,
+            BackgroundError,
+        >(BackgroundError::OtherProfile) && w2 == w,
+        facts.accounts is All || facts.accounts is NoAccount ==> r != Err::<
+            PanelId,
+            BackgroundError,
+        >(BackgroundError::OtherProfile),
+{
 }
 
 } // verus!

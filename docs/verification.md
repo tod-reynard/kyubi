@@ -102,7 +102,7 @@ attempt, successful or not, is recorded in
 
 | # | Component | Crate and module | Property IDs | Main guarantee |
 |---|---|---|---|---|
-| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-51 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified and proved on 2026-12-12, its readings confirmed by the owner the same day in [Q251](open-questions.md#for-the-user); the shell does not ask it yet) |
+| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-52 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified and proved on 2026-12-12, its readings confirmed by the owner the same day in [Q251](open-questions.md#for-the-user); the shell does not ask it yet; since LT-52, specified on 2026-12-12 for [D79](architecture.md#decision-records), it reads the workspace's own profile and takes none) |
 | 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-21 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)) |
 | 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-41 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does, and with the room's `key_pool.confirm` read as `allow` no action asks ([D80](architecture.md#decision-records)); under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit`; a row is taken up on its first sight in a run and never again; an account that starts, or whose key stream lagged, is asked for exactly the waiting rows it is a candidate for; a result stays exactly while a permit would still be issued to its decrypter; a row waits exactly while neither the account's own decryption nor the pool shows it, and the account's own decryption comes first; the pool is on only where `key_pool.enabled` was read as `true`; the selection rests on messages and undecryptable rows; an account whose access token the server rejected is never a candidate; one ask names the candidates in their order, each once, and ends when the row no longer waits or no candidate is left; when the pool turns on for a profile exactly the waiting rows of its accounts are asked again; a rejected token is forgotten only when the actor stops; a stopped requester loses exactly its own rows ([D46](architecture.md#decision-records)) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-15 | Accepted exactly when the spec grammar holds; round-trip; a Matrix link names only identifiers that their own parsers accept, and a link kyubi writes reads back as what it was written from; both writers write an identifier with the encoding ruma's writers use ([D23](architecture.md#decision-records)) |
@@ -118,7 +118,7 @@ attempt, successful or not, is recorded in
 | 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-22 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the pinned tab and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it; a tab whose space is gone gives way to the pinned tab, and not while the list of spaces is only being replaced, through which the tab strip keeps the tabs it draws; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)); an add also makes the space the child room's canonical parent only when the user asked for it and the account may send `m.space.parent` there, under a `SpaceAddPermit` that names it ([D81](architecture.md#decision-records)) |
 | 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-22 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order; the keymap's conflict checker reports exactly the clashes, overrides, ambiguities, bindings reachable in text and bindings no view handles that the matcher's answers show, each with the severity of the design's table; a keystroke is reported as reserved by the operating system exactly when a table of each system's chords holds it (KT-20 to KT-22, a proposed table, specified and proved 2026-12-12) |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-8 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded |
-| 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-23 and AT-32 (AT-22 superseded by AT-32) | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory; an item kyubi cannot clean is asked about or refused, never sent silently with what its parse found; a stripped image keeps only the parts on its format's keep list and nothing after its end; the one EXIF block kyubi writes holds the orientation alone; the name a save dialog offers for an inbound file takes its extension from the sniffed type and is never one the shell interprets; a re-encoded image has no side above `privacy.attachments.max_dimension` unless original quality is asked for, its short edge is the nearest whole pixel (AT-20, AT-21 and AT-23, specified and proved on 2026-12-12), and it is written as lossless WebP exactly when a pixel of it is transparent and as JPEG otherwise (AT-32, specified and proved on 2026-12-13); `kyubi-media` does not ask them yet |
+| 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-25 and AT-32 (AT-22 superseded by AT-32) | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory; an item kyubi cannot clean is asked about or refused, never sent silently with what its parse found; a stripped image keeps only the parts on its format's keep list and nothing after its end; the one EXIF block kyubi writes holds the orientation alone; the name a save dialog offers for an inbound file takes its extension from the sniffed type and is never one the shell interprets; a re-encoded image has no side above `privacy.attachments.max_dimension` unless original quality is asked for, its short edge is the nearest whole pixel (AT-20, AT-21 and AT-23, specified and proved on 2026-12-12), and it is written as lossless WebP exactly when a pixel of it is transparent and as JPEG otherwise (AT-32, specified and proved on 2026-12-13); `kyubi-media` does not ask them yet; a JPEG's JFIF header without a thumbnail is the one benign part, and the findings among an image's parts are those a strip leaves out but for the first benign one (AT-24 and AT-25, specified on 2026-12-12 for [D80](architecture.md#decision-records), not proved); the saved name also holds no separator, colon, control character or bidirectional control, is no reserved device name and has at most 255 bytes (AT-26 to AT-29, specified on 2026-12-13 for D80, not proved) |
 | 18 | Account state | `kyubi-core::account_state` | AS-1 to AS-15 | An `UnknownToken` error always ends in a state that neither syncs nor sends, soft only when the server said so; a signed-out account stays signed out, and no sync report starts an account that does not sync or send; only the user's unlock, resume or login starts an account that does not sync or send; a `tor` account whose bridge is down is in no state that reaches the network, and no other account waits for Tor; a paused account sends nothing; an account keeps its store through a login only after a soft sign-out answered with the same device |
 | 19 | Data root and automation gate | `kyubi-core::dirs` | DR-1 to DR-4, AG-1 to AG-8 | An override always shows the portable indicator, the environment never redirects a release build, the automation endpoint never starts outside an isolated harness root, and it shows text, log values, pixels or the OS accessibility tree in clear only under a `RevealPermit`, issued only while every account the session holds is on the harness allowlist |
 | 20 | Storage decisions | `kyubi-core::storage` | ST-1 to ST-17 | ACLs are accepted only when owner-only, and a Unix mode only when neither the group nor everyone else has a permission bit; secrets go to the fixture store exactly under the harness and never beside the OS keyring; a fresh state key never silently drops a registry; one removal runs at a time, for one account, in a fixed order with the secrets first among the deletions and the registry entry last, a failed step ends it, and "Remove account" does not begin with the keys at stake unless the user confirmed ([D11](architecture.md#decision-records)) |
@@ -375,7 +375,7 @@ existing one:
 |---|---|---|
 | Regions, links, previews, collapsed groups, what each group draws, where an opened panel lands, the closed-panel list, the jump list, layout undo and the layout loaders | [1. Workspace and layout tree](#1-workspace-and-layout-tree), LT-13 to LT-37 | [D17](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#the-layout-tree) |
 | Whether a panel may be in a window of a profile, from the registry's rows; the edits and the loaders that ask first | [1. Workspace and layout tree](#1-workspace-and-layout-tree), LT-44 to LT-46 and LT-48 to LT-51 | [D37, D79](architecture.md#decision-records) |
-| Where a panel lands that the app opens without the user's action, and that focus stays where it is | [1. Workspace and layout tree](#1-workspace-and-layout-tree), LT-47 | [ui-and-keyboard.md](ui-and-keyboard.md#focus-rules), [accounts-and-crypto.md](accounts-and-crypto.md#verification) |
+| Where a panel lands that the app opens without the user's action, and that focus stays where it is | [1. Workspace and layout tree](#1-workspace-and-layout-tree), LT-47 and LT-52 | [ui-and-keyboard.md](ui-and-keyboard.md#focus-rules), [accounts-and-crypto.md](accounts-and-crypto.md#verification) |
 | The directional focus target, its edge step into an adjacent region, and reading order | folded into the layout tree, LT-8 and LT-21 | [ui-and-keyboard.md](ui-and-keyboard.md#directional-focus) |
 | The window's profile, the profile chain, condition facts, the `m.media_preview_config` meet, the values expected after an edit, the settings-sync merge, `permits` and `nonempty_scopes` | [2. Settings resolver](#2-settings-resolver), SR-14 to SR-21 | [configuration.md](configuration.md#properties-verificationmd-proves) |
 | Which rows the key pool takes, which accounts it asks, whether a pooled result is shown, whether an action on a pooled row needs confirmation, how a backup is downloaded, and which waiting rows are asked again; the coordinator's choices: which sight of a row takes it up, which rows are asked again when an account starts, a key stream lags or the pool turns on, whether a result stays, how a row stands between the account's own decryption and the pool's, what an unread setting counts as, which rows the selection rests on, and which actor counts as signed in and unlocked; the coordinator's bookkeeping: which candidate one ask names next and when it ends, which rows are asked again when the pool turns on, what a seat taken, a rejected token and a stop do to what the pool knows of an actor, and which rows a stopped requester loses; whether the room's `key_pool.confirm` leaves the asking on | [3. Key-pool policy](#3-key-pool-policy), KS-17 to KS-41 | [accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool), [D46](architecture.md#decision-records) |
@@ -390,7 +390,7 @@ existing one:
 | Which-key entries and hint labels | [15. Keyboard tools](#15-keyboard-tools) | [ui-and-keyboard.md](ui-and-keyboard.md#keyboard-tools-which-key-palette-switcher-hints) |
 | The keymap's conflict findings and their severities | [15. Keyboard tools](#15-keyboard-tools), KT-12 to KT-18 | [ui-and-keyboard.md](ui-and-keyboard.md#conflict-detection) |
 | The rich-text sanitizer's allowlist and limits | [16. Rich-text sanitizer](#16-rich-text-sanitizer) | [ui-and-keyboard.md](ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model) |
-| Neutral attachment names, `body` and `filename`, fixed-language generated text, the attachment send permit; what is done with an attachment (re-encode, strip, leave as it is, ask, refuse), which segments, chunks and blocks of a stripped image are kept, the flags of a stripped WebP file, the orientation transform and the orientation block kyubi writes; the name the save dialog offers for an inbound file; the size a re-encoded image is scaled to and the format it is written in | [17. Attachment decisions](#17-attachment-decisions) | [privacy-and-security.md](privacy-and-security.md#core-and-shell) |
+| Neutral attachment names, `body` and `filename`, fixed-language generated text, the attachment send permit; what is done with an attachment (re-encode, strip, leave as it is, ask, refuse), which segments, chunks and blocks of a stripped image are kept, the flags of a stripped WebP file, the orientation transform and the orientation block kyubi writes; the name the save dialog offers for an inbound file; the size a re-encoded image is scaled to and the format it is written in; which parts of an image are benign and which are findings | [17. Attachment decisions](#17-attachment-decisions) | [privacy-and-security.md](privacy-and-security.md#core-and-shell) |
 | The account actor's state: where it starts, and what a report of the sync service, an `UnknownToken` error and the actor's shutdown make of it; where a restored account starts, and what an unlock, a report of the Tor bridge, a pause, a resume, the server's answer to the check of D13 and a login make of it; whether a login resumes the account or replaces its store | [18. Account state](#18-account-state) | [accounts-and-crypto.md](accounts-and-crypto.md#states), [Token refresh and server-side sign-out](accounts-and-crypto.md#token-refresh-and-server-side-sign-out) |
 | Where a run's log filter comes from | [21. Log filter source](#21-log-filter-source) | [architecture.md, D34](architecture.md#decision-records) |
 | Whether the removal of an account begins, which step it takes next and in which order, what a failed step does to it, and the `RemovalTicket` | [20. Storage decisions](#20-storage-decisions), ST-13 to ST-17 | [accounts-and-crypto.md](accounts-and-crypto.md#removing-an-account), [D11](architecture.md#decision-records) |
@@ -2255,13 +2255,18 @@ impl Layout {
 `background_contract` says what the edit leaves for each case of
 `background_plan`, the decision; the other clauses say the same without
 it. `homes` and `window` are LT-44's: the registry's rows and the
-profile of this workspace's window.
+profile of this workspace's window. Since LT-52, below, the edit takes
+no `window`: the sketch above is the edit as it was proved on
+2026-12-12, and LT-52's is the edit as it stands.
 
-- LT-47. A background open. `open_background(facts, homes, window)`
-  opens the context of `facts` and leaves focus where it is: afterwards
-  the focused group, the focused panel and what the layout records of
-  it, the zoom and the focus history are what they were, whatever it
-  answers. It decides in this order.
+- LT-47. A background open. *Superseded in part on 2026-12-12 by LT-52:*
+  the edit takes no `window`, and where this property says `window` the
+  profile is the workspace's own. The rest stands.
+  `open_background(facts, homes, window)` opens the context of `facts`
+  and leaves focus where it is: afterwards the focused group, the
+  focused panel and what the layout records of it, the zoom and the
+  focus history are what they were, whatever it answers. It decides in
+  this order.
   - Facts that are not admitted in `window` (LT-44) are refused with
     `OtherProfile`, before any other refusal and also when the context
     is open.
@@ -2319,6 +2324,65 @@ profile of this workspace's window.
   `lemma_lt47_a_background_open_keeps_a_window_to_its_profile` (LT-45
   for this edit: it names no account but the one its facts are bound to,
   and a confined workspace stays confined).
+
+- LT-52. A background open asks the workspace's own profile (added
+  2026-12-12 for the owner's answer to
+  [Q195](open-questions.md#for-the-user),
+  [D79](architecture.md#decision-records); it supersedes LT-47's
+  `window`; specified and frozen by the verus-specifier, ledger entry
+  "Workspace and layout tree (a background open reads the workspace's
+  profile)"). `open_background(facts, homes)` takes no profile. It
+  decides as LT-47 has it, and the profile it asks about is the one the
+  workspace holds (LT-48): facts that are not admitted in the
+  workspace's own profile (LT-44) are refused with `OtherProfile`,
+  before any other refusal and also when the context is open, and facts
+  that are admitted there are never refused for the profile. The
+  workspace's profile is the same afterwards, whatever the answer. So a
+  caller cannot ask about another profile than the window's, and the
+  edit stands with the checked edits of LT-49.
+
+  *Sketch:*
+
+  ```rust
+  impl Layout {
+      pub fn open_background(&mut self, facts: PanelFacts, homes: &[AccountHome])
+          -> (r: Result<PanelId, BackgroundError>)
+          ensures background_contract(old(self)@, final(self)@, facts, homes@, r),
+                  final(self)@.profile == old(self)@.profile,
+                  is_background_other_profile(r)
+                      <==> !spec_admits(homes@, old(self)@.profile, facts.accounts);
+                  // and every clause LT-47 names, with old(self)@.profile for `window`
+  }
+  ```
+
+  Stated a second time by the two literal clauses of the sketch, which
+  do not go through `background_plan` (the form the checked edits of
+  LT-49 hold), and by three lemmas.
+  `lemma_lt52_a_background_open_asks_the_workspaces_own_profile`: the
+  plan is the profile's refusal exactly when the facts are not admitted
+  in the workspace's profile, and of two workspaces that differ in their
+  profile alone each is asked about its own.
+  `lemma_lt52_which_workspace_refuses_in_values`: with one account at
+  home in each of two profiles, a panel bound to the first is refused
+  and nothing changes in a workspace of the second's profile, is not
+  refused for the profile in a workspace of its own, and a panel that
+  spans all accounts or names none is never refused for the profile.
+  `lemma_lt47_a_background_open_keeps_a_window_to_its_profile`, as
+  restated: the profile stays, and a workspace within its profile
+  (LT-51) is still within it after the edit.
+
+  The change verifies as committed, as `open_within`'s did with LT-48:
+  the body reads `self.profile` where it read `window`, one token, and
+  the proofs of LT-47 carry over; the two new lemmas verify with empty
+  bodies. That is the specifier's focused run of `layout::background`
+  (16 verified, 0 errors), not the gate. Planned mutants are in the
+  ledger entry; none has been run. No reading was needed: D79 names the
+  rule and LT-48 the profile.
+
+**When the shell asks** (LT-52). As for LT-47, below, without the
+window's profile: the shell hands the facts and the registry's rows as
+they are at the call. An event for an account that has left the
+workspace's profile is refused as before.
 
 **When the shell asks** (LT-47). Once for an event the user did not make
 that is to show a panel, today an arriving verification request, in the
@@ -8488,6 +8552,23 @@ sent under.
 - AT-8. Determinism and totality. Every function never panics and
   depends only on its inputs.
 
+**A poll end's text (read 2026-12-12; AT-5 is not changed).** The
+owner's answer to [Q140](open-questions.md#for-the-user)
+([D80](architecture.md#decision-records)) has AT-5's table match what
+Element X sends for a poll's end, once its source was read. It was read,
+and it gives two texts: Element X iOS sends
+`The poll with event id: <event ID> has ended`, and Element X Android
+the same with a full stop; Q140 names the files, the commits and the
+date. Neither names the top answer, and both hold the poll start's event
+ID, which `Generated::PollEnd` does not carry. The table keeps
+`The poll has ended.`: choosing between the two, and putting an event ID
+into the text, is the owner's ([Q298](open-questions.md#for-the-user)),
+and `generated_text` has a caller, so a choice frozen here would be sent
+once proved. The change, when it comes, gives `PollEnd` the event ID as
+text, adds a row to AT-5's table in
+[privacy-and-security.md](privacy-and-security.md#file-names-bodies-and-generated-text)
+and changes the call in `kyubi-matrix`'s `account/polls.rs`.
+
 **The processing step (added 2026-12-07).** The rest of
 [privacy-and-security.md's table](privacy-and-security.md#core-and-shell)
 was specified on 2026-12-07 by the verus-specifier, in three submodules
@@ -8711,16 +8792,22 @@ pub fn saved_name(sniffed: Sniffed, offered: &str) -> (name: String)
 `sniffed` is the type sniffed from the file's bytes (AT-1's `Sniffed`),
 and `offered` the name the sender's event carries.
 
-- AT-18. The extension is the sniffed type's. For a type on AT-1's
-  allow-list the name ends in that type's extension: it is the offered
-  name when that already ends in it, in any ASCII case, and the offered
-  name with a full stop and the extension appended otherwise. Nothing is
-  taken away from the offered name, so the user sees what the sender
-  called the file. An offered name that is empty once the dots and
-  spaces at its end are gone gives the neutral name of the sniffed type
-  (AT-1). For a type without an entry the name is the offered one, or
-  the offered one with `.bin` (AT-19).
-- AT-19. Never a name the shell interprets. A name is one the shell
+- AT-18. The extension is the sniffed type's.
+  *Superseded in part on 2026-12-13 by AT-27 to AT-29:* "the offered
+  name" is the offered name cleaned, cut and kept from being a device
+  name, and "nothing is taken away" holds only of a name that needs none
+  of the three. For a type on AT-1's allow-list the name ends in that
+  type's extension: it is the offered name when that already ends in it,
+  in any ASCII case, and the offered name with a full stop and the
+  extension appended otherwise. Nothing is taken away from the offered
+  name, so the user sees what the sender called the file. An offered
+  name that is empty once the dots and spaces at its end are gone gives
+  the neutral name of the sniffed type (AT-1). For a type without an
+  entry the name is the offered one, or the offered one with `.bin`
+  (AT-19).
+- AT-19. Never a name the shell interprets.
+  *Superseded in part on 2026-12-13 by AT-26:* the list is thirteen
+  extensions, these six and seven more. A name is one the shell
   interprets when, without the dots and spaces it ends in, it ends in
   `.lnk`, `.url`, `.library-ms`, `.searchconnector-ms`, `.scf` or
   `.desktop`, in any ASCII case. No answer of `saved_name` is such a
@@ -8748,7 +8835,160 @@ Readings made on 2026-12-07, for the owner to confirm:
 - Nothing else of the name is judged: a path separator, a control
   character, a right-to-left override, a reserved device name, the
   name's length. The save dialog shows the name, and the user picks the
-  place.
+  place. (Superseded on 2026-12-13 by AT-27 to AT-29, for the owner's
+  answer to Q162.)
+
+**The saved-file name cleaned (added 2026-12-13).** The owner's answer
+to [Q162](open-questions.md#for-the-user)
+([D80](architecture.md#decision-records)) adds seven extensions to
+AT-19's six and has the core clean the rest of the offered name: path
+separators and control characters are replaced, bidirectional override
+and isolate characters are removed, a reserved device name is changed so
+that it is no longer one, and the name is cut to a length the file
+systems allow, keeping its extension. "The exact replacements are the
+verus-specifier's to state": they are AT-26 to AT-29, specified and
+frozen (ledger entry "Attachment decisions (the saved-file name
+cleaned)"). They change `spec_saved_name` and add to `saved_name`'s
+`ensures`; its body is the one proved on 2026-12-07, so its obligations
+fail and AT-26 to AT-29 are **not proved**. Nothing calls `saved_name`
+yet.
+
+*Sketch (as specified):*
+
+```rust
+pub fn saved_name(sniffed: Sniffed, offered: &str) -> (name: String)
+    ensures name@ == spec_saved_name(sniffed, offered@),
+            !spec_shell_interpreted(encode_utf8(name@)),      // thirteen extensions
+            name@.len() > 0,
+            spec_trimmed(encode_utf8(name@)).len() > 0,       // not blank
+            sniffed.mime matches Some(mime) ==>
+                ends_folded(encode_utf8(name@), spec_dot_extension(mime)),
+            forall|k: int| 0 <= k < name@.len() ==> {
+                let c = name@[k];
+                &&& c != '/' &&& c != '\\' &&& c != ':'
+                &&& c as u32 >= 0x20 &&& !(0x7f <= c as u32 <= 0x9f)
+                &&& !(0x202a <= c as u32 <= 0x202e)
+                &&& !(0x2066 <= c as u32 <= 0x2069)
+            },
+            !spec_reserved(name@),
+            encode_utf8(name@).len() <= 255;
+```
+
+Every clause after the first is said of the answer itself, whatever was
+offered. `spec_saved_name` applies the rules in this order: the offered
+name is cleaned (AT-27) and cut (AT-29); a name that is then blank gives
+the neutral name (AT-18); any other is kept from being a device name
+(AT-28) and gets the sniffed type's extension (AT-18), or `.bin` (AT-19,
+AT-26).
+
+- AT-26. Thirteen extensions. A name is one the shell interprets when,
+  without the dots and spaces it ends in, it ends in one of AT-19's six
+  or in `.pif`, `.website`, `.theme`, `.search-ms`, `.appref-ms`,
+  `.webloc` or `.inetloc`, in any ASCII case. No answer of `saved_name`
+  is such a name, and a name of that kind for a type without an entry
+  gets `.bin` appended, as AT-19 has it for the six.
+- AT-27. Cleaning. The offered name is cleaned character by character
+  and in order. A bidirectional control is left out: U+202A to U+202E
+  (the embeddings, their pop and the overrides) and U+2066 to U+2069
+  (the isolates and their pop). A path separator (`/`, `\`), a colon and
+  a control character (U+0000 to U+001F, U+007F to U+009F) become `_`.
+  Every other character stays. So no answer of `saved_name` holds a
+  separator, a colon, a control character or a bidirectional control,
+  whatever was offered; a name behind a right-to-left override is shown
+  in the order it is stored in; and a name of plain characters is not
+  changed by the cleaning.
+- AT-28. No reserved device name. A name is a reserved device name of
+  Windows when what stands before its first full stop, without the
+  spaces that end it, is `CON`, `PRN`, `AUX` or `NUL`, or `COM` or `LPT`
+  and one of the digits `1` to `9` or the superscript digits one, two
+  and three (U+00B9, U+00B2, U+00B3), in any ASCII case: `NUL`,
+  `nul.txt`, `NUL.tar.gz`, `CON .txt` and `COM¹` are, `COM0`, `COM10`,
+  `CONSOLE` and `_CON` are not. Such a name gets a `_` before it. No
+  answer of `saved_name` is a reserved name.
+- AT-29. The length. A cleaned name of more than 240 bytes of UTF-8 is
+  cut to at most 240. It keeps its extension, which is the name from its
+  last full stop on when that full stop is not its first character and
+  the extension with its full stop has at most 16 bytes, and before it
+  the longest beginning of the rest that fits, ending between two
+  characters. A name within 240 bytes is not cut. What the other rules
+  add is at most one `_`, a full stop and an extension of four bytes, so
+  no answer of `saved_name` has more than 255 bytes, the longest name of
+  the file systems kyubi runs on.
+
+Each is stated twice ([D77](architecture.md#decision-records)). In
+`saved_name`'s `ensures`, beside `spec_saved_name`: the clauses of the
+sketch, written over the answer's own characters and bytes. And by
+lemmas. AT-26: `lemma_at19_never_a_name_the_shell_interprets`, restated
+with the thirteen extensions as byte lists and what `.bin` is appended
+to. AT-27: `lemma_at27_cleaning` (which characters stay, as code points;
+a cleaned name holds only those and is never longer; a plain name is
+unchanged; cleaning two names and joining them is cleaning the joined
+name; one character alone) and `lemma_at27_cleaning_in_values` (six
+names, among them `gpj` behind a right-to-left override and a name with
+a left-to-right mark, which stays). AT-28:
+`lemma_at28_reserved_names_in_values` (twelve reserved names and ten
+that are not) and `lemma_at28_unreserved` (never reserved afterwards;
+unchanged when it was not; `_` and the name when it was; an extension
+changes nothing). AT-29: `lemma_at29_the_cut` (at most 240 bytes; a
+short name untouched; a cut name begins as the name did and ends in the
+extension kept; no longer beginning fits) and
+`lemma_at29_the_extension_kept` (what an extension is, without the
+recursion, and four values). AT-18 as it now stands:
+`lemma_at18_the_extension_is_the_sniffed_types`, restated over the name
+that was cleaned, cut and kept from being a device name, with the old
+conclusion for an offered name that needs none of the three.
+
+The reserved names and characters were read on 2026-12-12 in Microsoft's
+"Naming Files, Paths, and Namespaces"
+(<https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file>):
+the reserved characters `< > : " / \ | ? *`, the NUL character and the
+characters 1 to 31; the reserved names `CON`, `PRN`, `AUX`, `NUL`,
+`COM1` to `COM9`, `COM¹`, `COM²`, `COM³`, `LPT1` to `LPT9`, `LPT¹`,
+`LPT²`, `LPT³`, "also avoid these names followed immediately by an
+extension; for example, NUL.txt and NUL.tar.gz are both equivalent to
+NUL"; and that a name should not end in a space or a full stop. The
+seven extensions are the owner's list; that the shell interprets each
+was not checked.
+
+Readings made on 2026-12-13 for AT-26 to AT-29 where the answer was
+silent, for the owner to confirm
+([Q296](open-questions.md#for-the-user)):
+
+- **The replacement is `_`**, one for each character replaced, so the
+  name keeps its length and its shape.
+- **The colon is replaced with the separators.** On Windows it parts a
+  drive and an alternate data stream from a name, and on classic macOS
+  it was the separator. The answer names "path separators".
+- **`< > " | ? *` stay.** Windows refuses them in a name; the answer
+  does not name them, and the save dialog reports them. They are not a
+  way to write outside the folder the user picked.
+- **The embeddings are removed with the overrides.** The answer names
+  "bidirectional override and isolate characters"; U+202A to U+202C
+  reorder text as the overrides do. The marks U+200E, U+200F and U+061C
+  stay: they reorder nothing by themselves, and right-to-left names need
+  no control to be drawn right.
+- **A device name gets `_` in front.** `_NUL.txt` keeps the offered name
+  readable and its extension where it was.
+- **A device name is judged before its first full stop and without the
+  spaces that end that part**, as Microsoft's page has it for
+  `NUL.tar.gz`; the superscript digits count; `COM0` and `LPT0` are not
+  reserved on that page and are not here. `CONIN$` and `CONOUT$` are not
+  on it either and are left.
+- **The cut is at 240 bytes of UTF-8**, not at 255: what the rules add
+  afterwards then always fits, and one number serves every file system.
+  NTFS counts 255 UTF-16 units, which a name of 255 UTF-8 bytes never
+  exceeds.
+- **The extension a cut keeps is the last one, of at most 16 bytes with
+  its full stop.** `archive.tar.gz` keeps `.gz`; a longer "extension" is
+  taken for part of the name and cut with it.
+- **The order.** Cleaning comes first, so what the later rules judge is
+  the name as it will be saved. A name that is blank once cleaned and
+  cut gives the neutral name. The cut may end a name in a space or a
+  full stop, which Windows drops; AT-19's trimming already reads names
+  so, and no rule removes them.
+- **AT-18's "nothing is taken away" now holds of a name that needs no
+  cleaning**: one of plain characters, no device name and at most 240
+  bytes. Of any other, what is kept is the cleaned and cut name.
 
 **The size and the format of a re-encoded image** (added 2026-12-12,
 ledger entry "Attachment decisions (the size and the format of a
@@ -9043,6 +9283,153 @@ made on 2026-12-13 for AT-32, for the owner to confirm
   it is answered the shell encodes no JPEG without a quality that was
   read, and puts no number of its own in its place.
 
+**Which parts are findings (added 2026-12-12).** The owner's answer to
+[Q187](open-questions.md#for-the-user)
+([D80](architecture.md#decision-records)) keeps the allow-list reading
+of "what was found": `kyubi-media` lists as a finding every part of a
+JPEG, PNG, WebP or GIF image that a strip would leave out. It changes
+two things. The re-encode runs the JPEG keep list over what the encoder
+wrote, so kyubi's own output carries no dropped part. And a benign
+header is not a finding, so with stripping off a JPEG is not asked about
+for its JFIF segment alone. The list of benign parts, each with its
+reason, is the core's: the new submodule `attachment::found`, specified
+and frozen by the verus-specifier (ledger entry "Attachment decisions
+(which parts are findings)"). Its two functions are stubs,
+**not proved**, and nothing calls them.
+
+*Sketch (as specified):*
+
+```rust
+pub fn jpeg_benign(marker: u8, data: &[u8]) -> (benign: bool)
+    ensures benign == spec_jpeg_benign(marker, data@),
+            benign <==> marker == 0xe0 && data@.len() == 14
+                && data@[0] == 0x4a && data@[1] == 0x46 && data@[2] == 0x49
+                && data@[3] == 0x46 && data@[4] == 0x00
+                && data@[12] == 0x00 && data@[13] == 0x00,
+            benign ==> spec_jpeg_verdict(marker, data@) is Drop;
+
+pub fn found_places(verdicts: &[Verdict], benign: &[bool]) -> (found: Vec<usize>)
+    ensures found@.map_values(|i: usize| i as int)
+                == spec_found_places(verdicts@, benign@, verdicts@.len()),
+            forall|i: int| 0 <= i < verdicts@.len() ==>
+                ((exists|k: int| 0 <= k < found@.len() && found@[k] as int == i) <==> {
+                    ||| exists|j: int| 0 <= j < i && verdicts@[j] is End
+                    ||| (verdicts@[i] is Drop && !(i < benign@.len() && benign@[i]
+                        && forall|j: int| 0 <= j < i && j < benign@.len() ==> !benign@[j]))
+                }),
+            forall|k: int| 0 <= k < found@.len() ==> found@[k] < verdicts@.len(),
+            forall|a: int, b: int| 0 <= a < b < found@.len() ==> found@[a] < found@[b];
+```
+
+`marker` and `data` are a JPEG segment's marker code and its data
+without the two length bytes, as `jpeg_verdict` takes them (AT-11).
+`verdicts` are the verdicts on a file's parts in the file's order, as
+`kept_places` takes them (AT-15), and `benign` says of each part whether
+it is benign.
+
+- AT-24. The benign parts. One part is benign: a JPEG's JFIF header that
+  holds no thumbnail. `jpeg_benign` answers `true` exactly for an APP0
+  segment (`0xE0`) whose data is 14 bytes, begins with `JFIF` and a zero
+  byte, and ends in two zero bytes, the width and the height of the
+  thumbnail it does not hold. The reason: almost every JPEG carries it,
+  `image`'s encoder writes it first, and its seven other bytes are the
+  JFIF version, the unit of the pixel density and the two densities, and
+  nothing else. A JFIF header that holds a thumbnail, a JFXX extension,
+  the same bytes under another marker, a header cut short and every
+  other segment are not benign. No part of a PNG, a WebP or a GIF file
+  is benign, so there is no such function for them. Benign is not kept:
+  every benign segment is one AT-11 drops, and a strip leaves it out as
+  before.
+- AT-25. Which parts are findings. `found_places` names, by their places
+  and in the file's order, each once: the parts that stand after a part
+  that ends the file; and the parts the keep list drops, but for the
+  first part flagged benign. So at most one part of a file passes as
+  benign, a second JFIF header is a finding, and a benign part after the
+  end is one. A part a strip writes (AT-15) is never a finding. With
+  nothing flagged the findings are exactly the parts a strip leaves out,
+  which is the rule as it was. And the keep list over its own output
+  finds nothing: the parts `kept_places` names, taken as a file in their
+  order, hold no finding whatever is flagged. That is why kyubi's
+  re-encoded output passes the permit once `kyubi-media` runs the keep
+  list over what the encoder wrote. A list of flags shorter than the
+  list of verdicts flags none of the parts it does not reach, and flags
+  beyond the verdicts are not read. No precondition, no panic (AT-8).
+
+Each is stated twice ([D77](architecture.md#decision-records)). AT-24:
+`spec_jpeg_benign`, and beside it in `jpeg_benign`'s `ensures` the bytes
+written out one by one and that a benign segment is dropped;
+`lemma_at24_the_benign_header_in_values`, eight segments, among them the
+header `image` writes (version 1.2, 300 dots an inch), one of version
+1.1 with an aspect ratio, the header with a one-pixel thumbnail, a JFXX
+extension, the header's bytes under the EXIF marker and `Adobe`; and
+`lemma_at24_a_benign_segment_is_dropped`. AT-25: `spec_found_places`,
+and beside it in `found_places`'s `ensures` the rule part by part
+without the specification functions, the bound and the order;
+`lemma_at25_which_parts_are_findings` (the same over the spec function);
+`lemma_at25_findings_and_what_a_strip_writes` (never both written and a
+finding; with no flag, exactly what a strip leaves out; at most one part
+passed); `lemma_at25_the_keep_list_over_its_own_output_finds_nothing`;
+and `lemma_at25_findings_in_values`, a JPEG of six parts under four
+lists of flags and two shorter files.
+
+The header's layout was read on 2026-12-12 in the registry, in `image`
+0.25.10's `codecs/jpeg/encoder.rs`: `build_jfif_header` writes `JFIF`
+and a zero byte, the version `01 02`, the density unit, two 16-bit
+densities and two zero bytes, 14 bytes, as the first segment after the
+start of image; an APP1 or APP2 segment follows only when the caller set
+EXIF or an ICC profile. `png` 0.18.1's encoder writes `pHYs`, `eXIf` and
+`iCCP` only when the caller set them.
+
+**When the shell asks** (AT-24, AT-25). `kyubi-media` asks when it
+builds the inventory of a JPEG, PNG, WebP or GIF image, of the item as
+the user gave it and again of what the step produced: it lists the
+file's parts in order, asks the format's verdict for each, asks
+`jpeg_benign` for each segment of a JPEG and passes no flag for another
+format, and reports a finding for each place `found_places` answers,
+beside the kinds of the EXIF fields it reads. After a re-encode it
+writes the parts `kept_places` names of the encoder's output, and
+re-parses that. Both are functions of one parse, so no answer is stale;
+a parse that failed has no parts and is not asked about. Walked by hand:
+a JPEG with stripping off whose only dropped part is its JFIF header has
+no finding and is sent as it is (AT-9, AT-10); the same file with a
+comment is asked about for the comment alone; `image`'s output is the
+start of image, a JFIF header and coding segments, of which the keep
+list drops the header, so what is uploaded holds none. What the shell
+reports for a place (the finding's kind and ID, and whether each part or
+each kind is listed once) stays the shell's, and is the part of Q187
+that is still open.
+
+Readings made on 2026-12-12 for AT-24 and AT-25 where the answer was
+silent, for the owner to confirm
+([Q297](open-questions.md#for-the-user)):
+
+- **One part is benign.** The answer says "a benign header, such as the
+  JFIF `APP0` segment". No second part was found that almost every file
+  of its format carries and that tells nothing of the person, the place
+  or the device. A PNG's `pHYs` holds the same density, and the design
+  names it among what is dropped; it stays a finding, like `tIME`,
+  `iCCP` and a JPEG's comment and ICC profile.
+- **The header's seven other bytes are not read.** Any version, unit and
+  density pass. A density tells which program wrote the file (72, 96 or
+  300 dots an inch), which the encoder's tables tell too.
+- **A thumbnail is never benign**, also one of a single pixel, and
+  neither is a header that names a thumbnail's size and holds no bytes
+  for it.
+- **Only the first flagged part passes.** A file with two JFIF headers
+  is asked about for the second, so repeated headers cannot carry bytes
+  past the review.
+- **After the end nothing is benign.**
+- **Benign is "not a finding", not "kept".** AT-11 is as it was: a strip
+  and a re-encode still leave the header out.
+- **The flags are an argument.** `found_places` does not read the
+  segments, so that one function serves the four formats. That the flags
+  are `jpeg_benign`'s answers is the shell's.
+- **Which outputs the keep list is run over.** The answer names the JPEG
+  the re-encoder writes. The core's `kept_places` serves all four
+  formats; whether `kyubi-media` also runs a list over the re-encoder's
+  other output (PNG as AT-22 stands, lossless WebP since D85) is not
+  decided here.
+
 **Not proved.** That the sniffed type is right; that the independent
 parser finds everything the file holds (the reason it is independent of
 the writer); that the bytes `kyubi-media` uploads are the bytes it
@@ -9081,7 +9468,21 @@ that the type passed was sniffed from the file's own bytes; what the
 user then types over the name; that the operating system reads a name's
 extension as the rule does (the trimming of dots and spaces is
 Windows's, inferred and not tested); and every other way a name can
-mislead. For AT-20, AT-21, AT-23 and AT-32, which are proved: that
+mislead. For AT-26 to AT-29, which are specified and not proved: that
+each of the seven further extensions is one the shell interprets, and
+that thirteen are all of them; that the characters replaced and removed
+are all that can mislead or misplace a name (the six characters Windows
+refuses besides stay, and so do look-alike letters and the three
+directional marks); that Windows reads device names as Microsoft's page
+says; that 255 bytes is the bound of the file system saved to; and what
+the save dialog and the user then make of the name. For AT-24 and AT-25,
+which are specified and not proved: that `kyubi-media` asks them, which
+it does not yet; that the flags it passes are `jpeg_benign`'s answers
+for the same segments in the same order, and that it passes none for
+another format; that it reports a finding for every place answered; that
+it runs the keep list over what the re-encoder wrote; that the seven
+bytes of a JFIF header a file is not asked about tell nothing that
+matters; and that no other part should have been benign. For AT-20, AT-21, AT-23 and AT-32, which are proved: that
 `kyubi-media` asks them, which it does not yet; that the width and the
 height it passes are the decoded image's after its orientation was
 applied; that the bound is the setting as it was read, and that a failed
@@ -14299,7 +14700,7 @@ island lands.
 |---|---|---|
 | Settings resolver | `kyubi-settings` | Random layer stacks against a naive reference resolver written from configuration.md's prose; the worked examples in configuration.md as fixed cases; "a room-scope change never alters an account-only setting" as an executable check |
 | Profiles in the layout (LT-44 to LT-46) | `kyubi-ui` | `admits` against the test's own table of homes, for every kind of panel; `open_within` and `transfer_within` refusing a panel of another profile's account, of an account listed twice and of one not listed, and changing nothing; a group with one such panel at each tab; `open`'s and `transfer`'s refusals passed on; random runs of opens, transfers, closes, undos, redos, reopens and jumps over two windows of one profile and one of another, after each of which no window holds a panel of another profile's account; `close_account` after a move, with nothing bringing a panel back (`tests/layout/profiles.rs`, 2026-12-07; `kyubi-ui` itself still calls plain `open`). Since 2026-12-12 (D79) the tests of `transfer_within` and the transfers of the random runs are gone with the edit, each window is made with its profile, and `open_within` is handed none. For LT-48 to LT-51 no test that does not come from the specification is built ([TODO.md](../TODO.md), by neither Verus role) |
-| A background open (LT-47) | `kyubi-ui` | Not written: an open item ([TODO.md](../TODO.md), "An open that leaves focus where it is"), to be written with the shell's call and by neither Verus role ([D77](architecture.md#decision-records)): hand-drawn workspaces with the expected arrangement written out for each case of LT-47, and random edit sequences with a background open among them, after each of which focus, the focused panel, the zoom and the focus history are what they were |
+| A background open (LT-47, LT-52) | `kyubi-ui` | Not written (for LT-52 the cases are a workspace of the account's profile and one of another, each with rows the test writes itself): an open item ([TODO.md](../TODO.md), "An open that leaves focus where it is"), to be written with the shell's call and by neither Verus role ([D77](architecture.md#decision-records)): hand-drawn workspaces with the expected arrangement written out for each case of LT-47, and random edit sequences with a background open among them, after each of which focus, the focused panel, the zoom and the focus history are what they were |
 | Workspace and layout tree | `kyubi-ui` | Random edit sequences, across regions, conserve the panel set, tile each region, leave docks unchanged under centre-wide operations, leave no dangling, cyclic or self-targeting link, and keep the focused group drawn in full, checked against an independently written model; undo and redo after random edits restore the arrangement with no stale `NodeId` resolving; hand-drawn workspaces from ui-and-keyboard.md with expected `focus_move` (edge steps included) and `open` answers |
 | Key-pool policy | `kyubi-matrix` | Random profiles, account states and settings against a naive reference written from accounts-and-crypto.md's prose; integration tests with two `Client`s against a mock homeserver that the coordinator asks only the returned candidates, in order, calls `get_encryption_info` before `decrypt_event`, never asks an account of another profile, drops pooled rows when the setting turns off or the decrypting account locks, asks for confirmation on reply, quote and react and never on a receipt, that a row refused for sender trust is never pooled, and that a pooled attempt makes no backup request under `encryption.backup_download` `once`, nor under `once-and-per-message` with the proposed mapping |
 | Identifier parsers | `kyubi-matrix` | Differential testing against ruma's parsers on random and corpus inputs, with disagreements reviewed and recorded; the spec appendix's own examples. Built for Matrix links (2026-12-05, `tests/matrix_uri.rs`): the appendix's twelve examples, the reason each refusal gets, `format` read back, and percent-decoded bytes accepted exactly when the standard library calls them UTF-8. Built for the `matrix.to` writer (2026-12-05, `tests/matrix_to.rs`): links to users, aliases, rooms and events with every list of routing servers, each compared with the text ruma's `MatrixToUri` writes and read back by both parsers. Built for ID-15 (2026-12-07, the same file): the same identifiers and routing servers written by `format`, each compared with the text ruma's `MatrixUri` writes and read back by both parsers; an action written after the routing servers; `=`, `+` and `!` as themselves, an IPv6 routing server as it stands, and `%` as `%25` where ruma leaves it. Built for the parsers (2026-12-07, `tests/uri_differential.rs`, compiled locally and first run in CI): `parse_link` against ruma's `MatrixUri::parse` and `MatrixToUri::parse` on the specification's examples, which both read alike; on 4,000 links generated with a fixed seed from identifiers, routing servers and actions in the forms both read (percent-encoding chosen byte by byte, the drafts' type names, an authority, a fragment), which both must accept and read as built; and on four mutants of each (one or two characters inserted, deleted or replaced), which both must read alike wherever both accept them, but for an action kyubi drops. Mutants one parser alone accepts are counted, not checked one by one. The disagreements found by reading both parsers' source are recorded in section 4, each with an example the test holds to its recorded answer |
@@ -14315,7 +14716,7 @@ island lands.
 | Room list | `kyubi-matrix`, `kyubi-ui` (the kept tab over batches) | One account's lists (two top-level spaces, a subspace, a room in two spaces, rooms the account left) against a naive reading of the actor's tab filter; the tab order and the kept tab; the candidates for a space edit under every combination of membership, power level and creator flags, and a permit only for an offered account; for RL-16, every kind of last change after nothing, a clear or an append, for three tabs and three lists of spaces, and in `kyubi-ui` (`nav_tab::tests`) the SDK's clear and append applied to the mirror of an account's spaces in one batch and in two, with the space kept, gone, and the last one gone; for RL-20 (`room_list::rl20_`), that the strip holds exactly when the navigator waits, and over every run of up to three batches from nine, applied to a plain list, that the strip is the list as it stood after the last batch that settled it and that the tab browsed is always one of the strip's tabs |
 | Keyboard tools | `kyubi-ui` | For the reserved chords, not written ([TODO.md](../TODO.md), "The chords the OS reserves"): each row of KT-20's table as a keystroke GPUI parses, on its system and on the two others, the design's five examples, every default binding of kyubi's on every system, and each row with one modifier more, by an agent that has not read `spec_reserved_chord`. For the conflict findings (2026-12-07, `conflict_tests`): one probe of every keymap of up to two bindings from four layers and two actions, with every list of up to two matches at two depths, handled and not, pending or not, with and without a longer binding, under five facts of stack and sequence, against the table's rows written with the standard library's searches; samples of keymaps of three bindings with three matches and of two probes together; the severities against the table's two columns; and the design's situations (a module over a default at one depth, a deeper binding, kyubi's binding over the component library's, a user binding over each layer, a prefix, a key and a sequence in text, a binding in no stack). Recorded GPUI binding sets for which-key; random target counts and alphabets for hint labels, with every narrowing path. Built for hint mode (2026-12-05, `hint_tests`): fourteen target counts under five alphabets with the label length worked out apart, reading order against a sort, and every label typed letter by letter. Not built for KT-19 (hint rows, 2026-12-12): random targets with heights against rows grouped apart from the core's definition, by merging overlapping extents, with the cases of Q263 (a chain, touching edges, no height); an open item of [TODO.md](../TODO.md) for neither Verus role. `hint_tests` gives its targets a height less than the distance of its rows, so its sort by top and left is the row order too |
 | Rich-text sanitizer | `kyubi-ui` | A corpus of real and hostile `formatted_body` HTML through the actual parser; the spec's examples; fuzzed node trees |
-| Attachment decisions | `kyubi-media` | Every sniffed type gives a name in the reviewed set; original names seeded with dates, languages and counters never appear in `body` or `filename` unless kept; generated text is identical under every UI language; a corpus of photos, videos and documents with known metadata, through the real parsers, where no permit is issued for an unclean or unparsable item without a confirmation. Built for AT-9 to AT-17 (2026-12-07, `tests/processing.rs`): every combination of the action's inputs against the design's sentences written as code, with an unprocessed item's action compared with what `attachment_permit` answers; every JPEG marker code against the markers by name; PNG and WebP types and GIF blocks kept, dropped and misspelt; the `VP8X` flags for every byte; every list of up to five verdicts against a walk that stops at the first end; every orientation value against the `image` crate's `Orientation::from_exif`; and the eight blocks read back by `image`'s `Orientation::from_exif_chunk` and recognised, and not once a byte changes. Built for the processing step (2026-12-07, `tests/pipeline.rs`): synthetic JPEG, PNG, GIF, WebP, WAV, PDF, ZIP, text, WebM and TIFF files through the real parsers and the step, among them a JPEG with EXIF, a comment and trailing bytes stripped under original quality whose re-parse is clean, whose orientation block `image` reads, and which gets the permit under `refuse`, and a TIFF that no decoder takes and the step refuses. Built for the corpus (2026-12-07, `tests/corpus.rs`): 20 files written by real tools, not by kyubi (ffmpeg encoded them; ExifTool, Python's zipfile and the shell added made-up metadata, as `scripts/media-corpus.sh` records): a camera photo with a place, the device, its serial number, the owner, times, the software, a thumbnail, XMP and a comment; a motion photo with its video appended; ffmpeg's own JPEG and PNG; a screenshot PNG with text chunks and EXIF; still and animated WebP; an animated GIF with a comment; MP4 and QuickTime video with a place and the device; WebM; MP3, FLAC, Ogg, M4A and WAV with tags; a PDF with an incremental update adding its Info and XMP; a ZIP with times and comments; plain text; and a TIFF. The expectations come from what the script wrote: each file's parse as given finds each kind of thing the script put in it; under every combination of the settings, no file with metadata sent as it is gets a permit without a confirmation, a file whose parse failed (WebM, TIFF) gets none at all, a confirmation of every finding gets one exactly under `ask`, and a still image's re-encode stops with `Undecided`; a strip leaves none of the strings the script wrote; and the stripped camera photo carries kyubi's orientation block and gets the permit under `refuse`. The fixtures are made-up data, not photos of anyone's. Built for AT-18 and AT-19 (2026-12-07, `tests/saved.rs`): 347 offered names (plain, blank, each shell-interpreted extension in three spellings behind dots and spaces and after another extension) under every sniffed type and none, against the rule written with the standard library's string functions, with each answer checked not to be a name the shell interprets. Not yet for AT-20 to AT-23: their test is an open item ([TODO.md](../TODO.md)), to be written with `kyubi-media`'s call and by neither Verus role ([D77](architecture.md#decision-records)) |
+| Attachment decisions | `kyubi-media` | Every sniffed type gives a name in the reviewed set; original names seeded with dates, languages and counters never appear in `body` or `filename` unless kept; generated text is identical under every UI language; a corpus of photos, videos and documents with known metadata, through the real parsers, where no permit is issued for an unclean or unparsable item without a confirmation. Built for AT-9 to AT-17 (2026-12-07, `tests/processing.rs`): every combination of the action's inputs against the design's sentences written as code, with an unprocessed item's action compared with what `attachment_permit` answers; every JPEG marker code against the markers by name; PNG and WebP types and GIF blocks kept, dropped and misspelt; the `VP8X` flags for every byte; every list of up to five verdicts against a walk that stops at the first end; every orientation value against the `image` crate's `Orientation::from_exif`; and the eight blocks read back by `image`'s `Orientation::from_exif_chunk` and recognised, and not once a byte changes. Built for the processing step (2026-12-07, `tests/pipeline.rs`): synthetic JPEG, PNG, GIF, WebP, WAV, PDF, ZIP, text, WebM and TIFF files through the real parsers and the step, among them a JPEG with EXIF, a comment and trailing bytes stripped under original quality whose re-parse is clean, whose orientation block `image` reads, and which gets the permit under `refuse`, and a TIFF that no decoder takes and the step refuses. Built for the corpus (2026-12-07, `tests/corpus.rs`): 20 files written by real tools, not by kyubi (ffmpeg encoded them; ExifTool, Python's zipfile and the shell added made-up metadata, as `scripts/media-corpus.sh` records): a camera photo with a place, the device, its serial number, the owner, times, the software, a thumbnail, XMP and a comment; a motion photo with its video appended; ffmpeg's own JPEG and PNG; a screenshot PNG with text chunks and EXIF; still and animated WebP; an animated GIF with a comment; MP4 and QuickTime video with a place and the device; WebM; MP3, FLAC, Ogg, M4A and WAV with tags; a PDF with an incremental update adding its Info and XMP; a ZIP with times and comments; plain text; and a TIFF. The expectations come from what the script wrote: each file's parse as given finds each kind of thing the script put in it; under every combination of the settings, no file with metadata sent as it is gets a permit without a confirmation, a file whose parse failed (WebM, TIFF) gets none at all, a confirmation of every finding gets one exactly under `ask`, and a still image's re-encode stops with `Undecided`; a strip leaves none of the strings the script wrote; and the stripped camera photo carries kyubi's orientation block and gets the permit under `refuse`. The fixtures are made-up data, not photos of anyone's. Built for AT-18 and AT-19 (2026-12-07, `tests/saved.rs`): 347 offered names (plain, blank, each shell-interpreted extension in three spellings behind dots and spaces and after another extension) under every sniffed type and none, against the rule written with the standard library's string functions, with each answer checked not to be a name the shell interprets. Not yet for AT-20 to AT-23: their test is an open item ([TODO.md](../TODO.md)), to be written with `kyubi-media`'s call and by neither Verus role ([D77](architecture.md#decision-records)). Not written for AT-24 and AT-25: an open item ([TODO.md](../TODO.md)), by neither Verus role ([D77](architecture.md#decision-records)): JFIF headers as real encoders write them (`image`'s, ffmpeg's and a camera's) and the header's layout from the JFIF specification, written out by hand, against `jpeg_benign`; and files of known parts whose findings are listed by hand against `found_places`. Not written for AT-26 to AT-29: an open item ([TODO.md](../TODO.md)), by neither Verus role (D77): offered names with the expected saved name written by hand from Microsoft's naming page and the owner's answer (paths, stream names, control characters, names behind a right-to-left override, each reserved device name with and without extensions, names of 239 to 300 bytes with one-, two- and four-byte characters at the cut), and each name created as a file in a temporary folder on Windows |
 | Cross-verifying own accounts (KV-9 to KV-12) | `kyubi-matrix` | The default and an unread setting permitting nothing; a pair listed in either order and at any place; all sixteen pairs of policies with and without the second confirmation; one account, one user, and the order of the reasons; equal keys, an absent key beside every other, keys of five other lengths, and a difference at each of the 32 bytes (`tests/cross_verify.rs`, 2026-12-07; nothing cross-verifies yet). Open: the key query and the signing call taking their permits |
 | The marker position (MK-2, MK-3) | `kyubi-ui` | Every registry of accounts with orders below 12 (4,096 of them, each list out of order): the position against the rank in a sorted copy, the same for the list reversed, colours of accounts fewer than eight positions apart differing; registries without a gap up to 40 accounts against `marker_colour`; every removal from every registry of orders below 10; the orders 0 and 8 as neighbours (`tests/core/markers.rs`, 2026-12-07; awaiting Q191); `Marker::new` giving the orders 0 and 8 two colours (`kyubi-ui`'s `accounts.rs`, 2026-12-07) |
 | Account removal (ST-13 to ST-17) | `kyubi-matrix` | Each of the four removals run to its end against the order of the design's numbered list; a second removal refused while one runs; a ticket of another run, account or step changing nothing; a failure at every step of every plan ending the run there; every combination of the key-loss facts (`tests/removal.rs`, 2026-12-07). Each effect path taking its ticket and refusing another step's or another account's handle; a removal deleting the account's secrets, directories, settings and entry and nothing of another account, whose `order` stays; a removal run again over what is gone; a built client's directories deleted once it is dropped (`tests/removal_effects.rs`, 2026-12-07, M6 R6-A) |
