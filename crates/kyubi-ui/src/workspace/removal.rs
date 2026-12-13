@@ -512,6 +512,7 @@ impl Workspace {
         self.recoveries.remove(&index);
         self.forget_verification_account(index);
         self.forget_manager_account(index);
+        self.source.forget_account(index);
         if self.nav.account == index
             && let Some(&next) = self.live_accounts().first()
         {

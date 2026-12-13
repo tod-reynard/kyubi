@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 21,
+  "protocol_version": 22,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1592,6 +1592,81 @@ expression: schema
               "kind",
               "rows"
             ]
+          },
+          {
+            "description": "A source panel (`timeline::ViewSource`): which row of which room\nit shows and how the row was encrypted, never the row's JSON\n(protocol 22).",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "source"
+              },
+              "account": {
+                "description": "`acct:<n>`: the account the panel is bound to.",
+                "type": "string"
+              },
+              "account_label": {
+                "description": "That account's label, or a length marker.",
+                "type": "string"
+              },
+              "room": {
+                "description": "`room:<k>`.",
+                "type": "string"
+              },
+              "room_name": {
+                "description": "The room's name, or a length marker.",
+                "type": "string"
+              },
+              "row": {
+                "description": "`msg:<k>`: the row whose source it shows.",
+                "type": "string"
+              },
+              "held": {
+                "description": "Whether the panel holds a source to show.",
+                "type": "boolean"
+              },
+              "loaded": {
+                "description": "Whether the account's mirror of the room's timeline still\nholds the row; when not, the panel shows what it took when\nit opened.",
+                "type": "boolean"
+              },
+              "local_echo": {
+                "description": "Whether the row is a local echo the server has not sent back.",
+                "type": "boolean"
+              },
+              "edited": {
+                "description": "Whether the row has a latest edit, whose JSON the panel shows\ntoo.",
+                "type": "boolean"
+              },
+              "encrypted": {
+                "description": "Whether the event arrived encrypted.",
+                "type": "boolean"
+              },
+              "shield": {
+                "description": "`none`, `grey` or `red`.",
+                "type": "string"
+              },
+              "shield_code": {
+                "description": "The shield's code, as matrix-sdk-ui gives it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "account",
+              "account_label",
+              "room",
+              "room_name",
+              "row",
+              "held",
+              "loaded",
+              "local_echo",
+              "edited",
+              "encrypted",
+              "shield"
+            ]
           }
         ]
       },
@@ -1772,7 +1847,7 @@ expression: schema
             "default": null
           },
           "text": {
-            "description": "The message text, or a length marker; none for a non-message row.",
+            "description": "The message text, or a length marker; for a row a feature\nmodule's renderer draws, its label, and for one the generic\nfallback draws, what it shows, either as a length marker\n(protocol 22); none for any other row.",
             "type": [
               "string",
               "null"

@@ -36,7 +36,7 @@ pub(super) struct FrameKeys {
     /// A navigator panel's rail marker `n` (from 1):
     /// `navigator::BrowseAccount { account: n }`'s binding.
     rail: HashMap<(u64, usize), SharedString>,
-    /// A timeline panel's copy-source button: `timeline::CopySource`'s.
+    /// A source panel's copy button: `timeline::CopySource`'s.
     copy_source: HashMap<u64, SharedString>,
     /// A start panel's accounts button: `workspace::OpenAccountManager`'s.
     start_accounts: HashMap<u64, SharedString>,
@@ -48,7 +48,7 @@ impl FrameKeys {
         self.rail.get(&(panel, n)).cloned()
     }
 
-    /// The shortcut of timeline panel `panel`'s copy-source button.
+    /// The shortcut of source panel `panel`'s copy button.
     pub(super) fn copy_source(&self, panel: u64) -> Option<SharedString> {
         self.copy_source.get(&panel).cloned()
     }
@@ -78,7 +78,7 @@ impl Workspace {
                         }
                     }
                 }
-                PanelKind::Timeline(..) => {
+                PanelKind::Source(..) => {
                     if let Some(text) = shortcut(&accounts::CopySource, handle, window, cx) {
                         keys.copy_source.insert(p, text);
                     }

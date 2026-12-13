@@ -820,6 +820,18 @@ fn the_renderer_is_chosen_through_the_core() {
         }
         other => panic!("the fallback hides the row, not {other:?}"),
     }
+    // What a panel's snapshot says of the row (`RowSnap::text`): the
+    // renderer's label, here the event type as the module gives none; the
+    // fallback's text; nothing for a hidden row.
+    let text = |flag, setting| {
+        let resolutions = resolutions(&modules, flag);
+        modules.choose(&row, &resolutions, setting).and_then(|c| {
+            crate::module_rows::row_text(&row, c, &|_| unreachable!("no formatted text"))
+        })
+    };
+    assert_eq!(text(true, show), Some(SEND_TYPE.to_owned()));
+    assert_eq!(text(false, show), Some("hi (fallback)".to_owned()));
+    assert_eq!(text(false, UnsupportedEvents::Hide), None);
     let active = test_entry(&resolutions(&modules, true)).unwrap();
     let failed = parse_failed(&row, active, show);
     assert!(matches!(failed.row, FallbackRow::Body));
@@ -901,6 +913,7 @@ fn fallback_rows_say_what_the_table_says() {
             row: FallbackRow::Body,
             note: None,
         },
+        &|_| unreachable!("the row has no formatted text"),
     );
     assert_eq!(
         body,
@@ -912,6 +925,7 @@ fn fallback_rows_say_what_the_table_says() {
             row: FallbackRow::MessageStub,
             note: None,
         },
+        &|_| unreachable!("a stub shows no text"),
     );
     assert_eq!(
         stub.map(|s| s.0),
@@ -923,12 +937,38 @@ fn fallback_rows_say_what_the_table_says() {
             row: FallbackRow::Hidden,
             note: None,
         },
+        &|_| unreachable!("a hidden row shows nothing"),
     );
     assert_eq!(hidden, None);
-    assert_eq!(
-        crate::module_rows::plain_text("<b>a &amp; b</b> &lt;c&gt;"),
-        "a & b <c>"
+    // A representation that is not `text/plain` is what the panel's parse
+    // cache makes of it, never its markup; a plain one is drawn as it is.
+    let formatted = note_row(&serde_json::json!({ "m.text": [
+        { "mimetype": "text/html", "body": "<b>hi</b>" },
+        { "mimetype": "text/markdown", "body": "**hi**" },
+    ] }));
+    let shown = |at| {
+        crate::module_rows::fallback_text(
+            &formatted,
+            Fallback {
+                row: FallbackRow::Text(at),
+                note: None,
+            },
+            &|html| format!("sanitized {}", html.len()),
+        )
+        .map(|s| s.0)
+    };
+    assert_eq!(shown(0), Some("sanitized 9".to_owned()));
+    assert_eq!(shown(1), Some("sanitized 6".to_owned()));
+    let plain = note_row(&serde_json::json!({ "m.text": "<b>hi</b>" }));
+    let plain = crate::module_rows::fallback_text(
+        &plain,
+        Fallback {
+            row: FallbackRow::Text(0),
+            note: None,
+        },
+        &|_| unreachable!("a plain representation is not sanitized"),
     );
+    assert_eq!(plain.map(|s| s.0), Some("<b>hi</b>".to_owned()));
 }
 
 /// What draws the rows in a window.
@@ -944,8 +984,15 @@ impl Render for RowsPanel {
         let tokens = crate::theme::Tokens::for_mode(kyubi_core::appearance::ThemeMode::Light);
         div().children(self.rows.iter().filter_map(|row| {
             let choice = modules.choose(row, &resolutions, UnsupportedEvents::Show)?;
-            crate::module_rows::prepare(row, choice, UnsupportedEvents::Show, &tokens, 3)
-                .map(|drawn| drawn.body)
+            let formatted = |_: &Arc<str>| String::new();
+            crate::module_rows::prepare(
+                row,
+                choice,
+                UnsupportedEvents::Show,
+                (&tokens, &formatted),
+                3,
+            )
+            .map(|drawn| drawn.body)
         }))
     }
 }
@@ -975,6 +1022,123 @@ fn rows_draw_through_the_chosen_renderer(cx: &mut TestAppContext) {
         DRAWN.load(Ordering::SeqCst),
         after_on,
         "with the flag off the fallback draws every row"
+    );
+}
+
+/// A note of the test module's type as a homeserver sends it in a sync.
+/// Every identifier is synthetic.
+fn synced_note() -> matrix_sdk::ruma::serde::Raw<matrix_sdk::ruma::events::AnySyncTimelineEvent> {
+    serde_json::from_value(serde_json::json!({
+        "type": SEND_TYPE,
+        "event_id": "$note:hs.test",
+        "sender": "@other:hs.test",
+        "origin_server_ts": 1_700_000_000_000_u64,
+        "content": { "text": "hi", "body": "hi (fallback)" },
+    }))
+    .expect("raw event")
+}
+
+/// The rows the actor makes of a room whose sync holds [`synced_note`],
+/// with a live timeline built under the filter `claims` composes, as the
+/// actor builds one for `Command::OpenTimeline`: the SDK's items through
+/// `kyubi_matrix::account::rows::row`. The mock server runs on a runtime of
+/// its own, before any GPUI dispatcher is involved.
+fn synced_rows(claims: kyubi_core::timeline::ClaimSet) -> Vec<TimelineRow> {
+    use kyubi_matrix::account::filter::{TimelineClaims, compose};
+    use kyubi_matrix::account::rows::{Keys, row};
+    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+    use matrix_sdk_test::JoinedRoomBuilder;
+    use matrix_sdk_ui::timeline::TimelineBuilder;
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    runtime.block_on(async move {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let room_id = matrix_sdk::ruma::room_id!("!room:hs.test");
+        let sdk_room = server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(room_id).add_timeline_event(synced_note()),
+            )
+            .await;
+        let timeline = TimelineBuilder::new(&sdk_room)
+            .event_filter(compose(TimelineClaims::new(claims)))
+            .build()
+            .await
+            .expect("a timeline");
+        let keys = Keys::default();
+        let room = keys.room(room_id);
+        for _ in 0..200 {
+            let rows: Vec<TimelineRow> = timeline
+                .items()
+                .await
+                .iter()
+                .map(|item| row(&keys, room, 0, item, None))
+                .filter(|r| r.content.is_dispatched())
+                .collect();
+            if !rows.is_empty() {
+                return rows;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        panic!("timed out waiting for the note's row");
+    })
+}
+
+/// T0, a custom event end to end (TODO.md, "A custom event end to end"):
+/// an event of the test module's type arrives through `MatrixMockServer`'s
+/// sync; the actor's timeline filter, composed from the claim set of the
+/// modules the gate resolves, admits it with the module's flag on and off;
+/// the actor's conversion makes it a row the core dispatches, with its
+/// JSON; and in a window the module's renderer draws it with the flag on,
+/// and the generic fallback, from its `body`, with the flag off.
+#[gpui::test]
+fn a_custom_event_reaches_its_renderer_and_then_the_fallback(cx: &mut TestAppContext) {
+    let modules = Modules::collect();
+    let on = synced_rows(modules.claim_set(&resolutions(&modules, true)));
+    let off = synced_rows(modules.claim_set(&resolutions(&modules, false)));
+    for rows in [&on, &off] {
+        assert_eq!(rows.len(), 1, "the filter admits the note once");
+        assert!(
+            matches!(&rows[0].content, RowContent::OtherMessageLike { event_type } if event_type == SEND_TYPE),
+            "the note is a message-like row of its own type"
+        );
+        assert!(rows[0].json().is_some(), "the row carries the event's JSON");
+    }
+    let show = UnsupportedEvents::Show;
+    assert!(matches!(
+        modules.choose(&on[0], &resolutions(&modules, true), show),
+        Some(Choice::Renderer { .. })
+    ));
+    let fallback = modules.choose(&off[0], &resolutions(&modules, false), show);
+    let Some(Choice::Fallback(fallback)) = fallback else {
+        panic!("the fallback draws the note with the flag off, not {fallback:?}");
+    };
+    assert_eq!(
+        crate::module_rows::fallback_text(&off[0], fallback, &|_| String::new()).map(|t| t.0),
+        Some("hi (fallback)".to_owned())
+    );
+    let before = DRAWN.load(Ordering::SeqCst);
+    let (view, cx) = cx.add_window_view(|_, _| RowsPanel {
+        rows: on,
+        flag: true,
+    });
+    cx.run_until_parked();
+    let after_on = DRAWN.load(Ordering::SeqCst);
+    assert!(after_on > before, "the module's renderer drew the note");
+    view.update(cx, |panel, cx| {
+        panel.rows = off;
+        panel.flag = false;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        DRAWN.load(Ordering::SeqCst),
+        after_on,
+        "with the flag off the fallback draws the note"
     );
 }
 

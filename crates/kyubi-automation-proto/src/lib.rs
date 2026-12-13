@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 21;
+pub const PROTOCOL_VERSION: u32 = 22;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -686,6 +686,38 @@ pub enum PanelModel {
         /// One row per (account, module), accounts in order, modules by ID.
         rows: Vec<FeatureRowSnapshot>,
     },
+    /// A source panel (`timeline::ViewSource`): which row of which room
+    /// it shows and how the row was encrypted, never the row's JSON
+    /// (protocol 22).
+    Source {
+        /// `acct:<n>`: the account the panel is bound to.
+        account: String,
+        /// That account's label, or a length marker.
+        account_label: String,
+        /// `room:<k>`.
+        room: String,
+        /// The room's name, or a length marker.
+        room_name: String,
+        /// `msg:<k>`: the row whose source it shows.
+        row: String,
+        /// Whether the panel holds a source to show.
+        held: bool,
+        /// Whether the account's mirror of the room's timeline still
+        /// holds the row; when not, the panel shows what it took when
+        /// it opened.
+        loaded: bool,
+        /// Whether the row is a local echo the server has not sent back.
+        local_echo: bool,
+        /// Whether the row has a latest edit, whose JSON the panel shows
+        /// too.
+        edited: bool,
+        /// Whether the event arrived encrypted.
+        encrypted: bool,
+        /// `none`, `grey` or `red`.
+        shield: String,
+        /// The shield's code, as matrix-sdk-ui gives it.
+        shield_code: Option<String>,
+    },
 }
 
 /// One (account, module) row of the Features view (protocol 19).
@@ -1045,7 +1077,10 @@ pub struct RowSnapshot {
     /// `identity_changed`, `insecure_devices`, `signed_out` or `other`.
     #[serde(default)]
     pub failure: Option<String>,
-    /// The message text, or a length marker; none for a non-message row.
+    /// The message text, or a length marker; for a row a feature
+    /// module's renderer draws, its label, and for one the generic
+    /// fallback draws, what it shows, either as a length marker
+    /// (protocol 22); none for any other row.
     pub text: Option<String>,
     /// Whether the account could not decrypt it and nothing shows it.
     pub undecryptable: bool,

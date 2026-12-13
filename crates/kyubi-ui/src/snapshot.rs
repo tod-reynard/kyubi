@@ -362,6 +362,38 @@ pub enum ModelSnap {
         /// One row per (account, module), accounts in order, modules by ID.
         rows: Vec<FeatureRowSnap>,
     },
+    /// A source panel: which row of which room it shows and how the row
+    /// was encrypted. Never the row's JSON, which holds Matrix
+    /// identifiers.
+    Source {
+        /// The account's position, from 1.
+        account: usize,
+        /// The account's label.
+        account_label: String,
+        /// The room's interned key.
+        room: u64,
+        /// The room's display name.
+        room_name: String,
+        /// The row's interned key.
+        row: u64,
+        /// Whether the panel holds a source to show.
+        held: bool,
+        /// Whether the account's mirror of the room's timeline still
+        /// holds the row; when not, the panel shows what it took when
+        /// it opened.
+        loaded: bool,
+        /// Whether the row is a local echo the server has not sent back.
+        local_echo: bool,
+        /// Whether the row has a latest edit, whose JSON the panel shows
+        /// too.
+        edited: bool,
+        /// Whether the event arrived encrypted.
+        encrypted: bool,
+        /// `none`, `grey` or `red`.
+        shield: &'static str,
+        /// The shield's code, as matrix-sdk-ui gives it.
+        shield_code: Option<&'static str>,
+    },
 }
 
 /// One (account, module) row of the Features view.
@@ -627,7 +659,9 @@ pub struct RowSnap {
     pub state: &'static str,
     /// Why a `failed` row was not sent (`SendFailure::name`).
     pub failure: Option<&'static str>,
-    /// The message text, for message rows.
+    /// The message text, for message rows; for a row a feature module's
+    /// renderer draws, its label; for a row the generic fallback draws,
+    /// what it shows; none for any other row.
     pub text: Option<String>,
     /// Whether the account could not decrypt it and nothing shows it.
     pub undecryptable: bool,

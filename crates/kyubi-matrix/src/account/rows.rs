@@ -277,8 +277,9 @@ pub struct FallbackText {
     pub body: Option<String>,
     /// The representations of its `m.text` or `org.matrix.msc1767.text`,
     /// in order: whether each is `text/plain`, and its text. A string
-    /// counts as one `text/plain` representation.
-    pub text: Vec<(bool, String)>,
+    /// counts as one `text/plain` representation. The text is shared, so
+    /// the window's parse cache keeps one answer per representation.
+    pub text: Vec<(bool, Arc<str>)>,
     /// Whether its `m.relates_to` has `rel_type` `m.replace`.
     pub replaces: bool,
 }
@@ -344,9 +345,9 @@ impl FallbackText {
 /// The representations of an `m.text` value: a string, or a list of
 /// objects with a `body` and an optional `mimetype` (absent means
 /// `text/plain`, MSC1767). An entry without a string `body` is skipped.
-fn representations(value: &serde_json::Value) -> Vec<(bool, String)> {
+fn representations(value: &serde_json::Value) -> Vec<(bool, Arc<str>)> {
     match value {
-        serde_json::Value::String(text) => vec![(true, text.clone())],
+        serde_json::Value::String(text) => vec![(true, Arc::from(text.as_str()))],
         serde_json::Value::Array(list) => list
             .iter()
             .filter_map(|entry| {
@@ -355,7 +356,7 @@ fn representations(value: &serde_json::Value) -> Vec<(bool, String)> {
                     .get("mimetype")
                     .and_then(serde_json::Value::as_str)
                     .is_none_or(|m| m == "text/plain");
-                Some((plain, body.to_owned()))
+                Some((plain, Arc::from(body)))
             })
             .collect(),
         _ => Vec::new(),

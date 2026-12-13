@@ -97,6 +97,7 @@ mod select;
 mod select_tests;
 mod send_as;
 mod slash;
+mod source;
 mod space_browser;
 mod space_edit;
 mod thread_rows;
@@ -175,6 +176,9 @@ enum PanelKind {
     /// The verification panel of an account, by its index in
     /// `Workspace::accounts` (`verification.rs`).
     Verification(usize),
+    /// The source panel of a row of (account, room), by its context
+    /// key (`source.rs`).
+    Source(usize, RoomKey, u64),
 }
 
 /// What the navigator browses (D38): an account of the rail, by its index
@@ -261,6 +265,8 @@ pub struct Workspace {
     focused: focused::FocusedUi,
     /// The members views (`members.rs`).
     members: members::MembersUi,
+    /// The source panels (`source.rs`).
+    source: source::SourceUi,
     /// The verification panels and each account's verifications
     /// (`verification.rs`).
     verification: verification::VerificationUi,
@@ -357,6 +363,7 @@ impl Workspace {
             pins: pins::PinsUi::default(),
             focused: focused::FocusedUi::default(),
             members: members::MembersUi::default(),
+            source: source::SourceUi::default(),
             verification: verification::VerificationUi::default(),
             hints: hints::HintUi::default(),
             announcer: announcer::AnnouncerUi::default(),
@@ -1072,6 +1079,9 @@ impl Workspace {
         if let Some(kind) = self.members.kind(facts.context.raw()) {
             return kind;
         }
+        if let Some(kind) = self.source.kind(facts.context.raw()) {
+            return kind;
+        }
         if let Some(kind) = self.verification.kind(facts.context.raw()) {
             return kind;
         }
@@ -1093,6 +1103,7 @@ impl Workspace {
             PanelKind::Event(..) => focused::EVENT_VIEW,
             PanelKind::Members(..) => members::MEMBERS_VIEW,
             PanelKind::Verification(_) => verification::VERIFICATION_VIEW,
+            PanelKind::Source(..) => source::SOURCE_VIEW,
         }
     }
 
@@ -1112,6 +1123,7 @@ impl Workspace {
             PanelKind::Event(account, room, _) => self.focused_title(account, room),
             PanelKind::Members(account, room) => self.members_title(account, room),
             PanelKind::Verification(account) => self.verification_title(account),
+            PanelKind::Source(account, room, _) => self.source_title(account, room),
             // An account's editor names its account (D11).
             PanelKind::Settings(account) => match account.and_then(|a| self.accounts.get(a)) {
                 Some(a) => format!("{} - {}", ViewKind::Settings.title(), a.label),
@@ -1584,6 +1596,14 @@ impl Workspace {
             }
             PanelKind::Timeline(account, room) => {
                 let model = self.accounts.get(account)?;
+                // A module's or the fallback's row says what the panel
+                // draws of it, as the core chooses for the room.
+                let modules = row_actions::modules_or_none(cx);
+                let setting =
+                    self.features
+                        .unsupported_events(account, room, &model.acct.to_string(), cx);
+                let resolutions = self.features.resolutions(account, Some(room));
+                let formatted = |html: &Arc<str>| self.fallback_formatted(html);
                 let rows = model.timelines.get(&room).map_or_else(Vec::new, |rows| {
                     rows.iter()
                         .filter(|r| !matches!(r.content, RowContent::Virtual))
@@ -1605,9 +1625,11 @@ impl Workspace {
                                 RowContent::Message { body } => {
                                     Some(self.shown_body(panel.raw(), r, body))
                                 }
-                                // A module's or the fallback's row: what it
-                                // shows is the renderer's (TODO.md, the rest
-                                // of the module UI).
+                                // The renderer's label, or what the
+                                // fallback shows; none for a hidden row.
+                                content if content.is_dispatched() => modules
+                                    .choose(r, resolutions, setting)
+                                    .and_then(|c| module_rows::row_text(r, c, &formatted)),
                                 _ => None,
                             },
                             undecryptable: r.content == RowContent::Undecryptable,
@@ -1731,6 +1753,7 @@ impl Workspace {
             PanelKind::Verification(_) => {
                 self.verification_model(panel).map(ModelSnap::Verification)
             }
+            PanelKind::Source(_, _, context) => self.source_model(context),
             PanelKind::View(ViewKind::AccountManager) => Some(ModelSnap::AccountManager(
                 self.manager_snap(panel.raw(), cx),
             )),
@@ -1990,6 +2013,7 @@ impl Workspace {
                 PanelKind::Event(..) => "EventPanel",
                 PanelKind::Members(..) => "Navigation Members",
                 PanelKind::Verification(account) => self.verification_key_context(account),
+                PanelKind::Source(..) => source::SOURCE_CONTEXT,
             };
             let handle = self.handle_for(panel, cx);
             let body = div()
@@ -2077,6 +2101,9 @@ impl Workspace {
                 }
                 PanelKind::Verification(account) => {
                     body.child(self.render_verification(panel, account))
+                }
+                PanelKind::Source(_, _, context) => {
+                    body.child(self.render_source_panel(panel.raw(), context))
                 }
                 PanelKind::View(kind) => {
                     let p = panel.raw();
@@ -2685,7 +2712,6 @@ impl Workspace {
                     .min_h_0()
                     .children(rows),
             )
-            .children(self.render_source(p, account, room))
             .children(confirm)
             .children(send_confirm)
             .children(self.render_link_ask(p))
@@ -2767,7 +2793,11 @@ impl Workspace {
             let Some(choice) = drawn_rows.modules.choose(r, resolutions, setting) else {
                 return empty();
             };
-            let Some(drawn) = module_rows::prepare(r, choice, setting, &t, p) else {
+            // A formatted `m.text` the fallback may draw is parsed off the
+            // UI thread, as a message's body is.
+            self.parse_fallback((account, room), r, cx);
+            let formatted = |html: &Arc<str>| self.fallback_formatted(html);
+            let Some(drawn) = module_rows::prepare(r, choice, setting, (&t, &formatted), p) else {
                 return empty();
             };
             // A module's row, such as a poll, that roots a thread or is
@@ -3314,8 +3344,8 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &accounts::Quote, w, cx| {
                 this.row_action(Act::Quote, w, cx);
             }))
-            .on_action(cx.listener(|this, _: &accounts::ViewSource, _, cx| {
-                this.view_source(cx);
+            .on_action(cx.listener(|this, _: &accounts::ViewSource, w, cx| {
+                this.view_source(w, cx);
             }))
             .on_action(cx.listener(|this, _: &accounts::CopySource, _, cx| {
                 this.copy_source(cx);

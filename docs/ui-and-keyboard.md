@@ -1147,6 +1147,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Timeline | `Timeline` | (account, room) | `Timeline` with `TimelineFocus::Live` | `kyubi-ui` | |
 | Thread | `ThreadPanel` around `Timeline` | (account, room) plus the thread root event | `TimelineFocus::Thread { thread_id }` | `kyubi-ui`, enabled by `kyubi-feature-threads` | |
 | Thread list | `ThreadList` | (account, room) | `ThreadListService` | `kyubi-ui`, enabled by `kyubi-feature-threads` | yes |
+| Event source | `EventSource` | (account, room) plus the row | the row's `RowSource` in the account's mirror of the room's timeline, or the one the panel took when it opened; built 2026-12-13 ([features-and-mscs.md](features-and-mscs.md#the-generic-fallback-and-view-source)) | `kyubi-ui` | |
 | Members | `Members` | (account, room) | room membership, as a `uniform_list`, followed through the panel's account; built 2026-12-07, one membership at a time in the core's order under a filter ([below](#views)) | `kyubi-ui` | yes; opens the DM with a member (a joined one; offering `room::StartDm` is not built) |
 | Space browser | `SpaceBrowser` | (account, space), or all accounts merged by space ID; as built (2026-12-03), (account, space) only | `SpaceRoomList` per browser, paged under the core's `HierarchyPermit` ([Space browser](#spacebrowser)) | `kyubi-ui`, enabled by `kyubi-feature-spaces` (built 2026-12-03) | yes; opens joined rooms |
 | Room info | `RoomInfo` | (account, room) | room state; a link to the room's settings scope | `kyubi-ui` | |
@@ -1653,9 +1654,10 @@ account. Its header and every entry name the account it browses as. The
 actions are the module's, in the `spaces::` namespace, with its default
 bindings (2026-12-04); their handlers are on space browsers, and
 `spaces::OpenBrowser`'s on the navigator too, through the panel's
-account, and they reach the browser through the view host (D57). The
-earlier names `space_browser::*` and `workspace::OpenSpaceBrowser` are
-gone.
+account, and they reach the browser through the view host (D57). Another
+module's action is on a space browser where its `when` predicate matches
+the browser's key context (2026-12-13); none does yet. The earlier names
+`space_browser::*` and `workspace::OpenSpaceBrowser` are gone.
 
 | Keys | Action | Not in text |
 |---|---|---|
@@ -1884,12 +1886,21 @@ waits, another that would also have to wait is refused, with "Refused:
 another send waits for confirmation in this panel" in the status line,
 and the waiting send and its dialog stay. A refused message keeps its
 draft, a refused reply its target, and a module's refused send is
-answered with `HostError::SendWaits`. *Built (2026-12-03):* `g s`
-(`timeline::ViewSource`) shows the selected row's source below the rows,
-in a `Group` labelled with how the event was encrypted
-(`kyubi.panel.timeline.<p>.source`), and `g c` (`timeline::CopySource`)
-or its button (`kyubi.panel.timeline.<p>.source.copy`) copies it; the
-JSON itself carries no role or label
+answered with `HostError::SendWaits`.
+*Built (2026-12-03; a panel of its own since 2026-12-13, M6 task 12A):*
+`g s` (`timeline::ViewSource`) opens the selected row's source panel
+(view `source`, key context `EventSource`) with the layout core's
+`open(from, facts, OpenKind::Target)`, or focuses the open one: a
+`Paragraph` labelled with how the event was encrypted
+(`kyubi.panel.source.<p>.encryption`), the copy button
+(`kyubi.panel.source.<p>.copy`), and the JSON, which carries no role or
+label. `g c` (`timeline::CopySource`) copies the source in the source
+panel, and the selected row's on a timeline panel. The snapshot's
+`source` model names the row (`msg:<k>`), whether the panel holds a
+source and whether the timeline still holds the row, whether it is a
+local echo or edited, and its encryption and shield, never the JSON
+(automation protocol 22). A source longer than the panel is cut at its
+edge; scrolling it by key is not built
 ([features-and-mscs.md](features-and-mscs.md#the-generic-fallback-and-view-source)).
 Rows a feature module's renderer or the generic fallback draws are
 `Article`s of the feed too, and the widget kit names a module's controls

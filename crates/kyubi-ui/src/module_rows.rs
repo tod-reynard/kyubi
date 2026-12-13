@@ -10,8 +10,13 @@
 //! `kyubi_feature_api::dispatch`: the renderer the core chose is called,
 //! when the row is drawn, with the row's latest JSON and the widget kit,
 //! and when it reports that it could not parse the row the core is asked
-//! again. This module draws the answer. The fallback never fetches media and never follows a URL
-//! from an unknown event: it draws text only.
+//! again. This module draws the answer. The fallback never fetches media and
+//! never follows a URL from an unknown event: it draws text only. A
+//! representation that is not `text/plain` is drawn as the text the
+//! rich-text sanitizer keeps of it, with each spoiler masked, as the
+//! caller's [`Formatted`] reads it from the panel's parse cache.
+
+use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -56,31 +61,21 @@ fn type_name(row: &TimelineRow) -> String {
     }
 }
 
-/// Text from a representation that is not `text/plain`: its markup
-/// removed and the five XML entities read, so it is drawn as plain text.
-/// The core timeline has no formatted-message sanitizer yet (TODO.md, the
-/// rest of the module UI); nothing here is interpreted as markup.
-pub(crate) fn plain_text(markup: &str) -> String {
-    let mut out = String::with_capacity(markup.len());
-    let mut in_tag = false;
-    for c in markup.chars() {
-        match (in_tag, c) {
-            (false, '<') => in_tag = true,
-            (true, '>') => in_tag = false,
-            (false, c) => out.push(c),
-            (true, _) => {}
-        }
-    }
-    out.replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&amp;", "&")
-}
+/// What a fallback row shows of a representation that is not `text/plain`,
+/// given the representation: the text the rich-text sanitizer keeps of it
+/// with each spoiler masked, or a placeholder while it is being parsed
+/// (`workspace::rich_rows`). It is never the representation itself, whose
+/// markup may hold a spoiler's text in the clear.
+pub(crate) type Formatted<'a> = &'a dyn Fn(&Arc<str>) -> String;
 
 /// What a fallback row says, as its label and its lines: `None` for a
-/// hidden row.
-pub(crate) fn fallback_text(row: &TimelineRow, fallback: Fallback) -> Option<(String, String)> {
+/// hidden row. A representation that is not `text/plain` is what
+/// `formatted` makes of it.
+pub(crate) fn fallback_text(
+    row: &TimelineRow,
+    fallback: Fallback,
+    formatted: Formatted<'_>,
+) -> Option<(String, String)> {
     let kind = type_name(row);
     let extracted = row.fallback.as_deref();
     let sender = &row.sender_name;
@@ -103,9 +98,9 @@ pub(crate) fn fallback_text(row: &TimelineRow, fallback: Fallback) -> Option<(St
                 .and_then(|f| f.text.get(at))
                 .map_or_else(String::new, |(plain, text)| {
                     if *plain {
-                        text.clone()
+                        String::from(&**text)
                     } else {
-                        plain_text(text)
+                        formatted(text)
                     }
                 })
         }
@@ -113,9 +108,33 @@ pub(crate) fn fallback_text(row: &TimelineRow, fallback: Fallback) -> Option<(St
     Some((text, tag))
 }
 
-/// Draws a fallback row: `None` for a hidden one.
-fn draw_fallback(row: &TimelineRow, fallback: Fallback, tokens: &Tokens) -> Option<DrawnRow> {
-    let (text, tag) = fallback_text(row, fallback)?;
+/// What a fallback row says, ready to draw: the fallback, its text and its
+/// tag.
+struct FallbackLines {
+    fallback: Fallback,
+    text: String,
+    tag: String,
+}
+
+impl FallbackLines {
+    /// The lines of `row`'s fallback: `None` for a hidden row.
+    fn of(row: &TimelineRow, fallback: Fallback, formatted: Formatted<'_>) -> Option<Self> {
+        let (text, tag) = fallback_text(row, fallback, formatted)?;
+        Some(Self {
+            fallback,
+            text,
+            tag,
+        })
+    }
+}
+
+/// Draws a fallback row from its lines.
+fn draw_fallback(row: &TimelineRow, lines: FallbackLines, tokens: &Tokens) -> DrawnRow {
+    let FallbackLines {
+        fallback,
+        text,
+        tag,
+    } = lines;
     let stub = matches!(
         fallback.row,
         FallbackRow::MessageStub | FallbackRow::StateStub
@@ -163,7 +182,7 @@ fn draw_fallback(row: &TimelineRow, fallback: Fallback, tokens: &Tokens) -> Opti
             d.child(div().text_sm().text_color(tokens.muted).child(marks))
         })
         .into_any_element();
-    Some(DrawnRow { label, body })
+    DrawnRow { label, body }
 }
 
 /// A row a module's renderer draws. The renderer needs the window, so the
@@ -173,7 +192,10 @@ pub(crate) struct RendererRow {
     row: TimelineRow,
     entry: RendererEntry,
     resolution: Resolution,
-    setting: UnsupportedEvents,
+    /// What the fallback draws when the renderer cannot parse the row:
+    /// the core's answer for that failure (RN-2, RN-3), prepared with the
+    /// row, since the panel's parse cache is not reachable here.
+    failed: Option<FallbackLines>,
     tokens: Tokens,
     view: &'static str,
     panel: u64,
@@ -192,14 +214,35 @@ impl RenderOnce for RendererRow {
             Rendered::Element(body) => body,
             // A row its module applies itself, such as an edit.
             Rendered::Hidden => div().into_any_element(),
-            // The core is asked again with the failure (RN-2, RN-3).
-            Rendered::Fallback { .. } => draw_fallback(
-                &self.row,
-                dispatch::parse_failed(&self.row, self.resolution, self.setting),
-                &self.tokens,
-            )
-            .map_or_else(|| div().into_any_element(), |drawn| drawn.body),
+            // The core was asked again with the failure (RN-2, RN-3).
+            Rendered::Fallback { .. } => self.failed.map_or_else(
+                || div().into_any_element(),
+                |lines| draw_fallback(&self.row, lines, &self.tokens).body,
+            ),
         }
+    }
+}
+
+/// What a renderer row shows, as its label after the sender: the module's
+/// own label where its renderer gives one, else the event type.
+fn renderer_text(row: &TimelineRow, entry: &RendererEntry) -> String {
+    entry
+        .label
+        .and_then(|label| label(row, row.json()))
+        .unwrap_or_else(|| type_name(row))
+}
+
+/// What a row the core chose a renderer or the fallback for shows, as a
+/// panel's snapshot carries it (`RowSnap::text`): the renderer's label,
+/// or the fallback's text; `None` for a row the fallback hides.
+pub(crate) fn row_text(
+    row: &TimelineRow,
+    choice: Choice<'_>,
+    formatted: Formatted<'_>,
+) -> Option<String> {
+    match choice {
+        Choice::Fallback(fallback) => fallback_text(row, fallback, formatted).map(|(text, _)| text),
+        Choice::Renderer { entry, .. } => Some(renderer_text(row, entry)),
     }
 }
 
@@ -209,10 +252,10 @@ pub(crate) fn prepare(
     row: &TimelineRow,
     choice: Choice<'_>,
     setting: UnsupportedEvents,
-    tokens: &Tokens,
+    (tokens, formatted): (&Tokens, Formatted<'_>),
     panel: u64,
 ) -> Option<DrawnRow> {
-    prepare_in("timeline", row, choice, setting, tokens, panel)
+    prepare_in("timeline", row, choice, setting, (tokens, formatted), panel)
 }
 
 /// As [`prepare`], in panel `panel` whose view is `view` (`timeline` or
@@ -222,23 +265,26 @@ pub(crate) fn prepare_in(
     row: &TimelineRow,
     choice: Choice<'_>,
     setting: UnsupportedEvents,
-    tokens: &Tokens,
+    (tokens, formatted): (&Tokens, Formatted<'_>),
     panel: u64,
 ) -> Option<DrawnRow> {
     match choice {
-        Choice::Fallback(fallback) => draw_fallback(row, fallback, tokens),
+        Choice::Fallback(fallback) => FallbackLines::of(row, fallback, formatted)
+            .map(|lines| draw_fallback(row, lines, tokens)),
         Choice::Renderer { entry, resolution } => {
-            let what = entry
-                .label
-                .and_then(|label| label(row, row.json()))
-                .unwrap_or_else(|| type_name(row));
+            let what = renderer_text(row, entry);
+            let failed = FallbackLines::of(
+                row,
+                dispatch::parse_failed(row, resolution, setting),
+                formatted,
+            );
             Some(DrawnRow {
                 label: format!("{}, {what}", row.sender_name),
                 body: RendererRow {
                     row: row.clone(),
                     entry: *entry,
                     resolution,
-                    setting,
+                    failed,
                     tokens: tokens.clone(),
                     view,
                     panel,
