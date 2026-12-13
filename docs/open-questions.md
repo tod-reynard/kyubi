@@ -1766,6 +1766,10 @@ document in brackets at the end of an entry is the one that raised it.
   "configurable with sensible default"; the two defaults and the bounds
   were proposed by the orchestrator and accepted. AT-20 to AT-23 change
   for (3) and (4), through the verus-specifier and the verus-prover.
+  Specified on 2026-12-13 as AT-32, which supersedes AT-22
+  ([verification.md §17](verification.md#17-attachment-decisions));
+  AT-20, AT-21 and AT-23 needed no change. What the answer leaves open
+  is Q305 and Q306.
 
 - **Q261. A typed device name: is a name of white space alone refused,
   and is 64 bytes the bound?** TODO.md's device-rename item left both to
@@ -2069,6 +2073,41 @@ document in brackets at the end of an entry is the one that raised it.
   tested. Until this is answered the account actor runs no ffmpeg, so a
   video is offered as it is after the review, as before.
   [privacy-and-security.md, architecture.md]
+
+- **Q305. A transparent pixel of a re-encoded image: is "any alpha below
+  the greatest, in the pixels as written" the meaning wanted, and should
+  the colour under a pixel of alpha 0 be cleared?** D85 writes JPEG
+  "when no pixel is transparent" and lossless WebP otherwise. As
+  specified since 2026-12-13
+  ([verification.md §17](verification.md#17-attachment-decisions),
+  AT-32; the section lists every reading): (1) a partly transparent
+  pixel counts, so one pixel of alpha 254 makes the image a WebP.
+  Confirm. (2) The pixels judged are the eight-bit samples that are
+  written, after the resize: an image whose transparency the scaling or
+  the conversion from 16 bits rounds away is a JPEG. Confirm, or say
+  that the decoded image decides. (3) A lossless WebP keeps the colour
+  of every pixel, also where the alpha is 0 and nothing of it shows, so
+  what an image editor left under an erased area is sent with the image
+  (PNG did the same; the design's list of what an image carries does not
+  name it). Should kyubi set the colour of a pixel of alpha 0 to one
+  fixed value before it writes? It would be a new step of the image
+  pipeline, between steps 5 and 6. Nothing is cleared until this is
+  answered. [verification.md, privacy-and-security.md]
+
+- **Q306. The JPEG quality when its setting cannot be read: refuse the
+  image, or write at 85?** `privacy.attachments.jpeg_quality` (D85) is
+  passed to the encoder by the shell and no core function decides it
+  ([verification.md §17](verification.md#17-attachment-decisions), the
+  readings of AT-32). A `privacy.attachments.max_dimension` that cannot
+  be read refuses the image (AT-23, confirmed under Q260 (2)), because
+  an image sent at full size shows the sensor's dimensions. A quality
+  has no such reason: the default would only change the file's size and
+  its quantization tables. But a refusal is what the bound does, and an
+  image with original quality asked for needs no bound and still needs a
+  quality. If the answer is a refusal, it becomes an argument and a
+  refusal of `image_encoding`, a change to the frozen contract. Until
+  this is answered the shell writes no JPEG without a quality that was
+  read. [verification.md, configuration.md]
 
 ## Settled by a test or prototype
 
