@@ -980,6 +980,54 @@ async fn sas_verification_between_two_users_verifies_both_identities() {
     assert!(kyubi_device.is_verified(), "the peer trusts kyubi's device");
 }
 
+/// A request to a user who shares no direct room with the account is
+/// refused, and nothing reaches the other user: D47 has kyubi make the room
+/// and wait for the join first, and when that wait ends is not specified
+/// in the core yet (TODO.md, "The wait before a verification request in a
+/// new direct room"). The peer has an identity, so the refusal comes after
+/// the key query, at the room; the peer is invited to nothing.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn a_request_to_a_user_who_shares_no_direct_room_invites_them_to_nothing() {
+    let fixture = fixture();
+    let kyubi_user = new_user(&fixture, "verify-c").await;
+    let peer_user = new_user(&fixture, "peer-c").await;
+    let peer = Peer::login(
+        &fixture.homeserver,
+        &peer_user.localpart,
+        &peer_user.password,
+        None,
+    )
+    .await
+    .expect("the peer logs in");
+    peer.bootstrap_cross_signing(&peer_user.password)
+        .await
+        .expect("the peer sets up cross-signing");
+    let mut kyubi = Account::login(
+        &fixture.homeserver,
+        &kyubi_user,
+        "verify-c",
+        BackupDownload::Once,
+    )
+    .await;
+
+    let requested: FlowOutcome = kyubi
+        .ask(|done| Command::RequestVerification {
+            user: OtherUser(peer_user.user_id.clone()),
+            done,
+        })
+        .await;
+    assert!(
+        matches!(requested, Err(CryptoError::NoDirectRoom)),
+        "refused for want of a direct room: {requested:?}"
+    );
+    peer.sync_once().await.expect("the peer syncs");
+    assert!(
+        peer.client().invited_rooms().is_empty(),
+        "the peer is invited to no room"
+    );
+}
+
 /// Verification requested by another user: a peer user asks a kyubi
 /// account to verify in the direct room the two share and starts SAS,
 /// through `kyubi_e2e_peer::verify`, the code `kyubi-ctl peer <role>

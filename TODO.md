@@ -5462,6 +5462,71 @@ What is left:
       building it. Done when a T1a test verifies a user who shares no DM
       room with the account.
 
+      Checked against master on 2026-12-13 (plan task 13B): no core
+      function decides when the wait ends or what a cancel of it undoes,
+      so those are the next item's, for the verus-specifier. Until then
+      the actor refuses a request when the SDK finds no direct room with
+      the user (`Client::get_dm_room`, the lookup
+      `UserIdentity::request_verification` makes), after the key query
+      and before any room is made: the answer is
+      `CryptoError::NoDirectRoom`, no room is created and no request is
+      sent, where before the SDK made a room and sent the request at
+      once. Tested against `MatrixMockServer` by `kyubi-matrix`'s
+      `verify_direct_room::` tests: with no direct room, no `createRoom`
+      and no event; with a direct room both joined and `m.direct` lists,
+      the request goes into it, once. At T1a,
+      `a_request_to_a_user_who_shares_no_direct_room_invites_them_to_nothing`
+      has the peer invited to nothing (written 2026-12-13, run by CI's
+      e2e job only). Left: the next item, then the
+      shell on its answer: the wait as actor state (the command answered
+      at once with a key, its progress as an `AccountEvent`, so the
+      actor's loop is not held and a cancel can be read), `request_permit`
+      asked before `create_dm` and again before the request, the
+      verification panel's row for the wait with its role, label,
+      accessibility ID and `Snapshot` field, the cancel as a named action
+      with a binding, a palette entry and `kyubi-ctl do` support (D25),
+      and the T1a test.
+
+- [ ] The wait before a verification request in a new direct room, for
+      the verus-specifier
+      ([D47](docs/architecture.md#decision-records); found by plan task
+      13B, 2026-12-13). Two decisions of the wait D47 asks for have no
+      core function
+      ([verification.md §25](docs/verification.md#25-verification-actions)
+      specifies who may be asked, KV-13 to KV-16, not when). When the
+      wait ends: inputs, for the room the wait runs in, the other user's
+      membership as the account's client last saw it (none, invite,
+      join, leave, ban, knock) and whether the account's `m.direct`, as
+      synced back, lists that room for that user alone (the test
+      `Client::get_dm_room` makes); wanted, that the request is sent
+      only once the membership is join and `m.direct` lists the room
+      (D47, both findings of
+      [Q124](docs/open-questions.md#waiting-on-upstream)), at most once a
+      wait, and that one wait makes at most one room. What a cancel
+      undoes: input the user's cancel at any point of the wait; wanted,
+      that nothing is sent after it. A step over the wait's state, in
+      the shape D18 gives a synchronous step, `(input, state) -> (state,
+      action)`, fits the actor. D47 does not say, so these readings are
+      the owner's to confirm and the specification is to name each it
+      builds in: whether a cancel leaves the room, forgets it or leaves
+      it as it is (KV-14's walk-through leaves it as it is when the last
+      permit is refused); whether a leave, a ban or a declined invite
+      ends the wait, and with what the panel says; whether the wait has
+      a time limit (D47 names none); whether a direct room the SDK
+      already finds but the other user has only been invited to, such as
+      one a cancelled wait left, is waited in like a new one (D47 speaks
+      of no room existing, and Q124's first finding applies to it
+      alike); whether a second request to the same user while a wait
+      runs joins that wait; and whether a wait outlives the actor's stop
+      (kyubi keeps no such state across a restart). A leave on cancel
+      would be a request to the homeserver, which egress row 42 of
+      [privacy-and-security.md](docs/privacy-and-security.md#the-inventory)
+      does not name yet. Until the function exists the actor refuses the
+      request ("Verification with a user who shares no DM room", above).
+      Done when the decisions are specified and verified in `kyubi-core`
+      with their ledger entry, and the actor takes when to send and what
+      a cancel does from them alone.
+
 - [ ] A request that a new room subscription delivers again, untested
       ([Verification](docs/accounts-and-crypto.md#verification)). The
       actor keeps one flow when the subscription it opens for a flow's

@@ -229,11 +229,13 @@ pub enum Command {
         done: oneshot::Sender<CryptoOutcome>,
     },
     /// Ask another user to verify: fetch their identity from the account's
-    /// homeserver (`/keys/query`), then send the request in a direct room
-    /// shared with them, which the SDK creates when there is none
-    /// (`UserIdentity::request_verification`; the spec has two users verify
-    /// in a room). The answer names the new flow, whose steps follow as
-    /// [`AccountEvent::Verification`] from the other side's acceptance on.
+    /// homeserver (`/keys/query`), then send the request in the direct room
+    /// shared with them (`UserIdentity::request_verification`; the spec has
+    /// two users verify in a room). With no such room the answer is
+    /// [`CryptoError::NoDirectRoom`] and nothing is made or sent, until the
+    /// wait of D47 is built. The answer names the new flow, whose steps
+    /// follow as [`AccountEvent::Verification`] from the other side's
+    /// acceptance on.
     RequestVerification {
         /// The other user.
         user: OtherUser,
@@ -2342,9 +2344,18 @@ impl Actor {
             .await
             .map_err(CryptoError::at("identity query"))?
             .ok_or(CryptoError::NoIdentity)?;
-        // `request_verification` makes the direct room when there is none
-        // and sends the request, in one call (until D47 is built): asked
-        // again with the list read now, for the identity's user.
+        // `request_verification` sends into the direct room the SDK finds
+        // with `get_dm_room`, or makes one and sends at once, before the
+        // other user could join, which D47 rules out: kyubi is to make the
+        // room and wait for the join and `m.direct`. When the wait ends and
+        // what a cancel undoes are core decisions not yet specified
+        // (TODO.md, "The wait before a verification request in a new direct
+        // room"), so until then a request needs a direct room the SDK
+        // already knows, found by the same lookup, and none is made.
+        if self.client.get_dm_room(identity.user_id()).is_none() {
+            return Err(CryptoError::NoDirectRoom);
+        }
+        // Asked again with the list read now, for the identity's user.
         let own = self.own_users();
         let _permit = self.request_permit(identity.user_id(), &own)?;
         let request = identity.request_verification().await.map_err(|e| match e {

@@ -244,6 +244,14 @@ pub enum CryptoError {
     /// No direct room with the other user exists and none could be made.
     #[error("the direct room for the verification could not be made")]
     DirectRoom,
+    /// The account shares no direct room with the other user, by the SDK's
+    /// own lookup (`Client::get_dm_room`). Kyubi is to make one and wait
+    /// for the other user to join before it asks (D47), which is not built
+    /// yet (TODO.md); until then no room is made and no request is sent.
+    #[error(
+        "no direct chat is shared with that user yet: start one, and ask once they have joined"
+    )]
+    NoDirectRoom,
     /// No such verification flow.
     #[error("the verification is not known")]
     UnknownFlow,
