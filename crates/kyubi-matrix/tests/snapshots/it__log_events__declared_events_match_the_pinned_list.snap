@@ -1,3 +1,7 @@
+---
+source: crates/kyubi-matrix/tests/it/../log_events.rs
+expression: "declared.join(\"\\n\")"
+---
 account.started info presence_offline:boolean
 account.state_changed info state:string
 account.session_persisted info ok:boolean

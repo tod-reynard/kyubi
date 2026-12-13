@@ -52,6 +52,7 @@ apple-native-keyring-store.workspace = true
 zbus-secret-service-keyring-store.workspace = true
 
 [dev-dependencies]
+insta.workspace = true
 matrix-sdk = { workspace = true, features = ["testing"] }
 matrix-sdk-test.workspace = true
 serde_json.workspace = true

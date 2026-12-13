@@ -57,7 +57,11 @@ mod announcer;
 mod attachment_review;
 pub use attachment_review::ReviewSnap;
 mod dividers;
+#[cfg(test)]
+mod drift_tests;
 mod focused;
+#[cfg(test)]
+mod golden_tests;
 mod hints;
 pub(crate) mod layouts;
 #[cfg(test)]

@@ -26,8 +26,9 @@ const DENIED_FIELDS: &[&str] = &[
     "homeserver",
 ];
 
-/// The declared list equals the pinned file. A change is a diff here that
-/// its commit justifies.
+/// The declared list, one event a line (`name level field:type,…`), is
+/// pinned as an insta snapshot (testing-and-automation.md, layers 6 and 7).
+/// A change is a snapshot diff that its commit justifies.
 #[test]
 fn declared_events_match_the_pinned_list() {
     let declared: Vec<String> = EVENTS
@@ -37,11 +38,7 @@ fn declared_events_match_the_pinned_list() {
             format!("{} {} {}", e.name, e.level, fields.join(","))
         })
         .collect();
-    let pinned: Vec<&str> = include_str!("golden/log-events.txt")
-        .lines()
-        .filter(|l| !l.is_empty())
-        .collect();
-    assert_eq!(declared, pinned);
+    insta::assert_snapshot!(declared.join("\n"));
 }
 
 /// Names are unique, lowercase and dotted; no field has a denied name;

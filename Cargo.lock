@@ -5347,6 +5347,7 @@ dependencies = [
  "eyeball-im",
  "futures-util",
  "getrandom 0.4.3",
+ "insta",
  "keyring-core",
  "kyubi-core",
  "kyubi-media",
