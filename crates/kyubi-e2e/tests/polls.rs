@@ -9,7 +9,9 @@
 //! does not count, and a poll kyubi starts shows on its own row, where it
 //! votes for both answers of a poll of two selections, one toggle at a
 //! time, then takes both back with two toggles in quick succession, the
-//! second starting from the ballot the first queued. A poll started in a thread shows its tally in the thread's
+//! second starting from the ballot the first queued. Each of the
+//! account's own responses comes back through its own sync carrying the
+//! transaction it was sent under. A poll started in a thread shows its tally in the thread's
 //! timeline and takes a vote there. The same round runs in an encrypted
 //! room, where the row's JSON is the decrypted event (Q48).
 
@@ -269,6 +271,7 @@ async fn round(kind: RoomKind) {
         .expect("the actor answers")
         .expect("kyubi-a joins");
     kyubi.open(&name).await;
+    let echoes = OwnEchoes::watch(&kyubi, &room_id, &kyubi_id);
     // What the module's account hook sends where it resolves active.
     kyubi
         .handle
@@ -492,6 +495,98 @@ async fn round(kind: RoomKind) {
             view(k, &own_question).is_some_and(|v| !v.voted && counts(&v) == [Some(0), Some(0)])
         })
         .await;
+
+    // Every response of the account's own came back through its own sync
+    // with the transaction it was sent under, in `unsigned`: the echo the
+    // actor drops a response's note by when the queue's report of it was
+    // missed (verification.md §26, Not proved). Five were sent: the vote
+    // on the peer's poll, two single toggles and the two quick ones.
+    echoes.expect_transactions(5).await;
+}
+
+/// Each own event a sync handed over: its type, and its transaction.
+type Seen = std::sync::Arc<std::sync::Mutex<Vec<(String, Option<String>)>>>;
+
+/// The account's own poll responses as its own sync hands them over, with
+/// the transaction each carries in `unsigned`, read by a room event
+/// handler on the account's client, as the actor's aggregator reads them
+/// (`kyubi_matrix::account::polls`).
+struct OwnEchoes {
+    /// One entry per own event: its type, and for a response its
+    /// transaction.
+    seen: Seen,
+}
+
+impl OwnEchoes {
+    fn watch(kyubi: &Kyubi, room: &OwnedRoomId, own: &matrix_sdk::ruma::UserId) -> Self {
+        use matrix_sdk::ruma::events::AnySyncTimelineEvent;
+        use matrix_sdk::ruma::serde::Raw;
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let into = std::sync::Arc::clone(&seen);
+        let own = own.to_string();
+        let _handle =
+            kyubi
+                .client
+                .add_room_event_handler(room, move |raw: Raw<AnySyncTimelineEvent>| {
+                    let event: serde_json::Value =
+                        serde_json::from_str(raw.json().get()).unwrap_or_default();
+                    if event["sender"] == own.as_str() {
+                        let kind = event["type"].as_str().unwrap_or_default().to_owned();
+                        let txn = event["unsigned"]["transaction_id"]
+                            .as_str()
+                            .map(str::to_owned);
+                        into.lock().expect("the echo list").push((kind, txn));
+                    }
+                    std::future::ready(())
+                });
+        Self { seen }
+    }
+
+    /// The transactions of the own responses seen so far.
+    fn responses(&self) -> Vec<Option<String>> {
+        self.seen
+            .lock()
+            .expect("the echo list")
+            .iter()
+            .filter(|(kind, _)| {
+                kind == "org.matrix.msc3381.poll.response" || kind == "m.poll.response"
+            })
+            .map(|(_, txn)| txn.clone())
+            .collect()
+    }
+
+    /// Waits up to 30 s until `count` own responses came back by sync, and
+    /// checks that each carries its transaction.
+    #[expect(
+        clippy::panic,
+        reason = "a test helper that fails the test with what the sync handed over"
+    )]
+    async fn expect_transactions(&self, count: usize) {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+        while self.responses().len() < count {
+            if tokio::time::Instant::now() >= deadline {
+                let kinds: Vec<String> = self
+                    .seen
+                    .lock()
+                    .expect("the echo list")
+                    .iter()
+                    .map(|(kind, _)| kind.clone())
+                    .collect();
+                panic!(
+                    "{} of {count} own responses came back by sync; own event types seen: {kinds:?}",
+                    self.responses().len()
+                );
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        }
+        let responses = self.responses();
+        assert!(
+            responses.iter().all(Option::is_some),
+            "every own response's echo carries its transaction: {} of {} do",
+            responses.iter().filter(|t| t.is_some()).count(),
+            responses.len()
+        );
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

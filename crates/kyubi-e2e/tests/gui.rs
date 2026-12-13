@@ -1009,6 +1009,7 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
     pinned_mark(&ctl, &reply);
     poll_dialog(&ctl);
     report_from_timeline_and_members(&ctl, &fixture);
+    pins_and_the_event_panel(&ctl, &fixture);
 
     if let Some(dir) = std::env::var_os("KYUBI_E2E_ARTIFACTS") {
         let file = Path::new(&dir).join(format!("gui-{}.png", fixture.run_id));
@@ -1303,6 +1304,150 @@ fn pinned_mark(ctl: &Ctl, reply: &str) {
         let a = timeline_of(s, "acct:1")?;
         (row(a, reply)?["pinned"] == true).then_some(())
     });
+}
+
+/// The text of the message `peer-a` pinned when it seeded `archive`
+/// (`kyubi-e2e-seed`, `seed_default`).
+const ARCHIVE_PINNED: &str = "the archive's pinned message";
+
+/// The pinned-events list of `account`'s focused `room` timeline, while it
+/// is shown.
+fn pinned_list<'a>(snapshot: &'a Value, account: &str, room: &str) -> Option<&'a Value> {
+    let list = &focused_timeline(snapshot, account, room)?["pinned"];
+    (!list.is_null()).then_some(list)
+}
+
+/// The text of the shown list's selected entry.
+fn selected_entry_text(list: &Value) -> Option<String> {
+    let selected = list["selected"].as_str()?;
+    list["entries"]
+        .as_array()?
+        .iter()
+        .find(|e| e["reference"] == selected)
+        .and_then(|e| e["text"].as_str())
+        .map(str::to_owned)
+}
+
+/// Pinning through `kyubi-ctl`, and an event the timeline has not loaded
+/// opening in an event panel (pins module; D68). `peer-a` invites
+/// `kyubi-a` to the seeded `archive`, where it may pin (level 50), and
+/// sends a message there. In account 1's `archive` timeline, `space o p`
+/// shows the list with the message `peer-a` pinned when it seeded the
+/// room, under so many later ones that the timeline has not loaded it;
+/// `space p p` on the peer's row pins it, and the row says `pinned` and
+/// the list holds both. With
+/// that entry selected, `g p` opens it in an event panel, focused, whose
+/// rows hold it as their target, and the timeline panel keeps its
+/// selection.
+fn pins_and_the_event_panel(ctl: &Ctl, fixture: &Fixture) {
+    const ACCOUNT: &str = "acct:1";
+    const ROOM: &str = "archive";
+    ctl.run(&["peer", "peer-a", "invite", ROOM, "kyubi-a"]);
+    ctl.run(&["peer", "kyubi-a", "join", ROOM]);
+    let text = format!("pin from kyubi {}", fixture.run_id);
+    ctl.run(&["peer", "peer-a", "send", ROOM, &text]);
+    focus_room(ctl, 1, ROOM);
+    let reference = ctl.until(
+        "the peer's row in the archive",
+        Duration::from_secs(60),
+        |s| {
+            let archive = focused_timeline(s, ACCOUNT, ROOM)?;
+            row(archive, &text)?["ref"].as_str().map(str::to_owned)
+        },
+    );
+    // The peer's message is the newest row: from no selection `Prev`
+    // selects the last row (NV-5), where `Next` would select the oldest
+    // loaded one and have the panel page back (TL-11).
+    if focused_timeline(&ctl.snapshot(), ACCOUNT, ROOM).is_some_and(|t| t["selected"].is_null()) {
+        ctl.act("timeline::SelectPrevRow", None);
+    }
+    select_row(ctl, ACCOUNT, ROOM, &reference);
+
+    // The list first, until it holds the seeded entry, so the pin below
+    // adds to a pinned list the account has read.
+    let seeded = ARCHIVE_PINNED.to_owned();
+    ctl.run(&["keys", "space o p"]);
+    ctl.until("the seeded entry listed", Duration::from_secs(60), |s| {
+        let entries = pinned_list(s, ACCOUNT, ROOM)?["entries"].as_array()?;
+        entries
+            .iter()
+            .any(|e| e["text"] == ARCHIVE_PINNED)
+            .then_some(())
+    });
+
+    // Pinned through the module's binding, then listed beside it.
+    ctl.run(&["wait", "action", "pins::Pin", "--timeout", "30s"]);
+    ctl.run(&["keys", "space p p"]);
+    ctl.until("the row marked pinned", Duration::from_secs(60), |s| {
+        let archive = focused_timeline(s, ACCOUNT, ROOM)?;
+        (row(archive, &text)?["pinned"] == true).then_some(())
+    });
+    ctl.until("both pinned events listed", Duration::from_secs(60), |s| {
+        let entries = pinned_list(s, ACCOUNT, ROOM)?["entries"].as_array()?;
+        (entries.len() == 2
+            && entries.iter().any(|e| e["text"] == text.as_str())
+            && entries.iter().any(|e| e["text"] == ARCHIVE_PINNED))
+        .then_some(())
+    });
+    let snapshot = ctl.snapshot();
+    let archive = focused_timeline(&snapshot, ACCOUNT, ROOM).expect("the archive's timeline");
+    assert!(
+        row(archive, &seeded).is_none(),
+        "the seeded pinned message is beyond the loaded rows: {archive}"
+    );
+    assert_eq!(archive["selected"], reference.as_str());
+
+    // The seeded entry selected in the list, then `g p`. The list's
+    // selection stops at its ends (NV-2): at the last entry it turns back.
+    let mut on_seeded = false;
+    let mut down = true;
+    let mut last = Value::Null;
+    for _ in 0..6 {
+        let snapshot = ctl.snapshot();
+        let list = pinned_list(&snapshot, ACCOUNT, ROOM).expect("the shown list");
+        if selected_entry_text(list).as_deref() == Some(seeded.as_str()) {
+            on_seeded = true;
+            break;
+        }
+        let selected = list["selected"].clone();
+        if down && !selected.is_null() && selected == last {
+            down = false;
+        }
+        last = selected;
+        let step = if down {
+            "timeline::NextPinned"
+        } else {
+            "timeline::PrevPinned"
+        };
+        ctl.act(step, None);
+    }
+    assert!(on_seeded, "the seeded entry could not be selected");
+    ctl.run(&["keys", "g p"]);
+    let event = ctl.until("the event panel", Duration::from_secs(60), |s| {
+        let event = model(s, "event")?;
+        (event["account"] == ACCOUNT && event["state"] == "shown").then(|| event.clone())
+    });
+    assert_eq!(event["room_name"], ROOM, "{event}");
+    assert_eq!(event["opened_from"], "pinned", "{event}");
+    let target = event["target"].as_str().expect("the focused event's row");
+    let rows = event["rows"].as_array().expect("the panel's rows");
+    assert!(
+        rows.iter()
+            .any(|r| r["ref"] == target && r["text"] == seeded.as_str()),
+        "the panel's target row is the seeded message: {event}"
+    );
+    let snapshot = ctl.snapshot();
+    assert_eq!(
+        focused_model(&snapshot).map(|m| m["kind"].clone()),
+        Some(json!("event")),
+        "the event panel has focus"
+    );
+    let archive = timeline_in(&snapshot, ACCOUNT, ROOM).expect("the timeline panel stays");
+    assert_eq!(
+        archive["selected"],
+        reference.as_str(),
+        "the timeline keeps its selection"
+    );
 }
 
 /// The poll dialog in the automation snapshot (polls module): `polls::Create`

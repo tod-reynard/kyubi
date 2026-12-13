@@ -122,6 +122,15 @@ fn seed(
 /// users. The peers are scripted users.
 const ROLES: [&str; 4] = ["peer-a", "peer-b", "kyubi-a", "kyubi-b"];
 
+/// How many messages `peer-a` sends in `archive` after its pinned one:
+/// well over what a timeline loads on opening and on one or two pages
+/// more, so the pinned one stays out of the live timeline's reach.
+const ARCHIVE_LATER: u32 = 150;
+
+/// The text of the message `peer-a` pins in `archive`; the GUI tier's
+/// `pins_and_the_event_panel` step names it too.
+const ARCHIVE_PINNED: &str = "the archive's pinned message";
+
 /// The default scenario: four users, all joined to the unencrypted room
 /// `general`, so two kyubi accounts share a room with the scripted peers,
 /// and to the space `team` and its child room `planning`; the public room
@@ -137,8 +146,11 @@ const ROLES: [&str; 4] = ["peer-a", "peer-b", "kyubi-a", "kyubi-b"];
 /// browser offers for adding and removing a child. The room `hall` has
 /// `peer-a`, its creator, and `peer-b`, a moderator at level 50; a test
 /// invites a kyubi user there at its own moment (as with `vault`), for a
-/// members view of several members.
-/// `kyubi-a` and `kyubi-b` get a
+/// members view of several members. The room `archive`, `peer-a`'s alone,
+/// holds a message `peer-a` pinned and [`ARCHIVE_LATER`] messages after
+/// it, so a timeline opened there has not loaded the pinned one; `kyubi-a`
+/// has power level 50 there, to pin, and a test invites it (the event
+/// panel, D68). `kyubi-a` and `kyubi-b` get a
 /// cross-signing identity and recovery here, and the fixture keeps their
 /// recovery keys, so no kyubi instance bootstraps an identity and each
 /// recovers with the key at `kyubi-ctl fixture login`.
@@ -244,6 +256,14 @@ async fn seed_default(homeserver: &str, token: &str, run_id: &str) -> anyhow::Re
                 .with_context(|| format!("the {role} user could not join"))?;
         }
     }
+    // A room whose pinned event lies beyond what a timeline loads when it
+    // opens, for the event panel (D68): `peer-a` made it, and `kyubi-a` may
+    // pin there (below) but is not invited, so the navigator's lists stay
+    // as they were until a test invites it.
+    let archive = get("peer-a")?
+        .create_room("archive", &[])
+        .await
+        .context("could not create the archive room")?;
     get("peer-b")?
         .join(&hall)
         .await
@@ -257,6 +277,33 @@ async fn seed_default(homeserver: &str, token: &str, run_id: &str) -> anyhow::Re
         .set_power(&hall, &user_id("peer-b")?, 50)
         .await
         .context("could not raise peer-b's power in the hall")?;
+    get("peer-a")?
+        .set_power(&archive, &user_id("kyubi-a")?, 50)
+        .await
+        .context("could not raise kyubi-a's power in the archive")?;
+    // The archive's pinned message, then enough messages on top that a
+    // timeline opened on the room does not load it: the actor's first
+    // screen is 30 events, the room subscription's 20, and the panel asks
+    // for 20 more only while its first row on screen is among the list's
+    // first ten (TL-11).
+    let peer_a = get("peer-a")?;
+    let pinned = peer_a
+        .send_text(&archive, ARCHIVE_PINNED)
+        .await
+        .context("could not send the archive's pinned message")?;
+    peer_a
+        .client()
+        .get_room(&archive)
+        .context("peer-a does not know the archive")?
+        .pin_event(&pinned)
+        .await
+        .context("could not pin the archive's message")?;
+    for n in 1..=ARCHIVE_LATER {
+        peer_a
+            .send_text(&archive, &format!("archive message {n}"))
+            .await
+            .context("could not send an archive message")?;
+    }
 
     // The users kyubi logs in to get their cross-signing identity and
     // recovery from this seeding session, the plain client's way
@@ -327,6 +374,14 @@ async fn seed_default(homeserver: &str, token: &str, run_id: &str) -> anyhow::Re
                 room_id: hall,
                 encrypted: false,
                 joined: vec!["peer-a".to_owned(), "peer-b".to_owned()],
+            },
+        ),
+        (
+            "archive".to_owned(),
+            FixtureRoom {
+                room_id: archive,
+                encrypted: false,
+                joined: vec!["peer-a".to_owned()],
             },
         ),
         (

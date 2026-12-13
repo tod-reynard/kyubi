@@ -11844,12 +11844,15 @@ part is the server's: the client-server spec's `transaction_id` of
 unsigned data, "the client-supplied transaction ID, if the client being
 given the event is the same one which sent it" (r0.6.1's text, read from
 a search snippet on 2026-12-07, not from the current spec's page), and
-matrix-sdk-ui 0.20 matches its own local echoes by it. Whether tuwunel
-sends it is untested; a server that did not would leave a note whose
-report was missed until the room's polls are dropped. Also: that the
-response sent carries exactly the ballot, with each key turned back into
-its answer's ID; that another response of the account, sent from another
-device before this one arrives, is not overwritten unseen. For
+matrix-sdk-ui 0.20 matches its own local echoes by it. tuwunel v2.1.0
+sent it to the sending token over `/v3/sync` and simplified sliding sync
+in a curl probe of 2026-12-13, and the T1a polls round checks it on the
+account's own responses (not yet run in CI on that date;
+[TODO.md](../TODO.md)); a server that did not send it would leave a note
+whose report was missed until the room's polls are dropped. Also: that
+the response sent carries exactly the ballot, with each key turned back
+into its answer's ID; that another response of the account, sent from
+another device before this one arrives, is not overwritten unseen. For
 `check_poll_draft`: that the account actor asks it before every poll
 start it builds, which is the one place that builds one
 (`kyubi_matrix::account::polls::create`; the mock-server tests

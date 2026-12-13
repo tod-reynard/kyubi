@@ -138,6 +138,10 @@ async fn simplified_sliding_sync_lists_a_new_room() {
 pub(crate) struct Kyubi {
     _root: TempRoot,
     pub(crate) handle: ActorHandle,
+    /// The account's client, kept only to watch what its own sync hands
+    /// over (`polls.rs`: the echo of a response carries its transaction).
+    /// Commands go through `handle` alone.
+    pub(crate) client: matrix_sdk::Client,
     events: mpsc::UnboundedReceiver<AccountEvent>,
     pub(crate) rooms: Vector<RoomEntry>,
     pub(crate) rows: Vector<TimelineRow>,
@@ -275,12 +279,14 @@ impl Kyubi {
             room_settings,
             ..actor::Options::default()
         };
+        let watched = client.clone();
         let (handle, events) = actor::start_with(acct, client, writer, options)
             .await
             .expect("the actor starts");
         Self {
             _root: root,
             handle,
+            client: watched,
             events,
             rooms: Vector::new(),
             rows: Vector::new(),

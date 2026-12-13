@@ -4006,7 +4006,16 @@ What is left:
   `Command::Focus` (the entry resolved to its event, the event's row
   named). Left:
   - a T1b step through `kyubi-ctl` (the pinned entry's event out of the
-    live timeline's reach, then `g p`);
+    live timeline's reach, then `g p`): built 2026-12-13 (M6 9C) as the
+    GUI tier's `pins_and_the_event_panel` step (`kyubi-e2e`'s `gui.rs`).
+    The seeder's `archive` holds a message `peer-a` pinned under 150
+    later ones; with account 1's timeline open there and the step's
+    precondition that its rows lack that message, `g p` on the list's
+    entry opens an event panel, focused, `opened_from` `pinned`,
+    `shown`, its target row the pinned message, and the timeline keeps
+    its selection. Not run here (no local `just e2e` within the disk
+    limit); CI's `gui-linux` and `gui-windows` jobs are its first run.
+    Done when a CI run passes it;
   - the key pool: the focused timeline's rows are not marked from the
     account's seat (D46), so a pooled event shows as undecryptable
     there;
@@ -4103,7 +4112,15 @@ What is left:
     commands and the "Pinned" and "Unpinned" notices; the module's
     actions are not linked into `kyubi-ui`'s tests, so its handler's
     request is the module crate's own test. The list's selection and
-    `GoToPinned` are tested since 2026-12-06.
+    `GoToPinned` are tested since 2026-12-06. The T1b test is built
+    2026-12-13 (M6 9C) as the GUI tier's `pins_and_the_event_panel` step
+    (`kyubi-e2e`'s `gui.rs`): `peer-a` invites `kyubi-a` to the seeded
+    `archive`, where the seeder gave it power level 50, and sends a
+    message; in account 1's timeline `space p p` on that row pins it
+    through the module's binding, the row says `pinned`, and the list
+    `space o p` shows lists it beside the seeded pinned message. Not run
+    here; CI's `gui-linux` and `gui-windows` jobs are its first run.
+    Done when a CI run passes it.
   - A pin made just after the account starts, before the room
     subscription's first response, can read a pinned list the store kept
     from an earlier session and overwrite a newer one; reading the list
@@ -4415,19 +4432,31 @@ What is left:
         core gives that rule and an actor test of a missed cancellation
         shows the note gone;
       - the echo's transaction is the server's to send (verification.md
-        §26, Not proved); whether tuwunel sends it to the sending device
-        is untested. A T1a assertion on the account's own echo would
-        show it; without it, a server that does not send it leaves a
-        note whose report was missed until the room's polls are dropped;
+        §26, Not proved). Probed 2026-12-13 (M6 9C) with curl against
+        the harness's tuwunel v2.1.0: an event sent with a transaction
+        came back to the sending token's `/v3/sync` and simplified
+        sliding sync (MSC4186) with `unsigned.transaction_id` set. The
+        T1a assertion is built (2026-12-13, M6 9C) in `polls::round`,
+        run by both rounds: a room event handler on the account's client
+        (`OwnEchoes`, the aggregator's own channel) waits for the
+        account's five responses to come back by its sync and checks
+        that each carries its transaction. Not run here; CI's `real`
+        tier is its first run. Done when a CI run passes it. A server
+        that does not send it still leaves a note whose report was
+        missed until the room's polls are dropped;
 
     - a T1a check of two toggles in quick succession against tuwunel:
       built 2026-12-07 (M6 R9-B) in `kyubi-e2e`'s `polls::round`, run by
       both rounds: over the account's own ballot of both answers it
       toggles the first and then the second without waiting for an echo,
       and the poll ends with no answer counted, which only a second
-      toggle that started from the first one's queued ballot gives. Not
-      run here (the disk allows no `just e2e` build); CI's `real` tier
-      is its first run.
+      toggle that started from the first one's queued ballot gives.
+      Tested in CI: run 49101709361 (master at fe094e72, 2026-12-13),
+      the `e2e` job's `real` tier passed
+      `polls::a_poll_is_tallied_voted_on_and_ended` and
+      `polls::an_encrypted_poll_is_tallied_voted_on_and_ended`, whose
+      round ends with the quick toggles, and both `test` jobs passed
+      `kyubi-matrix`'s `polls::a_toggle_sends_the_cores_next_ballot`.
   - A poll that roots a thread shows no thread part in the room timeline
     (the threads item).
   - An a11y step that reads a poll row's label from the live window:
@@ -4436,8 +4465,11 @@ What is left:
     runs the `empty` fixture, which has no poll: once the account's own
     poll row shows, GPUI's tree (`kyubi-ctl a11y dump --unredacted`)
     holds a node labelled `poll, open: Lunch?`, the polls module's label
-    as `module_rows::prepare_in` draws it. Not run here; CI's
-    `gui-linux` job is its first run.
+    as `module_rows::prepare_in` draws it. Tested in CI: in run
+    49101709361 (master at fe094e72, 2026-12-13) the `gui-linux` and
+    `gui-windows` jobs passed
+    `gui::two_accounts_send_read_and_pool_keys_in_their_own_panels`,
+    which runs `poll_dialog` and its `poll_row_label` wait on every run.
 
 ## Spikes that settle open questions
 
