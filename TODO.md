@@ -4568,17 +4568,73 @@ What is left:
       already sees every undecryptable row of the account's own open
       timelines with its reason and session, which is where the fetch
       would be asked. Left: for each undecryptable row of the account's
-      own timeline, ask the core's `backup_fetch_allowed` (the
-      verus-prover's `kyubi_core::key_pool` task) and, when it allows,
+      own timeline, ask the core (`SessionFetch::row_seen`, KS-42, in the
+      paragraphs below, which holds `backup_fetch_allowed`'s rule) and, when it says so,
       call `Backups::download_room_key(room, session_id)` with the
       session from the row's `EncryptedMessage::MegolmV1AesSha2`; never
       for a pooled attempt. Not settled: which rows may fetch again
-      after a fetch found nothing, which is a core decision too; and
+      after a fetch found nothing, which was specified on 2026-12-13 as
+      KS-42 and is the owner's to confirm (Q308, below); and
       whether an open timeline re-decrypts after `download_room_key`
       (the SDK imports through the store, whose room-key stream the
       redecryptor follows, inferred and not read through). Done when a
       T1a test shows a key backed up after recovery fetched for its row
       under `once-and-per-message` and not under `once`.
+
+      The re-fetch, specified and frozen on 2026-12-13 by the
+      verus-specifier
+      ([verification.md §3](docs/verification.md#3-key-pool-policy),
+      KS-42; ledger entry "Key-pool policy (the backup re-fetch)"):
+      `SessionFetch::unasked`, `SessionFetch::row_seen(plan, cause,
+      reason, first_sight)`, which answers a `FetchStep`, and
+      `SessionFetch::answered(outcome)`, with `FetchOutcome`, beside
+      `backup_fetch_allowed`, which is unchanged. Left, for the
+      verus-prover: the bodies of `row_seen` and `answered`, which are
+      stubs, against the frozen spec; the three lemmas are stated and
+      their proofs are the prover's where Verus wants one. Left, for
+      the shell, after the proof and after the owner's answer: the
+      account's own asker keeps a `SessionFetch` for each room and
+      session in memory, asks `row_seen` at each report of an
+      undecryptable row with `SeenRows::sight`'s answer, calls
+      `download_room_key` once where the answer says `fetch`, and tells
+      `answered` how every such call ended (verification.md's "For
+      KS-42" and "When the shell asks").
+
+      Open for the shell: a call of `row_seen` builds in, as
+      behaviour, KS-25's proposed mapping (`OneShot` plus kyubi's own
+      fetch, "open for the owner's review" in accounts-and-crypto.md,
+      with no Q-number) and every reading of
+      [Q308](docs/open-questions.md#for-the-user): the record by room
+      and session; one fetch for a row whatever it gave, a failure
+      included; a session fetched again after a fetch that found
+      nothing at the first sight of another of its rows, with no limit,
+      no wait and no timer; no reset by a restored backup, and a clean
+      start each run; no fetch once the backup returned a key; only a
+      missing session or an unknown index; a fetch that sent nothing
+      counted; no user action; no regard for the pool's result; and no
+      wait before the first fetch. How the shell reads the SDK's answer
+      as a `FetchOutcome` (404 `M_NOT_FOUND` as `NotInBackup`) is from
+      the specification and no server was asked. What rests on no
+      reading: that no pooled attempt fetches and that nothing is
+      fetched under `once` (D46, KS-25, proved), and that a row's fetch
+      is asked for when the row is shown. The owner keeps Q308 open, so
+      no per-row fetch is built until it is answered.
+
+      The independent test (D77), open, for neither Verus role: a test
+      in `kyubi-matrix` of `SessionFetch::row_seen` and `answered`
+      whose expected answers are written from accounts-and-crypto.md's
+      "Backups and their download" and the text of Q308, not from
+      `spec_row_seen` or `spec_answered`: every record, plan, cause,
+      reason and sight (384 cases, each list built through a `match`
+      with no wildcard), every record and outcome for `answered`, and
+      runs of sights and answers over one session that count the
+      fetches (one for a page of rows, one more for each later row
+      after a fetch that found nothing, none after a key came back,
+      none for a row seen twice). Done when it fails on the frozen
+      spec's stubs, passes on the proved bodies, and the row "Key-pool
+      policy" of
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      says so.
 
 - [ ] Cross-verifying own accounts, off by default
   ([Cross-verifying own accounts](docs/accounts-and-crypto.md#cross-verifying-own-accounts-optional-off)).

@@ -21001,3 +21001,201 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the copy, so its cost is that of the closes plus a scan of the tables
   per reference written: the number of steps grows with the panels times
   the nodes, as `find_node` and `find_panel` walk a table.
+
+### 2026-12-13, Key-pool policy (the backup re-fetch), not verified
+
+- **Component and properties**:
+  [3. Key-pool policy](verification.md#3-key-pool-policy), in
+  `kyubi-core::key_pool`. Attempted: KS-42 (which sight of an
+  undecryptable row of the account's own fetches the row's key from the
+  backup under `encryption.backup_download = once-and-per-message`, and
+  when a session is fetched again after a fetch that found nothing).
+  Specified and frozen; not proved. The change is additive:
+  `FetchOutcome`, `SessionFetch`, `FetchStep`, `SessionFetch::unasked`,
+  `row_seen` and `answered`, five specification functions
+  (`spec_session_open`, `spec_row_fetch`, `spec_row_seen`,
+  `spec_outcome_record`, `spec_answered`) and three lemmas are new.
+  `backup_fetch_allowed`, `download_plan`, their specification functions
+  and every other item of the module are as they were, so KS-17 to KS-41
+  keep their statements and their proofs. `row_seen`'s rule holds
+  KS-25's `spec_fetch_allowed` as one of its conditions.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2`, as the verus-specifier (D71)
+  in a T3 Code child task (Claude Code harness) in a git worktree of its
+  own: milestone M6, task 5A. The session was a delegated task told to
+  read the agent definition and act as it, so the definition's effort
+  (xhigh) did not apply: the harness ran it with a reasoning-effort
+  setting of 10. No switch of model. The harness's advisor tool was
+  called twice. The first call came before the first edit, with the
+  design, the SDK's `download_room_key` and its own download task read
+  and a rule planned (a fetch at a row's first sight, a record by
+  session). It said: to key the rule by room and session and say so as a
+  reading; to keep the record of earlier fetches in the core; to read
+  how a key absent from the backup comes back and how
+  `handle_downloaded_room_keys` treats a key it cannot read, and to name
+  the outcomes apart; to write the rule for when the shell asks and walk
+  a failed fetch, a stale input and a second row in flight through it;
+  to tie the contract to KS-25 with a relational statement; to check
+  every trigger against D11; to name each reset apart under one Q; to
+  check that a stub that always refuses and one that always allows both
+  fail; to list KS-25's own unconfirmed mapping in the TODO paragraph;
+  and the ledger's conventions. All of it was taken up but one check:
+  the stub that always refuses was run and fails, and a body that always
+  allows was not run; it is rejected by reading, since `row_seen`'s rule
+  is an equivalence. The second call came with the tree written and
+  gated and nothing committed. It said: to count the size again after
+  the `#[must_use]` line; to give the calls and the runs as they
+  happened; to bring the lead of the TODO item into line with its new
+  paragraphs; to say that the server's "not found" also covers a backup
+  version it no longer has; to look at the blank lines the formatter had
+  added between the neighbouring properties (KS-42 was a list item of
+  several paragraphs, which made the whole list loose; it is one
+  paragraph now and the neighbours are as they were); and what the
+  report should say. All of it was taken up.
+
+- **Size**: 41 spec lines, 175 proof lines and 66 exec lines added, over
+  `key_pool.rs` and `fmt.rs`, counted by a script over the formatted
+  source as the lines the change adds that are neither blank nor
+  comments: a line is spec inside a `spec fn`, proof inside a `proof fn`
+  or inside the `ensures` of an exec function, and exec otherwise (the
+  script is not committed). The proof lines are the clauses of
+  `row_seen` and `answered` and the three lemmas' statements, whose
+  bodies are empty. The exec lines are the two enums, the struct, their
+  `Debug` lines, `unasked` and the two stubs.
+
+- **Effort**: one session. The tree was first edited at 07:46 UTC, after
+  the reading and the advisor's first call; when the session began was
+  not read from a clock. Runs:
+  - a focused run of `key_pool` (`cargo verus focus`,
+    `--verify-only-module key_pool`), 07:49 to 07:54, most of it the
+    build of Verus's own crates in a new target directory: 150 verified
+    and 3 errors, on the two stubs' postconditions and on
+    `lemma_ks42_a_row_fetches_at_most_once`; `lemma_ks42_cases` and
+    `lemma_ks42_one_fetch_at_a_time_and_again_only_at_a_new_row` were
+    accepted with empty bodies;
+  - the erasure build of `kyubi-core` with warnings denied, 07:55 to
+    07:56, passed;
+  - `just fmt`, 07:56 to 07:59;
+  - `just quick`, 07:59 to 08:01, stopped by clippy
+    (`return_self_not_must_use` on `answered`), which got `#[must_use]`;
+  - `just quick` again, 08:04 to 08:12, up to the gate on the frozen
+    spec (Notes);
+  - the stages it chose and did not reach, apiece in the same target
+    directory, 08:13 to 08:16 (Notes).
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: KS-42 is defined by `spec_row_seen` (over
+  `spec_row_fetch` and `spec_session_open`) and `spec_answered` (over
+  `spec_outcome_record`), which the two contracts name. It is stated
+  again in those contracts: `row_seen`'s rule over its five arguments in
+  literal terms; that a fetch implies KS-25's `spec_fetch_allowed`; that
+  a pooled attempt neither fetches nor changes the record; the five
+  "never" cases (a plan without the own-row fetch, a later sight, a
+  reason a key does not cure, a fetch in flight, a key returned); that
+  after `NotInBackup`, `NoBackup`, `Failed` and for `Unasked` the answer
+  is the rule without the record; and that the record is `InFlight`
+  exactly when the fetch goes out. `answered`'s four outcomes in literal
+  terms, the unchanged record, and that none is in flight afterwards.
+  And by three lemmas: `lemma_ks42_cases`, 24 answers in values;
+  `lemma_ks42_one_fetch_at_a_time_and_again_only_at_a_new_row`,
+  relational over a sight, its answer and the next sight; and
+  `lemma_ks42_a_row_fetches_at_most_once`, over KS-30's `spec_sight`.
+
+- **Mutants**: planned by the specifier, for the independent mutation
+  pass (D84); the specifier ran none but the first of each function,
+  which is its stub. Slips, each a change to a body once it is written.
+  In `row_seen`: (1) it never fetches, which is the body as it stands;
+  (2) it always fetches; (3) it answers
+  `backup_fetch_allowed(plan, cause)` and reads nothing else; (4) it
+  fetches at a sight that is not the first; (5) it fetches while a fetch
+  is in flight; (6) it fetches after `KeyReturned`; (7) it does not
+  fetch after `NotInBackup`; (8) it does not fetch after `Failed` or
+  `NoBackup`; (9) it fetches for `SenderNotTrusted`; (10) it returns
+  `fetch` and leaves the record as it was; (11) it marks the record
+  `InFlight` without a fetch; (12) for a pooled attempt it refuses and
+  resets the record to `Unasked`. In `answered`: (13) it leaves the
+  record as it was, the stub; (14) it records the outcome whatever the
+  record, so a late answer overwrites `KeyReturned`; (15) it records
+  `Failed` as `NotInBackup` or the reverse; (16) it records `NoBackup`
+  as `Unasked`. Misreadings, each applied to the specification functions
+  and the body together: (17) "found nothing" closes the session for the
+  run (`spec_session_open` false for `NotInBackup`), which `row_seen`'s
+  clause for the four open records and the third case of
+  `lemma_ks42_cases` must reject; (18) a key returned leaves the session
+  open, which the clause for `InFlight` and `KeyReturned` and the
+  relational lemma's "none after the backup returned a key" must reject;
+  (19) the rule is by row alone and the record is not read, which the
+  same clause and "one fetch at a time" must reject; (20) the rule is by
+  session alone and a row may fetch at every sight, which
+  `!first_sight ==> !step.fetch` and
+  `lemma_ks42_a_row_fetches_at_most_once` must reject; (21) a pooled
+  attempt may fetch after the account's own fetch found nothing, which
+  the KS-25 clauses and the last two `spec_row_seen` cases must reject;
+  (22) every undecryptable row fetches, whatever the reason, which the
+  literal rule and the two cases of a reason a key does not cure must
+  reject; (23) an outcome told to a record not in flight starts it over,
+  which `!(self is InFlight) ==> after == self` and the last four cases
+  must reject; (24) the plan of `once` fetches again once a fetch has
+  gone out, which the relational lemma's clause over
+  `spec_download_plan(BackupDownload::Once)` must reject.
+
+- **Second check**: none yet for KS-42. The row "Key-pool policy" of
+  verification.md's *Property tests in the shell* says so. The test of
+  `row_seen` and `answered` that does not come from this specification
+  is an open paragraph of the per-row fetch's item in
+  [TODO.md](../TODO.md), for neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. Component 3 is on the
+  high-stakes list: the owner has not read the `ensures` of `row_seen`
+  and `answered`, which the specifier's report quotes. Checked against
+  accounts-and-crypto.md's "Backups and their download" and D46 (the
+  account's own rows only, never a pooled attempt, at the moment the row
+  is shown, a fallback for keys another client writes later), against
+  privacy-and-security.md's "one fetch for each undecryptable row of the
+  account's own", against matrix-sdk 0.20.0's `download_room_key`,
+  `handle_downloaded_room_keys` and `BackupDownloadTask` in the cargo
+  registry, against the Client-Server API v1.16's answer for a key the
+  backup does not hold, and against the asker in
+  `kyubi-matrix/src/key_pool.rs`, which holds each row's reason, session
+  and `SeenRows::sight`'s answer in one step. The design decides one
+  clause of the property; twelve readings are in verification.md for the
+  owner, as Q308. No caller is planned before that answer.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the two bodies and the proof of
+  `lemma_ks42_a_row_fetches_at_most_once`, the verus-prover's; and the
+  shell's part, none of which is built: the records, the call at each
+  sight, the fetch and the telling of its end. All open in
+  [TODO.md](../TODO.md).
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose. The
+  gate on `kyubi-core` gives 3,870 verified and 3 errors (08:06 to
+  08:12): the postconditions of `row_seen` and of `answered`, and the
+  lemma over `spec_sight`, which wants a hint about a pushed element.
+  That was before the rebase onto master's LT-53 to LT-55; on the
+  rebased tree, which is the commit, `just quick` (08:25 to 08:31) and
+  the stages apiece (08:32 to 08:35) were run again with the same
+  outcomes, and the gate gives 3,984 verified and the same 3 errors.
+  Before it in that run of `just quick`, `just fast` and clippy on the
+  root workspace with warnings denied passed (no warning in its log);
+  after it, apiece, the gates of `kyubi-settings` and `kyubi-media`
+  (each prints 0 verified, 0 errors) and the erasure build of
+  `kyubi-core` with warnings denied passed; `tor/` and `kyubi-socks`
+  were skipped, as nothing changed reads them. The commit before was not
+  run again here. KS-25's own mapping (`OneShot` plus kyubi's own fetch)
+  is still "open for the owner's review" in accounts-and-crypto.md and
+  has no Q-number; KS-42 stands on it. accounts-and-crypto.md and
+  configuration.md are unchanged: they change with the shell's part.
