@@ -120,8 +120,7 @@ opened:
 flowchart LR
     subgraph leftdock["left dock: 28 em, shown"]
         direction TB
-        sl["panel: space list (all accounts)"]
-        rl["panel: room list (all accounts)"]
+        nav["panel: navigator (the window's accounts)"]
     end
     subgraph centre["centre: split, horizontal, 5000 / 5000"]
         tg1["tab group: timeline (acct A, room R), timeline (acct B, room S)"]
@@ -129,8 +128,7 @@ flowchart LR
     end
     rightdock["right dock: empty, hidden"]
     bottomdock["bottom dock: empty, hidden"]
-    sl -- "filter link" --> rl
-    rl -. "target: default (most recently focused centre group)" .-> tg1
+    nav -. "target: default (most recently focused centre group)" .-> tg1
     tg1 -. "thread place" .-> tg2
 ```
 
@@ -141,10 +139,9 @@ flowchart LR
 - **The centre** is a free tiling tree: any splits, any tab groups, two
   chats side by side, panels merged into tabs and split out again. Its
   edits are the ones in [The layout tree](#the-layout-tree).
-- **Each dock** holds a tab group or a small layout tree of its own,
-  such as the space list stacked above the room list. A dock with no
-  panels is empty. Hidden, it takes no space; shown, it draws its empty
-  state
+- **Each dock** holds a tab group or a small layout tree of its own. A
+  dock with no panels is empty. Hidden, it takes no space; shown, it
+  draws its empty state
   ([Panel chrome and empty states](#panel-chrome-and-empty-states)).
 - **Region-wide operations act only on the region that holds focus.**
   Equalize, rotate and close-others with focus in the centre never touch
@@ -201,7 +198,7 @@ geometry, a D15 exception), and `kyubi-core` decides which docks yield.
 ### Views go anywhere
 
 **Decided (D17).** The user arranges *which views go where*. Every view
-can live in a dock or in the centre: the account list, space list, room
+can live in a dock or in the centre: the account list, navigator, room
 list, thread list, member list, search results and timelines included.
 Any panel moves by keyboard between the centre and any dock, and within
 a region it can be split, merged into a tab group, split out again,
@@ -214,7 +211,7 @@ everything in any layout.
 ### Navigation panels and links
 
 A **navigation panel** is a panel whose view lists things to open:
-account list, space list, room list, thread list, members, search
+account list, navigator, room list, thread list, members, search
 results, notifications and the space browser ([Views](#views) marks
 them). **Decided (D17):** what keeps a free arrangement working as a
 chat client is links between panels, and links are `kyubi-core` data.
@@ -239,30 +236,30 @@ chat client is links between panels, and links are `kyubi-core` data.
   timeline still replaces only its own thread panel
   ([Threads beside their timeline](#threads-beside-their-timeline)).
 - **Filter link.** A navigation panel may drive other panels' filters:
-  selecting a space filters a linked room list, and selecting an account
-  filters both. The proposed pairs are account list to space list, room
-  list, thread list and notifications, and space list to room list. A
-  linked space filter and the panel's own text filter are intersected.
-  The panel's own account filter, when it names an account (the room
-  list's `a`), overrides a linked account filter instead of intersecting
-  with it, so cycling `a` never produces an empty list by accident. An
-  account-list filter link to a panel bound to one account fails with
-  `Incompatible`. Each driver list has an "All" entry first, and
-  `escape` in it clears its selection, which un-filters the driven
-  panels. Filter links have no cycles; adding one that would close a
-  cycle fails.
+  selecting an account in the account list filters the panels it is
+  linked to. The proposed pairs are account list to room list, thread
+  list and notifications. The navigator needs none: its space tabs
+  filter its own room tree
+  ([D38, D59](architecture.md#decision-records)). The panel's own
+  account filter, when it names an account (the room list's `a`),
+  overrides a linked account filter instead of intersecting with it, so
+  cycling `a` never produces an empty list by accident. An account-list
+  filter link to a panel bound to one account fails with `Incompatible`.
+  The account list has an "All" entry first, and `escape` in it clears
+  its selection, which un-filters the driven panels. Filter links have
+  no cycles; adding one that would close a cycle fails.
 - **Shown in the header** (decided, D17). Every panel's header shows the
   links it is an end of as chips: on a navigation panel, "opens in: last
   centre group" for the default target, or "opens in: right dock" or
   "opens in: group 3" for an explicit one; on a timeline, "threads:
   beside" while it has a thread place and "threads: tab" under
   `threads.open_in = "tab"`; on a filtered panel, the driver and its
-  current value, such as "filtered by: Spaces = Work". A target link
-  names a tab group, not a panel, so the named group's tab bar carries
-  the incoming chips: "← Rooms" for a navigation panel that opens there,
-  "← threads of #room" for a thread place. Someone about to close, merge
-  or fill that group can see what depends on it. While a panel with a
-  target has focus, its target group's frame is also marked.
+  current value. A target link names a tab group, not a panel, so the
+  named group's tab bar carries the incoming chips: "← Rooms" for a
+  navigation panel that opens there, "← threads of #room" for a thread
+  place. Someone about to close, merge or fill that group can see what
+  depends on it. While a panel with a target has focus, its target
+  group's frame is also marked.
 - **Re-pointed from the keyboard** (**proposed** keys in
   [Workspace](#workspace)). `space l t` puts hint labels on every tab
   group in every shown region; typing a label makes that group the
@@ -494,27 +491,22 @@ is refused with a diagnostic and the current workspace is kept.
 
 | Preset | Left dock | Centre | Right and bottom docks |
 |---|---|---|---|
-| `classic` (default) | shown: space list above room list (3500 / 6500), both for all accounts, the space list filter-linked to the room list | the start panel | empty, hidden |
+| `classic` (default) | shown: the navigator, for the window's accounts ([D38, D59](architecture.md#decision-records)) | the start panel | empty, hidden |
 | `two chats` | as `classic` | two groups side by side (5000 / 5000), each starting with the start panel | empty, hidden |
 
 There is no "focus" preset: zoom (`ctrl-w o`) already shows one group
 alone with the docks hidden, and it is reversible without closing
 anything.
 
-`classic` keeps one room list for all accounts, filterable by account,
-rather than an account switcher: the SchildiChat Revenge model of a
-merged inbox with a per-account filter
-([research/prior-art.md](research/prior-art.md), Part 1). Presets are
-shape only. A preset is a compiled-in nested layout that goes through
-the same verified `Layout::from_nested` as a file
+Presets are shape only. A preset is a compiled-in nested layout that
+goes through the same verified `Layout::from_nested` as a file
 ([Persistence](#persistence)). Three steps around that call decide
 things, so they are `kyubi-core` functions too (D15):
 
 - `prune(nested, unavailable)` removes the preset panels whose view is
-  unavailable, such as the space list while the spaces module is off. It
+  unavailable, such as a thread list while the threads module is off. It
   also removes their links and any group or dock they leave empty, and
-  re-balances the weights of a split that loses a child. So `classic`
-  without spaces is the room list alone in the left dock. A saved layout
+  re-balances the weights of a split that loses a child. A saved layout
   is not pruned; it keeps such panels as placeholders.
 - `apply_layout(current, nested)` builds the new workspace. When the old
   workspace's focused panel has a room, thread or space context that the
@@ -528,19 +520,20 @@ contexts ([Persistence](#persistence)).
 
 **Built 2026-12-12** (`kyubi-ui`'s `workspace/layouts.rs`): `classic`
 and `two chats` are compiled-in descriptions (`LayoutDesc`) that the
-core's loader reads. Since D38 the navigator takes the place of the
-space list and room list, so `classic` as built is the navigator alone
-in the shown left dock (12 em) and the start panel in the centre, with
-focus on the navigator; `two chats` has the same left dock. A new window
-is `Layout::from_nested` of `classic`. `workspace::OpenLayout { name }`
-replaces the workspace with `Layout::apply_layout` of the named preset,
-and without a name opens the palette on the layouts' entries, which is
-the picker; `workspace::ResetLayout` applies `classic`. A refusal keeps
-the workspace and names the reason in the status line. The loaded
-workspace numbers its panels afresh, so the shell drops every state it
-keeps by panel number, except that the composer and selection of a
-carried timeline go with it, so its draft survives. Every other unsent
-draft is lost when a layout is opened or reset, a carried thread panel's
+core's loader reads. Since D38 and D59 the navigator takes the place of
+the space list and room list, so `classic` as built is the navigator
+alone in the shown left dock (12 em) and the start panel in the centre,
+with focus on the navigator; `two chats` has the same left dock. A new
+window is `Layout::from_nested` of `classic`.
+`workspace::OpenLayout { name }` replaces the workspace with
+`Layout::apply_layout` of the named preset, and without a name opens the
+palette on the layouts' entries, which is the picker;
+`workspace::ResetLayout` applies `classic`. A refusal keeps the
+workspace and names the reason in the status line. The loaded workspace
+numbers its panels afresh, so the shell drops every state it keeps by
+panel number, except that the composer and selection of a carried
+timeline go with it, so its draft survives. Every other unsent draft is
+lost when a layout is opened or reset, a carried thread panel's
 included, because drafts live in their composers until they are stored
 with the account. Left (TODO.md, Workspace, "Named layouts"): saving,
 which waits on a core function from a workspace to its description;
@@ -949,7 +942,7 @@ nested, not an arena, so files are readable:
     "left": { "visibility": "shown", "size": 28,
       "root": { "split": { "axis": "vertical", "children": [
         { "weight": 3500, "node": { "tabs": { "active": 0, "panels": [
-          { "view": "space_list", "accounts": "all" } ] } } },
+          { "view": "account_list" } ] } } },
         { "weight": 6500, "node": { "tabs": { "active": 0, "panels": [
           { "view": "room_list", "accounts": "all" } ] } } }
       ] } } },
@@ -1149,9 +1142,8 @@ module contributes the actions, bindings, settings, gate and data wiring
 | View | Key context | Context it needs | Data source | Provided by | Navigation panel |
 |---|---|---|---|---|---|
 | Account list | `AccountList` | none | the account registry and each account actor's status | `kyubi-ui` | yes; drives account filters |
-| Space list | `SpaceList` | A set of accounts (all, or one) | `SpaceService::top_level_joined_spaces` per account | `kyubi-ui`, enabled by `kyubi-feature-spaces` | yes; drives space filters |
 | Navigator | `Navigator` | The window's accounts; it browses one at a time ([D38](architecture.md#decision-records)) | per account: `SpaceService` for the space tabs, and a second view of `RoomListService::all_rooms()` under an SDK filter for the chosen tab ([Navigator](#navigator)) | `kyubi-ui` (built M3, 2026-12-01) | yes |
-| Room list | `RoomList` | A set of accounts (all, or one), optionally a space filter per account | `RoomListService::all_rooms()` per account; order, account filter and the folding of shared rooms are `kyubi-core` decisions ([accounts-and-crypto.md](accounts-and-crypto.md#the-merged-room-list)) | `kyubi-ui` | yes |
+| Room list | `RoomList` | A set of accounts (all, or one) | `RoomListService::all_rooms()` per account; order, account filter and the folding of shared rooms are `kyubi-core` decisions ([accounts-and-crypto.md](accounts-and-crypto.md#the-merged-room-list)) | `kyubi-ui` | yes |
 | Timeline | `Timeline` | (account, room) | `Timeline` with `TimelineFocus::Live` | `kyubi-ui` | |
 | Thread | `ThreadPanel` around `Timeline` | (account, room) plus the thread root event | `TimelineFocus::Thread { thread_id }` | `kyubi-ui`, enabled by `kyubi-feature-threads` | |
 | Thread list | `ThreadList` | (account, room) | `ThreadListService` | `kyubi-ui`, enabled by `kyubi-feature-threads` | yes |
@@ -1198,7 +1190,7 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
   nothing by itself. Opening an entry in the space browser opens a room
   the account has joined; an unjoined room goes through `room::Join`.
   Opening a notification opens its room at the event. Opening an entry
-  in the account list or the space list selects it as a filter instead
+  in the account list selects it as a filter instead
   ([Navigation panels](#navigation-panels)).
 - **Device names in the account manager.** Logins send no device name,
   and no default name says kyubi
@@ -1564,16 +1556,14 @@ rules in [Where an open lands](#where-an-open-lands).
 | `shift-j` / `shift-k` | scroll this panel's preview half a page down / up without focusing it | yes |
 | `v` / `s` | open it in a new group right of / below the target group, in the target's region; an open context is focused instead | yes |
 
-In the account list and space list, `enter` selects the entry as the
-filter for the panels they drive instead of opening anything. Each list
-starts with an "All" entry, and `escape` clears the selection, so the
-driven panels show everything again. In the space list, which is a tree
-of subspaces, `l` (or `right`) expands the selected space and `h` (or
-`left`) collapses it or moves to its parent; `o` on a space opens the
-space browser for it. In the account list, `l` selects like `enter`, and
-`o` opens the account manager at that account. These bindings sit in
-`AccountList` and `SpaceList`, which are deeper than `Navigation`, so
-they win.
+In the account list, `enter` selects the entry as the filter for the
+panels it drives instead of opening anything. The list starts with an
+"All" entry, and `escape` clears the selection, so the driven panels
+show everything again. `l` selects like `enter`, and `o` opens the
+account manager at that account. These bindings sit in `AccountList`,
+which is deeper than `Navigation`, so they win. The navigator filters by
+space with its own space tabs instead: `]` and `[` move between them,
+and its pinned tab clears the filter ([Navigator](#navigator)).
 
 #### Navigator
 
@@ -1586,27 +1576,43 @@ all-accounts item and the pinned tabs other than the first are proposed
 in D38 and not built. The account rail shows one marker per account of
 the window's profile, in the order the accounts were added, which is
 registry order. The space tabs are a pinned tab, "Rooms", for the
-browsed account's joined rooms that are no space's descendant and are
-not spaces, then one tab per top-level space it has joined, in the SDK's
+browsed account's rooms that are not spaces and that no space's list
+holds, then one tab per top-level space it has joined, in the SDK's
 order. The room tree is flat for now: a space tab lists the space's
-direct children. Each tab's rooms come from an SDK room-list filter that
-the account's actor sets (`new_filter_identifiers` over
-`SpaceFilter.descendants`; for the pinned tab, `new_filter_not` over
-every space's descendants and `new_filter_space`), and nothing is
-requested from the server to browse. Which tabs there are, which rooms a
-tab lists and which tab stays when the account's spaces change are
-`kyubi-core` decisions since 2026-12-04 (`kyubi_core::room_list`, RL-10
-to RL-14 in [verification.md §14](verification.md#14-room-list)), which
-the actor and the navigator do not call yet (TODO.md). The core's rule
-lists a room unless the account has left it, as the actor's filter does,
-so an invited room is listed
+direct children. Which tabs there are, which rooms a tab lists and which
+tab stays when the account's spaces change are `kyubi-core` decisions
+(`kyubi_core::room_list`, RL-10 to RL-14, RL-16 and RL-17 in
+[verification.md §14](verification.md#14-room-list)), which the actor
+and the navigator call since 2026-12-05 (TODO.md, "The navigator's lists
+from the core"). Each tab's rooms come from one SDK room-list filter
+that the account's actor sets on the account's room list, a closure that
+converts each room into the core's `RoomFacts` (its key, whether the
+account has left it, by `room_facts`, and whether it is a space) and
+asks `tab_lists` whether the tab lists it. The actor converts the SDK's
+`SpaceFilter`s into the core's `SpaceList`s for it, a level-0 filter
+being a top-level space's list, and sets the filter again when the tab
+or the space graph changes. The navigator asks `nav_tabs` for its tabs
+over the spaces its tab strip shows, which the core's `strip_after`
+holds while the SDK replaces the list (RL-20). Nothing is requested from
+the server to browse. The core's rule lists a room unless the account
+has left it or is banned from it, so an invited room is listed
 ([Q137](open-questions.md#for-the-user)).
 Every entry carries the browsed account's marker and opens through that
 account alone. When a space browser leaves the space whose tab the
 navigator browses, through the browsed account, the navigator browses
 the pinned tab (built 2026-12-04, M6, with the core's `First` move,
-NV-3). A space left any other way, such as from another client, leaves
-the navigator on a tab that lists nothing (TODO.md, Spaces).
+NV-3). A space left any other way, such as from another client, moves
+the navigator too (built 2026-12-05): after every batch of changes to
+the browsed account's spaces, the workspace asks the core's
+`kept_tab_after` (RL-16) with the tab it browses, the kinds of the
+batch's changes and the spaces once the batch is applied, and browses
+the pinned tab when the tab's space is gone (`kyubi-ui`'s
+`workspace/nav_tab.rs`). matrix-sdk-ui 0.20.0 replaces the list of
+joined spaces with a `clear` and an `append`, which two batches may
+carry; the core answers a batch that ends in a clear with `Wait`, so the
+navigator keeps its tab while the list is briefly empty. The GUI tier's
+step `space_left_elsewhere` checks a space left from another device
+(built 2026-12-13, not yet run by CI; TODO.md, Spaces).
 
 | Keys | Action | Not in text |
 |---|---|---|
@@ -3317,8 +3323,8 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   focus is the workspace's focused panel and the element inside it. Hint
   mode, a pending key sequence, sync and send state are `Status` nodes.
   Room-list entries and timeline rows carry their selected state, and
-  collapsible items (subspaces in the space list, a collapsed group's
-  `TabList`) their expanded state.
+  collapsible items (subspaces shown in place in a space browser, a
+  collapsed group's `TabList`) their expanded state.
 - **No cached elements for anything a test must see.** At the pinned
   GPUI commit, a view rendered through `.cached(..)` drops its nodes
   from the tree on frames where it is reused (zed issue #66690), so

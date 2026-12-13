@@ -1899,9 +1899,10 @@ the second page carries the server's token, browse-as pages through the
 chosen account alone, joins use `via`), the module's gate table across
 tiers, flags and the four network policies, and the T1a test
 `spaces::kyubi_pages_a_space_joins_a_child_and_browses_as_another_account`
-against tuwunel. Not built: the space list, filtering by space and
-in-place expansion of subspaces ([TODO.md](../TODO.md), Spaces).
-`AddChild` and `RemoveChild` are built since 2026-12-05 (below).
+against tuwunel. In-place expansion of subspaces, `AddChild` and
+`RemoveChild` are built since 2026-12-05 (below). Filtering rooms by
+space is the navigator's space tabs, not a view of this module
+([D59](architecture.md#decision-records); below).
 
 **Built (2026-12-04, M6): the actions are the module's.** The module
 registers the browser's actions in its own namespace, `spaces::`
@@ -2017,31 +2018,31 @@ joined. Actions:
 - `spaces::Leave`, which offers the `LeaveSpaceHandle` choice of which
   children to leave too.
 
-**Room list filtering across accounts.** The room list merges all
-accounts' rooms ([accounts-and-crypto.md](accounts-and-crypto.md)). The
-space list, which the default layout stacks above the room list in the
-left dock, lists top-level spaces, merged across accounts by room ID. A
-space joined by two accounts appears once, with both account markers.
-Selecting a space filters the room lists the space list is filter-linked
-to ([D17](architecture.md#decision-records)). For each account, the
-filter is an identifiers filter built from that account's
-`SpaceFilter.descendants`, applied to that account's `RoomListService`
-list. The merged list is the union. Each entry keeps its account marker,
-so the user always sees which account an entry belongs to. Whether a
-room two accounts share is one entry or two is
-[Q16](open-questions.md#for-the-user). The space list's merge by room ID
-and the union of filtered lists are `kyubi-core` functions over each
-account's room and space IDs (D15); the module reads the SDK's lists and
-applies the result. `SpaceFilter` covers the first two levels of the
+**Filtering rooms by space.** The navigator's space tabs are the space
+filter ([D38, D59](architecture.md#decision-records);
+[ui-and-keyboard.md](ui-and-keyboard.md#navigator)). Choosing a space's
+tab filters the browsed account's room tree to that space's rooms, with
+the SDK's `SpaceFilter` on that account's own room list: the account's
+actor converts each `SpaceFilter` into the core's `SpaceList` and sets
+one room-list filter that asks `kyubi_core::room_list::tab_lists` (RL-11
+and RL-12 in [verification.md §14](verification.md#14-room-list)) which
+rooms the tab lists. `navigator::NextTab` and `PrevTab` move between the
+spaces, and the pinned tab of rooms outside any space clears the filter.
+A tab filters one account's rooms by a space that account has joined,
+never by a space another account joined, and every entry opens through
+the browsed account. `SpaceFilter` covers the first two levels of the
 hierarchy. For a top-level space, `descendants` are its direct children;
 for a first-level space, all descendants recursively
 ([spaces/mod.rs L779–L791](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk-ui/src/spaces/mod.rs#L779-L791)).
-Deeper filtering waits for the SDK. Actions: `spaces::FilterBy`
-(palette: "Filter rooms by space"), `spaces::ClearFilter`, and
-`spaces::NextSpace` / `spaces::PrevSpace`. Not built: D59 (proposed)
-recommends that the navigator's space tabs replace this view and its
-actions, which leaned on the merged room list D38 replaced; the owner
-decides it in [Q132](open-questions.md#for-the-user).
+Deeper filtering waits for the SDK. This module has no space list view
+and no filter actions of its own. The owner may later want navigation
+views to be configurable, one of them resembling the space list the
+design once described; the space filter and the tab order are kept as
+core data and functions over one account's lists so that such a view can
+be built on them (D59). For D38's proposed "all accounts" rail item,
+whether a space two accounts joined is one tab or two is the same
+question for spaces as [Q16](open-questions.md#for-the-user) is for
+rooms (D59).
 
 **Hierarchy pagination and D11.** A merged space browser could page the
 same `/hierarchy` through every account that has joined the space. That
@@ -2070,8 +2071,7 @@ protections: a space layer the user has not pinned is an
 The space browser's context menu opens the settings editor at the
 (account, space) scope.
 
-**Settings.** Illustrative names: `features.spaces`, `spaces.bar`
-(`show` / `hide`), `spaces.merge_across_accounts` (default on).
+**Settings.** Illustrative names: `features.spaces`.
 
 ## Pinned events
 

@@ -356,10 +356,15 @@ make kyubi stand out among SDK clients; privacy wins there
   account's stream stays separate in `kyubi-matrix`, tagged with its
   `acct-id`; the navigator shows one account's rooms, or every account's
   rooms with each entry marked by its account, never folded. Unread, DM,
-  favourite, space and name filters are the SDK's room-list filters, run
-  per account before the merge. Space filtering uses
-  `new_filter_identifiers` over that account's `SpaceFilter.descendants`
-  ([Spaces](../features-and-mscs.md#spaces)).
+  favourite and name filters are the SDK's room-list filters, run per
+  account before the merge. A space tab's rooms come from one SDK
+  room-list filter that the account's actor sets on its own room list
+  (built 2026-12-05): a closure that converts each room into the core's
+  `RoomFacts` and asks `kyubi_core::room_list::tab_lists`, over that
+  account's `SpaceFilter`s converted into the core's `SpaceList`s, set
+  again when the tab or the space graph changes
+  ([Spaces](../features-and-mscs.md#spaces),
+  [Navigator](../ui-and-keyboard.md#navigator)).
 - **Send queue.** The send path takes the `SendPermit` by value. When
   the queue disables itself (skill gotcha 13), the actor re-enables it
   with `set_enabled(true)` once sync is `Running` again (proposed).
