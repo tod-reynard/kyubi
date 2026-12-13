@@ -1241,8 +1241,12 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
   with the state `removed`. `shift-d` and `shift-f` type a letter, so
   they are the vim-like preset's alone; in `standard` the palette runs
   both, as it runs `account_manager::RenameDevice`, and the dialog's own
-  keys are in both presets. The offer to set up recovery first is not
-  built ([TODO.md](../TODO.md)).
+  keys are in both presets. With the keys at stake, `alt-r`
+  (`account_removal::SetUpRecoveryFirst`, since 2026-12-13) answers the
+  warning the other way: the dialog closes with nothing removed, the
+  account's verification panel opens and the account starts setting up
+  recovery there, as `verification::SetUpRecovery` does; the user runs
+  the removal again afterwards, and its facts are read again.
 - **Settings that name kyubi to the homeserver.** Turning on a setting
   whose data sits in kyubi's own namespace, such as
   `accounts.settings_sync` ([Q18](open-questions.md#for-the-user)),
@@ -1719,7 +1723,7 @@ the list, the rename dialog and the removal dialog.
 | `alt-g` in the name field | offer a generated name (`device_rename::Generate`) | |
 | `enter` / `ctrl-enter` / `escape` in the name field | rename (`device_rename::Submit`) / send a flagged name as it is (`device_rename::SendAnyway`) / close the dialog (`device_rename::Cancel`) | |
 | `shift-d` / `shift-f` | remove the selected account, signing its device out (`account_manager::RemoveAccount`) / forget it locally, without the sign-out (`account_manager::ForgetAccount`): both open the removal dialog | yes |
-| `enter` / `ctrl-enter` / `alt-k` / `escape` while `removing` | remove as the dialog says (`account_removal::Confirm`) / go on past the key-loss warning (`account_removal::ConfirmKeyLoss`) / keep or delete the settings (`account_removal::KeepSettings`) / close the dialog (`account_removal::Cancel`) | yes |
+| `enter` / `ctrl-enter` / `alt-r` / `alt-k` / `escape` while `removing` | remove as the dialog says (`account_removal::Confirm`) / go on past the key-loss warning (`account_removal::ConfirmKeyLoss`) / set up recovery first instead (`account_removal::SetUpRecoveryFirst`) / keep or delete the settings (`account_removal::KeepSettings`) / close the dialog (`account_removal::Cancel`) | yes |
 
 #### RoomList
 

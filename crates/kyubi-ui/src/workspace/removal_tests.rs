@@ -347,3 +347,146 @@ fn a_removed_account_leaves_its_slot_and_every_module_hears_once(cx: &mut TestAp
     });
     assert_eq!(selected, Some(2), "the manager passes over the removed one");
 }
+
+/// The end of a removal: the settings store forgets the removed account
+/// (`forget_account`), so its context resolves nothing, and the other
+/// account's context stays.
+#[gpui::test]
+fn a_removed_account_leaves_the_settings_store(cx: &mut TestAppContext) {
+    use kyubi_settings::schema::FileFormat;
+    use kyubi_settings::store::{AccountInfo, Context, Options, Place, Settings, SettingsError};
+
+    let (a, _) = reading(KeyLossFacts::default());
+    let (b, _) = reading(KeyLossFacts::default());
+    let (a_name, b_name) = (a.acct().to_string(), b.acct().to_string());
+    let dir = std::env::temp_dir().join(format!("kyubi-removal-settings-{}", std::process::id()));
+    let _clean = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("the config directory");
+    let mut settings = Settings::load(Options {
+        config: dir.clone(),
+        machine_policy: None,
+        env: kyubi_core::network::EnvFindings {
+            whonix_workstation_file: false,
+            whonix_marker_file: false,
+            tails_version_file: false,
+            tor_socks_vars: false,
+        },
+        new_file_format: FileFormat::Jsonc,
+    })
+    .expect("the settings load");
+    for name in [&a_name, &b_name] {
+        settings.set_account(
+            name,
+            AccountInfo {
+                profile: "default".to_owned(),
+                network: kyubi_core::egress::NetworkPolicy::Direct,
+            },
+        );
+    }
+    cx.update(|cx| cx.set_global(crate::settings::SettingsGlobal(settings)));
+    let (workspace, cx) = workspace_of(cx, vec![a, b]);
+    workspace.update_in(cx, |ws, _window, cx| ws.account_removed(0, cx));
+    cx.run_until_parked();
+    let (gone, kept) = cx.update(|_, cx| {
+        let settings = &cx.global::<crate::settings::SettingsGlobal>().0;
+        let removed = Context::Account {
+            account: &a_name,
+            place: Place::Account,
+        };
+        let other = Context::Account {
+            account: &b_name,
+            place: Place::Account,
+        };
+        (
+            matches!(settings.stack(&removed), Err(SettingsError::UnknownAccount)),
+            settings.stack(&other).is_ok(),
+        )
+    });
+    let _clean = std::fs::remove_dir_all(&dir);
+    assert!(gone, "the removed account's context resolves nothing");
+    assert!(kept, "the other account's context stays");
+    let status = cx.update(|_, cx| workspace.read(cx).refusal());
+    assert_eq!(
+        status, None,
+        "the markers are read again for the live accounts alone, without a failed read"
+    );
+}
+
+/// An actor that counts the recovery setups it is asked for.
+struct Recovering {
+    acct: AcctId,
+    setups: Arc<Mutex<usize>>,
+}
+
+impl AccountHandle for Recovering {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        if let Command::EnableRecovery { .. } = command
+            && let Ok(mut setups) = self.setups.lock()
+        {
+            *setups += 1;
+        }
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+fn recovering() -> (Arc<dyn AccountHandle>, Arc<Mutex<usize>>) {
+    let setups = Arc::new(Mutex::new(0));
+    let handle: Arc<dyn AccountHandle> = Arc::new(Recovering {
+        acct: AcctId::new_random(),
+        setups: Arc::clone(&setups),
+    });
+    (handle, setups)
+}
+
+/// `account_removal::SetUpRecoveryFirst` (accounts-and-crypto.md,
+/// Removing an account, step 1) is taken only at the key-loss warning;
+/// there it closes the dialog with nothing removed, opens the selected
+/// account's verification panel and has that account, and no other, set
+/// up recovery.
+#[gpui::test]
+fn set_up_recovery_first_closes_the_dialog_and_sets_up_that_account(cx: &mut TestAppContext) {
+    let (a, a_setups) = recovering();
+    let (b, b_setups) = recovering();
+    let (workspace, cx) = workspace_of(cx, vec![a, b]);
+    open_manager(&workspace, cx);
+    cx.dispatch_action(manager::Select { account: 2 });
+    cx.dispatch_action(manager::RemoveAccount);
+    cx.run_until_parked();
+    let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
+
+    cx.dispatch_action(removal::SetUpRecoveryFirst);
+    cx.run_until_parked();
+    assert_eq!(
+        removal_snap(&workspace, cx).map(|s| s.stage),
+        Some("confirm"),
+        "the offer is taken only at the key-loss warning"
+    );
+
+    workspace.update(cx, |ws, _| ws.removal_at_key_loss(panel));
+    cx.dispatch_action(removal::SetUpRecoveryFirst);
+    cx.run_until_parked();
+    let (removing, focused) = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        (ws.removing(panel), ws.panel_kind(ws.layout.focused_panel()))
+    });
+    assert!(!removing, "the dialog closed");
+    assert_eq!(
+        focused,
+        PanelKind::Verification(1),
+        "the selected account's verification panel is focused"
+    );
+    assert_eq!(
+        *b_setups.lock().unwrap(),
+        1,
+        "that account sets up recovery"
+    );
+    assert_eq!(*a_setups.lock().unwrap(), 0, "the other account does not");
+}

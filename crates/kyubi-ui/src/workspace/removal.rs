@@ -17,8 +17,10 @@
 //! whether the removal begins: with the keys at stake the dialog shows the
 //! warning that encrypted history becomes unreadable everywhere, and only
 //! `ctrl-enter` (`account_removal::ConfirmKeyLoss`) goes on, reading the
-//! facts again. `escape` closes the dialog (`account_removal::Cancel`)
-//! before the run starts.
+//! facts again, while `alt-r` (`account_removal::SetUpRecoveryFirst`)
+//! closes the dialog with nothing removed and sets up the account's
+//! recovery in its verification panel. `escape` closes the dialog
+//! (`account_removal::Cancel`) before the run starts.
 //!
 //! The run belongs to the process's one `Removals`, the account manager's
 //! (`kyubi_matrix::account::manager::Manager`). Each step is carried out
@@ -34,9 +36,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, AsyncWindowContext, Context, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    WeakEntity, Window, div,
+    AnyElement, AsyncWindowContext, BorrowAppContext as _, Context, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
+    Styled as _, WeakEntity, Window, div,
 };
 use kyubi_core::layout::AcctRef;
 use kyubi_core::storage::{
@@ -46,8 +48,9 @@ use kyubi_matrix::account::actor::{AccountHandle, Command};
 use kyubi_matrix::account::manager::Manager;
 use kyubi_matrix::account::removal::{self, KeyLossFacts, step_name, ticket_acct};
 
-use super::Workspace;
+use super::{PanelKind, Workspace};
 use crate::accounts::AccountsGlobal;
+use crate::settings::SettingsGlobal;
 
 /// The dialog's actions.
 pub mod removal_actions {
@@ -60,6 +63,10 @@ pub mod removal_actions {
             /// Go on although encrypted history becomes unreadable
             /// everywhere: the answer to the key-loss warning.
             ConfirmKeyLoss,
+            /// The other answer to the key-loss warning: close the dialog
+            /// and set up the account's recovery first, in the account's
+            /// verification panel, which opens and starts the setup.
+            SetUpRecoveryFirst,
             /// Keep the account's settings, or delete them again (the
             /// default).
             KeepSettings,
@@ -72,7 +79,8 @@ pub mod removal_actions {
 /// The warning the dialog shows when the keys are at stake (ST-16).
 pub(super) const KEY_LOSS_WARNING: &str = "This may be the account's last device without \
      recovery set up (or that could not be checked): once it is removed, its encrypted history \
-     can become unreadable everywhere. Set up recovery first, or go on with ctrl-enter.";
+     can become unreadable everywhere. Set up recovery first with alt-r, or go on with \
+     ctrl-enter.";
 
 /// Where a removal dialog is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -132,6 +140,7 @@ pub(super) struct RemovalUi {
 pub(super) enum RemovalAct {
     Confirm,
     ConfirmKeyLoss,
+    SetUpRecoveryFirst,
     KeepSettings,
     Cancel,
 }
@@ -234,6 +243,12 @@ impl Workspace {
                 self.read_and_begin(panel, true, window, cx);
                 return;
             }
+            (RemovalAct::SetUpRecoveryFirst, Stage::KeyLoss) => {
+                let account = dialog.account;
+                self.removal.dialogs.remove(&panel);
+                self.set_up_recovery_first(account, window, cx);
+                return;
+            }
             // Nothing else is taken while the facts are read or the run
             // goes on, and the key-loss answer only where it was asked.
             _ => return,
@@ -286,6 +301,41 @@ impl Workspace {
             });
         })
         .detach();
+    }
+
+    /// `account_removal::SetUpRecoveryFirst`, after the dialog closed:
+    /// opens account `account`'s verification panel and, once it is the
+    /// focused panel, has the account set up recovery there
+    /// (`verification::SetUpRecovery`), which shows the recovery key once.
+    /// Nothing is removed; the user runs the removal again afterwards, and
+    /// the facts are read again then.
+    fn set_up_recovery_first(
+        &mut self,
+        account: usize,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let open = super::verification::actions::Open {
+            account: Some(account + 1),
+        };
+        self.open_verification(&open, window, cx);
+        if self.panel_kind(self.layout.focused_panel()) == PanelKind::Verification(account) {
+            self.set_up_recovery(cx);
+        } else {
+            self.sync_focus(window, cx);
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Puts the dialog of `panel` at the key-loss warning, as the core's
+    /// `KeyLossUnconfirmed` does: view tests install no account manager, so
+    /// the core is never asked there.
+    #[cfg(test)]
+    pub(super) fn removal_at_key_loss(&mut self, panel: u64) {
+        if let Some(dialog) = self.removal.dialogs.get_mut(&panel) {
+            dialog.stage = Stage::KeyLoss;
+        }
     }
 
     /// Asks the core whether the dialog's removal begins with `facts`, and
@@ -441,11 +491,16 @@ impl Workspace {
     /// account is selected any more. Its gate state goes back to none, so
     /// a settings write resolves nothing for it: `resolve_account` waits
     /// for server facts the stopped actor never sends, and no hook or
-    /// service follows `on_removed`.
+    /// service follows `on_removed`. The settings store forgets the account
+    /// (`forget_account`, the inverse of what `account_started` recorded).
     pub(super) fn account_removed(&mut self, index: usize, cx: &mut Context<'_, Self>) {
         let Some(model) = self.accounts.get_mut(index) else {
             return;
         };
+        if cx.has_global::<SettingsGlobal>() {
+            let name = model.acct.to_string();
+            cx.update_global::<SettingsGlobal, _>(|g, _| g.0.forget_account(&name));
+        }
         model.removed = true;
         model.rooms.clear();
         model.timelines.clear();
@@ -512,7 +567,9 @@ impl Workspace {
             Stage::Confirm | Stage::Failed(_) => {
                 "enter: remove      alt-k: keep or delete the settings      escape: cancel"
             }
-            Stage::KeyLoss => "ctrl-enter: go on anyway      escape: cancel",
+            Stage::KeyLoss => {
+                "alt-r: set up recovery first      ctrl-enter: go on anyway      escape: cancel"
+            }
             Stage::Reading | Stage::Running(_) => "",
         };
         Some(

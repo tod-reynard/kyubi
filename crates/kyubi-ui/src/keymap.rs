@@ -591,6 +591,7 @@ fn rows() -> Vec<Row> {
             vim("shift-f", manager::ForgetAccount, AM),
             both("enter", removal::Confirm, REMOVING),
             both("ctrl-enter", removal::ConfirmKeyLoss, REMOVING),
+            both("alt-r", removal::SetUpRecoveryFirst, REMOVING),
             both("alt-k", removal::KeepSettings, REMOVING),
             both("escape", removal::Cancel, REMOVING),
             both("enter", rename::Continue, DIALOG),

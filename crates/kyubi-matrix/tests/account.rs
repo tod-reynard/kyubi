@@ -338,3 +338,135 @@ async fn kyubis_client_takes_part_in_the_encryption_mocks() {
         "kyubi's client learned bob's device through the mocks"
     );
 }
+
+/// What reached a mock server: each request's path.
+async fn paths(server: &MatrixMockServer) -> Vec<String> {
+    server
+        .server()
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .iter()
+        .map(|r| r.url.path().to_owned())
+        .collect()
+}
+
+/// `.well-known` discovery (accounts-and-crypto.md, Adding an account,
+/// step 1): on the onboarding stage the typed server name resolves to the
+/// homeserver its `.well-known/matrix/client` names, which the core admits
+/// before the client's first request to it; the server name's own host is
+/// asked for nothing else.
+#[tokio::test]
+async fn onboarding_resolves_the_server_name_through_well_known() {
+    let homeserver = server().await;
+    let name = MatrixMockServer::new().await;
+    name.mock_well_known()
+        .ok_with_homeserver_url(&homeserver.uri())
+        .mount()
+        .await;
+    let account = Account::new("discover", &name.uri(), &[&name.uri(), &homeserver.uri()]);
+    let spec = ClientSpec {
+        stage: Stage::Onboarding,
+        ..account.spec()
+    };
+    let client = build_client(&spec)
+        .await
+        .expect("the discovered homeserver is admitted");
+    assert_eq!(
+        client.homeserver().as_str().trim_end_matches('/'),
+        homeserver.uri(),
+        "the client talks to the homeserver discovery named"
+    );
+    assert_eq!(
+        paths(&name).await,
+        ["/.well-known/matrix/client"],
+        "the server name's host was asked for discovery alone"
+    );
+    assert!(
+        paths(&homeserver)
+            .await
+            .iter()
+            .any(|p| p == "/_matrix/client/versions"),
+        "the versions come from the discovered homeserver"
+    );
+    assert_eq!(
+        kyubi_matrix::account::resolved_homeserver(&account.homeserver, &client),
+        client.homeserver().to_string(),
+        "the registry records the resolved homeserver"
+    );
+}
+
+/// A server name typed without a scheme is first contacted over `https`,
+/// as matrix-sdk does, and the core judges that URL: here the harness
+/// lists only the plain-HTTP mock, so the `https` host is refused before
+/// any request leaves.
+#[tokio::test]
+async fn onboarding_judges_the_host_a_bare_server_name_first_contacts() {
+    let server = server().await;
+    let bare = server.uri().trim_start_matches("http://").to_owned();
+    let parts = kyubi_matrix::account::first_contact(&bare).expect("a server name");
+    assert_eq!(
+        parts.scheme, "https",
+        "a bare name is first contacted over https"
+    );
+    let account = Account::new("bare", &bare, &[&server.uri()]);
+    let spec = ClientSpec {
+        stage: Stage::Onboarding,
+        ..account.spec()
+    };
+    let refused = build_client(&spec).await;
+    assert!(
+        matches!(&refused, Err(BuildError::Refused(r)) if r.not_on_harness),
+        "the https host off the harness list is refused"
+    );
+    assert!(
+        paths(&server).await.is_empty(),
+        "nothing reached the server"
+    );
+}
+
+/// A `.well-known` answer naming a host the core refuses (here one off the
+/// harness list) fails the build before anything is sent to that host.
+#[tokio::test]
+async fn onboarding_refuses_a_discovered_homeserver_the_core_refuses() {
+    let homeserver = server().await;
+    let name = MatrixMockServer::new().await;
+    name.mock_well_known()
+        .ok_with_homeserver_url(&homeserver.uri())
+        .mount()
+        .await;
+    let account = Account::new("delegated", &name.uri(), &[&name.uri()]);
+    let spec = ClientSpec {
+        stage: Stage::Onboarding,
+        ..account.spec()
+    };
+    let refused = build_client(&spec).await;
+    assert!(
+        matches!(&refused, Err(BuildError::Refused(r)) if r.not_on_harness),
+        "a discovered homeserver off the harness list is refused"
+    );
+    assert!(
+        paths(&homeserver).await.is_empty(),
+        "nothing reached the refused homeserver"
+    );
+}
+
+/// Without a `.well-known` answer the typed URL is the homeserver, and the
+/// registry keeps it as it was typed.
+#[tokio::test]
+async fn onboarding_without_well_known_keeps_the_typed_url() {
+    let server = server().await;
+    let account = Account::new("typed", &server.uri(), &[&server.uri()]);
+    let spec = ClientSpec {
+        stage: Stage::Onboarding,
+        ..account.spec()
+    };
+    let client = build_client(&spec)
+        .await
+        .expect("the typed URL is admitted");
+    assert_eq!(
+        kyubi_matrix::account::resolved_homeserver(&account.homeserver, &client),
+        account.homeserver,
+        "an unresolved URL is recorded as typed"
+    );
+}

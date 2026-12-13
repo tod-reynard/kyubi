@@ -2468,8 +2468,12 @@ document in brackets at the end of an entry is the one that raised it.
   `whoami` on its slot. The run of 2026-12-02 passed under `just e2e`.
   Not exercised: `.well-known` discovery, because `build_client` takes
   the homeserver URL rather than a server name (TODO.md).
-  *On the public Tor network, 2026-12-02:* the one `tor-live` run D44
-  allowed passed
+  *2026-12-13 (M6 task 9B):* `build_client` now resolves a typed server
+  name through `.well-known` on the onboarding stage, so the onion
+  test's login asks the onion host for `/.well-known/matrix/client`
+  first; whether that works over an onion server name is still not
+  exercised by a test. *On the public Tor network, 2026-12-02:* the one
+  `tor-live` run D44 allowed passed
   (`RAN tier=tor-live tests=1 passed=tor_account_logs_in_to_an_onion_homeserver`).
   The same test logged the account in to tuwunel published as an onion
   service on the public network by tor 0.4.9.15 inside the harness's WSL

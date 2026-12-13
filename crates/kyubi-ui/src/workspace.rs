@@ -807,7 +807,9 @@ impl Workspace {
         };
         let mut failed = false;
         let mut mute_failed = false;
-        for account in &mut self.accounts {
+        // A removed account's slot keeps its last look; the settings store
+        // has forgotten it, so its context resolves nothing.
+        for account in self.accounts.iter_mut().filter(|a| !a.removed) {
             let acct = account.acct.to_string();
             let read = settings
                 .0
@@ -3451,6 +3453,11 @@ impl Render for Workspace {
                     this.removal_step(removal::RemovalAct::Cancel, w, cx);
                 }),
             )
+            .on_action(cx.listener(
+                |this, _: &removal::removal_actions::SetUpRecoveryFirst, w, cx| {
+                    this.removal_step(removal::RemovalAct::SetUpRecoveryFirst, w, cx);
+                },
+            ))
             .on_action(cx.listener(
                 |this, _: &account_manager::rename_actions::Continue, w, cx| {
                     this.rename_step(account_manager::RenameAct::Continue, w, cx);

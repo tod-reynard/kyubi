@@ -762,6 +762,20 @@ impl Settings {
         self.accounts.insert(account.to_owned(), info);
     }
 
+    /// Forgets an account the registry no longer holds, the inverse of
+    /// [`Settings::set_account`]: its profile and network policy, the file
+    /// read from its settings directory and the record of the store's own
+    /// last write there. Its context then resolves nothing
+    /// ([`SettingsError::UnknownAccount`]). A directory the removal kept on
+    /// disk is read again by the next [`Settings::reload`], as a file no
+    /// account context reaches until an account is recorded under its name.
+    pub fn forget_account(&mut self, account: &str) {
+        self.accounts.remove(account);
+        let id = FileId::Account(account.to_owned());
+        self.files.remove(&id);
+        self.own_writes.remove(&id);
+    }
+
     /// Every file section that sets `key`: the "also set in" line.
     pub fn occurrences(&self, key: &str) -> Vec<(FileId, Section)> {
         let mut out = Vec::new();

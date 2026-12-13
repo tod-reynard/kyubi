@@ -60,7 +60,8 @@ use crate::storage::{
 
 /// A password login to run.
 pub struct PasswordLogin {
-    /// The homeserver URL.
+    /// The server name or homeserver URL as the user typed it; the login
+    /// resolves it (`.well-known` discovery).
     pub homeserver: String,
     /// The user name or full user ID.
     pub user: String,
@@ -85,8 +86,9 @@ pub struct Started {
     pub handle: ActorHandle,
     /// The actor's events, for the UI to drain.
     pub events: mpsc::UnboundedReceiver<AccountEvent>,
-    /// The homeserver the account is on, as it was entered, for the
-    /// automation endpoint's fixture-session check.
+    /// The homeserver the account is on, as the registry records it (the
+    /// URL resolved at login), for the automation endpoint's
+    /// fixture-session check.
     pub homeserver: String,
     /// The label and order the registry gave it.
     pub added: Added,
@@ -856,8 +858,11 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         .await
         .map_err(AddError::Login)?;
     drop(login.password);
+    // The homeserver the typed server name or URL resolved to, which the
+    // core admitted: the registry records it and every later start uses it.
+    let resolved = super::resolved_homeserver(&login.homeserver, &client);
     if let Some(hook) = known {
-        if let Ok(parts) = super::url_parts(&login.homeserver, "homeserver") {
+        if let Ok(parts) = super::url_parts(&resolved, "homeserver") {
             hook(&parts.host);
         }
         if let Some(user) = client.user_id() {
@@ -882,7 +887,7 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
     // The registry entry, once the session is stored: an entry without its
     // session would be a locked account (accounts-and-crypto.md, States).
     let profile = login.profile.clone();
-    let homeserver = login.homeserver.clone();
+    let homeserver = resolved.clone();
     let recorded = network.clone();
     let book_after = Arc::clone(&book);
     let added =
@@ -929,7 +934,7 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         acct,
         handle,
         events,
-        homeserver: login.homeserver,
+        homeserver: resolved,
         added,
         profile: login.profile,
         network,

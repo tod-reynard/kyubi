@@ -95,7 +95,10 @@ impl AccountDirs {
 /// registry holds them, the stage, the inputs of the core's account
 /// decision, and the store.
 pub struct ClientSpec<'a> {
-    /// The homeserver URL, as entered and as the registry stores it.
+    /// On the onboarding stage, the server name or homeserver URL as the
+    /// user typed it, which [`build_client`] resolves through
+    /// `.well-known` discovery; on the account stage, the homeserver URL
+    /// resolved at login, as the registry stores it.
     pub homeserver: &'a str,
     /// The account's network policy.
     pub network: &'a NetworkPolicy,
@@ -325,6 +328,34 @@ pub fn url_parts(text: &str, what: &'static str) -> Result<UrlParts, BuildError>
     })
 }
 
+/// The URL matrix-sdk 0.20.0 contacts first when it resolves `text` as a
+/// server name or a homeserver URL (`server_name_or_homeserver_url`;
+/// `discover_homeserver_from_server_name_or_url` in
+/// `client/builder/homeserver_config.rs`): for text that is a server name
+/// once a leading `http://` or `https://` and trailing slashes are trimmed
+/// (`sanitize_server_name`), that name under `http` when the text starts
+/// with `http://` and under `https` otherwise, where it asks for
+/// `/.well-known/matrix/client` and, failing that, for `/versions`; for any
+/// other text, the text itself as a URL, where it asks for `/versions`.
+/// Input conversion only: the core judges the parts (EX-5).
+///
+/// # Errors
+///
+/// [`BuildError::BadUrl`] when neither reading gives a URL with a host.
+pub fn first_contact(text: &str) -> Result<UrlParts, BuildError> {
+    match matrix_sdk::sanitize_server_name(text) {
+        Ok(name) => {
+            let scheme = if text.starts_with("http://") {
+                "http"
+            } else {
+                "https"
+            };
+            url_parts(&format!("{scheme}://{name}"), "homeserver")
+        }
+        Err(_not_a_name) => url_parts(text, "homeserver"),
+    }
+}
+
 /// What [`admit`] hands to `kyubi-net`: the homeserver permit, the core's
 /// answer for the operating system's revocation fetches, and the SOCKS
 /// endpoint of a Tor policy.
@@ -335,13 +366,15 @@ struct Admitted {
     gate: Option<ConnectGate>,
 }
 
-/// The core's answers for one homeserver request: whether the account may
-/// start, then the permit for its route, then whether the operating system
-/// may fetch revocation data for its certificates (inventory row 8). The
-/// one place they are asked, so an added input to `policy_check` lands
-/// here alone.
-async fn admit(spec: &ClientSpec<'_>) -> Result<Admitted, BuildError> {
-    let homeserver = url_parts(spec.homeserver, "homeserver")?;
+/// The core's answers for one homeserver: whether the account may start
+/// with it, then the permit for its route, then whether the operating
+/// system may fetch revocation data for its certificates (inventory row 8).
+/// The one place they are asked, so an added input to `policy_check` lands
+/// here alone. Answers the two permits and the proxy URL's parts.
+fn decide(
+    spec: &ClientSpec<'_>,
+    homeserver: &UrlParts,
+) -> Result<(EgressPermit, Option<EgressPermit>, Option<UrlParts>), BuildError> {
     let (policy, proxy) = match spec.network {
         NetworkPolicy::Direct => (kyubi_core::egress::NetworkPolicy::Direct, None),
         NetworkPolicy::Tor => (kyubi_core::egress::NetworkPolicy::Tor, None),
@@ -355,7 +388,7 @@ async fn admit(spec: &ClientSpec<'_>) -> Result<Admitted, BuildError> {
         ),
     };
     let answer = kyubi_core::network::policy_check(
-        &homeserver,
+        homeserver,
         policy,
         proxy.as_ref(),
         REQUIRE_TOR_DEFAULT,
@@ -392,6 +425,13 @@ async fn admit(spec: &ClientSpec<'_>) -> Result<Admitted, BuildError> {
         settings,
     )
     .ok();
+    Ok((permit, os_revocation, proxy))
+}
+
+/// [`decide`] for the homeserver first contacted, then, for a Tor policy,
+/// where its SOCKS server is.
+async fn admit(spec: &ClientSpec<'_>, homeserver: &UrlParts) -> Result<Admitted, BuildError> {
+    let (permit, os_revocation, proxy) = decide(spec, homeserver)?;
     // Where the SOCKS server is: the helper's loopback port for `tor`, once
     // the supervisor says it is ready and the account's gate is open; the
     // `socks5h` URL the user entered for `tor-external` (the core checked
@@ -426,17 +466,36 @@ async fn admit(spec: &ClientSpec<'_>) -> Result<Admitted, BuildError> {
 /// that client; with [`Versions::Stored`] the version comes from the store's
 /// `/versions` answer, and the network is used only when it holds none.
 ///
+/// On the onboarding stage the spec's homeserver is what the user typed, a
+/// server name or a URL, and the SDK resolves it
+/// (`server_name_or_homeserver_url`): the core first judges the host the
+/// SDK contacts first ([`first_contact`]), where it asks for
+/// `/.well-known/matrix/client` (inventory row 2); `build()` asks nothing
+/// of the host the answer names, and the core judges that host before the
+/// client's first request to it, `/versions`. A refusal there drops the
+/// client unused. The login response's own `well_known` never moves the
+/// homeserver (`respect_login_well_known(false)`), so every host the
+/// client talks to is one the core admitted. The account stage takes the
+/// URL resolved at login as it is.
+///
 /// # Errors
 ///
 /// [`BuildError::Refused`] or [`BuildError::Denied`] when the core says
-/// no; [`BuildError::Unsupported`] when the server lacks simplified sliding
+/// no, for the host first contacted or the one discovery names;
+/// [`BuildError::Unsupported`] when the server lacks simplified sliding
 /// sync; the other variants when a library fails.
 #[expect(
     clippy::disallowed_methods,
     reason = "the one sanctioned matrix_sdk::Client constructor; it always calls .http_client(..)"
 )]
 pub async fn build_client(spec: &ClientSpec<'_>) -> Result<Client, BuildError> {
-    let admitted = admit(spec).await?;
+    let discover = spec.stage == Stage::Onboarding;
+    let first = if discover {
+        first_contact(spec.homeserver)?
+    } else {
+        url_parts(spec.homeserver, "homeserver")?
+    };
+    let admitted = admit(spec, &first).await?;
     // A `tor` account's slots are its lease's; a `tor-external` account's
     // are the caller's.
     let slots = match (spec.network, spec.tor) {
@@ -460,13 +519,20 @@ pub async fn build_client(spec: &ClientSpec<'_>) -> Result<Client, BuildError> {
     let store = SqliteStoreConfig::with_low_memory_config(&spec.dirs.sdk)
         .key(Some(spec.store_key.as_bytes()));
     // `None` asks nothing of the network in `build()`; the version is set
-    // below, before anything syncs.
-    let version_builder = match spec.versions {
-        Versions::Discover => VersionBuilder::Discover,
-        Versions::Stored => VersionBuilder::None,
+    // below, before anything syncs. Discovery takes it after the core has
+    // judged the discovered host.
+    let version_builder = match (discover, spec.versions) {
+        (false, Versions::Discover) => VersionBuilder::Discover,
+        (true, _) | (false, Versions::Stored) => VersionBuilder::None,
     };
-    let client = Client::builder()
-        .homeserver_url(spec.homeserver)
+    let builder = Client::builder();
+    let builder = if discover {
+        builder.server_name_or_homeserver_url(spec.homeserver)
+    } else {
+        builder.homeserver_url(spec.homeserver)
+    };
+    let client = builder
+        .respect_login_well_known(false)
         .http_client(http.into_reqwest())
         .sqlite_store_with_config_and_cache_path(store, Some(&spec.dirs.cache))
         .sliding_sync_version_builder(version_builder)
@@ -496,14 +562,32 @@ pub async fn build_client(spec: &ClientSpec<'_>) -> Result<Client, BuildError> {
             ClientBuildError::SlidingSyncVersion(_) => BuildError::Unsupported,
             other => BuildError::Build(other),
         })?;
-    if spec.versions == Versions::Stored {
-        // The store's answer, or the server's when it holds none; the SDK's
-        // own choice between the stable and the unstable version follows,
-        // as `Discover` makes it in `build()`.
-        let supported = client
-            .supported_versions()
-            .await
-            .map_err(BuildError::Versions)?;
+    if discover {
+        // The host `.well-known` named, or the one first contacted when
+        // there was none: the core judges it before anything is sent to
+        // it. Its permits are not kept; the client already holds the
+        // route's.
+        let resolved = url_parts(client.homeserver().as_str(), "homeserver")?;
+        let _admitted = decide(spec, &resolved)?;
+    }
+    if discover || spec.versions == Versions::Stored {
+        // Discovery asks the server it resolved; a restore takes the store's
+        // answer, or the server's when it holds none. The SDK's own choice
+        // between the stable and the unstable version follows, as
+        // `Discover` makes it in `build()`.
+        let supported = if discover {
+            // With the retry limit `build()` gives its own `/versions` and
+            // `.well-known` requests, `RequestConfig::short_retry()`: the
+            // client's default retries a failing server for up to 15
+            // minutes (`make_backoff`).
+            client
+                .fetch_server_versions(Some(matrix_sdk::config::RequestConfig::short_retry()))
+                .await
+                .map(|response| response.as_supported_versions())
+        } else {
+            client.supported_versions().await
+        }
+        .map_err(BuildError::Versions)?;
         let version = VersionBuilder::Discover
             .build(Some(&supported))
             .map_err(|_none| BuildError::Unsupported)?;
@@ -529,8 +613,25 @@ pub enum LoginError {
     Restore(#[source] Box<matrix_sdk::Error>),
 }
 
+/// The homeserver URL resolved at login, as the registry records it: the
+/// URL the user typed when the client's homeserver is that URL, so an
+/// account added by URL keeps it as written, and otherwise the URL
+/// discovery resolved the typed server name to.
+#[must_use]
+pub fn resolved_homeserver(typed: &str, client: &Client) -> String {
+    let resolved = client.homeserver();
+    match matrix_sdk::reqwest::Url::parse(typed) {
+        Ok(url) if url == resolved => typed.to_owned(),
+        _ => resolved.to_string(),
+    }
+}
+
 /// Logs in with a password and returns the account's running client and
 /// its session (accounts-and-crypto.md, Adding an account, steps 1 to 5).
+/// `spec.homeserver` is what the user typed, a server name or a URL: the
+/// onboarding client resolves it, and the account's client is built for
+/// the homeserver it resolved to ([`resolved_homeserver`] on the returned
+/// client gives the URL to record).
 /// The onboarding client logs in, sending no `initial_device_display_name`
 /// (D23), and finishes the SDK's encryption setup; it is then dropped, and
 /// the account's client is built from the same stores on the account stage
@@ -572,6 +673,9 @@ pub async fn login_password(
         .encryption()
         .wait_for_e2ee_initialization_tasks()
         .await;
+    // The homeserver discovery resolved, which the core admitted; the
+    // account's client talks to it and the registry records it.
+    let homeserver = resolved_homeserver(spec.homeserver, &client);
     drop(client);
     // The onboarding attempt is over: its throwaway slot goes
     // (privacy-and-security.md, Onboarding).
@@ -579,6 +683,7 @@ pub async fn login_password(
         lease.remove_throwaway();
     }
     let account = ClientSpec {
+        homeserver: &homeserver,
         stage: Stage::Account,
         ..*spec
     };
