@@ -2999,6 +2999,19 @@ What M6 built is under Done. What is left of the rules in
       stress run of the restore tests passes with no stop over the step
       limit.
 
+- [ ] The poll-in-a-thread end-to-end test timed out once (2026-12-13).
+      CI's `e2e` job on `ci/t6c` (run 49086069072, tip 7b9ed28e) failed
+      `kyubi-e2e::it polls::a_poll_in_a_thread_is_tallied_and_takes_a_vote`
+      at "waiting for the poll in the thread's timeline, with its
+      relations" after 30 s; the same change rebased (run 49087813935)
+      passed. The test registers its own peer and room, and the change
+      under test touched only the seeder's other rooms. Intended
+      outcome: the cause found under a stress run of the test against
+      the harness homeserver (the thread timeline's relations arriving
+      late, or the 30 s step being too short under load), and fixed or
+      the wait justified. Done when a stress run of the test passes with
+      no step over its limit.
+
 - [ ] `just fmt` formats every file
       ([D83](docs/architecture.md#decision-records), 2026-12-12). The
       rule is `just fmt` then `just quick` before every commit, and
