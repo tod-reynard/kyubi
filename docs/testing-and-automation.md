@@ -3258,7 +3258,7 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | `just test-ui` | the GPUI view tests alone, passing `SEED` and `ITERATIONS` through | toolchain |
 | `just snapshots` | `cargo insta pending-snapshots` | cargo-insta |
 | `just verify` | `cargo verus verify` with `--no-cheating` on `kyubi-core`, `kyubi-socks` and, since 2026-12-07, the island crates `kyubi-settings` and `kyubi-media` ([verification.md](verification.md#ci)) | Verus release |
-| `just verify-heavy` | the same gate on the island crates `kyubi-matrix` and `kyubi-tor`, whose graphs hold matrix-sdk and arti; CI's `verify` job runs it, `just quick` and `just check` do not; not run anywhere as of 2026-12-07 ([verification.md](verification.md#verified-islands)) | Verus release |
+| `just verify-heavy` | the same gate on the island crates `kyubi-matrix` and `kyubi-tor`, whose graphs hold matrix-sdk and arti; CI's `verify` job runs it on Linux (passing on master, run 49137744976, 2026-12-13) and on Windows, where it sets cargo's layout opt-out because the Verus driver misreads the argument file cargo passes for a long command line, passing there since CI run 49147685512 (2026-12-13) ([verus.md](implementation/verus.md#the-rustc-argument-file-on-windows-2026-12-13)); `just quick` and `just check` do not run it ([verification.md](verification.md#verified-islands)) | Verus release |
 | `just check` | `sweep`, `md-check`, `skills-check`, `reuse`, format check, `lint`, `deny`, `test`, `verify`, `erasure`: every job of `ci.yml` but `e2e`, here; since 2026-12-06 for reproducing a CI failure, not before each commit | all of the above |
 | `just fast` | the checks that build nothing, while iterating (D83): `md-check`, `skills-check`, `reuse`, the format check of the Rust files changed since the merge base with `origin/master` (`fmt-check-changed`), `api-check`; exists since 2026-12-12 | toolchain, verusfmt |
 | `just quick` | the local checks before each commit ([What an agent runs before committing](#what-an-agent-runs-before-committing)): `just fast`, then of clippy on both workspaces with warnings denied, `verify` and `erasure` only the stages the changes since the merge base with `origin/master` can affect (`scripts/quick-plan.py`, D83, since 2026-12-12; `just quick-all` runs every stage), all built into the worktree's own `<worktree>/target/quick` (`scripts/quick-target.sh`; `KYUBI_QUICK_TARGET` names another; one directory per worktree since 2026-12-07), which a new worktree's first run seeds with the main checkout's units of the registry crates (`scripts/quick-seed.py`, [Q156](open-questions.md#for-the-user)), swept first once a day; exists since 2026-12-06 | toolchain, Verus |
@@ -3391,23 +3391,25 @@ files", and `65d516ae` holds 479 `.rs` files, 146 of them under the
 ignored paths: 479 − 146 = 333. That is a check by count; the
 file-by-file list is on the tool status page, which the REST API does
 not serve. The Python and Actions jobs scanned 9 of 9 and 7 of 7 files,
-none under the ignored paths, and the three analyses' SARIF (from the
-analyses endpoint) names only files under `src/`. Contrary to the
-expectation above, default setup's alerts in the ignored paths did not
-stay open: each (alerts 2, 5 to 9 and 12 to 16) has one instance on
-master, under the new `analysis_key`, `fixed` at 2026-12-07T12:25:50Z,
-the time of the workflow's first Rust analysis, and the owner had also
-dismissed each as used in tests. Why their instances carry the new key
-was not found. Default setup's 45 analyses (15 per language, the last on
-2026-12-07) are still listed on master. Deleting its configuration would
-no longer close any alert; whether the tool status page still lists it
-was not checked, since that needs the web interface. Alert 1
-(`rust/access-invalid-pointer` in `kyubi-platform`'s Windows ACL reader)
-is closed: the owner dismissed it as a false positive on 2026-12-07, and
-its instance (last seen on `b5291169`) was fixed at 11:40:25Z, in the
-analysis of `52037da6`, after `52d9e0d3` bounds-checked each ACL entry
-and moved the read from line 285 to 344. There the same rule opened
-alert 17, which the owner dismissed as a false positive too.
+none under the ignored paths. The latest analyses' SARIF from the
+analyses endpoint (Rust on `65d516ae`, Python and Actions on `cd9a1df7`)
+names only files under `src/`, though SARIF names only the files with
+results. Contrary to the expectation above, default setup's alerts in
+the ignored paths did not stay open: each (alerts 2, 5 to 9 and 12 to
+16) has one instance on master, under the new `analysis_key`, `fixed` at
+2026-12-07T12:25:50Z, the time of the workflow's first Rust analysis,
+and the owner had also dismissed each as used in tests. Why their
+instances carry the new key was not found. Default setup's 45 analyses
+(15 per language, the last on 2026-12-07) are still listed on master.
+Deleting its configuration would no longer close any alert; whether the
+tool status page still lists it was not checked, since that needs the
+web interface. Alert 1 (`rust/access-invalid-pointer` in
+`kyubi-platform`'s Windows ACL reader) is closed: the owner dismissed it
+as a false positive on 2026-12-07, and its instance (last seen on
+`b5291169`) was fixed at 11:40:25Z, in the analysis of `52037da6`, after
+`52d9e0d3` bounds-checked each ACL entry and moved the read from line
+285 to 344. There the same rule opened alert 17, which the owner
+dismissed as a false positive too.
 
 GitHub's Windows runners allow `auditpol` and firewall changes, and
 Filtering Platform event 5156 records loopback connections; a firewall

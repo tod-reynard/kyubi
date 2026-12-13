@@ -130,13 +130,15 @@ jobs:
   # Windows (the two first-tier Verus platforms): the two verified crates and
   # the four island crates. `just verify-heavy` checks kyubi-matrix's and
   # kyubi-tor's graphs (matrix-sdk, arti) under the Verus driver, which no
-  # local check does, so the job needs what lint needs to build them. It runs
-  # on Linux only: on Windows its first run (2026-12-07) stopped in
-  # kyubi-matrix with "Option 'edition' given more than once", the driver's
-  # answer to a rustc command line of 39,141 characters, past Windows' 32,767
-  # (TODO.md, "verify-heavy on Windows"). Then the test that
-  # `just quick`, which builds Verus and clippy locally, gives each git
-  # worktree its own target directory and result (scripts/quick-target-test.sh),
+  # local check does, so the job needs what lint needs to build them. On
+  # Windows its first run (2026-12-07) stopped in kyubi-matrix with "Option
+  # 'edition' given more than once": the rustc command line passed Windows'
+  # limit, and the driver misreads the argument file cargo passes instead. The
+  # recipe shortens the command line there (docs/implementation/verus.md, "The
+  # rustc argument file on Windows"; TODO.md, "verify-heavy on Windows"). Then
+  # the test that `just quick`, which builds Verus and clippy locally, gives
+  # each git worktree its own target directory and result
+  # (scripts/quick-target-test.sh),
   # and the test that `just fast` and `just quick` check what a change can
   # affect (scripts/quick-plan-test.py, D83).
   verify:
@@ -166,8 +168,7 @@ jobs:
       # uv before `just verify`: it runs scripts/verus-api-check.py (D75).
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - run: just verify erasure
-      - if: runner.os == 'Linux'
-        run: just verify-heavy
+      - run: just verify-heavy
       - run: just quick-target-test
       - run: just quick-plan-test
 

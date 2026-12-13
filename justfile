@@ -296,10 +296,25 @@ api-check:
 # The same gate on the island crates whose graphs hold matrix-sdk and arti,
 # kyubi-matrix and kyubi-tor. CI's verify job runs it; `just quick` and
 # `just check` do not, since checking those graphs under the Verus driver is
-# what D72 keeps off this machine. CI runs it on Linux only: on Windows the
-# Verus driver stops in kyubi-matrix on its long command line (2026-12-07;
-# TODO.md, "verify-heavy on Windows").
-verify-heavy: (verus "kyubi-matrix") (verus "kyubi-tor")
+# what D72 keeps off this machine. On Windows, cargo 1.100's build-dir layout
+# makes kyubi-matrix's rustc command line longer than Windows allows, and the
+# Verus driver misreads the argument file cargo then passes
+# (docs/implementation/verus.md, "The rustc argument file on Windows"). There
+# the recipe sets cargo's private, temporary opt-out of that layout, which
+# holds for cargo 1.100, and builds into target directories of its own so
+# the two layouts never share one. It first passed on Windows in CI run
+# 49147685512 (2026-12-13).
+verify-heavy:
+    #!/usr/bin/env sh
+    set -eu
+    if [ "{{ os() }}" = windows ]; then
+        export __CARGO_TEMPORARY_BUILD_DIR_NEW_LAYOUT_OPT_OUT=1
+        CARGO_TARGET_DIR=target/verify-heavy just verus kyubi-matrix
+        CARGO_TARGET_DIR=tor/target/verify-heavy just verus kyubi-tor
+    else
+        just verus kyubi-matrix
+        just verus kyubi-tor
+    fi
 
 # Plain cargo builds of every crate of `erased`, ghost code erased (Q13).
 erasure:
