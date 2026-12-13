@@ -3358,22 +3358,6 @@ What M6 built is under Done. What is left of the rules in
       frozen spec's stub, in a scratch crate on `kyubi-core` alone: it
       passes on the one and fails on the other.
 
-- [ ] CodeQL advanced setup's first runs
-      ([testing-and-automation.md](docs/testing-and-automation.md#ci-matrix)).
-      `.github/workflows/codeql.yml` and
-      `.github/codeql/codeql-config.yml` were committed on 2026-12-07
-      without having run. Before the first push that carries them,
-      default setup must be switched off, or the analyze step's upload
-      is refused. Done when a run on master has passed for all three
-      languages; the scanned-file list on the code scanning tool status
-      page (or the uploaded SARIF) holds no file under the ignored
-      paths; default setup's configuration, which stops running and
-      keeps its alerts open, has been deleted from master, so the alerts
-      in the ignored paths have closed; and alert 1
-      (`rust/access-invalid-pointer` in `kyubi-platform`'s ACL reader,
-      whose entry reads were bounds-checked on 2026-12-07) is closed, or
-      the reason it stays open is recorded here.
-
 - [ ] What the test layers still lack, after each runs from one command
   (Done below, 2026-12-06;
   [testing-and-automation.md](docs/testing-and-automation.md#assurance-layers-for-the-shell)).
@@ -8748,3 +8732,43 @@ choices as `D`-records.
       encrypted rooms, the 500 messages and the pending invite, and that
       the answer names users and rooms by alias only; it passed in a
       local run of the real tier on Windows on 2026-12-13 (32 of 32).
+
+- [x] CodeQL advanced setup's first runs
+  ([testing-and-automation.md](docs/testing-and-automation.md#ci-matrix)).
+  `.github/workflows/codeql.yml` and `.github/codeql/codeql-config.yml`
+  were committed on 2026-12-07 without having run. Before the first push
+  that carries them, default setup must be switched off, or the analyze
+  step's upload is refused. Done when a run on master has passed for all
+  three languages; the scanned-file list on the code scanning tool
+  status page (or the uploaded SARIF) holds no file under the ignored
+  paths; default setup's configuration, which stops running and keeps
+  its alerts open, has been deleted from master, so the alerts in the
+  ignored paths have closed; and alert 1 (`rust/access-invalid-pointer`
+  in `kyubi-platform`'s ACL reader, whose entry reads were
+  bounds-checked on 2026-12-07) is closed, or the reason it stays open
+  is recorded here.
+
+  Done 2026-12-13 (M6 task 15C), read through `gh run` and the code
+  scanning REST endpoints that day (the record is in
+  [testing-and-automation.md](docs/testing-and-automation.md#ci-matrix)).
+  Default setup reads `not-configured`, and the workflow's runs on
+  master pass for Actions, Python and Rust (run 49131938732 on
+  `65d516ae`, among others). Its Rust job scanned 333 of 333 files, and
+  `65d516ae` holds 479 `.rs` files, 146 of them under the ignored paths.
+  That is a check by count, since the tool status page's file list is
+  not served by the API; the SARIF of the three analyses names only
+  files under `src/`. The alerts in the ignored paths closed without the
+  deletion: each has one instance on master, under the workflow's
+  `analysis_key`, `fixed` at the workflow's first Rust analysis
+  (2026-12-07T12:25:50Z), and each was also dismissed as used in tests.
+  So deleting default setup's configuration, whose 45 analyses are still
+  listed on master, would close no alert; it is the owner's choice, made
+  in the web interface, and needs nothing from the repository. Alert 1
+  is closed: dismissed as a false positive by the owner on 2026-12-07
+  and fixed at 11:40:25Z that day, when `52d9e0d3` moved the read to
+  line 344, where alert 17 (the same rule) was dismissed as a false
+  positive too. Not part of this item: on 2026-12-13 alerts 18 to 20
+  (`rust/cleartext-logging` in `kyubi-ui`'s `src/contrast_tests.rs`,
+  open since 2026-12-07) and 21 (`rust/access-invalid-pointer` in
+  `kyubi-platform`'s `src/unix.rs`, open since 2026-12-13) were open on
+  master.
