@@ -1704,6 +1704,10 @@ mod links;
 /// (`view_tests/spaces.rs`).
 mod spaces;
 
+/// The thread panel's list, moves and held reply, and the receipts the
+/// workspace hands out (`view_tests/threads.rs`).
+mod threads;
+
 /// A feature module the slash-command test registers, which no build
 /// links: `/probe <n>` dispatches `kyubi_probe::Probe`, whose handler
 /// records where it ran and what the view host says of the panel's place.

@@ -593,6 +593,97 @@ async fn main_timeline_rows_carry_their_thread() {
     let _removed = std::fs::remove_dir_all(dir);
 }
 
+/// A poll that roots a thread is a row a module's renderer draws
+/// (`RowContent::Typed`), and it carries its thread summary as a message
+/// root does, so the timeline panel draws its thread part under it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_poll_that_roots_a_thread_carries_its_summary() {
+    let server = MatrixMockServer::new().await;
+    let client = client(
+        &server,
+        ThreadingSupport::Enabled {
+            with_subscriptions: false,
+        },
+        &[],
+    )
+    .await;
+    let room_id = room_id!("!room:hs.test");
+    let mut poll = root("$poll:hs.test", "@other:hs.test", "unused", 1);
+    poll["type"] = json!("org.matrix.msc3381.poll.start");
+    poll["content"] = json!({
+        "org.matrix.msc3381.poll.start": {
+            "question": { "org.matrix.msc1767.text": "Lunch?" },
+            "kind": "org.matrix.msc3381.poll.disclosed",
+            "max_selections": 1,
+            "answers": [
+                { "id": "a", "org.matrix.msc1767.text": "Pizza" },
+                { "id": "b", "org.matrix.msc1767.text": "Soup" },
+            ],
+        },
+    });
+    let reply_event = reply(
+        "$reply:hs.test",
+        "$poll:hs.test",
+        "@other:hs.test",
+        "a reply",
+    );
+    let sdk_room = server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(room_id)
+                .add_timeline_event(
+                    serde_json::from_value::<Raw<AnySyncTimelineEvent>>(poll).expect("raw"),
+                )
+                .add_timeline_event(
+                    serde_json::from_value::<Raw<AnySyncTimelineEvent>>(reply_event).expect("raw"),
+                ),
+        )
+        .await;
+    let keys = Keys::default();
+    let room = keys.room(room_id);
+    let (tx, _events) = mpsc::unbounded_channel();
+    let dir = std::env::temp_dir().join(format!("kyubi-poll-root-{}", AcctId::new_random()));
+    let store = FileStore::new(&dir).expect("a fixture store");
+    let key = Arc::new(StoreKey::create(&store, AcctId::new_random()).expect("a store key"));
+    let mut threads = Threads::new(client, keys.clone(), tx, key);
+    let roots = threads.roots();
+    let timeline = TimelineBuilder::new(&sdk_room)
+        .with_focus(TimelineFocus::Live {
+            hide_threaded_events: false,
+        })
+        .build()
+        .await
+        .expect("a timeline");
+    let mut summarised = false;
+    for _ in 0..200 {
+        summarised = timeline.items().await.iter().any(|i| {
+            i.as_event()
+                .is_some_and(|e| e.content().thread_summary().is_some())
+        });
+        if summarised {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(summarised, "the poll carries a thread summary");
+    let shown = main_rows(&keys, room, room_id, &timeline, &roots).await;
+    let poll_row = shown
+        .iter()
+        .find(|r| matches!(r.content, RowContent::Typed { .. }))
+        .expect("the poll's row");
+    assert!(
+        poll_row.content.is_dispatched(),
+        "a module's renderer draws it"
+    );
+    assert!(
+        matches!(&poll_row.thread, Some(RowThread::Root(summary)) if summary.replies >= 1),
+        "the poll's row carries its thread summary: {:?}",
+        poll_row.thread
+    );
+    threads.stop();
+    let _removed = std::fs::remove_dir_all(dir);
+}
+
 /// With threads off (a client without threading support) a root that
 /// arrived with no bundled thread relation still gets its summary when a
 /// reply arrives later, so the inline reply's "in thread" link finds its
