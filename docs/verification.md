@@ -10507,6 +10507,77 @@ read when the user confirms; the modules' `on_removed` hooks; orphan
 directories found at the next start; and the time between two removals
 the user asks for, which is the user's.
 
+**Proposed: an empty harness allowlist** (2026-12-13, for the owner to
+read; nothing here is decided, specified or proved, and ST-3 stands as
+written above; [Q311](open-questions.md#for-the-user)).
+
+*The gap.* `choose_secret_store` reads whether the root holds a harness
+file, not what the file lists. The shell's `read_harness`
+(`crates/kyubi/src/main.rs`) answers a list for any `harness.json` with
+a `homeservers` array, an empty one included, and one whose entries are
+not text, which it drops. So a development build under a data-root
+override whose harness file lists no homeserver gets the fixture store
+(ST-3), and the shell passes NP-1 that empty list, under which NP-1
+accepts every `https` homeserver and every `http` onion one. An account
+on a real server can then be added, and its secrets, the store key among
+them, are written to the fixture store, which is one file for each
+secret holding the bytes it was given (`FileStore` in
+`crates/kyubi-matrix/src/storage/secrets.rs`). The automation endpoint
+and the reveal decision are not part of the gap: AG-1 and AG-5 already
+refuse an empty allowlist. A release build is not either (ST-3).
+
+*What D26 says.* The fixture store and the harness's `http` homeservers
+"apply only in development builds, and only under an override that
+carries a harness file". Those are conditions without which neither
+applies; D26 does not say that a harness file is enough, and does not
+speak of an empty list. Both rules below stay inside it.
+
+*Rule A, the one the TODO item asks about: ST-3 also requires a
+non-empty allowlist.* `FixtureFile` exactly when the build is
+`Development`, the root is not `PlatformDefaults`, the root holds a
+harness file and its allowlist is not empty. `choose_secret_store` then
+takes the allowlist, or whether it is empty, in place of `harness_file`.
+
+- ST-5 still holds, and by the same argument: an open automation gate
+  has a non-empty allowlist (AG-1), so the store chosen for the same
+  build, root and harness file is the fixture store. The lemma would
+  have to say that both functions are given the same list.
+- With an empty list the store falls to ST-4: the OS keyring, or the
+  passphrase, which is not built yet, so today the app would end with
+  that message where no keyring opens. A real account's secrets would
+  then be in the user's keyring and not in a plain file.
+- What it leaves: a root set up for the harness can still log in to a
+  real server, and a test root then writes to the user's own keyring.
+  That is already so for a development build under an override with no
+  harness file at all. Whether two roots' keyring entries can collide
+  was not read.
+
+*Rule B: close it in NP-1.* A harness file that lists no homeserver
+admits no homeserver: NP-1 refuses every URL when the root is a harness
+root and the list is empty. `policy_check` then has to tell "no harness"
+from "a harness with an empty list", which one list cannot say, so its
+`harness` argument becomes an `Option`, or the shell is told by the core
+that such a root starts no account. ST-3 stays as it is.
+
+- No real account exists in such a root, so no secret of one is written
+  anywhere, to the file or to the keyring. This is NP-1's own stated aim
+  for the non-empty list, "so a build pointed at the harness cannot log
+  in to a real server", carried to the empty one.
+- It changes component 13 and the shell's call (`account.rs`, `admit`),
+  not this component.
+
+*Proposed.* Rule B, and Rule A only if the owner wants a development
+root with an empty harness file to stay usable for real accounts. Rule A
+alone answers the question as it was asked and closes the plain file,
+but leaves the real login. A third course is to change nothing: the gap
+needs a development build and a harness file written by hand with an
+empty list. Whether `kyubi-ctl launch` can write one was not read.
+
+*If the owner agrees to either:* a decision record (D26 is not
+contradicted, so whether it is a new record or one that supersedes D26
+is the owner's), a specification by the verus-specifier, a proof, and a
+ledger entry. None of these is written.
+
 ### 21. Log filter source
 
 **Purpose.** One decision of [D34](architecture.md#decision-records)
