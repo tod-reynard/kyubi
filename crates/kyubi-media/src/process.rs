@@ -18,12 +18,24 @@
 //! - `ReEncode` of a JPEG, PNG, WebP or GIF image decodes it with the
 //!   decoder kyubi names, orients it and converts it to sRGB
 //!   ([`crate::decode::prepare`]), then stops with
-//!   [`MediaError::Undecided`]: the size it is scaled to and whether it is
-//!   written as JPEG or PNG have no core decision yet, so the step returns
-//!   an error rather than choose (the TODO.md item of the
-//!   privacy-and-security batch).
-//! - `ReEncode` of HEIC or AVIF and `Strip` of MP4 or `QuickTime` video run
-//!   the user's ffmpeg, which is not built: [`MediaError::FfmpegNotBuilt`].
+//!   [`MediaError::Undecided`]. The core decides the size it is scaled to
+//!   and whether it is written as JPEG or PNG (AT-20 to AT-23), but D85,
+//!   the owner's answer to
+//!   [Q260](../../../docs/open-questions.md#for-the-user), changes AT-22
+//!   and AT-23 first, so the step returns an error rather than choose
+//!   (TODO.md, "Attachments: what is left").
+//! - `ReEncode` of HEIC or AVIF converts it to one PNG frame through the
+//!   user's ffmpeg ([`crate::ffmpeg::Ffmpeg::still_to_png`], D52), and that
+//!   PNG goes through the same steps as a still PNG: decoded, oriented,
+//!   converted to sRGB, then stopped with [`MediaError::Undecided`].
+//! - `Strip` of MP4 or `QuickTime` video copies its streams without
+//!   metadata or chapters through the user's ffmpeg
+//!   ([`crate::ffmpeg::Ffmpeg::remux`]), and the output is parsed again
+//!   from its bytes, as a strip of an image is.
+//!
+//! ffmpeg runs only where the core's action says, and only the one
+//! [`Settings::ffmpeg`] names. The core gives a `tor` or `tor-external`
+//! account no ffmpeg action (AT-9), and the run refuses one too.
 
 use kyubi_core::attachment::{
     Action, ActionFacts, Inventory, MimeKey, Sniffed, Unstrippable, attachment_action,
@@ -33,10 +45,11 @@ use kyubi_core::egress::NetworkPolicy;
 
 use crate::MediaError;
 use crate::decode::{ImageFormat, prepare};
+use crate::ffmpeg::{Container, Ffmpeg};
 use crate::{inventory, metadata, parts, sniff};
 
 /// The resolved settings and facts the action takes beside the item.
-#[derive(Clone, Copy)]
+#[derive(Clone, Debug)]
 pub struct Settings {
     /// `privacy.attachments.strip`.
     pub strip: bool,
@@ -45,10 +58,10 @@ pub struct Settings {
     pub original_quality: bool,
     /// `privacy.attachments.unstrippable`.
     pub unstrippable: Unstrippable,
-    /// Whether there is an ffmpeg kyubi may run. Nothing runs one yet, so a
-    /// caller that passes `true` gets [`MediaError::FfmpegNotBuilt`] where
-    /// the action needs it.
-    pub ffmpeg: bool,
+    /// The ffmpeg kyubi may run: the one `privacy.attachments.ffmpeg_path`
+    /// names, or one on `PATH` the user approved; `None` when there is
+    /// none. The core is told whether there is one.
+    pub ffmpeg: Option<Ffmpeg>,
     /// The network policy of the account that uploads.
     pub policy: NetworkPolicy,
 }
@@ -127,12 +140,12 @@ pub enum Outcome {
 ///
 /// # Errors
 ///
-/// [`MediaError::Undecided`] for a re-encode; [`MediaError::FfmpegNotBuilt`]
-/// where the action needs ffmpeg; [`MediaError::Decode`],
-/// [`MediaError::Colour`] or [`MediaError::Parts`] when the item cannot be
-/// processed as the action says; [`MediaError::NoStep`] for an action this
-/// step has no work for.
-pub fn process(bytes: &[u8], settings: Settings) -> Result<(Sniffed, Outcome), MediaError> {
+/// [`MediaError::Undecided`] for a re-encode; [`MediaError::Ffmpeg`] or
+/// [`MediaError::FfmpegRefused`] when ffmpeg's run fails or is refused;
+/// [`MediaError::Decode`], [`MediaError::Colour`] or [`MediaError::Parts`]
+/// when the item cannot be processed as the action says;
+/// [`MediaError::NoStep`] for an action this step has no work for.
+pub fn process(bytes: &[u8], settings: &Settings) -> Result<(Sniffed, Outcome), MediaError> {
     let Examined {
         sniffed,
         animated,
@@ -144,20 +157,20 @@ pub fn process(bytes: &[u8], settings: Settings) -> Result<(Sniffed, Outcome), M
         strip: settings.strip,
         original_quality: settings.original_quality,
         unstrippable: settings.unstrippable,
-        ffmpeg: settings.ffmpeg,
+        ffmpeg: settings.ffmpeg.is_some(),
         policy: settings.policy,
     };
     let outcome = match attachment_action(facts, &inventory) {
         Action::AsIs => Outcome::AsIs { inventory },
         Action::Ask => Outcome::Ask { inventory },
         Action::Refuse => Outcome::Refused { inventory },
-        Action::Strip => strip(sniffed.mime, bytes)?,
-        Action::ReEncode => return Err(re_encode(sniffed.mime, bytes)),
+        Action::Strip => strip(sniffed.mime, bytes, settings)?,
+        Action::ReEncode => return Err(re_encode(sniffed.mime, bytes, settings)),
     };
     Ok((sniffed, outcome))
 }
 
-fn strip(mime: Option<MimeKey>, bytes: &[u8]) -> Result<Outcome, MediaError> {
+fn strip(mime: Option<MimeKey>, bytes: &[u8], settings: &Settings) -> Result<Outcome, MediaError> {
     if let Some(format) = ImageFormat::of(mime) {
         let listing = parts::list(format, bytes).ok_or(MediaError::Parts)?;
         let block = match format {
@@ -180,20 +193,40 @@ fn strip(mime: Option<MimeKey>, bytes: &[u8]) -> Result<Outcome, MediaError> {
                 inventory,
             })
         }
-        Some(MimeKey::Mp4 | MimeKey::QuickTime) => Err(MediaError::FfmpegNotBuilt),
+        Some(MimeKey::Mp4 | MimeKey::QuickTime) => {
+            let container = if mime == Some(MimeKey::Mp4) {
+                Container::Mp4
+            } else {
+                Container::QuickTime
+            };
+            let ffmpeg = settings.ffmpeg.as_ref().ok_or(MediaError::NoFfmpeg)?;
+            let out = ffmpeg.remux(container, bytes, settings.policy)?;
+            let inventory = inventory(mime, &out);
+            Ok(Outcome::Processed {
+                bytes: out,
+                inventory,
+            })
+        }
         _ => Err(MediaError::NoStep),
     }
 }
 
-/// Decodes, orients and converts the image, then stops where the core has
-/// no decision yet.
-fn re_encode(mime: Option<MimeKey>, bytes: &[u8]) -> MediaError {
-    match (ImageFormat::of(mime), mime) {
-        (Some(format), _) => match prepare(format, bytes) {
-            Ok(_pixels) => MediaError::Undecided,
-            Err(e) => e,
+/// Decodes, orients and converts the image, a HEIC or AVIF one after
+/// ffmpeg converted it to PNG, then stops before the size and the format,
+/// which wait on AT-22 and AT-23 changing for D85.
+fn re_encode(mime: Option<MimeKey>, bytes: &[u8], settings: &Settings) -> MediaError {
+    let prepared = match (ImageFormat::of(mime), mime) {
+        (Some(format), _) => prepare(format, bytes),
+        (None, Some(MimeKey::Heic | MimeKey::Avif)) => match settings.ffmpeg.as_ref() {
+            Some(ffmpeg) => ffmpeg
+                .still_to_png(bytes, settings.policy)
+                .and_then(|png| prepare(ImageFormat::Png, &png)),
+            None => Err(MediaError::NoFfmpeg),
         },
-        (None, Some(MimeKey::Heic | MimeKey::Avif)) => MediaError::FfmpegNotBuilt,
-        (None, _) => MediaError::NoStep,
+        (None, _) => Err(MediaError::NoStep),
+    };
+    match prepared {
+        Ok(_pixels) => MediaError::Undecided,
+        Err(e) => e,
     }
 }

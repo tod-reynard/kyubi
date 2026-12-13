@@ -19,15 +19,20 @@
 //! - [`Prepared`] is one processed item under the handle the send permit
 //!   names, built only by running the step;
 //! - [`decode`] decodes the four image formats kyubi accepts, each through
-//!   the decoder kyubi names, and encodes to a target the caller gives.
+//!   the decoder kyubi names, and encodes to a target the caller gives;
+//! - [`ffmpeg`] runs the user's ffmpeg for HEIC, AVIF and video, with the
+//!   arguments that limit it.
 //!
-//! Not built yet ([TODO.md](../../TODO.md)): the scaled size and output
-//! format of a re-encode, which have no core decision; ffmpeg for HEIC,
-//! AVIF and video; thumbnails and blurhash.
+//! Not built yet ([TODO.md](../../TODO.md)): the re-encode's call of the
+//! core's scaled size and output format, which waits on AT-22 and AT-23
+//! changing for D85, the owner's answer to
+//! [Q260](../../docs/open-questions.md#for-the-user); thumbnails and
+//! blurhash.
 
 #![forbid(unsafe_code)]
 
 pub mod decode;
+pub mod ffmpeg;
 pub mod inventory;
 mod item;
 mod metadata;
@@ -52,6 +57,7 @@ use thiserror as _;
 use tracing as _;
 
 pub use decode::{EncodeTarget, ImageFormat, OutputFormat, encode, prepare};
+pub use ffmpeg::Ffmpeg;
 pub use inventory::inventory;
 pub use item::{Done, Prepared};
 pub use process::{Examined, Outcome, Settings, examine, process};
@@ -78,12 +84,23 @@ pub enum MediaError {
     #[error("the audio tags could not be removed")]
     Tags,
     /// A re-encode needs the size the image is scaled to and whether it is
-    /// written as JPEG or PNG, which have no core decision yet.
+    /// written as JPEG or PNG. The core decides both (AT-20 to AT-23), but
+    /// D85, the owner's answer to Q260, changes the format to lossless
+    /// WebP for a transparent image, and AT-22 and AT-23 change first, so
+    /// the step stops here.
     #[error("the size and format of a re-encoded image are not decided yet")]
     Undecided,
-    /// The action runs the user's ffmpeg, which kyubi does not run yet.
-    #[error("converting through ffmpeg is not built")]
-    FfmpegNotBuilt,
+    /// The action runs the user's ffmpeg, and none was given.
+    #[error("no ffmpeg was given for an action that runs it")]
+    NoFfmpeg,
+    /// ffmpeg did not start, failed, wrote nothing, wrote too much or took
+    /// too long. Its own messages are never read: they can quote the file.
+    #[error("ffmpeg could not convert the file")]
+    Ffmpeg,
+    /// ffmpeg was asked to run for a `tor` or `tor-external` account, which
+    /// it never does while Q107 is open.
+    #[error("ffmpeg does not run for a Tor account")]
+    FfmpegRefused,
     /// The action names work this step has none of for the item's type.
     #[error("the processing step has no work for this action and type")]
     NoStep,

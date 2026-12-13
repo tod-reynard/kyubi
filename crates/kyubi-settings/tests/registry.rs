@@ -5,7 +5,7 @@
 //! metadata rules of configuration.md that the derive cannot check from the
 //! attributes alone.
 
-use kyubi_settings::groups::{Timeline, Window};
+use kyubi_settings::groups::{Attachments, JpegQuality, MaxDimension, Timeline, Window};
 use kyubi_settings::{
     MergeKind, Registry, SafeOrderDecl, Scope, Setting, SettingMeta, Storage, SyncMode, Tag,
 };
@@ -41,7 +41,12 @@ fn inventory_collects_every_first_setting() {
         "timeline.event_visibility",
         "timeline.unsupported_events",
         "privacy.receipts.public",
+        "privacy.attachments.strip",
+        "privacy.attachments.original_quality",
+        "privacy.attachments.keep_filenames",
         "privacy.attachments.unstrippable",
+        "privacy.attachments.review",
+        "privacy.attachments.ffmpeg_path",
         "privacy.screen_capture.exclude",
         "privacy.clipboard.secret_clear_secs",
         "privacy.clipboard.mark_messages",
@@ -87,7 +92,14 @@ fn defaults_are_the_documented_ones() {
         ("timeline.event_visibility", json!({})),
         ("timeline.unsupported_events", json!("show")),
         ("privacy.receipts.public", json!(false)),
+        ("privacy.attachments.strip", json!(true)),
+        ("privacy.attachments.original_quality", json!(false)),
+        ("privacy.attachments.keep_filenames", json!(false)),
         ("privacy.attachments.unstrippable", json!("ask")),
+        ("privacy.attachments.review", json!("always")),
+        ("privacy.attachments.max_dimension", json!(2048)),
+        ("privacy.attachments.jpeg_quality", json!(85)),
+        ("privacy.attachments.ffmpeg_path", json!("")),
         ("privacy.screen_capture.exclude", json!(cfg!(windows))),
         ("privacy.clipboard.secret_clear_secs", json!(45)),
         ("privacy.clipboard.mark_messages", json!(false)),
@@ -216,6 +228,109 @@ fn documented_scopes_and_merge_kinds() {
         Some(&[Scope::Space, Scope::Room][..])
     );
     assert!(meta("notifications.enabled").session);
+}
+
+/// configuration.md's attachment rows and privacy-and-security.md's
+/// Defaults: the three switches a recipient's view depends on are room
+/// scope, `replace` and security-ordered (`strip` safe on, the other two
+/// safe off); `review`, `max_dimension`, `jpeg_quality` and `ffmpeg_path`
+/// are application-only, the two numbers bounded (D85), and
+/// `ffmpeg_path` is restricted, so no space or room layer names a program.
+#[test]
+fn attachment_settings_have_their_documented_scopes_and_orders() {
+    let reg = registry();
+    let meta = |k: &str| reg.get(k).expect("registered");
+    for (key, safe) in [
+        ("privacy.attachments.strip", true),
+        ("privacy.attachments.original_quality", false),
+        ("privacy.attachments.keep_filenames", false),
+    ] {
+        assert_eq!(meta(key).max_scope, Scope::Room, "{key}");
+        assert_eq!(meta(key).merge, MergeKind::Replace, "{key}");
+        assert!(
+            matches!(meta(key).safe_order, Some(SafeOrderDecl::Bool { safe: s }) if s == safe),
+            "{key} is safe at {safe}"
+        );
+        assert!(!meta(key).restricted, "{key}");
+    }
+    for key in [
+        "privacy.attachments.review",
+        "privacy.attachments.max_dimension",
+        "privacy.attachments.jpeg_quality",
+        "privacy.attachments.ffmpeg_path",
+    ] {
+        assert_eq!(meta(key).max_scope, Scope::Application, "{key}");
+        assert_eq!(meta(key).merge, MergeKind::Replace, "{key}");
+        assert!(meta(key).safe_order.is_none(), "{key}");
+    }
+    assert!(meta("privacy.attachments.ffmpeg_path").restricted);
+    assert!(!meta("privacy.attachments.review").restricted);
+    assert_eq!(
+        meta("privacy.attachments.unstrippable").max_scope,
+        Scope::Room
+    );
+    // `review` takes its two documented values, `ffmpeg_path` text: a path,
+    // `none`, or empty for unset.
+    let check = |key: &str, value: Value| (meta(key).check)(value).is_ok();
+    assert!(check("privacy.attachments.review", json!("when-unclean")));
+    assert!(!check("privacy.attachments.review", json!("never")));
+    assert!(check("privacy.attachments.ffmpeg_path", json!("none")));
+    assert!(check(
+        "privacy.attachments.ffmpeg_path",
+        json!("/usr/bin/ffmpeg")
+    ));
+    assert!(!check("privacy.attachments.ffmpeg_path", json!(true)));
+    for (key, min, max) in [
+        ("privacy.attachments.max_dimension", 1, 16_384),
+        ("privacy.attachments.jpeg_quality", 1, 100),
+    ] {
+        assert!(check(key, json!(min)), "{key} takes {min}");
+        assert!(check(key, json!(max)), "{key} takes {max}");
+        for out in [
+            json!(min - 1),
+            json!(max + 1),
+            json!(-1),
+            json!(2.5),
+            json!("85"),
+        ] {
+            assert!(!check(key, out.clone()), "{key} refuses {out}");
+        }
+    }
+}
+
+/// A typed read refuses a number outside the bounds as the schema does, so
+/// a value that skipped the schema cannot reach the pipeline either.
+#[test]
+fn a_typed_read_keeps_the_attachment_bounds() {
+    let read = |values: [(&str, Value); 2]| {
+        Attachments::from_values(&mut |key| {
+            values
+                .iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, v)| v.clone())
+        })
+    };
+    let ok = read([
+        ("privacy.attachments.max_dimension", json!(16_384)),
+        ("privacy.attachments.jpeg_quality", json!(1)),
+    ])
+    .expect("in bounds");
+    assert_eq!(ok.max_dimension.get(), MaxDimension::MAX);
+    assert_eq!(ok.jpeg_quality.get(), JpegQuality::MIN);
+    for (key, value) in [
+        ("privacy.attachments.max_dimension", json!(0)),
+        ("privacy.attachments.max_dimension", json!(16_385)),
+        ("privacy.attachments.jpeg_quality", json!(0)),
+        ("privacy.attachments.jpeg_quality", json!(101)),
+        ("privacy.attachments.jpeg_quality", json!(356)),
+    ] {
+        let err = read([(key, value.clone()), ("", Value::Null)]).expect_err("out of bounds");
+        assert_eq!(err.key, Some(key), "{key} = {value}");
+    }
+    assert_eq!(
+        MaxDimension::try_from(0).map_err(|e| e.to_string()),
+        Err("a whole number from 1 to 16384".to_owned())
+    );
 }
 
 /// Scopes from broad to narrow that a setting may name as its max scope.

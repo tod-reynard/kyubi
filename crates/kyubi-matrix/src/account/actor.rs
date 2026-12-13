@@ -142,8 +142,10 @@ pub enum Command {
         room: RoomKey,
         /// The file as the user gave it.
         attachment: Attachment,
-        /// Whether the review panel asks for original quality.
-        original_quality: bool,
+        /// Whether the review panel asks for original quality; `None` before
+        /// the user touched its toggle, and the room's
+        /// `privacy.attachments.original_quality` is taken.
+        original_quality: Option<bool>,
         /// Answered when the step has run.
         done: oneshot::Sender<PrepareOutcome>,
     },
@@ -735,9 +737,9 @@ pub enum SendError {
     /// The core issued no attachment permit (AT-6).
     #[error("{0}")]
     NotSent(NotSent),
-    /// `privacy.attachments.unstrippable` could not be read for the room;
-    /// nothing was sent.
-    #[error("privacy.attachments.unstrippable could not be read")]
+    /// The room's attachment settings, `privacy.attachments.unstrippable`
+    /// among them, could not be read for the room; nothing was sent.
+    #[error("the room's attachment settings could not be read")]
     UnstrippableUnread,
     /// The attachment permit names another account, room or item than the
     /// send it came with.
@@ -2138,7 +2140,9 @@ fn prepared_logged(answer: Result<&Review, &PrepareError>) {
                 PrepareError::Media(MediaError::Parts) => "parts",
                 PrepareError::Media(MediaError::Tags) => "tags",
                 PrepareError::Media(MediaError::Undecided) => "undecided",
-                PrepareError::Media(MediaError::FfmpegNotBuilt) => "ffmpeg_not_built",
+                PrepareError::Media(MediaError::NoFfmpeg) => "no_ffmpeg",
+                PrepareError::Media(MediaError::Ffmpeg) => "ffmpeg",
+                PrepareError::Media(MediaError::FfmpegRefused) => "ffmpeg_refused",
                 PrepareError::Media(MediaError::NoStep) => "no_step",
                 PrepareError::SettingUnread => "setting_unread",
                 PrepareError::NoPolicy => "no_policy",
@@ -2581,7 +2585,7 @@ impl Actor {
             .map_err(|e| SendError::Queue(Box::new(e)))
     }
 
-    /// Reads `privacy.attachments.unstrippable` for `room`, then runs the
+    /// Reads the room's attachment settings for `room`, then runs the
     /// processing step on `attachment` on a task of its own, so the
     /// commands after it are not held up, and keeps the item for a send.
     /// The account's network policy is the one the UI gave with
@@ -2591,10 +2595,10 @@ impl Actor {
         &self,
         room: RoomKey,
         attachment: Attachment,
-        original_quality: bool,
+        original_quality: Option<bool>,
         done: oneshot::Sender<PrepareOutcome>,
     ) {
-        let unstrippable = attachments::unstrippable(
+        let resolved = attachments::room_attachments(
             &self.client,
             &self.keys,
             self.send_checks.lookups(),
@@ -2602,17 +2606,16 @@ impl Actor {
             room,
         )
         .await;
-        let ready = match (unstrippable, self.gate.policy()) {
-            (Some(unstrippable), Some(policy)) => Ok(attachments::settings(
-                original_quality,
-                unstrippable,
-                policy,
+        let ready = match (resolved, self.gate.policy()) {
+            (Some(resolved), Some(policy)) => Ok((
+                attachments::settings(resolved, original_quality, policy),
+                resolved,
             )),
             (None, _) => Err(PrepareError::SettingUnread),
             (_, None) => Err(PrepareError::NoPolicy),
         };
-        let settings = match ready {
-            Ok(settings) => settings,
+        let (settings, resolved) = match ready {
+            Ok(ready) => ready,
             Err(e) => {
                 prepared_logged(Err(&e));
                 let _answered = done.send(Err(e));
@@ -2623,7 +2626,8 @@ impl Actor {
         let busy = self.busy.raise();
         tokio::spawn(
             async move {
-                let answer = attachments::prepare(items, room, attachment, settings).await;
+                let answer =
+                    attachments::prepare(items, room, attachment, settings, resolved).await;
                 prepared_logged(answer.as_ref());
                 drop(busy);
                 let _answered = done.send(answer);
@@ -2644,7 +2648,7 @@ impl Actor {
     ) -> Result<(), SendError> {
         let room = self.permitted_room(&permit)?;
         let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
-        let policy = attachments::unstrippable(
+        let policy = attachments::room_attachments(
             &self.client,
             &self.keys,
             self.send_checks.lookups(),
@@ -2652,7 +2656,8 @@ impl Actor {
             room,
         )
         .await
-        .ok_or(SendError::UnstrippableUnread)?;
+        .ok_or(SendError::UnstrippableUnread)?
+        .unstrippable;
         let (attachment_permit, item) =
             self.items
                 .permit(self.send_checks.acct(), room, send, policy)?;

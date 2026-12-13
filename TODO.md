@@ -293,6 +293,59 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       [Q107](docs/open-questions.md#settled-by-a-test-or-prototype) is
       open, and tests cover each route.
 
+      Built 2026-12-12 (M6 plan task 5C), in `kyubi-media` only:
+      `kyubi_media::ffmpeg` runs a given ffmpeg with D52's arguments for
+      HEIC and AVIF (a private input file, deleted afterwards whatever the
+      outcome, one PNG frame on standard output) and with the documented
+      ones for MP4 and `QuickTime` video (standard input, plus the
+      `-movflags frag_keyframe+empty_moov` a pipe needs), each with an
+      empty environment (D20), standard error discarded, a 60-second
+      timeout and a 512 MiB output bound, and refuses a `tor` or
+      `tor-external` account itself. The processing step runs it where
+      `attachment_action` answers an ffmpeg action: a converted HEIC or
+      AVIF frame is decoded, oriented and converted to sRGB and then stops
+      at `MediaError::Undecided` like any still image (the re-encode waits
+      on AT-22 and AT-23 changing for D85, the owner's answer to
+      [Q260](docs/open-questions.md#for-the-user)); a video is stripped
+      and parsed again. `privacy.attachments.ffmpeg_path` is registered
+      (application, restricted), `FfmpegPath` reads it and
+      `find_on_path` finds an `ffmpeg` in `PATH`'s absolute directories.
+      Egress inventory row 48 and its D16 review are in
+      privacy-and-security.md. Tests in `kyubi-media`'s `ffmpeg` module:
+      no ffmpeg, Tor accounts (`Tor` and `TorExternal`, nothing run or
+      written), an ffmpeg that cannot start, the setting's readings, the
+      `PATH` search, and, with a real ffmpeg found on `PATH` (skipped with
+      a message where there is none, as in CI): an approved `PATH` ffmpeg
+      stripping the corpus's MP4 and `QuickTime` clips, the configured
+      one converting an AVIF it wrote, and a failed conversion leaving no
+      input file. Run locally on Windows with ffmpeg 9.1 on 2026-12-13.
+
+      Left, and why: the account actor gives the step no ffmpeg
+      (`kyubi_matrix::account::attachments::settings`), because with one
+      a HEIC or AVIF file would fail at the re-encode where without one it
+      is offered as a plain file after the review, and a video whose
+      `moov` box follows its media cannot be read from a pipe
+      ([Q300](docs/open-questions.md#for-the-user)). When the re-encode
+      is built and Q300 is answered: the actor reads `privacy.attachments.ffmpeg_path`,
+      makes the owner-only directory under the data root
+      (`kyubi_platform::set_owner_only`) and builds the `Ffmpeg`; the
+      review panel asks the user once to approve the full path of an
+      `ffmpeg` on `PATH` and writes the answer (a path, or `none`) to the
+      setting, as a named action with its key binding, palette entry and
+      a11y id (D25); and a test drives that approval through the actor.
+      Whether the whitelists hold against crafted input stays Q107.
+      Before the actor turns ffmpeg on, the decisions over plain data
+      that `kyubi_media::ffmpeg` makes in the shell move to `kyubi-core`
+      under [D15](docs/architecture.md#decision-records), through the
+      verus-specifier and the verus-prover: how
+      `privacy.attachments.ffmpeg_path` is read (`FfmpegPath::from_setting`:
+      a path, `none` or unset), which ffmpeg is offered and when it
+      counts as approved. `refuse_tor` may stay as a second guard beside
+      the core's answer. The owner's evaluation of a keep-list container
+      stripper without ffmpeg (2026-12-13) may replace the video route
+      and part of the HEIC and AVIF route; wait for its research record
+      before building more here.
+
 - [ ] The chord-only `standard` keymap preset
       ([D28](docs/architecture.md#decision-records),
       [D50](docs/architecture.md#decision-records)). Built 2026-12-07
@@ -1088,16 +1141,38 @@ What M6 built is under Done. What is left of the rules in
     when sent as they are; the other answer changes `kyubi-media`'s
     `inventory::image` and those corpus rows.
   - The settings `privacy.attachments.strip`, `.original_quality`,
-    `.keep_filenames` and `.review` do not exist
-    ([privacy-and-security.md](docs/privacy-and-security.md#the-pre-send-review-panel)):
-    `kyubi_matrix::account::attachments::settings` passes the strip on
-    and no ffmpeg, and the dialog's toggles start off. Done when each is
-    a registered setting read for the room, as `unstrippable` is.
+    `.keep_filenames` and `.review`: registered 2026-12-12 (M6 plan task
+    5C) and read for the room with `.unstrippable`, in one lookup
+    (`kyubi_matrix::account::attachments::room_attachments`), when an
+    item is prepared and when it is sent. The step runs under the room's
+    `strip`; `PrepareAttachment` takes original quality as the dialog's
+    toggle once the user set it, and the room's value before; the
+    dialog's two toggles start from the room's values (`Review` carries
+    them). Tests: `kyubi-settings`' registry tests
+    (`attachment_settings_have_their_documented_scopes_and_orders` and
+    the defaults) and schema snapshots; `kyubi-ui`'s
+    `view_tests::the_review_dialog_starts_from_the_rooms_attachment_settings`,
+    which only CI runs. Left:
+    `privacy.attachments.review = when-unclean` is read but not applied,
+    since the dialog always opens; applying it is the dialog's work
+    (plan task 10A). The actor's reading through room lookups has no
+    test against a mock server yet.
   - With the strip on and original quality off, a still JPEG, PNG, WebP
     or GIF cannot be sent: the re-encode stops with
-    `MediaError::Undecided` until the scaled size and the output format
-    have core decisions (the item "The size and format of a re-encoded
-    image, for the verus-specifier"). The dialog says why.
+    `MediaError::Undecided`. The core decides the scaled size and the
+    output format since 2026-12-12 (AT-20 to AT-23), but a call builds
+    in readings [Q260](docs/open-questions.md#for-the-user) asks the
+    owner about. Held on 2026-12-12 (plan task 5C) under the owner's
+    rule that open readings are not built into behaviour. The dialog
+    says why. The owner answered Q260 on 2026-12-13 (D85): readings (3)
+    and (4) change AT-20 to AT-23, so the re-encode stays held until the
+    specifier and the prover have changed them. Registered on 2026-12-13
+    (plan task 5C), not applied: `privacy.attachments.max_dimension` (1
+    to 16384, default 2048) and `privacy.attachments.jpeg_quality` (1 to
+    100, default 85), application scope, bounded by the schema and by
+    the typed read; tested by `kyubi-settings`' registry tests
+    (`a_typed_read_keeps_the_attachment_bounds` among them) and schema
+    snapshots.
   - The dialog does not show whether the room is encrypted, dimensions
     and duration, a thumbnail and blurhash, or what was removed beside
     what remains; `alt-c` confirms every finding at once, not one by

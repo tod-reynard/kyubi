@@ -7,8 +7,11 @@
 //! AT-6 and AT-7;
 //! [privacy-and-security.md](../../../docs/privacy-and-security.md#metadata-in-content)).
 //!
-//! An attachment goes out in two commands. `PrepareAttachment` runs
-//! `kyubi-media`'s processing step on the bytes the user gave, on a
+//! An attachment goes out in two commands. `PrepareAttachment` reads the
+//! room's attachment settings (`privacy.attachments.strip`,
+//! `.original_quality`, `.keep_filenames`, `.unstrippable` and `.review`,
+//! `room_attachments`), runs `kyubi-media`'s processing step under them
+//! on the bytes the user gave, on a
 //! blocking thread, keeps the [`Prepared`] item under its handle together
 //! with the room and the original name, and answers with a [`Review`]: what
 //! the review panel shows. `SendAttachment` names the handle, the caption,
@@ -118,6 +121,13 @@ pub struct Review {
     pub len: usize,
     /// The MIME type the upload declares.
     pub mime_type: &'static str,
+    /// Whether original quality was asked for: the panel's toggle, or the
+    /// room's `privacy.attachments.original_quality` before the user
+    /// touched it.
+    pub original_quality: bool,
+    /// The room's attachment settings, read for this run: the panel starts
+    /// its keep-name toggle from `keep_filenames`.
+    pub room: RoomAttachments,
 }
 
 impl std::fmt::Debug for Review {
@@ -129,6 +139,8 @@ impl std::fmt::Debug for Review {
             .field("parse_ok", &self.parse_ok)
             .field("len", &self.len)
             .field("mime_type", &self.mime_type)
+            .field("original_quality", &self.original_quality)
+            .field("room", &self.room)
             .finish_non_exhaustive()
     }
 }
@@ -139,8 +151,9 @@ pub enum PrepareError {
     /// The processing step could not do what the core's action answered.
     #[error("the attachment could not be processed: {0}")]
     Media(#[from] MediaError),
-    /// `privacy.attachments.unstrippable` could not be read for the room.
-    #[error("privacy.attachments.unstrippable could not be read")]
+    /// The room's attachment settings (`privacy.attachments.*`) could not be
+    /// read.
+    #[error("the room's attachment settings could not be read")]
     SettingUnread,
     /// The account's network policy is not known to the actor yet.
     #[error("the account's network policy is not known yet")]
@@ -257,53 +270,148 @@ fn core_acct(acct: AcctId) -> kyubi_core::key_pool::AcctId {
     kyubi_core::key_pool::AcctId::new(acct.as_u128())
 }
 
+/// `privacy.attachments.strip`: whether metadata is removed.
+pub const STRIP: &str = "privacy.attachments.strip";
+/// `privacy.attachments.original_quality`: whether an image keeps its
+/// encoding.
+pub const ORIGINAL_QUALITY: &str = "privacy.attachments.original_quality";
+/// `privacy.attachments.keep_filenames`: whether the original name is sent.
+pub const KEEP_FILENAMES: &str = "privacy.attachments.keep_filenames";
 /// The setting that says what happens to an item that is not clean.
 pub const UNSTRIPPABLE: &str = "privacy.attachments.unstrippable";
+/// `privacy.attachments.review`: when the review panel appears.
+pub const REVIEW: &str = "privacy.attachments.review";
 
-/// Reads `privacy.attachments.unstrippable` for `room` through the
-/// room-scope lookups of D54. An actor started without a lookup route takes
-/// the setting's registered default, `ask`, as the send-as check takes
-/// `composer.confirm_send`'s; `None` when the room is unknown or the read
-/// failed, and then nothing is prepared or sent.
-pub(super) async fn unstrippable(
+/// The keys [`room_attachments`] reads, in the order of its conversion.
+const KEYS: [&str; 5] = [
+    STRIP,
+    ORIGINAL_QUALITY,
+    KEEP_FILENAMES,
+    UNSTRIPPABLE,
+    REVIEW,
+];
+
+/// When the review panel appears, as `privacy.attachments.review` says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReviewWhen {
+    /// For every attachment.
+    Always,
+    /// Only for one in which something was found that could not be removed.
+    WhenUnclean,
+}
+
+/// The attachment settings as resolved for one room.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RoomAttachments {
+    /// `privacy.attachments.strip`.
+    pub strip: bool,
+    /// `privacy.attachments.original_quality`.
+    pub original_quality: bool,
+    /// `privacy.attachments.keep_filenames`.
+    pub keep_filenames: bool,
+    /// `privacy.attachments.unstrippable`.
+    pub unstrippable: Unstrippable,
+    /// `privacy.attachments.review`.
+    pub review: ReviewWhen,
+}
+
+impl RoomAttachments {
+    /// The registered defaults (configuration.md): the strip on, original
+    /// quality and kept names off, `ask`, and the review for every file.
+    pub const DEFAULTS: Self = Self {
+        strip: true,
+        original_quality: false,
+        keep_filenames: false,
+        unstrippable: Unstrippable::Ask,
+        review: ReviewWhen::Always,
+    };
+
+    /// Converts the resolved values of `KEYS`, in that order; `None` when
+    /// any is missing or not a value its setting takes.
+    #[must_use]
+    pub fn from_values(values: &[Option<serde_json::Value>]) -> Option<Self> {
+        let [
+            strip,
+            original_quality,
+            keep_filenames,
+            unstrippable,
+            review,
+        ] = values
+        else {
+            return None;
+        };
+        let flag = |value: &Option<serde_json::Value>| value.as_ref()?.as_bool();
+        let word = |value: &Option<serde_json::Value>| {
+            value
+                .as_ref()
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+        };
+        Some(Self {
+            strip: flag(strip)?,
+            original_quality: flag(original_quality)?,
+            keep_filenames: flag(keep_filenames)?,
+            unstrippable: match word(unstrippable)?.as_str() {
+                "ask" => Unstrippable::Ask,
+                "refuse" => Unstrippable::Refuse,
+                _ => return None,
+            },
+            review: match word(review)?.as_str() {
+                "always" => ReviewWhen::Always,
+                "when-unclean" => ReviewWhen::WhenUnclean,
+                _ => return None,
+            },
+        })
+    }
+}
+
+/// Reads the attachment settings for `room` through the room-scope lookups
+/// of D54, in one lookup. An actor started without a lookup route takes the
+/// registered defaults, as the send-as check takes `composer.confirm_send`'s;
+/// `None` when the room is unknown or any value could not be read, and then
+/// nothing is prepared or sent.
+pub(super) async fn room_attachments(
     client: &Client,
     keys: &Keys,
     lookups: Option<&RoomSettingsLookups>,
     acct: AcctId,
     room: RoomKey,
-) -> Option<Unstrippable> {
+) -> Option<RoomAttachments> {
     let sdk_room = keys.room_id(room).and_then(|id| client.get_room(&id))?;
     let Some(lookups) = lookups else {
-        return Some(Unstrippable::Ask);
+        return Some(RoomAttachments::DEFAULTS);
     };
     let inputs = room_settings::read_inputs(client, &sdk_room).await;
-    let value = lookups
-        .ask(&acct.to_string(), &inputs, &[UNSTRIPPABLE.to_owned()])
-        .await
-        .and_then(|values| values.into_iter().next().flatten());
-    match value.as_ref().and_then(serde_json::Value::as_str) {
-        Some("ask") => Some(Unstrippable::Ask),
-        Some("refuse") => Some(Unstrippable::Refuse),
-        _ => None,
-    }
+    let asked: Vec<String> = KEYS.iter().map(|key| (*key).to_owned()).collect();
+    let values = lookups.ask(&acct.to_string(), &inputs, &asked).await?;
+    RoomAttachments::from_values(&values)
 }
 
-/// The settings the processing step takes beside an item: the strip on and
-/// no ffmpeg, which kyubi does not run yet, with original quality as the
-/// review panel's toggle says and `unstrippable` as read for the room.
-/// `privacy.attachments.strip` and `privacy.attachments.original_quality`
-/// are not settings yet, so their documented defaults stand (TODO.md).
+/// The settings the processing step takes beside an item: the room's
+/// `strip` and `unstrippable`, original quality as the review panel's
+/// toggle says or, before the user touched it, as the room's setting says,
+/// and no ffmpeg.
+///
+/// ffmpeg is held back although `kyubi-media` can run it: its HEIC and
+/// AVIF output stops at the re-encode, which waits on AT-22 and AT-23
+/// changing for D85, the owner's answer to
+/// [Q260](../../../docs/open-questions.md#for-the-user), so such an image
+/// would fail where without ffmpeg it is offered as a plain file; and a
+/// video whose `moov` box follows its media cannot be read from a pipe
+/// ([Q300](../../../docs/open-questions.md#for-the-user)). Until the
+/// re-encode is built and Q300 is answered the actor gives no ffmpeg, as it did before ffmpeg was built
+/// (TODO.md, "HEIC and AVIF through the user's ffmpeg").
 #[must_use]
-pub const fn settings(
-    original_quality: bool,
-    unstrippable: Unstrippable,
+pub fn settings(
+    room: RoomAttachments,
+    original_quality: Option<bool>,
     policy: NetworkPolicy,
 ) -> Settings {
     Settings {
-        strip: true,
-        original_quality,
-        unstrippable,
-        ffmpeg: false,
+        strip: room.strip,
+        original_quality: original_quality.unwrap_or(room.original_quality),
+        unstrippable: room.unstrippable,
+        ffmpeg: None,
         policy,
     }
 }
@@ -315,12 +423,16 @@ pub(super) async fn prepare(
     room: RoomKey,
     attachment: Attachment,
     settings: Settings,
+    resolved: RoomAttachments,
 ) -> Result<Review, PrepareError> {
     let Attachment { bytes, name } = attachment;
-    let prepared = tokio::task::spawn_blocking(move || Prepared::new(bytes, settings))
+    let original_quality = settings.original_quality;
+    let prepared = tokio::task::spawn_blocking(move || Prepared::new(bytes, &settings))
         .await
         .map_err(|_stopped| PrepareError::Stopped)??;
     let review = Review {
+        original_quality,
+        room: resolved,
         item: prepared.item(),
         sniffed: prepared.sniffed(),
         done: prepared.done(),

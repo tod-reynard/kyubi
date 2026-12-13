@@ -8493,9 +8493,10 @@ of `kyubi-core::attachment` (ledger entry "Attachment decisions (the
 processing step)"); the verus-prover proved them the same day, and
 `kyubi-media` calls them since 2026-12-07 (`kyubi_media::process`; the
 re-encode stops before the decisions that have no core function, below,
-and the ffmpeg routes are not built). They are what `kyubi-media` asks
-before an item reaches the permit: what to do with the item, which parts
-of an image survive a strip, and how its orientation is carried.
+and the ffmpeg routes, built in `kyubi-media` since 2026-12-12, are not
+given an ffmpeg by the account actor yet). They are what `kyubi-media`
+asks before an item reaches the permit: what to do with the item, which
+parts of an image survive a strip, and how its orientation is carried.
 
 *Sketch (as specified):*
 
@@ -8946,8 +8947,8 @@ sent as `encoded_as` says; that `has_alpha` is the colour type's of the
 image it writes; the resampling filter and the JPEG quality
 ([Q260](open-questions.md#for-the-user)), which no function decides;
 what the encoder's tables and the output's size in bytes tell of kyubi;
-the ffmpeg routes for HEIC and AVIF images, which are not built; and
-that the bound is one the user wants.
+the ffmpeg routes for HEIC and AVIF images, which the account actor does
+not run yet; and that the bound is one the user wants.
 
 **Effort.** 150 to 300 exec lines; 450 to 1,000 proof lines; 1 to 2
 weeks.

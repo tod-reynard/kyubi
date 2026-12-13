@@ -10,6 +10,8 @@
 mod attachment;
 #[path = "../corpus.rs"]
 mod corpus;
+#[path = "../ffmpeg.rs"]
+mod ffmpeg;
 #[path = "../pipeline.rs"]
 mod pipeline;
 #[path = "../processing.rs"]

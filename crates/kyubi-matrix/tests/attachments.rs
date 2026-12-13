@@ -19,7 +19,7 @@ use kyubi_core::attachment::{
 };
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_matrix::account::actor::SendError;
-use kyubi_matrix::account::attachments::{settings, upload};
+use kyubi_matrix::account::attachments::{RoomAttachments, settings, upload};
 use kyubi_matrix::account::rows::{Keys, RoomKey};
 use kyubi_matrix::account::send_as::{SendAs, SendChecks};
 use kyubi_matrix::storage::AcctId;
@@ -83,8 +83,12 @@ fn core_acct(acct: AcctId) -> kyubi_core::key_pool::AcctId {
 }
 
 fn prepared() -> Prepared {
-    let step = settings(false, Unstrippable::Refuse, NetworkPolicy::Direct);
-    let prepared = Prepared::new(NOTE.to_vec(), step).expect("a text file needs no step");
+    let room = RoomAttachments {
+        unstrippable: Unstrippable::Refuse,
+        ..RoomAttachments::DEFAULTS
+    };
+    let step = settings(room, Some(false), NetworkPolicy::Direct);
+    let prepared = Prepared::new(NOTE.to_vec(), &step).expect("a text file needs no step");
     assert_eq!(prepared.done(), Done::AsIs);
     prepared
 }

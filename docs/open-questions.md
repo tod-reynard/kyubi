@@ -2031,6 +2031,45 @@ document in brackets at the end of an entry is the one that raised it.
   of many failed polls sends one request a poll within the 30 seconds;
   the core sets no cap. [verification.md, features-and-mscs.md]
 
+- **Q300. Should ffmpeg read a video from a private temporary file, as
+  it reads HEIC?** The design has ffmpeg strip MP4 and `QuickTime` video
+  with the file on standard input under `-protocol_whitelist pipe`
+  ([privacy-and-security.md](privacy-and-security.md#video-audio-documents-and-archives)).
+  A test on 2026-12-12 with ffmpeg 9.1 (a gyan.dev full build) found two
+  things. (1) An MP4 whose `moov` box comes after its media, as many
+  cameras and phones write them, cannot be read from a pipe: a 1.8 MB
+  file ffmpeg itself wrote that way failed ("Output file does not
+  contain any stream"). The same file of 4 KB was read, because ffmpeg
+  buffers its probe; the corpus's `clip.mp4` was read. (2) The MP4 and
+  `mov` muxers refuse a pipe as output ("muxer does not support non
+  seekable output") unless the output is fragmented
+  (`-movflags frag_keyframe+empty_moov`), which `kyubi-media` now adds.
+  The fix D52 made for HEIC would serve here too: write the bytes to a
+  new file in the owner-only directory, read it under
+  `-protocol_whitelist file` and `-format_whitelist mov` with
+  `-enable_drefs 0`, and delete it afterwards. Should video take that
+  route, and should the output then go to a second private file, which
+  would keep it unfragmented, or stay on the pipe? A route without a
+  named file was tried on 2026-12-13: ffmpeg 9.1's `fd:` protocol reads
+  a descriptor it inherits, and when that descriptor is a regular file
+  it seeks. On Windows, with standard input opened on a 1.1 MB MP4 whose
+  `moov` box follows its media, `-i fd:` under `-protocol_whitelist fd`
+  read all 200 packets and dropped the title, where `-i pipe:0` on the
+  same handle, and `-i fd:` on a real pipe, failed as in (1). FFmpeg's
+  source agrees (`libavformat/file.c` on the master branch, read
+  2026-12-13: `fd_open` marks the input streamed only when `fstat` finds
+  neither a regular file nor a block device, and seeks with `lseek`), so
+  the same is expected on Linux, which was not run: the default WSL
+  distribution used has no ffmpeg. Only descriptor 0 was tried, not
+  `-fd N` for another N, and a tiled HEIC was not tried, for want of
+  one. The same build also lists a `handle:` protocol (a Windows handle
+  given by `-handle`), not tried. Such a descriptor needs a file behind
+  it but not a name a second process can open; whether one can be kept
+  off the disk (an anonymous `memfd` on Linux, for instance) was not
+  tested. Until this is answered the account actor runs no ffmpeg, so a
+  video is offered as it is after the review, as before.
+  [privacy-and-security.md, architecture.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

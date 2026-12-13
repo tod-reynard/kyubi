@@ -110,6 +110,10 @@ pub(super) struct ReviewDraft {
     keep_name: bool,
     /// Whether original quality is asked for.
     original_quality: bool,
+    /// Whether the user set the two toggles: until then each follows the
+    /// room's setting as the actor's answer gives it.
+    keep_name_set: bool,
+    original_quality_set: bool,
     /// Whether the user confirmed every finding listed.
     confirmed: bool,
     /// Whether a send waits for the actor's answer.
@@ -252,6 +256,8 @@ impl Workspace {
                 name,
                 keep_name: false,
                 original_quality: false,
+                keep_name_set: false,
+                original_quality_set: false,
                 confirmed: false,
                 sending: false,
                 run: 0,
@@ -293,7 +299,7 @@ impl Workspace {
                 bytes: draft.bytes.as_ref().clone(),
                 name: draft.name.clone(),
             },
-            original_quality: draft.original_quality,
+            original_quality: draft.original_quality_set.then_some(draft.original_quality),
             done,
         };
         if handle.command(command).is_err() {
@@ -327,7 +333,18 @@ impl Workspace {
         match (current, answer) {
             (Some(draft), answer) => {
                 draft.stage = match answer {
-                    Ok(review) => Stage::Ready(review),
+                    Ok(review) => {
+                        // The toggles the user has not set show the room's
+                        // `privacy.attachments.original_quality` and
+                        // `.keep_filenames`, as the step ran under them.
+                        if !draft.original_quality_set {
+                            draft.original_quality = review.original_quality;
+                        }
+                        if !draft.keep_name_set {
+                            draft.keep_name = review.room.keep_filenames;
+                        }
+                        Stage::Ready(review)
+                    }
                     Err(e) => Stage::Failed(e),
                 };
             }
@@ -375,10 +392,14 @@ impl Workspace {
             return;
         };
         match step {
-            ReviewStep::ToggleKeepName => draft.keep_name = !draft.keep_name,
+            ReviewStep::ToggleKeepName => {
+                draft.keep_name = !draft.keep_name;
+                draft.keep_name_set = true;
+            }
             ReviewStep::ConfirmFindings => draft.confirmed = !draft.confirmed,
             ReviewStep::ToggleOriginalQuality => {
                 draft.original_quality = !draft.original_quality;
+                draft.original_quality_set = true;
                 self.prepare_review(raw, window, cx);
                 return;
             }

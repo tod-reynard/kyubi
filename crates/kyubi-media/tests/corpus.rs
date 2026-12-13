@@ -213,7 +213,7 @@ fn upload(prepared: &Prepared) -> Upload<'static> {
 }
 
 /// Every combination of the settings the processing step takes, without
-/// ffmpeg (which kyubi does not run yet) on a `direct` account.
+/// ffmpeg (whose routes `ffmpeg.rs` tests) on a `direct` account.
 fn every_setting() -> Vec<Settings> {
     let mut all = Vec::new();
     for strip in [true, false] {
@@ -223,7 +223,7 @@ fn every_setting() -> Vec<Settings> {
                     strip,
                     original_quality,
                     unstrippable,
-                    ffmpeg: false,
+                    ffmpeg: None,
                     policy: NetworkPolicy::Direct,
                 });
             }
@@ -267,7 +267,7 @@ fn the_parse_of_each_file_finds_what_was_put_into_it() {
 fn no_permit_for_an_unclean_or_unparsable_item_without_a_confirmation() {
     for e in &CORPUS {
         for settings in every_setting() {
-            let prepared = match Prepared::new(read(e.file), settings) {
+            let prepared = match Prepared::new(read(e.file), &settings) {
                 Ok(prepared) => prepared,
                 Err(error) => {
                     // A still image's re-encode stops where the core has no
@@ -334,12 +334,12 @@ fn a_strip_leaves_none_of_the_seeded_metadata() {
         strip: true,
         original_quality: true,
         unstrippable: Unstrippable::Refuse,
-        ffmpeg: false,
+        ffmpeg: None,
         policy: NetworkPolicy::Direct,
     };
     let mut stripped = 0;
     for e in &CORPUS {
-        let Ok(prepared) = Prepared::new(read(e.file), strip) else {
+        let Ok(prepared) = Prepared::new(read(e.file), &strip) else {
             continue;
         };
         if prepared.done() != Done::Processed {
@@ -371,10 +371,10 @@ fn the_stripped_camera_photo_keeps_its_orientation_and_is_clean() {
         strip: true,
         original_quality: true,
         unstrippable: Unstrippable::Refuse,
-        ffmpeg: false,
+        ffmpeg: None,
         policy: NetworkPolicy::Direct,
     };
-    let prepared = Prepared::new(read("photo-camera.jpg"), settings).expect("stripped");
+    let prepared = Prepared::new(read("photo-camera.jpg"), &settings).expect("stripped");
     assert_eq!(prepared.done(), Done::Processed);
     assert!(clean(prepared.inventory()), "the re-parse finds nothing");
     let upload = upload(&prepared);
@@ -396,11 +396,11 @@ fn each_item_has_its_own_handle_and_hides_its_bytes() {
         strip: false,
         original_quality: false,
         unstrippable: Unstrippable::Ask,
-        ffmpeg: false,
+        ffmpeg: None,
         policy: NetworkPolicy::Direct,
     };
-    let a = Prepared::new(read("notes.txt"), settings).expect("as is");
-    let b = Prepared::new(read("notes.txt"), settings).expect("as is");
+    let a = Prepared::new(read("notes.txt"), &settings).expect("as is");
+    let b = Prepared::new(read("notes.txt"), &settings).expect("as is");
     assert_ne!(a.item(), b.item());
     assert_ne!(a.item(), 0);
     assert_eq!(a.done(), Done::AsIs);

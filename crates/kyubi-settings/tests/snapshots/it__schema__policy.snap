@@ -475,6 +475,123 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "privacy.attachments.ffmpeg_path": {
+      "type": "string",
+      "title": "ffmpeg",
+      "description": "The ffmpeg program kyubi runs to convert HEIC and AVIF images and to\nremove the metadata of videos, as a full path, or none for never.\nEmpty, kyubi offers an ffmpeg it finds on your PATH and asks you\nonce to approve its path. Never used for accounts that use Tor. Not\napplied yet: kyubi runs no ffmpeg, whatever this says.",
+      "markdownDescription": "The ffmpeg program kyubi runs to convert HEIC and AVIF images and to\nremove the metadata of videos, as a full path, or `none` for never.\nEmpty, kyubi offers an `ffmpeg` it finds on your `PATH` and asks you\nonce to approve its path. Never used for accounts that use Tor. Not\napplied yet: kyubi runs no ffmpeg, whatever this says.",
+      "default": "",
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-restricted": true
+    },
+    "privacy.attachments.jpeg_quality": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "title": "JPEG quality",
+      "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+      "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+      "default": 85,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
+    },
+    "privacy.attachments.keep_filenames": {
+      "type": "boolean",
+      "title": "Keep file names",
+      "description": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+      "markdownDescription": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+      "default": false,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
+    },
+    "privacy.attachments.max_dimension": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 16384,
+      "title": "Largest image size",
+      "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+      "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+      "default": 2048,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
+    },
+    "privacy.attachments.original_quality": {
+      "type": "boolean",
+      "title": "Original quality",
+      "description": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+      "markdownDescription": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+      "default": false,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
+    },
+    "privacy.attachments.review": {
+      "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+      "type": "string",
+      "enum": [
+        "always",
+        "when-unclean"
+      ],
+      "enumDescriptions": [
+        "For every attachment.",
+        "Only for an attachment in which kyubi found something it could not\nremove."
+      ],
+      "markdownEnumDescriptions": [
+        "For every attachment.",
+        "Only for an attachment in which kyubi found something it could not\nremove."
+      ],
+      "title": "Show the review",
+      "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+      "default": "always",
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
+    },
+    "privacy.attachments.strip": {
+      "type": "boolean",
+      "title": "Remove metadata",
+      "description": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+      "markdownDescription": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+      "default": true,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": true
+      }
+    },
     "privacy.attachments.unstrippable": {
       "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
       "type": "string",
@@ -1370,6 +1487,123 @@ expression: s
     "privacy": {
       "type": "object",
       "properties": {
+        "attachments.ffmpeg_path": {
+          "type": "string",
+          "title": "ffmpeg",
+          "description": "The ffmpeg program kyubi runs to convert HEIC and AVIF images and to\nremove the metadata of videos, as a full path, or none for never.\nEmpty, kyubi offers an ffmpeg it finds on your PATH and asks you\nonce to approve its path. Never used for accounts that use Tor. Not\napplied yet: kyubi runs no ffmpeg, whatever this says.",
+          "markdownDescription": "The ffmpeg program kyubi runs to convert HEIC and AVIF images and to\nremove the metadata of videos, as a full path, or `none` for never.\nEmpty, kyubi offers an `ffmpeg` it finds on your `PATH` and asks you\nonce to approve its path. Never used for accounts that use Tor. Not\napplied yet: kyubi runs no ffmpeg, whatever this says.",
+          "default": "",
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-restricted": true
+        },
+        "attachments.jpeg_quality": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "title": "JPEG quality",
+          "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+          "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+          "default": 85,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
+        "attachments.keep_filenames": {
+          "type": "boolean",
+          "title": "Keep file names",
+          "description": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+          "markdownDescription": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
+        "attachments.max_dimension": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16384,
+          "title": "Largest image size",
+          "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+          "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+          "default": 2048,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
+        "attachments.original_quality": {
+          "type": "boolean",
+          "title": "Original quality",
+          "description": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+          "markdownDescription": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
+        "attachments.review": {
+          "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+          "type": "string",
+          "enum": [
+            "always",
+            "when-unclean"
+          ],
+          "enumDescriptions": [
+            "For every attachment.",
+            "Only for an attachment in which kyubi found something it could not\nremove."
+          ],
+          "markdownEnumDescriptions": [
+            "For every attachment.",
+            "Only for an attachment in which kyubi found something it could not\nremove."
+          ],
+          "title": "Show the review",
+          "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+          "default": "always",
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
+        "attachments.strip": {
+          "type": "boolean",
+          "title": "Remove metadata",
+          "description": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+          "markdownDescription": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": true
+          }
+        },
         "attachments.unstrippable": {
           "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
           "type": "string",
@@ -1549,6 +1783,123 @@ expression: s
         "attachments": {
           "type": "object",
           "properties": {
+            "ffmpeg_path": {
+              "type": "string",
+              "title": "ffmpeg",
+              "description": "The ffmpeg program kyubi runs to convert HEIC and AVIF images and to\nremove the metadata of videos, as a full path, or none for never.\nEmpty, kyubi offers an ffmpeg it finds on your PATH and asks you\nonce to approve its path. Never used for accounts that use Tor. Not\napplied yet: kyubi runs no ffmpeg, whatever this says.",
+              "markdownDescription": "The ffmpeg program kyubi runs to convert HEIC and AVIF images and to\nremove the metadata of videos, as a full path, or `none` for never.\nEmpty, kyubi offers an `ffmpeg` it finds on your `PATH` and asks you\nonce to approve its path. Never used for accounts that use Tor. Not\napplied yet: kyubi runs no ffmpeg, whatever this says.",
+              "default": "",
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-restricted": true
+            },
+            "jpeg_quality": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "title": "JPEG quality",
+              "description": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+              "markdownDescription": "The quality, from 1 to 100, at which kyubi writes an image it encodes\nagain as JPEG. Not applied yet: kyubi does not encode images again,\nwhatever this says.",
+              "default": 85,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
+            "keep_filenames": {
+              "type": "boolean",
+              "title": "Keep file names",
+              "description": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+              "markdownDescription": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            },
+            "max_dimension": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16384,
+              "title": "Largest image size",
+              "description": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+              "markdownDescription": "The longest edge, in pixels, of an image kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: kyubi does not encode\nimages again, whatever this says.",
+              "default": 2048,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
+            "original_quality": {
+              "type": "boolean",
+              "title": "Original quality",
+              "description": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+              "markdownDescription": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            },
+            "review": {
+              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "type": "string",
+              "enum": [
+                "always",
+                "when-unclean"
+              ],
+              "enumDescriptions": [
+                "For every attachment.",
+                "Only for an attachment in which kyubi found something it could not\nremove."
+              ],
+              "markdownEnumDescriptions": [
+                "For every attachment.",
+                "Only for an attachment in which kyubi found something it could not\nremove."
+              ],
+              "title": "Show the review",
+              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "default": "always",
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
+            "strip": {
+              "type": "boolean",
+              "title": "Remove metadata",
+              "description": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+              "markdownDescription": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": true
+              }
+            },
             "unstrippable": {
               "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
               "type": "string",
