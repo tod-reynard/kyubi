@@ -118,7 +118,7 @@ attempt, successful or not, is recorded in
 | 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-22 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the pinned tab and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it; a tab whose space is gone gives way to the pinned tab, and not while the list of spaces is only being replaced, through which the tab strip keeps the tabs it draws; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)); an add also makes the space the child room's canonical parent only when the user asked for it and the account may send `m.space.parent` there, under a `SpaceAddPermit` that names it ([D81](architecture.md#decision-records)) |
 | 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-22 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order; the keymap's conflict checker reports exactly the clashes, overrides, ambiguities, bindings reachable in text and bindings no view handles that the matcher's answers show, each with the severity of the design's table; a keystroke is reported as reserved by the operating system exactly when a table of each system's chords holds it (KT-20 to KT-22, a proposed table, specified and proved 2026-12-12) |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-8 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded |
-| 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-23 | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory; an item kyubi cannot clean is asked about or refused, never sent silently with what its parse found; a stripped image keeps only the parts on its format's keep list and nothing after its end; the one EXIF block kyubi writes holds the orientation alone; the name a save dialog offers for an inbound file takes its extension from the sniffed type and is never one the shell interprets; a re-encoded image has no side above `privacy.attachments.max_dimension` unless original quality is asked for, its short edge is the nearest whole pixel, and it is written as PNG exactly when it has an alpha channel (AT-20 to AT-23, specified and proved on 2026-12-12, not yet asked by `kyubi-media`) |
+| 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-23 and AT-32 (AT-22 superseded by AT-32) | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory; an item kyubi cannot clean is asked about or refused, never sent silently with what its parse found; a stripped image keeps only the parts on its format's keep list and nothing after its end; the one EXIF block kyubi writes holds the orientation alone; the name a save dialog offers for an inbound file takes its extension from the sniffed type and is never one the shell interprets; a re-encoded image has no side above `privacy.attachments.max_dimension` unless original quality is asked for, its short edge is the nearest whole pixel, and it is written as PNG exactly when it has an alpha channel (AT-20 to AT-23, specified and proved on 2026-12-12, not yet asked by `kyubi-media`) |
 | 18 | Account state | `kyubi-core::account_state` | AS-1 to AS-15 | An `UnknownToken` error always ends in a state that neither syncs nor sends, soft only when the server said so; a signed-out account stays signed out, and no sync report starts an account that does not sync or send; only the user's unlock, resume or login starts an account that does not sync or send; a `tor` account whose bridge is down is in no state that reaches the network, and no other account waits for Tor; a paused account sends nothing; an account keeps its store through a login only after a soft sign-out answered with the same device |
 | 19 | Data root and automation gate | `kyubi-core::dirs` | DR-1 to DR-4, AG-1 to AG-8 | An override always shows the portable indicator, the environment never redirects a release build, the automation endpoint never starts outside an isolated harness root, and it shows text, log values, pixels or the OS accessibility tree in clear only under a `RevealPermit`, issued only while every account the session holds is on the harness allowlist |
 | 20 | Storage decisions | `kyubi-core::storage` | ST-1 to ST-17 | ACLs are accepted only when owner-only, and a Unix mode only when neither the group nor everyone else has a permission bit; secrets go to the fixture store exactly under the harness and never beside the OS keyring; a fresh state key never silently drops a registry; one removal runs at a time, for one account, in a fixed order with the secrets first among the deletions and the registry entry last, a failed step ends it, and "Remove account" does not begin with the keys at stake unless the user confirmed ([D11](architecture.md#decision-records)) |
@@ -443,7 +443,9 @@ may be written in a shell crate meanwhile:
   component 17. The two decisions of the image pipeline that the
   design's table does not list, the size an image is scaled to and the
   format it is encoded in, landed as AT-20 to AT-23 of component 17 on
-  2026-12-12, specified and proved the same day;
+  2026-12-12, specified and proved the same day; the format changed on
+  2026-12-13 for [D85](architecture.md#decision-records), as AT-32,
+  specified and not proved yet;
 - from [features-and-mscs.md](features-and-mscs.md): none since
   2026-12-07, when the rest of module-side aggregation, which edit of a
   custom event applies and how a reaction row is grouped, landed as
@@ -8345,13 +8347,13 @@ keep allow-lists; the orientation transform) is listed under
 processing step" below. The saved-file name of
 [Saved files and data directories](privacy-and-security.md#saved-files)
 follows it as AT-18 and AT-19, and the size and the format of a
-re-encoded image as AT-20 to AT-23 since 2026-12-12.) `kyubi-media`
-sniffs, decodes, re-encodes and re-parses, and converts what the
-independent parser found into the plain inventory this component decides
-on (a candidate island, [Verified islands](#verified-islands)). The same
-rules cover every upload path: message attachments, profile, room and
-space avatars, image-pack images and stickers. Every rule here is
-**proposed**.
+re-encoded image as AT-20 to AT-23 since 2026-12-12, the format as AT-32
+since 2026-12-13.) `kyubi-media` sniffs, decodes, re-encodes and
+re-parses, and converts what the independent parser found into the plain
+inventory this component decides on (a candidate island,
+[Verified islands](#verified-islands)). The same rules cover every
+upload path: message attachments, profile, room and space avatars,
+image-pack images and stickers. Every rule here is **proposed**.
 
 **Status (2026-12-04).** Written and verified in
 `kyubi-core::attachment`: AT-1 to AT-8 (ledger entry "Attachment
@@ -8760,29 +8762,48 @@ original quality", and "Encode JPEG, or PNG when the image has alpha"
 `attachment::encode` and frozen
 ([D77](architecture.md#decision-records)), and proved against that spec
 by the verus-prover the same day without a change to it, so AT-20 to
-AT-23 are **proved**; `kyubi-media` does not ask them yet: its re-encode
+AT-23 were **proved** (AT-22 is superseded since 2026-12-13, as the next
+paragraph says); `kyubi-media` does not ask them yet: its re-encode
 still stops with `MediaError::Undecided` ([TODO.md](../TODO.md)).
 Component 17 is on the high-stakes list, so the owner reads the
 functions' top-level `ensures`.
 
-*Sketch (as verified):*
+**The format changed on 2026-12-13** (ledger entry "Attachment decisions
+(the format of a re-encoded image, from its pixels)"). The owner
+answered [Q260](open-questions.md#for-the-user)
+([D85](architecture.md#decision-records)): the size stands as specified,
+and an image is written as JPEG when no pixel is transparent and as
+lossless WebP when one is, where AT-22 wrote PNG for an image with an
+alpha channel. AT-32 states the new rule and supersedes AT-22.
+`image_encoding` takes whether a pixel is transparent in place of
+whether the image has an alpha channel, and `Encoding` has `Webp` where
+it had `Png`. Specified by the verus-specifier and frozen
+([D71, D77](architecture.md#decision-records)); AT-32 is **not proved**:
+the bodies of `image_encoding` and `encoded_as` are stubs again, and the
+gate fails on them and on `lemma_at32_formats` until the verus-prover
+has written them. AT-20, AT-21 and AT-23 stand as proved, and
+`scaled_size` and its lemmas are untouched.
+
+*Sketch (the size as verified; the format as frozen on 2026-12-13):*
 
 ```rust
 pub struct Pixels { pub width: u32, pub height: u32 }
 pub enum ScaleRefusal { Empty, Unread, Zero }
-pub enum Encoding { Jpeg, Png }
+pub enum Encoding { Jpeg, Webp }
 
 pub fn scaled_size(width: u32, height: u32, max_dimension: Option<u32>,
                    original_quality: bool) -> (size: Result<Pixels, ScaleRefusal>);
-pub fn image_encoding(has_alpha: bool) -> (encoding: Encoding);
+pub fn image_encoding(transparent: bool) -> (encoding: Encoding);
 pub fn encoded_as(encoding: Encoding) -> (sniffed: Sniffed);
 ```
 
 `width` and `height` are the decoded image's, after its orientation was
 applied. `max_dimension` is `privacy.attachments.max_dimension` as it
 was read, and `None` when the read failed. `original_quality` is what
-`attachment_action` was told for the item. `has_alpha` is whether the
-decoded image has an alpha channel.
+`attachment_action` was told for the item. `transparent` is whether any
+pixel of the image, as it is about to be written, is transparent, which
+AT-32 defines. (Until 2026-12-13 the argument was `has_alpha`, whether
+the decoded image has an alpha channel, and the second format `Png`.)
 
 - AT-20. The bound. Unless original quality was asked for, neither side
   of the answer is greater than `max_dimension`, and without a bound
@@ -8803,6 +8824,9 @@ decoded image has an alpha channel.
   gives what the output is sent as: an image of its format's own type,
   `image/png` or `image/jpeg`, so that its neutral name (AT-1) is
   `image.png` or `image.jpg`, whatever type the input was sniffed as.
+  *Superseded on 2026-12-13 by AT-32*
+  ([D85](architecture.md#decision-records), the owner's answer to Q260):
+  the format is decided from the pixels, and PNG is not written.
 - AT-23. Refusals, their order, totality. `scaled_size` refuses an image
   without pixels with `Empty`, whatever else is given. For any other
   image, without original quality, it refuses with `Unread` when the
@@ -8810,6 +8834,22 @@ decoded image has an alpha channel.
   refusal is given exactly when it applies, and nothing else is refused.
   The three functions have no precondition, never panic and depend only
   on their arguments.
+- AT-32. The format, from the pixels (2026-12-13, D85; supersedes
+  AT-22). `image_encoding` answers lossless WebP exactly when a pixel of
+  the image is transparent and JPEG exactly when none is. A pixel is
+  transparent when its alpha sample, in the eight bits it is written
+  with, is below 255, so a partly transparent pixel counts. The core is
+  given that as one boolean, which the shell computes from the pixels it
+  is about to write ("When the shell asks, since 2026-12-13"). An image
+  without an alpha channel has no transparent pixel and passes `false`,
+  and so does an image whose alpha channel holds 255 throughout.
+  `encoded_as` gives what the output is sent as: an image of its
+  format's own type, `image/webp` or `image/jpeg`, so that its neutral
+  name (AT-1) is `image.webp` or `image.jpg`, whatever type the input
+  was sniffed as, and never `image/png`. So a re-encoded image is sent
+  as a JPEG exactly when none of its pixels is transparent. AT-23's last
+  sentence holds of the two changed functions as it did: no
+  precondition, no panic, nothing but the arguments.
 
 Each rule is stated a second time, apart from the specification function
 its contract names (D77). AT-20: the clause of `scaled_size`'s `ensures`
@@ -8824,9 +8864,16 @@ the number the rule computes meets that statement and is the only one
 that does; `lemma_at21_turned`, relational; and `lemma_at21_cases`,
 seventeen answers in values. AT-22: the two `<==>` clauses of
 `image_encoding`, the clauses of `encoded_as`, and `lemma_at22_formats`,
-with the two neutral names as text. AT-23: the three `<==>` clauses of
-`scaled_size`, one for each refusal, and the last four cases of
-`lemma_at21_cases`.
+with the two neutral names as text (until 2026-12-13; the lemma went
+with AT-22). AT-23: the three `<==>` clauses of `scaled_size`, one for
+each refusal, and the last four cases of `lemma_at21_cases`. AT-32: the
+two `<==>` clauses of `image_encoding` over `transparent`; the two
+`<==>` clauses of `encoded_as`, one for each type; `lemma_at32_formats`,
+the answers in values with the two neutral names as text; and
+`lemma_at32_jpeg_only_without_a_transparent_pixel`, which reads the rule
+back from the type sent to the pixels, says that `image/png` is never
+sent, and that two images get one format exactly when they agree on
+whether a pixel is transparent.
 
 The cases: 4000 by 3000 under 2048 becomes 2048 by 1536, and turned,
 1536 by 2048; 1920 by 1080 and 2048 by 2048 keep their size; 6000 by
@@ -8857,9 +8904,63 @@ nothing needs the bound. Walked through with a setting that changes
 between two items of one send: each item is scaled under the bound read
 for it.
 
+**When the shell asks, since 2026-12-13** (AT-32, D85). This supersedes
+the sentence above on `has_alpha`; what is said of `scaled_size` stands.
+`kyubi-media` asks `image_encoding` once for an image, after
+`scaled_size` answered a size and the image was resized to it, with
+whether a pixel is transparent. It computes that from the image it is
+about to write and from nothing earlier:
+
+- where `DynamicImage::color().has_alpha()` is false it passes `false`
+  without looking;
+- otherwise it takes the image's eight-bit RGBA samples
+  (`DynamicImage::to_rgba8`, the buffer it hands the WebP encoder) and
+  passes whether any alpha sample is below 255.
+
+The orientation, the conversion to sRGB and the resize come before that
+look, and nothing changes a sample between the look and the write. For
+JPEG it writes the image's `to_rgb8` at the quality
+`privacy.attachments.jpeg_quality` was read as; that drops an alpha
+channel which holds 255 throughout, and so loses nothing. For WebP it
+writes the RGBA samples it looked at with `WebPEncoder::new_lossless`.
+It names and sends the output as `encoded_as` says.
+
+What the libraries do, read on 2026-12-13 in the cargo registry at the
+locked versions:
+
+- The encoder (`image` 0.25.10, `codecs/webp/encoder.rs`) writes VP8L
+  only and takes `Rgb8` or `Rgba8` among its colour types. With no ICC
+  profile, EXIF or XMP set, `image-webp` 0.2.4 (`encoder.rs`) writes the
+  simple container: `RIFF`, `WEBP` and one `VP8L` chunk. `VP8L` is a
+  chunk AT-13 keeps, so such a file holds nothing `webp_verdict` drops.
+  It refuses a side above 16,384, which is `kyubi-media`'s own limit on
+  a decoded side, so every image decoded can be written.
+- The decoders (`image` 0.25.10, `codecs/`): the PNG decoder sets
+  `Transformations::EXPAND`, which by the `png` crate's documentation
+  turns a `tRNS` chunk into an alpha channel (inferred from that
+  documentation, not run); the GIF decoder's colour type is `Rgba8`
+  always; the WebP decoder's is `Rgba8` when the file says it has alpha
+  and `Rgb8` otherwise. So a still GIF, and a PNG or WebP stored with an
+  alpha channel, is written as JPEG when none of its pixels is
+  transparent. The look does not rest on any of this: it reads the
+  samples, whatever decoder gave them.
+
+Walked through. An opaque PNG stored as RGBA: every alpha sample is 255,
+the answer is JPEG and it is sent as `image.jpg`. The same with one
+pixel of alpha 254: lossless WebP, sent as `image.webp`. An image whose
+only transparent pixel the resize averages to 255: the look comes after
+the resize and finds none, so it is a JPEG, and nothing that is written
+was transparent; a look before the resize would have answered for pixels
+that are not written. A 16-bit image whose alpha the conversion to eight
+bits makes 255 everywhere: a JPEG, for the same reason. An image for
+which `scaled_size` refused: `image_encoding` is not asked.
+
 Where the design did not speak, these readings were made on 2026-12-12
 for AT-20 to AT-23, for the owner to confirm
-([Q260](open-questions.md#for-the-user)):
+([Q260](open-questions.md#for-the-user)). The owner answered on
+2026-12-13 ([D85](architecture.md#decision-records)): the rounding and
+the two refusals are as wanted, and the two readings on the format,
+marked below, changed:
 
 - The rounding is to the nearest whole pixel, a half upwards, and never
   to nothing. It is the rule `image`'s own `resize` applies in floating
@@ -8886,17 +8987,61 @@ for AT-20 to AT-23, for the owner to confirm
 - "Has alpha" is whether the decoded image has an alpha channel, not
   whether any of its pixels is transparent: an opaque image stored with
   an alpha channel becomes PNG.
+  *Superseded on 2026-12-13 by the owner's answer to Q260 (3):* AT-32
+  looks at the pixels, and such an image becomes JPEG.
 - The design's step 6 ends "Lossy WebP input becomes JPEG, because
   `image`'s WebP encoder is lossless only". The rule here looks at the
   alpha channel alone, so a lossy WebP image with one becomes PNG, and
   one without becomes JPEG as the sentence says. The input's type is not
   an input.
+  *Superseded in part on 2026-12-13 by the owner's answer to Q260 (4):*
+  a WebP image with a transparent pixel becomes lossless WebP, lossy
+  before or not, and one without becomes JPEG; step 6 was rewritten for
+  D85. The input's type is still not an input.
 - An animated image is not asked about: AT-9 strips it and does not
   re-encode it.
 - `attachment_action` takes `original_quality` as a plain value (AT-9).
   What `kyubi-media` passes for a `privacy.attachments.original_quality`
   that could not be read is not decided by either function; passing
   `false` is the side that scales.
+
+D85 says "when no pixel is transparent" and no more. These readings were
+made on 2026-12-13 for AT-32, for the owner to confirm
+([Q305, Q306](open-questions.md#for-the-user)):
+
+- A partly transparent pixel is transparent: any alpha sample below the
+  greatest counts, not only 0. A JPEG of such a pixel would lose what
+  shows through it.
+- The pixels judged are the ones written: eight bits a sample, after the
+  resize. A decoded image of 16 bits a sample whose alpha the conversion
+  rounds to 255, and an image whose transparency the resize averages
+  away, are JPEGs. Judged on the decoded image instead, they would be
+  WebP files without a transparent pixel in them.
+- An image without an alpha channel is never transparent, and the shell
+  does not look at its pixels. The core does not take the channel as a
+  second argument: with one boolean there is no pair of facts that
+  contradict each other.
+- The input's type is not an input, as before. A PNG, a still GIF or a
+  lossless WebP without a transparent pixel becomes a JPEG, which is
+  lossy; D85's reason names that case ("an opaque image stored with an
+  alpha channel is sent as the smaller JPEG").
+- A lossless WebP is written with the colours its transparent pixels
+  hold, also where the alpha is 0 and nothing of them shows. What an
+  editor left under an erased area is then sent. PNG under AT-22 did the
+  same. Whether kyubi should clear the colour of a pixel of alpha 0
+  before it writes is Q305; no function here decides it, and the shell
+  does not clear anything until it is answered.
+- The JPEG quality is not specified in the core. This section keeps the
+  encoder's parameters out of it: "Not proved" listed the resampling
+  filter and the quality as what "no function decides", and D85 makes
+  the quality a setting whose typed read bounds it from 1 to 100
+  (`JpegQuality` in `kyubi-settings`), which the shell passes to the
+  encoder as it is. No rule over it is left for a function to decide,
+  but one case is: what is passed when the setting could not be read.
+  `scaled_size` refuses on an unread bound; whether an unread quality
+  refuses the image too, or the default of 85 stands in, is Q306. Until
+  it is answered the shell encodes no JPEG without a quality that was
+  read, and puts no number of its own in its place.
 
 **Not proved.** That the sniffed type is right; that the independent
 parser finds everything the file holds (the reason it is independent of
@@ -8936,19 +9081,30 @@ that the type passed was sniffed from the file's own bytes; what the
 user then types over the name; that the operating system reads a name's
 extension as the rule does (the trimming of dots and spaces is
 Windows's, inferred and not tested); and every other way a name can
-mislead. For AT-20 to AT-23, which are proved: that `kyubi-media` asks
-them, which it does not yet; that the width and the height it passes are
-the decoded image's after its orientation was applied; that the bound is
-the setting as it was read, and that a failed read is passed as one;
-that `original_quality` is the value `attachment_action` was asked with,
-and what is passed when that setting cannot be read; that the image is
+mislead. For AT-20, AT-21 and AT-23, which are proved, and AT-32, which
+is frozen and not proved yet: that `kyubi-media` asks them, which it
+does not yet; that the width and the height it passes are the decoded
+image's after its orientation was applied; that the bound is the setting
+as it was read, and that a failed read is passed as one; that
+`original_quality` is the value `attachment_action` was asked with, and
+what is passed when that setting cannot be read; that the image is
 resized to exactly the size answered, written in the format answered and
-sent as `encoded_as` says; that `has_alpha` is the colour type's of the
-image it writes; the resampling filter and the JPEG quality
-([Q260](open-questions.md#for-the-user)), which no function decides;
-what the encoder's tables and the output's size in bytes tell of kyubi;
-the ffmpeg routes for HEIC and AVIF images, which the account actor does
-not run yet; and that the bound is one the user wants.
+sent as `encoded_as` says; that `transparent` is what "When the shell
+asks, since 2026-12-13" says, taken from the samples that are written
+and after the resize (until 2026-12-13: that `has_alpha` is the colour
+type's of the image it writes); that an image stored with an alpha
+channel and without a transparent pixel comes out a JPEG and one with a
+transparent pixel a WebP, which only a test through the real decoders
+and encoders shows; that the WebP written holds one `VP8L` chunk and
+nothing else, which the re-parse of step 7 checks and no proof does;
+what a lossless WebP holds under its transparent pixels
+([Q305](open-questions.md#for-the-user)); the resampling filter, which
+no function decides; the JPEG quality, which is the setting's since D85
+and which no function decides, and what is passed when it could not be
+read ([Q306](open-questions.md#for-the-user)); what the encoder's tables
+and the output's size in bytes tell of kyubi; the ffmpeg routes for HEIC
+and AVIF images, which the account actor does not run yet; and that the
+bound is one the user wants.
 
 **Effort.** 150 to 300 exec lines; 450 to 1,000 proof lines; 1 to 2
 weeks.

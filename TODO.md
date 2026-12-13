@@ -1781,17 +1781,51 @@ What M6 built is under Done. What is left of the rules in
       size and format from the core. Done as above, with the corpus
       rows of a transparent and an opaque image with alpha.
 
-      Open for the shell (plan task 5C): `kyubi-media`'s re-encode asks
-      the three functions as "When the shell asks" says there, where it
-      stops with `MediaError::Undecided` today. What a call would build
-      into behaviour, and so waits on Q260: the rounding of the short
-      edge; that a bound that could not be read, or of 0, refuses the
-      image; and PNG for a lossy WebP image with an alpha channel, where
-      the design's sentence says JPEG. The call also needs the JPEG
-      quality, which no document gives. That an image within the bound
-      keeps its size, and that a larger one gets the bound as its long
-      edge unless original quality was asked for, is the design's and
-      rests on none of them.
+      Specified on 2026-12-13 by the verus-specifier (plan task 5S1),
+      not proved: AT-32, which supersedes AT-22
+      ([verification.md §17](docs/verification.md#17-attachment-decisions)),
+      in the frozen-spec commit "Freeze the spec change of a re-encoded image's format, from its pixels (AT-32)".
+      `image_encoding` takes whether a pixel of the image as written is
+      transparent and answers lossless WebP exactly then, JPEG
+      otherwise; `Encoding` has `Webp` in place of `Png`; `encoded_as`
+      answers `image/webp` for it, so the neutral name is `image.webp`.
+      AT-20, AT-21 and AT-23 needed no change, and `scaled_size` is
+      untouched. The JPEG quality stays out of the core. The two
+      functions' bodies are stubs again, so the gate on `kyubi-core`
+      fails on them and on `lemma_at32_formats` until the proof.
+
+      Open for the verus-prover: the bodies of `image_encoding` and
+      `encoded_as` and the proof of `lemma_at32_formats`, against the
+      frozen spec (ledger entry "Attachment decisions (the format of a
+      re-encoded image, from its pixels)").
+
+      Open for the shell (plan task 5C), after that proof:
+      `kyubi-media`'s re-encode asks the three functions as "When the
+      shell asks" and "When the shell asks, since 2026-12-13" say there,
+      where it stops with `MediaError::Undecided` today. It resizes to
+      the size answered, then passes `image_encoding` whether any alpha
+      sample of the eight-bit RGBA pixels it is about to write is below
+      255 (`false` for an image without an alpha channel), writes JPEG
+      at `privacy.attachments.jpeg_quality` or WebP with
+      `WebPEncoder::new_lossless`, and sends the output as `encoded_as`
+      says; its `OutputFormat::Png` goes. The owner confirmed the
+      rounding and the two refusals (Q260 (1), (2)), and D85 gives the
+      two formats, so a call no longer waits on Q260. What a call would
+      still build into behaviour, each a reading the owner has not
+      confirmed: that a partly transparent pixel counts as transparent,
+      and that the pixels judged are the eight-bit ones after the resize
+      ([Q305](docs/open-questions.md#for-the-user) (1), (2)). Not to be
+      built until answered: any clearing of the colour under a pixel of
+      alpha 0 (Q305 (3)), and a JPEG written at a quality that could not
+      be read, whether refused or at 85
+      ([Q306](docs/open-questions.md#for-the-user)); for that case the
+      re-encode returns a real error. That an image within the bound
+      keeps its size, that a larger one gets the bound as its long edge
+      unless original quality was asked for, and that an image with no
+      alpha channel or with alpha 255 throughout is a JPEG, rest on none
+      of them. Every image with another alpha sample waits on Q305 (1)
+      and (2): the pixels judged are those written after the resize, so
+      even a pixel of alpha 0 can be averaged away by the scaling.
 
       Open, by neither Verus role
       ([D77](docs/architecture.md#decision-records)): the independent
@@ -1803,7 +1837,20 @@ What M6 built is under Done. What is left of the rules in
       exact fractions, and the same for sides around 16,384 and around
       the largest a side can be; the section's cases; both formats; and
       through the real decoder and encoder, that the output has exactly
-      the size answered and the format answered.
+      the size answered and the format answered. For D85 (2026-12-13),
+      written from step 6 of the design and not from AT-32's functions:
+      a PNG, a still GIF and a WebP stored with an alpha channel and no
+      transparent pixel come out as JPEG and are sent as `image.jpg`;
+      the same within the bound, so not resized, with one pixel of alpha
+      254, and with one of alpha 0, come out as lossless WebP, sent as
+      `image.webp`, with that pixel's alpha kept; an image above the
+      bound stored with an alpha channel and no transparent pixel is
+      still a JPEG after the real resize; for an image above the bound
+      with transparent pixels, the format is WebP exactly when an alpha
+      sample of the resized eight-bit pixels is below 255, read from the
+      output and not assumed from the input; an image without an alpha
+      channel is a JPEG; no output is a PNG; and the WebP written parses
+      clean.
 
 - [ ] The draft's mentions and the order of `escape`, for the
       verus-prover and then a shell task. Specified 2026-12-07 by the

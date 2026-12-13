@@ -19890,3 +19890,213 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
   The proof's commit: see the Notes of the entry "Key-pool policy (the
   confirmation as a setting)".
+
+### 2026-12-13, Attachment decisions (the format of a re-encoded image, from its pixels), not verified
+
+- **Component and properties**:
+  [17. Attachment decisions](verification.md#17-attachment-decisions),
+  in `kyubi-core::attachment::encode`. This entry continues "Attachment
+  decisions (the size and the format of a re-encoded image)" of
+  2026-12-12, whose AT-22 it changes. Attempted: AT-32, the format from
+  the pixels, for the owner's answer of 2026-12-13 to Q260
+  ([D85](architecture.md#decision-records)): JPEG when no pixel is
+  transparent, lossless WebP when one is, where AT-22 answered PNG for
+  an image with an alpha channel. AT-32 supersedes AT-22. Specified and
+  frozen; not proved.
+
+  What changed in the frozen, proved specification: `image_encoding`'s
+  argument is `transparent`, whether a pixel of the image as written is
+  transparent, in place of `has_alpha`; `Encoding::Png` is
+  `Encoding::Webp`; `spec_image_encoding` and `spec_encoded_as` follow;
+  `encoded_as` answers `image/webp` for the second format, and its two
+  clauses on the type are now `<==>`; `lemma_at22_formats` is replaced
+  by `lemma_at32_formats`, and
+  `lemma_at32_jpeg_only_without_a_transparent_pixel` is new.
+
+  What did not: AT-20, AT-21 and AT-23, with `scaled_size`, its helpers
+  and its five lemmas, which stay proved and were not touched. AT-23
+  names no format; its sentence on the three functions holds of the two
+  changed ones. The JPEG quality is not specified in the core (Notes).
+
+  Left to the verus-prover, each failing on postconditions alone:
+  `image_encoding` and `encoded_as`, whose bodies are stubs again
+  ([D77](architecture.md#decision-records)) that answer JPEG and a file
+  without a type, and `lemma_at32_formats`, whose body is empty and
+  needs the string literals revealed.
+  `lemma_at32_jpeg_only_without_a_transparent_pixel` verified with an
+  empty body.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2`, as the verus-specifier
+  ([D71](architecture.md#decision-records)) in a T3 Code child task
+  (Claude Code harness) in a git worktree of its own. The session's
+  system turns give a reasoning effort of 10; the agent definition's
+  `xhigh` did not apply, the task being delegated. No switch of model.
+  The harness's advisor tool, a reviewer model whose ID the session does
+  not show, reviewed the plan once before anything was written and the
+  result once before the report. It said of the plan: to write the two
+  bodies as stubs and not rename them, since a renamed body would leave
+  nothing failing and spec and code would come from one hand; to give
+  the new rule a new number and check the numbers taken on other
+  branches (AT-24 to AT-31); to put the meaning of the boolean, which
+  the core cannot see, into "When the shell asks" as stated readings
+  (which image, which samples, an image without an alpha channel); to
+  read how `image` delivers alpha and what its WebP encoder writes; and
+  to say what is passed for a quality that could not be read. All of it
+  was taken up. It said of the result, after the frozen-spec commit:
+  that TODO.md's rows for the independent test, and its sentence on what
+  rests on no open reading, said a pixel of alpha 0 always gives a WebP
+  with its alpha kept, against this section's rule that the pixels
+  judged are those written after the resize; and to say that a WebP
+  kyubi writes holds only a chunk AT-13 keeps. Both were corrected in a
+  second commit of documents alone, with this sentence. No verus-prover
+  has worked on this yet.
+
+- **Size**: by `git diff --numstat` against the proved tree, 81 lines
+  added and 56 removed in `attachment/encode.rs`, and one line changed
+  in `fmt.rs`. Without comments and blank lines (`git diff -U0` through
+  a `grep`), 35 lines added and 34 removed in `encode.rs`: 4 exec lines,
+  the two stubs, in place of the 10 of the proved bodies; 2 import lines
+  and one variant changed; the rest spec and proof lines, which are the
+  changed clauses, the changed arms of the two specification functions
+  and the statements of the two lemmas. The seven proof lines of
+  `lemma_at22_formats`'s body went, and both lemmas' bodies are empty.
+  Not counted with the script of the earlier entries, which this session
+  did not have.
+
+- **Effort**: one agent session, begun at 03:27 UTC by the time of its
+  first fetch. No scratch crate and no focused run: the change is two
+  two-armed functions, and the gate names the failing items. One run of
+  the stages of `just quick`, apiece, on the frozen spec, by the times
+  of its log: the erasure build of `kyubi-core`, 24 s; the gate on
+  `kyubi-core`, 5 min 1 s (03:37:31 to 03:42:32), 3,789 verified and 3
+  errors; the gates on `kyubi-settings` and `kyubi-media`, 3 min 46 s
+  and 24 s, no error; clippy on the root workspace with warnings denied,
+  3 min 1 s, no warning. No run failed for a cause other than the three
+  items left to the prover. No baseline was run on the untouched tree.
+
+- **Exec bugs a failed proof exposed**: none. The bodies that fail are
+  stubs.
+
+- **Second statements**: AT-32 is defined by `spec_image_encoding` and
+  `spec_encoded_as`, which the two contracts name. It is stated again
+  by:
+  - the two `<==>` clauses of `image_encoding`, WebP exactly with a
+    transparent pixel and JPEG exactly without;
+  - the clauses of `encoded_as`: an image, `image/jpeg` exactly for JPEG
+    and `image/webp` exactly for WebP;
+  - `lemma_at32_formats`, the answers in values, with the two neutral
+    names `image.webp` and `image.jpg` as text, which ties the answer to
+    AT-1's names;
+  - `lemma_at32_jpeg_only_without_a_transparent_pixel`, which reads the
+    rule back from the type that is sent: `image/jpeg` exactly without a
+    transparent pixel, `image/webp` exactly with one, never `image/png`,
+    and one format for two images exactly when they agree. It verifies
+    with an empty body, so by
+    [implementation/verus.md](implementation/verus.md#specifications-that-catch-a-wrong-rule)
+    it does not count alone; it is there for the misreadings below.
+
+- **Mutants**: planned, for the independent mutation pass
+  ([D84](architecture.md#decision-records)); the specifier ran none
+  beyond the stubs, which are slips (2) and (5).
+  - Slips, each a change to one exec body: (1) `image_encoding` with its
+    two answers exchanged; (2) JPEG always, which is the stub; (3) WebP
+    always; (4) `encoded_as` sends a WebP as `image/png`, the arm AT-22
+    had; (5) `encoded_as` answers a file without a type, which is the
+    stub; (6) `encoded_as` sends a WebP as `image/jpeg`.
+  - Misreadings, each applied to the body and the specification function
+    together: (7) "a transparent image is written as JPEG and an opaque
+    one as WebP": the `<==>` clauses of `image_encoding` and
+    `lemma_at32_formats` reject it; (8) "a re-encoded image is always a
+    JPEG, the transparency flattened": the same; (9) "a WebP is sent
+    under the name of a PNG, as before D85" (`spec_encoded_as` maps
+    `Webp` to `MimeKey::Png`): the `Webp` clause of `encoded_as`,
+    `lemma_at32_formats`'s `image.webp` and the lemma's `!= Png` reject
+    it; (10) "both formats are sent as `image/jpeg`": the `<==>` of the
+    `Jpeg` clause, which is why the two clauses became `<==>`, and the
+    lemma reject it.
+  - Not mutants of the core, since the core is given the answer: "WebP
+    whenever the image has an alpha channel" (AT-22's reading of the
+    input), "only a pixel of alpha 0 is transparent", and "the decoded
+    image is judged, not the written one". Each is a way for the shell
+    to compute the boolean wrongly; the independent test's rows in
+    [TODO.md](../TODO.md) are what catches them.
+
+- **Second check**: the row "Attachment decisions" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  does not cover AT-32. Its test is part of the open item of
+  [TODO.md](../TODO.md) that the earlier entry names, to be written with
+  `kyubi-media`'s call and by neither Verus role; this change adds its
+  rows for D85 there (an image stored with an alpha channel and no
+  transparent pixel, within the bound and above it; within the bound,
+  one pixel of alpha 254 and one of alpha 0; above the bound, the format
+  read against the resized pixels; no alpha channel; no PNG written).
+  Until it exists the property, once proved, is verified against an
+  unchecked specification, and it is the only check of how the boolean
+  is computed.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. Component 17 is on the
+  high-stakes list; the specifier's report quotes the two functions'
+  top-level `ensures` for the owner. What the specifier checked the
+  specification against:
+  - D85 and the dated answer under Q260, and step 6 of the image
+    pipeline as rewritten for D85
+    ([privacy-and-security.md](privacy-and-security.md#images));
+  - `kyubi-media`'s `decode` module, the planned caller: its `encode`
+    takes a target of a size and a format, with `OutputFormat::Jpeg`
+    carrying a quality and `OutputFormat::Png`, and writes `to_rgb8` or
+    `to_rgba8`; its re-encode stops with `MediaError::Undecided` and
+    asks none of the three functions yet;
+  - `image` 0.25.10 and `image-webp` 0.2.4 in the cargo registry, read
+    2026-12-13: what the WebP encoder writes and takes, and the colour
+    types the PNG, GIF and WebP decoders give (the section's "When the
+    shell asks, since 2026-12-13" has each, and marks the one that is
+    inferred);
+  - `kyubi-settings`' `JpegQuality`, for where the quality is bounded;
+  - that a stub which always answers one format, or no type, fails the
+    contract: the gate's three errors are those;
+  - the rule walked through by hand over five images (the section's
+    walk), among them one whose transparency the resize removes.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the caller, which does not ask yet: that the
+  boolean is computed as the section says, from the eight-bit samples
+  written and after the resize; that the image is written in the format
+  answered and sent as `encoded_as` says; the JPEG quality and what is
+  passed when it cannot be read
+  ([Q306](open-questions.md#for-the-user)); what a lossless WebP holds
+  under its transparent pixels ([Q305](open-questions.md#for-the-user)).
+  The section's "Not proved" lists the rest.
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose. The
+  gate on `kyubi-core` gives 3,789 verified and 3 errors, every one a
+  postcondition and every one in `attachment/encode.rs`:
+  `image_encoding`, `encoded_as` and `lemma_at32_formats`. The other
+  stages passed on the tree as committed: the erasure build, the gates
+  on the two islands, clippy on the root workspace, and `just fast`.
+  Readings the answer leaves open are in verification.md for the owner,
+  as Q305 and Q306: that a partly transparent pixel counts; that the
+  pixels judged are the written ones; whether the colour under a pixel
+  of alpha 0 is cleared; and the quality when its setting cannot be
+  read. The JPEG quality is not in the core because this section keeps
+  the encoder's parameters out of it (its "Not proved" listed the
+  resampling filter and the quality as what no function decides) and the
+  setting's typed read already bounds it; if Q306's answer is a refusal,
+  that becomes an argument and a refusal of `image_encoding`.
+  `MimeKey`'s import in `encode.rs` is under `cfg(verus_only)` again,
+  since the stub of `encoded_as` does not name it; the prover's body
+  moves it back. The module comment of `attachment.rs` still lists AT-20
+  to AT-23 for this submodule: that file is being changed on another
+  branch for AT-24 to AT-31 and was left alone. `kyubi-core`'s `fmt.rs`
+  changed in one line, the `Debug` arm of `Encoding`.

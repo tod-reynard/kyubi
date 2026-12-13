@@ -3,19 +3,31 @@
 //! The size and the format of a re-encoded image.
 //!
 //! Component 17 of [verification.md](../../../../docs/verification.md),
-//! properties AT-20 to AT-23. A still image that
+//! properties AT-20, AT-21, AT-23 and AT-32. A still image that
 //! [`super::attachment_action`] says to re-encode is decoded, turned
 //! upright, converted to sRGB, and then
 //! ([privacy-and-security.md](../../../../docs/privacy-and-security.md#images),
 //! steps 5 and 6) scaled "to a long edge of
 //! `privacy.attachments.max_dimension` (2048 px), unless the user picks
-//! original quality" and encoded as "JPEG, or PNG when the image has alpha".
+//! original quality" and encoded as "JPEG at
+//! `privacy.attachments.jpeg_quality` (85) when no pixel is transparent, or
+//! lossless WebP when one is" (D85, the owner's answer of 2026-12-13 to
+//! Q260). Until then the format was AT-22's: PNG for an image with an alpha
+//! channel and JPEG for one without.
 //!
 //! `kyubi-media` asks [`scaled_size`] for the size, resizes the decoded
 //! image to exactly that width and height, asks [`image_encoding`] for the
-//! format and writes the image in it. [`encoded_as`] is the type the output
-//! is then sent as, which gives its neutral name (AT-1). An image for which
-//! `scaled_size` answers a refusal is not encoded and not sent.
+//! format with whether a pixel it is about to write is transparent, and
+//! writes the image in the format answered. [`encoded_as`] is the type the
+//! output is then sent as, which gives its neutral name (AT-1). An image for
+//! which `scaled_size` answers a refusal is not encoded and not sent.
+//!
+//! A pixel is transparent when its alpha sample, in the eight bits it is
+//! written with, is below 255. The core is given the answer and not the
+//! pixels: the shell looks at the image as it will be written, after the
+//! orientation, the conversion to sRGB and the resize. An image without an
+//! alpha channel has no transparent pixel. The JPEG quality is the
+//! setting's and no function here decides it.
 //!
 //! The scale keeps the long edge at the bound exactly and rounds the short
 //! edge to the nearest whole pixel, a half upwards, and never to nothing.
@@ -23,8 +35,8 @@
 //! is `None` and refuses the image, and so does 0, which is no size. Neither
 //! is taken as "no limit".
 #[cfg(verus_only)]
-use super::spec_neutral;
-use super::{MimeKey, Sniffed, Stem};
+use super::{MimeKey, spec_neutral};
+use super::{Sniffed, Stem};
 use vstd::prelude::*;
 
 verus! {
@@ -94,17 +106,17 @@ pub open spec fn nearest_short(scaled: int, short: int, long: int, bound: int) -
     &&& (scaled == 1 || 2 * scaled * long <= 2 * short * bound + long)
 }
 
-/// AT-22. The format of a re-encoded image: PNG when the decoded image has
-/// an alpha channel, JPEG when it has none.
-pub closed spec fn spec_image_encoding(has_alpha: bool) -> Encoding {
-    if has_alpha {
-        Encoding::Png
+/// AT-32. The format of a re-encoded image: lossless WebP when a pixel of
+/// it is transparent, JPEG when none is.
+pub closed spec fn spec_image_encoding(transparent: bool) -> Encoding {
+    if transparent {
+        Encoding::Webp
     } else {
         Encoding::Jpeg
     }
 }
 
-/// AT-22. What a re-encoded image is sent as: an image of its format's own
+/// AT-32. What a re-encoded image is sent as: an image of its format's own
 /// type.
 pub closed spec fn spec_encoded_as(encoding: Encoding) -> Sniffed {
     Sniffed {
@@ -112,7 +124,7 @@ pub closed spec fn spec_encoded_as(encoding: Encoding) -> Sniffed {
         mime: Some(
             match encoding {
                 Encoding::Jpeg => MimeKey::Jpeg,
-                Encoding::Png => MimeKey::Png,
+                Encoding::Webp => MimeKey::Webp,
             },
         ),
     }
@@ -143,10 +155,10 @@ pub enum ScaleRefusal {
 /// The format a re-encoded image is written in.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Encoding {
-    /// JPEG: an image without an alpha channel.
+    /// JPEG: an image none of whose pixels is transparent.
     Jpeg,
-    /// PNG: an image with an alpha channel.
-    Png,
+    /// Lossless WebP: an image with a transparent pixel.
+    Webp,
 }
 
 /// Decides the size a re-encoded image is encoded at. `width` and `height`
@@ -289,46 +301,46 @@ fn scaled_short(short: u32, long: u32, bound: u32) -> (scaled: u32)
     }
 }
 
-/// Decides the format a re-encoded image is written in. `has_alpha` is
-/// whether the decoded image has an alpha channel.
+/// Decides the format a re-encoded image is written in. `transparent` is
+/// whether any pixel of the image, as it is about to be written, is
+/// transparent: whether an alpha sample of its eight-bit pixels is below
+/// 255. For an image without an alpha channel it is `false`.
 ///
-/// - AT-22: PNG exactly when the image has an alpha channel, JPEG exactly
-///   when it has none.
+/// - AT-32: lossless WebP exactly when a pixel is transparent, JPEG exactly
+///   when none is.
 /// - AT-23: no precondition, no panic.
-pub fn image_encoding(has_alpha: bool) -> (encoding: Encoding)
+pub fn image_encoding(transparent: bool) -> (encoding: Encoding)
     ensures
-        encoding == spec_image_encoding(has_alpha),
-        // AT-22. PNG with alpha, JPEG without.
-        encoding is Png <==> has_alpha,
-        encoding is Jpeg <==> !has_alpha,
+        encoding == spec_image_encoding(transparent),
+        // AT-32. WebP with a transparent pixel, JPEG without one.
+        encoding is Webp <==> transparent,
+        encoding is Jpeg <==> !transparent,
 {
-    if has_alpha {
-        Encoding::Png
-    } else {
-        Encoding::Jpeg
-    }
+    // A stub (D77): the code and its proof are the verus-prover's. It reads
+    // its argument so that the build without Verus has no unused one.
+    let _ = transparent;
+    Encoding::Jpeg
 }
 
 /// The type a re-encoded image is sent as, which
 /// [`super::neutral_name`] names it by.
 ///
-/// - AT-22: an image, of the type of the format it was written in:
-///   `image/jpeg` for JPEG and `image/png` for PNG, so its neutral name is
-///   `image.jpg` or `image.png`.
+/// - AT-32: an image, of the type of the format it was written in:
+///   `image/jpeg` for JPEG and `image/webp` for WebP, so its neutral name is
+///   `image.jpg` or `image.webp`. Never `image/png`.
 /// - AT-23: no precondition, no panic.
 pub fn encoded_as(encoding: Encoding) -> (sniffed: Sniffed)
     ensures
         sniffed == spec_encoded_as(encoding),
-        // AT-22. An image of the format's own type.
+        // AT-32. An image of the format's own type.
         sniffed.stem is Image,
-        encoding is Jpeg ==> sniffed.mime == Some(MimeKey::Jpeg),
-        encoding is Png ==> sniffed.mime == Some(MimeKey::Png),
+        encoding is Jpeg <==> sniffed.mime == Some(MimeKey::Jpeg),
+        encoding is Webp <==> sniffed.mime == Some(MimeKey::Webp),
 {
-    let mime = match encoding {
-        Encoding::Jpeg => MimeKey::Jpeg,
-        Encoding::Png => MimeKey::Png,
-    };
-    Sniffed { stem: Stem::Image, mime: Some(mime) }
+    // A stub (D77): the code and its proof are the verus-prover's. It reads
+    // its argument so that the build without Verus has no unused one.
+    let _ = encoding;
+    Sniffed { stem: Stem::File, mime: None }
 }
 
 /// AT-21. The rounding. For an image that is scaled, the short edge the
@@ -631,28 +643,41 @@ pub proof fn lemma_at21_cases()
     assert((2 * 4999 * 2048 + 5000) / (2 * 5000) == 2048) by (compute_only);
 }
 
-/// AT-22 in values. An image with an alpha channel is written as PNG and
-/// sent as `image.png`; one without is written as JPEG and sent as
-/// `image.jpg`.
-pub proof fn lemma_at22_formats()
+/// AT-32 in values. An image with a transparent pixel is written as
+/// lossless WebP and sent as `image.webp`; one without is written as JPEG
+/// and sent as `image.jpg`.
+pub proof fn lemma_at32_formats()
     ensures
-        spec_image_encoding(true) == Encoding::Png,
+        spec_image_encoding(true) == Encoding::Webp,
         spec_image_encoding(false) == Encoding::Jpeg,
-        spec_encoded_as(Encoding::Png) == (Sniffed { stem: Stem::Image, mime: Some(MimeKey::Png) }),
+        spec_encoded_as(Encoding::Webp) == (Sniffed {
+            stem: Stem::Image,
+            mime: Some(MimeKey::Webp),
+        }),
         spec_encoded_as(Encoding::Jpeg) == (Sniffed {
             stem: Stem::Image,
             mime: Some(MimeKey::Jpeg),
         }),
-        spec_neutral(spec_encoded_as(spec_image_encoding(true))) == "image.png"@,
+        spec_neutral(spec_encoded_as(spec_image_encoding(true))) == "image.webp"@,
         spec_neutral(spec_encoded_as(spec_image_encoding(false))) == "image.jpg"@,
 {
-    reveal_strlit("image");
-    reveal_strlit("png");
-    reveal_strlit("jpg");
-    reveal_strlit("image.png");
-    reveal_strlit("image.jpg");
-    assert(spec_neutral(spec_encoded_as(Encoding::Png)) =~= "image.png"@);
-    assert(spec_neutral(spec_encoded_as(Encoding::Jpeg)) =~= "image.jpg"@);
+}
+
+/// AT-32, from the type sent back to the pixels. A re-encoded image is sent
+/// as `image/jpeg` exactly when none of its pixels is transparent and as
+/// `image/webp` exactly when one is; it is an image either way, and never
+/// `image/png`, which AT-22 sent until D85. Two images get one format
+/// exactly when they agree on whether a pixel is transparent.
+pub proof fn lemma_at32_jpeg_only_without_a_transparent_pixel(transparent: bool, other: bool)
+    ensures
+        spec_encoded_as(spec_image_encoding(transparent)).stem is Image,
+        spec_encoded_as(spec_image_encoding(transparent)).mime == Some(MimeKey::Jpeg)
+            <==> !transparent,
+        spec_encoded_as(spec_image_encoding(transparent)).mime == Some(MimeKey::Webp)
+            <==> transparent,
+        spec_encoded_as(spec_image_encoding(transparent)).mime != Some(MimeKey::Png),
+        spec_image_encoding(transparent) == spec_image_encoding(other) <==> transparent == other,
+{
 }
 
 } // verus!

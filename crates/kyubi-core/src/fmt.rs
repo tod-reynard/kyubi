@@ -3100,7 +3100,7 @@ debug_variants!(crate::attachment::ScaleRefusal {
     Unread,
     Zero
 });
-debug_variants!(crate::attachment::Encoding { Jpeg, Png });
+debug_variants!(crate::attachment::Encoding { Jpeg, Webp });
 
 // Account state (AS-1 to AS-8): the names of the States diagram, with
 // `Error` and `Stopped`, and the sync service's reports.
