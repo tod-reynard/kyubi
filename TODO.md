@@ -1702,12 +1702,47 @@ What M6 built is under Done. What is left of the rules in
     - a live check with `kyubi-ctl fixture remove` against the harness,
       and a test of `SignOut` and `Stop` on a running actor against a
       server: the sign-out has met no server yet;
-    - "Sign out everywhere", which removes the account by the same run;
+    - "Sign out everywhere", which removes the account by the same run
+      (accounts-and-crypto.md, Signing out everywhere). Not built:
+      checked 2026-12-13 (M6 task 9B), whether it begins is a decision
+      over plain data that no core function makes. ST-16 lets "Remove
+      account" begin when this is not the account's last device, but
+      signing out everywhere ends every other session first, so with no
+      recovery the keys go however many devices there were: facts read
+      before the other sessions end let it begin unasked, and facts read
+      after them warn when the sessions are already gone. For the
+      verus-specifier: a decision whose inputs are the removal facts,
+      that the run ends every session, recovery's state (`None` when the
+      read failed) and the user's confirmation, which refuses to begin
+      with the keys at stake unless the user confirmed, before any
+      session is ended; and the order of its steps: the other sessions
+      (every device of the account's but this one, read from the device
+      list, and its dehydrated device), then "Remove account"'s steps.
+      The shell needs an actor command that lists the devices and calls
+      `delete_devices` with the password's UIA answer (a change to
+      `actor.rs`), and for an OAuth account the browser hop to the
+      account-management URL, which for a Tor account leaves Tor
+      ([Login without leaving Tor](docs/privacy-and-security.md#login-without-leaving-tor))
+      and must pass the third-party egress review first;
     - the dialog's offer to set up recovery first
-      (accounts-and-crypto.md, step 1);
-    - the settings store keeps the removed account's `AccountInfo` and
-      the files it read until the process ends: `kyubi_settings::store`
-      has no inverse of `set_account`;
+      (accounts-and-crypto.md, step 1): built 2026-12-13 (M6 task 9B).
+      With the key-loss warning shown, `alt-r`
+      (`account_removal::SetUpRecoveryFirst`) closes the dialog with
+      nothing removed, opens the account's verification panel and starts
+      `verification::SetUpRecovery` there. Tested, in a test CI runs and
+      this machine did not: `kyubi-ui`'s
+      `set_up_recovery_first_closes_the_dialog_and_sets_up_that_account`.
+      Not checked in the live app;
+    - the settings store's inverse of `set_account`: built 2026-12-13
+      (M6 task 9B). `Settings::forget_account` drops the account's
+      `AccountInfo`, the file read from its settings directory and the
+      record of the store's own write there, and the window calls it
+      when a removal finishes (`account_removed`); a settings directory
+      the user kept is read again by the next reload, reached by no
+      account context. Tested, in tests CI runs and this machine did
+      not: `kyubi-settings`'s
+      `a_forgotten_account_resolves_nothing_and_leaves_the_others` and
+      `kyubi-ui`'s `a_removed_account_leaves_the_settings_store`;
     - a storage step whose blocking thread ends without an answer loses
       its ticket, and the core's run stays busy until the process ends
       (verification.md §20, Not proved); the status line says to
@@ -1719,7 +1754,23 @@ What M6 built is under Done. What is left of the rules in
     - an account whose actor fails to start loses its registry entry
       again (`Manager::add`, since 2026-12-07), but its store key,
       session and directories stay, as do those of a process that died
-      in a removal;
+      in a removal. A failed login leaves the same behind (found
+      2026-12-13): `Manager::add` creates the store key before the login
+      and the onboarding client opens the account's stores, and a
+      refused login deletes neither. Not built (M6 task 9B): §20's
+      `Removals` hands out a ticket only from `begin`, which the shell
+      asks when the user confirms the dialog, and the shell deletes
+      nothing of an account without a ticket, so the add cannot borrow a
+      "Forget locally" run; a user's removal running at the time would
+      also answer `Busy`. For the verus-specifier: a decision for what
+      an add that failed leaves, whose inputs are how far the add got
+      (the store key created, the stores opened, the session written,
+      the registry entry written, the actor started or not) and whether
+      a removal runs, and whose wanted properties are that everything
+      the add created for its new `acct-id` is deleted, the secrets
+      first and the registry entry last as in ST-14, nothing of any
+      other account, and a failed step leaves the rest for the orphan
+      check of the next start (§20, Not proved);
   - for the owner: the readings of
     [Q193](docs/open-questions.md#for-the-user), among them what the
     next start makes of a removal the process died in. An answer that
@@ -4532,13 +4583,42 @@ What is left:
   a `TextareaState` with no completions, the start delay (D11), and the
   media fetcher (Q73). `build_client` departs from the
   [companion's table](docs/implementation/matrix-sdk.md#building-a-client)
-  in two ways, each to be closed (the third, no
-  `with_encryption_settings`, closed in M5 on 2026-12-02, Done below):
-  - `homeserver_url`, not `server_name_or_homeserver_url`, so a typed
-    server name is not discovered through `.well-known` yet;
-  - no `connect_timeout` or `read_timeout` on the reqwest builder, as on
-    the SDK's own direct client; Tor needs both (Q41). Still absent from
-    `make_http_client` on 2026-12-02.
+  in one way left (the third, no `with_encryption_settings`, closed in
+  M5 on 2026-12-02, Done below). The second, `homeserver_url` where the
+  table has `server_name_or_homeserver_url`, is closed since 2026-12-13
+  (M6 task 9B): on the onboarding stage `build_client` resolves what the
+  user typed through `.well-known` discovery, the core judging the host
+  the SDK contacts first (`first_contact`) and then the host the answer
+  names, before the client's first request to it; a login response's
+  `well_known` no longer moves the homeserver
+  (`respect_login_well_known(false)`); `login_password` builds the
+  account's client for the resolved homeserver and `Manager::add`
+  records it in the registry (`resolved_homeserver`). Tested, in tests
+  CI runs and this machine did not: `kyubi-matrix`'s `tests/account.rs`
+  (`onboarding_resolves_the_server_name_through_well_known`,
+  `onboarding_refuses_a_discovered_homeserver_the_core_refuses`,
+  `onboarding_judges_the_host_a_bare_server_name_first_contacts`,
+  `onboarding_without_well_known_keeps_the_typed_url`). Not exercised:
+  discovery over an onion server name
+  ([Q14](docs/open-questions.md#settled-by-a-test-or-prototype)), and a
+  live account added by a bare server name. Left:
+  - no `connect_timeout` or `read_timeout` on the reqwest builder; Tor
+    needs longer waits than a direct route (Q41). Checked 2026-12-13 in
+    matrix-sdk 0.20.0's source (M6 task 9B): the SDK's own client sets
+    neither either (`HttpSettings::default` has `read_timeout: None`,
+    and `make_client` never calls `connect_timeout`); it sets only a
+    total per client, which kyubi's client gets per request from
+    `RequestConfig` (30 s by default, `DEFAULT_REQUEST_TIMEOUT`), and
+    that total includes the connect. So a `direct` client already waits
+    as the SDK's own does. What is left is a choice of values: how long
+    a `tor` or `tor-external` client waits to connect (circuit building
+    included) and in total per request, and whether `direct` sets a
+    connect bound below the total. Q41 records the Tor values as not
+    chosen, and no design document or decision record chooses them, so
+    nothing is built: values chosen go in a decision record first.
+    Before a `read_timeout` is set, read reqwest 0.13.5's source for
+    when it runs; one below the sliding-sync long poll would end healthy
+    requests.
 
   Since M5 (2026-12-02) `login_password` waits for the SDK's encryption
   setup with no bound of its own. matrix-sdk 0.20.0 retries a request
@@ -4546,7 +4626,15 @@ What is left:
   total when its `RequestConfig` has no retry limit (`make_backoff`,
   `http_client/native.rs`), so a login against a failing server can
   stall that long per request. Bound it with Q41's timeout values, or
-  report the wait to the UI.
+  report the wait to the UI. Not built 2026-12-13 (M6 task 9B): a
+  `tokio::time::timeout` around `wait_for_e2ee_initialization_tasks`
+  would leave the SDK's task running, since it holds its own handle on
+  the onboarding client, writing the stores beside the account's own
+  client. The bound belongs in the onboarding client's `RequestConfig`
+  (a `retry_limit` or `max_retry_time`, which `make_backoff` reads with
+  kyubi's client too, since the SDK's `HttpClient` wraps any reqwest
+  client with the builder's `RequestConfig`); its value is the same open
+  choice as the timeouts above.
 
 - [ ] Kyubi's state at rest wired into the app (D14, D32). Built (M2 and
       M3): `kyubi_matrix::storage` (the `SecretStore` trait, the OS

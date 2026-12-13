@@ -362,6 +362,14 @@ before the account exists are the egress decision's onboarding stage
    [privacy-and-security.md](privacy-and-security.md#network-policies),
    egress property EG-12 in
    [verification.md](verification.md#the-egress-route)).
+   *Built, 2026-12-13 (M6 task 9B):* `build_client` resolves what the
+   user typed with `server_name_or_homeserver_url` on the onboarding
+   stage. The core judges the host the SDK contacts first, then the host
+   the `.well-known` answer names, before the client's first request to
+   it, and a refusal drops the client; a login response's `well_known`
+   never moves the homeserver. The registry's `homeserver` is the URL
+   discovery resolved, as typed when it is the typed URL, and every
+   later start builds for it with `homeserver_url`.
 2. **Server check.** `VersionBuilder::Discover` runs at build time. A
    server without simplified sliding sync gets the "server not
    supported" state before the user types any credentials ([D13][dr],
@@ -567,6 +575,10 @@ everything kyubi holds for the account.
    `client.encryption().recovery().is_last_device()` is true and
    recovery is not set up, the dialog says that encrypted history
    becomes unreadable everywhere, and offers to set up recovery first.
+   *Built, 2026-12-13 (M6 task 9B):*
+   `account_removal::SetUpRecoveryFirst` (`alt-r`) closes the dialog and
+   sets recovery up in the account's verification panel; the removal is
+   then run again.
 2. `client.logout()` (client/mod.rs L1928). It uses the account's
    authentication API: matrix-auth logout, or OAuth token revocation.
 3. **Close the account's panels.** In every open window, `kyubi-ui` runs

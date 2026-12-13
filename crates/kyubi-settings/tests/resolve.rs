@@ -774,3 +774,55 @@ fn room_values_take_the_rooms_own_table() {
         [None, None]
     );
 }
+
+/// `forget_account`, the inverse of `set_account` (accounts-and-crypto.md,
+/// Removing an account): a removed account's context resolves nothing and
+/// the store holds no file of its own, while another account's context and
+/// file stay as they were.
+#[test]
+fn a_forgotten_account_resolves_nothing_and_leaves_the_others() {
+    let key = "encryption.receive_from";
+    let dir = config("forget");
+    write(
+        &dir,
+        "accounts/acct-gone/settings.toml",
+        "[encryption]\nreceive_from = \"cross-signed\"\n",
+    );
+    write(
+        &dir,
+        "accounts/acct-kept/settings.toml",
+        "[encryption]\nreceive_from = \"cross-signed\"\n",
+    );
+    let mut settings = load(&dir);
+    account(&mut settings, "acct-gone", "default", NetworkPolicy::Direct);
+    account(&mut settings, "acct-kept", "default", NetworkPolicy::Direct);
+    assert_eq!(
+        value_at(&settings, &in_account("acct-gone"), key),
+        json!("cross-signed")
+    );
+
+    settings.forget_account("acct-gone");
+    assert!(
+        matches!(
+            settings.stack(&in_account("acct-gone")),
+            Err(SettingsError::UnknownAccount)
+        ),
+        "the forgotten account's context resolves nothing"
+    );
+    assert!(
+        settings
+            .file(&FileId::Account("acct-gone".to_owned()))
+            .is_none(),
+        "its file is gone from the store"
+    );
+    assert_eq!(
+        value_at(&settings, &in_account("acct-kept"), key),
+        json!("cross-signed"),
+        "the other account resolves as before"
+    );
+    assert!(
+        settings
+            .file(&FileId::Account("acct-kept".to_owned()))
+            .is_some()
+    );
+}

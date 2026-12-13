@@ -214,6 +214,8 @@ and
 
 | Builder input | kyubi value | Setting key, record |
 |---|---|---|
+| Homeserver | onboarding: `server_name_or_homeserver_url` with what the user typed, after the core judged the host it contacts first, and the discovered homeserver judged by the core before the client's first request to it (`VersionBuilder::None`, then `/versions`); account stage: `homeserver_url` with the URL resolved at login, which the registry records. Since 2026-12-13 | [Adding an account](../accounts-and-crypto.md#adding-an-account), [D16][dr], [Q14][qt] (onion server names) |
+| `respect_login_well_known` | `false`: a login response's `well_known` would move the homeserver to a host the core never judged | [D16][dr] |
 | `sliding_sync_version_builder` | `VersionBuilder::Discover`; failure is the account state `Unsupported`. No `/v3/sync` fallback | [D13][dr] (proposed), [Q7][qt] |
 | Store | `SqliteStoreConfig::with_low_memory_config(..).key(Some(..))` with the random 32-byte key; never `passphrase` | [D14][dr]; `accounts.store_profile` (`low-memory` default, or `default`), cost unmeasured ([Q33][qt]) |
 | `http_client` | the `kyubi-net` client for the account's network policy and egress stage | boundary 3, [D16][dr], [D20][dr], [D23][dr] |
