@@ -2309,6 +2309,32 @@ What M6 built is under Done. What is left of the rules in
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
       says so.
 
+      The core's part, built 2026-12-13 by neither Verus role, in
+      `tests/notify.rs`: `nt21_the_text_of_an_encrypted_room_follows_its_setting`
+      (the NT-2 table with the setting on and off),
+      `nt22_the_room_is_named_where_its_setting_allows_it` (each content
+      level, an empty name), `nt21_nt22_two_accounts_that_agree_on_both_settings`,
+      `nt23_the_two_settings_are_taken_as_read` (each as a value and
+      failed) and `nt24_the_posted_text_carries_the_room_it_names` (with
+      a label, a hidden one and none), against the answer to Q136 written
+      as code. All five pass on the proved bodies and fail on the frozen
+      spec's: checked 2026-12-13 by running the file's core-level tests in
+      a scratch crate against `kyubi-core` as the frozen-spec commit
+      "Freeze the specs of hint rows, ..." left it; `nt24` fails there
+      because that commit's `decide_notification` names no room, and that
+      its `posted_text` leaves the room out of the title as well rests on
+      reading its body. Left out on Q265: two
+      accounts whose settings differ (1), the test taking both on and both
+      off; the room named at `generic` and `sender` (2); a merged
+      notification's room name as another account holds it (3), the test
+      giving both events one name; where in the posted text the name goes
+      (4), the test checking only that it is there; a room of unknown
+      encryption (5); each setting with nothing read (6). The two accounts
+      share one content level, since cutting two levels to the lower is
+      Q136's open part. The row in Property tests in the shell says so.
+      Left: those cases once Q265 is answered, and the actor's tests once
+      it reads the two settings (held on Q265).
+
 - [ ] A test of where an opaque ID's span ends that does not come from
       the specification (LR-9,
       [D77](docs/architecture.md#decision-records)), by neither Verus
@@ -2605,6 +2631,26 @@ What M6 built is under Done. What is left of the rules in
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
       says so.
 
+      The core's part, built 2026-12-13 by neither Verus role, in
+      `kyubi-matrix`'s `tests/pool_confirm.rs`:
+      `ks41_asks_first_over_every_action_row_and_read` (eight actions,
+      both provenances and four reads, each list built through a `match`
+      with no wildcard: 64 cases, of which 21 ask) and
+      `ks41_allow_takes_the_dialog_away_from_every_action_on_a_pooled_row`.
+      Each expected value cites D46, D56, the answer to Q138 or
+      accounts-and-crypto.md ("Acting on a pooled message"); a forward
+      asks on that section's sentence, proposed beyond D46. The failed
+      read asks on its "a value that cannot be read asks", and the unread
+      setting on this file's note that a failed or absent read asking
+      rests on none of Q284's readings; both change if the owner's answer
+      to Q284 (1) differs. Both tests pass on the proved body and fail on
+      the frozen spec's stub, which always asks: checked 2026-12-13 by
+      running the file in a scratch crate against `kyubi-core` as the
+      frozen-spec commit "Freeze the specs of the pooled row's
+      confirmation setting, ..." left it, where each fails on a case that
+      does not ask. The row in Property tests in the shell says so. Left:
+      the actor test, once the actor reads the setting (held on Q284).
+
 - [ ] Tests of a space child's parent that do not come from the
       specification (RL-21, RL-22,
       [D77](docs/architecture.md#decision-records)), by neither Verus
@@ -2622,6 +2668,31 @@ What M6 built is under Done. What is left of the rules in
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
       says so.
 
+      The core's part, built 2026-12-13 by neither Verus role, in
+      `kyubi-matrix`'s `tests/space_parent.rs`:
+      `rl21_the_option_is_offered_where_the_account_may_send_the_parent`
+      (eleven reports of the child room: none, another account's, not
+      joined, below, at and above the level, a creator with unlimited
+      power joined and not, a creator without it below and at the level,
+      and a member of a room that gives creators unlimited power) and
+      `rl22_the_permit_names_the_parent_only_when_asked_and_allowed`
+      (each report under both choices of the dialog, with a space the
+      account may edit and three it may not), against the answer to Q146
+      written as code; the choices of the dialog are listed through a
+      `match` with no wildcard. Both pass on the proved bodies and fail
+      on the frozen spec's stubs (`parent_offered` answering `false`,
+      `space_add_permit` refusing): checked 2026-12-13 by running the
+      file in a scratch crate against `kyubi-core` as the frozen-spec
+      commit left it. Left out on Q285: a child room that gives no level
+      for `m.space.parent` (3), and whether an add that asks for a parent
+      it may not send is refused whole (1); for that case the test checks
+      only that no permit names the parent, and where the space's edit is
+      refused too, only that the add is refused, not for which reason. Another account's report
+      offers nothing on the answer's "the account's level". The row in
+      Property tests in the shell says so. Left: those two cases once
+      Q285 is answered, and the actor test, once the actor sends the
+      events itself (held on Q285).
+
 - [ ] Tests of a poll's back-fill on the return of sync that do not come
       from the specification (PL-26 to PL-28,
       [D77](docs/architecture.md#decision-records)), by neither Verus
@@ -2638,6 +2709,35 @@ What M6 built is under Done. What is left of the rules in
       spec, pass on the proved bodies, and the row in
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
       says so.
+
+      The core's part, built 2026-12-13 by neither Verus role, in
+      `kyubi-matrix`'s `tests/poll_return.rs`:
+      `pl26_a_return_is_sync_running_again_after_it_was_offline` (the 36
+      pairs of sync states, the list built through a `match` with no
+      wildcard), `pl27_a_failed_poll_is_asked_for_again_once_when_sync_comes_back`
+      (also once its five retries are spent, and never for a complete
+      poll) and `pl28_random_runs_ask_five_times_by_retries_and_once_a_return`
+      (4,000 runs of sixty steps from a fixed generator: ends, failure
+      waits, votes, returns and return waits under each sync state; a
+      failed poll gets a wait on a return, a wait given to a failed poll
+      that is over while sync runs with nothing asked since asks, at most
+      one back-fill a return, one back-fill at a time, and at most five by
+      failure waits), against the answer to Q179 written as code. All
+      three pass on the proved bodies and fail on the frozen spec's stubs:
+      checked 2026-12-13 by running the file in a scratch crate against
+      `kyubi-core` as the frozen-spec commit left it, where each test
+      stops at its first failed assertion (`sync_returned` answering
+      `false`, `returned` giving no wait); that the stub of `back_due`,
+      which never asks, fails `pl27`'s first assertion on it rests on
+      reading that commit's body. Left out on Q286,
+      the model taking the watch's answer there: sync running again after
+      another error, a rejected token or a shutdown (1); the wait's bounds
+      (2); a wait given while a back-fill runs, or one a retry or a vote
+      overtook (3); the bound of five after a back-fill a return asked
+      for, checked only before the first (4); a wait over while sync is
+      not running (5). The row in Property tests in the shell says so.
+      Left: those cases once Q286 is answered, and the actor test, once
+      the actor steps the watch on a return (held on Q286).
 
 - [ ] The owner's answers to Q158 and Q170 in the core and the timeline
       ([D82](docs/architecture.md#decision-records)). Spec changes for
