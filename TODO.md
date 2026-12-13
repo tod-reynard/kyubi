@@ -1538,7 +1538,19 @@ What M6 built is under Done. What is left of the rules in
   - a live check of the dialog through `kyubi-ctl` against the harness,
     and the E2EE scenario's device-names steps
     ([testing-and-automation.md](docs/testing-and-automation.md#e2ee-scenarios)):
-    that a rename reaches tuwunel, and that `GET /devices` shows it;
+    that a rename reaches tuwunel, and that `GET /devices` shows it.
+    Built 2026-12-13 (M6 task 11C), passed in CI runs 49146223911 and
+    49149509979 (`932eb42c`, `79030732`) on Linux, the gui test also on
+    Windows: the T1a test
+    `e2ee::a_password_login_names_no_device_and_a_sent_name_reaches_the_server`
+    (no display name after the password login; an empty name and an
+    unconfirmed one holding the localpart change nothing on the server;
+    a neutral name and the confirmed flagged one show as typed) and the
+    T1b test
+    `gui::with_the_account_manager_a_renamed_device_shows_on_the_server_and_removal_signs_it_out`
+    (the dialog's warning takes no submit; a flagged name is not sent; a
+    typed name is what `GET /devices` lists). Neither pins a white-space
+    name or the 64-byte bound, which wait on Q261;
 
   - [Q12](docs/open-questions.md#settled-by-a-test-or-prototype) waits
     for an OAuth login.
@@ -1811,7 +1823,19 @@ What M6 built is under Done. What is left of the rules in
     the end of the run). Left:
     - a live check with `kyubi-ctl fixture remove` against the harness,
       and a test of `SignOut` and `Stop` on a running actor against a
-      server: the sign-out has met no server yet;
+      server: built 2026-12-13 (M6 task 11C), passed in CI runs
+      49146223911 (`932eb42c`) and 49149509979 (`79030732`, where the
+      gui test first checks that its acct-id search finds the account)
+      on Linux, the gui test also on Windows. The T1a test
+      `e2ee::sign_out_ends_the_device_on_the_server_and_stop_ends_the_actor`
+      (`SignOut` answers `true` and the device leaves `GET /devices`;
+      `Stop` is answered, the events end, no command is taken after) and
+      the T1b test
+      `gui::with_the_account_manager_a_renamed_device_shows_on_the_server_and_removal_signs_it_out`
+      (`fixture remove` of one of two accounts in the live window: the
+      device leaves `GET /devices`, no file or directory under the root
+      is named after its `acct-id`, it stays in its slot as `removed`,
+      and the other account still syncs and sends);
     - "Sign out everywhere", which removes the account by the same run
       (accounts-and-crypto.md, Signing out everywhere). Not built:
       checked 2026-12-13 (M6 task 9B), whether it begins is a decision
@@ -3470,40 +3494,6 @@ What M6 built is under Done. What is left of the rules in
       a seeded data root, and an automation build driven through every
       inventoried path). Done when each runs from `just leak-test` and
       `just e2e`.
-
-- [ ] A T1b instance of a seeded user after the first cannot send
-      encrypted (2026-12-06). The first instance that logs a seeded user
-      in (`kyubi-a`, `kyubi-b`) bootstraps its cross-signing identity
-      and keeps the private keys in its own data root; every later
-      instance on the same seed is a device that identity never signed,
-      and `IdentityBasedStrategy` refuses to encrypt from it (the cause
-      of the failure in Done below). The gui tier hides it by order: the
-      key-pool test sorts first and is the only one that logs `kyubi-b`
-      in. Seeding each kyubi user's identity with a recovery key in the
-      fixture, and recovering in each instance's `fixture login`, would
-      let tests log a seeded user in more than once; the owner chose
-      this on 2026-12-06. Done when two gui tests that each log
-      `kyubi-b` in and send encrypted pass in either order. Built
-      2026-12-07 (M6 S6a): the seeder bootstraps `kyubi-a`'s and
-      `kyubi-b`'s identities and sets up recovery from their seeding
-      sessions (`Peer::enable_recovery`), and the fixture keeps the
-      recovery keys; `kyubi-ctl fixture login` recovers each instance's
-      device with the key through the new action
-      `account_manager::Recover` (the actor's `Command::Recover`; the
-      snapshot's account `recovery`, automation protocol 9) and answers
-      only once it has recovered. The kyubi-ctl gui test now sends
-      encrypted too, in the new seeded room `cellar` (`peer-b` alone;
-      the test invites `kyubi-b`, as the key-pool test does with
-      `vault`, so no other test's room list changes), and both gui tests
-      that log `kyubi-b` in assert that
-
-      `fixture login` recovered. The gui tier runs its tests in name
-      order, so CI runs the kyubi-ctl test second, the order that
-      failed before, and in that order both passed on Linux and Windows
-      (master `2e75c6e`'s CI run 47752327392, 2026-12-07; `gui-linux` gates since). Left: the other
-      order, which needs a run with the key-pool test alone after the
-      kyubi-ctl test (`just e2e --tier gui` with a filter, or a live
-      session).
 
 - [ ] A live run of `kyubi-ctl peer verify` (from "The automation
       endpoint and `kyubi-ctl`", now under Done).
@@ -6071,6 +6061,53 @@ choices as `D`-records.
       lock teardown, and opaque SQLite files on disk.
 
 ## Done
+
+- [x] A T1b instance of a seeded user after the first cannot send
+      encrypted (2026-12-06). The first instance that logs a seeded user
+      in (`kyubi-a`, `kyubi-b`) bootstraps its cross-signing identity
+      and keeps the private keys in its own data root; every later
+      instance on the same seed is a device that identity never signed,
+      and `IdentityBasedStrategy` refuses to encrypt from it (the cause
+      of the failure in Done below). The gui tier hides it by order: the
+      key-pool test sorts first and is the only one that logs `kyubi-b`
+      in. Seeding each kyubi user's identity with a recovery key in the
+      fixture, and recovering in each instance's `fixture login`, would
+      let tests log a seeded user in more than once; the owner chose
+      this on 2026-12-06. Done when two gui tests that each log
+      `kyubi-b` in and send encrypted pass in either order. Built
+      2026-12-07 (M6 S6a): the seeder bootstraps `kyubi-a`'s and
+      `kyubi-b`'s identities and sets up recovery from their seeding
+      sessions (`Peer::enable_recovery`), and the fixture keeps the
+      recovery keys; `kyubi-ctl fixture login` recovers each instance's
+      device with the key through the new action
+      `account_manager::Recover` (the actor's `Command::Recover`; the
+      snapshot's account `recovery`, automation protocol 9) and answers
+      only once it has recovered. The kyubi-ctl gui test now sends
+      encrypted too, in the new seeded room `cellar` (`peer-b` alone;
+      the test invites `kyubi-b`, as the key-pool test does with
+      `vault`, so no other test's room list changes), and both gui tests
+      that log `kyubi-b` in assert that
+
+      `fixture login` recovered. The gui tier runs its tests in name
+      order, so CI runs the kyubi-ctl test second, the order that
+      failed before, and in that order both passed on Linux and Windows
+      (master `2e75c6e`'s CI run 47752327392, 2026-12-07; `gui-linux` gates since). Left: the other
+      order, which needs a run with the key-pool test alone after the
+      kyubi-ctl test (`just e2e --tier gui` with a filter, or a live
+      session). Built 2026-12-13 (M6 task 11C): the tier `gui-order`
+      (`just e2e --tier gui-order`) seeds a server of its own and runs
+      the kyubi-ctl test, then the key-pool test alone, as two nextest
+      runs, and `gui-linux` runs it after the gui tier. The key-pool test
+      now selects `general` by name: after the kyubi-ctl test `kyubi-b`'s
+      pinned tab lists `cellar` too.
+
+      Done 2026-12-13 (M6 task 11C). In ci.yml run 49146223911
+      (`ci/t11c-t1b` at `932eb42c`; every job passed), `gui-linux` ran
+      the gui tier in name order (`RAN tier=gui tests=4`, the key-pool
+      test first) and then `gui-order`: `RAN tier=gui-order-ctl tests=1`
+      with the kyubi-ctl test, then `RAN tier=gui-order-pool tests=1`
+      with the key-pool test alone on the same server. Both tests log
+      `kyubi-b` in and send encrypted, and passed in either order, again in run 49149509979 (`79030732`) with the key-pool test's pinned-tab check exact.
 
 - [x] The tor tier in CI (from "CI as the gate before master", now under
       Done). CI's `e2e` job skips the tor tier

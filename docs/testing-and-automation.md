@@ -1557,7 +1557,7 @@ registration token for each start. The harness's other scripts are
 recipes below call.
 
 **One command.**
-`just e2e [--tier mock|real|gui|oauth|leak|tor|tor-live|all] [--server tuwunel|continuwuity|synapse] [--scenario default] [--keep]`
+`just e2e [--tier mock|real|gui|oauth|leak|tor|tor-live|gui-order|all] [--server tuwunel|continuwuity|synapse] [--scenario default] [--keep]`
 defaults to `--server tuwunel` and maps `mock` to T0, `real` to T1a,
 `gui` to T1b, `oauth` to T2 and `leak` to T3. When the selected tiers
 include T1b, it first runs `just automation-build`, because T1b drives
@@ -1579,8 +1579,9 @@ stack alone, for live automation sessions.
   `SKIPPED tier=oauth reason=not-built-yet`. Since M4 (2026-12-01) it
   also runs `tor`, on the private Tor network
   ([below](#a-private-tor-network)). `--tier all` selects all six;
-  `tor-live`, which uses the public Tor network, runs only when named. A
-  tier selected by name that does not exist is reported as
+  `tor-live`, which uses the public Tor network, and `gui-order`, which
+  runs two gui tests in the other order, run only when named. A tier
+  selected by name that does not exist is reported as
   `FAILED tier=<tier> reason=not-implemented` and makes the run exit
   non-zero. `--server` accepts only `tuwunel`.
 - **Mock (T0).** `cargo nextest run --workspace` filtered to `kyubi-e2e`
@@ -1923,6 +1924,20 @@ The test names are:
   core's pending invites see it. No failure is reported, and a retry or
   an invite without history under the key the invite would have taken,
   or any other, answers `UnknownInvite`.
+- `a_password_login_names_no_device_and_a_sent_name_reaches_the_server`
+  (2026-12-13). The device-names row's password steps: after the login
+  `GET /devices`, read by a second device of the user, lists kyubi's
+  device with no display name. An empty name and a name holding the
+  localpart that the user has not confirmed are refused by the actor and
+  change nothing on the server; a neutral typed name, and then the
+  flagged one confirmed, are what `GET /devices` shows, as typed. The
+  OAuth steps wait for an OAuth login
+  ([Q12](open-questions.md#settled-by-a-test-or-prototype)).
+- `sign_out_ends_the_device_on_the_server_and_stop_ends_the_actor`
+  (2026-12-13). The first steps of "Remove account" on a running actor:
+  `SignOut` answers `true` and the device is gone from `GET /devices`;
+  `Stop` is answered, the actor's events end, and it takes no command
+  after.
 
 The MSC4268 tests first put the two accounts in a shared encrypted room
 where the invitee sends. Without that, the invitee drops the bundle.
@@ -2623,7 +2638,11 @@ exist. Two T1b tests drive these against the harness
 (`gui::with_kyubi_ctl_alone_a_room_is_opened_and_a_message_read_back`,
 `gui::with_a_reset_instance_a_recorded_session_replays`), and the gui
 tier runs its tests one at a time, in name order, without stopping at
-the first failure.
+the first failure. The `gui-order` tier (2026-12-13, run only when
+named; `gui-linux` runs it after the gui tier) starts a server of its
+own and runs the kyubi-ctl test, then the key-pool test alone, as two
+nextest runs recorded as `gui-order-ctl` and `gui-order-pool`: the other
+order than the tier's, for the seeded users that both log in.
 
 Dev-only fault hooks (drop the network, stall the helper, simulate a
 token expiry) may be added as ordinary actions in a `dev::` namespace
