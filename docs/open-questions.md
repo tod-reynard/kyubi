@@ -2266,6 +2266,36 @@ document in brackets at the end of an entry is the one that raised it.
   this is answered the shell builds no per-row fetch. [verification.md,
   accounts-and-crypto.md]
 
+- **Q310. An onion homeserver written with a trailing dot: refuse it,
+  strip the dot, or refuse it under `tor-external` alone?** NP-1 and the
+  hop rules EG-16 and EG-25 read `http://name.onion.` as an onion host,
+  and the shell hands the name to Tor with its dot. Read from source on
+  2026-12-13 (TODO.md, "Network decisions not yet made"; nothing built
+  or connected): arti-client 0.48.0, behind `tor`, refuses the name
+  before any circuit, so it fails closed; C tor 0.4.9.18, behind
+  `tor-external`, reads it as an ordinary hostname, so by inference the
+  request would go to an exit relay, which learns the onion name and,
+  over `http`, sees the login. Choose: (a) NP-1 and the hop rules refuse
+  an onion host written with trailing dots; (b) the dots are taken off
+  before the name reaches matrix-sdk and the SOCKS request; (c) `tor`
+  stays as it is and `tor-external` refuses the name. Each but (c)'s
+  shell half changes component 13 and needs a D-record, a specification
+  and a proof. [verification.md §13, TODO.md]
+
+- **Q311. A harness file with an empty allowlist: close the gap in ST-3
+  or in NP-1?** A development build under a data-root override whose
+  `harness.json` lists no homeserver gets the fixture store (ST-3),
+  while NP-1 accepts real homeservers, so a real account's secrets would
+  be written to the fixture files as plain bytes. Proposed on 2026-12-13
+  in [verification.md §20](verification.md#20-storage-decisions),
+  "Proposed: an empty harness allowlist": Rule A, ST-3 also requires a
+  non-empty allowlist (such a root still logs in to real servers, its
+  secrets in the OS keyring); Rule B, recommended there, NP-1 admits no
+  homeserver when a harness list is empty (no real account in such a
+  root; `policy_check` must tell "no harness" from "empty harness"). Or
+  change nothing. Either rule needs a D-record, a specification, a proof
+  and a ledger entry. [verification.md §20, TODO.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

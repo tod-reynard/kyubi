@@ -1421,19 +1421,83 @@ What M6 built is under Done. What is left of the rules in
     it the same day. Since 2026-12-07 the account's client passes the
     resolved setting; what is left is in the item "Onboarding asks
     `env_in_force`";
+
   - the redirect hops that EG-16 to EG-20 leave followed
     ([Q119](docs/open-questions.md#for-the-user)); a non-web scheme is
     refused by reqwest itself;
+
   - onboarding asks for the policy before the server name, but
     `policy_check` needs both;
-  - `http://name.onion.` is accepted with an empty harness list. Check
-    that the name reaching Tor is classified as an onion address, by
-    connecting to the dotless host or by reading how arti classifies
-    `x.onion.`;
+
+  - `http://name.onion.` is accepted with an empty harness list. Read on
+    2026-12-13, from source alone (nothing was built or connected): the
+    name reaches Tor with its dot, and neither Tor reads it as an onion
+    address.
+    - *The dot reaches the SOCKS request.* `url_parts` and
+      `build_client` (`crates/kyubi-matrix/src/account.rs`) hand the
+      homeserver text on unchanged, and `make_http_client`
+      (`crates/kyubi-net/src/lib.rs`) carries out a Tor permit, of
+      either policy, as a reqwest `socks5h` proxy to the endpoint,
+      touching no destination host. url 2.5.9 keeps a trailing dot
+      (`src/host.rs`, `Host::parse_cow`, through idna 1.1.0's
+      `domain_to_ascii_from_cow` with `DnsLength::Ignore`), reqwest
+      0.13.5 copies the URI's host (`src/connect.rs`, `socks::connect`),
+      hyper-util 0.1.21 writes it as the domain
+      (`src/client/legacy/connect/proxy/socks/v5/mod.rs`), and
+      `target_host` (`tor/kyubi-tor/src/tor.rs`) passes the bytes to
+      arti as text.
+    - *`tor` (arti-client 0.48.0, `tor/Cargo.lock`): refused, so it
+      fails closed.* `impl FromStr for Host` in `src/address.rs` takes a
+      name for an onion address only when it ends in `.onion`, which
+      `name.onion.` does not, and then asks hostname-validator 1.1.1
+      (`src/lib.rs`, `is_valid`), which refuses an empty last label. The
+      answer is `TorAddrError::InvalidHostname`, before any circuit
+      (`TorClient::connect_with_prefs` in `src/client.rs` calls
+      `into_tor_addr` first), and `outcome` in
+      `tor/kyubi-tor/src/tor.rs` makes it a general SOCKS failure. So
+      nothing leaves, and NP-1 accepts a homeserver that can never
+      connect.
+    - *`tor-external` with C tor: read as an ordinary name, so it would
+      go to an exit.* Read at `tor-0.4.9.18` (tagged 2026-12-02) and at
+      `main` commit `7102877824d0` (2026-12-05), the functions alike in
+      both: `string_is_valid_nonrfc_hostname` (`src/lib/net/address.c`)
+      allows one trailing dot, and `parse_extended_hostname`
+      (`src/core/or/connection_edge.c`) compares what follows the last
+      dot with `onion`, which for `name.onion.` is the empty string, so
+      the answer is `NORMAL_HOSTNAME`. Nothing after it in
+      `connection_ap_handshake_rewrite_and_attach`, nor in the
+      `connection_ap_handshake_rewrite` it calls first, refuses the
+      name, unless the SOCKS port is set to onion traffic only or the
+      user's own address map says otherwise. This is an inference from
+      the source, not an observation: the request would leave as a
+      stream to an exit relay, which learns the onion name and, the
+      scheme being `http`, would see the login in clear if it answered.
+      What an exit's resolver does with the name was not read. Other Tor
+      programs a user may point `tor-external` at were not read.
+    - *The same reading elsewhere.* EG-16 and EG-25 read a redirect hop
+      to `http://x.onion.` as a hop to an onion host (verification.md
+      §13, "The core compares"), so the same holds for a hop. An
+      `https://name.onion.` homeserver takes the same two paths, with
+      TLS between kyubi and whoever answers.
+
+    For the owner to decide
+    ([Q310](docs/open-questions.md#for-the-user)), since each changes
+    the core or what the shell hands on: (a) NP-1 and the hop rules
+    refuse an onion host written with trailing dots; (b) the dots are
+    taken off before the name reaches matrix-sdk and the SOCKS request,
+    so what Tor gets is what the core judged; (c) it stays as it is for
+    `tor`, where it fails closed, and is refused for `tor-external`
+    alone. Until then `http://name.onion.` under `tor-external` rests on
+    the user's Tor;
+
   - a development build with a harness file but an empty allowlist keeps
     secrets in the fixture store (ST-3) while NP-1 accepts real
     homeservers. Decide whether ST-3 should also require a non-empty
-    allowlist.
+    allowlist ([Q311](docs/open-questions.md#for-the-user)). Proposed on
+    2026-12-13, for the owner to read, in
+    [verification.md §20](docs/verification.md#20-storage-decisions),
+    "Proposed: an empty harness allowlist": two ways to close it, in
+    ST-3 or in NP-1, and what each leaves. Nothing in the core changed.
 
   Done when each is decided and, where it changes the core, re-proved
   with a ledger entry.
