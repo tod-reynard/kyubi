@@ -9,7 +9,8 @@
 //! the account does not know is refused without a request; an open list
 //! is sent again from the store when the account's sync brings a member
 //! event; and a member's direct room is found among the client's direct
-//! rooms, none is refused, and a key the actor never made is refused.
+//! rooms, none is refused, and a key the actor never made is refused; once
+//! the user agreed, a member without one gets a new direct room.
 //! Every identifier is synthetic.
 
 use std::time::Duration;
@@ -393,4 +394,70 @@ async fn a_members_direct_room_is_found_and_none_is_refused() {
 
     let unknown = ask(UserKey(u64::MAX)).await.expect("answered");
     assert!(matches!(unknown, Err(ChatError::NoSuchMember)));
+}
+
+/// `StartChat`, which the view sends once the user agreed (`room::StartDm`),
+/// asks the core again, confirmed: a member with a joined direct room has
+/// it opened and nothing created, a member with none gets one through
+/// `createRoom` (inventory row 47), and a key the actor never made is
+/// refused without a request.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_confirmed_chat_opens_the_direct_room_or_creates_one() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let room_id = room_id!("!room:hs.test");
+    let dm_id = room_id!("!dm:hs.test");
+    let alice = user_id!("@alice:hs.test");
+    let bob = user_id!("@bob:hs.test");
+    let f = EventFactory::new();
+    server
+        .mock_sync()
+        .ok_and_run(&client, |builder| {
+            builder
+                .add_global_account_data(f.direct().add_user(alice, dm_id))
+                .add_joined_room(JoinedRoomBuilder::new(room_id))
+                .add_joined_room(JoinedRoomBuilder::new(dm_id));
+        })
+        .await;
+    // `MockEndpoint::ok` answers with this room ID.
+    let created = room_id!("!room:example.org");
+    server.mock_create_room().ok().expect(1).mount().await;
+    let keys = Keys::default();
+    let (events, _received) = mpsc::unbounded_channel();
+    let mut members = Members::new(client.clone(), keys.clone(), events, Busy::default());
+    let mut start = |member: UserKey| {
+        let (done, answer) = chat_reply();
+        members.command(MembersCommand::StartChat { member, done });
+        answer
+    };
+
+    let found = start(keys.user(alice)).await.expect("answered");
+    assert_eq!(
+        found.ok(),
+        Some(keys.room(dm_id)),
+        "the existing direct room"
+    );
+
+    let started = start(keys.user(bob)).await.expect("answered");
+    assert_eq!(started.ok(), Some(keys.room(created)), "a new direct room");
+
+    let unknown = start(UserKey(u64::MAX)).await.expect("answered");
+    assert!(matches!(unknown, Err(ChatError::NoSuchMember)));
+
+    let bodies: Vec<serde_json::Value> = server
+        .server()
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter(|r| r.url.path() == "/_matrix/client/v3/createRoom")
+        .map(|r| serde_json::from_slice(&r.body).expect("json body"))
+        .collect();
+    assert_eq!(
+        bodies.len(),
+        1,
+        "one room created, for the member without one"
+    );
+    assert_eq!(bodies[0]["is_direct"], true);
+    assert_eq!(bodies[0]["invite"], serde_json::json!(["@bob:hs.test"]));
 }

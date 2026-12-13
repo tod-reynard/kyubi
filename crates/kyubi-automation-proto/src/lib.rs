@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 22;
+pub const PROTOCOL_VERSION: u32 = 23;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -587,6 +587,10 @@ pub enum PanelModel {
         /// The report dialog, while it is open (`reporting::ReportUser`).
         #[serde(default)]
         report: Option<ReportSnapshot>,
+        /// The question before a new direct chat with a member, while it
+        /// waits (`room::StartDm`; protocol 23).
+        #[serde(default)]
+        chat: Option<ChatAskSnapshot>,
     },
     /// An event panel (D68): an event a timeline had not loaded, with its
     /// context, seen through one account. Read-only.
@@ -1277,6 +1281,16 @@ pub struct SendAsSnapshot {
     /// `acct:<n>`: the account the send goes out as.
     pub account: String,
     /// The dialog's text, which names that account, or a length marker.
+    pub text: String,
+}
+
+/// A members view's question before a new direct chat (protocol 23): the
+/// member it asks about, by key, never by user ID.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ChatAskSnapshot {
+    /// `user:<k>`: the member.
+    pub member: String,
+    /// The question's text, or a length marker.
     pub text: String,
 }
 

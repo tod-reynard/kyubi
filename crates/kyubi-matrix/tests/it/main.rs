@@ -41,6 +41,8 @@ mod members;
 mod notify;
 #[path = "../own_accounts.rs"]
 mod own_accounts;
+#[path = "../permalink.rs"]
+mod permalink;
 #[path = "../pins.rs"]
 mod pins;
 #[path = "../policy.rs"]

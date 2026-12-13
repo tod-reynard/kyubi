@@ -300,6 +300,9 @@ pub enum ModelSnap {
         identity: Option<&'static str>,
         /// The report dialog, while it is open (`reporting::ReportUser`).
         report: Option<ReportSnap>,
+        /// The question before a new direct chat with a member, while it
+        /// waits (`room::StartDm`).
+        chat: Option<ChatAskSnap>,
     },
     /// An event panel (D68): an event a timeline had not loaded, with its
     /// context, seen through one account.
@@ -729,6 +732,16 @@ pub struct SendAsSnap {
     /// `message`, `reply`, `react` or `thread_reply`.
     pub send: &'static str,
     /// The dialog's text, which names the panel's account.
+    pub text: String,
+}
+
+/// A members view's question before a new direct chat. It names the
+/// member by the actor's interned key, never by user ID.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatAskSnap {
+    /// The member's interned key.
+    pub member: u64,
+    /// The question's text.
     pub text: String,
 }
 

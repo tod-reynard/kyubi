@@ -902,21 +902,64 @@ What M6 built is under Done. What is left of the rules in
     privacy-and-security.md). A link to an event selects its row where
     the room's live timeline has loaded it, and otherwise opens it in an
     event panel (D68, `FocusTarget::Link`, a number the actor gives so
-    no event ID leaves it). Left: whether a link may start a chat with
-    another local account ([Q239](docs/open-questions.md#for-the-user));
-    the members view's `AskChat` still creates nothing (its item below);
-    a T1b step (R17-A);
+    no event ID leaves it). The members view's `AskChat` asks the same
+    question since 2026-12-13 (M6 13A; the item "The members view").
+    Left: whether a link, or the members view, may start a chat with
+    another local account ([Q239](docs/open-questions.md#for-the-user);
+    both ask once and then create the room, as built before Q239 was
+    filed, and 13A added no rule); a T1b step (R17-A);
   - a `matrix:` URI that the operating system hands over is read with
     `MatrixUri::parse`, and its `action` asks the user before a join or
-    a new chat;
+    a new chat. Not built (checked 2026-12-13, M6 13A). The in-app half
+    would reuse the link path (`LinkCommand::Open`, which reads a
+    `matrix:` URI through `parse_link`; LA-10 already makes `action`
+    change nothing, so a join or a chat still asks). Two things it needs
+    are not there: a running instance to hand the URI to, since the
+    operating system starts a new process for each URI and two processes
+    must never sync one account (the item "kyubi's single-instance lock
+    on `<data>`", neither designed nor built); and which account opens a
+    URI that arrives with no panel of its own (D11 names the focused
+    panel's account for actions; whether a handed-over URI is such an
+    action, and what happens with no timeline focused, is an unconfirmed
+    reading, recorded here and not built). No handler is registered:
+    per-platform registration (a Windows `URL Protocol` key, a Linux
+    `x-scheme-handler/matrix` desktop entry, a macOS `CFBundleURLTypes`
+    entry) belongs in packaging, which the repository does not have yet,
+    and would start the second process the lock is to refuse;
   - the composer's mentions and the permalinks `shift-y` copies are
     written with `MatrixUri::format_matrix_to`, from a value that
     `of_user`, `of_alias`, `of_room` or `of_event` makes of the core's
     typed identifiers (ID-13 and ID-14, verified 2026-12-05, compared
-    with ruma's `MatrixToUri` in `kyubi-matrix`'s `matrix_to::` tests;
-    nothing calls them yet). The shell parses the text of its ruma
-    identifiers with the core's parsers first, and a refusal there is an
-    error it reports;
+    with ruma's `MatrixToUri` in `kyubi-matrix`'s `matrix_to::` tests).
+    The shell parses the text of its ruma identifiers with the core's
+    parsers first, and a refusal there is an error it reports. Built
+    2026-12-13 for permalinks (M6 13A): `timeline::CopyPermalink`
+    (`shift-y` in `Timeline && !Input`, the palette in `standard`) asks
+    the panel's account (`LinkCommand::Permalink`), whose
+    `kyubi_matrix::account::links::permalink` finds the row's event in
+    the live timeline, reads the routing servers from the store
+    (`Room::route`), parses the room ID, the event ID and each server
+    with the core's parsers and writes
+    `of_event(..).format_matrix_to()`; the UI puts it on the clipboard
+    and says "Permalink copied" (log events `account.permalink_written`
+    and `account.permalink_refused`; inventory row 10). Tests:
+    `kyubi-matrix`'s
+    `permalink::a_rows_permalink_is_the_one_ruma_writes` (equal to
+    ruma's `matrix_to_event_permalink` for the same event, and no
+    request),
+    `permalink::a_permalink_needs_an_open_timeline_and_its_row` and
+    `permalink::an_identifier_the_core_refuses_is_an_error` (ruma takes
+    `$` alone as an event ID, the core does not), and `kyubi-ui`'s
+    `workspace::view_tests::links::the_selected_rows_permalink_is_copied`;
+    compiled under `just quick`, first run in CI. A permalink from a
+    thread panel or an event panel is not built (`shift-y` is bound in
+    the timeline only). Left: mentions. No shell path writes one: the
+    composer has the core's mention edits (SL-7, its rules
+    [Q176](docs/open-questions.md#for-the-user)) and no way to insert a
+    mention, and `@` ("mention the sender in the composer") is not
+    bound. When it is built, the mention's link is made in the account's
+    actor from the member's `UserKey`, as the permalink is, since no
+    user ID reaches the view;
   - `MatrixUri::format` encoded more bytes of an identifier than ruma's
     `MatrixUri` does (`=`, `+`, `!` and the like). Specified 2026-12-07
     as ID-15
@@ -4511,11 +4554,28 @@ What is left:
     the panel's account (`MembersCommand::OpenChat`), whose actor asks
     the core's `link_opens` over `Client::get_dm_rooms` for the member,
     as a link to the member would (LA-8, LA-9; `links::opens`, shared),
-    and the view opens the room through `OpenKind::Target`. Left: with
-    no joined direct room the core answers `AskChat`, and the view says
-    so and creates nothing. Offering `room::StartDm` in a confirmation
-    is the `AskChat` question of the item "Matrix links in the shell",
-    and creating the room needs its row in the egress inventory (D16).
+    and the view opens the room through `OpenKind::Target`. Built
+    2026-12-13 (M6 13A): with no joined direct room the core answers
+    `AskChat`, and the panel asks whether to start one, an `AlertDialog`
+    (`kyubi.panel.members.<p>.chat`, key context
+    `Navigation Members chat_asking`, the snapshot's `chat` with the
+    member's key, automation protocol 23) that keeps the member it asks
+    about while the selection moves. `room::StartDm` (`enter`) sends
+    `MembersCommand::StartChat`, whose actor asks `link_opens` again,
+    confirmed, over the direct rooms the client holds then: one joined
+    meanwhile opens, and otherwise the core's `Chat` creates the room
+    through `links::start_dm` (`create_dm`, inventory row 47, now naming
+    both paths; log event `account.member_chat_started`).
+    `room::CancelStartDm` (`escape`) drops it; `members::OpenChat` is
+    refused while it waits, and so is the question while the report
+    dialog is open. Tests: `kyubi-matrix`'s
+    `members::a_confirmed_chat_opens_the_direct_room_or_creates_one`
+    (mock server: one `createRoom`, `is_direct`, inviting the member)
+    and `kyubi-ui`'s
+    `workspace::view_tests::members::a_member_without_a_direct_room_is_offered_one_and_it_starts_on_yes`;
+    compiled under `just quick`, first run in CI. Left: a member who is
+    another local account is asked about and started like any other
+    ([Q239](docs/open-questions.md#for-the-user) covers this path too).
     `v` and `s` (open right, below) are not bound in the members view.
 
   - A live `uniform_list`. Built 2026-12-07 (M6 R7-C):

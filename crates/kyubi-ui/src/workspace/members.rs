@@ -35,7 +35,15 @@
 //!
 //! `members::OpenChat` (`enter`) opens the joined direct room the panel's
 //! account shares with the selected member, as the core's `link_opens`
-//! answers in the actor; with none it says so and creates nothing.
+//! answers in the actor. With none the core answers `AskChat`, and the
+//! panel asks whether to start one, as a link to the member would: an
+//! `AlertDialog` (`kyubi.panel.members.<p>.chat`, the key context's
+//! `chat_asking`) that keeps the member it asks about, whatever the
+//! selection does meanwhile. `room::StartDm` (`enter`) sends the member to
+//! the account again, confirmed (`MembersCommand::StartChat`), whose actor
+//! asks the core again and creates the direct room only on its `Chat`
+//! (inventory row 47); `room::CancelStartDm` (`escape`) drops the question.
+//! Nothing is created without the question.
 //!
 //! In the panel `reporting::ReportUser` opens the report dialog for the
 //! selected member, through the panel's account; the reporting module's
@@ -74,13 +82,13 @@ use kyubi_core::navigator::Step;
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::crypto::{IdentityStatus, identity_reply};
 use kyubi_matrix::account::members::{
-    Member, MembersCommand, MembersEvent, Membership, Power, chat_reply,
+    ChatError, Member, MembersCommand, MembersEvent, Membership, Power, chat_reply,
 };
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
 
 use super::{PanelKind, Workspace, move_in};
 use crate::palette::fold;
-use crate::snapshot::{MemberSnap, ModelSnap};
+use crate::snapshot::{ChatAskSnap, MemberSnap, ModelSnap};
 
 /// The view name in accessibility IDs, and its key context.
 pub(super) const MEMBERS_VIEW: &str = "members";
@@ -125,6 +133,18 @@ pub mod actions {
         ]
     );
 
+    gpui::actions!(
+        room,
+        [
+            /// Answer the members view's question yes: start a direct chat
+            /// with the member it asks about, through the panel's account.
+            /// It creates a room and invites them.
+            StartDm,
+            /// Answer the members view's question no: start nothing.
+            CancelStartDm,
+        ]
+    );
+
     /// Select a member of the focused members view by their interned key,
     /// as in their `.member.<k>` ID. What selecting a member through the
     /// accessibility tree does.
@@ -140,6 +160,10 @@ pub mod actions {
 
 /// What a member says when they set no display name.
 const UNNAMED: &str = "A member without a display name";
+
+/// The members view's question before a new direct chat.
+const CHAT_ASK: &str = "This account has no direct chat with this member. Start one? It \
+                        creates a room and invites them.";
 
 /// Where a room's member list stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -215,6 +239,9 @@ struct PanelState {
     shown: Vec<usize>,
     /// The `uniform_list`'s scroll position.
     scroll: UniformListScrollHandle,
+    /// The member the panel asks about starting a direct chat with, while
+    /// the question waits.
+    chat: Option<UserKey>,
 }
 
 impl Default for PanelState {
@@ -224,6 +251,7 @@ impl Default for PanelState {
             selected: None,
             shown: Vec::new(),
             scroll: UniformListScrollHandle::new(),
+            chat: None,
         }
     }
 }
@@ -788,13 +816,18 @@ impl Workspace {
 
     /// `members::OpenChat`: asks the panel's account for the joined direct
     /// room it shares with the selected member, and opens it where the
-    /// layout core's open rules place it. With none, the status says so;
-    /// nothing is created.
+    /// layout core's open rules place it. With none, the panel asks whether
+    /// to start one; nothing is created.
     pub(super) fn open_member_chat(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
         let PanelKind::Members(account, _) = self.panel_kind(panel) else {
             return;
         };
+        if self.member_chat_asking(panel.raw()) {
+            self.status = Some(super::link_opener::LINK_WAITS.into());
+            cx.notify();
+            return;
+        }
         let Some(member) = self.selected_member(panel.raw()).map(|m| m.user) else {
             self.status = Some("Refused: no member selected".into());
             cx.notify();
@@ -821,6 +854,7 @@ impl Workspace {
                         this.status = None;
                         this.open_room(account, room, OpenKind::Target, window, cx);
                     }
+                    Ok(Err(ChatError::NoChat)) => this.ask_member_chat(panel.raw(), member, cx),
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
                     Err(_gone) => this.status = Some("Refused: the account has stopped".into()),
                 }
@@ -828,6 +862,126 @@ impl Workspace {
             });
         })
         .detach();
+    }
+
+    /// Puts the question before a new direct chat with `member` in members
+    /// panel `panel`, unless another dialog waits there.
+    fn ask_member_chat(&mut self, panel: u64, member: UserKey, cx: &gpui::App) {
+        if self.report_snap(panel, cx).is_some() {
+            self.status = Some(super::link_opener::LINK_WAITS.into());
+            return;
+        }
+        let Some(state) = self.members.panels.get_mut(&panel) else {
+            return;
+        };
+        if state.chat.is_some() {
+            self.status = Some(super::link_opener::LINK_WAITS.into());
+            return;
+        }
+        state.chat = Some(member);
+        self.status = None;
+        self.data_revision += 1;
+    }
+
+    /// Whether members panel `panel` asks about a new direct chat.
+    pub(super) fn member_chat_asking(&self, panel: u64) -> bool {
+        self.members
+            .panels
+            .get(&panel)
+            .is_some_and(|s| s.chat.is_some())
+    }
+
+    /// The focused members panel's question, taken from it, with the
+    /// panel's account.
+    fn take_member_chat(&mut self) -> Option<(usize, UserKey)> {
+        let panel = self.layout.focused_panel();
+        let PanelKind::Members(account, _) = self.panel_kind(panel) else {
+            return None;
+        };
+        let member = self.members.panels.get_mut(&panel.raw())?.chat.take()?;
+        self.data_revision += 1;
+        Some((account, member))
+    }
+
+    /// `room::StartDm`: answers the focused members panel's question yes.
+    /// The member it asked about goes to the panel's account again,
+    /// confirmed, and the room the actor answers opens where the layout
+    /// core's open rules place it.
+    pub(super) fn start_member_dm(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some((account, member)) = self.take_member_chat() else {
+            self.status = Some("Refused: no direct chat is offered here".into());
+            cx.notify();
+            return;
+        };
+        let Some(model) = self.accounts.get(account) else {
+            return;
+        };
+        let (done, answer) = chat_reply();
+        if model
+            .handle
+            .command(Command::Members(MembersCommand::StartChat { member, done }))
+            .is_err()
+        {
+            self.status = Some("Refused: the account has stopped".into());
+            cx.notify();
+            return;
+        }
+        self.status = Some("Starting the direct chat".into());
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let outcome = answer.await;
+            let _updated = this.update_in(cx, |this, window, cx| {
+                match outcome {
+                    Ok(Ok(room)) => {
+                        this.status = None;
+                        this.open_room(account, room, OpenKind::Target, window, cx);
+                    }
+                    Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
+                    Err(_gone) => this.status = Some("Refused: the account has stopped".into()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// `room::CancelStartDm`: drops the focused members panel's question.
+    pub(super) fn cancel_member_dm(&mut self, cx: &mut Context<'_, Self>) {
+        if self.take_member_chat().is_some() {
+            self.status = None;
+            cx.notify();
+        }
+    }
+
+    /// Members panel `p`'s question, while it waits: an `AlertDialog`
+    /// labelled with the question and the keys that answer it. It names
+    /// no member: the list's selection and the question may differ.
+    fn render_member_chat(&self, p: u64) -> Option<AnyElement> {
+        self.members.panels.get(&p)?.chat?;
+        let t = &self.tokens;
+        Some(
+            div()
+                .id(SharedString::from(format!("members-{p}-chat")))
+                .role(Role::AlertDialog)
+                .aria_label(CHAT_ASK)
+                .accessibility_id(format!("kyubi.panel.{MEMBERS_VIEW}.{p}.chat"))
+                .border_1()
+                .border_color(t.border)
+                .p_1()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(CHAT_ASK)
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap_2()
+                        .text_color(t.muted)
+                        .children(["enter: start the chat", "escape: cancel"]),
+                )
+                .into_any_element(),
+        )
     }
 
     /// The selected member of members view `panel`.
@@ -1029,6 +1183,7 @@ impl Workspace {
                         .child(identity.text()),
                 )
             })
+            .children(self.render_member_chat(p))
             .children(self.render_report(p, &room_name))
             .into_any_element()
     }
@@ -1074,6 +1229,10 @@ impl Workspace {
                 .selected_identity(panel.raw(), account)
                 .map(Identity::name),
             report: self.report_snap(panel.raw(), cx),
+            chat: state.and_then(|s| s.chat).map(|member| ChatAskSnap {
+                member: member.0,
+                text: CHAT_ASK.to_owned(),
+            }),
         })
     }
 }

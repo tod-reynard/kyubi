@@ -1148,7 +1148,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Thread | `ThreadPanel` around `Timeline` | (account, room) plus the thread root event | `TimelineFocus::Thread { thread_id }` | `kyubi-ui`, enabled by `kyubi-feature-threads` | |
 | Thread list | `ThreadList` | (account, room) | `ThreadListService` | `kyubi-ui`, enabled by `kyubi-feature-threads` | yes |
 | Event source | `EventSource` | (account, room) plus the row | the row's `RowSource` in the account's mirror of the room's timeline, or the one the panel took when it opened; built 2026-12-13 ([features-and-mscs.md](features-and-mscs.md#the-generic-fallback-and-view-source)) | `kyubi-ui` | |
-| Members | `Members` | (account, room) | room membership, as a `uniform_list`, followed through the panel's account; built 2026-12-07, one membership at a time in the core's order under a filter ([below](#views)) | `kyubi-ui` | yes; opens the DM with a member (a joined one; offering `room::StartDm` is not built) |
+| Members | `Members` | (account, room) | room membership, as a `uniform_list`, followed through the panel's account; built 2026-12-07, one membership at a time in the core's order under a filter ([below](#views)) | `kyubi-ui` | yes; opens the DM with a member, or offers `room::StartDm` when there is none (built 2026-12-13) |
 | Space browser | `SpaceBrowser` | (account, space), or all accounts merged by space ID; as built (2026-12-03), (account, space) only | `SpaceRoomList` per browser, paged under the core's `HierarchyPermit` ([Space browser](#spacebrowser)) | `kyubi-ui`, enabled by `kyubi-feature-spaces` (built 2026-12-03) | yes; opens joined rooms |
 | Room info | `RoomInfo` | (account, room) | room state; a link to the room's settings scope | `kyubi-ui` | |
 | Search | `Search` | (account, room), one account, or all accounts | matrix-sdk-ui `SearchService` (behind `experimental-search`) | `kyubi-ui` | yes |
@@ -1826,6 +1826,14 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `space v 1` … `space v 9` / `space v e` | toggle the nth answer of the selected poll / end it (`polls::Vote` with `number`, `polls::End`; polls module, also in a thread panel) | yes |
 | `.`, `shift-f10`, `menu` | the action menu for this event | yes for `.` |
 
+*Built (2026-12-13):* `shift-y` (`timeline::CopyPermalink`, in
+`Timeline && !Input`) copies the selected row's `matrix.to` permalink,
+which the panel's account writes through the core's `of_event` and
+`format_matrix_to` (ID-13, ID-14) from the room ID, the event ID and the
+SDK's `Room::route` servers, read from the store alone, each identifier
+read first by the core's parser. The status line says "Permalink copied"
+and never shows the link. `y` (copy the plain text) is not built.
+
 *Built (2026-12-07):* `g g`/`home` (`timeline::SelectOldestRow`) and
 `shift-g`/`end` (`timeline::SelectNewestRow`), and `j` and `k` move
 through the core's `move_selection` (TL-5, TL-6): from no selection both
@@ -2102,9 +2110,18 @@ member while the list changes and is dropped when the member is no
 longer listed ([TODO.md](../TODO.md), the members view). `enter`, `o`
 and `l` (`members::OpenChat`) open the joined direct room the panel's
 account shares with the selected member, as a link to the member would
-(the core's `link_opens`); with none the status says so and nothing is
-created. `r` (`members::Refresh`) reads the list again, and `space r u`
-(`reporting::ReportUser`, the reporting module's binding in
+(the core's `link_opens`). *Built (2026-12-13):* with none the panel
+asks whether to start one, an `AlertDialog`
+(`kyubi.panel.members.<p>.chat`, key context
+`Navigation Members chat_asking`, the snapshot's `chat` naming the
+member by key; automation protocol 23) that keeps the member it asks
+about while the selection moves; `enter` (`room::StartDm`) has the
+panel's account ask the core again, confirmed, and create the direct
+room only on its `Chat`
+([privacy-and-security.md](privacy-and-security.md#the-inventory), row
+47), and `escape` (`room::CancelStartDm`) drops the question. Nothing is
+created without it. `r` (`members::Refresh`) reads the list again, and
+`space r u` (`reporting::ReportUser`, the reporting module's binding in
 `Members && !Input`) reports the selected member through the report
 dialog. Key context `Navigation Members`; accessibility IDs
 `kyubi.panel.members.<p>`, its `.membership` (a `Heading` naming the

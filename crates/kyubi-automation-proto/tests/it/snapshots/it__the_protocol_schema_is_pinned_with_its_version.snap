@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 22,
+  "protocol_version": 23,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1289,6 +1289,18 @@ expression: schema
                 "anyOf": [
                   {
                     "$ref": "#/$defs/ReportSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "chat": {
+                "description": "The question before a new direct chat with a member, while it\nwaits (`room::StartDm`; protocol 23).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ChatAskSnapshot"
                   },
                   {
                     "type": "null"
@@ -2701,6 +2713,24 @@ expression: schema
           "own",
           "membership",
           "role"
+        ]
+      },
+      "ChatAskSnapshot": {
+        "description": "A members view's question before a new direct chat (protocol 23): the\nmember it asks about, by key, never by user ID.",
+        "type": "object",
+        "properties": {
+          "member": {
+            "description": "`user:<k>`: the member.",
+            "type": "string"
+          },
+          "text": {
+            "description": "The question's text, or a length marker.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "member",
+          "text"
         ]
       },
       "ThreadEntrySnapshot": {

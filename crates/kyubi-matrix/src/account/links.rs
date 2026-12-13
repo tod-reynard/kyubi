@@ -35,15 +35,25 @@
 //! `std::str::from_utf8` cannot fail on them; ruma's parsers can still
 //! refuse an identifier the core's grammar allows, which is an error here,
 //! never a panic.
+//!
+//! The way back is here too: the permalink of a row (`timeline::CopyPermalink`,
+//! `shift-y`) is written by the core, `MatrixUri::of_event` and
+//! `format_matrix_to` (ID-13, ID-14), from the room ID, the event ID and
+//! the room's routing servers, each read first by the core's own parser;
+//! a refusal there is an error, never a fallback to ruma's writer. The
+//! routing servers are the SDK's `Room::route`, read from the store alone
+//! (the room's server ACL and joined members), so a permalink asks no
+//! server (inventory row 10).
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use kyubi_core::egress::{HeldRoom, LinkOpens, link_opens};
-use kyubi_core::ids::{MatrixUri, UriKind};
+use kyubi_core::ids::{self as core_ids, MatrixUri, UriKind};
 use matrix_sdk::Client;
 use matrix_sdk::ruma::{
-    OwnedEventId, OwnedRoomAliasId, OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName, OwnedUserId,
+    EventId, OwnedEventId, OwnedRoomAliasId, OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName,
+    OwnedUserId, RoomId, UserId,
 };
 use matrix_sdk::{Room, RoomState};
 use matrix_sdk_ui::timeline::Timeline;
@@ -65,6 +75,61 @@ pub enum LinkCommand {
         /// Answered with what the link opens, or why it opens nothing.
         done: oneshot::Sender<LinkOutcome>,
     },
+    /// Write the `matrix.to` permalink of a row of the room's live
+    /// timeline, for the UI to copy (`timeline::CopyPermalink`).
+    Permalink {
+        /// The room.
+        room: RoomKey,
+        /// The row, by the key the actor gave it.
+        row: RowKey,
+        /// Answered with the permalink, or why there is none.
+        done: oneshot::Sender<PermalinkOutcome>,
+    },
+}
+
+/// Why a row has no permalink. The messages name no identifier.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum PermalinkError {
+    /// The room's live timeline is not open in this account.
+    #[error("the room's timeline is not open")]
+    NotOpen,
+    /// The live timeline holds no event row of that key.
+    #[error("the timeline lists no such row")]
+    NoSuchRow,
+    /// The row is a local echo: the server has not given it an event ID.
+    #[error("the message has not been sent yet")]
+    NotSent,
+    /// The store could not give the room's routing servers.
+    #[error("the room's servers could not be read")]
+    Route,
+    /// The core's parser refused the room ID, the event ID or a routing
+    /// server that ruma gave.
+    #[error("an identifier of the permalink is not valid")]
+    Identifier,
+}
+
+impl PermalinkError {
+    /// The reason as a written-out word, for the log outline.
+    fn reason(&self) -> &'static str {
+        match self {
+            Self::NotOpen => "not_open",
+            Self::NoSuchRow => "no_such_row",
+            Self::NotSent => "not_sent",
+            Self::Route => "route",
+            Self::Identifier => "identifier",
+        }
+    }
+}
+
+/// What a permalink command answers: the `matrix.to` link.
+pub type PermalinkOutcome = Result<String, PermalinkError>;
+
+/// A channel for a permalink's answer.
+pub fn permalink_reply() -> (
+    oneshot::Sender<PermalinkOutcome>,
+    oneshot::Receiver<PermalinkOutcome>,
+) {
+    oneshot::channel()
 }
 
 /// Where the event a link names is, in the room it opens.
@@ -174,11 +239,28 @@ pub(super) async fn command(
     live: impl Fn(RoomKey) -> Option<(Arc<Timeline>, u64)>,
     command: LinkCommand,
 ) {
-    let LinkCommand::Open {
-        href,
-        confirmed,
-        done,
-    } = command;
+    let (href, confirmed, done) = match command {
+        LinkCommand::Open {
+            href,
+            confirmed,
+            done,
+        } => (href, confirmed, done),
+        LinkCommand::Permalink { room, row, done } => {
+            let answer = permalink(client, keys, live(room), room, row).await;
+            match &answer {
+                Ok(_) => {
+                    tracing::info!(name: log_events::ACCOUNT_PERMALINK_WRITTEN, "permalink written");
+                }
+                Err(e) => tracing::info!(
+                    name: log_events::ACCOUNT_PERMALINK_REFUSED,
+                    reason = e.reason(),
+                    "no permalink"
+                ),
+            }
+            let _gone = done.send(answer);
+            return;
+        }
+    };
     let answer = carry_out(client, keys, links, &live, &href, confirmed).await;
     match &answer {
         Ok(LinkTarget::Room { .. }) => {
@@ -367,8 +449,73 @@ async fn join(client: &Client, uri: &MatrixUri) -> Result<Room, LinkError> {
 /// client.
 async fn start_chat(client: &Client, uri: &MatrixUri) -> Result<Room, LinkError> {
     let user = OwnedUserId::try_from(id_text(uri)?).map_err(|_refused| LinkError::Identifier)?;
-    client
-        .create_dm(&user)
+    start_dm(client, &user)
         .await
         .map_err(|_failed| LinkError::ChatFailed)
+}
+
+/// The one call that creates a direct chat, for a link and for the members
+/// view, each only on the core's `Chat` (LA-9; inventory row 47):
+/// `Client::create_dm`, a room with the SDK's trusted-private preset,
+/// encrypted, inviting `user`, then marked direct in the account's
+/// `m.direct`, all on the account's own homeserver.
+pub(super) async fn start_dm(client: &Client, user: &UserId) -> matrix_sdk::Result<Room> {
+    client.create_dm(user).await
+}
+
+/// The permalink of `row` of `room`'s live timeline, `live` with the
+/// generation its rows' keys are made with, if one is open. Reads the
+/// store alone.
+///
+/// # Errors
+///
+/// Why the row has no permalink: no live timeline, no event row of that
+/// key, a local echo, a store that cannot give the routing servers, or an
+/// identifier the core's parser refuses.
+pub async fn permalink(
+    client: &Client,
+    keys: &Keys,
+    live: Option<(Arc<Timeline>, u64)>,
+    room: RoomKey,
+    row: RowKey,
+) -> PermalinkOutcome {
+    let (timeline, generation) = live.ok_or(PermalinkError::NotOpen)?;
+    let event = timeline
+        .items()
+        .await
+        .iter()
+        .find(|i| keys.row(room, generation, &i.unique_id().0) == row)
+        .and_then(|i| i.as_event().cloned())
+        .ok_or(PermalinkError::NoSuchRow)?;
+    let event_id = event.event_id().ok_or(PermalinkError::NotSent)?.to_owned();
+    let room_id = keys.room_id(room).ok_or(PermalinkError::NotOpen)?;
+    let sdk_room = client.get_room(&room_id).ok_or(PermalinkError::NotOpen)?;
+    let via = sdk_room
+        .route()
+        .await
+        .map_err(|_unread| PermalinkError::Route)?;
+    permalink_text(&room_id, &event_id, &via)
+}
+
+/// The `matrix.to` permalink of `event` in `room` through `via`, written by
+/// the core (ID-13, ID-14) after its own parsers read each identifier ruma
+/// gave. The conversion is the shell's; what is written is the core's.
+///
+/// # Errors
+///
+/// [`PermalinkError::Identifier`] where the core's parser refuses the room
+/// ID, the event ID or a routing server.
+pub fn permalink_text(room: &RoomId, event: &EventId, via: &[OwnedServerName]) -> PermalinkOutcome {
+    let room =
+        core_ids::RoomId::parse(room.as_str()).map_err(|_refused| PermalinkError::Identifier)?;
+    let event =
+        core_ids::EventId::parse(event.as_str()).map_err(|_refused| PermalinkError::Identifier)?;
+    let via = via
+        .iter()
+        .map(|server| {
+            core_ids::ServerName::parse(server.as_str())
+                .map_err(|_refused| PermalinkError::Identifier)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(MatrixUri::of_event(&room, &event, &via).format_matrix_to())
 }

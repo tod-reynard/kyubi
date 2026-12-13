@@ -38,6 +38,12 @@
 //! The dialog's label and the snapshot name what is asked, never the link,
 //! which may hold a Matrix identifier: the link itself is drawn as text
 //! with no role or label, as the source panel's JSON is.
+//!
+//! The way back: `timeline::CopyPermalink` (`shift-y`) copies the selected
+//! row's `matrix.to` permalink, which the panel's account writes through
+//! the core (`kyubi_matrix::account::links::permalink`, ID-13, ID-14). The
+//! permalink is text that contacts nothing (inventory row 10); it goes to
+//! the clipboard alone, never to the status line, a snapshot or a log.
 
 use gpui::{
     AnyElement, App, ClipboardItem, Context, InteractiveElement as _, IntoElement as _,
@@ -46,6 +52,8 @@ use gpui::{
 };
 use kyubi_core::egress::{LinkAction, LinkFacts, PanelPolicy, link_action_for};
 use kyubi_core::ids::MatrixUri;
+use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::links::{LinkCommand, permalink_reply};
 
 use super::{PanelKind, Workspace};
 use crate::settings::SettingsGlobal;
@@ -64,6 +72,16 @@ pub mod actions {
             Copy,
             /// Drop the question; nothing happens.
             Cancel,
+        ]
+    );
+
+    gpui::actions!(
+        timeline,
+        [
+            /// Copy the selected row's permalink, a `matrix.to` link to its
+            /// event through the room's servers, written by the panel's
+            /// account. Nothing is fetched.
+            CopyPermalink,
         ]
     );
 }
@@ -314,6 +332,48 @@ impl Workspace {
             self.data_revision += 1;
             cx.notify();
         }
+    }
+
+    /// `timeline::CopyPermalink`: asks the focused timeline's account for
+    /// the selected row's permalink and puts it on the clipboard.
+    pub(super) fn copy_permalink(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let focused = self.layout.focused_panel();
+        let PanelKind::Timeline(account, room) = self.panel_kind(focused) else {
+            self.status = Some("Refused: the focused panel is no timeline".into());
+            cx.notify();
+            return;
+        };
+        let panel = focused.raw();
+        let Some(row) = self.timeline_ui.get(&panel).and_then(|ui| ui.selected) else {
+            self.status = Some("Refused: no row selected".into());
+            cx.notify();
+            return;
+        };
+        let Some(model) = self.accounts.get(account) else {
+            return;
+        };
+        let (done, answer) = permalink_reply();
+        let command = LinkCommand::Permalink { room, row, done };
+        if model.handle.command(Command::Links(command)).is_err() {
+            self.status = Some("Refused: the account has stopped".into());
+            cx.notify();
+            return;
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            let outcome = answer.await;
+            let _updated = this.update(cx, |this, cx| {
+                this.status = Some(match outcome {
+                    Ok(Ok(link)) => {
+                        cx.write_to_clipboard(ClipboardItem::new_string(link));
+                        "Permalink copied".into()
+                    }
+                    Ok(Err(e)) => format!("Refused: {e}").into(),
+                    Err(_gone) => "Refused: the account has stopped".into(),
+                });
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Puts `href` on the clipboard, as `timeline::CopySource` puts a

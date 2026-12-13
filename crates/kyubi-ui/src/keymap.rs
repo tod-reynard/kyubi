@@ -459,6 +459,13 @@ fn rows() -> Vec<Row> {
         crate::workspace::rich_text_actions::ToggleSpoilers::default(),
         TL,
     ));
+    // The selected row's permalink (ui-and-keyboard.md, Default keymap:
+    // TimelineEvent). `standard` reaches it from the palette (D50).
+    rows.push(vim(
+        "shift-y",
+        crate::workspace::link_actions::CopyPermalink,
+        TL,
+    ));
     // A link's question (privacy-and-security.md, Links and permalinks),
     // which the panel's context names `link_asking` while it waits.
     {
@@ -499,19 +506,25 @@ fn rows() -> Vec<Row> {
     }
     // The members view's memberships, filter field and direct rooms
     // (ui-and-keyboard.md, Views): the field pushes `Input` inside
-    // `MembersFilter`. In `standard`, `enter` opens the direct room and the
-    // field's keys are the same; the palette reaches the rest.
+    // `MembersFilter`, and the question before a new direct chat names the
+    // panel's context `chat_asking` while it waits. In `standard`, `enter`
+    // opens the direct room or answers the question, `escape` drops it, and
+    // the field's keys are the same; the palette reaches the rest.
     {
         use crate::workspace::members_actions as members;
         const MEMBERS: &str = "Members && !Input";
+        const OPEN: &str = "Members && !Input && !chat_asking";
+        const ASKING: &str = "Members && chat_asking && !Input";
         const FILTER: &str = "MembersFilter > Input";
         rows.extend([
             vim("]", members::NextMembership, MEMBERS),
             vim("[", members::PrevMembership, MEMBERS),
             vim("/", members::FocusFilter, MEMBERS),
-            both("enter", members::OpenChat, MEMBERS),
-            vim("o", members::OpenChat, MEMBERS),
-            vim("l", members::OpenChat, MEMBERS),
+            both("enter", members::OpenChat, OPEN),
+            vim("o", members::OpenChat, OPEN),
+            vim("l", members::OpenChat, OPEN),
+            both("enter", members::StartDm, ASKING),
+            both("escape", members::CancelStartDm, ASKING),
             both("escape", members::ClearFilter, FILTER),
             both("enter", members::LeaveFilter, FILTER),
         ]);

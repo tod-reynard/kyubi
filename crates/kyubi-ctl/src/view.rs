@@ -526,6 +526,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             selected,
             identity,
             report,
+            chat,
         } => {
             let mut panel = panel
                 .attr("account", account.clone())
@@ -545,6 +546,11 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                     .flag("selected", selected.as_ref() == Some(&member.reference));
                 item.text.clone_from(&member.name);
                 panel = panel.child(item);
+            }
+            if let Some(chat) = chat {
+                panel = panel.child(
+                    Node::new("alertdialog", chat.text.clone()).attr("chat", chat.member.clone()),
+                );
             }
             if let Some(report) = report {
                 panel = panel.child(report_node(report));

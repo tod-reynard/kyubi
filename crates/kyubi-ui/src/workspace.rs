@@ -2011,6 +2011,9 @@ impl Workspace {
                 PanelKind::Thread(..) => "ThreadPanel",
                 PanelKind::ThreadList(..) => "Navigation ThreadList",
                 PanelKind::Event(..) => "EventPanel",
+                PanelKind::Members(..) if self.member_chat_asking(panel.raw()) => {
+                    "Navigation Members chat_asking"
+                }
                 PanelKind::Members(..) => "Navigation Members",
                 PanelKind::Verification(account) => self.verification_key_context(account),
                 PanelKind::Source(..) => source::SOURCE_CONTEXT,
@@ -3418,6 +3421,11 @@ impl Render for Workspace {
                     this.link_cancel(cx);
                 }),
             )
+            .on_action(
+                cx.listener(|this, _: &link_opener::actions::CopyPermalink, w, cx| {
+                    this.copy_permalink(w, cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &pins::actions::ShowPinned, _, cx| {
                 this.toggle_pinned(cx);
             }))
@@ -3540,6 +3548,14 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &members::actions::OpenChat, w, cx| {
                 this.open_member_chat(w, cx);
             }))
+            .on_action(cx.listener(|this, _: &members::actions::StartDm, w, cx| {
+                this.start_member_dm(w, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &members::actions::CancelStartDm, _, cx| {
+                    this.cancel_member_dm(cx);
+                }),
+            )
             .on_action(cx.listener(|this, a: &verification::actions::Open, w, cx| {
                 this.open_verification(a, w, cx);
             }))
