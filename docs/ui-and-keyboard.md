@@ -2108,10 +2108,11 @@ the filter field's `escape` and `enter` are the same, and the palette
 runs the rest.
 
 *Built (2026-12-13):* the selected member's identity. When the selection
-moves to a member, the view asks the panel's account how it trusts that
-member's identity (`MemberIdentityStatus`, a read of the account's own
-store that sends nothing) and shows the answer in a `Status` under the
-list (`.identity`): verified by this account, not verified, no identity
+moves to a member (`j`, `k` or a click's `members::Select`), the view
+asks the panel's account how it trusts that member's identity
+(`MemberIdentityStatus`, a read of the account's own store that sends
+nothing) and shows the answer in a `Status` under the list
+(`.identity`): verified by this account, not verified, no identity
 known, or not read. It is asked again on `r` (`members::Refresh`) and
 when one of the account's verifications moves on. The snapshot's
 `members` model carries it as `identity` (`reading`, `verified`,

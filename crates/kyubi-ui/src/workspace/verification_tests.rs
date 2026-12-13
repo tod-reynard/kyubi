@@ -466,7 +466,7 @@ impl AccountHandle for Identifying {
 /// panel's account when the selection moves to a member, shown one to one
 /// in the snapshot, not asked again while held, and asked again on
 /// `members::Refresh` and when one of the account's verifications moves
-/// on.
+/// on. Selecting by `members::Select` (a click) asks as `j` and `k` do.
 #[gpui::test]
 fn the_selected_members_identity_is_read_through_the_panels_account(cx: &mut TestAppContext) {
     use super::members::actions as members;
@@ -515,4 +515,12 @@ fn the_selected_members_identity_is_read_through_the_panels_account(cx: &mut Tes
     step(&workspace, cx, VerificationStep::Done);
     assert_eq!(asked_now(), [41, 42, 42, 42]);
     assert_eq!(identity(cx), Some("unverified"));
+
+    // `members::Select`, what a click on a member's row dispatches, asks
+    // as `j` and `k` do; the first member's answer was let go when the
+    // selection left them, so it is asked again.
+    cx.dispatch_action(members::Select { member: 41 });
+    cx.run_until_parked();
+    assert_eq!(asked_now(), [41, 42, 42, 42, 41]);
+    assert_eq!(identity(cx), Some("verified"));
 }
