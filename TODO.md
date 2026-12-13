@@ -4588,11 +4588,20 @@ What is left:
       `SessionFetch::unasked`, `SessionFetch::row_seen(plan, cause,
       reason, first_sight)`, which answers a `FetchStep`, and
       `SessionFetch::answered(outcome)`, with `FetchOutcome`, beside
-      `backup_fetch_allowed`, which is unchanged. Left, for the
-      verus-prover: the bodies of `row_seen` and `answered`, which are
-      stubs, against the frozen spec; the three lemmas are stated and
-      their proofs are the prover's where Verus wants one. Left, for
-      the shell, after the proof and after the owner's answer: the
+      `backup_fetch_allowed`, which is unchanged.
+
+      Proved 2026-12-13 by the verus-prover, without a change to the
+      frozen spec (ledger entry "Key-pool policy (the backup re-fetch),
+      verified"). `row_seen` asks `backup_fetch_allowed` (KS-25) and
+      `pool_eligible` (KS-29) and reads the record; `answered` records
+      the outcome of a fetch in flight and leaves any other record as it
+      was. `lemma_ks42_a_row_fetches_at_most_once` rests on KS-30's
+      `lemma_ks30_a_sight_takes_up_an_unseen_row`; the other two lemmas
+      needed no proof. Evidence: the gate on `kyubi-core`
+      (`--no-cheating`, in `just quick`) passes with 3,987 verified
+      and 0 errors, and `just fast`'s Verus API scan passes.
+
+      Left, for the shell, after the owner's answer: the
       account's own asker keeps a `SessionFetch` for each room and
       session in memory, asks `row_seen` at each report of an
       undecryptable row with `SeenRows::sight`'s answer, calls
