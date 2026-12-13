@@ -9,11 +9,12 @@
 //! small keymaps against the rows of the table in ui-and-keyboard.md's
 //! Conflict detection, written here with the standard library's searches,
 //! the severities against that table's two columns, and the situations the
-//! design names.
+//! design names. The chords the OS reserves (KT-20, KT-22) are checked
+//! against the design's five examples, by neither Verus role (D77).
 
 use kyubi_core::keys::{
-    BindingSeen, Finding, FindingKind, Layer, Match, Owner, Probe, Severity, conflict_findings,
-    finding_severity,
+    BindingSeen, Chord, ChordKey, Finding, FindingKind, Layer, Match, Owner, Probe, Severity,
+    System, conflict_findings, finding_severity, first_reserved, reserved_chord,
 };
 
 const LAYERS: [Layer; 4] = [
@@ -478,4 +479,54 @@ fn prefixes_text_and_unhandled_bindings() {
         finding_severity(K::Unhandled, Owner::Shipped),
         Some(Warning)
     );
+}
+
+/// A keystroke of the modifiers named and a key, the function key not
+/// held.
+fn chord(control: bool, alt: bool, platform: bool, key: ChordKey) -> Chord {
+    Chord {
+        control,
+        alt,
+        shift: false,
+        platform,
+        function: false,
+        key,
+    }
+}
+
+/// KT-20 and KT-22, written by neither Verus role (D77) from the row "A
+/// chord the OS reserves" of ui-and-keyboard.md's Conflict detection
+/// table: its five examples, `alt-f4` and `alt-space` on Windows,
+/// `cmd-space` and `cmd-tab` on macOS, and `ctrl-space` for switching the
+/// input method, which the row names for no one system and so for each.
+/// Each is reserved on its system, and a binding that starts with one has
+/// its finding at its first keystroke, whatever follows.
+///
+/// Left out, as Q273 has no answer: every other row of the proposed
+/// tables, whether an example is reserved on the other systems, a
+/// keystroke with one modifier more, a reserved keystroke later in a
+/// sequence, and one table for every Linux desktop. Left for the loader's
+/// call: each keystroke as GPUI parses it, and kyubi's default bindings.
+#[test]
+fn kt20_the_designs_examples_are_reserved() {
+    let examples = [
+        (System::Windows, chord(false, true, false, ChordKey::F(4))),
+        (System::Windows, chord(false, true, false, ChordKey::Space)),
+        (System::MacOs, chord(false, false, true, ChordKey::Space)),
+        (System::MacOs, chord(false, false, true, ChordKey::Tab)),
+        (System::Windows, chord(true, false, false, ChordKey::Space)),
+        (System::MacOs, chord(true, false, false, ChordKey::Space)),
+        (System::Linux, chord(true, false, false, ChordKey::Space)),
+    ];
+    let plain_g = chord(false, false, false, ChordKey::Char('g'));
+    for (os, example) in examples {
+        assert!(reserved_chord(os, example), "{os:?} {example:?}");
+        assert_eq!(first_reserved(os, &[example]), Some(0), "{os:?}");
+        assert_eq!(first_reserved(os, &[example, plain_g]), Some(0), "{os:?}");
+        assert_eq!(first_reserved(os, &[example, example]), Some(0), "{os:?}");
+    }
+    // A binding of no keystrokes has no reserved one.
+    for os in [System::Windows, System::MacOs, System::Linux] {
+        assert_eq!(first_reserved(os, &[]), None, "{os:?}");
+    }
 }

@@ -6,15 +6,17 @@
 //! the `ListState` call for each diff against what eyeball-im's own `apply`
 //! does to a list, the selection's moves and its place after a change
 //! against rules written here apart from their specifications, and the
-//! back-pagination watch over every short run of events. TL-1 to TL-13.
+//! back-pagination watch over every short run of events. TL-1 to TL-13; and
+//! of the paging keys (TL-15 to TL-17) the one case that rests on no reading
+//! of Q272, by neither Verus role (D77).
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use eyeball_im::{Vector, VectorDiff};
 use kyubi_core::key_pool::RowKind;
 use kyubi_core::timeline_list::{
-    ListCall, ListDiff, ListRow, Move, PAGE_THRESHOLD, PageOutcome, PageSeen, PageWatch, Selected,
-    list_call, move_selection, selection_after, selection_place,
+    ListCall, ListDiff, ListRow, Move, PAGE_THRESHOLD, PageMove, PageOutcome, PageSeen, PageWatch,
+    Screen, Selected, list_call, move_selection, page_selection, selection_after, selection_place,
 };
 
 /// A diff as the core takes it: the variant with its places and counts, as
@@ -555,4 +557,60 @@ fn tl11_tl12_tl13_one_request_at_a_time_and_none_past_the_start() {
         }
         runs = longer;
     }
+}
+
+/// TL-15 to TL-17, written by neither Verus role (D77), for the one case
+/// that rests on no reading of Q272: a list with one row the selection may
+/// rest on (KS-35), that row selected. Whether a paging key moves the
+/// selection or scrolls under it, however many rows a page or half a page
+/// counts, whether it wraps, and whatever the rows on screen, there is no
+/// other row for the selection to go to, so it stays on that row, which is
+/// the newest it may rest on. Every list of up to six rows with exactly one
+/// such row, under every key, with the rows on screen unknown and as every
+/// range, empty ones and ones that end past the list included.
+///
+/// Every other case waits on Q272 (what a page counts, the keys moving the
+/// selection, no wrap, an unknown screen, no selection), and an empty list
+/// is what the stub answers.
+#[test]
+fn tl15_to_tl17_a_lone_row_stays_selected_under_every_paging_key() {
+    let mut checked = 0;
+    for rows in row_lists(6) {
+        let places: Vec<usize> = (0..rows.len())
+            .filter(|i| may_rest(rows[*i].kind))
+            .collect();
+        let [place] = places[..] else {
+            continue;
+        };
+        let mut screens = vec![None];
+        for first in 0..=rows.len() + 1 {
+            for end in first..=rows.len() + 1 {
+                screens.push(Some(Screen { first, end }));
+            }
+        }
+        for screen in screens {
+            for step in [
+                PageMove::HalfDown,
+                PageMove::HalfUp,
+                PageMove::Down,
+                PageMove::Up,
+            ] {
+                assert_eq!(
+                    page_selection(&rows, Some(rows[place].key), screen, step),
+                    Some(Selected {
+                        place,
+                        newest: true
+                    }),
+                    "{rows:?} {screen:?} {step:?}"
+                );
+                checked += 1;
+            }
+        }
+    }
+    // Lists of n rows with one that rests: n of them, each under
+    // (n + 2)(n + 3) / 2 + 1 screens and four keys.
+    let want: usize = (1..=6_usize)
+        .map(|n| n * ((n + 2) * (n + 3) / 2 + 1) * 4)
+        .sum();
+    assert_eq!(checked, want);
 }

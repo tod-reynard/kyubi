@@ -10,10 +10,13 @@
 //! mention it belongs to, where the rule of ui-and-keyboard.md ("deleted as
 //! a unit, kept in place by edits around it") is a splice of the cells.
 //! `escape` is checked against the order in the Composer table, over every
-//! way a press can leave the composer's state.
+//! way a press can leave the composer's state. `enter` and `secondary-enter`
+//! (SL-12, SL-13) are checked against the Composer table, by neither Verus
+//! role (D77).
 
 use kyubi_core::composer::{
-    ComposerState, DraftEdit, EditFault, EscapeStep, Mention, edit_mentions, escape_step,
+    CompletionMenu, ComposerState, DraftEdit, EditFault, EnterKey, EnterStep, EscapeStep, Mention,
+    edit_mentions, enter_step, escape_step,
 };
 
 /// A draft as cells: each byte with the number of the mention it is part
@@ -394,4 +397,49 @@ fn four_presses_leave_the_composer() {
         replying: true,
     };
     assert_eq!(presses_at_most(all_open), 4);
+}
+
+/// SL-12 and SL-13, written by neither Verus role (D77) from
+/// ui-and-keyboard.md's Composer table ("send; with `completing`, accept
+/// the completion" for `enter`, "send" for `secondary-enter`) and its row
+/// of what kyubi-core decides ("accept the selected completion while a
+/// completion menu is open, otherwise send; `secondary-enter` always
+/// sends"): both keys with no menu, and with every menu of up to three
+/// entries and every selection, a place past the end included.
+///
+/// Left out, as Q271 has no answer: `enter` on a menu with no selected
+/// entry, and on a menu whose selection is a place past its end, which the
+/// menu does not hold. The design's rule assumes a selected entry.
+#[test]
+fn sl12_enter_accepts_the_selected_completion_and_otherwise_sends() {
+    assert_eq!(enter_step(EnterKey::Enter, None), EnterStep::Send);
+    assert_eq!(enter_step(EnterKey::SecondaryEnter, None), EnterStep::Send);
+    let mut accepted = 0;
+    let mut left_to_q271 = 0;
+    for entries in 0..=3 {
+        let selections = std::iter::once(None).chain((0..=entries + 1).map(Some));
+        for selected in selections {
+            let menu = Some(CompletionMenu { entries, selected });
+            // `secondary-enter` always sends, whatever the menu holds.
+            assert_eq!(
+                enter_step(EnterKey::SecondaryEnter, menu),
+                EnterStep::Send,
+                "{menu:?}"
+            );
+            match selected {
+                Some(entry) if entry < entries => {
+                    assert_eq!(
+                        enter_step(EnterKey::Enter, menu),
+                        EnterStep::Accept { entry },
+                        "{menu:?}"
+                    );
+                    accepted += 1;
+                }
+                // No selected entry the menu holds: Q271.
+                _ => left_to_q271 += 1,
+            }
+        }
+    }
+    // 1 + 2 + 3 selected entries; 3 + 3 + 3 + 3 menus left to Q271.
+    assert_eq!((accepted, left_to_q271), (6, 12));
 }

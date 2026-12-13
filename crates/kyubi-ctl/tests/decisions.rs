@@ -4,15 +4,17 @@
 //! Tests of `kyubi-core::ctl` from the shell
 //! ([verification.md](../../../docs/verification.md#property-tests-in-the-shell)):
 //! which instance a call uses, the `wait` conditions, the open dialogs and
-//! the panel a ref names, CT-1 to CT-10 and CT-12, each against a rule
-//! written here apart from its specification, over every input of a small
-//! universe.
+//! the panel a ref names, CT-1 to CT-10 and CT-12, and fixture login's
+//! matches, CT-13 and CT-14 (written by neither Verus role, D77), each
+//! against a rule written here apart from its specification, over every
+//! input of a small universe.
 
 use kyubi_core::ctl::{
-    AccountSeen, ActionSeen, DiscoveryFile, EnvRoot, FocusRef, FocusSeen, NodeSeen, PanelSeen,
-    RootGiven, RootRefusal, RootSeen, RootSource, ScanChoice, account_in_state, action_available,
-    discovery_choice, find_panel, focus_matches, open_dialogs, revision_reached, root_source,
-    scan_choice, text_contains, text_gone, text_present,
+    AccountSeen, ActionSeen, DiscoveryFile, EnvRoot, FocusRef, FocusSeen, LoginSeen, NodeSeen,
+    PanelSeen, RootGiven, RootRefusal, RootSeen, RootSource, ScanChoice, account_in_state,
+    action_available, discovery_choice, find_panel, focus_matches, login_known, login_made,
+    open_dialogs, revision_reached, root_source, scan_choice, text_contains, text_gone,
+    text_present,
 };
 
 const BOOLS: [bool; 2] = [false, true];
@@ -527,4 +529,121 @@ fn ct12_a_ref_finds_the_panel_of_its_number_and_view() {
     assert_eq!(find_panel(&layout, 1, Some(b"timeline")), None);
     assert_eq!(find_panel(&layout, 3, None), None);
     assert_eq!(find_panel(&[], 1, None), None);
+}
+
+/// The two `acct-id`s and three states the CT-13 and CT-14 tests list
+/// accounts of: every pair of them.
+fn login_alphabet() -> Vec<LoginSeen<'static>> {
+    let ids: [&[u8]; 2] = [b"acct-1", b"acct-2"];
+    let states: [&[u8]; 3] = [b"removed", b"starting", b"syncing"];
+    let mut alphabet = Vec::new();
+    for id in ids {
+        for state in states {
+            alphabet.push(LoginSeen { id, state });
+        }
+    }
+    alphabet
+}
+
+/// CT-13, written by neither Verus role (D77) from testing-and-automation.md
+/// ("a second `fixture login` of the same user ... finds it by the
+/// snapshot's account `id`") and the TODO.md item (the account whose `id` is
+/// the recorded `acct-id` and whose state is not `removed`): every list of up
+/// to three accounts of two `acct-id`s and three states, against the
+/// recorded id, the other id and no record, by the standard library's
+/// search. The search is the one `fixture_login` made before the core had
+/// the rule.
+#[test]
+fn ct13_a_second_login_finds_the_users_account_unless_removed() {
+    let records: [Option<&[u8]>; 3] = [Some(b"acct-1"), Some(b"acct-2"), None];
+    let mut found = 0;
+    for accounts in lists(&login_alphabet(), 3) {
+        for recorded in records {
+            let expected = recorded.and_then(|id| {
+                accounts
+                    .iter()
+                    .position(|account| account.id == id && account.state != b"removed")
+            });
+            found += usize::from(expected.is_some());
+            assert_eq!(
+                login_known(&accounts, recorded),
+                expected,
+                "{recorded:?} {}",
+                accounts.len()
+            );
+        }
+    }
+    assert!(found > 0);
+    // The cases by hand: a removed account of the id is passed over for a
+    // later one, any other state is found, and an id of another length or
+    // case is another id.
+    let removed_then_starting = [
+        LoginSeen {
+            id: b"acct-1",
+            state: b"removed",
+        },
+        LoginSeen {
+            id: b"acct-1",
+            state: b"starting",
+        },
+    ];
+    assert_eq!(
+        login_known(&removed_then_starting, Some(b"acct-1")),
+        Some(1)
+    );
+    assert_eq!(
+        login_known(&removed_then_starting[..1], Some(b"acct-1")),
+        None
+    );
+    assert_eq!(login_known(&removed_then_starting, Some(b"acct-")), None);
+    assert_eq!(login_known(&removed_then_starting, Some(b"ACCT-1")), None);
+    assert_eq!(login_known(&removed_then_starting, Some(b"acct-12")), None);
+    assert_eq!(login_known(&removed_then_starting, None), None);
+    assert_eq!(login_known(&[], Some(b"acct-1")), None);
+}
+
+/// CT-14, written by neither Verus role (D77) from testing-and-automation.md
+/// (`fixture login` "adds a fixture user as a kyubi account ... then waits
+/// until the account syncs") and the TODO.md item (whether the new account
+/// syncs, `state == "syncing"`): the account the request added is the first
+/// past the accounts listed before it, as `fixture_login` read it before the
+/// core had the rule, and the login is made exactly when that account is
+/// listed and syncing. The same lists as CT-13's against every count from 0
+/// to 4.
+#[test]
+fn ct14_the_login_is_made_when_the_new_account_syncs() {
+    let mut made = 0;
+    for accounts in lists(&login_alphabet(), 3) {
+        for before in 0..=4 {
+            let expected = accounts
+                .get(before)
+                .filter(|account| account.state == b"syncing")
+                .map(|_| before);
+            made += usize::from(expected.is_some());
+            assert_eq!(
+                login_made(&accounts, before),
+                expected,
+                "{before} {}",
+                accounts.len()
+            );
+        }
+    }
+    assert!(made > 0);
+    // The cases by hand: a list that has not grown, an account added but
+    // still starting, and an earlier account that syncs, which is not the
+    // new one.
+    let syncing = LoginSeen {
+        id: b"acct-1",
+        state: b"syncing",
+    };
+    let starting = LoginSeen {
+        id: b"acct-2",
+        state: b"starting",
+    };
+    assert_eq!(login_made(&[syncing], 1), None);
+    assert_eq!(login_made(&[syncing, starting], 1), None);
+    assert_eq!(login_made(&[starting, syncing], 1), Some(1));
+    assert_eq!(login_made(&[syncing], 0), Some(0));
+    assert_eq!(login_made(&[], 0), None);
+    assert_eq!(login_made(&[syncing], usize::MAX), None);
 }

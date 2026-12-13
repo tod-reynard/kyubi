@@ -1942,8 +1942,25 @@ What M6 built is under Done. What is left of the rules in
       `kyubi-matrix`'s `tests/timeline_list.rs`, every key on every list
       of up to six rows, every selection and every range of rows on
       screen, against a rule that walks the rows one press of `j` or `k`
-      at a time. Done when the gate passes with the function in it, the
-      panel calls it and the test runs.
+      at a time. Built by plan task 5T3 (2026-12-13), by neither Verus
+      role, for the one case that rests on no reading of
+      [Q272](docs/open-questions.md#for-the-user):
+      `tl15_to_tl17_a_lone_row_stays_selected_under_every_paging_key`,
+      every list of up to six rows with exactly one row the selection
+      may rest on (KS-35), that row selected, under every key, with the
+      rows on screen unknown and as every range (empty ones and ones
+      past the list included): the selection stays on that row, the
+      newest it may rest on. Checked 2026-12-13 against the proved body
+      and against the frozen spec's stub, in a scratch crate on
+      `kyubi-core` and eyeball-im alone: it passes on the one and fails
+      on the other. Waiting on Q272, since the design's whole text is
+      "half a page / a page": every other case of the rule that walks
+      the rows one press of `j` or `k` at a time, which rests on its
+      unconfirmed readings (that the keys move the selection, what a
+      page and half a page count, no wrap, an unknown screen, no
+      selection); an empty list is what the stub answers. Done when the
+      gate passes with the function in it, the panel calls it and the
+      test runs.
 
 - [ ] The composer's `enter`, for the verus-prover, then a shell task,
       and a test by neither Verus role. Specified 2026-12-12 by the
@@ -1972,11 +1989,19 @@ What M6 built is under Done. What is left of the rules in
       sends on a menu with no selected entry
       ([Q271](docs/open-questions.md#for-the-user)).
 
-      Open for a test (D77, written from ui-and-keyboard.md by an agent
-      that has not read `spec_enter_step`): in `kyubi-ui`'s
-      `composer_tests`, both keys with no menu and with every menu of up
-      to three entries and every selection, a place past the end
-      included, against the Composer table's rows. Done when the gate
+      Test by neither Verus role (D77), written by plan task 5T3
+      (2026-12-13) from ui-and-keyboard.md's Composer table and its row
+      of what kyubi-core decides, without reading `spec_enter_step`:
+      `composer_tests::sl12_enter_accepts_the_selected_completion_and_otherwise_sends`,
+      both keys with no menu and with every menu of up to three entries
+      and every selection, a place past the end included;
+      `secondary-enter` sends on every one, and `enter` accepts each
+      selected entry the menu holds. Checked 2026-12-13 against the
+      proved body and against the frozen spec's stub, in a scratch crate
+      on `kyubi-core` alone: it passes on the one and fails on the
+      other. Left out until [Q271](docs/open-questions.md#for-the-user)
+      is answered: `enter` on a menu with no selected entry and on one
+      whose selection is past its end (twelve menus). Done when the gate
       passes with the function in it, the composer calls it and the test
       runs.
 
@@ -2149,8 +2174,22 @@ What M6 built is under Done. What is left of the rules in
       `kyubi-ui`, each row as a keystroke GPUI parses, on its system and
       on the two others; the five examples; every default binding of
       kyubi's on every system, none reserved; and each row with one
-      modifier more. Done when the gate passes with the functions in
-      it, the loader calls them and the test runs.
+      modifier more. Written by plan task 5T3 (2026-12-13), by neither
+      Verus role:
+      `conflict_tests::kt20_the_designs_examples_are_reserved`, the
+      design's five examples, each reserved on its system (`ctrl-space`,
+      which the row names for no one system, on each), and a binding
+      that starts with one found at its first keystroke whatever
+      follows. Checked 2026-12-13 against the proved body and against
+      the frozen spec's stub, in a scratch crate on `kyubi-core` alone:
+      it passes on the one and fails on the other. Left until
+      [Q273](docs/open-questions.md#for-the-user) is answered: the other
+      rows, the examples on the other systems, a row with one modifier
+      more, a reserved keystroke later in a sequence and the one Linux
+      table. Left for the loader's call: each keystroke as GPUI parses
+      it, and kyubi's default bindings on every system. Done when the
+      gate passes with the functions in it, the loader calls them and
+      the test runs.
 
 - [ ] Verified islands in the shell crates (D18): timeline merging and
       local-echo reconciliation, the SOCKS handshake in `kyubi-tor` (the
@@ -2945,16 +2984,22 @@ What M6 built is under Done. What is left of the rules in
       the number of accounts of the snapshot `login_known` was asked of,
       as "When `fixture login` asks" says there; its own comparisons go.
 
-      Open, by neither Verus role
+      Done by plan task 5T3 (2026-12-13), by neither Verus role
       ([D77](docs/architecture.md#decision-records)): the independent
       test in `kyubi-ctl`'s `tests/decisions.rs`, its expected values
       written from
-      [testing-and-automation.md](docs/testing-and-automation.md#test-account-control)
-      and this item and not from the specification functions: every list
-      of up to three accounts of two `acct-id`s and the states
-      `removed`, `starting` and `syncing`, against the recorded id, the
-      other id and no record, by a search of the standard library; and
-      the same lists against every count from 0 to 4 for `login_made`.
+      [testing-and-automation.md](docs/testing-and-automation.md#test-account-control),
+      this item and the comparisons `fixture_login` makes today, and not
+      from the specification functions:
+      `ct13_a_second_login_finds_the_users_account_unless_removed`,
+      every list of up to three accounts of two `acct-id`s and the
+      states `removed`, `starting` and `syncing`, against the recorded
+      id, the other id and no record, by a search of the standard
+      library; and `ct14_the_login_is_made_when_the_new_account_syncs`,
+      the same lists against every count from 0 to 4; each with cases by
+      hand. Checked 2026-12-13 against the proved body and against the
+      frozen spec's stub, in a scratch crate on `kyubi-core` alone: it
+      passes on the one and fails on the other.
 
 - [ ] CodeQL advanced setup's first runs
       ([testing-and-automation.md](docs/testing-and-automation.md#ci-matrix)).
@@ -3884,14 +3929,19 @@ What is left:
       every step, as "When the view asks" says there; its own search for
       the key goes.
 
-      Open, by neither Verus role
+      Done by plan task 5T3 (2026-12-13), by neither Verus role
       ([D77](docs/architecture.md#decision-records)): the independent
       test in `kyubi-ui`'s `member_order_tests`, its expected values
-      written from
-      [ui-and-keyboard.md](docs/ui-and-keyboard.md#views) and this item
-      and not from the specification functions: every list of up to four
-      keys out of three against every selection, by a search of the
-      standard library.
+      written from [ui-and-keyboard.md](docs/ui-and-keyboard.md#views),
+      this item and the answer to Q250 and not from the specification
+      functions: `mb8_the_selection_stays_on_its_member_or_is_dropped`,
+      every list of up to four keys out of three against no selection,
+      each key and a key never listed, by the standard library's search
+      (a list that holds a key twice, which the view never draws, is
+      checked only for a place that holds the key), and
+      `mb8_the_designs_cases`. Checked 2026-12-13 against the proved
+      body and against the frozen spec's stub, in a scratch crate on
+      `kyubi-core` alone: it passes on the one and fails on the other.
 
 - [ ] Reporting: the rest of the module
   ([Reporting](docs/features-and-mscs.md#reporting)). Built 2026-12-03:
@@ -4502,13 +4552,29 @@ What is left:
       window's profile (LT-48); the call hands none. No unconfirmed
       reading is built in by the call beyond those Q251 confirmed.
 
-      Open, by neither Verus role
+      Done by plan task 5T3 (2026-12-13), by neither Verus role
       ([D77](docs/architecture.md#decision-records)): the independent
-      test in `kyubi-ui`'s layout tests, its expected arrangements
-      written from
+      test in `kyubi-ui`'s layout tests, `tests/layout/background.rs`,
+      its expected arrangements written from
       [ui-and-keyboard.md](docs/ui-and-keyboard.md#where-an-open-lands),
-      [accounts-and-crypto.md](docs/accounts-and-crypto.md#verification)
-      and this item and not from the specification functions.
+      [accounts-and-crypto.md](docs/accounts-and-crypto.md#verification),
+      this item and the answer to Q251, not from the specification
+      functions: hand-drawn workspaces for each case of LT-47 (the tab
+      after the active one of the focused group, the centre's most
+      recent group with focus in a dock, a zoom, a start panel out of
+      focus replaced, a focused one refusing, an open context left as it
+      is, the open as an undo step and an open after an undo emptying
+      the redo stack); LT-52 in a workspace of each profile with the
+      test's own rows; and sixty random runs of a user's edits with a
+      background open after each, which leaves focus, the focused panel,
+      the zoom and the focus history (every group's `previous_group`) as
+      they were and lands where the test's own record of focus says.
+      Checked 2026-12-13 against the proved body and against the frozen
+      spec's stub, in a scratch crate on `kyubi-core` alone: it passes
+      on the one and fails on the other. Left out, as neither the design
+      nor the item says them: which refusal wins when two apply, an open
+      of a start panel's facts, a spent panel counter, and the links
+      that named a replaced start panel.
 
 - [ ] The per-row backup fetch of `encryption.backup_download =
       once-and-per-message` (KS-25,

@@ -11,7 +11,7 @@
 
 use std::cmp::Reverse;
 
-use kyubi_core::members::{MemberSeen, member_order};
+use kyubi_core::members::{MemberSeen, member_order, selection_after};
 
 fn member(creator: bool, power: i64, name: &[u32]) -> MemberSeen {
     MemberSeen {
@@ -160,4 +160,87 @@ fn a_filter_keeps_the_order() {
             .collect();
         assert_eq!(member_order(&members, filter), kept, "{filter:?}");
     }
+}
+
+/// Every list of up to `max` keys out of `keys`, the empty one first.
+fn key_lists(keys: &[u64], max: usize) -> Vec<Vec<u64>> {
+    let mut all: Vec<Vec<u64>> = vec![Vec::new()];
+    let mut last: Vec<Vec<u64>> = vec![Vec::new()];
+    for _ in 0..max {
+        let mut next = Vec::new();
+        for list in &last {
+            for key in keys {
+                let mut longer = list.clone();
+                longer.push(*key);
+                next.push(longer);
+            }
+        }
+        all.extend(next.iter().cloned());
+        last = next;
+    }
+    all
+}
+
+/// MB-8, written by neither Verus role (D77) from ui-and-keyboard.md's
+/// members view ("the selection stays on its member while the list changes
+/// and is dropped when the member is no longer listed") and the owner's
+/// answer to Q250 (nothing else is selected in its stead): every list of up
+/// to four keys out of three against no selection, each of the three keys
+/// and a key never listed, by the standard library's search. A member's key
+/// is the actor's interned key, one per member, so a list that holds a key
+/// twice is not one the view draws; for those lists the answer is only
+/// checked to be a place that holds the selected key.
+#[test]
+fn mb8_the_selection_stays_on_its_member_or_is_dropped() {
+    let selections = [None, Some(1), Some(2), Some(3), Some(4)];
+    let mut found = 0;
+    for listed in key_lists(&[1, 2, 3], 4) {
+        let unique = listed
+            .iter()
+            .enumerate()
+            .all(|(at, key)| !listed[..at].contains(key));
+        for selected in selections {
+            let answer = selection_after(&listed, selected);
+            let Some(key) = selected else {
+                assert_eq!(answer, None, "{listed:?}: nothing selected stays so");
+                continue;
+            };
+            let place = listed.iter().position(|&listed_key| listed_key == key);
+            match (place, answer) {
+                (None, answer) => {
+                    assert_eq!(answer, None, "{listed:?} {key}: dropped");
+                }
+                (Some(place), Some(at)) => {
+                    found += 1;
+                    assert_eq!(listed.get(at), Some(&key), "{listed:?} {key}");
+                    if unique {
+                        assert_eq!(at, place, "{listed:?} {key}");
+                    }
+                }
+                (Some(_), None) => panic!("{listed:?} {key}: a listed member lost"),
+            }
+        }
+    }
+    // 121 lists, each key a list holds selected once: 3 + 15 + 57 + 195.
+    assert_eq!(found, 270);
+}
+
+/// MB-8's situations from the design: a new list that moves the member,
+/// another membership or a filter that hides it, and a filter cleared
+/// after it dropped the selection, which does not bring it back (Q250 (2)).
+#[test]
+fn mb8_the_designs_cases() {
+    // The member moves: the selection follows it to its new place.
+    assert_eq!(selection_after(&[3, 7, 5], Some(7)), Some(1));
+    assert_eq!(selection_after(&[5, 9, 3, 7], Some(7)), Some(3));
+    assert_eq!(selection_after(&[7], Some(7)), Some(0));
+    // A filter or another membership hides it: nothing is selected, not a
+    // neighbour and not the first member.
+    assert_eq!(selection_after(&[3, 5], Some(7)), None);
+    assert_eq!(selection_after(&[], Some(7)), None);
+    // The filter cleared: the view asks with what it holds, nothing.
+    assert_eq!(selection_after(&[3, 7, 5], None), None);
+    // The key's whole value counts, the largest included.
+    assert_eq!(selection_after(&[0, u64::MAX], Some(u64::MAX)), Some(1));
+    assert_eq!(selection_after(&[u64::MAX - 1], Some(u64::MAX)), None);
 }
