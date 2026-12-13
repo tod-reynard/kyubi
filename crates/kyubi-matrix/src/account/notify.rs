@@ -16,9 +16,9 @@
 //! sender as identities interned for the whole profile ([`ProfileIds`]),
 //! the users of the profile's local accounts, and the settings resolved for
 //! the event's (account, room) through the room-scope lookups (D54). For a
-//! reply in a thread, where the threads module is active, it adds the
-//! room's `threads.notify` and the thread's subscription from the local
-//! store. Nothing here decides whether a notification is shown or what it
+//! reply in a thread, where the threads module is active in the event's
+//! room, it adds the room's `threads.notify` and the thread's subscription
+//! from the local store. Nothing here decides whether a notification is shown or what it
 //! says: the UI's notifier asks `kyubi_core::notify::decide_notification`.
 //!
 //! What the task decides on the way is the core's too (NT-10 to NT-16). It
@@ -30,7 +30,10 @@
 //! off the wall clock once (D65, D69). It passes the room's encryption
 //! state to `counts_as_encrypted`, what reading each setting gave to
 //! `settings_as_read`, and whether the event is a reply in a thread, with
-//! what it knows of the threads module's activity, to `thread_rules_apply`.
+//! the threads module's activity, to `thread_rules_apply`: the gate's
+//! answer for the event's room where a panel shows the room and the gate
+//! has resolved it, and the account's answer, which stands in otherwise
+//! ([`ThreadsActive`]).
 //!
 //! An event that no sync of the account delivered is not reported, and
 //! nothing is requested: every fact is read from local state.
@@ -199,15 +202,17 @@ pub struct NotifyFacts {
     pub push_notify: bool,
     /// Whether they highlight the event.
     pub push_highlight: bool,
-    /// For a reply in a thread, where the threads module is active, what
-    /// the thread rules read.
+    /// For a reply in a thread, where the threads module is active in the
+    /// event's room, what the thread rules read.
     pub thread: Option<ThreadReply>,
     /// The sender's display name, or the user ID where there is none.
     pub sender_name: String,
     /// The message text; empty for an event that carries none.
     pub body: String,
-    /// The settings resolved for the event's (account, room). The account's
-    /// mute and do-not-disturb have no state yet and are `false`.
+    /// The settings resolved for the event's (account, room), with the
+    /// account's mute (`notifications.muted`, D66). Do-not-disturb is
+    /// `false` here: the window's notifier, which keeps it, passes the
+    /// core's `dnd_holds` in its place (NT-17).
     pub settings: NotifySettings,
     /// The users of the profile's local accounts.
     pub own: Vec<u64>,
@@ -225,22 +230,66 @@ impl std::fmt::Debug for NotifyFacts {
     }
 }
 
-/// Whether the threads module is active for the account, which the threads
-/// path sets from the module's account-level resolution
-/// (`ThreadCommand::HideThreaded`).
-#[derive(Clone, Debug, Default)]
-pub struct ThreadsActive(Arc<AtomicBool>);
+/// Whether the threads module is active, as the gate answered it: for the
+/// account, which the threads path sets from the module's account-level
+/// resolution (`ThreadCommand::HideThreaded`), and for each room the gate
+/// has resolved, which it sets from the module's room resolution and
+/// drops when no panel shows the room any more
+/// (`ThreadCommand::RoomActive`). `Debug` prints how many rooms it holds.
+#[derive(Clone, Default)]
+pub struct ThreadsActive(Arc<ThreadsInner>);
+
+#[derive(Default)]
+struct ThreadsInner {
+    account: AtomicBool,
+    rooms: Mutex<HashMap<RoomKey, bool>>,
+}
+
+impl std::fmt::Debug for ThreadsActive {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ThreadsActive")
+            .field("account", &self.get())
+            .field("rooms", &self.rooms().len())
+            .finish()
+    }
+}
 
 impl ThreadsActive {
-    /// Sets it.
-    pub fn set(&self, active: bool) {
-        self.0.store(active, Ordering::Relaxed);
+    fn rooms(&self) -> std::sync::MutexGuard<'_, HashMap<RoomKey, bool>> {
+        self.0
+            .rooms
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Reads it.
+    /// Sets the account's answer.
+    pub fn set(&self, active: bool) {
+        self.0.account.store(active, Ordering::Relaxed);
+    }
+
+    /// Reads the account's answer.
     #[must_use]
     pub fn get(&self) -> bool {
-        self.0.load(Ordering::Relaxed)
+        self.0.account.load(Ordering::Relaxed)
+    }
+
+    /// Sets the gate's answer for `room`, or drops it with `None`.
+    pub fn set_room(&self, room: RoomKey, active: Option<bool>) {
+        let mut rooms = self.rooms();
+        match active {
+            Some(active) => {
+                rooms.insert(room, active);
+            }
+            None => {
+                rooms.remove(&room);
+            }
+        }
+    }
+
+    /// The gate's answer for `room`, or `None` where it holds none.
+    #[must_use]
+    pub fn room(&self, room: RoomKey) -> Option<bool> {
+        self.rooms().get(&room).copied()
     }
 }
 
@@ -573,9 +622,9 @@ async fn facts(watch: &Watch, notification: &Notification, room: &Room) -> Optio
     // The settings, from what reading each gave, are the core's answer
     // (NT-12): none where a read failed, and then nothing is reported. The
     // account's mute is `notifications.muted` (D66), and what reading it
-    // gave counts as is the core's too (NT-20). Its separate
-    // do-not-disturb input has no state (the toggle is the session layer of
-    // `notifications.enabled`).
+    // gave counts as is the core's too (NT-20). The actor has no state of
+    // "do not disturb" and passes `false`: the window's notifier asks the
+    // core's `dnd_holds` (NT-17).
     let Some(AsRead {
         settings,
         threads_notify: mode,
@@ -591,10 +640,15 @@ async fn facts(watch: &Watch, notification: &Notification, room: &Room) -> Optio
         );
         return None;
     };
+    let key = watch.keys.room(room.room_id());
     // Whether the event is put to the thread rules is the core's answer
-    // (NT-13). The gate's answer for the room does not reach the actor, so
-    // none is passed, beside the threads module's answer for the account.
-    let applies = thread_rules_apply(read.thread_root.is_some(), None, watch.threads.get());
+    // (NT-13), from the gate's answer for the room where it holds one and
+    // the threads module's answer for the account.
+    let applies = thread_rules_apply(
+        read.thread_root.is_some(),
+        watch.threads.room(key),
+        watch.threads.get(),
+    );
     let thread = match &read.thread_root {
         Some(root) if applies => Some(ThreadReply {
             mode,
@@ -607,7 +661,7 @@ async fn facts(watch: &Watch, notification: &Notification, room: &Room) -> Optio
         _ => read.sender.to_string(),
     };
     Some(NotifyFacts {
-        room: watch.keys.room(room.room_id()),
+        room: key,
         event: watch.ids.event(&read.event),
         sender: watch.ids.user(&read.sender),
         encrypted,

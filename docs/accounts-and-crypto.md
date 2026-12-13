@@ -907,11 +907,17 @@ built yet ([TODO.md](../TODO.md), desktop notifications).
 timed since 2026-12-07, ended by a process-wide timer when the core's
 `dnd_holds` says it no longer holds, NT-17), and the window title
 showing the core's `badge_total` over each account's unread highlights.
-GPUI has no taskbar badge, and mute has no setting yet
-([Q148](open-questions.md#for-the-user)). *Built (2026-12-05):* nothing
-that an account's first sync of a session delivers is reported, so the
-backlog of that sync does not notify (NT-10 of
-[verification.md](verification.md#10-notification-decision)). Later
+*Built (2026-12-13):* the notification path asks `dnd_holds` rather than
+trusting the toggle alone. The window's notifier passes its answer as
+the core's `do_not_disturb`, and the loop that serves the actors'
+settings lookups ends a timed one whose minutes are over before it
+resolves anything, so an event that arrives after the end is not
+silenced while the timer waits for its next tick. Each window's status
+line says when a timed one has ended. GPUI has no taskbar badge, and
+mute has no setting yet ([Q148](open-questions.md#for-the-user)).
+*Built (2026-12-05):* nothing that an account's first sync of a session
+delivers is reported, so the backlog of that sync does not notify (NT-10
+of [verification.md](verification.md#10-notification-decision)). Later
 responses can still bring old events of rooms the session had not seen.
 *Built (2026-12-06, [D65][dr]):* an event whose `origin_server_ts` is
 older than the session's start is not reported either (NT-16), which

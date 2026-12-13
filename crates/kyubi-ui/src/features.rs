@@ -338,12 +338,15 @@ impl FeatureState {
     /// lists the (account index, room) of every open timeline panel, and
     /// `handle` gives an account's handle by index. A stopped room's facts,
     /// resolutions and claim set are dropped, so nothing evaluates it
-    /// again; opening it again starts over.
+    /// again; opening it again starts over. Where the room had resolutions,
+    /// every module's `on_room_dropped` hook hears that they are gone.
     pub fn keep_rooms(
         &mut self,
         shown: &[(usize, RoomKey)],
         handle: &dyn Fn(usize) -> Option<Arc<dyn AccountHandle>>,
+        cx: &mut App,
     ) {
+        let modules = modules(cx);
         for (index, gate) in self.accounts.iter_mut().enumerate() {
             let open: BTreeSet<RoomKey> = gate
                 .watched
@@ -362,7 +365,15 @@ impl FeatureState {
                 }
                 gate.rooms.remove(&room);
                 gate.room_settings.remove(&room);
-                gate.room.remove(&room);
+                if gate.room.remove(&room).is_some()
+                    && let (Some(modules), Some(handle)) = (&modules, handle(index))
+                {
+                    for entry in modules.modules() {
+                        if let Some(hooks) = entry.module.account_hooks() {
+                            hooks.on_room_dropped(handle.as_ref(), room, cx);
+                        }
+                    }
+                }
                 gate.claims.remove(&room);
             }
         }

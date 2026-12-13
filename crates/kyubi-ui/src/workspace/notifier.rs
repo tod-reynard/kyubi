@@ -31,11 +31,16 @@
 //! describes: while it is set the setting reads off for every context, so
 //! the core answers `Silent(Disabled)`. One with `minutes` is timed:
 //! whether it still holds is the core's `dnd_holds` (NT-17), asked by the
-//! toggle, the snapshot and a process-wide task that asks again every
-//! [`DND_TICK`] and ends the session toggle once it no longer holds. Its
-//! times are milliseconds on GPUI's executor clock, which never runs
-//! backwards and which tests move. The window title shows the core's
-//! `badge_total` over the window's accounts.
+//! toggle, the snapshot, the notifier, which passes the answer as the
+//! core's `do_not_disturb`, and [`end_if_over`], which ends the session
+//! toggle once it no longer holds. That is asked every [`DND_TICK`] by a
+//! process-wide task and, before it resolves anything, by the loop that
+//! serves the actors' room-scope lookups, so an event that arrives after
+//! the end is read with the toggle ended. Each window's status line says
+//! when a timed one has ended. Its times are milliseconds on GPUI's
+//! executor clock, which never runs backwards and which tests move. The
+//! window title shows the core's `badge_total` over the window's
+//! accounts.
 //!
 //! What it posts goes out through `crate::notify::post`, which an
 //! automation session withholds from the operating system and counts.
@@ -43,7 +48,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use gpui::{App, Context, Global, SharedString, SystemNotification, Task, Window};
+use gpui::{App, Context, Global, SharedString, Subscription, SystemNotification, Task, Window};
 use kyubi_core::layout::{AcctRef, OpenKind};
 use kyubi_core::notify::{AccountCounts, DoNotDisturb, badge_total, dnd_holds};
 use kyubi_core::notify::{EventFacts, NotifyAnswer, Shown, decide_notification, posted_text};
@@ -104,11 +109,14 @@ impl Notifier {
             // With none the core names no room (NT-22).
             room_name: "",
         };
-        let notification =
-            match decide_notification(&event, facts.settings, &facts.own, &self.shown) {
-                NotifyAnswer::Silent(_) => return None,
-                NotifyAnswer::Show(n) | NotifyAnswer::Merge(n) => n,
-            };
+        // Whether "do not disturb" holds now is the core's `dnd_holds`
+        // (NT-17); the actor has no clock of it and passed `false`.
+        let mut settings = facts.settings;
+        settings.do_not_disturb = do_not_disturb(cx);
+        let notification = match decide_notification(&event, settings, &facts.own, &self.shown) {
+            NotifyAnswer::Silent(_) => return None,
+            NotifyAnswer::Show(n) | NotifyAnswer::Merge(n) => n,
+        };
         let opens = index_of(notification.opens.account)?;
         // The label the window has for each account named, in order: which
         // of them the title shows, and the title and the body, are the
@@ -167,6 +175,9 @@ pub(crate) struct DndState {
     origin: Option<Instant>,
     /// The task that ends a timed one.
     timer: Option<Task<()>>,
+    /// How many timed ones have ended by themselves, and the minutes of
+    /// the latest: each window's status line says so once.
+    ended: (u64, u64),
 }
 
 impl Global for DndState {}
@@ -214,20 +225,52 @@ pub(super) fn do_not_disturb(cx: &App) -> bool {
 
 /// Ends the session toggle of a timed "do not disturb" that no longer
 /// holds (NT-17). Returns whether no timed one is left to watch.
-pub(crate) fn end_if_over(cx: &mut App) -> bool {
+pub fn end_if_over(cx: &mut App) -> bool {
     let set = cx.try_global::<DndState>().and_then(|s| s.set);
-    if !matches!(set, Some(DoNotDisturb::Timed { .. })) {
+    let Some(DoNotDisturb::Timed { minutes, .. }) = set else {
         return true;
-    }
+    };
     if do_not_disturb(cx) {
         return false;
     }
     if cx.has_global::<SettingsGlobal>() {
         cx.global_mut::<SettingsGlobal>().0.clear_session(ENABLED);
     }
-    cx.default_global::<DndState>().set = None;
+    let state = cx.default_global::<DndState>();
+    state.set = None;
+    state.ended = (state.ended.0.wrapping_add(1), minutes);
     cx.refresh_windows();
     true
+}
+
+/// How many timed "do not disturb"s have ended by themselves, and the
+/// minutes of the latest.
+fn ended(cx: &App) -> (u64, u64) {
+    cx.try_global::<DndState>().map_or((0, 0), |s| s.ended)
+}
+
+/// Puts the end of a timed "do not disturb" in the window's status line,
+/// once for each that ends after the window opened.
+pub(super) fn observe_dnd_end(cx: &mut Context<'_, Workspace>) -> Subscription {
+    let mut seen = ended(cx).0;
+    cx.observe_global::<DndState>(move |ws, cx| {
+        let (count, minutes) = ended(cx);
+        if count == seen {
+            return;
+        }
+        seen = count;
+        ws.notice = Some(format!("Do not disturb: ended after {minutes} min").into());
+        ws.data_revision += 1;
+        cx.notify();
+    })
+}
+
+/// Drops the task that ends a timed "do not disturb", for a test of what
+/// happens between its end and the task's next tick: GPUI's test clock
+/// runs a timer that comes due while it advances.
+#[cfg(test)]
+pub(super) fn stop_dnd_timer(cx: &mut App) {
+    cx.default_global::<DndState>().timer = None;
 }
 
 /// Starts the task that ends a timed "do not disturb", replacing any

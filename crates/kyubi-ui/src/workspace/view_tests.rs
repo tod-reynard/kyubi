@@ -1077,6 +1077,135 @@ fn a_timed_do_not_disturb_ends_by_itself(cx: &mut TestAppContext) {
     let _clean = std::fs::remove_dir_all(&dir);
 }
 
+/// The notification path asks the core's `dnd_holds` (NT-17), not the
+/// session toggle: while a timed "do not disturb" holds, the notifier
+/// passes it as `do_not_disturb` and posts nothing for an event whose
+/// settings read on; once its minute is over, before the process's timer
+/// has ticked (the test drops the timer), the toggle is still set, and `end_dnd_if_over`, which the
+/// loop serving the actors' settings lookups calls before each lookup,
+/// ends it, so `notifications.enabled` reads on again; the status line
+/// says that it ended; and the same event posts.
+#[gpui::test]
+fn a_timed_do_not_disturb_ends_before_a_lookup_and_says_so(cx: &mut TestAppContext) {
+    use std::time::Duration;
+
+    use kyubi_core::notify::{ContentLevel, NotifySettings};
+    use kyubi_matrix::account::notify::NotifyFacts;
+    use kyubi_settings::schema::FileFormat;
+    use kyubi_settings::store::{Options, Settings};
+
+    use super::notifier::{do_not_disturb, stop_dnd_timer};
+    use crate::settings::SettingsGlobal;
+
+    let dir = std::env::temp_dir().join(format!("kyubi-dnd-lookup-{}", std::process::id()));
+    let _clean = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("the config directory");
+    std::fs::write(dir.join("settings.jsonc"), "{}").expect("the user file");
+    let settings = Settings::load(Options {
+        config: dir.clone(),
+        machine_policy: None,
+        env: kyubi_core::network::EnvFindings {
+            whonix_workstation_file: false,
+            whonix_marker_file: false,
+            tails_version_file: false,
+            tor_socks_vars: false,
+        },
+        new_file_format: FileFormat::Jsonc,
+    })
+    .expect("the settings load");
+    cx.update(|cx| {
+        cx.set_global(SettingsGlobal(settings));
+        crate::notify::init(cx, crate::notify::Delivery::Withheld);
+    });
+    let handle: Arc<dyn AccountHandle> = Arc::new(Joined {
+        acct: AcctId::new_random(),
+        rooms: Vec::new(),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    let holds = |cx: &mut VisualTestContext| cx.update(|_, cx| do_not_disturb(cx));
+    let toggled = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            cx.global::<SettingsGlobal>()
+                .0
+                .session_toggle("notifications.enabled")
+                .is_some()
+        })
+    };
+    let enabled = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            cx.global::<SettingsGlobal>()
+                .0
+                .stack(&kyubi_settings::store::Context::Window { profile: "default" })
+                .and_then(|stack| stack.group::<kyubi_settings::groups::Notifications>())
+                .map(|group| group.enabled)
+                .ok()
+        })
+    };
+    // An event whose settings the actor read with notifications on.
+    let facts = |event: u64| NotifyFacts {
+        room: RoomKey(1),
+        event,
+        sender: 500,
+        encrypted: false,
+        push_notify: true,
+        push_highlight: false,
+        thread: None,
+        sender_name: "a sender".to_owned(),
+        body: "a message".to_owned(),
+        settings: NotifySettings {
+            enabled: true,
+            content: ContentLevel::Generic,
+            images: false,
+            show_account: true,
+            from_own_accounts: false,
+            encrypted_text: false,
+            show_room: false,
+            muted: false,
+            do_not_disturb: false,
+        },
+        own: vec![900],
+    };
+    let label = |_: usize| Some("Account 1".to_owned());
+    let post = |cx: &mut VisualTestContext, event: u64| {
+        workspace.update(cx, |ws, cx| {
+            ws.notifier.post(1, 0, &facts(event), &label, cx).is_some()
+        })
+    };
+
+    workspace.update(cx, |ws, cx| ws.toggle_do_not_disturb(Some(1), cx));
+    assert!(holds(cx) && toggled(cx), "on for a minute");
+    assert!(!post(cx, 1), "nothing is posted while it holds");
+
+    // The test clock runs a timer that comes due while it advances, so the
+    // timer goes: what follows is the time before its next tick.
+    cx.update(|_, cx| stop_dnd_timer(cx));
+    cx.executor().advance_clock(Duration::from_secs(61));
+    assert!(!holds(cx), "past its minute it no longer holds");
+    assert!(toggled(cx), "the timer has not ticked yet");
+    assert_eq!(enabled(cx), Some(false), "the toggle still reads off");
+    assert!(
+        cx.update(|_, cx| super::end_dnd_if_over(cx)),
+        "none left to watch"
+    );
+    assert!(!toggled(cx), "the lookup's call ended the toggle");
+    assert_eq!(enabled(cx), Some(true), "and notifications read on again");
+    let notice = cx.update(|_, cx| workspace.read(cx).notice.clone());
+    assert_eq!(
+        notice.as_deref(),
+        Some("Do not disturb: ended after 1 min"),
+        "the status line says so"
+    );
+    assert!(post(cx, 2), "and the event is shown");
+    cx.run_until_parked();
+    assert_eq!(
+        cx.update(|_, cx| workspace.read(cx).notice.clone())
+            .as_deref(),
+        Some("Do not disturb: ended after 1 min"),
+        "the timer's tick ends nothing more"
+    );
+    let _clean = std::fs::remove_dir_all(&dir);
+}
+
 /// An actor that takes every report; the test hands the members view its
 /// room's members (`members_two`).
 struct Membered {

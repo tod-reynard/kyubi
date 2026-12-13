@@ -1153,16 +1153,26 @@ mod facts {
         route: Option<RoomSettingsLookups>,
         states: impl Stream<Item = ListState> + Send + 'static,
     ) -> (Client, mpsc::UnboundedReceiver<AccountEvent>) {
-        account_from(server, ids, route, states, Some(0)).await
+        account_from(
+            server,
+            ids,
+            route,
+            states,
+            Some(0),
+            ThreadsActive::default(),
+        )
+        .await
     }
 
-    /// [`account`], for a session that started at `started`.
+    /// [`account`], for a session that started at `started`, with the
+    /// threads module's answers in `threads`.
     async fn account_from(
         server: &MatrixMockServer,
         ids: &ProfileIds,
         route: Option<RoomSettingsLookups>,
         states: impl Stream<Item = ListState> + Send + 'static,
         started: Option<u64>,
+        threads: ThreadsActive,
     ) -> (Client, mpsc::UnboundedReceiver<AccountEvent>) {
         let client = server.client_builder().build().await;
         let (events, rx) = mpsc::unbounded_channel();
@@ -1173,7 +1183,7 @@ mod facts {
                 keys: Keys::default(),
                 ids: ids.clone(),
                 lookups: route,
-                threads: ThreadsActive::default(),
+                threads,
                 events,
             },
             states,
@@ -1215,7 +1225,9 @@ mod facts {
             (None, false),
         ] {
             let server = MatrixMockServer::new().await;
-            let (client, mut rx) = account_from(&server, &ids, None, synced(), started).await;
+            let threads = ThreadsActive::default();
+            let (client, mut rx) =
+                account_from(&server, &ids, None, synced(), started, threads).await;
             server
                 .sync_room(
                     &client,
@@ -1402,6 +1414,77 @@ mod facts {
         let other = ProfileIds::default();
         assert_eq!(other.own(), Vec::<u64>::new());
         assert_eq!(seen_a.own, ids.own());
+    }
+
+    /// A reply in thread `root` of the test's room.
+    fn thread_reply(id: &str, root: &str, body: &str) -> Raw<AnySyncTimelineEvent> {
+        serde_json::from_value(json!({
+            "type": "m.room.message",
+            "event_id": id,
+            "sender": SENDER,
+            "origin_server_ts": 1_000,
+            "content": {
+                "msgtype": "m.text",
+                "body": body,
+                "m.relates_to": {
+                    "rel_type": "m.thread",
+                    "event_id": root,
+                    "is_falling_back": true,
+                    "m.in_reply_to": { "event_id": root },
+                },
+            },
+        }))
+        .expect("a raw event")
+    }
+
+    /// NT-13 in the actor: a reply in a thread is put to the thread rules
+    /// by the gate's answer for its room where the account holds one, and
+    /// by the account's answer where it holds none, as after the gate
+    /// dropped the room's answer.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_rooms_answer_decides_where_it_is_known() {
+        let ids = ProfileIds::default();
+        // (the room's answer, the account's answer, put to the rules)
+        let cases = [
+            (Some(true), false, true),
+            (Some(false), true, false),
+            (None, true, true),
+            (None, false, false),
+        ];
+        for (at, (room_active, account_active, applies)) in cases.into_iter().enumerate() {
+            let server = MatrixMockServer::new().await;
+            let threads = ThreadsActive::default();
+            threads.set(account_active);
+            let keys_room = kyubi_matrix::account::rows::RoomKey(1);
+            // The task's interner gives the test's only room the first key.
+            threads.set_room(keys_room, Some(!applies));
+            threads.set_room(keys_room, room_active);
+            let (client, mut rx) =
+                account_from(&server, &ids, None, synced(), Some(0), threads).await;
+            let reply = format!("$reply{at}:hs.test");
+            server
+                .sync_room(
+                    &client,
+                    JoinedRoomBuilder::new(room())
+                        .add_state_event(member(OWN, "Me"))
+                        .add_timeline_event(message("$root:hs.test", OWN, "a root"))
+                        .add_timeline_event(thread_reply(&reply, "$root:hs.test", "in a thread")),
+                )
+                .await;
+            // The root, which the push rules may flag too, is not the reply.
+            let facts = loop {
+                let facts = next(&mut rx).await.expect("the reply is reported");
+                if facts.body == "in a thread" {
+                    break facts;
+                }
+            };
+            assert_eq!(facts.room, keys_room, "the room's first key");
+            assert_eq!(
+                facts.thread.is_some(),
+                applies,
+                "room {room_active:?}, account {account_active}"
+            );
+        }
     }
 
     /// NT-10: what the account's first sync of the session delivers is not

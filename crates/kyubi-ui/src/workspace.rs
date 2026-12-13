@@ -68,6 +68,7 @@ mod members;
 /// Weights and integer geometry).
 mod nav_tab;
 mod notifier;
+pub use notifier::end_if_over as end_dnd_if_over;
 mod pins;
 mod poll_dialog;
 #[cfg(test)]
@@ -302,6 +303,7 @@ impl Workspace {
         let appearance = cx.observe_window_appearance(window, |this: &mut Self, window, cx| {
             this.apply_appearance(window, cx);
         });
+        let dnd_end = notifier::observe_dnd_end(cx);
         let mut this = Self {
             layout,
             focus_handles: HashMap::new(),
@@ -351,7 +353,7 @@ impl Workspace {
             notifier: notifier::Notifier::default(),
             title: None,
             window: window.window_handle().window_id(),
-            _subscriptions: vec![appearance],
+            _subscriptions: vec![appearance, dnd_end],
         };
         threads::register_host(window, cx.entity().downgrade(), cx);
         this.apply_appearance(window, cx);
@@ -1120,7 +1122,7 @@ impl Workspace {
             .map(|a| Arc::clone(&a.handle))
             .collect();
         self.features
-            .keep_rooms(&shown, &|index| handles.get(index).cloned());
+            .keep_rooms(&shown, &|index| handles.get(index).cloned(), cx);
         self.editors.retain(|raw, _| live.contains(raw));
         self.keep_pinned(&live);
         self.keep_reports(&live);
