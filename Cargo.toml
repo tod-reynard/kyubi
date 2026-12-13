@@ -69,6 +69,9 @@ html5ever = "0.39.0"
 # The version gpui-pre resolves, named by kyubi-ui's live region, whose
 # `write_a11y_info` takes an `accesskit::Node`.
 accesskit = "0.24.1"
+# Times in timeline rows' labels, in kyubi-ui only; the version
+# gpui-base and matrix-sdk-ui already resolve.
+jiff = "1.0.2"
 
 # The Matrix stack (D4).
 matrix-sdk = { version = "0.20.0", features = ["bundled-sqlite", "qrcode", "sso-login"] }
