@@ -73,6 +73,11 @@ pub(super) const MEMBERS_VIEW: &str = "members";
 
 /// The members view's actions (D25).
 pub mod actions {
+    #![expect(
+        clippy::unsafe_derive_deserialize,
+        reason = "the unsafe is in the impls gpui's Action derive generates; the argument structs hold integers"
+    )]
+
     gpui::actions!(
         members,
         [
@@ -105,6 +110,18 @@ pub mod actions {
             OpenMembers,
         ]
     );
+
+    /// Select a member of the focused members view by their interned key,
+    /// as in their `.member.<k>` ID. What selecting a member through the
+    /// accessibility tree does.
+    #[derive(
+        Clone, PartialEq, Eq, Debug, serde::Deserialize, schemars::JsonSchema, gpui::Action,
+    )]
+    #[action(namespace = members)]
+    pub struct Select {
+        /// The member's interned key.
+        pub member: u64,
+    }
 }
 
 /// What a member says when they set no display name.
@@ -529,6 +546,33 @@ impl Workspace {
         cx.notify();
     }
 
+    /// `members::Select`: selects the member whose interned key is
+    /// `member`, where the focused members view lists them, as `j` and `k`
+    /// move the selection.
+    pub(super) fn select_member(&mut self, member: u64, cx: &mut Context<'_, Self>) {
+        let panel = self.layout.focused_panel();
+        let PanelKind::Members(account, room) = self.panel_kind(panel) else {
+            self.status = Some("Refused: the focused panel is no members view".into());
+            cx.notify();
+            return;
+        };
+        let at = self
+            .listed_members(panel.raw(), account, room)
+            .iter()
+            .position(|m| m.user.0 == member);
+        let Some(at) = at else {
+            self.status = Some("Refused: the members view lists no such member".into());
+            cx.notify();
+            return;
+        };
+        let state = self.members.panels.entry(panel.raw()).or_default();
+        state.selected = Some(UserKey(member));
+        state.scroll.scroll_to_item(at, ScrollStrategy::Nearest);
+        self.status = None;
+        self.data_revision += 1;
+        cx.notify();
+    }
+
     /// `members::NextMembership` and `PrevMembership`: shows the next or
     /// previous membership in the focused members view.
     pub(super) fn switch_membership(&mut self, forward: bool, cx: &mut Context<'_, Self>) {
@@ -680,6 +724,13 @@ impl Workspace {
                     .aria_position_in_set(i + 1)
                     .aria_size_of_set(len)
                     .accessibility_id(format!("kyubi.panel.{MEMBERS_VIEW}.{panel}.member.{key}"))
+                    .on_a11y_action(
+                        gpui::AccessibleAction::Click,
+                        crate::a11y::select_handler(
+                            Some(panel),
+                            Box::new(actions::Select { member: key }),
+                        ),
+                    )
                     .flex()
                     .flex_row()
                     .justify_between()

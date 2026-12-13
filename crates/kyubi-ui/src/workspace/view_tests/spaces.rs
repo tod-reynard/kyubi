@@ -21,12 +21,13 @@ use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::rows::{Keys, RoomKey};
 use kyubi_matrix::account::space_edits::{EditorLocal, SpaceEdit};
 use kyubi_matrix::account::spaces::{
-    HierarchyUpdate, JoinRule, JoinedRoom, Membership, Paging, SpaceChild, SpaceRef, SpaceTarget,
+    HierarchyUpdate, JoinRule, JoinedRoom, LeaveRoom, Membership, Paging, SpaceChild, SpaceRef,
+    SpaceTarget,
 };
 use kyubi_matrix::storage::AcctId;
 
 use super::super::Workspace;
-use super::super::space_browser::BrowserUi;
+use super::super::space_browser::{BrowserUi, LeaveUi, actions};
 use super::workspace_of;
 use crate::actions::palette;
 use crate::snapshot::{ModelSnap, SpaceEditSnap};
@@ -201,6 +202,17 @@ fn ask(
     answer
 }
 
+/// A room the leave question lists, the space itself when `target`.
+fn leave_room(room: RoomKey, name: &str, target: bool) -> LeaveRoom {
+    LeaveRoom {
+        room,
+        name: name.to_owned(),
+        is_space: target,
+        is_target: target,
+        last_owner: false,
+    }
+}
+
 /// Draws a frame of the window, as the app does before it shows one.
 fn draw(cx: &mut VisualTestContext) {
     cx.update(|window, cx| window.draw(cx).clear(cx));
@@ -331,6 +343,91 @@ fn a_subspace_shown_in_place_draws_its_rows_one_level_deeper(cx: &mut TestAppCon
         ],
         "the subspace's room drawn under it, one level deeper"
     );
+
+    // The absolute select the rows' accessibility Click handlers dispatch:
+    // a row shown in place is named by its key and its expansion's
+    // number, a top-level row by its key alone.
+    let (roadmap_key, planning_key) = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        (
+            ws.interned_context(0, roadmap).expect("drawn, so interned"),
+            ws.interned_context(0, planning)
+                .expect("drawn, so interned"),
+        )
+    });
+    cx.dispatch_action(actions::Select {
+        entry: roadmap_key,
+        list: Some(opened),
+    });
+    cx.run_until_parked();
+    let selected =
+        |cx: &mut VisualTestContext| rows(&workspace, cx).into_iter().find(|r| r.3).map(|r| r.0);
+    assert_eq!(selected(cx).as_deref(), Some("roadmap"));
+    cx.dispatch_action(actions::Select {
+        entry: roadmap_key,
+        list: None,
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        selected(cx).as_deref(),
+        Some("roadmap"),
+        "roadmap is no top-level row"
+    );
+    cx.dispatch_action(actions::Select {
+        entry: planning_key,
+        list: None,
+    });
+    cx.run_until_parked();
+    assert_eq!(selected(cx).as_deref(), Some("planning"));
+
+    // While the leave question waits, its rooms are selected by key and
+    // not chosen, and the browser's rows are not selected.
+    workspace.update(cx, |ws, _| {
+        if let Some(ui) = ws.browsers.get_mut(&BROWSER) {
+            ui.leave = Some(LeaveUi::listing(vec![
+                leave_room(team, "team", true),
+                leave_room(planning, "planning", false),
+            ]));
+        }
+    });
+    draw(cx);
+    let leave = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| match workspace.read(cx).browser_model(BROWSER) {
+            Some(ModelSnap::SpaceBrowser {
+                leave: Some(leave), ..
+            }) => leave
+                .rooms
+                .iter()
+                .map(|r| (r.name.clone(), r.selected, r.chosen))
+                .collect(),
+            _ => Vec::new(),
+        })
+    };
+    cx.dispatch_action(actions::SelectLeaveRoom { room: planning_key });
+    cx.run_until_parked();
+    assert_eq!(
+        leave(cx),
+        [
+            ("team".to_owned(), false, true),
+            ("planning".to_owned(), true, false),
+        ],
+        "selected, not chosen"
+    );
+    cx.dispatch_action(actions::Select {
+        entry: roadmap_key,
+        list: Some(opened),
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        selected(cx).as_deref(),
+        Some("planning"),
+        "no row is selected while the question waits"
+    );
+    workspace.update(cx, |ws, _| {
+        if let Some(ui) = ws.browsers.get_mut(&BROWSER) {
+            ui.leave = None;
+        }
+    });
 
     // Collapsing from the room shown in place.
     assert_eq!(

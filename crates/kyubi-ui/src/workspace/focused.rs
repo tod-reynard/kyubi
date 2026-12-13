@@ -108,6 +108,9 @@ struct FocusedPanel {
     rows: Vector<TimelineRow>,
     /// The focused event's row, once loaded.
     at: Option<RowKey>,
+    /// The row `event::SelectRow` selected; until then the focused
+    /// event's row is the selected one.
+    selected: Option<RowKey>,
     loading: Loading,
     /// The list GPUI draws: one item for each row.
     list: ListState,
@@ -130,6 +133,36 @@ impl FocusedPanel {
     fn at_place(&self) -> Option<usize> {
         let at = self.at?;
         self.rows.iter().position(|r| r.key == at)
+    }
+}
+
+/// The event panel's absolute select (D25): what selecting a row through
+/// the accessibility tree does. The panel is read-only and has no
+/// relative moves.
+pub mod actions {
+    #![expect(
+        clippy::unsafe_derive_deserialize,
+        reason = "the unsafe is in the impls gpui's Action derive generates; the argument structs hold integers"
+    )]
+
+    use gpui::Action;
+    use schemars::JsonSchema;
+    use serde::Deserialize;
+
+    /// Select a row of the focused event panel by its interned key, as in
+    /// its `.row.<k>` ID.
+    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = event)]
+    pub struct SelectRow {
+        /// The row's interned key.
+        pub row: u64,
+    }
+}
+
+impl FocusedPanel {
+    /// The selected row: the one selected, or else the focused event's.
+    fn chosen(&self) -> Option<RowKey> {
+        self.selected.or(self.at)
     }
 }
 
@@ -298,6 +331,7 @@ impl Workspace {
                     target,
                     rows: Vector::new(),
                     at: None,
+                    selected: None,
                     loading: Loading::Asked,
                     list,
                     first_visible: None,
@@ -543,7 +577,7 @@ impl Workspace {
             return div().into_any_element();
         };
         let key = row.key.0;
-        let selected = focused.at == Some(row.key);
+        let selected = focused.chosen() == Some(row.key);
         let badge = match row.pool {
             Some(RowPool::Shown { by, .. }) => Some(row_actions::badge_text(&self.decrypter(by).1)),
             _ => None,
@@ -559,6 +593,10 @@ impl Workspace {
             .aria_label(label)
             .aria_selected(selected)
             .accessibility_id(format!("kyubi.panel.{EVENT_VIEW}.{p}.row.{key}"))
+            .on_a11y_action(
+                gpui::AccessibleAction::Click,
+                crate::a11y::select_handler(Some(p), Box::new(actions::SelectRow { row: key })),
+            )
             .px_1()
             .pb_1()
             .rounded_sm()
@@ -622,7 +660,27 @@ impl Workspace {
             state: focused.loading.name(),
             rows,
             target: focused.at.map(|k| k.0),
+            selected: focused.chosen().map(|k| k.0),
         })
+    }
+
+    /// `event::SelectRow`: selects row `row` of the focused event panel, if
+    /// the panel shows it.
+    pub(super) fn select_event_row(&mut self, row: u64, cx: &mut Context<'_, Self>) {
+        let PanelKind::Event(_, _, focus) = self.panel_kind(self.layout.focused_panel()) else {
+            self.status = Some("Refused: the focused panel is no event panel".into());
+            cx.notify();
+            return;
+        };
+        match self.focused.contexts.get_mut(&focus) {
+            Some(panel) if panel.rows.iter().any(|r| r.key.0 == row) => {
+                panel.selected = Some(RowKey(row));
+                self.status = None;
+            }
+            _ => self.status = Some("Refused: the event panel shows no such row".into()),
+        }
+        self.data_revision += 1;
+        cx.notify();
     }
 
     /// Shows `rows` as event panel `focus`'s, with `at` the focused event,

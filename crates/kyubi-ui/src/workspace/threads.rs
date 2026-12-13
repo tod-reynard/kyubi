@@ -62,6 +62,40 @@ use crate::snapshot::{ModelSnap, RowSnap, SendAsSnap, ThreadEntrySnap};
 pub(super) const THREAD_VIEW: &str = "thread";
 pub(super) const THREAD_LIST_VIEW: &str = "thread_list";
 
+/// The two views' absolute selects (D25): what selecting a thread panel's
+/// row or a thread list's entry through the accessibility tree does. The
+/// threads module's actions carry no arguments (`HostRequest`), so these
+/// are the host's; `j` and `k` (`threads::SelectNext` and `SelectPrev`)
+/// reach the same selection from the keyboard.
+pub mod actions {
+    #![expect(
+        clippy::unsafe_derive_deserialize,
+        reason = "the unsafe is in the impls gpui's Action derive generates; the argument structs hold integers"
+    )]
+
+    use gpui::Action;
+    use schemars::JsonSchema;
+    use serde::Deserialize;
+
+    /// Select a row of the focused thread panel by its interned key, as in
+    /// its `.row.<k>` ID.
+    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = thread)]
+    pub struct SelectRow {
+        /// The row's interned key.
+        pub row: u64,
+    }
+
+    /// Select an entry of the focused thread list by its thread's interned
+    /// key, as in its `.entry.<k>` ID.
+    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = thread_list)]
+    pub struct Select {
+        /// The thread's interned key.
+        pub thread: u64,
+    }
+}
+
 /// An open thread's root (sender, text), once loaded, and its facts.
 type Header = (Option<(String, String)>, ThreadInfo);
 
@@ -843,6 +877,63 @@ impl Workspace {
             list.pause_following_tail();
             list.scroll_to_reveal_item(at.place);
         }
+    }
+
+    /// `thread::SelectRow`: selects row `row` of the focused thread panel,
+    /// where the panel lists it (the rows `j` and `k` move over), and
+    /// reveals it as they do.
+    pub(super) fn select_thread_row(&mut self, row: u64, cx: &mut Context<'_, Self>) {
+        let panel = self.layout.focused_panel();
+        let PanelKind::Thread(account, room, thread) = self.panel_kind(panel) else {
+            self.status = Some("Refused: the focused panel is no thread panel".into());
+            cx.notify();
+            return;
+        };
+        let modules = super::row_actions::modules_or_none(cx);
+        let dispatched = self.thread_dispatched(&modules, account, room, cx);
+        let listed = self
+            .threads
+            .rows(account, room, thread)
+            .is_some_and(|rows| {
+                super::row_actions::listed(rows, dispatched)
+                    .iter()
+                    .any(|r| r.key.0 == row)
+            });
+        if !listed {
+            self.status = Some("Refused: the thread panel lists no such row".into());
+            cx.notify();
+            return;
+        }
+        self.threads.panels.entry(panel.raw()).or_default().row = Some(RowKey(row));
+        self.reveal_thread_row(panel.raw(), account, room, thread, cx);
+        self.status = None;
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// `thread_list::Select`: selects the focused thread list's entry of
+    /// thread `thread`, where its filter shows it, as `j` and `k` move the
+    /// selection.
+    pub(super) fn select_thread_entry(&mut self, thread: u64, cx: &mut Context<'_, Self>) {
+        let panel = self.layout.focused_panel();
+        let PanelKind::ThreadList(account, room) = self.panel_kind(panel) else {
+            self.status = Some("Refused: the focused panel is no thread list".into());
+            cx.notify();
+            return;
+        };
+        let shown = self
+            .shown_entries(panel.raw(), account, room)
+            .iter()
+            .any(|e| e.thread.0 == thread);
+        if !shown {
+            self.status = Some("Refused: the thread list shows no such thread".into());
+            cx.notify();
+            return;
+        }
+        self.threads.panels.entry(panel.raw()).or_default().thread = Some(ThreadKey(thread));
+        self.status = None;
+        self.data_revision += 1;
+        cx.notify();
     }
 
     /// Carries out a threads module request for `panel` (the panel its
@@ -2120,10 +2211,18 @@ impl Workspace {
                 .aria_position_in_set(at + 1)
                 .aria_size_of_set(loaded)
                 .accessibility_id(format!("kyubi.panel.{THREAD_VIEW}.{p}.row.{}", r.key.0))
+                .on_a11y_action(
+                    gpui::AccessibleAction::Click,
+                    crate::a11y::select_handler(
+                        Some(p),
+                        Box::new(actions::SelectRow { row: r.key.0 }),
+                    ),
+                )
                 .flex()
                 .flex_col()
                 .when(is_selected, |d| d.bg(t.accent_bg))
                 .child(drawn.body)
+                .children(super::send_status(THREAD_VIEW, p, r, &t))
                 .into_any_element();
         }
         let Some(text) = row_text(r) else {
@@ -2159,6 +2258,10 @@ impl Workspace {
             .aria_position_in_set(at + 1)
             .aria_size_of_set(loaded)
             .accessibility_id(format!("kyubi.panel.{THREAD_VIEW}.{p}.row.{}", r.key.0))
+            .on_a11y_action(
+                gpui::AccessibleAction::Click,
+                crate::a11y::select_handler(Some(p), Box::new(actions::SelectRow { row: r.key.0 })),
+            )
             .flex()
             .flex_row()
             .gap_2()
@@ -2166,6 +2269,7 @@ impl Workspace {
             .child(div().text_color(t.accent).child(r.sender_name.clone()))
             .child(text)
             .children(badge.map(|b| div().text_color(t.muted).child(b)))
+            .children(super::send_status(THREAD_VIEW, p, r, &t))
             .into_any_element()
     }
 
@@ -2225,6 +2329,13 @@ impl Workspace {
                         "kyubi.panel.{THREAD_LIST_VIEW}.{p}.entry.{}",
                         e.thread.0
                     ))
+                    .on_a11y_action(
+                        gpui::AccessibleAction::Click,
+                        crate::a11y::select_handler(
+                            Some(p),
+                            Box::new(actions::Select { thread: e.thread.0 }),
+                        ),
+                    )
                     .flex()
                     .flex_row()
                     .gap_2()

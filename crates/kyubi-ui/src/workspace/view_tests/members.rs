@@ -374,3 +374,40 @@ fn opening_a_member_opens_their_direct_room_through_the_panels_account(cx: &mut 
     let heard = heard.lock().map_or_else(|_| Vec::new(), |h| h.clone());
     assert_eq!(heard, ["open 1", "chat 41", "chat 42"]);
 }
+
+/// `members::Select`, which a member's accessibility Click dispatches,
+/// selects a member the view lists, by key; a member of another
+/// membership, which the view does not list, is refused and the selection
+/// stays.
+#[gpui::test]
+fn a_listed_member_is_selected_by_key(cx: &mut TestAppContext) {
+    let handle: Arc<dyn AccountHandle> = Arc::new(Following {
+        acct: AcctId::new_random(),
+        heard: Heard::default(),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    open_with(&workspace, cx, room_members());
+    let refused = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            workspace
+                .read(cx)
+                .status
+                .as_ref()
+                .is_some_and(|s| s.starts_with("Refused"))
+        })
+    };
+
+    cx.dispatch_action(members::Select { member: 4 });
+    cx.run_until_parked();
+    assert_eq!(view(&workspace, cx).and_then(|v| v.3), Some(4));
+    assert!(!refused(cx));
+
+    cx.dispatch_action(members::Select { member: 5 });
+    cx.run_until_parked();
+    assert_eq!(
+        view(&workspace, cx).and_then(|v| v.3),
+        Some(4),
+        "Erin is invited, not listed among the joined"
+    );
+    assert!(refused(cx));
+}

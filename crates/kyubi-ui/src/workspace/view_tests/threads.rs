@@ -902,3 +902,92 @@ fn the_workspace_hands_read_permits_only_for_the_focused_panel(cx: &mut TestAppC
         "and none for the other account"
     );
 }
+
+/// The absolute selects the two views' accessibility Click handlers
+/// dispatch: `thread::SelectRow` selects a row the thread panel lists, by
+/// key, and refuses one it does not list; `thread_list::Select` selects a
+/// thread the list's filter shows. A focused thread panel gives the
+/// announcer its room, as a timeline panel of the room does.
+#[gpui::test]
+fn thread_rows_and_entries_are_selected_by_key(cx: &mut TestAppContext) {
+    use super::super::threads::actions::{Select, SelectRow};
+    let (handle, _heard_by, _replies) = Recording::start(false, false);
+    let (workspace, cx) = workspace(cx, handle);
+    let panel = open_thread_panel(&workspace, cx, 2);
+    thread_event(
+        &workspace,
+        cx,
+        ThreadEvent::Timeline {
+            room: RoomKey(1),
+            thread: ThreadKey(2),
+            diffs: vec![VectorDiff::Reset {
+                values: (1..=3).map(|k| message_row(k, false)).collect(),
+            }],
+        },
+    );
+    let selected = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            match ws.panel_model(ws.layout.focused_panel(), cx) {
+                Some(
+                    ModelSnap::Thread { selected, .. } | ModelSnap::ThreadList { selected, .. },
+                ) => selected,
+                _ => None,
+            }
+        })
+    };
+    let refused = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            workspace
+                .read(cx)
+                .status
+                .as_ref()
+                .is_some_and(|s| s.starts_with("Refused"))
+        })
+    };
+    let focus = cx.update(|_, cx| workspace.read(cx).announce_focus());
+    assert_eq!(
+        focus.map(|f| (f.account, f.room)),
+        Some((1, Some(1))),
+        "the thread panel's room is the announcer's focus"
+    );
+
+    cx.dispatch_action(SelectRow { row: 2 });
+    cx.run_until_parked();
+    assert_eq!(selected(cx), Some(2));
+    assert!(!refused(cx));
+    cx.dispatch_action(SelectRow { row: 99 });
+    cx.run_until_parked();
+    assert_eq!(selected(cx), Some(2), "no row 99");
+    assert!(refused(cx));
+
+    workspace
+        .update_in(cx, |ws, window, cx| {
+            ws.host_request(HostRequest::OpenThreadList, panel.raw(), window, cx)
+        })
+        .expect("the thread list opens");
+    cx.run_until_parked();
+    assert_eq!(
+        focused_kind(&workspace, cx),
+        PanelKind::ThreadList(0, RoomKey(1))
+    );
+    thread_event(
+        &workspace,
+        cx,
+        ThreadEvent::List {
+            room: RoomKey(1),
+            update: ListUpdate::Entries(vec![VectorDiff::Reset {
+                values: [entry(1, 0), entry(2, 3), entry(3, 0)]
+                    .into_iter()
+                    .collect(),
+            }]),
+        },
+    );
+    cx.dispatch_action(Select { thread: 3 });
+    cx.run_until_parked();
+    assert_eq!(selected(cx), Some(3));
+    cx.dispatch_action(Select { thread: 9 });
+    cx.run_until_parked();
+    assert_eq!(selected(cx), Some(3), "no thread 9");
+    assert!(refused(cx));
+}

@@ -370,6 +370,94 @@ fn accessibility_contract(ctl: &Ctl, what: &str) {
     );
 }
 
+/// The contract check (`a11y::contract`) with one more view open, which
+/// the `a11y` tier's empty fixture cannot open: GPUI's tree must hold at
+/// least one element of the view drawn as `prefix...` with a selected
+/// state, so the check never passes over a tree that lacks the view, and
+/// every node with a selected state has its Click (D25). On Windows the OS
+/// tree's `accessibility_id`s are checked too.
+fn contract_with_view(ctl: &Ctl, what: &str, prefix: &str) {
+    use super::a11y;
+    // The tree follows the frame after the state the caller waited for.
+    ctl.run(&["wait", "idle"]);
+    let dump = ctl.run(&["a11y", "dump", "--unredacted"]);
+    let nodes = a11y::nodes(&dump).expect("the dump has nodes");
+    let selectable = nodes
+        .values()
+        .filter(|n| n.pointer("/aria/selected").is_some())
+        .filter(|n| a11y::element_name(n).is_some_and(|e| e.starts_with(prefix)))
+        .count();
+    assert!(
+        selectable >= 1,
+        "{what}: no selectable {prefix}... element in the tree"
+    );
+    let mut problems = a11y::contract(&dump);
+    if cfg!(windows) {
+        let all = ctl.run(&["a11y", "find", "*"]);
+        problems.extend(a11y::id_problems(
+            all["elements"].as_array().map_or(&[][..], Vec::as_slice),
+        ));
+    }
+    assert!(
+        problems.is_empty(),
+        "{what}: the accessibility contract is broken:\n{}",
+        problems.join("\n")
+    );
+}
+
+/// The verification panel's masked recovery-key field in a live window
+/// (ui-and-keyboard.md, Accessibility, "Masked inputs publish no value"):
+/// `verification::EnterRecoveryKey` opens it in account 1's panel, text
+/// typed into it is held, and GPUI's tree has the field, labelled
+/// "Recovery key", with no value and no text runs (`a11y::contract`'s
+/// secret-field rule). The text is a placeholder, never a key, and is
+/// never submitted: `verification::CancelRecoveryKey` closes the field.
+fn recovery_key_field(ctl: &Ctl) {
+    use super::a11y;
+    ctl.act("verification::Open", Some(json!({ "account": 1 })));
+    ctl.until(
+        "account 1's verification panel",
+        Duration::from_secs(30),
+        |s| (focused_model(s)?["kind"] == "verification").then_some(()),
+    );
+    ctl.act("verification::EnterRecoveryKey", None);
+    ctl.until("the recovery-key field", Duration::from_secs(10), |s| {
+        (focused_model(s)?["recovery_entry_open"] == true).then_some(())
+    });
+    ctl.run(&["type", "not a key"]);
+    ctl.run(&["wait", "idle"]);
+    let dump = ctl.run(&["a11y", "dump", "--unredacted"]);
+    let nodes = a11y::nodes(&dump).expect("the dump has nodes");
+    let fields = nodes
+        .values()
+        .filter(|n| a11y::label(n) == "Recovery key")
+        .count();
+    assert_eq!(fields, 1, "one recovery-key field in the tree");
+    let problems = a11y::contract(&dump);
+    assert!(
+        problems.is_empty(),
+        "the recovery-key field: the accessibility contract is broken:\n{}",
+        problems.join("\n")
+    );
+    if cfg!(windows) {
+        let panel = model_panel(&ctl.snapshot(), "verification").expect("the verification panel");
+        let id = format!("kyubi.panel.verification.{panel}.recovery_entry");
+        let found = ctl.run(&["a11y", "find", &id]);
+        assert_eq!(found["count"], 1, "the field in the OS tree: {found}");
+        for element in found["elements"].as_array().into_iter().flatten() {
+            assert!(
+                element.get("value").is_none_or(|v| v.is_null() || v == ""),
+                "the OS tree reads no value from the field: {element}"
+            );
+        }
+    }
+    ctl.act("verification::CancelRecoveryKey", None);
+    ctl.until("the field closed", Duration::from_secs(10), |s| {
+        (focused_model(s)?["recovery_entry_open"] == false).then_some(())
+    });
+    ctl.act("tab_group::Close", None);
+}
+
 /// The number of the first panel of `view` in the snapshot.
 fn model_panel(snapshot: &Value, view: &str) -> Option<u64> {
     panels(snapshot)
@@ -1010,6 +1098,7 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
     poll_dialog(&ctl);
     report_from_timeline_and_members(&ctl, &fixture);
     pins_and_the_event_panel(&ctl, &fixture);
+    recovery_key_field(&ctl);
 
     if let Some(dir) = std::env::var_os("KYUBI_E2E_ARTIFACTS") {
         let file = Path::new(&dir).join(format!("gui-{}.png", fixture.run_id));
@@ -1256,6 +1345,38 @@ fn report_from_timeline_and_members(ctl: &Ctl, fixture: &Fixture) {
         "account.report_sent",
         "the homeserver took the member's report"
     );
+    contract_with_view(ctl, "the members view", "members-");
+    pressing_a_member_selects_it(ctl, &member);
+}
+
+/// On Windows, UIA Select through the OS tree on a member other than the
+/// selected one (a `ListItem`, which offers `SelectionItem`): its Click
+/// handler dispatches `tab_group::ActivatePanel` and `members::Select`, and
+/// the snapshot then has that member selected. xa11y reads no AT-SPI
+/// `AccessibleId`, so Linux leaves it out.
+fn pressing_a_member_selects_it(ctl: &Ctl, selected: &str) {
+    if !cfg!(windows) {
+        return;
+    }
+    let snapshot = ctl.snapshot();
+    let panel = model_panel(&snapshot, "members").expect("the members panel");
+    let other = members_of(&snapshot, "acct:1", "hall")
+        .and_then(|v| v["members"].as_array())
+        .and_then(|m| m.iter().find(|m| m["ref"] != selected))
+        .and_then(|m| m["ref"].as_str())
+        .map(str::to_owned)
+        .expect("a member besides the selected one");
+    let key = other.trim_start_matches("user:");
+    ctl.run(&[
+        "a11y",
+        "press",
+        &format!("kyubi.panel.members.{panel}.member.{key}"),
+    ]);
+    ctl.until(
+        "the pressed member selected",
+        Duration::from_secs(10),
+        |s| (members_of(s, "acct:1", "hall")?["selected"] == other.as_str()).then_some(()),
+    );
 }
 
 /// An automation session posts no desktop notification (`kyubi_ui::notify`,
@@ -1303,6 +1424,19 @@ fn pinned_mark(ctl: &Ctl, reply: &str) {
     ctl.until("the reply marked pinned", Duration::from_secs(60), |s| {
         let a = timeline_of(s, "acct:1")?;
         (row(a, reply)?["pinned"] == true).then_some(())
+    });
+    // The pinned-events list, shown above `general`'s rows, under the
+    // contract; then hidden again.
+    focus_room(ctl, 1, "general");
+    ctl.act("timeline::ShowPinned", None);
+    ctl.until("the pinned list", Duration::from_secs(60), |s| {
+        let pinned = &focused_timeline(s, "acct:1", "general")?["pinned"];
+        (!pinned["entries"].as_array()?.is_empty()).then_some(())
+    });
+    contract_with_view(ctl, "the pinned-events list", "pinned-");
+    ctl.act("timeline::ShowPinned", None);
+    ctl.until("the pinned list hidden", Duration::from_secs(30), |s| {
+        pinned_list(s, "acct:1", "general").is_none().then_some(())
     });
 }
 
@@ -1448,6 +1582,8 @@ fn pins_and_the_event_panel(ctl: &Ctl, fixture: &Fixture) {
         reference.as_str(),
         "the timeline keeps its selection"
     );
+    // The event panel's rows, its target selected, under the contract.
+    contract_with_view(ctl, "the event panel", "event-");
 }
 
 /// The poll dialog in the automation snapshot (polls module): `polls::Create`
@@ -1755,6 +1891,7 @@ fn thread_panel(ctl: &Ctl, root: &str) {
             .any(|r| r["text"] == answer.as_str())
             .then_some(())
     });
+    contract_with_view(ctl, "the thread panel", "thread-row-");
     ctl.act("threads::Close", None);
     ctl.until("the thread panel closed", Duration::from_secs(10), |s| {
         model(s, "thread").is_none().then_some(())
@@ -1771,6 +1908,23 @@ fn thread_panel(ctl: &Ctl, root: &str) {
             .as_str()
             .is_some_and(|t| t.starts_with("thread:"))
     );
+
+    // The room's thread list, with the thread in it, under the contract;
+    // then account 1's timeline is focused again.
+    let back = timeline_panel(&ctl.snapshot(), "acct:1").expect("account 1's timeline");
+    ctl.act("threads::OpenList", None);
+    ctl.until("the thread list", Duration::from_secs(30), |s| {
+        let list = model(s, "thread_list")?;
+        (!list["entries"].as_array()?.is_empty()).then_some(())
+    });
+    contract_with_view(ctl, "the thread list", "thread-entry-");
+    let list = model_panel(&ctl.snapshot(), "thread_list").expect("the thread list panel");
+    ctl.act("tab_group::ActivatePanel", Some(json!({ "panel": list })));
+    ctl.act("tab_group::Close", None);
+    ctl.until("the thread list closed", Duration::from_secs(10), |s| {
+        model(s, "thread_list").is_none().then_some(())
+    });
+    ctl.act("tab_group::ActivatePanel", Some(json!({ "panel": back })));
 }
 
 /// The space browser's model.
@@ -1862,12 +2016,15 @@ fn space_browser(ctl: &Ctl) {
         (lobby["membership"] == "joined").then_some(())
     });
 
+    contract_with_view(ctl, "the space browser", "sbentry-");
+
     // Leave the space with the lobby, keeping planning.
     ctl.act("spaces::Leave", None);
     let question = ctl.until("the leave question", Duration::from_secs(30), |s| {
         let l = browser(s)?.get("leave")?.clone();
         (l["loading"] == false).then_some(l)
     });
+    contract_with_view(ctl, "the leave question", "sbleave-");
     let rooms = question["rooms"].as_array().expect("the rooms to leave");
     let names: Vec<&str> = rooms.iter().filter_map(|r| r["name"].as_str()).collect();
     assert!(

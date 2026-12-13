@@ -308,8 +308,11 @@ pub enum ModelSnap {
         state: &'static str,
         /// The rows, oldest first.
         rows: Vec<RowSnap>,
-        /// The focused event's row key, once loaded; it is the selected row.
+        /// The focused event's row key, once loaded.
         target: Option<u64>,
+        /// The selected row's key: the one `event::SelectRow` selected, or
+        /// else the focused event's.
+        selected: Option<u64>,
     },
     /// A room's thread list, seen through one account.
     ThreadList {

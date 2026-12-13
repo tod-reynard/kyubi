@@ -1715,6 +1715,10 @@ mod focused;
 /// The Features view (`view_tests/features.rs`).
 mod features;
 
+/// The absolute selects of pinned-events entries and event panel rows
+/// (`view_tests/selects.rs`).
+mod selects;
+
 /// A feature module the slash-command test registers, which no build
 /// links: `/probe <n>` dispatches `kyubi_probe::Probe`, whose handler
 /// records where it ran and what the view host says of the panel's place.

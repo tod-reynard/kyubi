@@ -93,6 +93,45 @@ const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["account_manager::SelectNext", "account_manager::SelectPrev"],
     ),
     (
+        "members::Select",
+        "absolute select",
+        &["members::SelectNext", "members::SelectPrev"],
+    ),
+    (
+        "timeline::SelectPinned",
+        "absolute select",
+        &["timeline::NextPinned", "timeline::PrevPinned"],
+    ),
+    // The keyboard reaches these through the spaces and threads modules'
+    // `SelectNext` and `SelectPrev`, which this binary does not link.
+    (
+        "space_browser::Select",
+        "absolute select; the keyboard's are spaces::SelectNext and SelectPrev",
+        &[],
+    ),
+    (
+        "space_browser::SelectLeaveRoom",
+        "absolute select; the keyboard's are spaces::SelectNext and SelectPrev \
+         while the leave question waits",
+        &[],
+    ),
+    (
+        "thread::SelectRow",
+        "absolute select; the keyboard's are threads::SelectNext and SelectPrev",
+        &[],
+    ),
+    (
+        "thread_list::Select",
+        "absolute select; the keyboard's are threads::SelectNext and SelectPrev",
+        &[],
+    ),
+    (
+        "event::SelectRow",
+        "absolute select; TODO.md, Accessibility Click handlers: the read-only \
+         event panel has no relative move",
+        &[],
+    ),
+    (
         "tab_group::ActivatePanel",
         "absolute select",
         &["tab_group::NextTab", "tab_group::PrevTab"],
