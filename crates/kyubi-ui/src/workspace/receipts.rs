@@ -22,10 +22,9 @@
 //! What is reported:
 //!
 //! - `at_tail`: whether the panel draws its newest row. A timeline panel
-//!   reads it from its list (`timeline_list.rs`): the list follows its
-//!   tail or is scrolled to its end. A thread panel draws its newest rows
-//!   in a plain column and cannot scroll yet, so it reports true (TODO.md,
-//!   the item on automatic receipts);
+//!   reads it from its list (`timeline_list.rs`), and a thread panel from
+//!   its own (`threads.rs`): the list follows its tail or is scrolled to
+//!   its end;
 //! - `window_active`: GPUI's window activation;
 //! - `composer_focused` and `draft_nonempty`: the focused panel's composer.
 //!
@@ -151,8 +150,7 @@ impl Workspace {
                     .rows(account, room, thread)
                     .and_then(|rows| rows.last())
                     .map(|row| row.key),
-                // A thread panel draws its newest rows and cannot scroll.
-                true,
+                self.threads.at_tail(panel.raw()),
             ),
         };
         Some(Focused {

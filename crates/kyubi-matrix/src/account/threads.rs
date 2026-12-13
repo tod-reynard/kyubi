@@ -27,7 +27,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use eyeball_im::VectorDiff;
-use futures_util::StreamExt as _;
+use futures_util::{FutureExt as _, StreamExt as _};
 use kyubi_core::send::SendPermit;
 use kyubi_core::thread_rules::{Subscription, ThreadFacts, UnreadCounts};
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
@@ -561,8 +561,10 @@ struct OpenThread {
 
 /// An open thread list.
 struct OpenList {
-    service: Arc<ThreadListService>,
+    /// Its forwarder, the one writer of its entries and paging.
     task: JoinHandle<()>,
+    /// Asks the forwarder for the next page.
+    pages: mpsc::UnboundedSender<()>,
 }
 
 /// The actor's thread state. Public so tests can drive it against a mock
@@ -710,9 +712,7 @@ impl Threads {
             ThreadCommand::OpenList { room } => self.open_list(room),
             ThreadCommand::Paginate { room } => {
                 if let Some(list) = self.lists.get(&room) {
-                    let service = Arc::clone(&list.service);
-                    let events = self.events.clone();
-                    tokio::spawn(paginate(service, room, events).in_current_span());
+                    let _asked = list.pages.send(());
                 }
             }
             ThreadCommand::CloseList { room } => {
@@ -987,11 +987,14 @@ impl Threads {
             ids: self.ids.clone(),
             memory: self.memory.clone(),
             events: self.events.clone(),
-            service: Arc::clone(&service),
+            service,
         };
-        let task = tokio::spawn(list.run().in_current_span());
-        tokio::spawn(paginate(Arc::clone(&service), room, self.events.clone()).in_current_span());
-        self.lists.insert(room, OpenList { service, task });
+        // The forwarder loads the first page itself, and every later one
+        // it is asked for, so a page's entries go out before the `Idle`
+        // that ends it.
+        let (pages, asked) = mpsc::unbounded_channel();
+        let task = tokio::spawn(list.run(asked).in_current_span());
+        self.lists.insert(room, OpenList { task, pages });
     }
 }
 
@@ -1260,35 +1263,7 @@ fn body(event: &ThreadListItemEvent) -> String {
         .unwrap_or_default()
 }
 
-/// Loads the next page of a thread list and reports how paging stands.
-async fn paginate(
-    service: Arc<ThreadListService>,
-    room: RoomKey,
-    events: mpsc::UnboundedSender<AccountEvent>,
-) {
-    let _sent = events.send(AccountEvent::Threads(ThreadEvent::List {
-        room,
-        update: ListUpdate::Paging(Paging::Loading),
-    }));
-    let ok = service.paginate().await.is_ok();
-    let end = matches!(
-        service.pagination_state(),
-        ThreadListPaginationState::Idle { end_reached: true }
-    );
-    tracing::info!(name: log_events::ACCOUNT_THREADS_PAGED, ok, end);
-    if !ok {
-        let _sent = events.send(AccountEvent::Threads(ThreadEvent::List {
-            room,
-            update: ListUpdate::Failed,
-        }));
-    }
-    let _sent = events.send(AccountEvent::Threads(ThreadEvent::List {
-        room,
-        update: ListUpdate::Paging(Paging::Idle { end }),
-    }));
-}
-
-/// The one writer of a thread list's entries.
+/// The one writer of a thread list's entries and paging.
 struct ForwardList {
     room: RoomKey,
     sdk_room: Room,
@@ -1335,7 +1310,65 @@ impl ForwardList {
             .is_ok()
     }
 
-    async fn run(self) {
+    /// Converts a batch of the list's diffs, applies it to the mirror and
+    /// to what was sent, and sends it. Says whether the UI still listens.
+    async fn forward(
+        &self,
+        diffs: Vec<VectorDiff<ThreadListItem>>,
+        mirror: &mut eyeball_im::Vector<ThreadListItem>,
+        shown: &mut eyeball_im::Vector<ThreadEntry>,
+    ) -> bool {
+        let mut out = Vec::with_capacity(diffs.len());
+        for diff in diffs {
+            let converted = convert_diff(self, diff.clone()).await;
+            diff.apply(mirror);
+            converted.clone().apply(shown);
+            out.push(converted);
+        }
+        self.send(ListUpdate::Entries(out))
+    }
+
+    /// Loads the next page and reports it in order: `Loading`, the page's
+    /// entries, `Failed` if it could not be loaded, then `Idle`. The
+    /// service appends a page before its `paginate` returns, so the page's
+    /// diffs wait in `stream` by then and go out before the `Idle` that
+    /// ends the page: an empty list at `Idle` is a list with no thread,
+    /// which `kyubi-ui`'s waiting thread move reads it as. Says whether
+    /// the UI still listens.
+    async fn page<S>(
+        &self,
+        stream: &mut S,
+        mirror: &mut eyeball_im::Vector<ThreadListItem>,
+        shown: &mut eyeball_im::Vector<ThreadEntry>,
+    ) -> bool
+    where
+        S: futures_util::Stream<Item = Vec<VectorDiff<ThreadListItem>>> + Unpin,
+    {
+        if !self.send(ListUpdate::Paging(Paging::Loading)) {
+            return false;
+        }
+        let ok = self.service.paginate().await.is_ok();
+        let end = matches!(
+            self.service.pagination_state(),
+            ThreadListPaginationState::Idle { end_reached: true }
+        );
+        tracing::info!(name: log_events::ACCOUNT_THREADS_PAGED, ok, end);
+        // What is queued is ready at once; unconstrained, so tokio's
+        // co-operative budget cannot report it as not ready.
+        while let Some(Some(diffs)) = tokio::task::unconstrained(stream.next()).now_or_never() {
+            if !self.forward(diffs, mirror, shown).await {
+                return false;
+            }
+        }
+        if !ok && !self.send(ListUpdate::Failed) {
+            return false;
+        }
+        self.send(ListUpdate::Paging(Paging::Idle { end }))
+    }
+
+    /// Forwards the list: what it holds, the first page, then its changes,
+    /// the room's counts, and every page `asked` asks for.
+    async fn run(self, mut asked: mpsc::UnboundedReceiver<()>) {
         let (items, stream) = self.service.subscribe_to_items_updates();
         let mut mirror = items;
         let mut shown = eyeball_im::Vector::new();
@@ -1349,6 +1382,9 @@ impl ForwardList {
             return;
         }
         let mut stream = std::pin::pin!(stream);
+        if !self.page(&mut stream, &mut mirror, &mut shown).await {
+            return;
+        }
         let mut generic = self
             .client
             .event_cache()
@@ -1358,14 +1394,13 @@ impl ForwardList {
             let refresh = tokio::select! {
                 diffs = stream.next() => {
                     let Some(diffs) = diffs else { break };
-                    let mut out = Vec::with_capacity(diffs.len());
-                    for diff in diffs {
-                        let converted = convert_diff(&self, diff.clone()).await;
-                        diff.apply(&mut mirror);
-                        converted.clone().apply(&mut shown);
-                        out.push(converted);
+                    if !self.forward(diffs, &mut mirror, &mut shown).await {
+                        break;
                     }
-                    if !self.send(ListUpdate::Entries(out)) {
+                    false
+                }
+                more = asked.recv() => {
+                    if more.is_none() || !self.page(&mut stream, &mut mirror, &mut shown).await {
                         break;
                     }
                     false

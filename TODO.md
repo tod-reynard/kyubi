@@ -3615,16 +3615,51 @@ What is left:
     it finds in the panel's own place with the core's `replace_context`
     (LT-31), so it needs no opening timeline. Where no list is loaded
     the first move asks for one through the panel's own account
-    (`keep_thread_list`) and says so; the move is then made again.
-    Carrying the move out by itself when the list arrives is left, as is
-    loading the list when a thread opens, which would be a request the
-    user did not ask for. Left too: a view test of both moves in GPUI's
-    test dispatcher and a T1b check through `kyubi-ctl` (the layout edit
-    and the actor's commands of the panel's move are not exercised by a
-    test); only the list's loaded pages count, so a thread on a later
-    page is not found until `threads::LoadMore`; and a draft in the old
-    thread's composer is dropped with its panel, as `threads::Close`
-    drops it.
+    (`keep_thread_list`) and says so. Built 2026-12-13 (M6 task 7A): the
+    move waits in the panel and is carried out by itself once the list's
+    first page has ended (`Idle`) (`Workspace::carry_out_unread`, after
+    the frame), while the panel still has focus and shows the thread it
+    was asked from. It is dropped when the panel loses focus or shows
+    another thread, when the list fails to load (the notice says so),
+    when a later move is answered at once, and when the panel's composer
+    holds a draft, which the move would drop with the panel (checked
+    when the page ends and again after the frame, before the panel is
+    replaced; the notice says the panel was kept). The wait is bounded
+    by the first page, with no timer: since 2026-12-13 the actor's
+    forwarder loads every page itself (`ForwardList::page`, the first
+    page and each `threads::LoadMore`) and sends a page's entries before
+    the `Idle` that ends it, since the SDK's `ThreadListService` appends
+    a page before its `paginate` returns (matrix-sdk-ui 0.20.0,
+    `thread_list_service.rs`), so a list empty at that `Idle` has no
+    thread, and the move is dropped saying no other thread is unread.
+    Before, a separate paging task could send `Idle` ahead of the page's
+    entries. Tested by `kyubi-ui`'s
+    `workspace::view_tests::threads::the_next_unread_move_is_carried_out_when_the_list_arrives`
+    (the list asked for once through the panel's account; the actor's
+    order fed in, an empty list, `Loading` and the page's entries, with
+    no move before the `Idle`; the move made at the `Idle` and the found
+    thread streamed; `PrevUnread` made at once with the list loaded; and
+    a waiting move dropped when the user focused another panel),
+    `an_empty_finished_list_drops_the_waiting_move` (dropped at the
+    first page's `Idle` with the notice, and a thread listed later moves
+    nothing) and `a_draft_typed_while_waiting_keeps_the_panel` (the
+    panel, its draft and no opened thread kept, with the notice), run by
+    CI only. The forwarder's order has no actor test: the mock server
+    tests in `kyubi-matrix/tests/threads.rs` wait for the entries and an
+    `Idle`, not for their order. When a waiting move is carried out or
+    dropped is the shell's rule, over plain data (the focused panel, the
+    thread the panel shows and the one asked from, the list's paging,
+    whether it failed, and whether the panel's composer holds a draft):
+    a core function for it is the verus-specifier's to write (D15). The
+    property it should state: a move is carried out at most once, only
+    while its panel has focus, shows the thread it was asked from and
+    holds no draft, and only from a list whose page has ended; and it
+    waits no longer than the first page. Loading the list when a thread
+    opens stays out, as a request the user did not ask for. Left: a T1b
+    check through `kyubi-ctl`; only the list's loaded pages count, so a
+    thread on a later page is not found until `threads::LoadMore`; and a
+    draft in the old thread's composer is dropped with its panel, as
+    `threads::Close` drops it.
   - Automatic receipts and typing notices. Built 2026-12-05, through the
     core's `kyubi_core::send::receipt_permit(focus, asked, kind)`
     ([verification.md §9](docs/verification.md#9-sending-account-checks),
@@ -3656,19 +3691,35 @@ What is left:
     focus scenarios through the reported facts) and the T1a test
     `receipts::a_read_receipt_goes_only_from_the_focused_panel_at_its_tail`.
     Left:
-    - `at_tail` is reported as `true` for every thread panel, which
-      draws its newest rows in a plain column and cannot scroll. Since
-      2026-12-07 (M6 R3-A) a timeline panel reports its list's state: it
-      follows its tail or is scrolled to its end
+    - `at_tail`. Since 2026-12-07 (M6 R3-A) a timeline panel reports its
+      list's state: it follows its tail or is scrolled to its end
       (`TimelineLists::at_tail`;
       `receipts::tests::only_the_focused_panel_gets_a_permit` shows a
-      scrolled-up panel gets no read permit). Left: the thread panel's,
-      once it has a list, and a live check that the receipt goes out
-      when the user scrolls back to the end.
-    - A GPUI view test that drives the workspace itself (focus moves, a
-      preview, the navigator, window deactivation) and counts the
-      commands a fake `AccountHandle` receives; the test above covers
-      the facts the workspace reports, not the workspace's own wiring.
+      scrolled-up panel gets no read permit). Since 2026-12-13 (M6 task
+      7A) a thread panel draws its rows through a `ListState` of its own
+      (`threads.rs`, `ShownThread`), one item a row of its thread's
+      mirror, with the core's `list_call` for each diff as a timeline's
+      list (TL-1 to TL-3; a diff that does not fit opens the thread
+      again), the selection revealed where the core's `selection_place`
+      puts it, and a scroll event redrawing the workspace; it reports
+      its list's state the same way (`ThreadsUi::at_tail`). Tested by
+      `workspace::view_tests::threads::the_thread_panels_list_reports_its_tail`
+      (a read permit naming the thread at the tail, none for a new row
+      while scrolled up, one again back at the tail, the root's
+      selection leaving the tail, an unfit diff opening the thread
+      again), run by CI only; whether the test window gives the rows
+      enough height to stay scrolled up is what that run shows. Left: a
+      live check that the receipt goes out when the user scrolls back to
+      the end.
+    - A GPUI view test that drives the workspace itself. Built
+      2026-12-13 (M6 task 7A):
+      `workspace::view_tests::threads::the_workspace_hands_read_permits_only_for_the_focused_panel`
+      counts the read permits two fake `AccountHandle`s are handed: one
+      for the focused timeline, once; none while the navigator has focus
+      or for a preview opened from it; one again when focus comes back;
+      none for a new row while the window is inactive and one on its
+      activation; and the other account's own permit when its panel is
+      focused. Run by CI only. Typing notices are not driven by it.
     - `threads::MarkRead` stays as it is, without a permit, until
       [Q135](docs/open-questions.md#for-the-user) is answered.
   - Not planned for the first release (the owner, 2026-12-06): the room
@@ -3690,7 +3741,14 @@ What is left:
     event panel ([D68](docs/architecture.md#decision-records), the item
     "An event that is not loaded opens in a new panel"). Rows a module's
     renderer or the generic fallback draws (a poll that roots a thread)
-    show no thread part.
+    show no thread part. Built 2026-12-13 (M6 task 7A): such a row
+    carries its thread part as any row does, the summary under it and in
+    its label (`render_timeline_row`). Tested in `kyubi-matrix` by
+    `threads::a_poll_that_roots_a_thread_carries_its_summary` (mock
+    server: a poll start with a bundled thread is a dispatched row that
+    carries the root's summary), run by CI only; the drawn part has no
+    view test of its own, as the message root's has none. The poll's
+    return calls stay out ([Q286](docs/open-questions.md#for-the-user)).
   - Room timelines open before the module's account-level resolution
     changes keep their focus; a change re-focuses only timelines opened
     after it (the reopen is Q47's).
@@ -3744,12 +3802,29 @@ What is left:
     refused, its confirmed one queued), and `kyubi-ui`'s
     `workspace::view_tests::opening_a_thread_on_a_pooled_row_asks_first`
     (nothing resolved before `Continue`, the reply then confirmed).
-    Left: a thread panel opened another way (the thread list, a move to
-    the next unread thread, `show_thread_in_place`) carries no
-    confirmation, so its reply to a pooled root is refused with a status
-    line that says to open the thread from its row; asking from the
-    thread panel itself would need a second held-send dialog, which
-    waits on D70's SA-15 respecification.
+    Built 2026-12-13 (M6 task 7A): a thread panel opened another way
+    (the thread list, a move to the next unread thread,
+    `show_thread_in_place`) carries no confirmation, and a reply the
+    actor refuses with `ThreadError::NeedsConfirmation` waits behind the
+    panel's held-send dialog (`ThreadWaiting::PooledRoot` in
+    `threads.rs`), in the panel's one slot through the core's
+    `hold_send` (SA-15), with the D46 text naming the decrypting account
+    from the root's row in the room's loaded timeline ("another account"
+    when it is not loaded) and the replying one. `send_as::Confirm`
+    (`enter`) sends that reply again with the root confirmed, and with
+    the send-as confirmation it already carried; `send_as::Cancel` drops
+    it; the snapshot's `send_as` names `pooled_thread_reply`. Nothing
+    reads `key_pool.confirm`
+    ([Q284](docs/open-questions.md#for-the-user)). Tests:
+    `workspace::view_tests::threads::a_reply_to_a_pooled_root_waits_for_its_confirmation`
+    and `a_reply_to_a_pooled_root_asks_after_the_send_as_check`, run by
+    CI only. Readings for the owner to confirm: the confirmation covers
+    the one reply and the next asks again (D46's "every time"), where a
+    thread opened confirmed from its row covers every reply of its
+    panel; the pooled root's question shares SA-15's one slot with
+    `composer.confirm_send`'s, so a send arriving while either waits is
+    refused; and the dialog's keys are `send_as::Confirm` and
+    `send_as::Cancel`, with no `pooled_row::OpenInDecrypter`.
   - The client's threading support follows `features.threads` and
     `threads.subscriptions` resolved for the window's profile when the
     account manager is built, while the gate reads the flag at account

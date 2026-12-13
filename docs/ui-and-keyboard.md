@@ -1831,25 +1831,31 @@ asks the same way (2026-12-05): its `AlertDialog` is
 `kyubi.panel.thread.<p>.send_confirm`, the keys are bound in
 `ThreadPanel && send_confirming && !Input`, its draft stays until the
 reply is queued, and its snapshot's `send_as` names `thread_reply`. A
-module's send from a timeline panel waits behind the same dialog
-(2026-12-05): the polls module hands the view host the vote, end or new
-poll the actor asked about (`HeldSend`), `send_as::Confirm` has the
-module send it again with the confirmation, and the snapshot's `send_as`
-names `poll_response`, `poll_end` or `poll`. From a thread panel, such
-as a vote on a poll in the thread, it waits behind the thread panel's
-own dialog (2026-12-06), whose snapshot's `send_as` names the module's
-kind. One send waits a panel ([D70](architecture.md#decision-records),
-built 2026-12-07): while one waits, another that would also have to wait
-is refused, with "Refused: another send waits for confirmation in this
-panel" in the status line, and the waiting send and its dialog stay. A
-refused message keeps its draft, a refused reply its target, and a
-module's refused send is answered with `HostError::SendWaits`.
-*Built (2026-12-03):* `g s` (`timeline::ViewSource`) shows the selected
-row's source below the rows, in a `Group` labelled with how the event
-was encrypted (`kyubi.panel.timeline.<p>.source`), and `g c`
-(`timeline::CopySource`) or its button
-(`kyubi.panel.timeline.<p>.source.copy`) copies it; the JSON itself
-carries no role or label
+reply the actor refuses because the thread's root is one the key pool
+shows from another account's keys (KS-24), from a thread panel opened
+other than from the root's row, waits behind the same dialog
+(2026-12-13): its text names the account whose keys decrypted the root
+and the one replying (D46), `send_as::Confirm` sends that reply again
+confirmed, the next reply asks again, and the snapshot's `send_as` names
+`pooled_thread_reply`. A module's send from a timeline panel waits
+behind the same dialog (2026-12-05): the polls module hands the view
+host the vote, end or new poll the actor asked about (`HeldSend`),
+`send_as::Confirm` has the module send it again with the confirmation,
+and the snapshot's `send_as` names `poll_response`, `poll_end` or
+`poll`. From a thread panel, such as a vote on a poll in the thread, it
+waits behind the thread panel's own dialog (2026-12-06), whose
+snapshot's `send_as` names the module's kind. One send waits a panel
+([D70](architecture.md#decision-records), built 2026-12-07): while one
+waits, another that would also have to wait is refused, with "Refused:
+another send waits for confirmation in this panel" in the status line,
+and the waiting send and its dialog stay. A refused message keeps its
+draft, a refused reply its target, and a module's refused send is
+answered with `HostError::SendWaits`. *Built (2026-12-03):* `g s`
+(`timeline::ViewSource`) shows the selected row's source below the rows,
+in a `Group` labelled with how the event was encrypted
+(`kyubi.panel.timeline.<p>.source`), and `g c` (`timeline::CopySource`)
+or its button (`kyubi.panel.timeline.<p>.source.copy`) copies it; the
+JSON itself carries no role or label
 ([features-and-mscs.md](features-and-mscs.md#the-generic-fallback-and-view-source)).
 Rows a feature module's renderer or the generic fallback draws are
 `Article`s of the feed too, and the widget kit names a module's controls
@@ -2001,9 +2007,17 @@ at the same tab index, with the old panel's links and its mark as its
 timeline's thread panel, or focuses the panel that shows the thread
 already. The move goes through the room's thread list. Where none is
 loaded, the first move asks for it through the panel's own account, says
-so, and is made again once it has arrived; opening a thread asks for no
-list. Only the threads the list has loaded count, and a draft in the old
-thread's composer goes with its panel, as on `q`.
+so, and waits; since 2026-12-13 it is made by itself once the list's
+first page has ended, while the panel still has focus and shows the
+thread it was asked from, and dropped otherwise: when the list fails to
+load, when the page ends with no other unread thread, when a later move
+is answered at once, or when the panel's composer holds a draft, which
+the move would drop (the notice says the panel stayed). Opening a thread
+asks for no list. The thread panel draws its rows through a list as a
+timeline panel does (since 2026-12-13): it follows its tail, and its
+read receipt goes out only while it shows its newest row. Only the
+threads the list has loaded count, and a draft in the old thread's
+composer goes with its panel, as on `q`.
 
 *Built (2026-12-04):* the main timeline's thread rows. Under a thread
 root's row a `Status` (`kyubi.panel.timeline.<p>.row.<k>.thread`) says

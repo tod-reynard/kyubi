@@ -1718,7 +1718,10 @@ account. Key context: `ThreadPanel`, around the panel's `Timeline`
   on it. On a row the key pool decrypted it asks first, as a reply does
   ([accounts-and-crypto.md](accounts-and-crypto.md#acting-on-a-pooled-message),
   KS-24; built 2026-12-07), since the thread panel replies to that row;
-  the actor refuses an unconfirmed reply to a pooled root.
+  the actor refuses an unconfirmed reply to a pooled root. A thread
+  panel opened another way (the thread list, a move to the next unread
+  thread) holds such a reply behind its confirmation dialog, which sends
+  it again confirmed (built 2026-12-13).
 - `threads::ReplyInThread` focuses the thread composer.
 - `threads::Close`.
 - `threads::ToggleSubscription`.

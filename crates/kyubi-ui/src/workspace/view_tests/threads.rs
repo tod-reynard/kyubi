@@ -1,0 +1,904 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! View tests of the thread panel (`threads.rs`) and of the automatic
+//! receipts the workspace sends (`receipts.rs`), with fake accounts that
+//! record the commands they are sent: `threads::NextUnread` and
+//! `PrevUnread` from a thread panel, carried out when the room's thread
+//! list arrives; the thread panel's list, which follows its thread's rows
+//! through the core's calls and reports a real `at_tail`; the held-send
+//! dialog for a reply to a root the key pool shows (KS-24, D46), from a
+//! thread panel opened other than from the root's row; and the workspace
+//! itself driven through focus moves, a preview, the navigator and the
+//! window's activation, with the read permits each account's actor is
+//! handed counted.
+
+use std::sync::{Arc, Mutex};
+
+use eyeball_im::VectorDiff;
+use gpui::{Entity, ListOffset, TestAppContext, VisualTestContext, px};
+use kyubi_core::layout::{OpenKind, PanelId};
+use kyubi_core::send::ReceiptKind;
+use kyubi_core::thread_rules::{Subscription, UnreadCounts};
+use kyubi_feature_api::host::HostRequest;
+use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, SendError};
+use kyubi_matrix::account::receipts::ReceiptCommand;
+use kyubi_matrix::account::rows::{RoomEntry, RoomKey, RootSummary, RowPool, RowThread};
+use kyubi_matrix::account::threads::{
+    ListUpdate, Paging, ThreadCommand, ThreadEntry, ThreadError, ThreadEvent, ThreadInfo, ThreadKey,
+};
+use kyubi_matrix::storage::AcctId;
+
+use super::super::send_as::SEND_WAITS;
+use super::super::threads::{KEPT_FOR_DRAFT, POOLED_THREAD_REPLY};
+use super::super::{PanelKind, Workspace};
+use super::{message_row, workspace, workspace_of};
+use crate::accounts::send_as;
+use crate::snapshot::ModelSnap;
+
+/// What a fake actor heard, written out: `open_list r`, `open r t`,
+/// `close r t`, `read r t` (a read permit, `t` 0 for the main timeline),
+/// `typing r`, `stop_typing`.
+type Heard = Arc<Mutex<Vec<String>>>;
+
+/// The thread replies a fake actor was sent: the body, whether it carried
+/// the confirmation `composer.confirm_send` asks for, and whether it
+/// carried the confirmation of a reply to a pooled root.
+type Replies = Arc<Mutex<Vec<(String, bool, bool)>>>;
+
+/// An actor that records the thread and receipt commands it is sent.
+/// With `asks_send` it answers an unconfirmed thread reply `ConfirmSend`
+/// (`composer.confirm_send` is `always`); with `pooled_root` it refuses
+/// one that does not carry the confirmation of a reply to a pooled root
+/// (`NeedsConfirmation`), after that check, as the actor does.
+struct Recording {
+    acct: AcctId,
+    heard: Heard,
+    replies: Replies,
+    asks_send: bool,
+    pooled_root: bool,
+}
+
+impl Recording {
+    fn start(asks_send: bool, pooled_root: bool) -> (Arc<dyn AccountHandle>, Heard, Replies) {
+        let heard = Heard::default();
+        let replies = Replies::default();
+        let handle: Arc<dyn AccountHandle> = Arc::new(Self {
+            acct: AcctId::new_random(),
+            heard: Arc::clone(&heard),
+            replies: Arc::clone(&replies),
+            asks_send,
+            pooled_root,
+        });
+        (handle, heard, replies)
+    }
+
+    fn note(&self, what: String) {
+        if let Ok(mut heard) = self.heard.lock() {
+            heard.push(what);
+        }
+    }
+}
+
+impl AccountHandle for Recording {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        match command {
+            Command::Threads(ThreadCommand::OpenList { room }) => {
+                self.note(format!("open_list {}", room.0));
+            }
+            Command::Threads(ThreadCommand::Open { room, thread }) => {
+                self.note(format!("open {} {}", room.0, thread.0));
+            }
+            Command::Threads(ThreadCommand::Close { room, thread }) => {
+                self.note(format!("close {} {}", room.0, thread.0));
+            }
+            Command::Threads(ThreadCommand::Send {
+                send_as,
+                body,
+                confirmed,
+                done,
+                ..
+            }) => {
+                let send_confirmed = send_as.confirmed_for == Some(self.acct);
+                if let Ok(mut replies) = self.replies.lock() {
+                    replies.push((body, send_confirmed, confirmed));
+                }
+                let answer = if self.asks_send && !send_confirmed {
+                    Err(ThreadError::SendAs(SendError::ConfirmSend))
+                } else if self.pooled_root && !confirmed {
+                    Err(ThreadError::NeedsConfirmation)
+                } else {
+                    Ok(())
+                };
+                let _answered = done.send(answer);
+            }
+            Command::Receipts(ReceiptCommand::Permitted(permit)) => match permit.kind() {
+                ReceiptKind::Read => self.note(format!(
+                    "read {} {}",
+                    permit.room(),
+                    permit.thread().unwrap_or(0)
+                )),
+                ReceiptKind::Typing => self.note(format!("typing {}", permit.room())),
+            },
+            Command::Receipts(ReceiptCommand::StopTyping) => self.note("stop_typing".to_owned()),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// What the fake heard, of the commands that start with `prefix`.
+fn heard(heard: &Heard, prefix: &str) -> Vec<String> {
+    heard.lock().map_or_else(
+        |_| Vec::new(),
+        |h| {
+            h.iter()
+                .filter(|s| s.starts_with(prefix))
+                .cloned()
+                .collect()
+        },
+    )
+}
+
+/// The thread replies the fake was sent.
+fn replies(replies: &Replies) -> Vec<(String, bool, bool)> {
+    replies.lock().map_or_else(|_| Vec::new(), |r| r.clone())
+}
+
+fn counts(messages: u64) -> UnreadCounts {
+    UnreadCounts {
+        messages,
+        notifications: 0,
+        mentions: 0,
+    }
+}
+
+/// A listed thread with `messages` unread, which the user took part in,
+/// so the core's badge counts them (TH-2, TH-5).
+fn entry(thread: u64, messages: u64) -> ThreadEntry {
+    ThreadEntry {
+        thread: ThreadKey(thread),
+        root_sender: "Carol".to_owned(),
+        root_body: format!("root {thread}"),
+        latest_sender: None,
+        latest_body: None,
+        replies: 1,
+        last_activity: 0,
+        info: ThreadInfo {
+            subscription: Subscription::Unavailable,
+            participated: true,
+            mentioned: false,
+            counts: counts(messages),
+        },
+    }
+}
+
+/// Room 1's timeline opened and a thread panel of thread `thread` opened
+/// from it, as the thread list opens one; the thread panel is focused.
+fn open_thread_panel(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    thread: u64,
+) -> PanelId {
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+        let from = ws.layout.focused_panel();
+        ws.open_thread(from, 0, RoomKey(1), ThreadKey(thread), window, cx);
+    });
+    cx.run_until_parked();
+    let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
+    let kind = cx.update(|_, cx| workspace.read(cx).panel_kind(panel));
+    assert_eq!(kind, PanelKind::Thread(0, RoomKey(1), ThreadKey(thread)));
+    panel
+}
+
+/// An actor's event for account 0's threads, as the window's drain hands
+/// it over, then a frame.
+fn thread_event(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, event: ThreadEvent) {
+    workspace.update(cx, |ws, cx| {
+        ws.threads.apply(0, event);
+        ws.data_revision += 1;
+        cx.notify();
+    });
+    cx.run_until_parked();
+}
+
+/// What the focused panel is.
+fn focused_kind(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> PanelKind {
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        ws.panel_kind(ws.layout.focused_panel())
+    })
+}
+
+/// `threads::NextUnread` from a thread panel whose room's thread list is
+/// not loaded asks for the list through the panel's own account and waits
+/// for it: when the first page has ended, the move is carried out by
+/// itself, to the thread the core's `next_unread` finds (TH-13), shown in
+/// the panel's place. `threads::PrevUnread` from there, with the list loaded,
+/// moves at once. A move waiting while the user focuses another panel is
+/// dropped when the list arrives, and so is one whose list failed.
+#[gpui::test]
+fn the_next_unread_move_is_carried_out_when_the_list_arrives(cx: &mut TestAppContext) {
+    let (handle, heard_by, _replies) = Recording::start(false, false);
+    let (workspace, cx) = workspace(cx, handle);
+    open_thread_panel(&workspace, cx, 2);
+    let ask = |cx: &mut VisualTestContext, request: HostRequest| {
+        let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
+        let answer = workspace.update_in(cx, |ws, window, cx| {
+            ws.host_request(request, panel.raw(), window, cx)
+        });
+        cx.run_until_parked();
+        answer
+    };
+
+    ask(cx, HostRequest::NextUnreadThread).expect("the move is taken");
+    assert_eq!(
+        heard(&heard_by, "open_list"),
+        ["open_list 1"],
+        "the list is asked for"
+    );
+    assert_eq!(
+        focused_kind(&workspace, cx),
+        PanelKind::Thread(0, RoomKey(1), ThreadKey(2)),
+        "the move waits for the list"
+    );
+
+    // The actor's order: its list forwarder sends what the list holds,
+    // empty, then `Loading`, the first page's entries, and the `Idle` that
+    // ends the page.
+    for update in [
+        ListUpdate::Entries(vec![VectorDiff::Reset {
+            values: eyeball_im::Vector::new(),
+        }]),
+        ListUpdate::Paging(Paging::Loading),
+        ListUpdate::Entries(vec![VectorDiff::Append {
+            values: [entry(1, 0), entry(2, 3), entry(3, 0), entry(4, 2)]
+                .into_iter()
+                .collect(),
+        }]),
+    ] {
+        thread_event(
+            &workspace,
+            cx,
+            ThreadEvent::List {
+                room: RoomKey(1),
+                update,
+            },
+        );
+        assert_eq!(
+            focused_kind(&workspace, cx),
+            PanelKind::Thread(0, RoomKey(1), ThreadKey(2)),
+            "no move before the page has ended"
+        );
+    }
+    let notice = cx.update(|_, cx| workspace.read(cx).notice.clone());
+    assert_eq!(
+        notice.as_deref(),
+        Some("Loading the room's threads"),
+        "nothing said before the page has ended"
+    );
+
+    // The first page, threads 1 (read), 2 (this one), 3 (read) and 4, ends.
+    thread_event(
+        &workspace,
+        cx,
+        ThreadEvent::List {
+            room: RoomKey(1),
+            update: ListUpdate::Paging(Paging::Idle { end: true }),
+        },
+    );
+    assert_eq!(
+        focused_kind(&workspace, cx),
+        PanelKind::Thread(0, RoomKey(1), ThreadKey(4)),
+        "the move is carried out once the list is there"
+    );
+    assert!(
+        heard(&heard_by, "open ").contains(&"open 1 4".to_owned()),
+        "the panel's own account streams the thread it found"
+    );
+
+    ask(cx, HostRequest::PrevUnreadThread).expect("the move is taken");
+    assert_eq!(
+        focused_kind(&workspace, cx),
+        PanelKind::Thread(0, RoomKey(1), ThreadKey(2)),
+        "with the list loaded the move is made at once"
+    );
+    assert_eq!(
+        heard(&heard_by, "open_list"),
+        ["open_list 1"],
+        "no second list"
+    );
+
+    // Room 2: the move waits, and the user focuses the room's timeline.
+    workspace.update(cx, |ws, _| {
+        if let Some(model) = ws.accounts.get_mut(0) {
+            model.rooms.push_back(RoomEntry {
+                room: RoomKey(2),
+                name: "random".to_owned(),
+                direct: false,
+                highlights: 0,
+            });
+        }
+    });
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(2), OpenKind::Target, window, cx);
+        let from = ws.layout.focused_panel();
+        ws.open_thread(from, 0, RoomKey(2), ThreadKey(5), window, cx);
+    });
+    cx.run_until_parked();
+    ask(cx, HostRequest::NextUnreadThread).expect("the move is taken");
+    assert_eq!(
+        heard(&heard_by, "open_list"),
+        ["open_list 1", "open_list 2"]
+    );
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(2), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        focused_kind(&workspace, cx),
+        PanelKind::Timeline(0, RoomKey(2))
+    );
+    thread_event(
+        &workspace,
+        cx,
+        ThreadEvent::List {
+            room: RoomKey(2),
+            update: ListUpdate::Entries(vec![VectorDiff::Reset {
+                values: [entry(5, 1), entry(6, 1)].into_iter().collect(),
+            }]),
+        },
+    );
+    assert_eq!(
+        focused_kind(&workspace, cx),
+        PanelKind::Timeline(0, RoomKey(2)),
+        "focus stays where the user put it"
+    );
+    let shown = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        ws.layout
+            .panels()
+            .into_iter()
+            .map(|p| ws.panel_kind(p))
+            .filter(|k| matches!(k, PanelKind::Thread(_, RoomKey(2), _)))
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(
+        shown,
+        [PanelKind::Thread(0, RoomKey(2), ThreadKey(5))],
+        "the waiting move was dropped, not carried out"
+    );
+}
+
+/// The wait ends with the first page: the actor sends a page's entries
+/// before the `Idle` that ends it, so a list still empty then has no other
+/// thread. The move is dropped and says so, and a thread listed later
+/// moves nothing.
+#[gpui::test]
+fn an_empty_finished_list_drops_the_waiting_move(cx: &mut TestAppContext) {
+    let (handle, _heard_by, _replies) = Recording::start(false, false);
+    let (workspace, cx) = workspace(cx, handle);
+    let panel = open_thread_panel(&workspace, cx, 2);
+    workspace
+        .update_in(cx, |ws, window, cx| {
+            ws.host_request(HostRequest::NextUnreadThread, panel.raw(), window, cx)
+        })
+        .expect("the move is taken");
+    cx.run_until_parked();
+    for update in [
+        ListUpdate::Entries(vec![VectorDiff::Reset {
+            values: eyeball_im::Vector::new(),
+        }]),
+        ListUpdate::Paging(Paging::Loading),
+    ] {
+        thread_event(
+            &workspace,
+            cx,
+            ThreadEvent::List {
+                room: RoomKey(1),
+                update,
+            },
+        );
+    }
+    let waits = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| workspace.read(cx).threads.unread_waits(panel.raw()))
+    };
+    assert!(waits(cx), "the move waits while the page loads");
+    thread_event(
+        &workspace,
+        cx,
+        ThreadEvent::List {
+            room: RoomKey(1),
+            update: ListUpdate::Paging(Paging::Idle { end: true }),
+        },
+    );
+    let notice = cx.update(|_, cx| workspace.read(cx).notice.clone());
+    assert_eq!(notice.as_deref(), Some("No other unread thread"));
+    assert!(!waits(cx), "the wait ended with the page");
+    thread_event(
+        &workspace,
+        cx,
+        ThreadEvent::List {
+            room: RoomKey(1),
+            update: ListUpdate::Entries(vec![VectorDiff::Append {
+                values: [entry(2, 3), entry(4, 2)].into_iter().collect(),
+            }]),
+        },
+    );
+    assert_eq!(
+        focused_kind(&workspace, cx),
+        PanelKind::Thread(0, RoomKey(1), ThreadKey(2)),
+        "a thread listed later moves nothing"
+    );
+}
+
+/// A draft typed in the thread panel's composer while the move waits keeps
+/// the panel: the move would drop the draft with the panel, so it is
+/// dropped instead, and the notice says why.
+#[gpui::test]
+fn a_draft_typed_while_waiting_keeps_the_panel(cx: &mut TestAppContext) {
+    let (handle, heard_by, _replies) = Recording::start(false, false);
+    let (workspace, cx) = workspace(cx, handle);
+    let panel = open_thread_panel(&workspace, cx, 2);
+    workspace
+        .update_in(cx, |ws, window, cx| {
+            ws.host_request(HostRequest::NextUnreadThread, panel.raw(), window, cx)
+        })
+        .expect("the move is taken");
+    cx.run_until_parked();
+    thread_event(
+        &workspace,
+        cx,
+        ThreadEvent::List {
+            room: RoomKey(1),
+            update: ListUpdate::Paging(Paging::Loading),
+        },
+    );
+    workspace.update_in(cx, |ws, window, cx| {
+        let composer = ws.thread_composer(panel).expect("a composer");
+        composer.update(cx, |state, cx| state.set_value("half a reply", window, cx));
+    });
+    cx.run_until_parked();
+    for update in [
+        ListUpdate::Entries(vec![VectorDiff::Reset {
+            values: [entry(2, 3), entry(4, 2)].into_iter().collect(),
+        }]),
+        ListUpdate::Paging(Paging::Idle { end: true }),
+    ] {
+        thread_event(
+            &workspace,
+            cx,
+            ThreadEvent::List {
+                room: RoomKey(1),
+                update,
+            },
+        );
+    }
+    assert_eq!(
+        focused_kind(&workspace, cx),
+        PanelKind::Thread(0, RoomKey(1), ThreadKey(2)),
+        "the panel with the draft stays"
+    );
+    assert!(
+        !heard(&heard_by, "open ").contains(&"open 1 4".to_owned()),
+        "the unread thread is not opened"
+    );
+    let (notice, waits, draft) = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        let draft = ws
+            .thread_composer(panel)
+            .map(|composer| composer.read(cx).value().to_string());
+        (
+            ws.notice.clone(),
+            ws.threads.unread_waits(panel.raw()),
+            draft,
+        )
+    });
+    assert_eq!(notice.as_deref(), Some(KEPT_FOR_DRAFT));
+    assert!(!waits, "the move was dropped");
+    assert_eq!(draft.as_deref(), Some("half a reply"), "the draft is kept");
+}
+
+/// A thread panel draws its rows through a list that follows its thread's
+/// mirror through the core's calls, and reports whether it shows its
+/// newest row from that list: following its tail it does, and the focused
+/// panel's account is handed a read permit naming the thread; scrolled up
+/// it does not, so a new row asks for none, until the list follows its
+/// tail again. A move of the selection to the root reveals it and stops
+/// following. A diff that does not fit is reported and opens the thread
+/// again.
+#[gpui::test]
+fn the_thread_panels_list_reports_its_tail(cx: &mut TestAppContext) {
+    let (handle, heard_by, _replies) = Recording::start(false, false);
+    let (workspace, cx) = workspace(cx, handle);
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    // The rows are there in the frame the panel is first drawn in: a
+    // focused panel with no row yet is handed a read permit of its own
+    // (SA-13 notes the newest row, here none), which this test does not
+    // count.
+    let panel = workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+        let from = ws.layout.focused_panel();
+        ws.open_thread(from, 0, RoomKey(1), ThreadKey(7), window, cx);
+        ws.threads.apply(
+            0,
+            ThreadEvent::Timeline {
+                room: RoomKey(1),
+                thread: ThreadKey(7),
+                diffs: vec![VectorDiff::Reset {
+                    values: (1..=300).map(|k| message_row(k, false)).collect(),
+                }],
+            },
+        );
+        ws.data_revision += 1;
+        cx.notify();
+        ws.layout.focused_panel()
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        cx.update(|_, cx| workspace.read(cx).panel_kind(panel)),
+        PanelKind::Thread(0, RoomKey(1), ThreadKey(7))
+    );
+    let state = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            (
+                ws.threads
+                    .list_of(panel.raw())
+                    .map(gpui::ListState::item_count),
+                ws.threads.at_tail(panel.raw()),
+            )
+        })
+    };
+    assert_eq!(
+        state(cx),
+        (Some(300), true),
+        "one item a row, following its tail"
+    );
+    assert_eq!(
+        heard(&heard_by, "read"),
+        ["read 1 7"],
+        "at its tail, the focused thread panel's newest row is read"
+    );
+
+    // Scrolled up: a new row asks for no receipt.
+    cx.update(|_, cx| {
+        if let Some(list) = workspace.read(cx).threads.list_of(panel.raw()) {
+            list.scroll_to(ListOffset {
+                item_ix: 0,
+                offset_in_item: px(0.),
+            });
+        }
+    });
+    workspace.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    assert_eq!(state(cx), (Some(300), false), "scrolled up");
+    thread_event(
+        &workspace,
+        cx,
+        ThreadEvent::Timeline {
+            room: RoomKey(1),
+            thread: ThreadKey(7),
+            diffs: vec![VectorDiff::PushBack {
+                value: message_row(301, false),
+            }],
+        },
+    );
+    assert_eq!(state(cx), (Some(301), false));
+    assert_eq!(
+        heard(&heard_by, "read"),
+        ["read 1 7"],
+        "nothing read off the tail"
+    );
+
+    // Back at the tail: the new row is read.
+    cx.update(|_, cx| {
+        if let Some(list) = workspace.read(cx).threads.list_of(panel.raw()) {
+            list.set_follow_mode(gpui::FollowMode::Tail);
+        }
+    });
+    workspace.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    assert_eq!(state(cx), (Some(301), true));
+    assert_eq!(heard(&heard_by, "read"), ["read 1 7", "read 1 7"]);
+
+    // The root selected: revealed, and the list stops following.
+    workspace
+        .update_in(cx, |ws, window, cx| {
+            ws.host_request(HostRequest::SelectThreadRoot, panel.raw(), window, cx)
+        })
+        .expect("the root is selected");
+    cx.run_until_parked();
+    let selected = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        match ws.panel_model(panel, cx) {
+            Some(ModelSnap::Thread { selected, .. }) => selected,
+            _ => None,
+        }
+    });
+    assert_eq!(selected, Some(1));
+    assert_eq!(state(cx), (Some(301), false), "the list left its tail");
+
+    // A diff that does not fit changes neither the rows nor the list, and
+    // the thread is opened again.
+    let opened = heard(&heard_by, "open ").len();
+    thread_event(
+        &workspace,
+        cx,
+        ThreadEvent::Timeline {
+            room: RoomKey(1),
+            thread: ThreadKey(7),
+            diffs: vec![VectorDiff::Remove { index: 999 }],
+        },
+    );
+    assert_eq!(state(cx).0, Some(301));
+    let status = cx.update(|_, cx| workspace.read(cx).status.clone());
+    assert!(status.is_some_and(|s| s.contains("did not fit")));
+    assert_eq!(heard(&heard_by, "open ").len(), opened + 1, "opened again");
+}
+
+/// What the focused thread panel waits to send, from its snapshot: the
+/// send's name and the dialog's text.
+fn waiting(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<(String, String)> {
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        match ws.panel_model(ws.layout.focused_panel(), cx) {
+            Some(ModelSnap::Thread {
+                send_as: Some(s), ..
+            }) => Some((s.send.to_owned(), s.text)),
+            _ => None,
+        }
+    })
+}
+
+/// Account 0's room 1 with thread 7's root among its loaded rows, which
+/// the key pool shows from account 1's keys.
+fn pooled_root(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
+    workspace.update(cx, |ws, _| {
+        let by = ws.accounts.get(1).map(|m| m.acct);
+        let mut root = message_row(1, false);
+        root.pool = by.map(|by| RowPool::Shown {
+            by,
+            room: RoomKey(1),
+        });
+        root.thread = Some(RowThread::Root(Arc::new(RootSummary {
+            thread: ThreadKey(7),
+            replies: 1,
+            latest_sender: None,
+            latest_body: None,
+            info: None,
+        })));
+        if let Some(model) = ws.accounts.get_mut(0) {
+            model
+                .timelines
+                .insert(RoomKey(1), [root].into_iter().collect());
+        }
+    });
+}
+
+/// Sends `body` from thread panel `panel`, unconfirmed.
+fn reply(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, panel: PanelId, body: &str) {
+    let body = body.to_owned();
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.dispatch_thread_send(panel, body, false, window, cx);
+    });
+    cx.run_until_parked();
+}
+
+/// A thread panel opened other than from its root's row carries no
+/// confirmation for a pooled root. A reply the actor refuses for it
+/// (KS-24) waits behind the panel's dialog, which names the account whose
+/// keys decrypted the root and the one the reply goes out as (D46);
+/// `send_as::Confirm` sends that reply again confirmed. A send that
+/// arrives while it waits is refused (SA-15), and the next reply asks
+/// again; `send_as::Cancel` drops it unsent.
+#[gpui::test]
+fn a_reply_to_a_pooled_root_waits_for_its_confirmation(cx: &mut TestAppContext) {
+    let (handle, _heard, sent) = Recording::start(false, true);
+    let (other, _, _) = Recording::start(false, false);
+    let (workspace, cx) = workspace_of(cx, vec![handle, other]);
+    pooled_root(&workspace, cx);
+    let panel = open_thread_panel(&workspace, cx, 7);
+
+    reply(&workspace, cx, panel, "first");
+    let (what, text) = waiting(&workspace, cx).expect("the reply waits");
+    assert_eq!(what, POOLED_THREAD_REPLY);
+    assert!(
+        text.contains("Account 2"),
+        "names the decrypting account: {text}"
+    );
+    assert!(text.contains("Account 1"), "and the one replying: {text}");
+
+    reply(&workspace, cx, panel, "second");
+    let status = cx.update(|_, cx| workspace.read(cx).status.clone());
+    assert_eq!(status.as_deref(), Some(SEND_WAITS), "the reason");
+    let (what, _) = waiting(&workspace, cx).expect("still waits");
+    assert_eq!(what, POOLED_THREAD_REPLY, "the reply that waited stays");
+
+    cx.dispatch_action(send_as::Confirm);
+    cx.run_until_parked();
+    assert_eq!(waiting(&workspace, cx), None, "answered");
+    assert_eq!(
+        replies(&sent),
+        [
+            ("first".to_owned(), false, false),
+            ("second".to_owned(), false, false),
+            ("first".to_owned(), false, true),
+        ],
+        "the confirmation sends the reply that waited, confirmed"
+    );
+
+    reply(&workspace, cx, panel, "third");
+    let (what, _) = waiting(&workspace, cx).expect("the next reply asks again");
+    assert_eq!(what, POOLED_THREAD_REPLY);
+    cx.dispatch_action(send_as::Cancel);
+    cx.run_until_parked();
+    assert_eq!(waiting(&workspace, cx), None, "dropped");
+    assert_eq!(replies(&sent).len(), 4, "the cancelled reply is not sent");
+}
+
+/// Under `composer.confirm_send = always` a reply to a pooled root asks
+/// twice, in the actor's order: first the send-as confirmation, then the
+/// pooled root's. The second resend carries both confirmations.
+#[gpui::test]
+fn a_reply_to_a_pooled_root_asks_after_the_send_as_check(cx: &mut TestAppContext) {
+    let (handle, _heard, sent) = Recording::start(true, true);
+    let (other, _, _) = Recording::start(false, false);
+    let (workspace, cx) = workspace_of(cx, vec![handle, other]);
+    pooled_root(&workspace, cx);
+    let panel = open_thread_panel(&workspace, cx, 7);
+
+    reply(&workspace, cx, panel, "a");
+    let (what, _) = waiting(&workspace, cx).expect("the send-as check asks");
+    assert_eq!(what, "thread_reply");
+    cx.dispatch_action(send_as::Confirm);
+    cx.run_until_parked();
+    let (what, _) = waiting(&workspace, cx).expect("then the pooled root asks");
+    assert_eq!(what, POOLED_THREAD_REPLY);
+    cx.dispatch_action(send_as::Confirm);
+    cx.run_until_parked();
+    assert_eq!(waiting(&workspace, cx), None, "answered");
+    assert_eq!(
+        replies(&sent),
+        [
+            ("a".to_owned(), false, false),
+            ("a".to_owned(), true, false),
+            ("a".to_owned(), true, true),
+        ]
+    );
+}
+
+/// The workspace itself decides when each account's actor is handed a read
+/// permit, through the core's watch (SA-13): the focused timeline's account
+/// gets one, once; the navigator taking focus, and a preview opened from
+/// it, hand none, and the previewed panel's account gets nothing; focus
+/// back on the timeline asks again; while the window is inactive a new row
+/// asks nothing, and its activation asks again; and another account's
+/// panel, focused, hands its own account the permit.
+#[gpui::test]
+fn the_workspace_hands_read_permits_only_for_the_focused_panel(cx: &mut TestAppContext) {
+    let (first, first_heard, _) = Recording::start(false, false);
+    let (second, second_heard, _) = Recording::start(false, false);
+    let (workspace, cx) = workspace_of(cx, vec![first, second]);
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    workspace.update(cx, |ws, _| {
+        for model in &mut ws.accounts {
+            model
+                .timelines
+                .insert(RoomKey(1), (1..=3).map(|k| message_row(k, false)).collect());
+        }
+    });
+    let reads = |h: &Heard| heard(h, "read");
+
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        reads(&first_heard),
+        ["read 1 0"],
+        "the focused timeline's account"
+    );
+    workspace.update(cx, |ws, cx| {
+        ws.data_revision += 1;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert_eq!(reads(&first_heard), ["read 1 0"], "asked once");
+
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_view(crate::views::ViewKind::Navigator, window, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        focused_kind(&workspace, cx),
+        PanelKind::View(crate::views::ViewKind::Navigator)
+    );
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(1, RoomKey(1), OpenKind::Preview, window, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        focused_kind(&workspace, cx),
+        PanelKind::View(crate::views::ViewKind::Navigator),
+        "a preview takes no focus"
+    );
+    assert_eq!(
+        reads(&first_heard),
+        ["read 1 0"],
+        "nothing from the navigator"
+    );
+    let (previewed, status) = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        let previewed = ws
+            .layout
+            .panels()
+            .into_iter()
+            .any(|p| ws.panel_kind(p) == PanelKind::Timeline(1, RoomKey(1)));
+        (previewed, ws.status.clone())
+    });
+    assert!(previewed, "the preview is open");
+    assert_eq!(status, None, "and opened without a refusal");
+    assert!(reads(&second_heard).is_empty(), "nothing for the preview");
+
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        focused_kind(&workspace, cx),
+        PanelKind::Timeline(0, RoomKey(1))
+    );
+    assert_eq!(
+        reads(&first_heard),
+        ["read 1 0", "read 1 0"],
+        "focus back on the timeline asks again"
+    );
+
+    cx.deactivate_window();
+    super::feed(
+        &workspace,
+        cx,
+        vec![VectorDiff::PushBack {
+            value: message_row(4, false),
+        }],
+    );
+    assert_eq!(
+        reads(&first_heard).len(),
+        2,
+        "nothing while the window is inactive"
+    );
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    assert_eq!(reads(&first_heard).len(), 3, "the activation asks again");
+
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(1, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        focused_kind(&workspace, cx),
+        PanelKind::Timeline(1, RoomKey(1))
+    );
+    assert_eq!(
+        reads(&second_heard),
+        ["read 1 0"],
+        "its own account's permit"
+    );
+    assert_eq!(
+        reads(&first_heard).len(),
+        3,
+        "and none for the other account"
+    );
+}

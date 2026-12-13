@@ -2649,11 +2649,16 @@ impl Workspace {
             let Some(drawn) = module_rows::prepare(r, choice, setting, &t, p) else {
                 return empty();
             };
-            let label = if r.pinned {
-                format!("{}, pinned", drawn.label)
-            } else {
-                drawn.label
-            };
+            // A module's row, such as a poll, that roots a thread or is
+            // a reply in one carries its thread part as any row does.
+            let mut label = drawn.label;
+            if let Some(thread) = &r.thread {
+                label.push_str(", ");
+                label.push_str(&thread_rows::label_part(thread));
+            }
+            if r.pinned {
+                label.push_str(", pinned");
+            }
             return div()
                 .id(SharedString::from(format!("row-{p}-{}", r.key.0)))
                 .role(Role::Article)
@@ -2674,6 +2679,7 @@ impl Workspace {
                 .flex_col()
                 .when(is_selected, |d| d.bg(t.accent_bg))
                 .child(drawn.body)
+                .children(self.render_row_thread(p, r))
                 .children(send_status(p, r, &t))
                 .into_any_element();
         }
