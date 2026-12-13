@@ -756,6 +756,7 @@ fn note_row(content: &serde_json::Value) -> TimelineRow {
             encrypted: false,
             shield: Shield::None,
             html: None,
+            caption_html: None,
         })),
     }
 }

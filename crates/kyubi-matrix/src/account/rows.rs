@@ -392,6 +392,12 @@ pub struct RowSource {
     /// core's sanitizer reduces (verification.md section 16). Read from the
     /// latest edit's content, as `body` is.
     pub html: Option<Arc<str>>,
+    /// A media message's (audio, file, image, video) HTML formatted
+    /// caption, read from the latest edit's content as `html` is. It is
+    /// neither parsed nor drawn: `kyubi-ui` reads it only for whether it
+    /// may hold a spoiler, since the row's `body` is the caption in the
+    /// clear.
+    pub caption_html: Option<Arc<str>>,
 }
 
 impl RowSource {
@@ -723,6 +729,7 @@ fn source(event: &EventTimelineItem) -> RowSource {
         latest_edit: event.latest_edit_json().map(json_text),
         encrypted: event.encryption_info().is_some(),
         html: html_body(event),
+        caption_html: caption_html(event),
         shield: match event.get_shield(false) {
             TimelineEventShieldState::None => Shield::None,
             TimelineEventShieldState::Grey { code } => Shield::Grey(shield_code(code)),
@@ -743,6 +750,24 @@ fn html_body(event: &EventTimelineItem) -> Option<Arc<str>> {
         MessageType::Text(content) => content.formatted.as_ref(),
         MessageType::Notice(content) => content.formatted.as_ref(),
         MessageType::Emote(content) => content.formatted.as_ref(),
+        _ => None,
+    }?;
+    (formatted.format == MessageFormat::Html).then(|| Arc::from(formatted.body.as_str()))
+}
+
+/// A media message's HTML formatted caption.
+fn caption_html(event: &EventTimelineItem) -> Option<Arc<str>> {
+    let TimelineItemContent::MsgLike(msg) = event.content() else {
+        return None;
+    };
+    let MsgLikeKind::Message(message) = &msg.kind else {
+        return None;
+    };
+    let formatted = match message.msgtype() {
+        MessageType::Audio(content) => content.formatted.as_ref(),
+        MessageType::File(content) => content.formatted.as_ref(),
+        MessageType::Image(content) => content.formatted.as_ref(),
+        MessageType::Video(content) => content.formatted.as_ref(),
         _ => None,
     }?;
     (formatted.format == MessageFormat::Html).then(|| Arc::from(formatted.body.as_str()))

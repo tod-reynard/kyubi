@@ -50,7 +50,7 @@ use kyubi_core::rich_text::{HtmlToken, Kind, Limits, Rgb, RichToken, Theme, sani
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::focused::FocusTarget;
 use kyubi_matrix::account::links::{LinkCommand, LinkTarget, LinkedEvent, link_reply};
-use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow};
+use kyubi_matrix::account::rows::{RoomKey, RowKey, RowSource, TimelineRow};
 
 use super::link_opener::{LinkAsk, facts};
 use super::{PanelKind, Workspace};
@@ -166,6 +166,145 @@ impl Prepared {
     /// Whether any of the text is inside a spoiler.
     fn has_spoilers(&self) -> bool {
         self.blocks.iter().any(|b| !b.spoilers.is_empty())
+    }
+}
+
+/// What a message that may hold a spoiler shows, as its text and in its
+/// label, while nothing has read its body: before its parse is in, when
+/// the sanitizer kept nothing of it, and in a view that draws no rich text.
+pub(super) const SPOILER_PENDING_TEXT: &str = "Message with a spoiler";
+
+/// What stands for a masked spoiler in a row's label and snapshot text.
+const SPOILER_MASK_TEXT: &str = "(spoiler)";
+
+/// Whether `html` may hold a spoiler: it names `data-mx-spoiler` anywhere,
+/// in any ASCII case. The parser lowercases attribute names and decodes no
+/// entity in one, so every spoiler the sanitizer keeps passes this test;
+/// text that merely mentions the name passes it too, which only hides
+/// more.
+fn may_hold_spoiler(html: &str) -> bool {
+    const NAME: &[u8] = b"data-mx-spoiler";
+    html.as_bytes()
+        .windows(NAME.len())
+        .any(|w| w.eq_ignore_ascii_case(NAME))
+}
+
+/// A parsed body's text with each spoiler replaced by
+/// [`SPOILER_MASK_TEXT`], block by block.
+fn masked_text(rich: &Prepared) -> String {
+    let mut out = String::new();
+    for block in rich.blocks.iter().filter(|b| b.kind != BlockKind::Rule) {
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        let mut at = 0;
+        for spoiler in &block.spoilers {
+            out.push_str(block.text.get(at..spoiler.start).unwrap_or_default());
+            out.push_str(SPOILER_MASK_TEXT);
+            at = spoiler.end;
+        }
+        out.push_str(block.text.get(at..).unwrap_or_default());
+    }
+    out
+}
+
+/// A message's `body` for a place that cannot mask a spoiler (a desktop
+/// notification): [`SPOILER_PENDING_TEXT`] when `html`, its formatted
+/// body, may hold a spoiler, and `body` otherwise.
+pub(super) fn spoiler_free(html: Option<&str>, body: &str) -> String {
+    if html.is_some_and(may_hold_spoiler) {
+        SPOILER_PENDING_TEXT.to_owned()
+    } else {
+        body.to_owned()
+    }
+}
+
+/// Whether a row's media caption may hold a spoiler. A caption is never
+/// parsed, so such a row shows [`SPOILER_PENDING_TEXT`] in place of its
+/// `body`, the caption in the clear, wherever its text is shown, as a
+/// text message does before its parse is in.
+fn caption_spoiler(source: Option<&RowSource>) -> bool {
+    source
+        .and_then(|s| s.caption_html.as_deref())
+        .is_some_and(may_hold_spoiler)
+}
+
+/// A message's `body` for a view that draws no rich text (the event
+/// panel, a thread panel, the pinned list), which cannot mask a spoiler:
+/// [`spoiler_free`] over the row's formatted body, and the placeholder
+/// for a media caption that may hold one.
+pub(super) fn plain_body(row: &TimelineRow, body: &str) -> String {
+    let source = row.source.as_deref();
+    if caption_spoiler(source) {
+        return SPOILER_PENDING_TEXT.to_owned();
+    }
+    spoiler_free(source.and_then(|s| s.html.as_deref()), body)
+}
+
+/// A row's text with its spoilers masked: the placeholder for a media
+/// caption that may hold a spoiler, and otherwise [`masked`] over its
+/// formatted body.
+fn masked_row(
+    source: Option<&RowSource>,
+    body: &str,
+    parsed: impl FnOnce(&Arc<str>) -> Option<Slot>,
+) -> String {
+    if caption_spoiler(source) {
+        return SPOILER_PENDING_TEXT.to_owned();
+    }
+    masked(source.and_then(|s| s.html.as_ref()), body, parsed)
+}
+
+/// A message's text with its spoilers masked: `body` when `html`, its
+/// formatted body, may hold no spoiler; otherwise the parsed text with
+/// each spoiler masked, `parsed` giving the parse cache's slot for `html`,
+/// or [`SPOILER_PENDING_TEXT`] while it is not parsed or when the
+/// sanitizer kept nothing. Never `body` for a message that may hold a
+/// spoiler, since `body` holds the spoiler's text in the clear.
+fn masked(
+    html: Option<&Arc<str>>,
+    body: &str,
+    parsed: impl FnOnce(&Arc<str>) -> Option<Slot>,
+) -> String {
+    let Some(html) = html.filter(|h| may_hold_spoiler(h)) else {
+        return body.to_owned();
+    };
+    match parsed(html) {
+        Some(Slot::Done(Some(rich))) => masked_text(&rich),
+        Some(Slot::Done(None) | Slot::Pending) | None => SPOILER_PENDING_TEXT.to_owned(),
+    }
+}
+
+impl Workspace {
+    /// What timeline panel `p` shows of message `row` as text: what its
+    /// label and the snapshot carry, and what it draws until its rich text
+    /// is in. A message whose formatted body may hold a spoiler, and whose
+    /// spoilers the panel has not revealed, never shows `body`, which
+    /// holds the spoiler's text in the clear: once parsed it shows the
+    /// parsed text with each spoiler masked, and before that, or when the
+    /// sanitizer kept nothing, [`SPOILER_PENDING_TEXT`]. A media message
+    /// whose formatted caption may hold a spoiler shows the placeholder
+    /// too, since its caption is never parsed. Every other message shows
+    /// `body`.
+    pub(super) fn shown_body(&self, p: u64, row: &TimelineRow, body: &str) -> String {
+        let revealed = self
+            .timeline_ui
+            .get(&p)
+            .is_some_and(|ui| ui.spoilers.contains(&row.key));
+        if revealed {
+            return body.to_owned();
+        }
+        self.masked_body(row, body)
+    }
+
+    /// Message `row`'s text with its spoilers masked whatever any panel
+    /// has revealed, as [`masked`] reads it from this window's parse
+    /// cache: what the `>` quote puts in the composer, since a quote
+    /// sends what it holds.
+    pub(super) fn masked_body(&self, row: &TimelineRow, body: &str) -> String {
+        masked_row(row.source.as_deref(), body, |h| {
+            cached(h, background(&self.tokens))
+        })
     }
 }
 
@@ -1052,6 +1191,147 @@ mod tests {
 
     /// A spoiler's text is one stretch, beside the text around it, and a
     /// body without one has none.
+    /// A masked body reads each spoiler as the mask, and a view without
+    /// rich text shows the placeholder for any body that names a spoiler,
+    /// in any case, and `body` for every other.
+    #[test]
+    fn a_spoiler_s_text_is_masked_or_left_out() {
+        use std::sync::Arc;
+
+        use kyubi_matrix::account::rows::{
+            RowContent, RowKey, RowSource, SendState, Shield, TimelineRow,
+        };
+
+        use super::{SPOILER_PENDING_TEXT, masked_text, plain_body, spoiler_free};
+
+        let rich = prepare(
+            "<p>the end: <span data-mx-spoiler=\"\">he was dead</span>!</p><p>more</p>",
+            WHITE,
+        )
+        .expect("kept");
+        assert_eq!(masked_text(&rich), "the end: (spoiler)!\nmore");
+        let row = |html: Option<&str>| TimelineRow {
+            key: RowKey(1),
+            sender: None,
+            sender_name: "Carol".to_owned(),
+            own: false,
+            send_state: SendState::Remote,
+            content: RowContent::Message {
+                body: "the end: he was dead".to_owned(),
+            },
+            pool: None,
+            source: Some(Arc::new(RowSource {
+                original: None,
+                latest_edit: None,
+                encrypted: false,
+                shield: Shield::None,
+                html: html.map(Arc::from),
+                caption_html: None,
+            })),
+            fallback: None,
+            poll: None,
+            thread: None,
+            pinned: false,
+            time: None,
+        };
+        let body = "the end: he was dead";
+        for html in [
+            "<span data-mx-spoiler>he was dead</span>",
+            "<SPAN DATA-MX-SPOILER=\"why\">he was dead</SPAN>",
+        ] {
+            assert_eq!(plain_body(&row(Some(html)), body), SPOILER_PENDING_TEXT);
+        }
+        assert_eq!(plain_body(&row(Some("<b>he was dead</b>")), body), body);
+        assert_eq!(plain_body(&row(None), body), body);
+        assert_eq!(
+            spoiler_free(Some("<span data-mx-spoiler>he was dead</span>"), body),
+            SPOILER_PENDING_TEXT
+        );
+        assert_eq!(spoiler_free(Some("<b>he was dead</b>"), body), body);
+        assert_eq!(spoiler_free(None, body), body);
+    }
+
+    /// What the `>` quote takes of a message: the parsed text with each
+    /// spoiler masked, the placeholder while the body is not parsed or
+    /// when the sanitizer kept nothing, and `body` only for a message
+    /// whose formatted body holds no spoiler.
+    #[test]
+    fn a_quote_masks_a_spoiler_or_leaves_it_out() {
+        use std::sync::Arc;
+
+        use super::{SPOILER_PENDING_TEXT, Slot, masked};
+
+        let body = "the end: he was dead";
+        let html: Arc<str> = Arc::from("<p>the end: <span data-mx-spoiler>he was dead</span></p>");
+        let rich = Arc::new(prepare(&html, WHITE).expect("kept"));
+        let parsed = masked(Some(&html), body, |_| {
+            Some(Slot::Done(Some(Arc::clone(&rich))))
+        });
+        assert_eq!(parsed, "the end: (spoiler)");
+        for slot in [None, Some(Slot::Pending), Some(Slot::Done(None))] {
+            assert_eq!(masked(Some(&html), body, |_| slot), SPOILER_PENDING_TEXT);
+        }
+        let plain: Arc<str> = Arc::from("<b>he was dead</b>");
+        assert_eq!(masked(Some(&plain), body, |_| None), body);
+        assert_eq!(masked(None, body, |_| None), body);
+    }
+
+    /// A media message whose formatted caption may hold a spoiler shows
+    /// the placeholder in place of its caption, in a view that draws no
+    /// rich text, in a timeline panel's text and in a quote, whatever the
+    /// parse cache holds; a caption with no spoiler shows as it is.
+    #[test]
+    fn a_caption_with_a_spoiler_shows_the_placeholder() {
+        use std::sync::Arc;
+
+        use kyubi_matrix::account::rows::{
+            RowContent, RowKey, RowSource, SendState, Shield, TimelineRow,
+        };
+
+        use super::{SPOILER_PENDING_TEXT, Slot, masked_row, plain_body};
+
+        let caption = "the end: he was dead";
+        let source = |caption_html: &str| RowSource {
+            original: None,
+            latest_edit: None,
+            encrypted: false,
+            shield: Shield::None,
+            html: None,
+            caption_html: Some(Arc::from(caption_html)),
+        };
+        let row = |source: RowSource| TimelineRow {
+            key: RowKey(1),
+            sender: None,
+            sender_name: "Carol".to_owned(),
+            own: false,
+            send_state: SendState::Remote,
+            content: RowContent::Message {
+                body: caption.to_owned(),
+            },
+            pool: None,
+            source: Some(Arc::new(source)),
+            fallback: None,
+            poll: None,
+            thread: None,
+            pinned: false,
+            time: None,
+        };
+        let spoiler = source("the end: <span data-mx-spoiler>he was dead</span>");
+        let rich = Arc::new(prepare("the end: (spoiler)", WHITE).expect("kept"));
+        assert_eq!(
+            masked_row(Some(&spoiler), caption, |_| Some(Slot::Done(Some(rich)))),
+            SPOILER_PENDING_TEXT
+        );
+        assert_eq!(
+            masked_row(Some(&spoiler), caption, |_| None),
+            SPOILER_PENDING_TEXT
+        );
+        assert_eq!(plain_body(&row(spoiler), caption), SPOILER_PENDING_TEXT);
+        let plain = source("the end: <b>he was dead</b>");
+        assert_eq!(masked_row(Some(&plain), caption, |_| None), caption);
+        assert_eq!(plain_body(&row(plain), caption), caption);
+    }
+
     #[test]
     fn a_spoiler_is_a_stretch_of_its_block() {
         let rich = prepare(

@@ -395,8 +395,10 @@ impl Workspace {
                 self.focus_composer(window, cx);
             }
             Act::Quote => {
+                // A quote is sent, so it never takes a spoiler's text, even
+                // one this panel has revealed.
                 let text = match &row.content {
-                    RowContent::Message { body } => body.clone(),
+                    RowContent::Message { body } => self.masked_body(row, body),
                     _ => String::new(),
                 };
                 let quoted = text.lines().fold(String::new(), |mut q, line| {

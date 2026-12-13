@@ -338,7 +338,7 @@ impl FocusedUi {
 /// row it hides (D46).
 fn row_text(ws: &Workspace, row: &TimelineRow) -> Option<String> {
     match (&row.content, row.pool) {
-        (RowContent::Message { body }, _) => Some(body.clone()),
+        (RowContent::Message { body }, _) => Some(super::rich_rows::plain_body(row, body)),
         (RowContent::Undecryptable, Some(RowPool::Hidden { by })) => {
             Some(row_actions::hidden_text(&ws.decrypter(by).1))
         }
@@ -704,7 +704,7 @@ impl Workspace {
                     _ => None,
                 },
                 text: match &r.content {
-                    RowContent::Message { body } => Some(body.clone()),
+                    RowContent::Message { body } => Some(super::rich_rows::plain_body(r, body)),
                     _ => None,
                 },
                 undecryptable: r.content == RowContent::Undecryptable,

@@ -1409,7 +1409,13 @@ What M6 built is under Done. What is left of the rules in
     `rich_rows`' `the_corpus_prepares_within_its_text`); the parse off
     the UI thread (a row's body is parsed on GPUI's background executor
     the first time the row is drawn, `body` shows meanwhile, and the
-    row's list item is measured again when the answer is in; an action
+    row's list item is measured again when the answer is in, except for
+    a message whose formatted body names `data-mx-spoiler`, whose text
+    and label hold "Message with a spoiler" until it is read and its
+    spoilers masked after, as do the event panel's, a thread panel's and
+    the pinned list's rows for it, tested by
+    `view_tests::rich::a_spoiler_stays_hidden_while_its_body_is_read`
+    and `rich_rows`' `a_spoiler_s_text_is_masked_or_left_out`; an action
     on a row whose answer is not in parses it on the spot), with the
     view test `view_tests::rich::a_body_is_parsed_off_the_ui_thread`;
     the spoiler's reveal, `timeline::ToggleSpoilers` (`g h`, the
@@ -1419,8 +1425,30 @@ What M6 built is under Done. What is left of the rules in
     shortened" notice as a button
     (`kyubi.panel.timeline.<p>.row.<k>.shortened`) that selects the row
     and shows its source as `g s` does, with the snapshot's
-    `rich.shortened`. Not done: no test clicks the button or a spoiler
-    (only a live session does);
+    `rich.shortened`. The same rule keeps a spoiler out of what reads a
+    message's plain `body` outside the panels: a desktop notification
+    shows "Message with a spoiler" for the text at every content level
+    that would show it (the actor's notification facts carry the
+    formatted body, a media message's formatted caption included;
+    `rich_rows::spoiler_free`, tested by `notifier`'s
+    `a_spoiler_never_reaches_a_notification` and `notify`'s
+    `a_caption_s_formatted_body_is_read_as_a_message_s`), and the quote
+    `>` puts in the composer takes the parsed text with each spoiler as
+    "(spoiler)", even one the panel revealed, or "Message with a
+    spoiler" while the body is not parsed (`masked_body`, tested by
+    `rich_rows`' `a_quote_masks_a_spoiler_or_leaves_it_out`). The rule
+    is the one substring test, `rich_rows::may_hold_spoiler`; it decides
+    nothing beyond it, so there is nothing for the specifier. Not done:
+    A media message's row (audio, file, image, video), whose `body` is
+    its caption, carries its formatted caption as
+    `RowSource::caption_html`, read only for the same test: where it may
+    hold a spoiler, the panels, the label, the snapshot and the quote
+    show "Message with a spoiler" in place of the caption, as for a text
+    message before its parse (`rich_rows`'
+    `a_caption_with_a_spoiler_shows_the_placeholder`); the caption is
+    not parsed or drawn as rich text, and `g h` does not reveal it (its
+    source shows it, `g s`). Not done: no test clicks the button or a
+    spoiler (only a live session does);
   - the voice-message and location texts of
     `kyubi_core::attachment::generated_text` (`VoiceMessage`,
     `Location`, `LocationAttachment`) wait for their features.

@@ -1157,6 +1157,7 @@ fn a_timed_do_not_disturb_ends_before_a_lookup_and_says_so(cx: &mut TestAppConte
         thread: None,
         sender_name: "a sender".to_owned(),
         body: "a message".to_owned(),
+        html: None,
         settings: NotifySettings {
             enabled: true,
             content: ContentLevel::Generic,

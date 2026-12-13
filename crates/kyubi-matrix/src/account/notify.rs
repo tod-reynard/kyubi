@@ -54,7 +54,7 @@ use kyubi_core::notify::{
 };
 use kyubi_core::thread_rules::ThreadNotify;
 use matrix_sdk::deserialized_responses::RawAnySyncOrStrippedTimelineEvent;
-use matrix_sdk::ruma::events::room::message::Relation;
+use matrix_sdk::ruma::events::room::message::{MessageFormat, MessageType, Relation};
 use matrix_sdk::ruma::events::{
     AnySyncMessageLikeEvent, AnySyncTimelineEvent, SyncMessageLikeEvent,
 };
@@ -209,6 +209,10 @@ pub struct NotifyFacts {
     pub sender_name: String,
     /// The message text; empty for an event that carries none.
     pub body: String,
+    /// The message's HTML `formatted_body`, for the msgtypes that carry
+    /// one, as a timeline row's `RowSource::html`: what the window reads
+    /// for a spoiler before it puts `body` in a notification.
+    pub html: Option<String>,
     /// The settings resolved for the event's (account, room), with the
     /// account's mute (`notifications.muted`, D66). Do-not-disturb is
     /// `false` here: the window's notifier, which keeps it, passes the
@@ -460,6 +464,7 @@ struct Read {
     event: OwnedEventId,
     sender: OwnedUserId,
     body: String,
+    html: Option<String>,
     thread_root: Option<OwnedEventId>,
 }
 
@@ -471,24 +476,45 @@ fn read(event: &RawAnySyncOrStrippedTimelineEvent) -> Option<Read> {
         return None;
     };
     let event = raw.deserialize().ok()?;
-    let (body, thread_root) = match &event {
+    let (body, html, thread_root) = match &event {
         AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
             SyncMessageLikeEvent::Original(message),
         )) => (
             message.content.body().to_owned(),
+            html_body(&message.content.msgtype),
             match &message.content.relates_to {
                 Some(Relation::Thread(thread)) => Some(thread.event_id.clone()),
                 _ => None,
             },
         ),
-        _ => (String::new(), None),
+        _ => (String::new(), None, None),
     };
     Some(Read {
         event: event.event_id().to_owned(),
         sender: event.sender().to_owned(),
         body,
+        html,
         thread_root,
     })
+}
+
+/// A message's HTML `formatted_body`, for every msgtype that carries one:
+/// a text, notice or emote's, and a media message's caption (audio, file,
+/// image, video), whose `body` is the caption a notification shows: what
+/// `rows::html_body` and `rows::caption_html` read of a row together. The
+/// window reads it only for a spoiler.
+fn html_body(msgtype: &MessageType) -> Option<String> {
+    let formatted = match msgtype {
+        MessageType::Text(content) => content.formatted.as_ref(),
+        MessageType::Notice(content) => content.formatted.as_ref(),
+        MessageType::Emote(content) => content.formatted.as_ref(),
+        MessageType::Audio(content) => content.formatted.as_ref(),
+        MessageType::File(content) => content.formatted.as_ref(),
+        MessageType::Image(content) => content.formatted.as_ref(),
+        MessageType::Video(content) => content.formatted.as_ref(),
+        _ => None,
+    }?;
+    (formatted.format == MessageFormat::Html).then(|| formatted.body.clone())
 }
 
 /// What reading a boolean setting gave: its value, or a failed read.
@@ -670,7 +696,34 @@ async fn facts(watch: &Watch, notification: &Notification, room: &Room) -> Optio
         thread,
         sender_name,
         body: read.body,
+        html: read.html,
         settings,
         own: watch.ids.own(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use matrix_sdk::ruma::events::room::message::{
+        FormattedBody, ImageMessageEventContent, MessageType, TextMessageEventContent,
+    };
+
+    use super::html_body;
+
+    /// A media message's formatted caption is read as a text message's
+    /// formatted body is, so a spoiler in either keeps its `body` out of a
+    /// notification; a message with no HTML body has none.
+    #[test]
+    fn a_caption_s_formatted_body_is_read_as_a_message_s() {
+        let html = "<span data-mx-spoiler>the end</span>";
+        let text = MessageType::Text(TextMessageEventContent::html("the end", html));
+        assert_eq!(html_body(&text).as_deref(), Some(html));
+        let mut image =
+            ImageMessageEventContent::plain("the end".to_owned(), "mxc://example.org/a".into());
+        image.filename = Some("a.png".to_owned());
+        image.formatted = Some(FormattedBody::html(html));
+        assert_eq!(html_body(&MessageType::Image(image)).as_deref(), Some(html));
+        let plain = MessageType::Text(TextMessageEventContent::plain("the end"));
+        assert_eq!(html_body(&plain), None);
+    }
 }
