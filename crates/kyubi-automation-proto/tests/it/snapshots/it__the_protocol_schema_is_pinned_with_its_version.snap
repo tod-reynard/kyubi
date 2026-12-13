@@ -1354,6 +1354,14 @@ expression: schema
                   "string",
                   "null"
                 ]
+              },
+              "selected": {
+                "description": "`msg:<k>`: the selected row, the one `event::SelectRow` or a\nmove (`event::SelectNextRow` and the others) selected, or else\nthe focused event's.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
               }
             },
             "required": [

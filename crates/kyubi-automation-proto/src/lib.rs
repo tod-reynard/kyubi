@@ -607,6 +607,11 @@ pub enum PanelModel {
         rows: Vec<RowSnapshot>,
         /// `msg:<k>`: the focused event's row, once loaded.
         target: Option<String>,
+        /// `msg:<k>`: the selected row, the one `event::SelectRow` or a
+        /// move (`event::SelectNextRow` and the others) selected, or else
+        /// the focused event's.
+        #[serde(default)]
+        selected: Option<String>,
     },
     /// A room's thread list, seen through one account.
     ThreadList {

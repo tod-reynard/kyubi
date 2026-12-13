@@ -560,19 +560,21 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             state,
             rows,
             target,
+            selected,
         } => {
             let mut panel = panel
                 .attr("account", account.clone())
                 .attr("room", room.clone())
                 .attr("from", opened_from.clone())
                 .attr("state", state.clone())
-                .attr_opt("selected", target.clone());
+                .attr_opt("target", target.clone())
+                .attr_opt("selected", selected.clone());
             for row in rows {
                 let mut article = Node::new("article", row.reference.clone())
                     .with_ref(row.reference.clone())
                     .attr_opt("from", row.from.clone())
                     .flag("own", row.own)
-                    .flag("selected", target.as_ref() == Some(&row.reference))
+                    .flag("selected", selected.as_ref() == Some(&row.reference))
                     .attr("state", row.state.clone());
                 article.text.clone_from(&row.text);
                 panel = panel.child(article);

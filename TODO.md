@@ -661,11 +661,12 @@ What M6 built is under Done. What is left of the rules in
       (`pins_and_the_event_panel` opens it), and on Windows presses a
       member row through the OS tree (`kyubi-ctl a11y press`). Left:
       green runs of the view tests, the drift test and the T1b tier
-      (CI); the event panel's
-      `selected` in the automation protocol (it is in the view's
-      snapshot only, so the protocol keeps its number); and relative
-      moves in the event panel, which has none (its exception line
-      says so).
+      (CI). Built 2026-12-13 (M6 task 11B), not yet run: the event
+      panel's `selected` in the automation protocol (20), and its
+      relative moves `event::SelectNextRow`, `SelectPrevRow`,
+      `SelectOldestRow` and `SelectNewestRow`, which its exception line
+      now names
+      (`view_tests::focused::the_keys_move_the_selection_and_page_through_the_watch`).
 
 - [ ] Q88's open half: whether UIA Invoke reaches an `on_click` through
       GPUI's fallback (a synthesized mouse click at the node's centre)
@@ -4192,7 +4193,18 @@ What is left:
   - a thread whose root lies outside the loaded rows comes from a
     reply's row only;
   - the panel scrolls, and so pages, by the pointer only: no action or
-    binding moves its rows yet (D25);
+    binding moves its rows yet (D25). Built 2026-12-13 (M6 task 11B),
+    not yet run: `event::SelectNextRow`, `SelectPrevRow`,
+    `SelectOldestRow` and `SelectNewestRow` (`j`, `k`, `g g`, `shift-g`
+    and the arrows, `home` and `end`) move the selection through the
+    core's `move_selection`, reveal the row and step the watch with its
+    place, which the pointer path now reads too (the selected row's, the
+    event's until one is selected); tested by
+    `view_tests::focused::the_keys_move_the_selection_and_page_through_the_watch`.
+    Left: its green run (CI), and paging keys by the screen (`ctrl-d`,
+    `pagedown`), which a timeline panel lacks too until the rows on
+    screen are passed ("The owner's answers to Q158 and Q170 in the core
+    and the timeline");
   - newer rows than the context brought are never asked for
     (`paginate_forwards`): when to ask is a decision with no core rule,
     open for the verus-specifier (inputs: the rows' count, the place of

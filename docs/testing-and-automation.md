@@ -441,25 +441,26 @@ JSON Schema, and be bound in either preset's default keymap or listed by
 the palette. The actions reached neither way are named in the test with
 the reason and, where `kyubi-ui`'s test binary holds them, the actions
 the keyboard reaches the same effect through, which it checks are
-reached in each preset. Five name none (2026-12-13, M6 task 8A): the
-selects of the space browser and of the thread panel and list, whose
-relative moves are the spaces and threads modules' actions, which the
-test binary does not link, so their reasons name them instead; and
-`event::SelectRow`, as the event panel has no relative move. The
-exceptions are the absolute selects, which are what selecting through
-the accessibility tree does, the divider's resize, and three with an
-open [TODO.md](../TODO.md) item (login and recovery, which wait for
-masked fields, and `workspace::ResizeDock`, whose `space d` keys are
-unbound). The feature-module crates are not linked into `kyubi-ui`'s
-tests, so their actions are not checked there. CI's `test` job, on Linux
-and Windows, runs `just test-ui` a second time with `ITERATIONS=50`, so
-every `#[gpui::test]` of `kyubi-ui` and the feature crates, the async
-wiring tests among them, runs under 50 seeds of the test dispatcher
-(locally, 2026-12-13: `kyubi-ui`'s 190 tests in 113 s, against 18 s at
-one). The accessibility contract test is not built: gpui-base's query
-helpers need its `test-support` feature, which `cargo deny` refuses, and
-they see only elements that call `.test_support()`, which no kyubi view
-does ([TODO.md](../TODO.md), the in-process contract layer;
+reached in each preset. Four name none (2026-12-13, M6 tasks 8A and
+11B): the selects of the space browser and of the thread panel and list,
+whose relative moves are the spaces and threads modules' actions, which
+the test binary does not link, so their reasons name them instead.
+`event::SelectRow` names the event panel's `event::SelectNextRow` and
+`SelectPrevRow`. The exceptions are the absolute selects, which are what
+selecting through the accessibility tree does, the divider's resize, and
+three with an open [TODO.md](../TODO.md) item (login and recovery, which
+wait for masked fields, and `workspace::ResizeDock`, whose `space d`
+keys are unbound). The feature-module crates are not linked into
+`kyubi-ui`'s tests, so their actions are not checked there. CI's `test`
+job, on Linux and Windows, runs `just test-ui` a second time with
+`ITERATIONS=50`, so every `#[gpui::test]` of `kyubi-ui` and the feature
+crates, the async wiring tests among them, runs under 50 seeds of the
+test dispatcher (locally, 2026-12-13: `kyubi-ui`'s 190 tests in 113 s,
+against 18 s at one). The accessibility contract test is not built:
+gpui-base's query helpers need its `test-support` feature, which
+`cargo deny` refuses, and they see only elements that call
+`.test_support()`, which no kyubi view does ([TODO.md](../TODO.md), the
+in-process contract layer;
 [Q75](open-questions.md#settled-by-a-test-or-prototype)).
 
 ### 5. Property and model-based tests

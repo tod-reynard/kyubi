@@ -28,6 +28,7 @@ use kyubi_settings::groups::KeymapPreset;
 use crate::accounts::{self, navigator};
 use crate::actions::{self, RegionArg, Side};
 use crate::settings_editor;
+use crate::workspace::event_panel_actions as event;
 
 /// One binding of the default keymap, as the table writes it.
 pub struct DefaultBinding {
@@ -181,6 +182,7 @@ fn rows() -> Vec<Row> {
     const SET: &str = "SettingsEditor && !Input";
     const SET_INPUT: &str = "SettingsEditor > Input";
     const TL: &str = "Timeline && !Input";
+    const EVENT: &str = "EventPanel && !Input";
     const CONFIRM: &str = "Timeline && confirming && !Input";
     const SEND_AS: &str = "Timeline && send_confirming && !Input";
     const SEND_AS_THREAD: &str = "ThreadPanel && send_confirming && !Input";
@@ -397,6 +399,15 @@ fn rows() -> Vec<Row> {
         both("home", accounts::SelectOldestRow, TL),
         vim("shift-g", accounts::SelectNewestRow, TL),
         both("end", accounts::SelectNewestRow, TL),
+        // The event panel's moves, as the timeline's (D68, D25).
+        vim("j", event::SelectNextRow, EVENT),
+        both("down", event::SelectNextRow, EVENT),
+        vim("k", event::SelectPrevRow, EVENT),
+        both("up", event::SelectPrevRow, EVENT),
+        vim("g g", event::SelectOldestRow, EVENT),
+        both("home", event::SelectOldestRow, EVENT),
+        vim("shift-g", event::SelectNewestRow, EVENT),
+        both("end", event::SelectNewestRow, EVENT),
         vim("r", accounts::Reply, TL),
         vim(">", accounts::Quote, TL),
         vim("g s", accounts::ViewSource, TL),
