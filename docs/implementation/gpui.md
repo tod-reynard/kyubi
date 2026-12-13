@@ -855,7 +855,10 @@ until:
   `accessibility_id` from the scheme, and a `Snapshot` node, none
   carrying a Matrix identifier or `acct-id`;
 - every new mouse affordance dispatches a named action with a default
-  binding, documented so the action-registry drift test passes;
+  binding, documented so the action-registry drift test passes (an
+  absolute select that only the accessibility tree dispatches goes in
+  the test's `UNREACHED` list instead, with the relative actions the
+  keyboard reaches its effect through);
 - any account-side effect (send, receipt, typing) goes through a core
   permit and the panel's `AccountHandle`;
 - code under a D15 exception names its class by ID in a comment, and

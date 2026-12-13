@@ -1,0 +1,209 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The action-registry drift test
+//! ([testing-and-automation.md, layer 4](../../../../docs/testing-and-automation.md#4-gpui-view-tests),
+//! D25): every kyubi action GPUI's registry holds has documentation, builds
+//! by name (without arguments, or from arguments its JSON Schema
+//! describes, as `kyubi-ctl do` sends them), and is reachable from a
+//! default binding of either keymap preset or from the palette.
+//!
+//! The registry holds the actions linked into this test binary: kyubi-ui's
+//! own and its dependencies'. The feature-module crates (pins, polls,
+//! reporting, spaces, threads) are not linked into kyubi-ui's tests, so
+//! their actions are not checked here.
+
+use std::collections::BTreeSet;
+
+use gpui::TestAppContext;
+use kyubi_settings::groups::KeymapPreset;
+
+use super::Workspace;
+use super::preset_tests::workspace_with;
+
+/// The namespaces of the actions GPUI, gpui-base and gpui-component
+/// register, which are not kyubi's to document or bind. A namespace that
+/// is in neither this list nor kyubi's own is checked, and fails until it
+/// is named here or its actions meet the rules.
+const FOREIGN: &[&str] = &[
+    "zed",
+    "input",
+    "ui",
+    "root",
+    "dock",
+    "number_input",
+    "diff",
+    "inspector",
+];
+
+/// Actions that only kyubi-ui's own tests declare: `features::tests`'
+/// module actions and `view_tests`' stand-in for the polls module's
+/// `polls::Create`.
+const TEST_ONLY: &[&str] = &["kyubi_test::", "kyubi_probe::", "polls::Create"];
+
+/// The four relative resizes, `ctrl-w <`, `>`, `-` and `+`.
+const RESIZES: &[&str] = &[
+    "tab_group::Narrower",
+    "tab_group::Wider",
+    "tab_group::Shorter",
+    "tab_group::Taller",
+];
+
+/// Kyubi's actions that are reached by neither a default binding nor the
+/// palette, each with the reason (by design, or a TODO.md item) and the
+/// actions the keyboard reaches the same effect through, which the test
+/// checks are reached.
+const UNREACHED: &[(&str, &str, &[&str])] = &[
+    // Absolute selects: what selecting an element through the
+    // accessibility tree does (`a11y::select_handler`); the keyboard
+    // reaches the same through the relative moves.
+    (
+        "timeline::SelectRow",
+        "absolute select",
+        &["timeline::SelectNextRow", "timeline::SelectPrevRow"],
+    ),
+    (
+        "navigator::Select",
+        "absolute select",
+        &["navigator::SelectNext", "navigator::SelectPrev"],
+    ),
+    (
+        "navigator::ShowTab",
+        "absolute select",
+        &["navigator::NextTab", "navigator::PrevTab"],
+    ),
+    (
+        "settings_editor::Select",
+        "absolute select",
+        &["settings_editor::SelectNext", "settings_editor::SelectPrev"],
+    ),
+    (
+        "settings_editor::SetTarget",
+        "absolute select",
+        &["settings_editor::NextTarget", "settings_editor::PrevTarget"],
+    ),
+    (
+        "verification::Select",
+        "absolute select",
+        &["verification::SelectNext", "verification::SelectPrev"],
+    ),
+    (
+        "account_manager::Select",
+        "absolute select",
+        &["account_manager::SelectNext", "account_manager::SelectPrev"],
+    ),
+    (
+        "tab_group::ActivatePanel",
+        "absolute select",
+        &["tab_group::NextTab", "tab_group::PrevTab"],
+    ),
+    (
+        "tab_group::ResizeSplit",
+        "a divider's accessibility Increment, Decrement and SetValue",
+        RESIZES,
+    ),
+    (
+        "account_manager::AddPassword",
+        "TODO.md, Masked inputs: login takes its password as arguments",
+        &[],
+    ),
+    (
+        "account_manager::Recover",
+        "TODO.md, Masked inputs: the account manager's masked field is not built",
+        &[],
+    ),
+    (
+        "workspace::ResizeDock",
+        "TODO.md, The dock resize keys: space d <, >, - and + are unbound; \
+         in a dock with no split on the axis, the relative resizes change \
+         the dock's size (the core's `resize_toward`)",
+        RESIZES,
+    ),
+];
+
+fn is_test_only(name: &str) -> bool {
+    TEST_ONLY
+        .iter()
+        .any(|t| name == *t || (t.ends_with("::") && name.starts_with(t)))
+}
+
+/// Every kyubi action is documented, builds by name and is reachable.
+#[gpui::test]
+fn every_kyubi_action_is_documented_buildable_and_reachable(cx: &mut TestAppContext) {
+    let (workspace, cx) = workspace_with(cx, KeymapPreset::VimLike);
+    let bound: BTreeSet<&'static str> = [KeymapPreset::VimLike, KeymapPreset::Standard]
+        .into_iter()
+        .flat_map(|preset| {
+            crate::keymap::defaults(preset)
+                .into_iter()
+                .map(|d| d.action.name())
+        })
+        .collect();
+    workspace.update_in(cx, Workspace::open_palette);
+    cx.run_until_parked();
+    let listed: BTreeSet<&'static str> = cx.update(|_, cx| {
+        workspace
+            .read(cx)
+            .palette
+            .as_ref()
+            .map_or_default(|p| p.read(cx).names().into_iter().collect())
+    });
+    assert!(!listed.is_empty(), "the palette lists actions");
+
+    let (checked, problems) = cx.update(|_, cx| {
+        let docs = cx.action_documentation().clone();
+        let names: Vec<&'static str> = cx.all_action_names().to_vec();
+        let mut generator = schemars::generate::SchemaSettings::draft2020_12().into_generator();
+        let mut checked = 0_usize;
+        let mut problems = Vec::new();
+        for name in names {
+            let namespace = name.split("::").next().unwrap_or_default();
+            if FOREIGN.contains(&namespace) || is_test_only(name) {
+                continue;
+            }
+            checked += 1;
+            if docs.get(name).is_none_or(|d| d.trim().is_empty()) {
+                problems.push(format!("{name}: no documentation"));
+            }
+            let builds = cx.build_action(name, None).is_ok();
+            let schema = cx
+                .action_schema_by_name(name, &mut generator)
+                .flatten()
+                .is_some();
+            if !builds && !schema {
+                problems.push(format!(
+                    "{name}: builds neither without arguments nor from a schema"
+                ));
+            }
+            let excepted = UNREACHED.iter().any(|(n, _, _)| *n == name);
+            if !excepted && !bound.contains(name) && !listed.contains(name) {
+                problems.push(format!(
+                    "{name}: reached by no default binding and not in the palette"
+                ));
+            }
+        }
+        (checked, problems)
+    });
+    assert!(checked > 0, "the registry holds kyubi's actions");
+    assert_eq!(problems, Vec::<String>::new());
+    // An exception names an action the registry still holds, and in each
+    // preset the keyboard's way to the same effect is bound or, as the
+    // `standard` preset leaves the bare keys out, in the palette.
+    cx.update(|_, cx| {
+        for (name, _, keyboard) in UNREACHED {
+            assert!(cx.all_action_names().contains(name), "{name} is gone");
+            for preset in [KeymapPreset::VimLike, KeymapPreset::Standard] {
+                let bound_here: BTreeSet<&'static str> = crate::keymap::defaults(preset)
+                    .into_iter()
+                    .map(|d| d.action.name())
+                    .collect();
+                for relative in *keyboard {
+                    assert!(
+                        bound_here.contains(relative) || listed.contains(relative),
+                        "{name}: {relative} is reached in {preset:?}"
+                    );
+                }
+            }
+        }
+    });
+}

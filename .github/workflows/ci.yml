@@ -118,6 +118,13 @@ jobs:
         with:
           tool: just@1.59.0,cargo-nextest@0.9.152,cargo-insta@1.49.0
       - run: just test
+      # The GPUI view tests again, each under 50 seeds of GPUI's test
+      # dispatcher, so the wiring tests' async drains run in 50 orders
+      # (docs/testing-and-automation.md, 4, and its CI matrix). kyubi-ui's
+      # 190 tests took 18 s once and 113 s at 50 locally (2026-12-13).
+      - run: just test-ui
+        env:
+          ITERATIONS: "50"
 
   # Verus with --no-cheating, and the plain-cargo erasure build, on Linux and
   # Windows (the two first-tier Verus platforms): the two verified crates and

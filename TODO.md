@@ -603,11 +603,13 @@ What M6 built is under Done. What is left of the rules in
       of the `a11y` tier on Windows (UIA, `just e2e --tier a11y`) and of
       a11y-linux.yml. Not built: dragging a divider with the mouse
       ([ui-and-keyboard.md](docs/ui-and-keyboard.md#reconcile-into-gpui-entities)).
+
 - [ ] Labels that need data the models lack: the time in a timeline
       row's label ("sender, time, text"), which `TimelineRow` does not
       carry, and the unread count in a room entry's, which the navigator
       model does not carry. Done when both are in the labels and the GUI
       tier reads them.
+
 - [ ] Accessibility Click handlers on the other elements with a selected
       state: member list items, pinned-list entries, the space browser's
       rows and leave list, thread panel rows, thread list entries and
@@ -617,6 +619,7 @@ What M6 built is under Done. What is left of the rules in
       selected-state rule does not reach them yet. Done when each has a
       handler and the GUI tier runs the contract check with each view
       open.
+
 - [ ] Q88's open half: whether UIA Invoke reaches an `on_click` through
       GPUI's fallback (a synthesized mouse click at the node's centre)
       in a minimized window. Done when a control is invocable in
@@ -633,6 +636,7 @@ What M6 built is under Done. What is left of the rules in
       does not reach `on_click` in a minimized window, give the button
       an accessibility Click handler that dispatches the action, as
       `a11y::select_handler` does, and record that.
+
 - [ ] Secret copies on macOS and Linux
       ([privacy-and-security.md, Clipboard](docs/privacy-and-security.md#clipboard)).
       `kyubi_ui::secret_clipboard` marks a copy on Windows only (Q40,
@@ -643,6 +647,7 @@ What M6 built is under Done. What is left of the rules in
       through platform code beside the Windows module. Done when a copy
       on each platform carries its markers, read back from outside the
       process.
+
 - [ ] `privacy.clipboard.mark_messages` read when message text is copied
       ([privacy-and-security.md, Clipboard](docs/privacy-and-security.md#clipboard)).
       The setting is registered (room scope, safe end `true`,
@@ -654,6 +659,7 @@ What M6 built is under Done. What is left of the rules in
       table (on every platform where "Secret copies on macOS and Linux"
       has built it), a view test shows both values, and the
       description's "not applied yet" sentence is gone.
+
 - [ ] Masked inputs. The verification panel's recovery-key field
       (2026-12-07) is masked and sets
       `InputAccessibility::with_value_exposed(false)`, and the contract
@@ -663,6 +669,7 @@ What M6 built is under Done. What is left of the rules in
       action arguments, so no password field exists. Done when each such
       field is masked and unexposed and the contract test has read each
       one in a live window.
+
 - [ ] The live-region announcer: a `Status` element with `live` written
       from `write_a11y_info`. Which events are announced, how they are
       coalesced and rate-limited, and at which politeness is the core's
@@ -696,11 +703,36 @@ What M6 built is under Done. What is left of the rules in
       readings section 34 lists (messages that waited for a room the
       focus left are dropped; assertive announcements are not
       rate-limited; typing is never announced).
+
 - [ ] The in-process contract layer over gpui-base's `test_support`
-      ([Q75](docs/open-questions.md#settled-by-a-test-or-prototype)):
-      the live-window test covers roles, labels and IDs, but runs only
-      under `just e2e`. Done when `just test` checks role and label per
-      view without a window, or when Q75 is answered no.
+  ([Q75](docs/open-questions.md#settled-by-a-test-or-prototype)): the
+  live-window test covers roles, labels and IDs, but runs only under
+  `just e2e`. Done when `just test` checks role and label per view
+  without a window, or when Q75 is answered no.
+
+  Found on 2026-12-13 (M6 task 7C), for the owner's answer to Q75, by
+  reading gpui-base 0.11.0's and gpui-pre 0.3.14's sources and one run
+  of `cargo deny check` with the feature on; nothing was built, and no
+  kyubi test has called `snapshots`. First, `test_support::snapshots`
+  exists only with gpui-base 0.11.0's `test-support` feature. Turning it
+  on for `kyubi-ui`'s tests also turns on gpui-base's optional `image`
+  0.25 with its default features, whose AVIF encoder brings `rav1e`
+  0.8.1, and `cargo deny check` then fails: `bans` refuses the build
+  scripts of `rav1e`, `av-scenechange` 0.14.1 and `libfuzzer-sys`
+  0.4.13, and `licenses` refuses `libfuzzer-sys`' `NCSA`. The lockfile
+  also gains `gpui-fast` 0.1.19 and two of its crates, named by the
+  feature's `gpui-fast?/test-support` and not built. Admitting them is a
+  `deny.toml` and licence decision. Second, `snapshots` lists only
+  elements that call `.test_support()`. gpui-base's own widgets do, its
+  `Input` among them, which kyubi's text fields use; kyubi's views call
+  it nowhere, against 110 `.role(..)` sites in 22 `kyubi-ui` files, and
+  under the feature the call changes the element's type. Third, an
+  `ElementSnapshot` has role, label, value, states and bounds but no
+  `accessibility_id`, so IDs stay with the live-window test. Fourth,
+  `TestWindow` does not implement `a11y_init` (gpui-pre 0.3.14), so
+  `debug_a11y_tree_json` stays `None` in view tests, and AccessKit's own
+  tree is no alternative.
+
 - [ ] Q11 with Orca, now
       [Q131](docs/open-questions.md#settled-by-a-test-or-prototype): a
       Linux build of kyubi in a desktop session with Orca (the harness's
@@ -3156,18 +3188,29 @@ What M6 built is under Done. What is left of the rules in
       the reason it stays open is recorded here.
 
 - [ ] What the test layers still lack, after each runs from one command
-      (Done below, 2026-12-06;
-      [testing-and-automation.md](docs/testing-and-automation.md#assurance-layers-for-the-shell)):
-      - view tests: the action-registry drift test and the accessibility
-      contract test every view gets (layer 4), with gpui-base's
-      `test_support` helpers
-      ([Q75](docs/open-questions.md#settled-by-a-test-or-prototype)),
-      and `iterations = 50` for the async wiring tests in CI; -
-      snapshots: the keymap schema, golden semantic snapshots of
-      views, and the log-event lists (layer 7) pinned through insta
-      instead of by hand; - fuzz targets for the other parsers the
-      design names: the keymap parser, once the user keymap file and
-      its loader exist (`kyubi-ui/src/keymap.rs`: "come later"; a
+  (Done below, 2026-12-06;
+  [testing-and-automation.md](docs/testing-and-automation.md#assurance-layers-for-the-shell)).
+  Built on 2026-12-13 (M6 task 7C), each run locally in a `kyubi-ui` and
+  `kyubi-matrix` test build: the action-registry drift test
+  (`kyubi-ui`'s `workspace::drift_tests`, layer 4), golden semantic
+  snapshots of the default layout, the navigator and a timeline panel
+  (`workspace::golden_tests`), and `kyubi-matrix`'s log-event list as an
+  insta snapshot in place of `tests/golden/log-events.txt` (layer 7).
+  And `iterations = 50` in CI: the `test` job runs `just test-ui` again
+  with `ITERATIONS=50` (`kyubi-ui`'s 190 tests passed that way locally
+  in 113 s; the CI step itself has not run yet). Left:
+      - view tests: the accessibility contract test every view gets
+      (layer 4), the item "The in-process contract layer" above
+      ([Q75](docs/open-questions.md#settled-by-a-test-or-prototype));
+      the drift test over the feature-module crates' actions, which
+      `kyubi-ui`'s tests do not link; - snapshots: the keymap schema,
+      once the user keymap loader generates one; golden snapshots of
+      the other views (settings editor, account manager, space
+      browser, thread panel, log); `kyubi-net`'s log-event list (insta
+      is not a dev-dependency there yet) and `kyubi-tor`'s (`tor/`'s
+      workspace has no insta); - fuzz targets for the other parsers
+      the design names: the keymap parser, once the user keymap file
+      and its loader exist (`kyubi-ui/src/keymap.rs`: "come later"; a
       target needs its parse in a file without GPUI, as
       `formatted_body` includes `html.rs`), and saved layouts and
       `session/windows.enc` once they exist. Built on 2026-12-12 (M6
@@ -3177,6 +3220,22 @@ What M6 built is under Done. What is left of the rules in
       has what each asserts and its first runs); `attachment` asserts
       that a strip keeps the type for images only, until
       [Q255](docs/open-questions.md#for-the-user) is answered.
+
+- [ ] The dock resize keys
+      ([ui-and-keyboard.md](docs/ui-and-keyboard.md#default-keymap)):
+      the design binds `space d <` and `space d >` (the focused side
+      dock narrower and wider by 2 em) and `space d -` and `space d +`
+      (the bottom dock by 1 line) to `workspace::ResizeDock`, but
+      `kyubi-ui`'s `keymap.rs` has no row for them, so the action is
+      reached only through `kyubi-ctl do` (found by the drift test,
+      2026-12-13). From inside a dock with no split on the axis,
+      `ctrl-w <`, `>`, `-` and `+` resize the dock already (the core's
+      `resize_toward`); what is missing is the design's keys, which also
+      reach the most recent side dock from the centre. Done when the
+      vim-like preset binds the four keys, the `standard` preset reaches
+      the action through the palette or a chord, a view test resizes a
+      dock through them, and the drift test's exception for
+      `workspace::ResizeDock` is gone.
 
 - [ ] Keep the input of a fuzz crash
       ([testing-and-automation.md](docs/testing-and-automation.md#8-fuzzing)).

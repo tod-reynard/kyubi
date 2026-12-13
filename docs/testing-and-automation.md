@@ -427,10 +427,32 @@ never.
 `workspace/notifier.rs`) and in the feature crates (pins, polls,
 reporting, spaces, threads). They run in `just test` like every other
 test, and `just test-ui` runs the tests of those crates alone, with a
-nextest filter on the package so the build stays the workspace's. The
-registry-drift and accessibility contract tests above, `iterations = 50`
-in CI and gpui-base's query helpers are not built yet
-([TODO.md](../TODO.md), the test layers).
+nextest filter on the package so the build stays the workspace's.
+
+*Built, 2026-12-13 (M6 task 7C):* the registry-drift test, `kyubi-ui`'s
+`workspace/drift_tests.rs`. It checks every action in the registry of
+`kyubi-ui`'s test binary outside the namespaces GPUI, gpui-base and
+gpui-component register, and outside the actions `kyubi-ui`'s own tests
+declare. Each must have documentation, build without arguments or have a
+JSON Schema, and be bound in either preset's default keymap or listed by
+the palette. The actions reached neither way are named in the test with
+the reason and the actions the keyboard reaches the same effect through,
+which it checks are reached in each preset: the absolute selects, which
+are what selecting through the accessibility tree does, the divider's
+resize, and three with an open [TODO.md](../TODO.md) item (login and
+recovery, which wait for masked fields, and `workspace::ResizeDock`,
+whose `space d` keys are unbound). The feature-module crates are not
+linked into `kyubi-ui`'s tests, so their actions are not checked there.
+CI's `test` job, on Linux and Windows, runs `just test-ui` a second time
+with `ITERATIONS=50`, so every `#[gpui::test]` of `kyubi-ui` and the
+feature crates, the async wiring tests among them, runs under 50 seeds
+of the test dispatcher (locally, 2026-12-13: `kyubi-ui`'s 190 tests in
+113 s, against 18 s at one). The accessibility contract test is not
+built: gpui-base's query helpers need its `test-support` feature, which
+`cargo deny` refuses, and they see only elements that call
+`.test_support()`, which no kyubi view does ([TODO.md](../TODO.md), the
+in-process contract layer;
+[Q75](open-questions.md#settled-by-a-test-or-prototype)).
 
 ### 5. Property and model-based tests
 
@@ -542,9 +564,20 @@ through
 after `cargo metadata --locked`, since `cargo insta` takes no
 `--locked`; without cargo-insta it runs nextest with `INSTA_UPDATE=no`
 and reports the unreferenced-file check as skipped. CI installs
-cargo-insta in the `test` job. The keymap schema, the golden semantic
-snapshots of views and the pinned log-event lists are not snapshotted
-yet ([TODO.md](../TODO.md), the test layers).
+cargo-insta in the `test` job.
+
+*Built, 2026-12-13 (M6 task 7C):* golden semantic snapshots of views, in
+`kyubi-ui`'s `workspace/golden_tests.rs`: the regions of a new window,
+the navigator and a timeline panel, each the `Debug` form of the
+semantic snapshot of one account with a fixed `acct-id` and synthetic
+rooms and messages, and no snapshot holds the accounts list, so none
+needs a redaction. `kyubi-matrix`'s log-event list is an insta snapshot
+too ([Log event names](#7-log-event-names)). Not snapshotted yet: the
+keymap schema, which nothing generates until the user keymap loader
+exists ([User keymap files](ui-and-keyboard.md#user-keymap-files)); the
+other views (settings editor, account manager, space browser, thread
+panel, log); and the log-event lists of `kyubi-net` and `kyubi-tor`
+([TODO.md](../TODO.md), the test layers).
 
 ### 7. Log event names
 
@@ -617,6 +650,18 @@ are whatever the dependency gives them, so they are not pinned
 The redactor itself is a `kyubi-core` component, to be verified
 ([verification.md](verification.md#6-log-redactor)); its proof and the
 rust skill's redactor-corpus test check it, not this layer.
+
+*Built:* `kyubi-matrix` and `kyubi-net` declare their events in a
+`log_events` module, and `tests/log_events.rs` in each checks the form
+of every name and field; `kyubi-matrix`'s also runs the source walk
+above over kyubi's crates. `kyubi-tor`'s helper names each event with an
+`event = "helper.<name>"` field, which its `tests/log_events.rs` reads
+from the sources. All three lists were pinned in hand-kept
+`tests/golden/log-events.txt` files; since 2026-12-13 (M6 task 7C)
+`kyubi-matrix`'s is an insta snapshot
+(`tests/snapshots/it__log_events__*.snap`), one line per event as the
+file had it. `kyubi-net`'s and `kyubi-tor`'s are still files: `tor/`'s
+workspace has no insta ([TODO.md](../TODO.md), the test layers).
 
 **Command:** part of `just test`.
 
@@ -3168,7 +3213,7 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | fmt, Markdown, skill mirror | | yes | | every PR |
 | lint (clippy, canaries, deny) | yes | yes | nightly | every PR |
 | test (nextest, doctests) | yes | yes | nightly | every PR |
-| test-ui with `ITERATIONS=50` | yes | yes | | every PR |
+| test-ui with `ITERATIONS=50` (built 2026-12-13, a step of the `test` job) | yes | yes | | every PR |
 | insta `--check --unreferenced=reject` | yes | yes | | every PR |
 | verus verify and the jobs in verification.md | yes | yes | | every PR |
 | e2e T0 | yes | yes | yes | every PR |

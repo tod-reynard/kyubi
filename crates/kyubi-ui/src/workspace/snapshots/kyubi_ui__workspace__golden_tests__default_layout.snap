@@ -1,0 +1,95 @@
+---
+source: crates/kyubi-ui/src/workspace/golden_tests.rs
+expression: regions
+---
+[
+    RegionSnap {
+        region: "centre",
+        visibility: "shown",
+        size: 0,
+        tree: Some(
+            TabGroup {
+                id: "0.0",
+                panels: [
+                    PanelSnap {
+                        id: 0,
+                        view: "start",
+                        label: "Start",
+                        model: None,
+                    },
+                ],
+                active: 0,
+                collapsed: false,
+            },
+        ),
+    },
+    RegionSnap {
+        region: "left",
+        visibility: "shown",
+        size: 12,
+        tree: Some(
+            TabGroup {
+                id: "1.0",
+                panels: [
+                    PanelSnap {
+                        id: 1,
+                        view: "navigator",
+                        label: "Navigator",
+                        model: Some(
+                            Navigator {
+                                account: Some(
+                                    1,
+                                ),
+                                rail: [
+                                    RailSnap {
+                                        account: 1,
+                                        label: "Account 1",
+                                        colour: 0,
+                                        tag: None,
+                                        selected: true,
+                                    },
+                                ],
+                                tabs: [
+                                    TabSnap {
+                                        space: None,
+                                        name: "Rooms outside spaces",
+                                        selected: true,
+                                    },
+                                ],
+                                entries: [
+                                    EntrySnap {
+                                        account: 1,
+                                        room: 1,
+                                        name: "general",
+                                        selected: true,
+                                    },
+                                    EntrySnap {
+                                        account: 1,
+                                        room: 2,
+                                        name: "Bob",
+                                        selected: false,
+                                    },
+                                ],
+                                report: None,
+                            },
+                        ),
+                    },
+                ],
+                active: 0,
+                collapsed: false,
+            },
+        ),
+    },
+    RegionSnap {
+        region: "right",
+        visibility: "hidden",
+        size: 12,
+        tree: None,
+    },
+    RegionSnap {
+        region: "bottom",
+        visibility: "hidden",
+        size: 4,
+        tree: None,
+    },
+]
