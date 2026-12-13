@@ -35,6 +35,7 @@ use kyubi_core::storage::{
 };
 use kyubi_core::timing::{Draw, startup_schedule};
 use kyubi_net::SocksSlots;
+use matrix_sdk::ruma::UserId;
 use tokio::sync::{mpsc, oneshot};
 use tracing::Instrument as _;
 
@@ -43,6 +44,7 @@ use super::actor::{
     StateCell, Waited,
 };
 use super::notify::ProfileInterners;
+use super::own_users::OwnUsers;
 use super::removal::{RemovalPlaces, step_name, ticket_acct};
 use super::room_settings::RoomSettingsLookups;
 use super::{
@@ -223,6 +225,9 @@ struct Shared {
     key_pool: KeyPool,
     room_settings: Option<RoomSettingsLookups>,
     notify: ProfileInterners,
+    /// The user IDs of the accounts whose session was read in this run, by
+    /// profile (KV-13 to KV-16).
+    own_users: OwnUsers,
 }
 
 impl std::fmt::Debug for Manager {
@@ -272,6 +277,7 @@ impl Manager {
                 key_pool: KeyPool::new(),
                 room_settings: None,
                 notify: ProfileInterners::default(),
+                own_users: OwnUsers::new(),
             },
         }
     }
@@ -488,6 +494,7 @@ impl Manager {
         );
         if matches!(next, RemovalNext::Finished) {
             self.shared.key_pool.forget(acct);
+            self.shared.own_users.forget(acct);
         }
         next
     }
@@ -546,6 +553,14 @@ fn core_acct(acct: AcctId) -> kyubi_core::key_pool::AcctId {
     kyubi_core::key_pool::AcctId::new(acct.as_u128())
 }
 
+/// The user ID a stored session is for.
+fn session_user(session: &StoredSession) -> &UserId {
+    match session {
+        StoredSession::Matrix(s) => &s.meta.user_id,
+        StoredSession::OAuth(s) => &s.user.meta.user_id,
+    }
+}
+
 /// Reads `acct`'s store key and session; `None` when either is missing or
 /// cannot be read, which makes the account locked (AS-9).
 async fn read_keys(shared: &Shared, acct: AcctId) -> Option<(StoreKey, StoredSession)> {
@@ -600,6 +615,13 @@ async fn restore_all(
             profile: entry.profile.clone(),
             network: entry.network.clone(),
         });
+        // Every account whose session was read is one of the profile's
+        // own users from now on, whether or not it starts in this run.
+        if let Some((_key, session)) = &keys {
+            shared
+                .own_users
+                .record(entry.acct, &entry.profile, session_user(session));
+        }
         // The accounts the core put in `Starting` are the ones scheduled.
         let (AccountState::Starting, Some((key, session))) = (first, keys) else {
             continue;
@@ -765,6 +787,7 @@ async fn start_restored(
         room_settings: shared.room_settings.clone(),
         notify: Some(shared.notify.profile(&entry.profile)),
         facts_timer: Some(facts_timer),
+        own_users: Some(shared.own_users.profile(&entry.profile)),
     };
     if actor::start_prepared(pending, state.clone(), client, writer, options)
         .await
@@ -798,6 +821,7 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         key_pool,
         room_settings,
         notify,
+        own_users,
     } = shared;
     let harness: &[UrlParts] = &harness;
     // Drawn first, so a failed draw leaves nothing behind.
@@ -873,13 +897,18 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         key,
     };
     key_pool.register(acct, &login.profile, added.order);
+    if let Some(user) = client.user_id() {
+        own_users.record(acct, &login.profile, user);
+    }
     let pool_after = key_pool.clone();
+    let own_after = own_users.clone();
     let options = actor::Options {
         pool: Some(key_pool),
         receive_from: built_receive_from(&client),
         room_settings,
         notify: Some(notify.profile(&login.profile)),
         facts_timer: Some(facts_timer),
+        own_users: Some(own_users.profile(&login.profile)),
     };
     let (handle, events) = match actor::start_with(acct, client, writer, options).await {
         Ok(started) => started,
@@ -891,6 +920,7 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
                 .await
                 .is_ok_and(|removed| removed.is_ok());
             pool_after.forget(acct);
+            own_after.forget(acct);
             tracing::warn!(name: log_events::ACCOUNT_START_FAILED, entry_removed);
             return Err(AddError::Start(e));
         }

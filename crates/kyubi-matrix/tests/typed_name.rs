@@ -1,0 +1,173 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Whether a typed device name is sent: the independent check D77 asks
+//! for of `kyubi_core::device_name::typed_permit` (DN-9 to DN-13,
+//! [verification.md §5](../../../docs/verification.md#5-device-name-generator)),
+//! written by neither Verus role. The expected values come from
+//! [privacy-and-security.md](../../../docs/privacy-and-security.md#user-agent-and-device-display-names),
+//! D23 and TODO.md's item "The device rename: what is left": the empty name
+//! is never sent; a name of white space alone, white space being Unicode's
+//! `White_Space` property written out below from `PropList.txt`, and a name
+//! of more than 64 bytes are not sent either (the specifier's proposals,
+//! [Q261](../../../docs/open-questions.md#for-the-user)); a flagged name
+//! goes only when the user confirmed that very name; and the name sent is
+//! the name typed. The shell does not ask `typed_permit` yet (Q261), so
+//! these tests check the core alone. Every name is synthetic.
+
+use kyubi_core::device_name::{NameRefusal, typed_permit};
+
+/// The 25 code points of Unicode's `White_Space` property (`PropList.txt`
+/// of Unicode 18.0.0, as verification.md §5 cites it).
+const WHITE_SPACE: [char; 25] = [
+    '\u{0009}', '\u{000A}', '\u{000B}', '\u{000C}', '\u{000D}', '\u{0020}', '\u{0085}', '\u{00A0}',
+    '\u{1680}', '\u{2000}', '\u{2001}', '\u{2002}', '\u{2003}', '\u{2004}', '\u{2005}', '\u{2006}',
+    '\u{2007}', '\u{2008}', '\u{2009}', '\u{200A}', '\u{2028}', '\u{2029}', '\u{202F}', '\u{205F}',
+    '\u{3000}',
+];
+
+/// The avoid list in the actor's order: the MXID's localpart, the server
+/// name, the host name, the OS user name.
+fn avoid() -> Vec<String> {
+    ["alice", "hs.test", "den-host", "osuser"]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect()
+}
+
+/// The answer, as a word for the assertions: `sent` with the name the
+/// permit holds, or why not.
+fn answer(name: &str, confirmed: Option<&str>) -> (&'static str, Option<String>) {
+    match typed_permit(name, &avoid(), confirmed) {
+        Ok(permit) => ("sent", Some(permit.name().to_owned())),
+        Err(NameRefusal::Empty) => ("empty", None),
+        Err(NameRefusal::TooLong) => ("too_long", None),
+        Err(NameRefusal::Blank) => ("blank", None),
+        Err(NameRefusal::Flagged(0)) => ("flagged_localpart", None),
+        Err(NameRefusal::Flagged(1)) => ("flagged_server_name", None),
+        Err(NameRefusal::Flagged(2)) => ("flagged_host_name", None),
+        Err(NameRefusal::Flagged(3)) => ("flagged_user_name", None),
+        Err(NameRefusal::Flagged(_)) => ("flagged_beyond_the_list", None),
+    }
+}
+
+/// The empty name is never sent, confirmed or not (D23).
+#[test]
+fn the_empty_name_is_never_sent() {
+    assert_eq!(answer("", None).0, "empty");
+    assert_eq!(answer("", Some("")).0, "empty");
+}
+
+/// The table of white space has 25 distinct entries, and none is a
+/// zero-width space or a byte-order mark.
+#[test]
+fn the_white_space_table_is_as_written() {
+    let mut sorted = WHITE_SPACE.to_vec();
+    sorted.sort_unstable();
+    sorted.dedup();
+    assert_eq!(sorted.len(), 25);
+    assert!(!WHITE_SPACE.contains(&'\u{200B}'));
+    assert!(!WHITE_SPACE.contains(&'\u{FEFF}'));
+}
+
+/// Each white-space character alone, once and three times, and all of
+/// them mixed in one name (61 bytes), is refused, confirmed or not.
+#[test]
+fn a_name_of_white_space_alone_is_not_sent() {
+    for c in WHITE_SPACE {
+        for name in [c.to_string(), c.to_string().repeat(3)] {
+            assert_eq!(answer(&name, None).0, "blank", "U+{:04X}", u32::from(c));
+            assert_eq!(
+                answer(&name, Some(&name)).0,
+                "blank",
+                "U+{:04X}",
+                u32::from(c)
+            );
+        }
+    }
+    let all: String = WHITE_SPACE.iter().collect();
+    assert_eq!(all.len(), 61, "the mixed name is within the bound");
+    assert_eq!(answer(&all, None).0, "blank");
+    let reversed: String = WHITE_SPACE.iter().rev().collect();
+    assert_eq!(answer(&reversed, Some(&reversed)).0, "blank");
+}
+
+/// A zero-width space or a byte-order mark alone is not white space, so it
+/// is sent; a letter among white space is sent as typed.
+#[test]
+fn an_invisible_character_outside_white_space_is_sent() {
+    assert_eq!(
+        answer("\u{200B}", None),
+        ("sent", Some("\u{200B}".to_owned()))
+    );
+    assert_eq!(
+        answer("\u{FEFF}", None),
+        ("sent", Some("\u{FEFF}".to_owned()))
+    );
+    let spaced = "\u{3000} x \u{2028}";
+    assert_eq!(answer(spaced, None), ("sent", Some(spaced.to_owned())));
+}
+
+/// Names of 64 bytes are sent and names of 65 refused, in characters of
+/// one, two, three and four bytes of UTF-8; 65 spaces are too long before
+/// they are blank.
+#[test]
+fn the_bound_is_64_bytes() {
+    let cases: [(String, String); 4] = [
+        ("a".repeat(64), "a".repeat(65)),
+        ("\u{e9}".repeat(32), format!("{}a", "\u{e9}".repeat(32))),
+        (
+            format!("{}a", "\u{20ac}".repeat(21)),
+            format!("{}ab", "\u{20ac}".repeat(21)),
+        ),
+        (
+            "\u{1F98A}".repeat(16),
+            format!("{}a", "\u{1F98A}".repeat(16)),
+        ),
+    ];
+    for (fits, over) in cases {
+        assert_eq!(fits.len(), 64);
+        assert_eq!(over.len(), 65);
+        assert_eq!(answer(&fits, None), ("sent", Some(fits.clone())));
+        assert_eq!(answer(&over, None).0, "too_long");
+        assert_eq!(answer(&over, Some(&over)).0, "too_long");
+    }
+    assert_eq!(answer(&" ".repeat(65), None).0, "too_long");
+}
+
+/// A flagged name is refused with the first entry it holds, ASCII case
+/// aside, unless the user confirmed that very name; a confirmation of
+/// another name does not count.
+#[test]
+fn a_flagged_name_goes_only_with_its_own_confirmation() {
+    for (name, why) in [
+        ("ALICE-laptop", "flagged_localpart"),
+        ("box.hs.test", "flagged_server_name"),
+        ("my Den-Host", "flagged_host_name"),
+        ("osuser", "flagged_user_name"),
+        ("alice on den-host", "flagged_localpart"),
+    ] {
+        assert_eq!(answer(name, None).0, why, "{name}");
+        assert_eq!(answer(name, Some("quiet-otter")).0, why, "{name}");
+        let changed = format!("{name}!");
+        assert_eq!(answer(name, Some(&changed)).0, why, "{name}");
+        assert_eq!(answer(name, Some(name)), ("sent", Some(name.to_owned())));
+    }
+}
+
+/// A name no entry flags is sent without a confirmation, and with one of
+/// another name, as typed, byte for byte, white space around it included.
+#[test]
+fn a_clean_name_is_sent_as_typed() {
+    for name in [
+        "quiet-otter",
+        " quiet otter ",
+        "Lantern\u{2003}Hill",
+        "ali ce",
+    ] {
+        let (word, sent) = answer(name, None);
+        assert_eq!(word, "sent", "{name:?}");
+        assert_eq!(sent.as_deref().map(str::as_bytes), Some(name.as_bytes()));
+        assert_eq!(answer(name, Some("other")).0, "sent");
+    }
+}

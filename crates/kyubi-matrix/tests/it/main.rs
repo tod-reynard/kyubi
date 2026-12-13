@@ -39,6 +39,8 @@ mod media;
 mod members;
 #[path = "../notify.rs"]
 mod notify;
+#[path = "../own_accounts.rs"]
+mod own_accounts;
 #[path = "../pins.rs"]
 mod pins;
 #[path = "../policy.rs"]
@@ -75,5 +77,7 @@ mod threads;
 mod timeline;
 #[path = "../timeline_list.rs"]
 mod timeline_list;
+#[path = "../typed_name.rs"]
+mod typed_name;
 #[path = "../uri_differential.rs"]
 mod uri_differential;

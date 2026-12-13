@@ -468,6 +468,19 @@ expression: s
         "safe": true
       }
     },
+    "privacy.device_name": {
+      "type": "string",
+      "title": "Device name",
+      "description": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: kyubi sends none of its\nown. Not applied yet: kyubi does not send this value, and a name\nset in the account manager's rename dialog is not kept here.",
+      "markdownDescription": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: kyubi sends none of its\nown. Not applied yet: kyubi does not send this value, and a name\nset in the account manager's rename dialog is not kept here.",
+      "default": "",
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
+    },
     "privacy.media.autoload": {
       "description": "When media loads without a click.",
       "type": "string",
@@ -1204,6 +1217,19 @@ expression: s
           "x-kyubi-safe-order": {
             "safe": true
           }
+        },
+        "device_name": {
+          "type": "string",
+          "title": "Device name",
+          "description": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: kyubi sends none of its\nown. Not applied yet: kyubi does not send this value, and a name\nset in the account manager's rename dialog is not kept here.",
+          "markdownDescription": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: kyubi sends none of its\nown. Not applied yet: kyubi does not send this value, and a name\nset in the account manager's rename dialog is not kept here.",
+          "default": "",
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
         },
         "media.autoload": {
           "description": "When media loads without a click.",

@@ -305,6 +305,21 @@ impl Default for Timeline {
     }
 }
 
+/// # Privacy
+/// What kyubi tells servers and other users about you and this computer.
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "privacy", order = 605)]
+pub struct Privacy {
+    /// # Device name
+    /// The display name of this account's device on this computer. Every
+    /// user who can see the account's keys can read it, and so can its
+    /// homeserver. Empty, the default, is no name: kyubi sends none of its
+    /// own. Not applied yet: kyubi does not send this value, and a name
+    /// set in the account manager's rename dialog is not kept here.
+    #[setting(max_scope = "account", tags = ["privacy"], keywords = ["device", "session", "display name"])]
+    pub device_name: String,
+}
+
 /// # Read receipts
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "privacy.receipts", order = 610)]

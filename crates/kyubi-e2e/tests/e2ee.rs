@@ -206,6 +206,7 @@ impl Account {
             room_settings: None,
             notify: None,
             facts_timer: None,
+            own_users: None,
         };
         let (handle, events) = actor::start_with(acct, client, writer, options)
             .await

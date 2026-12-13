@@ -1283,17 +1283,19 @@ What M6 built is under Done. What is left of the rules in
     what kyubi sends. Until the owner answers its parts (1) and (2),
     `rename_step` keeps its own refusal of the empty name.
 
-    Open, by neither Verus role
+    Done (plan task 4C, 2026-12-12), by neither Verus role
     ([D77](docs/architecture.md#decision-records)): the independent test
-    in `kyubi-matrix`, its expected values written from
+    `kyubi-matrix`'s `typed_name::`, its expected values written from
     [privacy-and-security.md](docs/privacy-and-security.md#user-agent-and-device-display-names),
     D23 and this item and not from the specification functions: the
-    empty name; names of each of the 25 `White_Space` characters alone
-    and mixed, and of a zero-width space; names of 64 and 65 bytes, in
-    ASCII and in characters of two, three and four bytes; a flagged name
-    with no confirmation, with its own and with another name's; a name
-    no entry flags; and that the name sent is the name typed, byte for
-    byte;
+    empty name; each of the 25 `White_Space` characters (written out)
+    alone, three times and all mixed, and a zero-width space and a
+    byte-order mark alone; names of 64 and 65 bytes, in ASCII and in
+    characters of two, three and four bytes, and 65 spaces; a flagged
+    name with no confirmation, with its own and with another name's; a
+    name no entry flags; and that the name sent is the name typed, byte
+    for byte. It checks the core alone: `rename_step` does not ask
+    `typed_permit` yet, which waits on Q261 as said above;
 
   - done (M6 plan task 4C, 2026-12-12): `local_names` asks the operating
     system through `kyubi-platform`'s `host_name` and `user_name`
@@ -1308,8 +1310,13 @@ What M6 built is under Done. What is left of the rules in
     only by CI's Linux and macOS jobs;
 
   - the chosen name is not kept as the account's `privacy.device_name`
-    ([configuration.md](docs/configuration.md)), which no settings group
-    declares yet, and an onboarding login cannot take a name;
+    ([configuration.md](docs/configuration.md)), and an onboarding login
+    cannot take a name. The setting is registered (M6 plan task 4C,
+    2026-12-12: group `privacy`, account scope, replace, a string whose
+    empty default is no name, no length bound while
+    [Q261](docs/open-questions.md#for-the-user) (2) is open; tested in
+    `kyubi-settings`' `registry::` tests and the schema snapshots), but
+    nothing reads or writes it yet;
 
   - a live check of the dialog through `kyubi-ctl` against the harness,
     and the E2EE scenario's device-names steps
@@ -4295,19 +4302,49 @@ What is left:
       between two unlocked accounts of one profile rests on none of
       them.
 
-      Open, by neither Verus role
+      Built by the shell (plan task 4C, 2026-12-12), only where every
+      answer to Q258 and Q259 refuses: `kyubi_matrix::account::own_users`
+      holds the user ID of each account whose session kyubi read in this
+      run (at a restore, before the start delay, and after a login), by
+      profile, until its removal finishes. Each actor gets its profile's
+      list (`Options::own_users`) and gives it to the core as read. The
+      actor's `request_verification` asks `request_permit` before
+      `request_user_identity`, which it calls for the permit's user, and
+      again for the identity's user before `request_verification` (the
+      SDK's one call that makes the room and sends the request); a
+      refusal answers `CryptoError::OwnAccount` and nothing reaches the
+      homeserver. `permitted` asks `party` and then `permits_with` in
+      place of `permits` before each of a flow's five commands, so a
+      flow with another account of the profile takes `Cancel` alone and
+      every other flow is as before. Where the answers differ the actor
+      keeps what kyubi did before the list existed, and so builds no
+      reading in: a locked account, and one paused since kyubi started,
+      have no user ID kyubi read, and are left out of the list rather
+      than making it count as not read (Q258 (2)); the list is never
+      given as not read (Q258 (3)); only the profile's own accounts are
+      on it (Q258 (1)); user IDs are not brought to one spelling (Q258
+      (4)); and `Cancel` and the request's display stay as they were
+      (Q259). Tests, written by neither Verus role: `kyubi-matrix`'s
+      `own_accounts::every_pair_against_every_list` (four user IDs, two
+      differing in the case of one letter, against all 85 lists of up to
+      three and a list not read, expected values from `==` and
+      `contains`),
+      `own_accounts::every_step_action_and_party_against_the_table`
+      (KV-1's table written out, with the rows of an own account), and
+      the actor test
+      `own_accounts::a_request_between_two_accounts_of_a_profile_is_refused`
+      (no key query for the other account; one for another user). Still
+      open: the panel's `allowed_with`, which needs the party in the
+      verification events and so touches Q259 (2), whether the panel
+      says why; an actor test of a flow with an own account taking
+      `Cancel` alone, which needs an incoming request (T1a); and every
+      part that waits on Q258 and Q259.
+
+      Done (plan task 4C, 2026-12-12), by neither Verus role
       ([D77](docs/architecture.md#decision-records)): the independent
-      test in `kyubi-matrix`, its expected values written from
-      [accounts-and-crypto.md](docs/accounts-and-crypto.md#cross-verifying-own-accounts-optional-off)
-      and this item and not from the specification functions: every
-      account and other user out of four user IDs, two of them differing
-      in the case of one letter, against every list of up to three of
-      them and a list that was not read, by a search of the standard
-      library; and every step, action and party against the table of
-      KV-1 with the rows of an own account written out. Beside it the
-      actor tests the plan names: a request between two local accounts
-      refused with nothing sent, and a request from one taking `Cancel`
-      alone.
+      test in `kyubi-matrix` and the first of the two actor tests, as
+      above. Left: the actor test of a request from one of the user's
+      accounts taking `Cancel` alone.
 
 - [ ] Verification with a user who shares no DM room
       ([Q124](docs/open-questions.md#waiting-on-upstream)). A request

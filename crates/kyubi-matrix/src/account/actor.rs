@@ -26,7 +26,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use eyeball_im::VectorDiff;
 use futures_util::StreamExt as _;
 use kyubi_core::invite::{self, InviteAction, InviteInput, PendingInvites};
-use kyubi_core::key_verification::{self, FlowAction};
+use kyubi_core::key_verification::{self, FlowAction, Party, RequestPermit};
 use kyubi_core::send::SendPermit;
 use kyubi_core::timeline::{DiffKind, refills_first_screen};
 use matrix_sdk::encryption::identities::RequestVerificationError;
@@ -38,7 +38,7 @@ use matrix_sdk::ruma::events::room::message::{
     RoomMessageEventContentWithoutRelation,
 };
 use matrix_sdk::ruma::presence::PresenceState;
-use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId, RoomId, UserId};
+use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId};
 use matrix_sdk::{AuthSession, Client, Room, RoomState, SessionChange};
 use matrix_sdk_ui::room_list_service::RoomListItem;
 use matrix_sdk_ui::room_list_service::filters::{BoxedFilterFn, new_filter_non_left};
@@ -67,6 +67,7 @@ use super::focused::{FocusCommand, FocusEvent, FocusTarget, Focused};
 use super::links::{self, LinkCommand};
 use super::members::{Members, MembersCommand, MembersEvent};
 use super::notify::{self, NotifyFacts, ProfileIds, ThreadsActive};
+use super::own_users::ProfileUsers;
 use super::pins::{PinCommand, PinEvent, Pins};
 use super::polls::{PollCommand, PollWatch, Polls};
 use super::receipts::{ReceiptCommand, Receipts};
@@ -566,6 +567,11 @@ pub struct Options {
     /// none, and the facts are read only at the other triggers. The account
     /// manager gives every account one.
     pub facts_timer: Option<FactsTimer>,
+    /// The user IDs of the accounts of the account's profile
+    /// (`super::own_users`), none of which a request or a flow verifies
+    /// with (KV-13 to KV-16); none, and the account knows no other account,
+    /// as before the list existed.
+    pub own_users: Option<ProfileUsers>,
 }
 
 /// How a [`Command::Paginate`] ended.
@@ -1318,6 +1324,7 @@ pub async fn start_prepared(
             receipts,
             send_checks,
             items: Items::default(),
+            own_users: options.own_users.clone(),
         })
         .instrument(span),
     );
@@ -1391,6 +1398,19 @@ struct Actor {
     send_checks: SendChecks,
     /// The prepared attachments, by handle.
     items: Items,
+    /// The user IDs of the profile's accounts, read at each verification
+    /// ask.
+    own_users: Option<ProfileUsers>,
+}
+
+/// The user a request permit names, as the SDK's calls take it: the bytes
+/// the permit was asked about, which are a user ID's. Never fails for a
+/// permit asked about a `UserId`.
+fn permitted_user<'u>(permit: &RequestPermit<'u>) -> Result<&'u UserId, CryptoError> {
+    std::str::from_utf8(permit.other())
+        .ok()
+        .and_then(|text| <&UserId>::try_from(text).ok())
+        .ok_or(CryptoError::UnknownUser)
 }
 
 /// Streams the browsed tab's rooms. The tab's SDK filter is rebuilt when
@@ -1602,18 +1622,15 @@ async fn serve(mut actor: Actor) {
             }
             Command::RequestVerification { user, done } => {
                 let _busy = actor.busy.raise();
-                // A request makes a new flow, so the core's verification
-                // steps have nothing to ask before it.
-                // TODO(TODO.md, "Refuse interactive verification between own
-                // accounts"): the core decides whether the user is another
-                // local account, which this request must never verify.
+                // A request makes a new flow: the core's flow steps have
+                // nothing to ask before it, and `request_verification` asks
+                // its `request_permit` before each call (KV-14).
                 let result = actor.request_verification(&user.0).await;
                 let _answered = done.send(logged("request_verification", result));
             }
             Command::RequestMemberVerification { user, done } => {
                 let _busy = actor.busy.raise();
-                // TODO(TODO.md, "Refuse interactive verification between own
-                // accounts"), as for `RequestVerification` above.
+                // As for `RequestVerification` above.
                 let result = match actor.keys.user_id(user) {
                     Some(id) => actor.request_verification(&id).await,
                     None => Err(CryptoError::UnknownUser),
@@ -2290,15 +2307,26 @@ impl Actor {
     }
 
     /// Fetches the other user's identity from the account's homeserver and
-    /// asks them to verify in a direct room.
+    /// asks them to verify in a direct room. The core's `request_permit` is
+    /// asked before each of the two calls, with the profile's accounts as
+    /// they are then (KV-14, "When the shell asks"), and each call is made
+    /// for the user its permit names: a request to another of the profile's
+    /// accounts reaches no homeserver.
     async fn request_verification(&mut self, user: &UserId) -> FlowOutcome {
+        let own = self.own_users();
+        let to = permitted_user(&self.request_permit(user, &own)?)?;
         let identity = self
             .client
             .encryption()
-            .request_user_identity(user)
+            .request_user_identity(to)
             .await
             .map_err(CryptoError::at("identity query"))?
             .ok_or(CryptoError::NoIdentity)?;
+        // `request_verification` makes the direct room when there is none
+        // and sends the request, in one call (until D47 is built): asked
+        // again with the list read now, for the identity's user.
+        let own = self.own_users();
+        let _permit = self.request_permit(identity.user_id(), &own)?;
         let request = identity.request_verification().await.map_err(|e| match e {
             RequestVerificationError::Sdk(e) => CryptoError::at("verification request")(e),
             // Its message names the user.
@@ -2326,11 +2354,45 @@ impl Actor {
     ) -> Result<(VerificationRequest, Option<SasVerification>), CryptoError> {
         let flow = self.flows.get(&key).ok_or(CryptoError::UnknownFlow)?;
         let (step, sas) = crypto::flow_step(flow);
-        if key_verification::permits(step, action) {
+        let who = self.party(flow.request.other_user_id())?;
+        if key_verification::permits_with(step, action, who) {
             Ok((flow.request.clone(), sas))
         } else {
             Err(CryptoError::NotAllowed)
         }
+    }
+
+    /// The user IDs of the account's profile as they are now; empty for an
+    /// actor started without the list.
+    fn own_users(&self) -> Vec<OwnedUserId> {
+        self.own_users.as_ref().map_or_default(ProfileUsers::read)
+    }
+
+    /// Who `other` is to this account (KV-13), with the profile's accounts
+    /// read now and given as read: `super::own_users` says which accounts
+    /// the list holds while Q258 is open.
+    fn party(&self, other: &UserId) -> Result<Party, CryptoError> {
+        let account = self.client.user_id().ok_or(CryptoError::NoSession)?;
+        let own = self.own_users();
+        let list: Vec<&[u8]> = own.iter().map(|u| u.as_bytes()).collect();
+        Ok(key_verification::party(
+            account.as_bytes(),
+            other.as_bytes(),
+            Some(&list),
+        ))
+    }
+
+    /// The core's permit for this account to take a step of a request to
+    /// `user` (KV-14), with `own`, the profile's accounts read just before.
+    fn request_permit<'u>(
+        &self,
+        user: &'u UserId,
+        own: &[OwnedUserId],
+    ) -> Result<RequestPermit<'u>, CryptoError> {
+        let account = self.client.user_id().ok_or(CryptoError::NoSession)?;
+        let list: Vec<&[u8]> = own.iter().map(|u| u.as_bytes()).collect();
+        key_verification::request_permit(account.as_bytes(), user.as_bytes(), Some(&list))
+            .ok_or(CryptoError::OwnAccount)
     }
 
     /// Feeds one input to the core's pending invites and keeps the state it
