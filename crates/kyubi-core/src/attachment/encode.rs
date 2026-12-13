@@ -35,8 +35,8 @@
 //! is `None` and refuses the image, and so does 0, which is no size. Neither
 //! is taken as "no limit".
 #[cfg(verus_only)]
-use super::{MimeKey, spec_neutral};
-use super::{Sniffed, Stem};
+use super::spec_neutral;
+use super::{MimeKey, Sniffed, Stem};
 use vstd::prelude::*;
 
 verus! {
@@ -316,10 +316,11 @@ pub fn image_encoding(transparent: bool) -> (encoding: Encoding)
         encoding is Webp <==> transparent,
         encoding is Jpeg <==> !transparent,
 {
-    // A stub (D77): the code and its proof are the verus-prover's. It reads
-    // its argument so that the build without Verus has no unused one.
-    let _ = transparent;
-    Encoding::Jpeg
+    if transparent {
+        Encoding::Webp
+    } else {
+        Encoding::Jpeg
+    }
 }
 
 /// The type a re-encoded image is sent as, which
@@ -337,10 +338,11 @@ pub fn encoded_as(encoding: Encoding) -> (sniffed: Sniffed)
         encoding is Jpeg <==> sniffed.mime == Some(MimeKey::Jpeg),
         encoding is Webp <==> sniffed.mime == Some(MimeKey::Webp),
 {
-    // A stub (D77): the code and its proof are the verus-prover's. It reads
-    // its argument so that the build without Verus has no unused one.
-    let _ = encoding;
-    Sniffed { stem: Stem::File, mime: None }
+    let mime = match encoding {
+        Encoding::Jpeg => MimeKey::Jpeg,
+        Encoding::Webp => MimeKey::Webp,
+    };
+    Sniffed { stem: Stem::Image, mime: Some(mime) }
 }
 
 /// AT-21. The rounding. For an image that is scaled, the short edge the
@@ -661,6 +663,13 @@ pub proof fn lemma_at32_formats()
         spec_neutral(spec_encoded_as(spec_image_encoding(true))) == "image.webp"@,
         spec_neutral(spec_encoded_as(spec_image_encoding(false))) == "image.jpg"@,
 {
+    reveal_strlit("image");
+    reveal_strlit("webp");
+    reveal_strlit("jpg");
+    reveal_strlit("image.webp");
+    reveal_strlit("image.jpg");
+    assert(spec_neutral(spec_encoded_as(Encoding::Webp)) =~= "image.webp"@);
+    assert(spec_neutral(spec_encoded_as(Encoding::Jpeg)) =~= "image.jpg"@);
 }
 
 /// AT-32, from the type sent back to the pixels. A re-encoded image is sent

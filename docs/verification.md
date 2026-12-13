@@ -118,7 +118,7 @@ attempt, successful or not, is recorded in
 | 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-22 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the pinned tab and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it; a tab whose space is gone gives way to the pinned tab, and not while the list of spaces is only being replaced, through which the tab strip keeps the tabs it draws; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)); an add also makes the space the child room's canonical parent only when the user asked for it and the account may send `m.space.parent` there, under a `SpaceAddPermit` that names it ([D81](architecture.md#decision-records)) |
 | 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-22 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order; the keymap's conflict checker reports exactly the clashes, overrides, ambiguities, bindings reachable in text and bindings no view handles that the matcher's answers show, each with the severity of the design's table; a keystroke is reported as reserved by the operating system exactly when a table of each system's chords holds it (KT-20 to KT-22, a proposed table, specified and proved 2026-12-12) |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-8 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded |
-| 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-23 and AT-32 (AT-22 superseded by AT-32) | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory; an item kyubi cannot clean is asked about or refused, never sent silently with what its parse found; a stripped image keeps only the parts on its format's keep list and nothing after its end; the one EXIF block kyubi writes holds the orientation alone; the name a save dialog offers for an inbound file takes its extension from the sniffed type and is never one the shell interprets; a re-encoded image has no side above `privacy.attachments.max_dimension` unless original quality is asked for, its short edge is the nearest whole pixel, and it is written as PNG exactly when it has an alpha channel (AT-20 to AT-23, specified and proved on 2026-12-12, not yet asked by `kyubi-media`) |
+| 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-23 and AT-32 (AT-22 superseded by AT-32) | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory; an item kyubi cannot clean is asked about or refused, never sent silently with what its parse found; a stripped image keeps only the parts on its format's keep list and nothing after its end; the one EXIF block kyubi writes holds the orientation alone; the name a save dialog offers for an inbound file takes its extension from the sniffed type and is never one the shell interprets; a re-encoded image has no side above `privacy.attachments.max_dimension` unless original quality is asked for, its short edge is the nearest whole pixel (AT-20, AT-21 and AT-23, specified and proved on 2026-12-12), and it is written as lossless WebP exactly when a pixel of it is transparent and as JPEG otherwise (AT-32, specified and proved on 2026-12-13); `kyubi-media` does not ask them yet |
 | 18 | Account state | `kyubi-core::account_state` | AS-1 to AS-15 | An `UnknownToken` error always ends in a state that neither syncs nor sends, soft only when the server said so; a signed-out account stays signed out, and no sync report starts an account that does not sync or send; only the user's unlock, resume or login starts an account that does not sync or send; a `tor` account whose bridge is down is in no state that reaches the network, and no other account waits for Tor; a paused account sends nothing; an account keeps its store through a login only after a soft sign-out answered with the same device |
 | 19 | Data root and automation gate | `kyubi-core::dirs` | DR-1 to DR-4, AG-1 to AG-8 | An override always shows the portable indicator, the environment never redirects a release build, the automation endpoint never starts outside an isolated harness root, and it shows text, log values, pixels or the OS accessibility tree in clear only under a `RevealPermit`, issued only while every account the session holds is on the harness allowlist |
 | 20 | Storage decisions | `kyubi-core::storage` | ST-1 to ST-17 | ACLs are accepted only when owner-only, and a Unix mode only when neither the group nor everyone else has a permission bit; secrets go to the fixture store exactly under the harness and never beside the OS keyring; a fresh state key never silently drops a registry; one removal runs at a time, for one account, in a fixed order with the secrets first among the deletions and the registry entry last, a failed step ends it, and "Remove account" does not begin with the keys at stake unless the user confirmed ([D11](architecture.md#decision-records)) |
@@ -445,7 +445,7 @@ may be written in a shell crate meanwhile:
   format it is encoded in, landed as AT-20 to AT-23 of component 17 on
   2026-12-12, specified and proved the same day; the format changed on
   2026-12-13 for [D85](architecture.md#decision-records), as AT-32,
-  specified and not proved yet;
+  specified and proved the same day;
 - from [features-and-mscs.md](features-and-mscs.md): none since
   2026-12-07, when the rest of module-side aggregation, which edit of a
   custom event applies and how a reaction row is grouped, landed as
@@ -8778,13 +8778,13 @@ alpha channel. AT-32 states the new rule and supersedes AT-22.
 `image_encoding` takes whether a pixel is transparent in place of
 whether the image has an alpha channel, and `Encoding` has `Webp` where
 it had `Png`. Specified by the verus-specifier and frozen
-([D71, D77](architecture.md#decision-records)); AT-32 is **not proved**:
-the bodies of `image_encoding` and `encoded_as` are stubs again, and the
-gate fails on them and on `lemma_at32_formats` until the verus-prover
-has written them. AT-20, AT-21 and AT-23 stand as proved, and
-`scaled_size` and its lemmas are untouched.
+([D71, D77](architecture.md#decision-records)), and proved against that
+spec by the verus-prover the same day without a change to it, so AT-32
+is **proved**. AT-20, AT-21 and AT-23 stand as proved, and `scaled_size`
+and its lemmas are untouched. `kyubi-media` does not ask
+`image_encoding` yet.
 
-*Sketch (the size as verified; the format as frozen on 2026-12-13):*
+*Sketch (as verified; the format as of 2026-12-13):*
 
 ```rust
 pub struct Pixels { pub width: u32, pub height: u32 }
@@ -9081,29 +9081,29 @@ that the type passed was sniffed from the file's own bytes; what the
 user then types over the name; that the operating system reads a name's
 extension as the rule does (the trimming of dots and spaces is
 Windows's, inferred and not tested); and every other way a name can
-mislead. For AT-20, AT-21 and AT-23, which are proved, and AT-32, which
-is frozen and not proved yet: that `kyubi-media` asks them, which it
-does not yet; that the width and the height it passes are the decoded
-image's after its orientation was applied; that the bound is the setting
-as it was read, and that a failed read is passed as one; that
-`original_quality` is the value `attachment_action` was asked with, and
-what is passed when that setting cannot be read; that the image is
-resized to exactly the size answered, written in the format answered and
-sent as `encoded_as` says; that `transparent` is what "When the shell
-asks, since 2026-12-13" says, taken from the samples that are written
-and after the resize (until 2026-12-13: that `has_alpha` is the colour
-type's of the image it writes); that an image stored with an alpha
-channel and without a transparent pixel comes out a JPEG and one with a
-transparent pixel a WebP, which only a test through the real decoders
-and encoders shows; that the WebP written holds one `VP8L` chunk and
-nothing else, which the re-parse of step 7 checks and no proof does;
-what a lossless WebP holds under its transparent pixels
-([Q305](open-questions.md#for-the-user)); the resampling filter, which
-no function decides; the JPEG quality, which is the setting's since D85
-and which no function decides, and what is passed when it could not be
-read ([Q306](open-questions.md#for-the-user)); what the encoder's tables
-and the output's size in bytes tell of kyubi; the ffmpeg routes for HEIC
-and AVIF images, which the account actor does not run yet; and that the
+mislead. For AT-20, AT-21, AT-23 and AT-32, which are proved: that
+`kyubi-media` asks them, which it does not yet; that the width and the
+height it passes are the decoded image's after its orientation was
+applied; that the bound is the setting as it was read, and that a failed
+read is passed as one; that `original_quality` is the value
+`attachment_action` was asked with, and what is passed when that setting
+cannot be read; that the image is resized to exactly the size answered,
+written in the format answered and sent as `encoded_as` says; that
+`transparent` is what "When the shell asks, since 2026-12-13" says,
+taken from the samples that are written and after the resize (until
+2026-12-13: that `has_alpha` is the colour type's of the image it
+writes); that an image stored with an alpha channel and without a
+transparent pixel comes out a JPEG and one with a transparent pixel a
+WebP, which only a test through the real decoders and encoders shows;
+that the WebP written holds one `VP8L` chunk and nothing else, which the
+re-parse of step 7 checks and no proof does; what a lossless WebP holds
+under its transparent pixels ([Q305](open-questions.md#for-the-user));
+the resampling filter, which no function decides; the JPEG quality,
+which is the setting's since D85 and which no function decides, and what
+is passed when it could not be read
+([Q306](open-questions.md#for-the-user)); what the encoder's tables and
+the output's size in bytes tell of kyubi; the ffmpeg routes for HEIC and
+AVIF images, which the account actor does not run yet; and that the
 bound is one the user wants.
 
 **Effort.** 150 to 300 exec lines; 450 to 1,000 proof lines; 1 to 2

@@ -1794,10 +1794,13 @@ What M6 built is under Done. What is left of the rules in
       functions' bodies are stubs again, so the gate on `kyubi-core`
       fails on them and on `lemma_at32_formats` until the proof.
 
-      Open for the verus-prover: the bodies of `image_encoding` and
-      `encoded_as` and the proof of `lemma_at32_formats`, against the
-      frozen spec (ledger entry "Attachment decisions (the format of a
-      re-encoded image, from its pixels)").
+      Done by the verus-prover (plan task 5P1), 2026-12-13: the bodies
+      of `image_encoding` and `encoded_as` and the proof of
+      `lemma_at32_formats`, against the frozen spec and without changing
+      it (ledger entry "Attachment decisions (the format of a re-encoded
+      image, from its pixels)"). The gate on `kyubi-core` gives 3,792
+      verified and 0 errors. The planned mutants were not run by the
+      prover (D84); they are left for the independent mutation pass.
 
       Open for the shell (plan task 5C), after that proof:
       `kyubi-media`'s re-encode asks the three functions as "When the
