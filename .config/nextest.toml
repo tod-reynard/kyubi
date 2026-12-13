@@ -9,3 +9,14 @@
 [profile.default]
 retries = 0
 slow-timeout = { period = "60s", terminate-after = 20 }
+
+# The end-to-end tiers (`just e2e`, e2e/harness/e2e.sh): the default profile
+# with a JUnit report, target/nextest/e2e/junit.xml under the workspace
+# root (not under CARGO_TARGET_DIR), which the harness copies to
+# <target>/e2e/junit/<tier>.xml after each tier. A custom profile inherits
+# the rest, the slow timeout included, from `default`.
+[profile.e2e]
+
+[profile.e2e.junit]
+path = "junit.xml"
+report-name = "kyubi-e2e"

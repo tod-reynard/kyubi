@@ -5247,11 +5247,13 @@ dependencies = [
 name = "kyubi-e2e-peer"
 version = "0.0.0"
 dependencies = [
+ "getrandom 0.4.3",
  "matrix-sdk",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+ "toml_edit 0.25.21+spec-1.1.0",
 ]
 
 [[package]]

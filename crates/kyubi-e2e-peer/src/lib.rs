@@ -59,6 +59,7 @@ use tokio::sync::mpsc;
 mod fixture;
 pub mod leak;
 pub mod relay;
+pub mod scenario;
 pub mod verify;
 
 pub use fixture::{
@@ -665,6 +666,70 @@ impl Peer {
             .await
             .map_err(PeerError::at("join"))?;
         Ok(())
+    }
+
+    /// Marks a room this peer has joined as direct in its own `m.direct`,
+    /// with every other member as the room's target, as a client does when
+    /// its user accepts a direct invite.
+    ///
+    /// # Errors
+    ///
+    /// When the room is unknown or a request fails.
+    pub async fn mark_direct(&self, room: &RoomId) -> Result<(), PeerError> {
+        self.room(room)?
+            .set_is_direct(true)
+            .await
+            .map_err(PeerError::at("mark-direct"))
+    }
+
+    /// Pins an event in a room this peer may pin in
+    /// (`m.room.pinned_events`). It syncs once first, so the room's pins and
+    /// power levels are known.
+    ///
+    /// # Errors
+    ///
+    /// When the sync fails, the room is unknown or the request fails.
+    pub async fn pin(&self, room: &RoomId, event: &EventId) -> Result<(), PeerError> {
+        self.sync_once().await?;
+        self.room(room)?
+            .pin_event(event)
+            .await
+            .map_err(PeerError::at("pin"))?;
+        Ok(())
+    }
+
+    /// How many text messages in a room this peer can read have a body that
+    /// starts with `prefix`, paging back through the whole room.
+    ///
+    /// # Errors
+    ///
+    /// When the room is unknown or a request fails.
+    pub async fn count_texts(&self, room: &RoomId, prefix: &str) -> Result<usize, PeerError> {
+        let room = self.room(room)?;
+        let mut count = 0;
+        let mut from = None;
+        loop {
+            let mut options = MessagesOptions::backward().from(from.as_deref());
+            options.limit = UInt::from(100u32);
+            let page = room
+                .messages(options)
+                .await
+                .map_err(PeerError::at("messages"))?;
+            for event in &page.chunk {
+                if let Ok(AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
+                    SyncMessageLikeEvent::Original(message),
+                ))) = event.raw().deserialize()
+                    && let MessageType::Text(text) = &message.content.msgtype
+                    && text.body.starts_with(prefix)
+                {
+                    count += 1;
+                }
+            }
+            match page.end {
+                Some(end) if !page.chunk.is_empty() => from = Some(end),
+                _ => return Ok(count),
+            }
+        }
     }
 
     /// Leaves a room this peer has joined, as another client of the same

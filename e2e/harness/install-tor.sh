@@ -13,9 +13,23 @@
 # start first, so no tor process runs here except the ones the harness
 # starts, on the private network or, for `tor-live` only, as the onion
 # service host.
+#
+# tor is pinned per distribution (docs/dependencies.md, Harness programs):
+# Debian 13, the harness's WSL2 distribution, and Ubuntu 26.04, the image of
+# CI's Linux runners, whose own build of tor the `e2e` job installs so the
+# tier runs there. Any other runtime installs nothing, and the tier reports
+# SKIPPED reason=no-tor-runtime.
 set -eu
 
-TOR_VERSION=0.4.9.15-0+deb13u1
+os_id=$(. /etc/os-release 2> /dev/null && printf '%s:%s' "${ID:-}" "${VERSION_ID:-}") || os_id=unknown
+case "$os_id" in
+debian:13) TOR_VERSION=0.4.9.15-0+deb13u1 ;;
+ubuntu:26.04) TOR_VERSION=0.4.9.11-0ubuntu0.26.04.1 ;;
+*)
+    echo "install-tor: no tor is pinned for $os_id; the tor tiers will be skipped" >&2
+    exit 0
+    ;;
+esac
 CHUTNEY_COMMIT=d82e6a36ba961543fbf846b3673216ac24aa4b13
 CHUTNEY_URL=https://gitlab.torproject.org/tpo/core/chutney.git
 DEST=/opt/chutney
@@ -32,7 +46,7 @@ if command -v systemctl > /dev/null 2>&1; then
     systemctl mask tor.service tor@default.service > /dev/null 2>&1 || true
 fi
 
-# Only a Debian 13 runtime has the pinned package. Elsewhere nothing is
+# Without apt-get, or without the pinned version in its archive, nothing is
 # installed, and the `tor` tier reports SKIPPED reason=no-tor-runtime.
 if ! command -v apt-get > /dev/null 2>&1; then
     echo "install-tor: no apt-get here; the tor tiers will be skipped" >&2

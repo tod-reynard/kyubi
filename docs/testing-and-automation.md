@@ -261,8 +261,11 @@ sites; this section lists what it catches for testing purposes.
   limit per test: reported as slow after each minute and killed after
   twenty, so a test that hangs names itself and ends its job (added
   2026-12-12, after a CI test job ran 1 hour 40 minutes and its log was
-  lost to the cancellation). The `ci` profile that would write JUnit is
-  not built.
+  lost to the cancellation). Since 2026-12-13 (M6 12C) the `e2e`
+  profile, which inherits the rest from `default`, writes a JUnit report
+  for the end-to-end tiers
+  ([One command](#a-throwaway-local-homeserver)); the `ci` profile that
+  would write one for `just test` is not built.
 - **Layout.** Unit tests in `#[cfg(test)] mod tests` at the bottom of
   the file; integration tests in one binary per crate
   (`tests/it/main.rs` with submodules), because each file in `tests/`
@@ -1482,34 +1485,39 @@ seeded at all without custom code.
 *Built, 2026-11-30 (M2).* Q91 is answered for tuwunel: the SDK's
 `register` with ruma's `RegistrationToken` stage works, in the spec's
 two requests. The seeder registers users, creates rooms and writes the
-fixture as above, with three differences from the plan:
+fixture as above, with these differences from the plan:
 
-- **The scenario is in code.** The only scenario so far, `default`, is
-  written in the seeder rather than in `e2e/scenarios/default.toml`. It
-  has the users `peer-a`, `peer-b`, `kyubi-a` and `kyubi-b` (since M3,
-  2026-12-01, so two kyubi accounts share a room) and one unencrypted
-  room, `general`, that all four have joined, with the space `team` and
-  its room `planning`. Since M5 (2026-12-02) it also has the encrypted
-  room `vault`, with `shared` history and only `peer-a` in it, so the
-  key pool's GUI scenario can invite each kyubi user at its own moment.
-  Since M6 (2026-12-04) `team` has a second child, the public room
-  `lobby`, which only `peer-a` has joined, so the space browser has a
-  room to preview and join. Since 2026-12-13 (M6 R6-C) `team` also has
-  the public subspace `projects`, with its own public room `roadmap`,
-  both joined by `peer-a` alone, so the space browser shows a subspace
-  in place; `kyubi-b` has power level 50 in `team`, the level its
-  `m.space.child` events need, so it is the account the browser offers
-  for adding and removing a child; and the room `hall` has `peer-a`, its
-  creator, and `peer-b`, a moderator at level 50, for a members view of
-  several members (a test invites a kyubi user there, as with `vault`).
-  Since 2026-12-13 (M6 9C) the room `archive`, `peer-a`'s alone, holds a
-  message `peer-a` pinned with 150 messages after it, so a timeline
-  opened there has not loaded the pinned one, and `kyubi-a` has power
-  level 50 there, to pin; the GUI tier invites it, for the event panel
-  (D68). No kyubi user is in any of these at first, so the navigator's
-  tabs and lists are as before. The users are registered in that order,
-  because tuwunel makes the first user a server admin and kyubi's
-  accounts should be ordinary users.
+- **The scenarios are files** since 2026-12-13 (M6 12C):
+  `e2e/scenarios/<name>.toml`, which `kyubi_e2e_peer::scenario` reads
+  and seeds (its module documentation has the format, and every key is
+  checked, so a misspelled one fails the seed). The seeder registers the
+  users in the file's order, creates the rooms in its order, then has
+  the invited users join, sets power levels, sends the messages and sets
+  up recovery. Until then the one scenario, `default`, was written in
+  the seeder. `default` has the users `peer-a`, `peer-b`, `kyubi-a` and
+  `kyubi-b` (since M3, 2026-12-01, so two kyubi accounts share a room)
+  and one unencrypted room, `general`, that all four have joined, with
+  the space `team` and its room `planning`. Since M5 (2026-12-02) it
+  also has the encrypted room `vault`, with `shared` history and only
+  `peer-a` in it, so the key pool's GUI scenario can invite each kyubi
+  user at its own moment. Since M6 (2026-12-04) `team` has a second
+  child, the public room `lobby`, which only `peer-a` has joined, so the
+  space browser has a room to preview and join. Since 2026-12-13 (M6
+  R6-C) `team` also has the public subspace `projects`, with its own
+  public room `roadmap`, both joined by `peer-a` alone, so the space
+  browser shows a subspace in place; `kyubi-b` has power level 50 in
+  `team`, the level its `m.space.child` events need, so it is the
+  account the browser offers for adding and removing a child; and the
+  room `hall` has `peer-a`, its creator, and `peer-b`, a moderator at
+  level 50, for a members view of several members (a test invites a
+  kyubi user there, as with `vault`). Since 2026-12-13 (M6 9C) the room
+  `archive`, `peer-a`'s alone, holds a message `peer-a` pinned with 150
+  messages after it, so a timeline opened there has not loaded the
+  pinned one, and `kyubi-a` has power level 50 there, to pin; the GUI
+  tier invites it, for the event panel (D68). No kyubi user is in any of
+  these at first, so the navigator's tabs and lists are as before. The
+  users are registered in that order, because tuwunel makes the first
+  user a server admin and kyubi's accounts should be ordinary users.
 - **No fixture user has a device.** Every seeding session logs out
   afterwards.
 - **The kyubi users have an identity and recovery.** Since 2026-12-07
@@ -1525,6 +1533,19 @@ fixture as above, with three differences from the plan:
   has the encrypted room `cellar`, which only `peer-b` is in: the
   kyubi-ctl gui test invites `kyubi-b` to it and sends encrypted from
   its own instance of `kyubi-b`.
+- **The scenario rooms beyond `default`** are the scenario `rooms`
+  (2026-12-13, M6 12C), so the GUI tier's lists and the default seed's
+  length stay as they were: the direct rooms `chat` (`peer-a` with
+  `kyubi-a`) and `note` (`peer-b` with `kyubi-b`), each encrypted,
+  `is_direct` and in both members' `m.direct` (the joining seeding
+  session marks it, since it never synced the invite); the encrypted
+  room `secrets`, with `shared` history, that `peer-a` and both kyubi
+  users have joined; `history`, unencrypted, with 500 messages
+  (`history message 1` to `500`); and `invitation`, which `peer-b`
+  invited `kyubi-a` to and `kyubi-a` has not answered. Seeded encrypted
+  rooms hold no messages: the seeding sessions log out, so no device
+  would keep their keys. The fixture records each room's pending invites
+  (`invited`) and whether it is direct (`direct`).
 - **The fixture carries the registration token,** so tests can register
   users of their own.
 
@@ -1594,10 +1615,12 @@ stack alone, for live automation sessions.
 - **Setup.** `just e2e-setup` installs the pinned tuwunel: as root
   inside `kyubi-harness` on Windows, or with `sudo` on Linux. Every
   `wsl.exe` call names that distribution, never the default one.
-- **Not built yet:** JUnit output, `KYUBI_E2E_BIN` (the GUI tier takes
-  the binary from `kyubi-ctl launch`'s profile path instead),
-  continuwuity and the scenario files. The E2EE scenarios exist at the
-  T1a level since M5 ([below](#e2ee-scenarios)).
+- **JUnit** (2026-12-13, M6 12C). Every tier that runs nextest runs it
+  under the `e2e` profile of `.config/nextest.toml` and leaves its
+  report in `target/e2e/junit/<tier>.xml`; ci.yml uploads them.
+- **Not built yet:** `KYUBI_E2E_BIN` (the GUI tier takes the binary from
+  `kyubi-ctl launch`'s profile path instead), and continuwuity. The E2EE
+  scenarios exist at the T1a level since M5 ([below](#e2ee-scenarios)).
 - **Kyubi's own account in T1a** (M2, 2026-11-30). The tests
   `kyubi_actor_logs_in_sends_and_a_peer_reads_it` and
   `a_peer_message_reaches_kyubis_timeline_rows` log the fixture's
@@ -1740,9 +1763,13 @@ this machine.
   `reason=no-homeserver-runtime` or `reason=no-tor-runtime` when tuwunel
   or tor and chutney are missing, or `FAILED`.
 - **Setup.** `just e2e-setup` runs `e2e/harness/install-tor.sh` after
-  the tuwunel install: the Debian package `tor` at `0.4.9.15-0+deb13u1`
-  and chutney at commit `d82e6a36ba961543fbf846b3673216ac24aa4b13` in a
-  virtual environment under `/opt/chutney`
+  the tuwunel install: tor pinned per distribution, the Debian 13
+  package at `0.4.9.15-0+deb13u1` in the harness's WSL2 distribution
+  and, since 2026-12-13, Ubuntu 26.04's own build at
+  `0.4.9.11-0ubuntu0.26.04.1` on CI's Linux runners (any other runtime
+  installs nothing and the tier is skipped), and chutney at commit
+  `d82e6a36ba961543fbf846b3673216ac24aa4b13` in a virtual environment
+  under `/opt/chutney`
   ([dependencies.md](dependencies.md#harness-programs)). The package
   would start a tor on the public network as soon as it is installed, so
   the script masks its units and has `policy-rc.d` refuse every start
@@ -2760,7 +2787,19 @@ allowed only in a
 session:
 
 - `kyubi-ctl fixture load <scenario>` seeds the running harness (or
-  checks that `just e2e-up` did) and writes the fixture file (below);
+  checks that `just e2e-up` did) and writes the fixture file (below).
+  *Built:* without a flag it checks that the fixture file names the
+  scenario and lists its users and rooms by alias; since 2026-12-13 (M6
+  12C) `--seed` seeds `e2e/scenarios/<scenario>.toml` on the homeserver
+  the fixture file names, with its registration token, under a new run
+  ID, and writes the new fixture over the old one, so an instance
+  launched on the old one then finds `StaleFixture`. Which of the two it
+  does is the flag's, not a choice `kyubi-ctl` makes from the file, so
+  no core decision is involved (D15). A fixture file must exist: the
+  harness itself is `just e2e-up`'s, out of `kyubi-ctl`'s reach on
+  Windows. The T1a test
+  `scenarios::fixture_load_seeds_the_rooms_scenario_beside_the_running_one`
+  seeds `rooms` beside `default`;
 - `kyubi-ctl fixture login <user>` adds a fixture user as a kyubi
   account through the account-manager actions, so login itself is
   exercised; `kyubi-ctl fixture remove <account>` removes one, through
@@ -2843,7 +2882,11 @@ invocation that plays the peer's whole side
 2026-12-07 with that shape); the agent starts it in the background,
 drives kyubi's side with `do` and `snapshot`, and reads the peer's
 result when it exits. Whether matrix-sdk's in-memory verification state
-would survive across separate peer processes is not relied on.
+would survive across separate peer processes is not relied on. The T1a
+test `scenarios::the_peer_store_keeps_one_device_between_calls`
+(2026-12-13, M6 12C) runs the store: two `peer send` calls and a
+`peer wait` leave the user one device, and a call made while the lock is
+held elsewhere fails with `Busy` and sends nothing.
 
 Each `peer` invocation holds a lock file in the peer's directory for its
 whole run. Without it, a background `verify` and a foreground `send` for
@@ -3265,11 +3308,16 @@ above marked for every PR are the plan; what `ci.yml` runs is the list
 in this paragraph. Since 2026-12-06 it also runs on every push to a
 `ci/*` branch, a `gui-linux` job tries the gui tier under Xvfb, a
 `gui-windows` job builds the Windows automation binaries and tries the
-gui tier in WSL2, and a `gate` job sums the run up. Its `e2e` job skips
-the tor tier: `just e2e-setup` leaves no tor runtime the tier finds
+gui tier in WSL2, and a `gate` job sums the run up. Its `e2e` job
+skipped the tor tier until 2026-12-13: `install-tor.sh` pinned only
+Debian 13's package, so the runner had no tor runtime the tier found
 (`SKIPPED tier=tor reason=no-tor-runtime` in every run read on
-2026-12-06), so Tor changes run that tier locally
-([CI as the gate](#ci-as-the-gate)).
+2026-12-06), and Tor changes ran that tier locally
+([CI as the gate](#ci-as-the-gate)). Since then the script pins Ubuntu
+26.04's own build of tor too, the job caches `tor/`'s target with the
+root's, and it fails unless the mock, real, leak and tor tiers each
+printed `RAN`; on a failure it uploads the harness's logs. That the tier
+runs on the runner is not yet seen in a CI log (M6 12C).
 
 *Built, 2026-12-03:* the release-artifact row is
 `.github/workflows/release-check.yml`, which runs `just release-check`

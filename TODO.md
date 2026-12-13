@@ -241,7 +241,18 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       and Tor changes run the tier locally on Windows. Install the
       runtime in the job, or record in testing-and-automation.md why the
       tier stays local. Done when the `e2e` job's log has
-      `RAN tier=tor`, or the reason it has not is recorded there.
+      `RAN tier=tor`, or the reason it has not is recorded there. Built
+      2026-12-13 (M6 12C): `install-tor.sh` pins tor per distribution,
+      adding Ubuntu 26.04's own build (`0.4.9.11-0ubuntu0.26.04.1`,
+      `resolute-updates`) for CI's runners
+      ([dependencies.md](docs/dependencies.md#harness-programs)); the
+      `e2e` job caches `tor/`'s target, fails unless the mock, real,
+      leak and tor tiers each print `RAN`, and uploads the harness's
+      logs on a failure. Left: a CI run whose `e2e` log has
+      `RAN tier=tor` (not run locally: tor and chutney run natively on
+      the runner, as the runner's user, which no run has tried; the
+      helper's first uncached build from `tor/` adds to the job's time
+      and disk).
 
 - [ ] `just ctl-fetch` end to end (from "CI as the gate before master",
       now under Done). `scripts/ctl-fetch.sh` was tested from a local
@@ -3393,12 +3404,23 @@ What M6 built is under Done. What is left of the rules in
       continuwuity (Q7, Q91); the E2EE scenarios beyond the three T1a
       ones built in M5 (Done below): their T0 level, their steps through
       named actions (T1b), key rotation, device names and the key
-      pool's; the other scenario rooms (DMs, encrypted rooms, the
-      500-message room, a pending invite) and `e2e/scenarios/*.toml`;
-      JUnit output; the T2 tier and the parts of T3 that are left; a run
-      of the peer store that `kyubi-ctl peer` keeps between calls since
-      2026-12-03. Done when `just e2e` runs on Windows and in Linux CI
-      with those tiers.
+      pool's; the T2 tier and the parts of T3 that are left. Done when
+      `just e2e` runs on Windows and in Linux CI with those tiers. Built
+      2026-12-13 (M6 12C): the scenarios are files,
+      `e2e/scenarios/default.toml` (the seeder's old default, room for
+      room) and `rooms.toml` (the direct rooms `chat` and `note`, the
+      encrypted room `secrets`, `history` with 500 messages and the
+      pending invite `invitation`), read and seeded by
+      `kyubi_e2e_peer::scenario`; JUnit for every nextest tier
+      (`.config/nextest.toml`'s `e2e` profile, copied to
+      `target/e2e/junit/<tier>.xml`, uploaded by ci.yml's `e2e` and
+      `gui-linux` jobs); and the T1a tests
+      `scenarios::fixture_load_seeds_the_rooms_scenario_beside_the_running_one`
+      and `scenarios::the_peer_store_keeps_one_device_between_calls`,
+      the peer store's run. A local run on Windows of the real tier's
+      tests (built with `-p kyubi-e2e`, the scenario seeded from
+      `default.toml` in 2 s) passed all 32 on 2026-12-13; the JUnit
+      upload and the Linux run of the new tests wait on the next CI run.
 
 - [ ] The network-leak harness beyond its in-process tier
       ([testing-and-automation.md](docs/testing-and-automation.md#11-the-network-leak-harness)):
@@ -3447,19 +3469,6 @@ What M6 built is under Done. What is left of the rules in
       order, which needs a run with the key-pool test alone after the
       kyubi-ctl test (`just e2e --tier gui` with a filter, or a live
       session).
-
-- [ ] `kyubi-ctl fixture load` as a seeder (from "The automation
-      endpoint and `kyubi-ctl`", now under Done).
-      `fixture load <scenario>` checks the seeded scenario and lists its
-      users and rooms; it seeds nothing, where
-      [testing-and-automation.md](docs/testing-and-automation.md#test-account-control)
-      has it seed the running harness or check that `just e2e-up` did.
-      Only the `default` scenario exists, which `just e2e-up` seeds, and
-      the registration token a seeder needs is in the fixture file
-      `just e2e-up` writes. It waits on a second scenario
-      (`e2e/scenarios/*.toml`, in "The end-to-end harness"). Done when
-      `fixture load` seeds a scenario `just e2e-up` did not, with a
-      test.
 
 - [ ] A live run of `kyubi-ctl peer verify` (from "The automation
       endpoint and `kyubi-ctl`", now under Done).
@@ -8566,3 +8575,27 @@ choices as `D`-records.
   and Windows included. A room the account has not joined is reported
   from the navigator, which lists invites (Q137); this build has no room
   directory view.
+
+- [x] `kyubi-ctl fixture load` as a seeder (from "The automation
+      endpoint and `kyubi-ctl`", now under Done).
+      `fixture load <scenario>` checks the seeded scenario and lists its
+      users and rooms; it seeds nothing, where
+      [testing-and-automation.md](docs/testing-and-automation.md#test-account-control)
+      has it seed the running harness or check that `just e2e-up` did.
+      Only the `default` scenario exists, which `just e2e-up` seeds, and
+      the registration token a seeder needs is in the fixture file
+      `just e2e-up` writes. It waits on a second scenario
+      (`e2e/scenarios/*.toml`, in "The end-to-end harness"). Done when
+      `fixture load` seeds a scenario `just e2e-up` did not, with a
+      test. Built 2026-12-13 (M6 12C): `fixture load <scenario> --seed`
+      seeds `e2e/scenarios/<scenario>.toml` on the homeserver the
+      fixture file names, with its registration token, under a new run
+      ID, and writes the new fixture over the old one; without `--seed`
+      it checks as before, so the choice is the caller's flag and no
+      core decision (D15). The T1a test
+      `scenarios::fixture_load_seeds_the_rooms_scenario_beside_the_running_one`
+      seeds `rooms` beside the `default` stack and checks, through
+      `kyubi-a`'s own client, the direct room in its `m.direct`, the
+      encrypted rooms, the 500 messages and the pending invite, and that
+      the answer names users and rooms by alias only; it passed in a
+      local run of the real tier on Windows on 2026-12-13 (32 of 32).

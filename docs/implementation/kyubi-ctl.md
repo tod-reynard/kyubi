@@ -19,13 +19,16 @@ and store, `do --panel`, the snapshot's narrowing, every `wait`
 condition, `keys`, `screenshot` and `logs`; and on the `empty` fixture,
 `do` with and without `--no-settle`, `fixture reset` and a `replay` of
 the session. `fixture remove` is tested against a stateful fake endpoint
-only (2026-12-07). What is left is open in [TODO.md](../../TODO.md),
-each in an item of its own since 2026-12-12: `fixture remove` against
-the live window (in "Removing an account, and the marker colour after
-it"), and under Testing and automation `fixture load` as a seeder, a
-live run of `peer verify`, the release check's local run (its CI runs
-pass), the parse of a ref (Q155) and the single-instance lock the
-liveness check is to read.
+only (2026-12-07). Two T1a tests in
+`crates/kyubi-e2e/tests/scenarios.rs` (2026-12-13) run
+`fixture load --seed` beside a running stack and the peer store across
+three `peer` calls and a held lock. What is left is open in
+[TODO.md](../../TODO.md), each in an item of its own since 2026-12-12:
+`fixture remove` against the live window (in "Removing an account, and
+the marker colour after it"), and under Testing and automation a live
+run of `peer verify`, the release check's local run (its CI runs pass),
+the parse of a ref (Q155) and the single-instance lock the liveness
+check is to read.
 
 ## Getting it running
 
@@ -77,7 +80,7 @@ target/debug/kyubi-ctl --instance <yours> launch --fixture default
 | `wait idle [--quiet 50ms]`, `wait text\|gone <text>`, `wait focus <ref>`, `wait layout <text>`, `wait action <name>`, `wait account <ref> <state>`, `wait revision <n>` | `--timeout`, default 30 s; `text` and `gone` read the unredacted snapshot |
 | `screenshot [<file.png>]` | Windows and macOS (`render_to_image`); fixture automation sessions only |
 | `logs [--since <seq>] [--show <field>...]` | The D22 outline |
-| `fixture login <role>`, `fixture remove <account>`, `fixture load <scenario>`, `fixture reset` | `login` logs the role in and, where the fixture holds its recovery key (`kyubi-a`, `kyubi-b`), recovers the device with it (`account_manager::Recover`) before it answers, and records the account's `acct-id` for the user in the root's `fixture-logins.json`; a later `login` of the same user finds that account again by the snapshot's account `id` (protocol 17), since a relaunch restores it, and only waits until it syncs, answering `"existing": true`; it looks only once the app is idle, as a relaunched app lists its restored accounts after its window opens (2026-12-07); `remove` (2026-12-07, protocol 14) removes `acct:<n>` through the account manager's removal dialog, as a user does, with `--forget` for "Forget locally" and `--keep-settings`, goes on past the key-loss warning, and answers once the account's state is `removed`; `load` checks the seeded scenario and lists its users and rooms; `reset` stops the instance, deletes its root and launches it again |
+| `fixture login <role>`, `fixture remove <account>`, `fixture load <scenario>`, `fixture reset` | `login` logs the role in and, where the fixture holds its recovery key (`kyubi-a`, `kyubi-b`), recovers the device with it (`account_manager::Recover`) before it answers, and records the account's `acct-id` for the user in the root's `fixture-logins.json`; a later `login` of the same user finds that account again by the snapshot's account `id` (protocol 17), since a relaunch restores it, and only waits until it syncs, answering `"existing": true`; it looks only once the app is idle, as a relaunched app lists its restored accounts after its window opens (2026-12-07); `remove` (2026-12-07, protocol 14) removes `acct:<n>` through the account manager's removal dialog, as a user does, with `--forget` for "Forget locally" and `--keep-settings`, goes on past the key-loss warning, and answers once the account's state is `removed`; `load` checks the seeded scenario and lists its users and rooms, and with `--seed` (2026-12-13) seeds `e2e/scenarios/<scenario>.toml` on the fixture's homeserver under a new run ID and writes the fixture file over the old one; `reset` stops the instance, deletes its root and launches it again |
 | `peer <role> send\|wait\|react\|pin\|invite\|join\|leave\|link <room> [<text>]` | Each peer keeps its session and crypto store in `<root>/peers/<role>/` under a lock; `react` takes `--key`; `pin` pins the message with `<text>` (2026-12-06); `join` logs the peer's device out; `leave` leaves the room as another client of the user would, then logs out the same way (2026-12-13); `link` sends `see <text>` with an HTML `matrix.to` link to the fixture room named `<text>` |
 | `peer <role> verify <room> [<other role>]` | The peer's whole side of an emoji verification in `<room>`, in one call to start in the background with a `--timeout` of minutes (Q125): with `<other role>` it asks that user and starts SAS once they accept, without it accepts the first request in the room and the SAS the other side starts; it prints the emoji to stderr as one JSON line before it confirms, and answers `verified`, `identity_verified` and the emoji. It first gives the peer a cross-signing identity and marks the room direct in the peer's `m.direct` for every member, both lasting for the seed, so use a room of two. A request that is the peer's first event in the room can be lost on the other side (Q247), so have the peer send a message there first and wait until the other side shows it (built 2026-12-07; `kyubi_e2e_peer::verify`; untested live) |
 | `replay <file.jsonl> [--stop-on-diff]` | Recordings are in `target/kyubi-ctl/sessions/` |

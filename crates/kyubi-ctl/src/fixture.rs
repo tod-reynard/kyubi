@@ -15,12 +15,75 @@ use crate::{Cli, Failure};
 
 /// `fixture load <scenario>`: checks that the fixture file names that
 /// scenario, which `just e2e-up --scenario <scenario>` seeds, and lists its
-/// users' roles and its rooms' names. Seeding itself is `just e2e-up`'s:
-/// the harness homeserver runs in WSL2 on Windows, out of `kyubi-ctl`'s
-/// reach. Nothing here prints a credential or a Matrix identifier.
+/// users' roles and its rooms' names. Nothing here prints a credential or a
+/// Matrix identifier.
 pub(crate) fn load(fixture_file: Option<&Path>, scenario: &str) -> Result<Value, Failure> {
     let seeded = crate::load_fixture(fixture_file, scenario)?;
+    Ok(listing(&seeded, false))
+}
+
+/// `fixture load <scenario> --seed`: seeds `e2e/scenarios/<scenario>.toml`
+/// on the homeserver the fixture file at `path` names, with the
+/// registration token it holds, under a new run ID, and writes the new
+/// fixture over it. The harness itself is `just e2e-up`'s (on Windows it
+/// runs in WSL2, out of `kyubi-ctl`'s reach), so a fixture file, of any
+/// scenario, must be there. An instance launched on the old fixture then
+/// finds a different run ID (`StaleFixture`), and `fixture reset` starts it
+/// over. The answer is `load`'s listing with `"seeded": true`.
+pub(crate) fn seed(path: &Path, scenario: &str) -> Result<Value, Failure> {
+    use kyubi_e2e_peer::scenario::{self, Scenario, ScenarioError};
+
+    let spec = Scenario::read(&scenario::scenarios_dir(), scenario).map_err(|e| match e {
+        ScenarioError::BadName | ScenarioError::NoFile(_) => {
+            Failure::new(2, "Usage", e.to_string())
+        }
+        other => Failure::new(1, "Failed", other.to_string()),
+    })?;
+    let running = kyubi_e2e_peer::Fixture::load(path).map_err(|e| {
+        Failure::new(
+            3,
+            "NoHarness",
+            format!("no fixture file ({e}); run `just e2e-up` first"),
+        )
+    })?;
+    let failed = |e: ScenarioError| {
+        // The step names a role or a room; the peer's error names the
+        // request. Nothing deeper, which could carry a URL.
+        let message = match &e {
+            ScenarioError::Seed { source, .. } => format!("{e}: {source}"),
+            _ => e.to_string(),
+        };
+        Failure::new(1, "Failed", message)
+    };
+    let run_id = scenario::new_run_id().map_err(failed)?;
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| Failure::new(1, "Failed", format!("no async runtime: {e}")))?;
+    let seeded = runtime
+        .block_on(scenario::seed(
+            &spec,
+            &running.homeserver,
+            &running.registration_token,
+            &run_id,
+        ))
+        .map_err(failed)?;
+    drop(runtime);
+    seeded
+        .write(path)
+        .map_err(|e| Failure::new(1, "Failed", e.to_string()))?;
+    Ok(listing(&seeded, true))
+}
+
+/// A fixture's scenario, run ID, users and rooms, by alias.
+fn listing(seeded: &kyubi_e2e_peer::Fixture, fresh: bool) -> Value {
     let users: Vec<String> = seeded.users.keys().map(|r| format!("user:{r}")).collect();
+    let refs = |roles: &[String]| {
+        roles
+            .iter()
+            .map(|r| format!("user:{r}"))
+            .collect::<Vec<_>>()
+    };
     let rooms: Vec<Value> = seeded
         .rooms
         .iter()
@@ -28,13 +91,19 @@ pub(crate) fn load(fixture_file: Option<&Path>, scenario: &str) -> Result<Value,
             json!({
                 "ref": format!("room:{name}"),
                 "encrypted": room.encrypted,
-                "joined": room.joined.iter().map(|r| format!("user:{r}")).collect::<Vec<_>>(),
+                "direct": room.direct,
+                "joined": refs(&room.joined),
+                "invited": refs(&room.invited),
             })
         })
         .collect();
-    Ok(
-        json!({ "scenario": seeded.scenario, "run_id": seeded.run_id, "users": users, "rooms": rooms }),
-    )
+    json!({
+        "scenario": seeded.scenario,
+        "run_id": seeded.run_id,
+        "seeded": fresh,
+        "users": users,
+        "rooms": rooms,
+    })
 }
 
 /// `fixture reset`: stops this instance's kyubi, deletes its isolated root

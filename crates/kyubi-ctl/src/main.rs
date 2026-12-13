@@ -218,7 +218,8 @@ enum Command {
     Fixture {
         /// `login <role>`; `remove <account>`, by `acct:<n>` or `<n>`;
         /// `load <scenario>`, which checks that `just e2e-up` seeded that
-        /// scenario and lists its users and rooms; or `reset`, which stops
+        /// scenario and lists its users and rooms, or with `--seed` seeds it
+        /// on the running harness; or `reset`, which stops
         /// this instance, deletes its root and launches it again.
         verb: String,
         /// The user's role in the fixture, such as `kyubi-a`, for `login`;
@@ -235,6 +236,11 @@ enum Command {
         /// For `remove`: keep the account's settings.
         #[arg(long)]
         keep_settings: bool,
+        /// For `load`: seed the scenario on the running harness now, under a
+        /// new run ID, and write the fixture file, instead of checking that
+        /// it was seeded.
+        #[arg(long)]
+        seed: bool,
     },
     /// The log outline of the running app (D22): event names, field names
     /// and types, no values; `--show FIELD` adds that field's redacted
@@ -626,6 +632,7 @@ fn run(cli: &Cli) -> Result<Value, Failure> {
             timeout,
             forget,
             keep_settings,
+            seed,
         } => match (verb.as_str(), name.as_deref()) {
             ("remove", Some(account)) => fixture::remove(
                 &root()?,
@@ -646,6 +653,9 @@ fn run(cli: &Cli) -> Result<Value, Failure> {
                     role,
                     parse_duration(timeout)?,
                 )
+            }
+            ("load", Some(scenario)) if *seed => {
+                fixture::seed(&fixture_path(cli.fixture_file.as_deref()), scenario)
             }
             ("load", Some(scenario)) => fixture::load(cli.fixture_file.as_deref(), scenario),
             ("reset", None) if cli.data_root.is_none() => {
@@ -1549,11 +1559,16 @@ fn strings_in<'a>(value: &'a Value, out: &mut Vec<&'a [u8]>) {
 
 /// The fixture file `just e2e-up` wrote for this worktree, or the one
 /// `--fixture-file` names.
-fn load_fixture(file: Option<&Path>, fixture: &str) -> Result<kyubi_e2e_peer::Fixture, Failure> {
-    let path = file.map_or_else(
+fn fixture_path(file: Option<&Path>) -> PathBuf {
+    file.map_or_else(
         || target_dir().join("e2e").join("fixture.json"),
         Path::to_path_buf,
-    );
+    )
+}
+
+/// The fixture in [`fixture_path`], which must be seeded for `fixture`.
+fn load_fixture(file: Option<&Path>, fixture: &str) -> Result<kyubi_e2e_peer::Fixture, Failure> {
+    let path = fixture_path(file);
     let seeded = kyubi_e2e_peer::Fixture::load(&path).map_err(|e| {
         Failure::new(
             3,
