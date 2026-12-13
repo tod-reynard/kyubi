@@ -3593,15 +3593,16 @@ What is left:
       path, not a rare one: a room's timeline opens before its room
       facts arrive, with no module active, so in a room where any module
       is active every open builds and paginates twice. The panel's reply
-      target, pending confirmation and shown source survive a rebuild
-      and name keys of the old timeline, so a pending reply then fails
-      with `NoSuchRow`. Whether a gate change means a rebuild is the
-      core's since 2026-12-05 (`kyubi_core::timeline::rebuild_due`,
-      EF-11): only when terms 2 and 3 of the filter would answer
-      differently for some event. With the modules of this release that
-      is never, since the only item types a module declares are the poll
-      start's, which the fallback admits anyway, so a room with `polls`
-      active is built once (`kyubi-feature-api`'s test
+      target and pending confirmation survive a rebuild and name keys of
+      the old timeline (a source panel keeps the source it took, since
+      2026-12-13), so a pending reply then fails with `NoSuchRow`.
+      Whether a gate change means a rebuild is the core's since
+      2026-12-05 (`kyubi_core::timeline::rebuild_due`, EF-11): only when
+      terms 2 and 3 of the filter would answer differently for some
+      event. With the modules of this release that is never, since the
+      only item types a module declares are the poll start's, which the
+      fallback admits anyway, so a room with `polls` active is built
+      once (`kyubi-feature-api`'s test
       `a_timeline_is_rebuilt_only_when_its_filter_would_answer_differently`).
       A module that claims a state type, or a type on the protocol deny
       table, still rebuilds. Since 2026-12-07 the panel has its
@@ -3618,7 +3619,19 @@ What is left:
       the actor's filter and drawn by a test module's renderer, then
       with the module's flag off drawn by the fallback. The pieces are
       tested apart (`kyubi-matrix` `tests/filter.rs`, `kyubi-ui`
-      `features::tests`). Done when the T0 test passes.
+      `features::tests`). *Written, 2026-12-13 (M6 task 12A), not yet
+      run locally (CI runs it):* `features::tests`'
+      `a_custom_event_reaches_its_renderer_and_then_the_fallback` syncs
+      a note of the test module's type (`org.example.kyubi_test.note`,
+      compiled into `kyubi-ui`'s test binary only, so no default names a
+      kyubi type on the wire, D23) through `MatrixMockServer` into a
+      live timeline built under `filter::compose` with the claim set of
+      the modules the gate resolves, flag on and off, converts the items
+      with `rows::row`, and draws the rows in a window: the module's
+      renderer with the flag on, the fallback from `body` with it off.
+      The timeline is built in the test as the actor builds one, not
+      through `Command::OpenTimeline`, since no actor-over-mock-server
+      harness exists. Done when the T0 test passes.
 
 - [ ] The rest of the module UI. *Built, 2026-12-13 (M6 task 11A),
       tested by tests CI runs and not yet run locally:* the settings
@@ -3638,23 +3651,48 @@ What is left:
       their startup check is the item below). Not yet confirmed: a live
       `kyubi-ctl` session over the Features view and the editor's group,
       and the a11y tier's contract check of the Features view (the a11y
-      test opens the other views by action). Left: module action
-      handlers on the space browser (the thread panel and thread list
-      install them, 2026-12-03). View source as a panel of its own, as
-      designed (it reaches module and fallback rows since 2026-12-04,
-      [D55](docs/architecture.md#decision-records)). Renderers and the
+      test opens the other views by action). *Built, 2026-12-13 (M6 task
+      12A), tested by tests CI runs and not yet run locally:* view
+      source as a panel of its own (`source.rs`, view `source`, key
+      context `EventSource`, protocol 22's `source` model), with
+      `view_tests::source`'s `the_source_opens_in_a_panel_of_its_own`;
+      the fallback's non-plain `m.text` through 11B's sanitizer and
+      parse cache, spoilers masked, with `rich_rows`'
+      `the_fallback_shows_what_the_sanitizer_keeps`, `features::tests`'
+      `fallback_rows_say_what_the_table_says` and `view_tests::source`'s
+      `a_fallback_row_s_formatted_text_is_sanitized`; a module row's
+      text in the timeline and thread panels' snapshots
+      (`RowSnap::text`: the renderer's label, or what the fallback
+      shows), with `features::tests`'
+      `the_renderer_is_chosen_through_the_core`; and another module's
+      actions on a space browser where their `when` predicate matches
+      its key context (the spaces module's own have been there since
+      2026-12-04), with `space_browser::tests`'
+      `a_browser_takes_the_actions_meant_for_it`. Readings the owner has
+      not confirmed, built in: every non-plain representation is read as
+      HTML whatever its `mimetype`; a module with a room predicate is
+      installed on a browser by its account-level resolution, with no
+      room in its `ActionCx`; a source panel shows what it took when it
+      opened once the timeline no longer holds the row, and forgets it
+      when the account is removed; `g c` on a timeline copies the
+      selected row's source without opening the panel. The three choices
+      behind the first three are the verus-specifier's item below. Left:
+      scrolling a source longer than its panel by key (it is cut at the
+      edge); the fallback's formatting, links and spoiler reveal (it
+      draws the sanitizer's text with spoilers masked; following a link
+      from an unknown event is excluded by design); a thread panel asks
+      for no parse of a fallback row's formatted text, so it shows the
+      placeholder until the room's timeline panel has drawn the row; a
+      live `kyubi-ctl` session over the source panel. Renderers and the
       fallback read the event's JSON from `original_json()`, so in an
       encrypted room what they see is
-      [Q48](docs/open-questions.md#settled-by-a-test-or-prototype). A
-      formatted-message sanitizer for the fallback's non-plain `m.text`
-      representations (drawn as text with markup removed now). A module
-      row's text in the panel's snapshot (`RowSnap::text` is `None` for
-      it). The Features view keeps every `ServiceStatus` word it is
-      given, so a word a service sends after its module's services were
-      told to stop is shown again until the next stop; whether a word
-      counts only while the module's account-level resolution is active
-      is a choice over plain data, for the verus-specifier beside GT-11
-      before the shell filters it. Done when each has its view test.
+      [Q48](docs/open-questions.md#settled-by-a-test-or-prototype). The
+      Features view keeps every `ServiceStatus` word it is given, so a
+      word a service sends after its module's services were told to stop
+      is shown again until the next stop; whether a word counts only
+      while the module's account-level resolution is active is a choice
+      over plain data, for the verus-specifier beside GT-11 before the
+      shell filters it. Done when each has its view test.
 
 - [ ] Module key contexts and key groups in the startup check, for the
       verus-specifier and then a shell task. Since 2026-12-13 (M6 task
@@ -3677,6 +3715,45 @@ What is left:
       loader, which would read the same identifiers from user files, is
       not built. Done when the startup check calls it and a test with a
       module that declares each case passes.
+
+- [ ] Three choices M6 task 12A left in the shell, for the verus-specifier
+  and then a shell task (D15). Each decides over plain data in
+  `kyubi-ui` today; each wants a `kyubi-core` function with `ensures`
+  that state the rule, and the shell calling it. Done when the shell
+  calls all three and their tests pass.
+  - Which module actions a space browser installs
+    (`space_browser::browser_keeps`). Inputs: the entry's module, the
+    browser's own module (`spaces`), whether the entry's `when`
+    predicate matches the browser's key context (GPUI's `KeyContext`
+    match, done in the shell), and the module's account-level
+    resolution. Answer now: install when the entry is the browser's own
+    module's or its predicate matches, under the account-level
+    resolution. Readings built in, not confirmed by the owner: a module
+    whose action wants a room is installed on a browser by its
+    account-level resolution, with no room in its `ActionCx`; the spaces
+    module's own entries are installed whatever their `when`.
+  - What a source panel shows (`source::shown_source`). Inputs: whether
+    the panel's account is present and not removed, the account mirror's
+    row for the panel's row key if it holds one (with its source, which
+    may be absent), and the source the panel took when it opened. Answer
+    now: nothing once the account is gone; the mirror's source while the
+    mirror holds the row, even when that source is absent; otherwise the
+    taken one. Readings built in, not confirmed: the panel keeps showing
+    what it took after the timeline drops the row; the mirror's copy
+    wins while it is held, so a later edit replaces what was taken; the
+    panel forgets it on account removal.
+  - What a fallback row's formatted text is
+    (`rich_rows::formatted_text`, with `module_rows::fallback_text`'s
+    choice of representation). Inputs: whether the chosen representation
+    is plain (`FallbackText`'s flag), and for a non-plain one the parse
+    cache's state (not asked or pending, done with nothing to show, done
+    with text) and the spoiler mask. Answer now: a plain representation
+    as it is; a non-plain one as the sanitizer's text with spoilers
+    masked, "Formatted text with nothing to show" when the sanitizer
+    keeps nothing, and "Formatted text" while the parse is not in.
+    Readings built in, not confirmed: every non-plain representation is
+    read as HTML whatever its `mimetype`; the placeholder, not `body`,
+    stands in while the parse is pending.
 
 - [ ] Spaces: the rest of the module
   ([Spaces](docs/features-and-mscs.md#spaces)). Built 2026-12-03:

@@ -8,6 +8,8 @@
 //! terms, and what the actor extracts of an event for the generic
 //! fallback.
 
+use std::sync::Arc;
+
 use kyubi_core::registry::EventKind;
 use kyubi_core::timeline::{EventRole, EventTypeEntry, claim_set, protocol_deny_list};
 use kyubi_matrix::account::filter::{TimelineClaims, admitted, event_facts};
@@ -229,7 +231,7 @@ fn fallback_text_extraction() {
     );
     assert_eq!(plain.event_type.as_deref(), Some("org.example.note"));
     assert_eq!(plain.body.as_deref(), Some("hello"));
-    assert_eq!(plain.text, [(true, "hello".to_owned())]);
+    assert_eq!(plain.text, [(true, Arc::from("hello"))]);
     assert!(!plain.replaces);
 
     let reps = FallbackText::from_json(
@@ -241,7 +243,7 @@ fn fallback_text_extraction() {
     assert_eq!(reps.body, None);
     assert_eq!(
         reps.text,
-        [(false, "<b>hi</b>".to_owned()), (true, "hi".to_owned())]
+        [(false, Arc::from("<b>hi</b>")), (true, Arc::from("hi"))]
     );
 
     let edit = FallbackText::from_json(

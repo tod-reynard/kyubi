@@ -1606,12 +1606,18 @@ fn pins_and_the_event_panel(ctl: &Ctl, fixture: &Fixture) {
 /// accessible label GPUI's tree then holds.
 fn poll_dialog(ctl: &Ctl) {
     focus_room(ctl, 1, "general");
+    // The account's own poll rows: since protocol 22 a module row's text is
+    // its renderer's label, and the polls module's begins "poll, " once
+    // the server has echoed the start ("sending a poll" before).
     let own_rows = |s: &Value| {
         timeline_in(s, "acct:1", "general")
             .and_then(|t| t["rows"].as_array())
             .map(|rows| {
                 rows.iter()
-                    .filter(|r| r["own"] == true && r["text"].is_null())
+                    .filter(|r| {
+                        r["own"] == true
+                            && r["text"].as_str().is_some_and(|t| t.starts_with("poll, "))
+                    })
                     .count()
             })
     };

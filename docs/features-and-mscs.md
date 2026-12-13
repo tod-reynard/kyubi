@@ -518,8 +518,11 @@ before. The action's doc comment is its keymap schema documentation.
 Status: built (2026-12-03) for timeline panels, and (2026-12-04) for
 space browsers and the navigator, which take only the spaces module's
 actions meant for them (`ActionEntry::meant_for`, the entry's `when`
-predicate against the panel's key context). The palette and which-key
-overlay are designed in
+predicate against the panel's key context). Since 2026-12-13 (M6 task
+12A) a space browser also takes another module's actions whose `when`
+predicate matches the browser's key context, through the browser's
+account and the module's account-level resolution; no module of this
+release names one. The palette and which-key overlay are designed in
 [ui-and-keyboard.md](ui-and-keyboard.md).
 
 A handler cannot reach a view `kyubi-ui` hosts for its module, such as
@@ -1355,9 +1358,21 @@ every row) and `hide` (a zero-height row), default `show`, max scope
 `room`, merge kind `replace`
 ([configuration.md](configuration.md#initial-registry-outline)). The
 fallback never fetches media and never follows URLs from an unknown
-event. Formatted content is sanitized like any other message; until the
-core timeline has a formatted-message sanitizer, a representation that
-is not `text/plain` is drawn as plain text with its markup removed.
+event. Formatted content is sanitized like any other message.
+*Built (2026-12-13, M6 task 12A):* a representation that is not
+`text/plain` goes through the rich-text sanitizer a message's
+`formatted_body` goes through (`kyubi_ui::html` and the core's
+`sanitize`, HS-1 to HS-8), parsed on GPUI's background executor the
+first time its row is drawn, and the row shows the text the sanitizer
+keeps, with each spoiler masked: "Formatted text" until the parse is in,
+and "Formatted text with nothing to show" when it keeps nothing. Every
+representation that is not `text/plain` is read as HTML, whatever its
+`mimetype`. The formatting itself is not drawn, its links are not
+followed, and `timeline::ToggleSpoilers` does not reveal its spoilers. A
+thread panel shows what the window's parse cache holds and asks for no
+parse of its own. What a fallback row shows, and a module renderer's
+label, is its row's `text` in the panel's snapshot (automation protocol
+22).
 
 **View source** is the core action `timeline::ViewSource`, bound in the
 `Timeline` key context and available on every event row, including
@@ -1367,15 +1382,20 @@ and its latest edit's JSON if any (taken by the actor from
 shield state, and a copy button. Nothing from it is written to logs. It
 is the first tool for debugging a new module, and for telling the user
 what an unsupported event was. Built (2026-12-03) as a part of the
-timeline panel below its rows rather than a panel of its own: `g s`
-(`timeline::ViewSource`) shows or hides the selected row's source, and
-`g c` (`timeline::CopySource`) or its button copies it. The JSON is
-drawn as text with no role or label, so neither the accessibility tree
-nor a snapshot holds it. It reaches every row the selection rests on:
-messages, undecryptable events and, since 2026-12-04, the rows a
-module's renderer or the fallback draws, which the core's `selectable`
-(KS-35) admits under [D55](architecture.md#decision-records). A row the
-fallback hides is not there to select.
+timeline panel below its rows, and (2026-12-13, M6 task 12A) as a panel
+of its own: `g s` (`timeline::ViewSource`) opens the selected row's
+source panel where the layout core's open rules place it, or focuses the
+open one, and `g c` (`timeline::CopySource`) or its button copies the
+source, in the source panel or, on a timeline panel, the selected row's
+([ui-and-keyboard.md](ui-and-keyboard.md#views)). The panel keeps the
+source it took when it opened, and shows it once the account's mirror of
+the room's timeline no longer holds the row. The JSON is drawn as text
+with no role or label, so neither the accessibility tree nor a snapshot
+holds it. It reaches every row the selection rests on: messages,
+undecryptable events and, since 2026-12-04, the rows a module's renderer
+or the fallback draws, which the core's `selectable` (KS-35) admits
+under [D55](architecture.md#decision-records). A row the fallback hides
+is not there to select.
 
 ## Limits of the module path
 

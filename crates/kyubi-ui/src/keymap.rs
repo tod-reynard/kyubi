@@ -412,6 +412,8 @@ fn rows() -> Vec<Row> {
         vim(">", accounts::Quote, TL),
         vim("g s", accounts::ViewSource, TL),
         vim("g c", accounts::CopySource, TL),
+        // The source panel's copy (`source.rs`).
+        vim("g c", accounts::CopySource, "EventSource && !Input"),
         vim("g r", accounts::SelectThreadRoot::default(), TL),
         vim(
             "+",

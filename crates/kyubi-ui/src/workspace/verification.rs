@@ -556,6 +556,7 @@ impl Workspace {
             | PanelKind::ThreadList(account, _)
             | PanelKind::Event(account, ..)
             | PanelKind::Members(account, _)
+            | PanelKind::Source(account, ..)
             | PanelKind::Verification(account) => Some(account),
             PanelKind::View(crate::views::ViewKind::Navigator) if !self.accounts.is_empty() => {
                 Some(self.nav.account)

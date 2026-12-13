@@ -306,7 +306,59 @@ impl Workspace {
             cached(h, background(&self.tokens))
         })
     }
+
+    /// What the generic fallback shows of `html`, a representation of an
+    /// unknown event's `m.text` that is not `text/plain`, as this
+    /// window's parse cache holds it: the text the sanitizer keeps with
+    /// each spoiler masked, [`FORMATTED_EMPTY_TEXT`] when it keeps
+    /// nothing, and [`FORMATTED_PENDING_TEXT`] until it is parsed. Never
+    /// the markup, nor text read from it any other way. The fallback's
+    /// spoilers stay masked: `timeline::ToggleSpoilers` reads a message's
+    /// `formatted_body` alone, and its links are not followed, since the
+    /// fallback never follows a URL from an unknown event.
+    pub(super) fn fallback_formatted(&self, html: &Arc<str>) -> String {
+        formatted_text(cached(html, background(&self.tokens)))
+    }
+
+    /// Asks for the parse of each representation of fallback row `row`'s
+    /// `m.text` that is not `text/plain` and that the cache holds no
+    /// answer for, on the background executor, as a message's body is;
+    /// row `row` of (`account`, `room`) is measured again once it is in.
+    pub(super) fn parse_fallback(
+        &self,
+        (account, room): (usize, RoomKey),
+        row: &TimelineRow,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(fallback) = row.fallback.as_deref() else {
+            return;
+        };
+        let background = background(&self.tokens);
+        for (_, html) in fallback.text.iter().filter(|(plain, _)| !plain) {
+            if cached(html, background).is_none() {
+                parse_in_background(Arc::clone(html), background, (account, room, row.key), cx);
+            }
+        }
+    }
 }
+
+/// What the generic fallback shows of a formatted representation whose
+/// parse cache slot is `slot` ([`Workspace::fallback_formatted`]).
+fn formatted_text(slot: Option<Slot>) -> String {
+    match slot {
+        Some(Slot::Done(Some(rich))) => masked_text(&rich),
+        Some(Slot::Done(None)) => FORMATTED_EMPTY_TEXT.to_owned(),
+        Some(Slot::Pending) | None => FORMATTED_PENDING_TEXT.to_owned(),
+    }
+}
+
+/// What the generic fallback shows of a formatted representation until its
+/// parse is in.
+pub(super) const FORMATTED_PENDING_TEXT: &str = "Formatted text";
+
+/// What the generic fallback shows of a formatted representation the
+/// sanitizer keeps nothing of.
+pub(super) const FORMATTED_EMPTY_TEXT: &str = "Formatted text with nothing to show";
 
 /// What a node open on the walk's stack is.
 enum Open {
@@ -1187,6 +1239,33 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// What the generic fallback shows of a formatted `m.text`: the text
+    /// the sanitizer keeps, with each spoiler masked and what it drops
+    /// left out; a placeholder until the parse is in and when it keeps
+    /// nothing; never the markup.
+    #[test]
+    fn the_fallback_shows_what_the_sanitizer_keeps() {
+        use std::sync::Arc;
+
+        use super::{FORMATTED_EMPTY_TEXT, FORMATTED_PENDING_TEXT, Slot, formatted_text};
+
+        let parsed = |html: &str| Some(Slot::Done(prepare(html, WHITE).map(Arc::new)));
+        assert_eq!(
+            formatted_text(parsed("<b>a &amp; b</b> &lt;c&gt;")),
+            "a & b <c>"
+        );
+        let spoiler = formatted_text(parsed(
+            "<p>it was <span data-mx-spoiler>the butler</span></p><script>x()</script>",
+        ));
+        assert_eq!(spoiler, "it was (spoiler)");
+        assert_eq!(
+            formatted_text(parsed("<script>x()</script>")),
+            FORMATTED_EMPTY_TEXT
+        );
+        assert_eq!(formatted_text(Some(Slot::Pending)), FORMATTED_PENDING_TEXT);
+        assert_eq!(formatted_text(None), FORMATTED_PENDING_TEXT);
     }
 
     /// A spoiler's text is one stretch, beside the text around it, and a

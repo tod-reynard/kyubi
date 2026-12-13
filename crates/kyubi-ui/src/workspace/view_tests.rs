@@ -1710,6 +1710,10 @@ mod links;
 /// (`view_tests/rich.rs`).
 mod rich;
 
+/// The source panel, and a fallback row's formatted text
+/// (`view_tests/source.rs`).
+mod source;
+
 /// The label data: a row's time and a room entry's badge
 /// (`view_tests/labels.rs`).
 mod labels;

@@ -55,6 +55,7 @@ use kyubi_core::space::{
     dropped_with, expand_answer, hierarchy_permit, join_answer, list_holding, may_ask_page,
     open_answer, select_asks_page,
 };
+use kyubi_feature_api::actions::ActionEntry;
 use kyubi_feature_api::host::{HostError, HostRequest};
 use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::rows::RoomKey;
@@ -435,6 +436,17 @@ impl BrowserUi {
     }
 }
 
+/// Whether a space browser takes module action `entry`'s handler: every
+/// action of the spaces module, whose actions are the browser's own, and
+/// another module's whose palette entry is meant for `here`, the
+/// browser's key context, as `ActionEntry::meant_for` evaluates its `when`
+/// predicate. A predicate that names the navigator or a timeline does
+/// not match a browser, so no module of this release but spaces puts an
+/// action there.
+fn browser_keeps(entry: &ActionEntry, here: &KeyContext) -> bool {
+    entry.module.as_str() == MODULE || entry.meant_for(here)
+}
+
 /// A summary's snapshot, also what the panel draws.
 fn preview_snap(preview: &PreviewUi) -> SpacePreviewSnap {
     let found = match &preview.state {
@@ -459,13 +471,17 @@ fn preview_snap(preview: &PreviewUi) -> SpacePreviewSnap {
 }
 
 impl Workspace {
-    /// Puts the spaces module's action handlers on a panel's element, for
-    /// the panel's account and where the core resolves the module active
-    /// for it: every one on a space browser, through the browser's account,
-    /// and those whose palette entry is meant for the navigator
-    /// (`spaces::OpenBrowser`) on the navigator, through the browsed
-    /// account. Elsewhere they have no handler, so the palette and the
-    /// which-key overlay leave them out.
+    /// Puts the module action handlers a space browser or the navigator
+    /// takes on a panel's element, for the panel's account and where the
+    /// core resolves each module active for the account: on a space
+    /// browser, through the browser's account, every one of the spaces
+    /// module's and every other module's whose palette entry is meant for
+    /// the browser's key context ([`browser_keeps`]); on the navigator,
+    /// through the browsed account, the spaces module's meant for it
+    /// (`spaces::OpenBrowser`). Elsewhere they have no handler, so the
+    /// palette and the which-key overlay leave them out. A browser is no
+    /// room's panel, so a module with a room predicate is installed by its
+    /// account-level resolution, as on the members view.
     pub(super) fn install_space_actions(
         &self,
         element: Stateful<Div>,
@@ -473,12 +489,14 @@ impl Workspace {
         panel: u64,
         cx: &App,
     ) -> Stateful<Div> {
-        let (account, navigator) = match kind {
+        let (account, context, navigator) = match kind {
             PanelKind::SpaceBrowser(context) => match self.browsers.get(&context) {
-                Some(ui) => (ui.account, false),
+                Some(ui) => (ui.account, ui.key_context(), false),
                 None => return element,
             },
-            PanelKind::View(ViewKind::Navigator) => (self.nav.account, true),
+            PanelKind::View(ViewKind::Navigator) => {
+                (self.nav.account, ViewKind::Navigator.key_context(), true)
+            }
             _ => return element,
         };
         let (Some(modules), Some(model)) =
@@ -486,22 +504,28 @@ impl Workspace {
         else {
             return element;
         };
-        let resolutions: Vec<_> = self
-            .features
-            .resolutions(account, None)
-            .iter()
-            .filter(|(id, _)| id.as_str() == MODULE)
-            .copied()
-            .collect();
-        let here = KeyContext::parse(ViewKind::Navigator.key_context()).unwrap_or_default();
-        modules.0.install_actions_where(
-            element,
-            &resolutions,
-            &model.handle,
-            None,
-            panel,
-            |entry| !navigator || entry.meant_for(&here),
-        )
+        let here = KeyContext::parse(context).unwrap_or_default();
+        let resolutions = self.features.resolutions(account, None);
+        if navigator {
+            let spaces: Vec<_> = resolutions
+                .iter()
+                .filter(|(id, _)| id.as_str() == MODULE)
+                .copied()
+                .collect();
+            return modules.0.install_actions_where(
+                element,
+                &spaces,
+                &model.handle,
+                None,
+                panel,
+                |entry| entry.meant_for(&here),
+            );
+        }
+        modules
+            .0
+            .install_actions_where(element, resolutions, &model.handle, None, panel, |entry| {
+                browser_keeps(entry, &here)
+            })
     }
 
     /// Puts the handlers of the modules active for a room panel's (account,
@@ -2224,7 +2248,64 @@ mod tests {
     use kyubi_matrix::account::rows::RoomKey;
     use kyubi_matrix::account::spaces::{LeaveRoom, Paging};
 
-    use super::{BrowserUi, Expansion, LeaveUi, chain_below, list_paging};
+    use super::{BrowserUi, Expansion, LeaveUi, browser_keeps, chain_below, list_paging};
+
+    /// An action of `module` whose palette entry is meant for `when`.
+    fn entry(module: &'static str, when: &'static str) -> kyubi_feature_api::actions::ActionEntry {
+        kyubi_feature_api::actions::ActionEntry {
+            module: kyubi_feature_api::ModuleId::new(module),
+            name: "test::Action",
+            palette: kyubi_feature_api::actions::PaletteEntry {
+                title: "Action",
+                description: "An action",
+                category: "Test",
+                when,
+            },
+            install: std::rc::Rc::new(
+                |element: gpui::Stateful<gpui::Div>, _: kyubi_feature_api::actions::ActionCx| {
+                    element
+                },
+            ),
+        }
+    }
+
+    /// A space browser takes every action of the spaces module, and
+    /// another module's only where its `when` predicate matches the
+    /// browser's key context, in any of its states; a predicate for the
+    /// navigator, a timeline or the members view does not.
+    #[test]
+    fn a_browser_takes_the_actions_meant_for_it() {
+        for context in [
+            "Navigation SpaceBrowser",
+            "Navigation SpaceBrowser previewing",
+            "Navigation SpaceBrowser leaving",
+        ] {
+            let here = gpui::KeyContext::parse(context).unwrap();
+            assert!(browser_keeps(&entry("spaces", "Navigator"), &here));
+            assert!(browser_keeps(&entry("kyubi_test", "SpaceBrowser"), &here));
+            assert!(browser_keeps(
+                &entry("kyubi_test", "Timeline || Navigation"),
+                &here
+            ));
+            assert!(!browser_keeps(
+                &entry("reporting", "Timeline || Navigator"),
+                &here
+            ));
+            assert!(!browser_keeps(
+                &entry("reporting", "Timeline || Members"),
+                &here
+            ));
+            assert!(!browser_keeps(
+                &entry("kyubi_test", "not a predicate (("),
+                &here
+            ));
+        }
+        let leaving = gpui::KeyContext::parse("Navigation SpaceBrowser leaving").unwrap();
+        let idle = gpui::KeyContext::parse("Navigation SpaceBrowser").unwrap();
+        let only_leaving = entry("kyubi_test", "SpaceBrowser && leaving");
+        assert!(browser_keeps(&only_leaving, &leaving));
+        assert!(!browser_keeps(&only_leaving, &idle));
+    }
 
     fn room(key: u64, is_target: bool) -> LeaveRoom {
         LeaveRoom {

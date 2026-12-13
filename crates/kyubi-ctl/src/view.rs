@@ -664,6 +664,30 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             }
             panel.child(grid)
         }
+        PanelModel::Source {
+            account,
+            account_label: _,
+            room,
+            room_name: _,
+            row,
+            held,
+            loaded,
+            local_echo,
+            edited,
+            encrypted,
+            shield,
+            shield_code,
+        } => panel
+            .attr("account", account.clone())
+            .attr("room", room.clone())
+            .attr("row", row.clone())
+            .flag("held", *held)
+            .flag("loaded", *loaded)
+            .flag("local_echo", *local_echo)
+            .flag("edited", *edited)
+            .flag("encrypted", *encrypted)
+            .attr("shield", shield.clone())
+            .attr_opt("shield_code", shield_code.clone()),
         PanelModel::Verification {
             account,
             account_label: _,

@@ -1253,7 +1253,17 @@ impl Workspace {
             return None;
         }
         let choice = modules.choose(row, resolutions, setting)?;
-        crate::module_rows::prepare_in(THREAD_VIEW, row, choice, setting, &self.tokens, p)
+        // A formatted `m.text` shows what the window's parse cache holds
+        // of it; the room's timeline panel asks for the parse.
+        let formatted = |html: &std::sync::Arc<str>| self.fallback_formatted(html);
+        crate::module_rows::prepare_in(
+            THREAD_VIEW,
+            row,
+            choice,
+            setting,
+            (&self.tokens, &formatted),
+            p,
+        )
     }
 
     /// The thread list's entries its filter shows, in the actor's order:
@@ -2441,9 +2451,26 @@ impl Workspace {
                                     SendState::Failed(failure) => Some(failure.name()),
                                     _ => None,
                                 },
-                                text: match &r.content {
-                                    RowContent::Message { body } => {
+                                text: match (&r.content, dispatched) {
+                                    (RowContent::Message { body }, _) => {
                                         Some(super::rich_rows::plain_body(r, body))
+                                    }
+                                    // The renderer's label, or what the
+                                    // fallback shows, as the panel draws it.
+                                    (
+                                        content,
+                                        super::row_actions::Dispatched::Chosen {
+                                            modules,
+                                            resolutions,
+                                            setting,
+                                        },
+                                    ) if content.is_dispatched() => {
+                                        let formatted = |html: &std::sync::Arc<str>| {
+                                            self.fallback_formatted(html)
+                                        };
+                                        modules.choose(r, resolutions, setting).and_then(|c| {
+                                            crate::module_rows::row_text(r, c, &formatted)
+                                        })
                                     }
                                     _ => None,
                                 },
