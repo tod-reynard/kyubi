@@ -28,7 +28,10 @@
 //! the encoder wrote.
 use super::Verdict;
 #[cfg(verus_only)]
-use super::keep::{spec_jpeg_verdict, spec_kept_places};
+use super::keep::{
+    lemma_at11_jpeg_keeps_only_the_coding_segments, lemma_at15_nothing_after_the_end_is_written,
+    spec_jpeg_verdict, spec_kept_places,
+};
 use vstd::prelude::*;
 
 verus! {
@@ -125,9 +128,42 @@ pub fn jpeg_benign(marker: u8, data: &[u8]) -> (benign: bool)
         // by a strip.
         benign ==> spec_jpeg_verdict(marker, data@) is Drop,
 {
-    // A frozen specification's stub (D77): nothing is benign.
-    let _ = (marker, data);
-    false
+    let benign = marker == 0xe0 && data.len() == 14 && data[0] == 0x4a && data[1] == 0x46 && data[2]
+        == 0x49 && data[3] == 0x46 && data[4] == 0x00 && data[12] == 0x00 && data[13] == 0x00;
+    proof {
+        lemma_jfif_prefix(data@);
+        if benign {
+            lemma_at11_jpeg_keeps_only_the_coding_segments(marker, data@);
+        }
+    }
+    benign
+}
+
+/// Fourteen bytes begin with `JFIF` and a zero byte exactly when their
+/// first five bytes are those.
+proof fn lemma_jfif_prefix(data: Seq<u8>)
+    ensures
+        data.len() == 14 ==> (jfif().is_prefix_of(data) <==> {
+            &&& data[0] == 0x4a
+            &&& data[1] == 0x46
+            &&& data[2] == 0x49
+            &&& data[3] == 0x46
+            &&& data[4] == 0x00
+        }),
+{
+    if data.len() == 14 {
+        if jfif().is_prefix_of(data) {
+            assert(data.subrange(0, 5)[0] == data[0]);
+            assert(data.subrange(0, 5)[1] == data[1]);
+            assert(data.subrange(0, 5)[2] == data[2]);
+            assert(data.subrange(0, 5)[3] == data[3]);
+            assert(data.subrange(0, 5)[4] == data[4]);
+        }
+        if data[0] == 0x4a && data[1] == 0x46 && data[2] == 0x49 && data[3] == 0x46 && data[4]
+            == 0x00 {
+            assert(jfif() =~= data.subrange(0, 5));
+        }
+    }
 }
 
 /// Names the parts of a file that are findings, from the verdict on each
@@ -167,9 +203,180 @@ pub fn found_places(verdicts: &[Verdict], benign: &[bool]) -> (found: Vec<usize>
             #![trigger found@[a], found@[b]]
             0 <= a < b < found@.len() ==> found@[a] < found@[b],
 {
-    // A frozen specification's stub (D77). Nothing calls it yet.
-    let _ = (verdicts, benign);
-    Vec::new()
+    let mut found: Vec<usize> = Vec::new();
+    let mut at: usize = 0;
+    // Whether a part that ends the file stands before `at`.
+    let mut ended = false;
+    // Whether a part before `at` is flagged benign.
+    let mut flagged = false;
+    while at < verdicts.len()
+        invariant
+            at <= verdicts@.len(),
+            ended == spec_after_end(verdicts@, at as int),
+            flagged == spec_seen(benign@, at as int),
+            found@.map_values(|i: usize| i as int) == spec_found_places(
+                verdicts@,
+                benign@,
+                at as nat,
+            ),
+        decreases verdicts.len() - at,
+    {
+        let is_flagged = at < benign.len() && benign[at];
+        let passed = is_flagged && !flagged;
+        let verdict = verdicts[at];
+        let is_found = ended || (matches!(verdict, Verdict::Drop) && !passed);
+        proof {
+            lemma_after_end_step(verdicts@, at as int);
+            lemma_seen_step(benign@, at as int);
+            assert(is_found == spec_is_found(verdicts@, benign@, at as int));
+        }
+        let ghost before = found@;
+        if is_found {
+            found.push(at);
+        }
+        proof {
+            if is_found {
+                assert(found@.map_values(|i: usize| i as int) =~= before.map_values(
+                    |i: usize| i as int,
+                ).push(at as int));
+            }
+        }
+        if matches!(verdict, Verdict::End) {
+            ended = true;
+        }
+        if is_flagged {
+            flagged = true;
+        }
+        at += 1;
+    }
+    proof {
+        lemma_at25_which_parts_are_findings(verdicts@, benign@);
+        lemma_found_among_the_first(verdicts@, benign@, verdicts@.len());
+        let places = spec_found_places(verdicts@, benign@, verdicts@.len());
+        assert(found@.len() == places.len());
+        assert forall|k: int| 0 <= k < found@.len() implies (#[trigger] found@[k]) as int
+            == places[k] by {
+            assert(found@.map_values(|i: usize| i as int)[k] == found@[k] as int);
+        }
+        assert forall|i: int| #![trigger verdicts@[i]] 0 <= i < verdicts@.len() implies ((exists|
+            k: int,
+        |
+            0 <= k < found@.len() && (#[trigger] found@[k]) as int == i) <==> {
+            ||| exists|j: int| 0 <= j < i && #[trigger] verdicts@[j] is End
+            ||| (verdicts@[i] is Drop && !(i < benign@.len() && benign@[i] && forall|j: int|
+                0 <= j < i && j < benign@.len() ==> !#[trigger] benign@[j]))
+        }) by {
+            assert(spec_is_found(verdicts@, benign@, i) <==> places.contains(i));
+            if places.contains(i) {
+                let k = choose|k: int| 0 <= k < places.len() && places[k] == i;
+                assert(found@[k] as int == i);
+            }
+            if exists|k: int| 0 <= k < found@.len() && (#[trigger] found@[k]) as int == i {
+                let k = choose|k: int| 0 <= k < found@.len() && (#[trigger] found@[k]) as int == i;
+                assert(places[k] == i);
+            }
+        }
+        assert forall|a: int, b: int|
+            #![trigger found@[a], found@[b]]
+            0 <= a < b < found@.len() implies found@[a] < found@[b] by {
+            assert(places[a] < places[b]);
+        }
+    }
+    found
+}
+
+/// Whether a part before `i` is flagged benign.
+spec fn spec_seen(benign: Seq<bool>, i: int) -> bool {
+    exists|j: int| 0 <= j < i && #[trigger] spec_flagged(benign, j)
+}
+
+/// A part that ends the file stands before part `i + 1` exactly when one
+/// stands before part `i` or part `i` is one.
+proof fn lemma_after_end_step(verdicts: Seq<Verdict>, i: int)
+    requires
+        0 <= i < verdicts.len(),
+    ensures
+        !spec_after_end(verdicts, 0),
+        spec_after_end(verdicts, i + 1) <==> spec_after_end(verdicts, i) || verdicts[i] is End,
+{
+    if verdicts[i] is End {
+        assert(spec_after_end(verdicts, i + 1));
+    }
+    if spec_after_end(verdicts, i + 1) && !(verdicts[i] is End) {
+        let j = choose|j: int|
+            0 <= j < i + 1 && j < verdicts.len() && #[trigger] verdicts[j] is End;
+        assert(spec_after_end(verdicts, i));
+    }
+}
+
+/// A part before part `i + 1` is flagged exactly when one before part `i`
+/// is or part `i` is, and part `i` is passed exactly when it is flagged and
+/// none before it is.
+proof fn lemma_seen_step(benign: Seq<bool>, i: int)
+    requires
+        0 <= i,
+    ensures
+        !spec_seen(benign, 0),
+        spec_seen(benign, i + 1) <==> spec_seen(benign, i) || spec_flagged(benign, i),
+        spec_passed(benign, i) <==> spec_flagged(benign, i) && !spec_seen(benign, i),
+{
+    if spec_flagged(benign, i) {
+        assert(spec_seen(benign, i + 1));
+    }
+    if spec_seen(benign, i + 1) && !spec_flagged(benign, i) {
+        let j = choose|j: int| 0 <= j < i + 1 && #[trigger] spec_flagged(benign, j);
+        assert(spec_seen(benign, i));
+    }
+    if spec_seen(benign, i) {
+        let j = choose|j: int| 0 <= j < i && #[trigger] spec_flagged(benign, j);
+        assert(!spec_passed(benign, i));
+    }
+}
+
+/// AT-25's clauses for the first `count` parts: the places found are those
+/// of the parts among them that are findings, each once, in order.
+proof fn lemma_found_among_the_first(verdicts: Seq<Verdict>, benign: Seq<bool>, count: nat)
+    requires
+        count <= verdicts.len(),
+    ensures
+        forall|i: int| #[trigger]
+            spec_found_places(verdicts, benign, count).contains(i) <==> 0 <= i < count
+                && spec_is_found(verdicts, benign, i),
+        forall|k: int|
+            0 <= k < spec_found_places(verdicts, benign, count).len() ==> 0
+                <= #[trigger] spec_found_places(verdicts, benign, count)[k] < count,
+        forall|a: int, b: int|
+            #![trigger spec_found_places(verdicts, benign, count)[a], spec_found_places(verdicts, benign, count)[b]]
+            0 <= a < b < spec_found_places(verdicts, benign, count).len() ==> spec_found_places(
+                verdicts,
+                benign,
+                count,
+            )[a] < spec_found_places(verdicts, benign, count)[b],
+    decreases count,
+{
+    if count > 0 {
+        let last = (count - 1) as int;
+        lemma_found_among_the_first(verdicts, benign, (count - 1) as nat);
+        let before = spec_found_places(verdicts, benign, (count - 1) as nat);
+        let now = spec_found_places(verdicts, benign, count);
+        if spec_is_found(verdicts, benign, last) {
+            assert forall|i: int| #[trigger]
+                now.contains(i) <==> 0 <= i < count && spec_is_found(verdicts, benign, i) by {
+                if i == last {
+                    assert(now[before.len() as int] == last);
+                } else if before.contains(i) {
+                    let k = choose|k: int| 0 <= k < before.len() && before[k] == i;
+                    assert(now[k] == i);
+                }
+                if now.contains(i) {
+                    let k = choose|k: int| 0 <= k < now.len() && now[k] == i;
+                    if k < before.len() {
+                        assert(before.contains(i));
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// AT-24 in values. The header `image`'s JPEG encoder writes (version 1.2,
@@ -327,6 +534,7 @@ pub proof fn lemma_at24_a_benign_segment_is_dropped(marker: u8, data: Seq<u8>)
     ensures
         spec_jpeg_verdict(marker, data) is Drop,
 {
+    lemma_at11_jpeg_keeps_only_the_coding_segments(marker, data);
 }
 
 /// AT-25. Which parts are findings, part by part. A part is a finding
@@ -355,6 +563,39 @@ pub proof fn lemma_at25_which_parts_are_findings(verdicts: Seq<Verdict>, benign:
                 verdicts.len(),
             )[b],
 {
+    lemma_found_among_the_first(verdicts, benign, verdicts.len());
+    assert forall|i: int| #[trigger]
+        spec_is_found(verdicts, benign, i) <==> 0 <= i < verdicts.len() && ((exists|j: int|
+            0 <= j < i && #[trigger] verdicts[j] is End) || (verdicts[i] is Drop && !(i
+            < benign.len() && benign[i] && forall|j: int|
+            0 <= j < i && j < benign.len() ==> !#[trigger] benign[j]))) by {
+        if 0 <= i < verdicts.len() {
+            if exists|j: int| 0 <= j < i && #[trigger] verdicts[j] is End {
+                let j = choose|j: int| 0 <= j < i && #[trigger] verdicts[j] is End;
+                assert(spec_after_end(verdicts, i));
+            }
+            if spec_after_end(verdicts, i) {
+                let j = choose|j: int|
+                    0 <= j < i && j < verdicts.len() && #[trigger] verdicts[j] is End;
+                assert(verdicts[j] is End);
+            }
+            if spec_passed(benign, i) {
+                assert forall|j: int|
+                    0 <= j < i && j < benign.len() implies !#[trigger] benign[j] by {
+                    assert(!spec_flagged(benign, j));
+                }
+            }
+            if i < benign.len() && benign[i] && forall|j: int|
+                0 <= j < i && j < benign.len() ==> !#[trigger] benign[j] {
+                assert forall|j: int| 0 <= j < i implies !#[trigger] spec_flagged(benign, j) by {
+                    if j < benign.len() {
+                        assert(!benign[j]);
+                    }
+                }
+                assert(spec_passed(benign, i));
+            }
+        }
+    }
 }
 
 /// AT-25 and AT-15. A part is never both written and a finding. With no
@@ -385,6 +626,50 @@ pub proof fn lemma_at25_findings_and_what_a_strip_writes(verdicts: Seq<Verdict>,
             #![trigger spec_passed(benign, i), spec_passed(benign, k)]
             spec_passed(benign, i) && spec_passed(benign, k) ==> i == k,
 {
+    lemma_at15_nothing_after_the_end_is_written(verdicts);
+    let kept = spec_kept_places(verdicts, verdicts.len());
+    assert forall|i: int|
+        #![trigger spec_is_found(verdicts, benign, i)]
+        !(kept.contains(i) && spec_is_found(verdicts, benign, i)) by {
+        if kept.contains(i) && spec_after_end(verdicts, i) {
+            let j = choose|j: int|
+                0 <= j < i && j < verdicts.len() && #[trigger] verdicts[j] is End;
+            assert(verdicts[j] is End);
+        }
+    }
+    assert forall|i: int|
+        #![trigger spec_is_found(verdicts, Seq::<bool>::empty(), i)]
+        0 <= i < verdicts.len() implies (spec_is_found(verdicts, Seq::<bool>::empty(), i)
+        <==> !kept.contains(i)) by {
+        assert(!spec_flagged(Seq::<bool>::empty(), i));
+        if !kept.contains(i) && !(verdicts[i] is Drop) {
+            let j = choose|j: int| 0 <= j < i && #[trigger] verdicts[j] is End;
+            assert(spec_after_end(verdicts, i));
+        }
+        if kept.contains(i) && spec_after_end(verdicts, i) {
+            let j = choose|j: int|
+                0 <= j < i && j < verdicts.len() && #[trigger] verdicts[j] is End;
+            assert(verdicts[j] is End);
+        }
+    }
+    assert forall|i: int|
+        #![trigger spec_is_found(verdicts, benign, i)]
+        0 <= i < verdicts.len() && !spec_is_found(verdicts, benign, i) implies kept.contains(i) || (
+    spec_passed(benign, i) && verdicts[i] is Drop) by {
+        if !(verdicts[i] is Drop) && !kept.contains(i) {
+            let j = choose|j: int| 0 <= j < i && #[trigger] verdicts[j] is End;
+            assert(spec_after_end(verdicts, i));
+        }
+    }
+    assert forall|i: int, k: int|
+        #![trigger spec_passed(benign, i), spec_passed(benign, k)]
+        spec_passed(benign, i) && spec_passed(benign, k) implies i == k by {
+        if i < k {
+            assert(!spec_flagged(benign, i));
+        } else if k < i {
+            assert(!spec_flagged(benign, k));
+        }
+    }
 }
 
 /// AT-25: the keep list over its own output finds nothing. The parts a
@@ -405,6 +690,28 @@ pub proof fn lemma_at25_the_keep_list_over_its_own_output_finds_nothing(
             &&& spec_found_places(written, benign, written.len()) == Seq::<int>::empty()
         }),
 {
+    lemma_at15_nothing_after_the_end_is_written(verdicts);
+    let kept = spec_kept_places(verdicts, verdicts.len());
+    let written = Seq::new(kept.len(), |k: int| verdicts[kept[k]]);
+    assert forall|i: int| !#[trigger] spec_is_found(written, benign, i) by {
+        if 0 <= i < written.len() {
+            assert(kept.contains(kept[i]));
+            assert(!(verdicts[kept[i]] is Drop));
+            if spec_after_end(written, i) {
+                let j = choose|j: int|
+                    0 <= j < i && j < written.len() && #[trigger] written[j] is End;
+                assert(kept[j] < kept[i]);
+                assert(kept.contains(kept[j]));
+                assert(verdicts[kept[j]] is End);
+            }
+        }
+    }
+    lemma_found_among_the_first(written, benign, written.len());
+    let places = spec_found_places(written, benign, written.len());
+    if places.len() > 0 {
+        assert(places.contains(places[0]));
+    }
+    assert(places =~= Seq::<int>::empty());
 }
 
 /// AT-25 in values. A JPEG of six parts: the start of image (kept), a JFIF
@@ -445,6 +752,7 @@ pub proof fn lemma_at25_findings_in_values()
                 == Seq::<int>::empty()
         }),
 {
+    reveal_with_fuel(spec_found_places, 7);
 }
 
 } // verus!

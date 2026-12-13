@@ -2055,6 +2055,25 @@ document in brackets at the end of an entry is the one that raised it.
   of many failed polls sends one request a poll within the 30 seconds;
   the core sets no cap. [verification.md, features-and-mscs.md]
 
+- **Q295. Are the readings of "a video always needs a confirmation"
+  right?** The owner's answer to Q161 (D80) leaves to the
+  verus-specifier whether `kyubi-media` reports a finding for every
+  video or AT-6 reads the item's type. The frozen spec of AT-30 and
+  AT-31 (2026-12-13), held on its own branch until this is answered,
+  takes both: the shell is to report a finding, since a confirmation is
+  of a finding, and the permit refuses a video whose inventory lists
+  nothing, so that the rule does not rest on the shell. Four
+  consequences to confirm. Under
+  `privacy.attachments.unstrippable = refuse` no video is sent at all,
+  since a video always has something to confirm and `refuse` never asks.
+  A video that ffmpeg stripped is asked about as well. A video is an
+  item sent as one or of the types MP4, WebM and QuickTime; an M4A file,
+  which is an MP4 container sent as audio, is not counted. And a video
+  with nothing listed is refused with the reason of a failed re-parse
+  (`ParseFailed`, "the file could not be read"), not with a reason of
+  its own. Confirm each, or say which to change. [verification.md,
+  privacy-and-security.md]
+
 - **Q296. Are the replacements `saved_name` makes the ones wanted?** The
   owner's answer to Q162 (D80) has the core clean an offered file name
   and leaves the exact replacements to the verus-specifier. The

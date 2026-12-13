@@ -102,7 +102,7 @@ attempt, successful or not, is recorded in
 
 | # | Component | Crate and module | Property IDs | Main guarantee |
 |---|---|---|---|---|
-| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-52 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified and proved on 2026-12-12, its readings confirmed by the owner the same day in [Q251](open-questions.md#for-the-user); the shell does not ask it yet; since LT-52, specified on 2026-12-12 for [D79](architecture.md#decision-records), it reads the workspace's own profile and takes none) |
+| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-52 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified and proved on 2026-12-12, its readings confirmed by the owner the same day in [Q251](open-questions.md#for-the-user); the shell does not ask it yet; since LT-52, specified on 2026-12-12 for [D79](architecture.md#decision-records) and proved on 2026-12-13, it reads the workspace's own profile and takes none) |
 | 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-21 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)) |
 | 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-41 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does, and with the room's `key_pool.confirm` read as `allow` no action asks ([D80](architecture.md#decision-records)); under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit`; a row is taken up on its first sight in a run and never again; an account that starts, or whose key stream lagged, is asked for exactly the waiting rows it is a candidate for; a result stays exactly while a permit would still be issued to its decrypter; a row waits exactly while neither the account's own decryption nor the pool shows it, and the account's own decryption comes first; the pool is on only where `key_pool.enabled` was read as `true`; the selection rests on messages and undecryptable rows; an account whose access token the server rejected is never a candidate; one ask names the candidates in their order, each once, and ends when the row no longer waits or no candidate is left; when the pool turns on for a profile exactly the waiting rows of its accounts are asked again; a rejected token is forgotten only when the actor stops; a stopped requester loses exactly its own rows ([D46](architecture.md#decision-records)) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-15 | Accepted exactly when the spec grammar holds; round-trip; a Matrix link names only identifiers that their own parsers accept, and a link kyubi writes reads back as what it was written from; both writers write an identifier with the encoding ruma's writers use ([D23](architecture.md#decision-records)) |
@@ -118,7 +118,7 @@ attempt, successful or not, is recorded in
 | 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-22 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the pinned tab and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it; a tab whose space is gone gives way to the pinned tab, and not while the list of spaces is only being replaced, through which the tab strip keeps the tabs it draws; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)); an add also makes the space the child room's canonical parent only when the user asked for it and the account may send `m.space.parent` there, under a `SpaceAddPermit` that names it ([D81](architecture.md#decision-records)) |
 | 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-22 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order; the keymap's conflict checker reports exactly the clashes, overrides, ambiguities, bindings reachable in text and bindings no view handles that the matcher's answers show, each with the severity of the design's table; a keystroke is reported as reserved by the operating system exactly when a table of each system's chords holds it (KT-20 to KT-22, a proposed table, specified and proved 2026-12-12) |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-8 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded |
-| 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-25 and AT-32 (AT-22 superseded by AT-32) | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory; an item kyubi cannot clean is asked about or refused, never sent silently with what its parse found; a stripped image keeps only the parts on its format's keep list and nothing after its end; the one EXIF block kyubi writes holds the orientation alone; the name a save dialog offers for an inbound file takes its extension from the sniffed type and is never one the shell interprets; a re-encoded image has no side above `privacy.attachments.max_dimension` unless original quality is asked for, its short edge is the nearest whole pixel (AT-20, AT-21 and AT-23, specified and proved on 2026-12-12), and it is written as lossless WebP exactly when a pixel of it is transparent and as JPEG otherwise (AT-32, specified and proved on 2026-12-13); `kyubi-media` does not ask them yet; a JPEG's JFIF header without a thumbnail is the one benign part, and the findings among an image's parts are those a strip leaves out but for the first benign one (AT-24 and AT-25, specified on 2026-12-12 for [D80](architecture.md#decision-records), not proved); the saved name also holds no separator, colon, control character or bidirectional control, is no reserved device name and has at most 255 bytes (AT-26 to AT-29, specified on 2026-12-13 for D80, not proved) |
+| 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-29 and AT-32 (AT-22 superseded by AT-32) | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory; an item kyubi cannot clean is asked about or refused, never sent silently with what its parse found; a stripped image keeps only the parts on its format's keep list and nothing after its end; the one EXIF block kyubi writes holds the orientation alone; the name a save dialog offers for an inbound file takes its extension from the sniffed type and is never one the shell interprets; a re-encoded image has no side above `privacy.attachments.max_dimension` unless original quality is asked for, its short edge is the nearest whole pixel (AT-20, AT-21 and AT-23, specified and proved on 2026-12-12), and it is written as lossless WebP exactly when a pixel of it is transparent and as JPEG otherwise (AT-32, specified and proved on 2026-12-13); `kyubi-media` does not ask them yet; a JPEG's JFIF header without a thumbnail is the one benign part, and the findings among an image's parts are those a strip leaves out but for the first benign one (AT-24 and AT-25, specified on 2026-12-12 for [D80](architecture.md#decision-records) and proved on 2026-12-13, not yet asked by `kyubi-media`); the saved name also holds no separator, colon, control character or bidirectional control, is no reserved device name and has at most 255 bytes (AT-26 to AT-29, specified on 2026-12-13 for D80 and proved the same day; nothing calls `saved_name` yet) |
 | 18 | Account state | `kyubi-core::account_state` | AS-1 to AS-15 | An `UnknownToken` error always ends in a state that neither syncs nor sends, soft only when the server said so; a signed-out account stays signed out, and no sync report starts an account that does not sync or send; only the user's unlock, resume or login starts an account that does not sync or send; a `tor` account whose bridge is down is in no state that reaches the network, and no other account waits for Tor; a paused account sends nothing; an account keeps its store through a login only after a soft sign-out answered with the same device |
 | 19 | Data root and automation gate | `kyubi-core::dirs` | DR-1 to DR-4, AG-1 to AG-8 | An override always shows the portable indicator, the environment never redirects a release build, the automation endpoint never starts outside an isolated harness root, and it shows text, log values, pixels or the OS accessibility tree in clear only under a `RevealPermit`, issued only while every account the session holds is on the harness allowlist |
 | 20 | Storage decisions | `kyubi-core::storage` | ST-1 to ST-17 | ACLs are accepted only when owner-only, and a Unix mode only when neither the group nor everyone else has a permission bit; secrets go to the fixture store exactly under the harness and never beside the OS keyring; a fresh state key never silently drops a registry; one removal runs at a time, for one account, in a fixed order with the secrets first among the deletions and the registry entry last, a failed step ends it, and "Remove account" does not begin with the keys at stake unless the user confirmed ([D11](architecture.md#decision-records)) |
@@ -2377,7 +2377,11 @@ no `window`: the sketch above is the edit as it was proved on
   bodies. That is the specifier's focused run of `layout::background`
   (16 verified, 0 errors), not the gate. Planned mutants are in the
   ledger entry; none has been run. No reading was needed: D79 names the
-  rule and LT-48 the profile.
+  rule and LT-48 the profile. On 2026-12-13 the verus-prover (plan task
+  4P2) ran the focused run again, with the same count, and the gate on
+  `kyubi-core`, which has no error in `layout::background`; nothing was
+  changed, so LT-52 is proved. The planned mutants are not run by the
+  prover ([D84](architecture.md#decision-records)).
 
 **When the shell asks** (LT-52). As for LT-47, below, without the
 window's profile: the shell hands the facts and the registry's rows as
@@ -8849,9 +8853,8 @@ systems allow, keeping its extension. "The exact replacements are the
 verus-specifier's to state": they are AT-26 to AT-29, specified and
 frozen (ledger entry "Attachment decisions (the saved-file name
 cleaned)"). They change `spec_saved_name` and add to `saved_name`'s
-`ensures`; its body is the one proved on 2026-12-07, so its obligations
-fail and AT-26 to AT-29 are **not proved**. Nothing calls `saved_name`
-yet.
+`ensures`; its body was rewritten and AT-26 to AT-29 were proved on
+2026-12-13 against that spec. Nothing calls `saved_name` yet.
 
 *Sketch (as specified):*
 
@@ -9294,8 +9297,8 @@ header is not a finding, so with stripping off a JPEG is not asked about
 for its JFIF segment alone. The list of benign parts, each with its
 reason, is the core's: the new submodule `attachment::found`, specified
 and frozen by the verus-specifier (ledger entry "Attachment decisions
-(which parts are findings)"). Its two functions are stubs,
-**not proved**, and nothing calls them.
+(which parts are findings)"). Its two functions were proved on
+2026-12-13 against that spec, and nothing calls them yet.
 
 *Sketch (as specified):*
 
@@ -9468,23 +9471,23 @@ that the type passed was sniffed from the file's own bytes; what the
 user then types over the name; that the operating system reads a name's
 extension as the rule does (the trimming of dots and spaces is
 Windows's, inferred and not tested); and every other way a name can
-mislead. For AT-26 to AT-29, which are specified and not proved: that
-each of the seven further extensions is one the shell interprets, and
-that thirteen are all of them; that the characters replaced and removed
-are all that can mislead or misplace a name (the six characters Windows
-refuses besides stay, and so do look-alike letters and the three
-directional marks); that Windows reads device names as Microsoft's page
-says; that 255 bytes is the bound of the file system saved to; and what
-the save dialog and the user then make of the name. For AT-24 and AT-25,
-which are specified and not proved: that `kyubi-media` asks them, which
-it does not yet; that the flags it passes are `jpeg_benign`'s answers
-for the same segments in the same order, and that it passes none for
-another format; that it reports a finding for every place answered; that
-it runs the keep list over what the re-encoder wrote; that the seven
-bytes of a JFIF header a file is not asked about tell nothing that
-matters; and that no other part should have been benign. For AT-20, AT-21, AT-23 and AT-32, which are proved: that
-`kyubi-media` asks them, which it does not yet; that the width and the
-height it passes are the decoded image's after its orientation was
+mislead. For AT-26 to AT-29, which are proved: that each of the seven
+further extensions is one the shell interprets, and that thirteen are
+all of them; that the characters replaced and removed are all that can
+mislead or misplace a name (the six characters Windows refuses besides
+stay, and so do look-alike letters and the three directional marks);
+that Windows reads device names as Microsoft's page says; that 255 bytes
+is the bound of the file system saved to; and what the save dialog and
+the user then make of the name. For AT-24 and AT-25, which are proved:
+that `kyubi-media` asks them, which it does not yet; that the flags it
+passes are `jpeg_benign`'s answers for the same segments in the same
+order, and that it passes none for another format; that it reports a
+finding for every place answered; that it runs the keep list over what
+the re-encoder wrote; that the seven bytes of a JFIF header a file is
+not asked about tell nothing that matters; and that no other part should
+have been benign. For AT-20, AT-21, AT-23 and AT-32, which are proved:
+that `kyubi-media` asks them, which it does not yet; that the width and
+the height it passes are the decoded image's after its orientation was
 applied; that the bound is the setting as it was read, and that a failed
 read is passed as one; that `original_quality` is the value
 `attachment_action` was asked with, and what is passed when that setting
