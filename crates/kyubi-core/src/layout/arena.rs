@@ -262,6 +262,46 @@ impl Arena {
     {
     }
 
+    /// The docks' sizes and visibility are recorded for the three docks
+    /// alone, never for the centre (LT-54 writes them as the description's).
+    pub(crate) proof fn lemma_dock_domains(self)
+        ensures
+            forall|r: Region| #[trigger] self@.dock_size.contains_key(r) <==> r !is Centre,
+            forall|r: Region| #[trigger] self@.dock_visibility.contains_key(r) <==> r !is Centre,
+    {
+    }
+
+    /// Live nodes, none twice, are at most `u32::MAX`: each holds a slot
+    /// of its own, and the slots are that many at most (LT-54).
+    pub(crate) proof fn lemma_live_count(self, ids: Seq<NodeId>)
+        requires
+            self.repr_ok(),
+            ids.no_duplicates(),
+            forall|i: int| 0 <= i < ids.len() ==> self@.nodes.contains_key(#[trigger] ids[i]),
+        ensures
+            ids.len() <= u32::MAX,
+    {
+        let ints = ids.map_values(|n: NodeId| n.index as int);
+        assert forall|i: int, j: int|
+            0 <= i < ints.len() && 0 <= j < ints.len() && i != j implies ints[i] != ints[j] by {
+            assert(self@.nodes.contains_key(ids[i]));
+            assert(self@.nodes.contains_key(ids[j]));
+            if ints[i] == ints[j] {
+                assert(ids[i].generation == ids[j].generation);
+                assert(ids[i] == ids[j]);
+            }
+        }
+        ints.unique_seq_to_set();
+        let n = self.slots@.len() as int;
+        let range = vstd::set_lib::set_int_range(0, n);
+        vstd::set_lib::lemma_int_range(0, n);
+        assert forall|x: int| #[trigger] ints.to_set().contains(x) implies range.contains(x) by {
+            let i = choose|i: int| 0 <= i < ints.len() && ints[i] == x;
+            assert(self@.nodes.contains_key(ids[i]));
+        }
+        vstd::set_lib::lemma_len_subset(ints.to_set(), range);
+    }
+
     /// Every field but the slots and the free list is the same.
     spec fn rest_eq(self, o: Arena) -> bool {
         &&& self.centre == o.centre
