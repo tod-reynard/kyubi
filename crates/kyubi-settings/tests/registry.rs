@@ -40,6 +40,7 @@ fn inventory_collects_every_first_setting() {
         "timeline.show_membership_events",
         "timeline.event_visibility",
         "timeline.unsupported_events",
+        "privacy.device_name",
         "privacy.receipts.public",
         "privacy.attachments.strip",
         "privacy.attachments.original_quality",
@@ -91,6 +92,7 @@ fn defaults_are_the_documented_ones() {
         ("timeline.show_membership_events", json!(true)),
         ("timeline.event_visibility", json!({})),
         ("timeline.unsupported_events", json!("show")),
+        ("privacy.device_name", json!("")),
         ("privacy.receipts.public", json!(false)),
         ("privacy.attachments.strip", json!(true)),
         ("privacy.attachments.original_quality", json!(false)),
@@ -158,6 +160,17 @@ fn documented_scopes_and_merge_kinds() {
         meta("privacy.clipboard.secret_clear_secs").merge,
         MergeKind::Replace
     );
+    // configuration.md: a device name the user types, account scope,
+    // replace, default none, and no safety order; nothing bounds its length
+    // in the schema while Q261 (2) is open.
+    let device_name = meta("privacy.device_name");
+    assert_eq!(device_name.max_scope, Scope::Account);
+    assert_eq!(device_name.merge, MergeKind::Replace);
+    assert!(device_name.safe_order.is_none());
+    assert_eq!(device_name.sync, SyncMode::Never);
+    let schema = value_schema(device_name);
+    assert_eq!(schema.get("type"), Some(&json!("string")));
+    assert_eq!(schema.get("maxLength"), None, "no bound before Q261");
     assert_eq!(meta("accounts.marker_color").max_scope, Scope::Account);
     assert_eq!(meta("accounts.marker_tag").max_scope, Scope::Account);
     assert_eq!(meta("encryption.backup_download").max_scope, Scope::Account);

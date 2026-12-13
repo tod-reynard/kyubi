@@ -236,9 +236,22 @@ pub enum CryptoError {
     #[error("the verification is not known")]
     UnknownFlow,
     /// The verification flow does not take the command at the step it has
-    /// reached (`kyubi_core::key_verification::permits`); nothing was sent.
+    /// reached, or with the user it is with
+    /// (`kyubi_core::key_verification::permits_with`); nothing was sent.
     #[error("the verification does not take that action at its step")]
     NotAllowed,
+    /// The other user is another of the profile's accounts, which kyubi
+    /// never verifies with interactively, since the direct room would link
+    /// the two on both homeservers
+    /// (`kyubi_core::key_verification::request_permit`, KV-14); nothing was
+    /// asked of the homeserver.
+    #[error(
+        "the user is another of this profile's accounts, which are not verified with each other"
+    )]
+    OwnAccount,
+    /// The account has no session, so no user of its own to verify as.
+    #[error("the account is not logged in")]
+    NoSession,
     /// No such failed invite.
     #[error("the invite is not known")]
     UnknownInvite,
