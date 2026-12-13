@@ -13,7 +13,8 @@
 #   e2e.sh run [--tier T] [--server S] [--scenario N] [--keep]
 #                                mock (T0), real (T1a), gui (T1b), a11y, leak (T3) and
 #                                tor (the private Tor network) by default;
-#                                tor-live (the public Tor network) only when named
+#                                tor-live (the public Tor network) and gui-order
+#                                (two T1b tests in the other order) only when named
 #   e2e.sh up [--scenario N] [--fetched]
 #                                start and seed this worktree's live stack
 #   e2e.sh down [--fetched]      stop it
@@ -302,6 +303,11 @@ run_nextest() {
     fi
 }
 
+# What with_server runs against its server: run_nextest, or for the
+# gui-order tier run_gui_order. Set and reset around one call, never as a
+# prefix to it: Git for Windows' sh keeps such a prefix after a function.
+E2E_RUNNER=run_nextest
+
 # Starts a fresh homeserver on a free port, seeds it, runs <tier>'s tests
 # against it with the fixture in KYUBI_E2E_FIXTURE, and stops it. Every
 # tier gets its own server and run ID, so no state crosses between tiers.
@@ -314,7 +320,7 @@ with_server() {
     build_seed
     port=$("$SEED" free-port)
     if start_and_seed "$run_dir" "$port" "$run_id" "$SCENARIO" "$fixture"; then
-        KYUBI_E2E_FIXTURE=$fixture run_nextest "$tier" "$@"
+        KYUBI_E2E_FIXTURE=$fixture "$E2E_RUNNER" "$tier" "$@"
     else
         record "$tier" failed reason harness-did-not-start
     fi
@@ -390,6 +396,52 @@ tier_gui() {
         -E 'package(kyubi-e2e) & test(/^gui::/)'
     # Each test's instance is new, so `kyubi-ctl launch` left a shadow copy
     # of the binary (about 130 MB) named after it; the apps have exited.
+    rm -f "$TARGET"/kyubi-ctl/run/kyubi-*-gui-*"$run_id$exe" || true
+}
+
+# The gui-order tier's runs against its one server: the kyubi-ctl test,
+# then the key-pool test alone, each a nextest run of its own, recorded as
+# gui-order-ctl and gui-order-pool. The second runs once the first passed.
+run_gui_order() {
+    shift
+    run_nextest gui-order-ctl "$@" \
+        -E 'package(kyubi-e2e) & test(/^gui::with_kyubi_ctl_alone_a_room_is_opened_and_a_message_read_back$/)'
+    case ",$FAILED," in
+    *,gui-order-ctl,*)
+        record gui-order-pool skipped reason first-run-failed
+        ;;
+    *)
+        run_nextest gui-order-pool "$@" \
+            -E 'package(kyubi-e2e) & test(/^gui::two_accounts_send_read_and_pool_keys_in_their_own_panels$/)'
+        ;;
+    esac
+}
+
+# T1b in the other order (TODO.md, "A T1b instance of a seeded user after
+# the first cannot send encrypted"): one nextest run takes its tests in
+# name order, the key-pool test before the kyubi-ctl test, so this tier
+# starts one server and runs the kyubi-ctl test, then the key-pool test
+# alone. Each logs `kyubi-b` in and sends encrypted. Only when named.
+tier_gui_order() {
+    if ! have_runtime; then
+        record gui-order skipped reason no-homeserver-runtime
+        return 0
+    fi
+    if [ "$RUNTIME_KIND" = native ] && [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
+        record gui-order skipped reason no-display
+        return 0
+    fi
+    if ! sh "$ROOT/e2e/harness/automation-build.sh" dev; then
+        record gui-order failed reason automation-build-failed
+        return 0
+    fi
+    exe=""
+    case "$RUNTIME_KIND" in wsl) exe=.exe ;; esac
+    mkdir -p "$TARGET/e2e/artifacts"
+    E2E_RUNNER=run_gui_order
+    KYUBI_E2E_CTL="$TARGET/debug/kyubi-ctl$exe" KYUBI_E2E_ARTIFACTS="$TARGET/e2e/artifacts" \
+        with_server gui-order --workspace --run-ignored only --test-threads 1 --no-fail-fast
+    E2E_RUNNER=run_nextest
     rm -f "$TARGET"/kyubi-ctl/run/kyubi-*-gui-*"$run_id$exe" || true
 }
 
@@ -555,6 +607,13 @@ cmd_run() {
                 record gui failed reason "server-$SERVER-not-implemented"
             else
                 tier_gui
+            fi
+            ;;
+        gui-order)
+            if [ "$SERVER" != tuwunel ]; then
+                record gui-order failed reason "server-$SERVER-not-implemented"
+            else
+                tier_gui_order
             fi
             ;;
         a11y)

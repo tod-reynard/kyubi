@@ -130,10 +130,11 @@ checks (D25), are in
   and chutney run in the WSL2 distribution `kyubi-harness`;
   `just e2e-setup` installs them there. Each tier prints `RAN`,
   `SKIPPED` or `FAILED`; `just e2e --tier mock` or `--tier real` runs
-  one tier alone. `just e2e --tier tor-live` uses the public Tor
-  network; it runs only when named and only with the user's go-ahead
-  (D44). `just e2e-up` and `just e2e-down` start and stop a seeded
-  server for `kyubi-ctl` sessions
+  one tier alone; `--tier gui-order` runs the kyubi-ctl gui test, then
+  the key-pool gui test alone. `just e2e --tier tor-live` uses the
+  public Tor network; it runs only when named and only with the user's
+  go-ahead (D44). `just e2e-up` and `just e2e-down` start and stop a
+  seeded server for `kyubi-ctl` sessions
   ([testing-and-automation.md](testing-and-automation.md#a-throwaway-local-homeserver)).
 - `just ctl-fetch [<commit>]` downloads CI's Windows automation build of
   a pushed commit (`HEAD` by default) into `target/kyubi-ctl/bin/dev/`

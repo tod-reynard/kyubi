@@ -20,11 +20,12 @@
 //! and macOS, where kyubi-ctl builds it; elsewhere the test prints what the
 //! call returned.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use kyubi_e2e_peer::Fixture;
+use kyubi_e2e_peer::{Fixture, Peer};
 use serde_json::{Value, json};
 
 /// `kyubi-ctl` for one instance of a scenario, `default` unless a test
@@ -208,18 +209,28 @@ fn row<'a>(timeline: &'a Value, text: &str) -> Option<&'a Value> {
         .find(|r| r["text"] == text)
 }
 
-/// Browses `n` on the navigator's rail and opens `general` through it.
-fn open_general(ctl: &Ctl, n: usize, open: &str) {
+/// Browses `n` on the navigator's rail and opens `general` through it. The
+/// pinned tab lists the rooms outside any space: `general`, and of
+/// `others` any that an earlier test joined. It is polled until it lists
+/// `general` and nothing else, never taken from the first list seen, and
+/// `general` is selected by name.
+fn open_general(ctl: &Ctl, n: usize, others: &[&str], open: &str) {
     let account = format!("acct:{n}");
     ctl.act("workspace::OpenNavigator", None);
     ctl.act("navigator::BrowseAccount", Some(json!({ "account": n })));
-    // The pinned tab lists the rooms outside any space: `general` alone.
-    // Polled until it equals that, never taken from the first list seen.
     ctl.until(
-        "general alone in the pinned tab",
+        "general and no space room in the pinned tab",
         Duration::from_secs(30),
-        |s| (entry_names(s, &account)? == ["general"]).then_some(()),
+        |s| {
+            let names = entry_names(s, &account)?;
+            (names.iter().any(|e| e == "general")
+                && names
+                    .iter()
+                    .all(|e| e == "general" || others.contains(&e.as_str())))
+            .then_some(())
+        },
     );
+    select_in_navigator(ctl, n, "general");
     ctl.act(open, None);
 }
 
@@ -1003,9 +1014,11 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
     );
     ctl.run(&["keys", "["]);
 
-    // `general` through each account, the second beside the first.
-    open_general(&ctl, 1, "navigator::Open");
-    open_general(&ctl, 2, "navigator::OpenRight");
+    // `general` through each account, the second beside the first. After
+    // the kyubi-ctl test (`just e2e --tier gui-order`) `kyubi-b`'s pinned
+    // tab lists `cellar` too, which that test joined.
+    open_general(&ctl, 1, &[], "navigator::Open");
+    open_general(&ctl, 2, &["cellar"], "navigator::OpenRight");
     let snapshot = ctl.until("two timeline panels", Duration::from_secs(30), |s| {
         (timeline_of(s, "acct:1").is_some() && timeline_of(s, "acct:2").is_some())
             .then(|| s.clone())
@@ -2259,8 +2272,9 @@ fn space_left_elsewhere(ctl: &Ctl) {
 /// cross-signing identity and a recovery key, and each instance's
 /// `fixture login` recovers with it, so neither depends on being the first
 /// instance (before 2026-12-07 the first one bootstrapped the identity and
-/// a later one could not send encrypted; TODO.md).
-
+/// a later one could not send encrypted; TODO.md). The `gui-order` tier
+/// runs this test first and then the key-pool test alone, against one
+/// server, for the other order.
 #[test]
 #[ignore = "needs the T1b homeserver and the automation build; run it through `just e2e`"]
 fn with_kyubi_ctl_alone_a_room_is_opened_and_a_message_read_back() {
@@ -2480,4 +2494,253 @@ fn with_a_reset_instance_a_recorded_session_replays() {
     let replayed = ctl.run(&["replay", &recording.display().to_string(), "--stop-on-diff"]);
     assert_eq!(replayed["matched"], true, "{replayed}");
     let _removed = std::fs::remove_file(&recording);
+}
+
+/// A seeded user's devices as `GET /devices` lists them, read by a session
+/// of the user's own that sends no device name and never syncs.
+struct DeviceReader {
+    rt: tokio::runtime::Runtime,
+    peer: Peer,
+}
+
+impl DeviceReader {
+    fn login(fixture: &Fixture, role: &str) -> Self {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime for the reading session");
+        let user = &fixture.users[role];
+        let peer = rt
+            .block_on(Peer::login(
+                &fixture.homeserver,
+                &user.localpart,
+                &user.password,
+                None,
+            ))
+            .expect("the reading session logs in");
+        Self { rt, peer }
+    }
+
+    /// Every device of the user but the reader's own, by ID, with its
+    /// display name.
+    fn devices(&self) -> BTreeMap<String, Option<String>> {
+        let own = self.peer.client().device_id().expect("the reader's device");
+        self.rt
+            .block_on(self.peer.client().devices())
+            .expect("GET /devices answers")
+            .devices
+            .into_iter()
+            .filter(|d| d.device_id != own)
+            .map(|d| (d.device_id.to_string(), d.display_name))
+            .collect()
+    }
+
+    /// Logs out, which deletes the reader's device.
+    fn logout(self) {
+        self.rt
+            .block_on(self.peer.logout())
+            .expect("the reading session logs out");
+    }
+}
+
+/// The rename dialog of the open account manager, while it is open.
+fn rename_dialog(snapshot: &Value) -> Option<&Value> {
+    model(snapshot, "account_manager")?
+        .get("rename")
+        .filter(|r| !r.is_null())
+}
+
+/// The state of account `account` in the snapshot.
+fn account_state(snapshot: &Value, account: &str) -> Option<String> {
+    snapshot["accounts"]
+        .as_array()?
+        .iter()
+        .find(|a| a["ref"] == account)?["state"]
+        .as_str()
+        .map(str::to_owned)
+}
+
+/// Every path under `root`, outside the peers' stores, whose name holds
+/// `needle`.
+fn names_holding(root: &Path, needle: &str) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut todo = vec![root.to_path_buf()];
+    while let Some(dir) = todo.pop() {
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if dir == root && name == "peers" {
+                continue;
+            }
+            if name.contains(needle) {
+                found.push(path.clone());
+            }
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                todo.push(path);
+            }
+        }
+    }
+    found
+}
+
+/// Opens the account manager's rename dialog for account 1 and goes on past
+/// the warning, checking on the way that the warning takes no name.
+fn open_rename_field(ctl: &Ctl) {
+    ctl.act("workspace::OpenAccountManager", None);
+    ctl.act("account_manager::Select", Some(json!({ "account": 1 })));
+    ctl.act("account_manager::RenameDevice", None);
+    let dialog = ctl.until("the rename warning", Duration::from_secs(10), |s| {
+        rename_dialog(s)
+            .filter(|r| r["stage"] == "warning")
+            .cloned()
+    });
+    assert_eq!(dialog["account"], "acct:1", "{dialog}");
+    // Before the user went on past the warning there is no name to send:
+    // a submit, where the panel's path takes one, leaves the warning.
+    let _submitted = ctl.try_run(&["do", "device_rename::Submit"]);
+    ctl.run(&["wait", "idle"]);
+    let snapshot = ctl.snapshot();
+    assert_eq!(
+        rename_dialog(&snapshot).map(|r| r["stage"].clone()),
+        Some(json!("warning")),
+        "{snapshot}"
+    );
+    ctl.act("device_rename::Continue", None);
+    ctl.until("the name field", Duration::from_secs(10), |s| {
+        rename_dialog(s)
+            .filter(|r| r["stage"] == "naming")
+            .map(|_| ())
+    });
+}
+
+/// Types `name` into the open rename field and submits it.
+fn submit_name(ctl: &Ctl, name: &str) {
+    ctl.run(&["type", name]);
+    let chars = name.chars().count() as u64;
+    ctl.until("the typed name", Duration::from_secs(10), |s| {
+        (rename_dialog(s)?["name_chars"].as_u64()? == chars).then_some(())
+    });
+    ctl.act("device_rename::Submit", None);
+}
+
+/// The account manager in the live window against tuwunel (D23, and
+/// "Removing an account" in TODO.md). After a password login `GET /devices`
+/// lists the instance's device with no display name. The rename dialog
+/// shows its warning first; a name holding the account's localpart comes
+/// back flagged and reaches the server not at all; a neutral typed name is
+/// what the server then lists. `fixture remove` runs "Remove account" as a
+/// user does: the sign-out deletes the device on the server, the actor
+/// stops, nothing named after the account's `acct-id` is left in the
+/// instance's root, the account keeps its slot as `removed`, and the other
+/// account still syncs and sends. Its name sorts last in the tier, which
+/// runs its tests in name order, so its message in `general` and the
+/// device it removes come after every other test's.
+#[test]
+#[ignore = "needs the T1b homeserver and the automation build; run it through `just e2e`"]
+fn with_the_account_manager_a_renamed_device_shows_on_the_server_and_removal_signs_it_out() {
+    let fixture = fixture();
+    let mut ctl = Ctl::new(&fixture);
+    ctl.instance = format!("gui-remove-{}", fixture.run_id);
+    let window = window_mode();
+    let launched = ctl.run(&["launch", "--window", &window, "--timeout", "120"]);
+    ctl.root = launched["data_root"].as_str().map(PathBuf::from);
+
+    let reader = DeviceReader::login(&fixture, "kyubi-a");
+    let before = reader.devices();
+    let a = ctl.run(&["fixture", "login", "kyubi-a", "--timeout", "90s"]);
+    let b = ctl.run(&["fixture", "login", "kyubi-b", "--timeout", "90s"]);
+    assert_eq!(a["account"], "acct:1", "{a}");
+    assert_eq!(b["account"], "acct:2", "{b}");
+    let added: Vec<(String, Option<String>)> = reader
+        .devices()
+        .into_iter()
+        .filter(|(id, _)| !before.contains_key(id))
+        .collect();
+    assert_eq!(added.len(), 1, "the login added one device: {added:?}");
+    let (device, name) = added.into_iter().next().expect("the instance's device");
+    assert_eq!(name, None, "a password login names no device (D23)");
+
+    // A name that holds the localpart is flagged, and nothing is sent.
+    open_rename_field(&ctl);
+    submit_name(&ctl, &fixture.users["kyubi-a"].localpart);
+    let flagged = ctl.until("the flagged name", Duration::from_secs(60), |s| {
+        rename_dialog(s)
+            .filter(|r| r["stage"] == "flagged")
+            .map(|r| r["flagged"].clone())
+    });
+    assert_eq!(flagged, "localpart");
+    assert_eq!(
+        reader.devices().get(&device),
+        Some(&None),
+        "the flagged name did not reach the server"
+    );
+    ctl.act("device_rename::Cancel", None);
+    ctl.until("the dialog closed", Duration::from_secs(10), |s| {
+        rename_dialog(s).is_none().then_some(())
+    });
+
+    // A neutral typed name reaches the server as typed.
+    open_rename_field(&ctl);
+    let typed = format!("lantern {}", fixture.run_id);
+    submit_name(&ctl, &typed);
+    ctl.until("the device renamed", Duration::from_secs(60), |s| {
+        rename_dialog(s).is_none().then_some(())
+    });
+    assert_eq!(
+        reader.devices().get(&device),
+        Some(&Some(typed)),
+        "GET /devices shows the typed name"
+    );
+
+    // "Remove account" through the dialog, as a user runs it.
+    let snapshot = ctl.snapshot();
+    let acct_id = snapshot["accounts"]
+        .as_array()
+        .and_then(|accounts| accounts.iter().find(|a| a["ref"] == "acct:1"))
+        .and_then(|a| a["id"].as_str())
+        .expect("account 1's acct-id")
+        .to_owned();
+    let root = ctl.root.clone().expect("the root");
+    let held = names_holding(&root, &acct_id);
+    assert!(
+        !held.is_empty(),
+        "the root names the account's stores after its acct-id before the removal"
+    );
+    let removed = ctl.run(&["fixture", "remove", "acct:1", "--timeout", "120s"]);
+    assert_eq!(removed["removed"], true, "{removed}");
+    assert_eq!(removed["kind"], "remove", "{removed}");
+    let snapshot = ctl.snapshot();
+    assert_eq!(
+        account_state(&snapshot, "acct:1").as_deref(),
+        Some("removed"),
+        "the removed account keeps its slot: {snapshot}"
+    );
+    assert!(
+        !reader.devices().contains_key(&device),
+        "the sign-out deleted the device on the server"
+    );
+    let left = names_holding(&root, &acct_id);
+    assert!(
+        left.is_empty(),
+        "nothing of the account is left of the {} names it had: {left:?}",
+        held.len()
+    );
+
+    // The other account goes on.
+    ctl.run(&["wait", "account", "acct:2", "syncing", "--timeout", "60s"]);
+    open_room(&ctl, 2, "general", "navigator::Open");
+    ctl.until("account 2's general", Duration::from_secs(60), |s| {
+        timeline_in(s, "acct:2", "general").map(|_| ())
+    });
+    let text = format!("after the removal {}", fixture.run_id);
+    send_in(&ctl, "acct:2", "general", &text);
+    ctl.until("account 2's message sent", Duration::from_secs(60), |s| {
+        let general = timeline_in(s, "acct:2", "general")?;
+        matches!(
+            row(general, &text)?["state"].as_str(),
+            Some("sent" | "remote")
+        )
+        .then_some(())
+    });
+    reader.logout();
 }

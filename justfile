@@ -340,7 +340,8 @@ e2e-setup *args:
 # --tier it runs mock (T0), real (T1a), gui (T1b, which builds the
 # automation binaries and opens a minimized window), leak (T3) and tor (the
 # real Tor helper on a private chutney network); `--tier tor-live` (the
-# public Tor network) runs only when named. Each tier prints RAN, SKIPPED or
+# public Tor network) and `--tier gui-order` (two gui tests in the other
+# order) run only when named. Each tier prints RAN, SKIPPED or
 # FAILED, and target/e2e/summary.json records the same.
 e2e *args:
     sh e2e/harness/e2e.sh run {{ args }}

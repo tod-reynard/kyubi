@@ -19,16 +19,18 @@ and store, `do --panel`, the snapshot's narrowing, every `wait`
 condition, `keys`, `screenshot` and `logs`; and on the `empty` fixture,
 `do` with and without `--no-settle`, `fixture reset` and a `replay` of
 the session. `fixture remove` is tested against a stateful fake endpoint
-only (2026-12-07). Two T1a tests in
-`crates/kyubi-e2e/tests/scenarios.rs` (2026-12-13) run
+(2026-12-07) and, since 2026-12-13, against the live window in the gui
+test
+`with_the_account_manager_a_renamed_device_shows_on_the_server_and_removal_signs_it_out`,
+which also renames a device through the account manager's dialog and
+reads both through `GET /devices` (passed in CI run 49146223911). Two
+T1a tests in `crates/kyubi-e2e/tests/scenarios.rs` (2026-12-13) run
 `fixture load --seed` beside a running stack and the peer store across
 three `peer` calls and a held lock. What is left is open in
 [TODO.md](../../TODO.md), each in an item of its own since 2026-12-12:
-`fixture remove` against the live window (in "Removing an account, and
-the marker colour after it"), and under Testing and automation a live
-run of `peer verify`, the release check's local run (its CI runs pass),
-the parse of a ref (Q155) and the single-instance lock the liveness
-check is to read.
+under Testing and automation a live run of `peer verify`, the release
+check's local run (its CI runs pass), the parse of a ref (Q155) and the
+single-instance lock the liveness check is to read.
 
 ## Getting it running
 

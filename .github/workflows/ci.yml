@@ -267,6 +267,11 @@ jobs:
           export KYUBI_E2E_WINDOW=shown
           just e2e --tier gui | tee e2e.log
           grep -q '^RAN tier=gui' e2e.log
+          # The kyubi-ctl test, then the key-pool test alone, on a server of
+          # their own: the other order than the tier's name order (TODO.md,
+          # a T1b instance of a seeded user after the first).
+          just e2e --tier gui-order | tee e2e-order.log
+          grep -q '^RAN tier=gui-order-pool ' e2e-order.log
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

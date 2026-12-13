@@ -1504,6 +1504,158 @@ async fn invite_into_an_unknown_room_keeps_nothing() {
     );
 }
 
+/// The display name `GET /devices` gives the one device of `peer`'s user
+/// that is not `peer`'s own: `None` when there is no other device, and
+/// `Some(None)` when there is one without a name.
+async fn other_device_name(peer: &Peer) -> Option<Option<String>> {
+    let own = peer.client().device_id().expect("the peer has a device");
+    let others: Vec<_> = peer
+        .client()
+        .devices()
+        .await
+        .expect("GET /devices answers")
+        .devices
+        .into_iter()
+        .filter(|d| d.device_id != own)
+        .collect();
+    assert!(
+        others.len() <= 1,
+        "the user has one device beside the peer's at most"
+    );
+    others.into_iter().next().map(|d| d.display_name)
+}
+
+/// Renames kyubi's device through its actor, as the account manager's
+/// dialog does, and returns the answer.
+async fn rename_device(
+    kyubi: &mut Account,
+    name: &str,
+    confirmed: bool,
+) -> kyubi_matrix::account::device::RenameOutcome {
+    kyubi
+        .ask(|done| {
+            Command::RenameDevice(kyubi_matrix::account::device::RenameCommand {
+                name: name.to_owned(),
+                confirmed,
+                done,
+            })
+        })
+        .await
+}
+
+/// The E2EE scenario's device-name steps for a password login
+/// ([D23](../../../docs/architecture.md#decision-records)): after the
+/// login, `GET /devices` lists kyubi's device with no display name. A
+/// rename the actor refuses (an empty name; a name holding the account's
+/// localpart that the user has not confirmed) reaches the server not at
+/// all, and one it lets go is what `GET /devices` then shows, byte for
+/// byte. A name the user confirmed goes as typed. The warning the dialog
+/// shows first is the view tests'; the OAuth steps wait on an OAuth login
+/// (Q12).
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn a_password_login_names_no_device_and_a_sent_name_reaches_the_server() {
+    use kyubi_matrix::account::device::{Avoided, RenameError};
+
+    let fixture = fixture();
+    let user = new_user(&fixture, "rename").await;
+    let mut kyubi =
+        Account::login(&fixture.homeserver, &user, "rename", BackupDownload::Once).await;
+    let reader = Peer::login(&fixture.homeserver, &user.localpart, &user.password, None)
+        .await
+        .expect("a second device of the user logs in to read the device list");
+    assert_eq!(
+        other_device_name(&reader).await,
+        Some(None),
+        "after the password login the server lists kyubi's device with no display name"
+    );
+
+    let empty = rename_device(&mut kyubi, "", false).await;
+    assert!(
+        matches!(empty, Err(RenameError::Empty)),
+        "an empty name is refused"
+    );
+    let holds = format!("desk of {}", user.localpart);
+    let flagged = rename_device(&mut kyubi, &holds, false).await;
+    assert!(
+        matches!(flagged, Err(RenameError::Flagged(Avoided::Localpart))),
+        "a name holding the localpart is refused until the user confirms it"
+    );
+    assert_eq!(
+        other_device_name(&reader).await,
+        Some(None),
+        "neither refused name reached the server"
+    );
+
+    let typed = format!("lantern {}", random_tag());
+    rename_device(&mut kyubi, &typed, false)
+        .await
+        .expect("a name that holds nothing it is checked against is sent");
+    assert_eq!(
+        other_device_name(&reader).await,
+        Some(Some(typed)),
+        "the server shows the name as typed"
+    );
+    rename_device(&mut kyubi, &holds, true)
+        .await
+        .expect("a flagged name the user confirmed is sent");
+    assert_eq!(
+        other_device_name(&reader).await,
+        Some(Some(holds)),
+        "the confirmed name is sent as typed"
+    );
+    reader.logout().await.expect("the reading device logs out");
+}
+
+/// The first steps of "Remove account" against the server
+/// ([verification.md §20](../../../docs/verification.md#20-storage-decisions)):
+/// `SignOut` on a running actor answers `true` once the server accepted
+/// it, and the device is then gone from `GET /devices`; `Stop` is answered
+/// once the actor has ended, its events end, and it takes no command after.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn sign_out_ends_the_device_on_the_server_and_stop_ends_the_actor() {
+    let fixture = fixture();
+    let user = new_user(&fixture, "signout").await;
+    let mut kyubi =
+        Account::login(&fixture.homeserver, &user, "signout", BackupDownload::Once).await;
+    let reader = Peer::login(&fixture.homeserver, &user.localpart, &user.password, None)
+        .await
+        .expect("a second device of the user logs in to read the device list");
+    assert!(
+        other_device_name(&reader).await.is_some(),
+        "the server lists kyubi's device"
+    );
+
+    let signed_out: bool = kyubi.ask(|done| Command::SignOut { done }).await;
+    assert!(signed_out, "the server accepted the sign-out");
+    assert_eq!(
+        other_device_name(&reader).await,
+        None,
+        "the signed-out device is gone from the server"
+    );
+
+    // Not through `ask`: the actor's events end with the stop, perhaps
+    // before its answer is read.
+    let (done, stopped) = oneshot::channel();
+    kyubi
+        .handle
+        .command(Command::Stop { done })
+        .expect("the running actor takes the stop");
+    tokio::time::timeout(STEP, stopped)
+        .await
+        .expect("the stop is answered in time")
+        .expect("the stop is answered, not dropped");
+    tokio::time::timeout(STEP, async { while kyubi.events.recv().await.is_some() {} })
+        .await
+        .expect("the stopped actor's events end");
+    assert!(
+        kyubi.handle.command(Command::Shutdown).is_err(),
+        "the stopped actor takes no command"
+    );
+    reader.logout().await.expect("the reading device logs out");
+}
+
 /// The profile the pool tests' accounts share.
 const PROFILE: &str = "default";
 
