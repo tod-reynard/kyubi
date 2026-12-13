@@ -27,6 +27,9 @@ use windows::Win32::Security::{
     SECURITY_MAX_SID_SIZE, TOKEN_QUERY, TOKEN_USER, TokenUser, WELL_KNOWN_SID_TYPE,
     WinBuiltinAdministratorsSid, WinCreatorOwnerRightsSid, WinLocalSystemSid,
 };
+use windows::Win32::System::SystemInformation::{
+    ComputerNamePhysicalDnsHostname, GetComputerNameExW,
+};
 use windows::Win32::System::Threading::{
     CREATE_NEW_PROCESS_GROUP, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DETACHED_PROCESS,
     DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetCurrentProcess,
@@ -34,6 +37,7 @@ use windows::Win32::System::Threading::{
     OpenProcessToken, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROCESS_INFORMATION, STARTF_USESTDHANDLES,
     STARTUPINFOEXW, UpdateProcThreadAttribute, WaitForSingleObject,
 };
+use windows::Win32::System::WindowsProgramming::GetUserNameW;
 use windows::core::{PCWSTR, PWSTR};
 
 use crate::{AceFact, AceKind, AclFacts, Trustee};
@@ -397,6 +401,50 @@ unsafe fn read_aces(dacl: *const ACL, known: &[(Trustee, &OwnedSid)]) -> io::Res
         });
     }
     Ok(aces)
+}
+
+// --- names -------------------------------------------------------------------
+
+/// The text of a wide-string buffer up to its first NUL, or all of it.
+fn wide_text(buf: &[u16]) -> String {
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    String::from_utf16_lossy(buf.get(..end).unwrap_or_default())
+}
+
+/// The physical DNS host name: the machine's own, also in a cluster.
+#[expect(unsafe_code, reason = "Win32 computer name query (D35)")]
+pub(crate) fn host_name() -> io::Result<String> {
+    let format = ComputerNamePhysicalDnsHostname;
+    let mut len = 0u32;
+    // SAFETY: a null buffer of size 0 asks only for the needed size, with
+    // its NUL, written to `len`; the call fails with ERROR_MORE_DATA by
+    // design.
+    let _sizing = unsafe { GetComputerNameExW(format, None, &raw mut len) };
+    let mut buf = vec![0u16; (len as usize).max(1)];
+    let mut size = u32::try_from(buf.len()).map_err(|_overflow| io::ErrorKind::InvalidData)?;
+    // SAFETY: `buf` holds `size` writable UTF-16 units, as `size` says; the
+    // call writes at most that many, with a NUL.
+    unsafe { GetComputerNameExW(format, Some(PWSTR(buf.as_mut_ptr())), &raw mut size) }
+        .map_err(|e| win_err(&e))?;
+    Ok(wide_text(&buf))
+}
+
+/// The user name of the thread's token: the process's user, since kyubi
+/// impersonates no one.
+#[expect(unsafe_code, reason = "Win32 user name query (D35)")]
+pub(crate) fn user_name() -> io::Result<String> {
+    let mut len = 0u32;
+    // SAFETY: a null buffer of size 0 asks only for the needed size, with
+    // its NUL, written to `len`; the call fails with
+    // ERROR_INSUFFICIENT_BUFFER by design.
+    let _sizing = unsafe { GetUserNameW(None, &raw mut len) };
+    let mut buf = vec![0u16; (len as usize).max(1)];
+    let mut size = u32::try_from(buf.len()).map_err(|_overflow| io::ErrorKind::InvalidData)?;
+    // SAFETY: `buf` holds `size` writable UTF-16 units, as `size` says; the
+    // call writes at most that many, with a NUL.
+    unsafe { GetUserNameW(Some(PWSTR(buf.as_mut_ptr())), &raw mut size) }
+        .map_err(|e| win_err(&e))?;
+    Ok(wide_text(&buf))
 }
 
 // --- processes ---------------------------------------------------------------

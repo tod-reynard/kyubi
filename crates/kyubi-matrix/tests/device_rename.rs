@@ -10,8 +10,8 @@
 //! tests do not depend on the machine. Every identifier is synthetic.
 
 use kyubi_matrix::account::device::{
-    Avoided, RenameCommand, RenameError, RenameOutcome, offered_name, rename, rename_reply,
-    rename_step,
+    Avoided, RenameCommand, RenameError, RenameOutcome, local_names, offered_name, rename,
+    rename_reply, rename_step,
 };
 use matrix_sdk::Client;
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
@@ -132,4 +132,18 @@ fn the_step_names_the_first_entry_held() {
         Err(RenameError::Flagged(Avoided::ServerName))
     ));
     assert!(matches!(rename_step("me-on-box", &avoid, true), Ok(())));
+}
+
+/// The host and OS user names the actor checks against are the operating
+/// system's, as `kyubi-platform` reads them, and both read on the machines
+/// the tests run on. The names are not printed.
+#[test]
+fn the_local_names_are_the_operating_systems() {
+    let [host, user] = local_names();
+    assert!(!host.is_empty(), "the host name was not read");
+    assert!(!user.is_empty(), "the user name was not read");
+    let os_host = kyubi_platform::host_name().unwrap_or_default();
+    let os_user = kyubi_platform::user_name().unwrap_or_default();
+    assert!(host == os_host.trim(), "the host name is not the OS's");
+    assert!(user == os_user.trim(), "the user name is not the OS's");
 }

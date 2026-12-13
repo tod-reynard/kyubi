@@ -5351,6 +5351,7 @@ dependencies = [
  "kyubi-core",
  "kyubi-media",
  "kyubi-net",
+ "kyubi-platform",
  "matrix-sdk",
  "matrix-sdk-base",
  "matrix-sdk-test",
@@ -5411,6 +5412,7 @@ dependencies = [
 name = "kyubi-platform"
 version = "0.0.0"
 dependencies = [
+ "libc",
  "windows 0.62.2",
 ]
 

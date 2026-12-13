@@ -21,6 +21,8 @@ use std::fs::File;
 use std::io;
 use std::path::Path;
 
+#[cfg(unix)]
+mod unix;
 #[cfg(windows)]
 mod windows;
 
@@ -109,6 +111,49 @@ pub struct AclFacts {
 #[cfg(windows)]
 pub fn read_acl(path: &Path) -> io::Result<AclFacts> {
     windows::read_acl(path)
+}
+
+/// The machine's host name, as the operating system reports it: on
+/// Windows the physical DNS host name (`GetComputerNameExW` with
+/// `ComputerNamePhysicalDnsHostname`, not the 15-character `NetBIOS` name),
+/// elsewhere `gethostname`. Characters that do not convert are replaced
+/// with U+FFFD. The name is the user's: it is for a check on this machine
+/// and is never logged or sent.
+///
+/// # Errors
+///
+/// When the operating system does not give the name. The error is the
+/// call's own and holds no part of the name.
+pub fn host_name() -> io::Result<String> {
+    #[cfg(windows)]
+    {
+        windows::host_name()
+    }
+    #[cfg(unix)]
+    {
+        unix::host_name()
+    }
+}
+
+/// The name of the operating-system user this process runs as: on Windows
+/// `GetUserNameW`, elsewhere the `pw_name` of the effective user's entry
+/// in the user database (`getpwuid_r`). Characters that do not convert
+/// are replaced with U+FFFD. As with [`host_name`], it is never logged or
+/// sent.
+///
+/// # Errors
+///
+/// When the operating system does not give the name, or the user database
+/// has no entry for the user. The error holds no part of the name.
+pub fn user_name() -> io::Result<String> {
+    #[cfg(windows)]
+    {
+        windows::user_name()
+    }
+    #[cfg(unix)]
+    {
+        unix::user_name()
+    }
 }
 
 /// A child process started by [`spawn_detached`].
