@@ -7,7 +7,7 @@
 
 #![expect(
     clippy::unsafe_derive_deserialize,
-    reason = "the unsafe is in the impls gpui's Action derive generates; these argument structs hold plain enums and integers"
+    reason = "the unsafe is in the impls gpui's Action derive generates; these argument structs hold plain enums, integers and strings"
 )]
 
 use gpui::{Action, actions};
@@ -93,8 +93,21 @@ actions!(
         OpenSettings,
         /// Open the log viewer, or focus it if it is open.
         OpenLog,
+        /// Replace the workspace with the `classic` layout, keeping the room being read.
+        ResetLayout,
     ]
 );
+
+/// Replace the workspace with a layout preset, keeping the room being read;
+/// with no name, list the layouts in the palette.
+#[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = workspace)]
+pub struct OpenLayout {
+    /// The layout's name, such as `classic` or `two chats`; none lists the
+    /// layouts.
+    #[serde(default)]
+    pub name: Option<String>,
+}
 
 /// The palette's own actions. A module of their own, because `palette::Close`
 /// and `tab_group::Close` would otherwise be two structs named `Close`.

@@ -147,6 +147,13 @@ pub(super) struct ThreadsUi {
 }
 
 impl ThreadsUi {
+    /// Forgets every panel's state and composer, for a newly loaded
+    /// workspace whose panel numbers mean other panels (`layouts.rs`).
+    pub(super) fn forget_panels(&mut self) {
+        self.panels.clear();
+        self.composers.clear();
+    }
+
     /// What a context key names, if it is a thread's or a thread list's.
     pub(super) fn kind(&self, context: u64) -> Option<PanelKind> {
         if let Some((account, room, thread)) = self.threads.get(&context) {

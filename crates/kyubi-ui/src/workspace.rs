@@ -59,6 +59,9 @@ pub use attachment_review::ReviewSnap;
 mod dividers;
 mod focused;
 mod hints;
+pub(crate) mod layouts;
+#[cfg(test)]
+mod layouts_tests;
 mod link_opener;
 mod members;
 /// One resize keystroke moves 5 % of the parent (ui-and-keyboard.md,
@@ -276,21 +279,25 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    /// The classic default layout: the room list in the left dock and the
-    /// start panel in the centre, built by core edits only.
+    /// The `classic` layout preset, loaded by the core (`layouts.rs`): the
+    /// navigator in the left dock and the start panel in the centre.
     pub fn new(window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
         // TODO (TODO.md, "The owner's answers to Q145 and Q195 in the core
         // and the shell"): the window's own profile, once the shell interns
         // profiles. Until then every workspace is made with the same one,
         // and no edit here asks about it (LT-48).
-        let mut layout = Layout::single(ViewKind::Start.key(), ProfileRef::new(0));
-        // `insert` into the centre's only group replaces its start panel, and
-        // moving the room list to the left dock leaves a fresh start panel in
-        // the centre; both rules are the core's (WF-10, LT-4, LT-14).
-        let centre = layout.focus();
-        if let Ok(rooms) = layout.insert(ViewKind::Navigator.facts(), centre, 0) {
-            let _moved = layout.move_panel(rooms, Dest::Region(Region::Left));
-        }
+        let profile = ProfileRef::new(0);
+        // The preset is well formed (`layouts_tests`); should it ever not
+        // load, the window starts with the start panel alone and says so.
+        let (layout, status) = match layouts::classic(profile) {
+            Ok(layout) => (layout, None),
+            Err(err) => (
+                Layout::single(ViewKind::Start.key(), profile),
+                Some(SharedString::from(format!(
+                    "The classic layout did not load: {err:?}"
+                ))),
+            ),
+        };
         let which_key = cx.new(|cx| WhichKey::new(window, cx));
         let appearance = cx.observe_window_appearance(window, |this: &mut Self, window, cx| {
             this.apply_appearance(window, cx);
@@ -301,7 +308,7 @@ impl Workspace {
             frames: 0,
             mode: ThemeMode::Light,
             tokens: Tokens::for_mode(ThemeMode::Light),
-            status: None,
+            status,
             notice: None,
             revision: 0,
             palette: None,
@@ -1367,12 +1374,34 @@ impl Workspace {
     }
 
     fn open_palette(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.open_palette_with(None, window, cx);
+    }
+
+    /// Opens the palette with `query` already typed, if one is given.
+    fn open_palette_with(
+        &mut self,
+        query: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         if self.palette.is_some() {
             return;
         }
         let workspace = cx.entity().downgrade();
-        let mode = self.mode;
-        let palette = cx.new(|cx| Palette::new(workspace, mode, window, cx));
+        let offer = crate::palette::Offer {
+            mode: self.mode,
+            // The rail's accounts, by their position from 1, for
+            // `navigator::BrowseAccount`'s preset entries.
+            accounts: self
+                .accounts
+                .iter()
+                .enumerate()
+                .filter(|(_, a)| !a.removed)
+                .map(|(i, _)| i + 1)
+                .collect(),
+            query: query.map(str::to_owned),
+        };
+        let palette = cx.new(|cx| Palette::new(workspace, offer, window, cx));
         palette.update(cx, |p, cx| p.focus(window, cx));
         self.palette = Some(palette);
         cx.notify();
@@ -3072,6 +3101,12 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &actions::OpenLog, w, cx| {
                 this.open_view(ViewKind::Log, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &actions::OpenLayout, w, cx| {
+                this.open_layout(a.name.as_deref(), w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::ResetLayout, w, cx| {
+                this.apply_preset(layouts::Preset::Classic, w, cx);
             }))
             .on_action(
                 cx.listener(|this, _: &actions::palette::Open, w, cx| this.open_palette(w, cx)),

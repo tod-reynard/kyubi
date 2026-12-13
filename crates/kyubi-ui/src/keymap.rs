@@ -283,11 +283,16 @@ fn rows() -> Vec<Row> {
             },
             WS,
         ),
+        // Without a name, `OpenLayout` lists the layouts in the palette.
+        // Saving a layout has no action yet (TODO.md, Workspace, "Named
+        // layouts"), so `space w s` is not bound.
+        vim("space w o", actions::OpenLayout { name: None }, WS),
+        vim("space w r", actions::ResetLayout, WS),
     ]);
     // The `standard` preset's chords for the common `space` actions (D50).
     // They work in text too, so they reach the docks from the composer.
-    // Its chords for opening and saving a layout wait on those actions
-    // (TODO.md, Workspace).
+    // Its chord for saving a layout, `secondary-shift-s`, waits on that
+    // action (TODO.md, Workspace, "Named layouts").
     rows.extend([
         standard(
             "secondary-shift-h",
@@ -305,6 +310,11 @@ fn rows() -> Vec<Row> {
             "Workspace",
         ),
         standard("secondary-shift-e", actions::OpenNavigator, "Workspace"),
+        standard(
+            "secondary-shift-o",
+            actions::OpenLayout { name: None },
+            "Workspace",
+        ),
         standard("secondary-,", actions::OpenSettings, "Workspace"),
     ]);
     rows.extend([

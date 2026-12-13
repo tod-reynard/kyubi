@@ -181,6 +181,13 @@ pub(super) struct MembersUi {
 }
 
 impl MembersUi {
+    /// Forgets every panel's state and filter field, for a newly loaded
+    /// workspace whose panel numbers mean other panels (`layouts.rs`).
+    pub(super) fn forget_panels(&mut self) {
+        self.panels.clear();
+        self.filters.clear();
+    }
+
     /// What a context key names, if it is a members view's.
     pub(super) fn kind(&self, context: u64) -> Option<PanelKind> {
         self.contexts

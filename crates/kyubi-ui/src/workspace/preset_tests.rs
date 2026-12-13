@@ -6,8 +6,8 @@
 //! D50): each of its chords for the common `space` actions runs its action,
 //! typed from the composer, since the chords work in text too; and every
 //! action the vim-like preset binds that `standard` leaves without a
-//! binding is listed by the palette, except the actions with arguments the
-//! palette cannot build yet, which the test names.
+//! binding is listed by the palette, the actions with arguments through
+//! their preset entries.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -46,9 +46,18 @@ impl AccountHandle for Quiet {
 /// A workspace in a test window, with the `standard` preset bound and one
 /// account, `Account 1`, that has joined room 1.
 fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext) {
+    workspace_with(cx, KeymapPreset::Standard)
+}
+
+/// A workspace in a test window, with keymap preset `preset` bound and one
+/// account, `Account 1`, that has joined room 1.
+pub(super) fn workspace_with(
+    cx: &mut TestAppContext,
+    preset: KeymapPreset,
+) -> (Entity<Workspace>, &mut VisualTestContext) {
     cx.update(|cx| {
         gpui_component::init(cx);
-        crate::keymap::bind_preset(cx, KeymapPreset::Standard);
+        crate::keymap::bind_preset(cx, preset);
     });
     let (workspace, cx) = cx.add_window_view(Workspace::new);
     workspace.update(cx, |ws, _| {
@@ -193,10 +202,36 @@ fn each_standard_chord_runs_its_action_from_the_composer(cx: &mut TestAppContext
     );
 }
 
-/// The actions the palette cannot reach yet: each takes arguments, and the
-/// palette lists only actions that build without them (`timeline::React`
-/// builds with its default key, a thumbs-up, so it is listed), until its preset
-/// entries exist (ui-and-keyboard.md, Command palette; TODO.md, Workspace).
+/// `secondary-shift-o`, typed in the composer, lists the layouts in the
+/// palette, and `ResetLayout`, which the `standard` preset leaves unbound,
+/// is in the palette too.
+#[gpui::test]
+fn secondary_shift_o_lists_the_layouts_from_the_composer(cx: &mut TestAppContext) {
+    let (workspace, cx) = workspace(cx);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    let timeline = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
+    into_composer(&workspace, timeline, cx);
+    cx.simulate_keystrokes("secondary-shift-o");
+    cx.run_until_parked();
+    let palette = cx
+        .update(|_, cx| workspace.read(cx).palette.clone())
+        .expect("secondary-shift-o opens the palette");
+    let shown = cx.update(|_, cx| palette.read(cx).shown_ids());
+    for j in 0..super::layouts::Preset::ALL.len() {
+        let id = format!("kyubi.palette.item.workspace::OpenLayout.{j}");
+        assert!(shown.contains(&id), "{shown:?}");
+    }
+    let names = cx.update(|_, cx| palette.read(cx).names());
+    assert!(names.contains(&"workspace::ResetLayout"));
+}
+
+/// The actions that take arguments and that the `standard` preset leaves
+/// unbound: the palette reaches each through its preset entries
+/// (ui-and-keyboard.md, Command palette). `timeline::React` builds with its
+/// default key, a thumbs-up, so it is listed as a plain entry.
 const NEEDS_ARGUMENTS: [&str; 5] = [
     "navigator::BrowseAccount",
     "workspace::MoveGroupToRegion",
@@ -206,8 +241,9 @@ const NEEDS_ARGUMENTS: [&str; 5] = [
 ];
 
 /// Every action the vim-like preset binds that the `standard` preset does
-/// not bind at all is listed by the palette, except those that take
-/// arguments, which are exactly [`NEEDS_ARGUMENTS`].
+/// not bind at all is listed by the palette, those that take arguments
+/// ([`NEEDS_ARGUMENTS`]) through their preset entries, one for each
+/// argument the vim-like preset binds and one for each account on the rail.
 #[gpui::test]
 fn the_palette_lists_what_the_standard_preset_leaves_unbound(cx: &mut TestAppContext) {
     let (workspace, cx) = workspace(cx);
@@ -238,5 +274,47 @@ fn the_palette_lists_what_the_standard_preset_leaves_unbound(cx: &mut TestAppCon
         .copied()
         .filter(|name| !listed.contains(name))
         .collect();
-    assert_eq!(unlisted, NEEDS_ARGUMENTS);
+    assert_eq!(unlisted, Vec::<&'static str>::new());
+
+    // Each action with arguments has as many preset entries as the
+    // vim-like preset has bindings for it (three docks, four regions), and
+    // `navigator::BrowseAccount` one for the one account.
+    let entries: Vec<&'static str> = cx.update(|_, cx| {
+        workspace
+            .read(cx)
+            .palette
+            .as_ref()
+            .map_or_default(|p| p.read(cx).names())
+    });
+    for (name, wanted) in NEEDS_ARGUMENTS.iter().zip([1, 4, 4, 3, 3]) {
+        assert!(
+            rest.contains(name),
+            "{name} is bound in the vim-like preset alone"
+        );
+        let n = entries.iter().filter(|e| *e == name).count();
+        assert_eq!(n, wanted, "{name}'s preset entries");
+    }
+}
+
+/// A preset entry runs its action with its arguments: "Toggle the right
+/// dock" shows the hidden right dock, and the entry's accessibility ID
+/// carries its number among the action's entries.
+#[gpui::test]
+fn a_preset_entry_runs_its_action_with_its_arguments(cx: &mut TestAppContext) {
+    let (workspace, cx) = workspace(cx);
+    let visibility = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| workspace.read(cx).layout.dock_visibility(Region::Right))
+    };
+    assert_eq!(visibility(cx), kyubi_core::layout::Visibility::Hidden);
+    workspace.update_in(cx, Workspace::open_palette);
+    cx.run_until_parked();
+    let palette = cx
+        .update(|_, cx| workspace.read(cx).palette.clone())
+        .expect("the palette is open");
+    let ran = palette.update_in(cx, |p, window, cx| {
+        p.run_id("kyubi.palette.item.workspace::ToggleDock.1", window, cx)
+    });
+    assert!(ran, "the entry is listed");
+    cx.run_until_parked();
+    assert_eq!(visibility(cx), kyubi_core::layout::Visibility::Shown);
 }

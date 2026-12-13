@@ -526,6 +526,32 @@ things, so they are `kyubi-core` functions too (D15):
 Saved layouts are named files of the same form, saved shape only or with
 contexts ([Persistence](#persistence)).
 
+**Built 2026-12-12** (`kyubi-ui`'s `workspace/layouts.rs`): `classic`
+and `two chats` are compiled-in descriptions (`LayoutDesc`) that the
+core's loader reads. Since D38 the navigator takes the place of the
+space list and room list, so `classic` as built is the navigator alone
+in the shown left dock (12 em) and the start panel in the centre, with
+focus on the navigator; `two chats` has the same left dock. A new window
+is `Layout::from_nested` of `classic`. `workspace::OpenLayout { name }`
+replaces the workspace with `Layout::apply_layout` of the named preset,
+and without a name opens the palette on the layouts' entries, which is
+the picker; `workspace::ResetLayout` applies `classic`. A refusal keeps
+the workspace and names the reason in the status line. The loaded
+workspace numbers its panels afresh, so the shell drops every state it
+keeps by panel number, except that the composer and selection of a
+carried timeline go with it, so its draft survives. Every other unsent
+draft is lost when a layout is opened or reset, a carried thread panel's
+included, because drafts live in their composers until they are stored
+with the account. Left (TODO.md, Workspace, "Named layouts"): saving,
+which waits on a core function from a workspace to its description;
+saved layout files and their parser; the entry "previous"; those drafts;
+and the checked `apply_layout_within`, which needs the registry's rows
+the shell does not build yet (TODO.md, "The owner's answers to Q145 and
+Q195 in the core and the shell") and would make
+[Q267](open-questions.md#for-the-user)'s refuse-whole reading behaviour.
+No preset has a panel whose view can be unavailable yet, so nothing is
+pruned.
+
 ### Why docks, and why still free
 
 In vim, a file tree such as NERDTree is an ordinary window in the same
@@ -1454,7 +1480,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `space l f` | `link::ToggleFilter`: hint labels on the panels that can drive this one; toggles a filter link | yes |
 | `space l c` | `link::Clear`: clear the focused panel's links (back to the default target) | yes |
 | `space l shift-c` | `link::ClearIncoming`: clear the target links that name the focused group | yes |
-| `space w s` / `w o` / `w r` | save the workspace as a named layout / open a preset or named layout / reset to `classic` | yes |
+| `space w s` / `w o` / `w r` | save the workspace as a named layout / open a preset or named layout (`workspace::OpenLayout`, built 2026-12-12: the layouts listed in the palette) / reset to `classic` (`workspace::ResetLayout`, built 2026-12-12); saving has no action yet (TODO.md) | yes |
 | `space w n` / `w shift-n` | `workspace::FocusWindow`: focus the next / previous kyubi window | yes |
 | `ctrl-o` / `ctrl-i` | `workspace::JumpBack` / `workspace::JumpForward`: the previous / next room, thread or space panel in the jump list, reopened if it was closed | yes |
 | `secondary-shift-t` | `workspace::ReopenClosed`: reopen the most recently closed panel | |
@@ -2134,14 +2160,15 @@ from the palette, and a user can bind it in a keymap file.
 presets, each row marked with the presets that have it. `standard` has
 every row of the vim-like preset but those whose first keystroke is a
 bare printable key or `space` and `ctrl-,`, which `secondary-,`
-replaces, and the chords above but the two for layouts, whose actions do
-not exist yet (TODO.md). The `ctrl-w` sequences stay
+replaces, and the chords above but `secondary-shift-s`, whose action
+does not exist yet (TODO.md); `secondary-shift-o` was bound on
+2026-12-12, with `workspace::OpenLayout`. The `ctrl-w` sequences stay
 ([Q203](open-questions.md#for-the-user)), and feature modules' bindings
 are bound whatever the preset ([Q202](open-questions.md#for-the-user)).
-`keymap.preset` is read at startup. The palette builds no action that
-takes arguments yet, so in `standard` the dock toggles, the moves and
-`navigator::BrowseAccount` are reached from neither a key nor the
-palette until its preset entries exist (TODO.md).
+`keymap.preset` is read at startup. Since 2026-12-12 the palette's
+preset entries reach the dock toggles, the moves and
+`navigator::BrowseAccount` in `standard`
+([Command palette](#command-palette)).
 
 ## Keyboard tools: which-key, palette, switcher, hints
 
@@ -2206,6 +2233,25 @@ binding.
   (D15). `kyubi-ui` passes it the query and candidates already
   case-folded by a Unicode library, plus the run history. The switcher
   ranks rooms with the same function.
+
+**Preset entries, built 2026-12-12** (`kyubi-ui`'s `palette.rs`): the
+palette lists every action that builds without arguments by its name,
+and each preset entry of an action that takes arguments, by its title
+with the action's name beside it; an action that has preset entries is
+listed by them alone, so `OpenLayout` without a name, which only opens
+the palette, is not: "Toggle the left dock" and the other docks
+(`workspace::ToggleDock`), "Toggle auto-hide of the left dock"
+(`ToggleDockAutoHide`), "Move the panel to the left dock" and "Move the
+group to the left dock", for each dock and the centre (`MoveToRegion`,
+`MoveGroupToRegion`), "Open the classic layout" for each layout preset
+(`OpenLayout`), and "Browse account 1" for each account on the
+navigator's rail (`navigator::BrowseAccount`, by position, never by
+label or ID). The query matches the title and the name together. A
+preset entry's accessibility ID is the action's with `.<j>` appended,
+`j` counted from 0 in the order above. So in the `standard` preset every
+action of the vim-like preset is reached by a chord or from the palette.
+Titles, groups, the run history and greyed unavailable actions are not
+built.
 
 ### Quick switcher
 
@@ -3208,16 +3254,16 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   `kyubi.panel.<view>.<p>.composer`, and
   `kyubi.palette.item.<action-name>`, with `.<j>` appended for the `j`th
   preset entry of an action that has several ("Split right", "Split
-  below"). `<i>` and `<g>` are a tab group's `NodeId` index and
-  generation, so a reused slot never repeats an ID, and `<p>` is the raw
-  `PanelId`. The composer ID is scoped to its panel, rather than being
-  one window-wide ID, because a window holds a composer per timeline and
-  thread panel. Room-list entries append the per-process interned
-  integer their element IDs already use (`.entry.<k>`). In the navigator
-  (built M3, 2026-12-01) `<k>` is the interned (account, room) context,
-  so the same room through two accounts gets two IDs; its rail markers
-  are `kyubi.panel.navigator.<p>.account.<n>`, with `<n>` the account's
-  place on the rail, and its tabs
+  below"), counted from 0. `<i>` and `<g>` are a tab group's `NodeId`
+  index and generation, so a reused slot never repeats an ID, and `<p>`
+  is the raw `PanelId`. The composer ID is scoped to its panel, rather
+  than being one window-wide ID, because a window holds a composer per
+  timeline and thread panel. Room-list entries append the per-process
+  interned integer their element IDs already use (`.entry.<k>`). In the
+  navigator (built M3, 2026-12-01) `<k>` is the interned (account, room)
+  context, so the same room through two accounts gets two IDs; its rail
+  markers are `kyubi.panel.navigator.<p>.account.<n>`, with `<n>` the
+  account's place on the rail, and its tabs
   `kyubi.panel.navigator.<p>.tab.outside` and `.tab.<k>`, with `<k>` the
   space's interned key. The space browser (built M6, 2026-12-03) is
   `kyubi.panel.space_browser.<p>`; its children are `.entry.<k>`, with

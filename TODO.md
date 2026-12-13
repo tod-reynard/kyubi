@@ -314,12 +314,17 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       arguments, which the test names). Compiled under `just quick`;
       CI's test job is their first run.
 
-      Left: `secondary-shift-o` and `secondary-shift-s` have no action
-      to bind (named layouts, below); the palette builds no action that
-      takes arguments, so `ToggleDock`, `ToggleDockAutoHide`,
+      Built 2026-12-12 (M6 4B): `secondary-shift-o` runs
+      `workspace::OpenLayout` (named layouts, below), and the palette's
+      preset entries (below) reach `ToggleDock`, `ToggleDockAutoHide`,
       `MoveToRegion`, `MoveGroupToRegion` and
-      `navigator::BrowseAccount` cannot be reached in `standard` (the
-      palette's preset entries, below); module fragments are bound
+      `navigator::BrowseAccount` in `standard`; `preset_tests` checks
+      both (its list of unreachable actions is empty) and
+      `keymap::tests` the new chord. Compiled under `just quick`; CI's
+      test job is their first run.
+
+      Left: `secondary-shift-s` has no action to bind (saving a named
+      layout, below, waits on a core function); module fragments are bound
       whatever the preset, `space` and bare keys included
       ([Q202](docs/open-questions.md#for-the-user)); the `ctrl-w`
       sequences stay in both presets
@@ -339,6 +344,66 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       (D50) wait on them. Done when the three actions exist, each bound
       in both presets as the tables give it, with a test that runs each.
 
+      Built 2026-12-12 (M6 4B, `kyubi-ui`'s `workspace/layouts.rs`):
+      `classic` and `two chats` are `LayoutDesc` values that the core's
+      loader reads, and a new window is `Layout::from_nested` of
+      `classic` (as built since D38: the navigator alone in the left
+      dock). `workspace::OpenLayout { name }` applies a preset through
+      `Layout::apply_layout`, and without a name opens the palette on
+      the layouts' entries; `workspace::ResetLayout` applies `classic`.
+      Bound: `space w o` and `space w r` (vim-like), `secondary-shift-o`
+      (`standard`; `ResetLayout` is in its palette). The swap drops the
+      shell's state kept by panel number and carries the focused
+      timeline's composer and selection to its carried panel. Tests:
+      `workspace::layouts_tests` (each preset loads; a new window is
+      `classic`; `space w o` lists the layouts and "two chats" keeps
+      the room being read and its draft with no stale composer; `space
+      w r` resets; no state of a replaced panel stays; an unknown name
+      is refused) and `preset_tests` (`secondary-shift-o` from the
+      composer). Compiled under `just quick`; CI's test job is their
+      first run.
+
+      Left:
+      - Saving: `kyubi-core` has no function from a workspace to its
+        description (`LayoutDesc`), and building one in the shell would
+        decide what a save keeps (D8, D17); it is the verus-specifier's
+        item below. So `workspace::SaveLayout`, `space w s` and
+        `secondary-shift-s` do not exist.
+      - Named layout files: reading `<config>/layouts/<name>.*` through
+        `kyubi-settings`' adapters, the nested file form's parser (a
+        fuzz target, EX-5) and its listing beside the presets; until
+        then a name that is no preset is refused.
+      - The entry "previous" (the workspace replaced, kept for the
+        session), which needs the stored workspace cleared of panels of
+        an account removed meanwhile.
+      - The drafts of panels other than a carried timeline (a carried
+        thread panel's included): opening or resetting a layout loses
+        them, since they live in their composers until drafts are stored
+        with the account.
+      - The checked loaders: `apply_layout_within` and
+        `from_nested_within` need the registry's rows, which the shell
+        does not build yet ("The owner's answers to Q145 and Q195 in the
+        core and the shell", below); calling them would also make
+        [Q267](docs/open-questions.md#for-the-user)'s refuse-whole
+        reading behaviour.
+
+- [ ] A workspace as its description, for saving (a spec for the
+      verus-specifier; D8, D15, D17, D71, D77). Saving a named layout
+      (above) and the session (`session/windows.enc`,
+      [Persistence](docs/ui-and-keyboard.md#persistence)) need the
+      workspace as the plain data the loaders read, and `kyubi-core` has
+      none (2026-12-12: no function returns a `LayoutDesc` but
+      `restore.rs`'s private `merge`). Input: a `Layout`. Wanted: a
+      `LayoutDesc` that is well formed (`desc_wf`) and that
+      `from_nested` loads to the workspace's arrangement up to a
+      renumbering of nodes and panels: the same trees, weights, dock
+      sizes and visibility, panel facts, links, thread marks, focus and
+      focus history, with every preview panel and its mark left out and
+      no zoom, as Persistence says a save keeps; and composed with
+      `shape_only` for the shape-only form. Done when the function and
+      its property are specified and proved with their ledger entries,
+      and the shell's save calls it.
+
 - [ ] The palette's preset entries for actions with arguments
       ([Command palette](docs/ui-and-keyboard.md#command-palette)). The
       palette lists only actions that build without arguments
@@ -350,6 +415,16 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       `workspace::preset_tests` names them. Done when each is offered
       with its preset arguments ("Toggle the left dock") and that test's
       list of unreachable actions is empty.
+
+      Built 2026-12-12 (M6 4B, `kyubi-ui`'s `palette.rs`): each is
+      offered with the arguments the vim-like preset binds (three docks,
+      four regions) and `BrowseAccount` once per account on the rail,
+      and `OpenLayout` once per preset, each entry with its title and
+      the accessibility ID `kyubi.palette.item.<action>.<j>`.
+      `preset_tests` asserts the list of unreachable actions empty,
+      counts each action's entries and runs "Toggle the right dock" from
+      its entry. Compiled under `just quick`; done once CI's test job
+      passes those tests.
 
 - [ ] The feature-unification audits as a recipe and a CI job
       ([dependencies.md](docs/dependencies.md#feature-unification-audits)).
