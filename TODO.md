@@ -5477,7 +5477,8 @@ What is left:
       the request goes into it, once. At T1a,
       `a_request_to_a_user_who_shares_no_direct_room_invites_them_to_nothing`
       has the peer invited to nothing (written 2026-12-13, run by CI's
-      e2e job only). Left: the next item, then the
+      e2e job only). Left: the next item, which waits on the owner's
+      answer to [Q313](docs/open-questions.md#for-the-user), then the
       shell on its answer: the wait as actor state (the command answered
       at once with a key, its progress as an `AccountEvent`, so the
       actor's loop is not held and a cancel can be read), `request_permit`
@@ -5506,22 +5507,19 @@ What is left:
       undoes: input the user's cancel at any point of the wait; wanted,
       that nothing is sent after it. A step over the wait's state, in
       the shape D18 gives a synchronous step, `(input, state) -> (state,
-      action)`, fits the actor. D47 does not say, so these readings are
-      the owner's to confirm and the specification is to name each it
-      builds in: whether a cancel leaves the room, forgets it or leaves
-      it as it is (KV-14's walk-through leaves it as it is when the last
+      action)`, fits the actor. D47 does not say the rest, which is
+      [Q313](docs/open-questions.md#for-the-user), and the specifier
+      waits on its answer: what a cancel does to the new room (leave,
+      forget or keep it; KV-14's walk-through keeps it when the last
       permit is refused); whether a leave, a ban or a declined invite
-      ends the wait, and with what the panel says; whether the wait has
-      a time limit (D47 names none); whether a direct room the SDK
-      already finds but the other user has only been invited to, such as
-      one a cancelled wait left, is waited in like a new one (D47 speaks
-      of no room existing, and Q124's first finding applies to it
-      alike); whether a second request to the same user while a wait
-      runs joins that wait; and whether a wait outlives the actor's stop
-      (kyubi keeps no such state across a restart). A leave on cancel
-      would be a request to the homeserver, which egress row 42 of
+      ends the wait, and with what the panel says; a time limit (D47
+      names none); whether a direct room the SDK already finds but the
+      other user has only been invited to counts as none; whether a
+      second request to the same user joins the running wait; and
+      whether a wait outlives the actor's stop. A leave on cancel would
+      be a request to the homeserver, which egress row 42 of
       [privacy-and-security.md](docs/privacy-and-security.md#the-inventory)
-      does not name yet. Until the function exists the actor refuses the
+      would then name. Until the function exists the actor refuses the
       request ("Verification with a user who shares no DM room", above).
       Done when the decisions are specified and verified in `kyubi-core`
       with their ledger entry, and the actor takes when to send and what

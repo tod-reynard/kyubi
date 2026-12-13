@@ -2311,6 +2311,32 @@ document in brackets at the end of an entry is the one that raised it.
   saying an invite is public, for every invitee, would need no decision.
   [TODO.md, "Encryption in the UI"; accounts-and-crypto.md]
 
+- **Q313. The wait before a verification request in a new direct room:
+  what ends it, and what a cancel does.** D47 has kyubi make the direct
+  room, show that it waits for the other user's join and for `m.direct`
+  to sync back, offer a cancel, and only then send the request. It does
+  not say the rest, which the core is to decide (TODO.md, "The wait
+  before a verification request in a new direct room"). Until it is
+  specified the actor refuses a request when it shares no direct room
+  with the user (2026-12-13, plan task 13B). Choose:
+  1. What a cancel does to the new room: (a) leave it, which is a
+     request to the homeserver egress row 42 would then name; (b) forget
+     it in kyubi and leave it on the servers; (c) keep it, as KV-14's
+     walk-through does when the last permit is refused.
+  2. Whether the other user's leave, a ban, or a declined invite ends
+     the wait, and what the panel then says; or the wait goes on.
+  3. Whether the wait has a time limit, and how long (D47 names none).
+  4. Whether a direct room that exists but the other user has only been
+     invited to, such as one a cancelled wait left, counts as no direct
+     room and is waited in; matrix-sdk sends into it at once today, and
+     Q124's first finding applies to it alike.
+  5. Whether a second request to the same user while a wait runs joins
+     that wait, or is refused.
+  6. Whether a wait outlives the actor's stop (a pause, a restart),
+     which needs it written to disk, or ends with it.
+
+  [TODO.md; accounts-and-crypto.md, Verification; verification.md §25]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
