@@ -1815,6 +1815,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `>` / `@` | quote into the composer / mention the sender in the composer | yes |
 | `u` | show the sender in the members view | yes |
 | `g s` | view the event source (JSON) | yes |
+| `g h` | reveal the message's spoilers, or mask them again (`timeline::ToggleSpoilers`; also a click on the masked text) | yes |
 | `g r` | select the root of the thread this reply is in, where replies show inline; a root not loaded opens in an event panel (D68) (`timeline::SelectThreadRoot`) | yes |
 | `space p p` / `space p u` | pin the event / unpin it, or the pinned list's selected entry (`pins::Pin` / `pins::Unpin`; pins module, only where the user may send `m.room.pinned_events`) | yes |
 | `space r r` / `space r e` / `space r u` | report the room / this event / its sender to the account's own homeserver, through the report dialog (`reporting::ReportRoom` / `ReportEvent` / `ReportUser`; reporting module) | yes |
@@ -2929,6 +2930,25 @@ handling, and stable accessibility IDs.
   source. Colours from `data-mx-color` must be `#RRGGBB`. They are
   adjusted to keep 4.5:1 contrast against the theme's background, and
   ignored under a high-contrast theme.
+
+  *Built (2026-12-13, M6 task 11B):* the notice is a button
+  (`kyubi.panel.timeline.<p>.row.<k>.shortened`, "Message shortened:
+  show its source") that selects its row and runs
+  `timeline::ViewSource`, as `g s` does on the selected row, and the
+  snapshot's row says `rich.shortened`. A row's body is parsed on GPUI's
+  background executor the first time the row is drawn: the row shows
+  `body` until the answer is in, and its list item is then measured
+  again. An action on a row whose answer is not in yet (`o` on a row
+  never drawn) parses it on the spot.
+
+- **Spoilers.** A spoiler's text is drawn masked, in the colour of its
+  own background. *Built (2026-12-13):* `g h`
+  (`timeline::ToggleSpoilers`, in the palette under `standard`) reveals
+  the selected message's spoilers, or masks them again, and a click on
+  masked text reveals that message's; a link inside a masked spoiler
+  takes no click until it is revealed. The panel keeps which rows are
+  revealed, and the snapshot's row says `rich.spoilers` (`masked` or
+  `revealed`). The spoiler's reason is not shown yet.
 
 - **Fallback.** Without `formatted_body`, or when sanitizing leaves
   nothing, `body` is shown as plain text with URLs detected. Received

@@ -2448,6 +2448,7 @@ impl Workspace {
                                 pinned: false,
                                 pool: r.pool.map(|pool| self.pool_snap(pool)),
                                 thread: None,
+                                rich: None,
                             })
                             .collect()
                     });

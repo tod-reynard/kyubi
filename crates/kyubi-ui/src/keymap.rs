@@ -438,6 +438,14 @@ fn rows() -> Vec<Row> {
         crate::workspace::rich_text_actions::OpenLink::default(),
         "Timeline && !Input && !confirming",
     ));
+    // The selected message's spoilers, revealed or masked again
+    // (ui-and-keyboard.md, Rich text). `standard` reaches it from the
+    // palette (D50).
+    rows.push(vim(
+        "g h",
+        crate::workspace::rich_text_actions::ToggleSpoilers::default(),
+        TL,
+    ));
     // A link's question (privacy-and-security.md, Links and permalinks),
     // which the panel's context names `link_asking` while it waits.
     {

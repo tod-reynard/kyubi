@@ -1700,6 +1700,10 @@ mod members;
 /// The link opener's tests (`view_tests/links.rs`).
 mod links;
 
+/// A row's rich text: the background parse and the spoilers
+/// (`view_tests/rich.rs`).
+mod rich;
+
 /// The space browser's nested rows, offer and room picker
 /// (`view_tests/spaces.rs`).
 mod spaces;

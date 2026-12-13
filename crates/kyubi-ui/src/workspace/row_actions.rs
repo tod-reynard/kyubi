@@ -59,6 +59,8 @@ pub(super) struct TimelineUi {
     pub(super) source: Option<RowKey>,
     /// A link's question that waits for the user (`link_opener.rs`).
     pub(super) link: Option<super::link_opener::LinkAsk>,
+    /// The rows whose spoilers are revealed (`timeline::ToggleSpoilers`).
+    pub(super) spoilers: std::collections::HashSet<RowKey>,
 }
 
 /// What the user does with a row, as the panel carries it out.

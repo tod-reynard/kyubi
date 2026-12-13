@@ -365,6 +365,12 @@ impl TreeSink for Arena {
 }
 
 #[cfg(test)]
+// An explicit path: the fuzz target includes this file through `#[path]`,
+// which would otherwise look for the module beside it in `src/`.
+#[path = "html/corpus.rs"]
+pub(crate) mod corpus;
+
+#[cfg(test)]
 mod tests {
     use std::fmt::Write as _;
 

@@ -628,6 +628,20 @@ pub struct RowSnap {
     pub pool: Option<PoolSnap>,
     /// Its place in a thread, in a room's main timeline.
     pub thread: Option<RowThreadSnap>,
+    /// What a timeline panel draws of its rich text; none in the other
+    /// panels, which draw `body`.
+    pub rich: Option<RichSnap>,
+}
+
+/// What a timeline row draws of its HTML body (ui-and-keyboard.md, Rich
+/// text), once the body is parsed.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct RichSnap {
+    /// Whether the sanitizer cut the body short, so the row ends with the
+    /// "Message shortened" control.
+    pub shortened: bool,
+    /// `masked` or `revealed` for a body with a spoiler; none without one.
+    pub spoilers: Option<&'static str>,
 }
 
 /// A main-timeline row's place in a thread (features-and-mscs.md, Threads).
