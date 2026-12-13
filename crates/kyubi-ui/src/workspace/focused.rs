@@ -30,11 +30,21 @@
 //! diff that does not fit has the panel ask for the timeline again. Older
 //! rows are asked for when the core's `PageWatch`, one for each panel's
 //! timeline, says so (TL-11 to TL-13): it is stepped once after the rows
-//! changed and after each scroll event, with the first row on screen and
-//! the focused event's place, and never on a frame or on an answer. Newer
-//! rows than the context brought are not asked for: the core has no rule
-//! for when to (TODO.md, "An event that is not loaded opens in a new
-//! panel").
+//! changed, after each scroll event and after each move of the selection,
+//! with the first row on screen and the selected row's place, and never on
+//! a frame or on an answer. Newer rows than the context brought are not
+//! asked for: the core has no rule for when to (TODO.md, "An event that is
+//! not loaded opens in a new panel").
+//!
+//! The selection moves as a timeline panel's does (D25): `event::SelectNextRow`,
+//! `SelectPrevRow`, `SelectOldestRow` and `SelectNewestRow` (`j`, `k`,
+//! `g g`, `shift-g`, and the arrows, `home` and `end`) go where the core's
+//! `move_selection` says (TL-4 to TL-7), over the rows as the panel draws
+//! them: the selection rests where it would on a timeline panel (KS-35),
+//! and on a row a timeline would dispatch to a module or the fallback,
+//! which this panel draws as one line of its own, a stub. The row is
+//! revealed and the watch stepped with its place, so a move to the oldest
+//! rows asks for older ones as a scroll there does.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -47,11 +57,14 @@ use gpui::{
     ListState, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
     Styled as _, Window, div, list, px,
 };
+use kyubi_core::key_pool::RowKind;
 use kyubi_core::layout::{
     AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole,
 };
 use kyubi_core::timeline::refills_first_screen;
-use kyubi_core::timeline_list::{ListCall, PageOutcome, PageSeen, PageWatch, list_call};
+use kyubi_core::timeline_list::{
+    ListCall, ListRow, Move, PageOutcome, PageSeen, PageWatch, list_call, move_selection,
+};
 use kyubi_matrix::account::actor::{Command, PageAnswer, diff_kind, page_reply};
 use kyubi_matrix::account::focused::{FocusCommand, FocusEvent, FocusTarget};
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, RowPool, SendState, TimelineRow};
@@ -136,9 +149,9 @@ impl FocusedPanel {
     }
 }
 
-/// The event panel's absolute select (D25): what selecting a row through
-/// the accessibility tree does. The panel is read-only and has no
-/// relative moves.
+/// The event panel's selection (D25): the absolute select, what selecting
+/// a row through the accessibility tree does, and the relative moves the
+/// keyboard makes.
 pub mod actions {
     #![expect(
         clippy::unsafe_derive_deserialize,
@@ -157,12 +170,65 @@ pub mod actions {
         /// The row's interned key.
         pub row: u64,
     }
+
+    gpui::actions!(
+        event,
+        [
+            /// Select the next row of the focused event panel.
+            SelectNextRow,
+            /// Select the previous row of the focused event panel; older
+            /// rows are asked for while it stands near the start.
+            SelectPrevRow,
+            /// Select the oldest loaded row of the focused event panel;
+            /// older rows are asked for while it stands near the start.
+            SelectOldestRow,
+            /// Select the newest loaded row of the focused event panel.
+            SelectNewestRow,
+        ]
+    );
 }
 
 impl FocusedPanel {
     /// The selected row: the one selected, or else the focused event's.
     fn chosen(&self) -> Option<RowKey> {
         self.selected.or(self.at)
+    }
+
+    /// The rows as the core's moves read them, oldest first.
+    fn list_rows(&self) -> Vec<ListRow> {
+        self.rows
+            .iter()
+            .map(|r| ListRow {
+                key: r.key.0,
+                kind: row_kind(r),
+            })
+            .collect()
+    }
+
+    /// The selected row's place among the rows, once loaded: the focused
+    /// event's until a row is selected, wherever it stands, as the watch
+    /// read it before rows could be selected.
+    fn chosen_place(&self) -> Option<usize> {
+        let chosen = self.chosen()?;
+        self.rows.iter().position(|r| r.key == chosen)
+    }
+}
+
+/// What a row is to the selection, as the event panel draws it
+/// (`row_text`): a message, an undecryptable row, a membership or state
+/// row as on a timeline panel, and, for a row a timeline would dispatch to
+/// a module or the generic fallback, the fallback's stub, since this panel
+/// draws it as one line saying it does not draw it.
+fn row_kind(row: &TimelineRow) -> RowKind {
+    match row.content {
+        RowContent::Virtual => RowKind::Virtual,
+        RowContent::Message { .. } => RowKind::Message,
+        RowContent::Undecryptable => RowKind::Undecryptable,
+        RowContent::Other => RowKind::Other,
+        RowContent::Typed { .. }
+        | RowContent::OtherMessageLike { .. }
+        | RowContent::OtherState { .. }
+        | RowContent::UnknownMsgType { .. } => RowKind::Fallback,
     }
 }
 
@@ -444,7 +510,7 @@ impl Workspace {
         panel.step_due = false;
         let seen = PageSeen {
             first_visible: panel.first_visible,
-            selected: panel.at_place(),
+            selected: panel.chosen_place(),
         };
         let ask = panel.watch.borrow_mut().step(seen);
         if ask {
@@ -681,6 +747,30 @@ impl Workspace {
             }
             _ => self.status = Some("Refused: the event panel shows no such row".into()),
         }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// `event::SelectNextRow` and the other moves: moves the focused event
+    /// panel's selection by `step` where the core says (TL-4 to TL-7),
+    /// reveals the row, and steps the panel's watch with its place (TL-11),
+    /// as a timeline panel's moves do. Nothing moves where the panel holds
+    /// no row the selection may rest on.
+    pub(super) fn move_event_row(&mut self, step: Move, cx: &mut Context<'_, Self>) {
+        let PanelKind::Event(_, _, focus) = self.panel_kind(self.layout.focused_panel()) else {
+            return;
+        };
+        let Some(panel) = self.focused.contexts.get_mut(&focus) else {
+            return;
+        };
+        let rows = panel.list_rows();
+        // As on a timeline panel, the rows on screen are not passed; the
+        // panel always has a row selected once its rows are in.
+        if let Some(to) = move_selection(&rows, panel.chosen().map(|k| k.0), None, step) {
+            panel.selected = rows.get(to.place).map(|r| RowKey(r.key));
+            panel.list.scroll_to_reveal_item(to.place);
+        }
+        self.step_focused_paging(focus, cx);
         self.data_revision += 1;
         cx.notify();
     }

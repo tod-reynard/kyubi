@@ -3423,6 +3423,26 @@ impl Render for Workspace {
                 this.select_event_row(a.row, cx);
             }))
             .on_action(
+                cx.listener(|this, _: &focused::actions::SelectNextRow, _, cx| {
+                    this.move_event_row(Move::Next, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &focused::actions::SelectPrevRow, _, cx| {
+                    this.move_event_row(Move::Prev, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &focused::actions::SelectOldestRow, _, cx| {
+                    this.move_event_row(Move::Oldest, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &focused::actions::SelectNewestRow, _, cx| {
+                    this.move_event_row(Move::Newest, cx);
+                }),
+            )
+            .on_action(
                 cx.listener(|this, _: &members::actions::OpenMembers, w, cx| {
                     this.open_members(w, cx);
                 }),

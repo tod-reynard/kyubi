@@ -413,3 +413,115 @@ fn the_rows_carry_pool_marks_and_page_through_the_watch(cx: &mut TestAppContext)
     );
     assert_eq!(items(&workspace, cx), Some(5), "the list left as it was");
 }
+
+/// The event panel's selection moves as a timeline panel's does (D25):
+/// `event::SelectPrevRow` and `SelectNextRow` step over a row that draws
+/// nothing and over a membership row, and rest on a row the panel draws
+/// as its stub, `SelectNewestRow` and `SelectOldestRow` go to the ends, and
+/// the move to the oldest rows steps the core's watch with the selected
+/// row's place, which asks for older rows as a scroll there does (TL-11).
+#[gpui::test]
+fn the_keys_move_the_selection_and_page_through_the_watch(cx: &mut TestAppContext) {
+    use super::super::event_panel_actions as event;
+
+    let (workspace, cx, heard, _acct) = setup(cx);
+    let timeline = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_focused(
+            timeline,
+            0,
+            RoomKey(1),
+            FocusTarget::Pinned(RowKey(901)),
+            window,
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    let (_, _, focus) = last_focus(&heard).expect("asked for");
+    // Thirty rows, the event at place 25, a day divider before it, a
+    // membership row and an unknown state event after it: far enough from
+    // the start that the selection asks for nothing.
+    let rows = (100..130)
+        .map(|k| match k {
+            124 => divider(k),
+            127 => {
+                let mut row = message_row(k, false);
+                row.content = RowContent::Other;
+                row
+            }
+            128 => {
+                let mut row = message_row(k, false);
+                row.content = RowContent::OtherState {
+                    event_type: "org.example.state".to_owned(),
+                };
+                row
+            }
+            _ => message_row(k, false),
+        })
+        .collect();
+    workspace.update(cx, |ws, cx| {
+        ws.show_focused_rows(focus, 0, rows, Some(RowKey(125)));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    // Whatever the first layout put on screen, the watch is left with no
+    // request outstanding and the start not reached.
+    said(&heard);
+    let answers: Vec<Answer> = heard
+        .lock()
+        .map_or_else(|_| Vec::new(), |mut h| std::mem::take(&mut h.pages));
+    for answer in answers {
+        answer(PageAnswer::Loaded {
+            reached_start: false,
+        });
+    }
+    cx.run_until_parked();
+    let selected = |workspace: &Entity<Workspace>, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            match ws.panel_model(ws.layout.focused_panel(), cx) {
+                Some(ModelSnap::Event { selected, .. }) => selected,
+                _ => None,
+            }
+        })
+    };
+    assert_eq!(selected(&workspace, cx), Some(125), "the event, at first");
+
+    cx.dispatch_action(event::SelectNextRow);
+    assert_eq!(selected(&workspace, cx), Some(126));
+    cx.dispatch_action(event::SelectPrevRow);
+    cx.dispatch_action(event::SelectPrevRow);
+    assert_eq!(
+        selected(&workspace, cx),
+        Some(123),
+        "the divider draws nothing, so the selection does not rest on it"
+    );
+    cx.dispatch_action(event::SelectNewestRow);
+    assert_eq!(selected(&workspace, cx), Some(129));
+    cx.dispatch_action(event::SelectNextRow);
+    assert_eq!(selected(&workspace, cx), Some(129), "no wrap at the newest");
+    cx.dispatch_action(event::SelectPrevRow);
+    assert_eq!(
+        selected(&workspace, cx),
+        Some(128),
+        "the unknown state event, drawn as the panel's stub"
+    );
+    cx.dispatch_action(event::SelectPrevRow);
+    assert_eq!(
+        selected(&workspace, cx),
+        Some(126),
+        "the membership row is not selected, as on a timeline panel"
+    );
+    assert_eq!(said(&heard), Vec::<String>::new(), "nothing near the start");
+
+    cx.dispatch_action(event::SelectOldestRow);
+    assert_eq!(selected(&workspace, cx), Some(100));
+    assert_eq!(
+        said(&heard),
+        [format!("page {focus}")],
+        "the oldest row stands at the start: older rows asked for"
+    );
+    cx.dispatch_action(event::SelectPrevRow);
+    assert_eq!(selected(&workspace, cx), Some(100), "no wrap at the oldest");
+    assert_eq!(said(&heard), Vec::<String>::new(), "one request at a time");
+}

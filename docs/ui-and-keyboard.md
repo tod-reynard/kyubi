@@ -2190,6 +2190,28 @@ rule for when. A row the key pool decrypted carries the shared-key
 badge, and one it hides the trust notice, read from the account's seat
 as on the timeline (D46), and the snapshot's rows carry `pool`.
 
+*Built (2026-12-13, M6 task 11B):* the panel's selection moves by key,
+as a timeline panel's does (D25), in context `EventPanel && !Input`:
+
+| Keys | Action | Not in text |
+|---|---|---|
+| `j` / `down`, `k` / `up` | select the next / previous row (`event::SelectNextRow` / `SelectPrevRow`) | yes |
+| `g g`, `home` | select the oldest loaded row (`event::SelectOldestRow`) | yes |
+| `shift-g`, `end` | select the newest loaded row (`event::SelectNewestRow`) | yes |
+
+Each goes where the core's `move_selection` says (TL-4 to TL-7) over the
+rows as the panel draws them: the selection rests where it would on a
+timeline panel (KS-35), and on a row a timeline would dispatch to a
+module or the fallback, which this panel draws as its one-line stub. It
+reveals the row, and steps the panel's `PageWatch` with its place, so a
+move among the first rows asks for older ones as a scroll there does
+(TL-11). The watch reads the selected row's place, the event's until a
+row is selected. The snapshot (protocol 20) gives the panel's `selected`
+row beside its `target`. The paging keys a timeline lists (`ctrl-d`,
+`pagedown`) are not built in either panel; they wait on the rows on
+screen (TODO.md, "The owner's answers to Q158 and Q170 in the core and
+the timeline").
+
 #### Palette
 
 Context `Palette`, with `mode=commands` for the command palette and
@@ -3521,17 +3543,17 @@ above, with the gaps listed below. The roles in use:
   refuses in the status line what it does not list; a space browser's
   row is not selected while the leave question waits. The drift test's
   exception lines name the relative moves the keyboard reaches the same
-  selection through for the members view and the pinned list only: the
-  spaces and threads modules' moves are not linked into its test binary,
-  and the event panel has none. A leave-question room's check box is
-  selected, not chosen, by its Click: UIA's Toggle reaches the same
-  Click (`accesskit_windows` 0.34 `Toggle` calls `click`), so through
-  the OS tree a room is chosen with `spaces::ToggleLeaveRoom` once
-  selected. The event panel selects the focused event until another row
-  is selected; its snapshot keeps the event as `target` and adds
-  `selected`, which the automation protocol does not carry yet. A thread
-  panel's pending or failed row has the send-state `Status` a timeline
-  row has, `.row.<k>.send`.
+  selection through for the members view, the pinned list and the event
+  panel (`event::SelectNextRow` and `SelectPrevRow`, since 2026-12-13):
+  the spaces and threads modules' moves are not linked into its test
+  binary. A leave-question room's check box is selected, not chosen, by
+  its Click: UIA's Toggle reaches the same Click (`accesskit_windows`
+  0.34 `Toggle` calls `click`), so through the OS tree a room is chosen
+  with `spaces::ToggleLeaveRoom` once selected. The event panel selects
+  the focused event until another row is selected; its snapshot keeps
+  the event as `target` and adds `selected`, which the automation
+  protocol does not carry yet. A thread panel's pending or failed row
+  has the send-state `Status` a timeline row has, `.row.<k>.send`.
 - A bound element carries the binding in force for its action as
   `aria_keyshortcuts` (2026-12-07; `kyubi_ui::a11y::shortcut`), read
   from the element's panel in the last frame: the rail markers (`1` to

@@ -127,9 +127,8 @@ const UNREACHED: &[(&str, &str, &[&str])] = &[
     ),
     (
         "event::SelectRow",
-        "absolute select; TODO.md, Accessibility Click handlers: the read-only \
-         event panel has no relative move",
-        &[],
+        "absolute select",
+        &["event::SelectNextRow", "event::SelectPrevRow"],
     ),
     (
         "tab_group::ActivatePanel",
