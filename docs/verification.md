@@ -104,7 +104,7 @@ attempt, successful or not, is recorded in
 |---|---|---|---|---|
 | 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-55 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified and proved on 2026-12-12, its readings confirmed by the owner the same day in [Q251](open-questions.md#for-the-user); the shell does not ask it yet; since LT-52, specified on 2026-12-12 for [D79](architecture.md#decision-records) and proved on 2026-12-13, it reads the workspace's own profile and takes none); a workspace's description for a save means the arrangement a save keeps, with every preview and the zoom left out, up to a renumbering of its nodes and panels (LT-53 to LT-55, specified and proved on 2026-12-13, its readings for the owner in [Q307](open-questions.md#for-the-user); the shell does not ask it yet) |
 | 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-21 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)) |
-| 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-42 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does, and with the room's `key_pool.confirm` read as `allow` no action asks ([D80](architecture.md#decision-records)); under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit`; a row is taken up on its first sight in a run and never again; an account that starts, or whose key stream lagged, is asked for exactly the waiting rows it is a candidate for; a result stays exactly while a permit would still be issued to its decrypter; a row waits exactly while neither the account's own decryption nor the pool shows it, and the account's own decryption comes first; the pool is on only where `key_pool.enabled` was read as `true`; the selection rests on messages and undecryptable rows; an account whose access token the server rejected is never a candidate; one ask names the candidates in their order, each once, and ends when the row no longer waits or no candidate is left; when the pool turns on for a profile exactly the waiting rows of its accounts are asked again; a rejected token is forgotten only when the actor stops; a stopped requester loses exactly its own rows ([D46](architecture.md#decision-records)); under `once-and-per-message` a row of the account's own that lacks a key fetches it from the backup at its first sight in a run and at no later one, one fetch of a session at a time, none after the backup returned its key, and after a fetch that found nothing only at the first sight of another row of the session (KS-42, specified on 2026-12-13, not proved; its readings are [Q308](open-questions.md#for-the-user); the shell does not ask it yet) |
+| 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-42 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does, and with the room's `key_pool.confirm` read as `allow` no action asks ([D80](architecture.md#decision-records)); under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit`; a row is taken up on its first sight in a run and never again; an account that starts, or whose key stream lagged, is asked for exactly the waiting rows it is a candidate for; a result stays exactly while a permit would still be issued to its decrypter; a row waits exactly while neither the account's own decryption nor the pool shows it, and the account's own decryption comes first; the pool is on only where `key_pool.enabled` was read as `true`; the selection rests on messages and undecryptable rows; an account whose access token the server rejected is never a candidate; one ask names the candidates in their order, each once, and ends when the row no longer waits or no candidate is left; when the pool turns on for a profile exactly the waiting rows of its accounts are asked again; a rejected token is forgotten only when the actor stops; a stopped requester loses exactly its own rows ([D46](architecture.md#decision-records)); under `once-and-per-message` a row of the account's own that lacks a key fetches it from the backup at its first sight in a run and at no later one, one fetch of a session at a time, none after the backup returned its key, and after a fetch that found nothing only at the first sight of another row of the session (KS-42, specified and proved on 2026-12-13; its readings are [Q308](open-questions.md#for-the-user); the shell does not ask it yet) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-15 | Accepted exactly when the spec grammar holds; round-trip; a Matrix link names only identifiers that their own parsers accept, and a link kyubi writes reads back as what it was written from; both writers write an identifier with the encoding ruma's writers use ([D23](architecture.md#decision-records)) |
 | 5 | Device-name generator and typed-name checker | `kyubi-core::device_name` | DN-1 to DN-13 | Used only when the user asks for a name: generated names come only from fixed word lists and alphabet; a typed name containing a listed local string is flagged ([D23](architecture.md#decision-records)); a typed name is sent only with the core's permit: never an empty name, a name of white space alone or one of more than 64 bytes, and a flagged name only when the user confirmed that very name (DN-9 to DN-13, specified and proved on 2026-12-12, not yet asked by the shell, which waits on [Q261](open-questions.md#for-the-user); `kyubi-matrix`'s `typed_name::` tests them, by neither Verus role) |
 | 6 | Log redactor span finder | `kyubi-core::redact` | LR-1 to LR-9 | In every log value, every identifier or secret the grammar matches is replaced by its kind and a caller-supplied tag; bounded output per value ([D22](architecture.md#decision-records)) |
@@ -3189,15 +3189,17 @@ call has moved
 undecryptable row fetches the row's key from the account's backup under
 `encryption.backup_download = once-and-per-message`, and when a session
 is fetched again after a fetch that found nothing. It is specified and
-frozen, not proved (ledger entry "Key-pool policy (the backup
-re-fetch)"): `SessionFetch::row_seen` and `SessionFetch::answered` are
-stubs, and the gate fails on them. KS-25 and `backup_fetch_allowed`
-stand as proved; `row_seen` holds KS-25's rule and more, and is what the
-shell is to ask at the per-row fetch, which is not built
-([TODO.md](../TODO.md)). The design says only that the fetch is for the
-account's own undecryptable rows, never for a pooled attempt, at the
-moment the row is shown; everything else of KS-42 is a reading, listed
-below for the owner ([Q308](open-questions.md#for-the-user)).
+frozen, then proved the same day (ledger entries "Key-pool policy (the
+backup re-fetch)", not verified and verified): `SessionFetch::row_seen`
+asks `backup_fetch_allowed` and `pool_eligible` and reads the record,
+and `SessionFetch::answered` records the outcome of a fetch in flight.
+KS-25 and `backup_fetch_allowed` stand as proved; `row_seen` holds
+KS-25's rule and more, and is what the shell is to ask at the per-row
+fetch, which is not built ([TODO.md](../TODO.md)). The design says only
+that the fetch is for the account's own undecryptable rows, never for a
+pooled attempt, at the moment the row is shown; everything else of KS-42
+is a reading, listed below for the owner
+([Q308](open-questions.md#for-the-user)).
 
 **Exec data structure.** *As built*: abridged from the verified module,
 `crates/kyubi-core/src/key_pool.rs` (2026-12-02), which is the
@@ -3275,7 +3277,7 @@ pub fn download_plan(setting: BackupDownload) -> (plan: DownloadPlan)
     ensures plan.one_shot, plan.own_row_fetch == (setting is OnceAndPerMessage);
 pub fn backup_fetch_allowed(plan: DownloadPlan, cause: FetchCause) -> (r: bool)
     ensures r == (cause is OwnRow && plan.own_row_fetch);
-// Added 2026-12-13 (KS-42, specified; the two bodies are stubs).
+// Added 2026-12-13 (KS-42, specified and proved).
 pub enum FetchOutcome { KeyReturned, NotInBackup, NoBackup, Failed }   // how download_room_key ended
 pub enum SessionFetch { Unasked, InFlight, KeyReturned, NotInBackup, NoBackup, Failed }
 pub struct FetchStep { pub record: SessionFetch, pub fetch: bool }
@@ -3804,7 +3806,7 @@ one the work started from, or adds to it, it says so.
   for `key_pool.enabled` (KS-34). Under every read but `allow` the
   answer is KS-24's. A read receipt never asks and no action on an `Own`
   row does, whatever the read.
-- KS-42. The backup re-fetch (added 2026-12-13; specified, not proved;
+- KS-42. The backup re-fetch (added 2026-12-13; specified and proved;
   every clause but (a) is a reading,
   [Q308](open-questions.md#for-the-user)). The shell keeps a
   `SessionFetch` for each room and session of an account: what is known

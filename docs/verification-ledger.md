@@ -21199,3 +21199,94 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   is still "open for the owner's review" in accounts-and-crypto.md and
   has no Q-number; KS-42 stands on it. accounts-and-crypto.md and
   configuration.md are unchanged: they change with the shell's part.
+
+### 2026-12-13, Key-pool policy (the backup re-fetch), verified
+
+- **Component and properties**:
+  [3. Key-pool policy](verification.md#3-key-pool-policy), in
+  `kyubi-core::key_pool`. This entry continues the one of the same day,
+  ["Key-pool policy (the backup re-fetch), not verified"](#2026-12-13-key-pool-policy-the-backup-re-fetch-not-verified).
+  Proved: KS-42, on top of the frozen spec and without changing it: the
+  bodies of `SessionFetch::row_seen` and `SessionFetch::answered`, and
+  the proof of `lemma_ks42_a_row_fetches_at_most_once`. Not proved:
+  none. `backup_fetch_allowed`, `download_plan` and their proofs are
+  untouched.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**:
+  - Specification: `claude-fable-5-2`, as the verus-specifier (D71), as
+    the entry "Key-pool policy (the backup re-fetch), not verified"
+    says.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in a T3 Code
+    child task (Claude Code harness) in a git worktree of its own:
+    milestone M6, task 6A. The task was delegated, so the agent
+    definition's `xhigh` did not apply: the harness's reasoning-effort
+    setting was 15. No switch of model and no escalation to the
+    specifier. The harness's advisor tool, a reviewer model whose ID the
+    session does not show, was called once, with the bodies written and
+    the first focused run not yet reported. It changed no proof. It
+    asked for the gate's count to be filled in before `just fmt`, for
+    this entry's heading to match the name TODO.md and verification.md
+    cite, for the code diff to be read for any change to a `requires`,
+    an `ensures` or a specification function (there is none: three
+    hunks, each inside a body), for stale status words to be searched
+    for, and for the TODO item to stay open.
+- **Size**: 29 lines added and 9 removed in `key_pool.rs`, by
+  `git diff --numstat` against the frozen spec, comments included. Exec:
+  the body of `row_seen` (11 lines and a comment), which asks
+  `backup_fetch_allowed` (KS-25) and `pool_eligible` (KS-29), reads the
+  record by a `match` with no wildcard and answers `InFlight` with the
+  fetch or the record as it was without it; and the body of `answered`
+  (13 lines), a `match` on the record and, for `InFlight`, on the
+  outcome, with no wildcard. Proof: one call, of KS-30's
+  `lemma_ks30_a_sight_takes_up_an_unseen_row`, in
+  `lemma_ks42_a_row_fetches_at_most_once`. The bodies of the other two
+  lemmas stay empty, as the specifier's run found them accepted.
+- **Effort**: one agent session, begun at 08:38Z with the cherry-pick of
+  the frozen spec; the bodies were written before the first run. Runs,
+  in `target/quick`, which was seeded first (08:39Z to 08:40Z):
+  - a focused run of `key_pool` (`cargo verus focus`,
+    `--verify-only-module key_pool`), 08:40Z to 08:45Z, most of it the
+    build of the crate's dependencies: cargo finished without an error,
+    but a `tail` in the command cut off the line with the count;
+  - the same run again, 08:45Z, a cache hit that printed no count;
+  - the same with `--no-cheating`, 08:46Z, refused by Verus
+    (`--verify-only-module` is not allowed with `--no-cheating`);
+  - the focused run again after touching the file, 08:46Z to 08:48Z: 153
+    verified and 0 errors, against the specifier's 150 and 3;
+  - `just fmt`, 08:49Z to 08:51Z, and `just quick`, 08:51Z to 09:02Z,
+    which passed every stage it chose; its gate on `kyubi-core` gave
+    3,987 verified and 0 errors (Notes).
+- **Exec bugs a failed proof exposed**: none. No run failed on a proof.
+- **Second statements**: as the specifier's entry lists them; all are
+  now proved.
+- **Mutants**: planned, not run by the prover (D84). The specifier's
+  plan in the entry "Key-pool policy (the backup re-fetch), not
+  verified" stands as it is.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none. No `assume`, `admit` or
+  `external_body`, and nothing in `trusted.rs`.
+- **Spec review**: no specification function, `requires` or `ensures` of
+  the frozen spec changed, and no contract of an existing function; the
+  diff against the frozen spec is three hunks, each inside a body. Not
+  reviewed by a person; component 3 is on the high-stakes list, and the
+  owner has still not read the `ensures` of `row_seen` and `answered`.
+- **Upgrade breakage**: none.
+- **Second check**: none yet; the independent test of the per-row
+  fetch's item in [TODO.md](../TODO.md) is still open, for neither Verus
+  role (D77).
+- **Left unverified**: as in the specifier's entry: the shell's part,
+  none of which is built, and the readings a call would build in, which
+  wait on [Q308](open-questions.md#for-the-user).
+- **Notes**: `row_seen` holds KS-25's rule by calling
+  `backup_fetch_allowed`, so a later change to KS-25's body is checked
+  against both contracts. Both bodies are constant time. `just quick`
+  ran `just fast`, then clippy on the root workspace with warnings
+  denied (no warning in its log), the gates of `kyubi-core` (3,987
+  verified, 0 errors, with `--no-cheating`), `kyubi-settings` and
+  `kyubi-media` (each 0 verified, 0 errors), and the erasure build of
+  `kyubi-core`; it skipped clippy on `tor/`, the gate of `kyubi-socks`
+  and its erasure build, as nothing they read changed. The count is the
+  specifier's 3,984 plus the three obligations it left failing.

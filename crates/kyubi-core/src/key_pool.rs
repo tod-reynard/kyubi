@@ -2631,11 +2631,20 @@ impl SessionFetch {
             step.fetch ==> step.record is InFlight,
             !step.fetch ==> step.record == self,
     {
-        // A stub (D77): the code and its proof are the verus-prover's. It
-        // reads its arguments so that the build without Verus has no unused
-        // one, and answers the refusal.
-        let _ = (plan, cause, reason, first_sight);
-        FetchStep { record: self, fetch: false }
+        // KS-25 and KS-29 decide through their own functions, so the fetch
+        // goes out only where both already allow it.
+        let open = match self {
+            SessionFetch::InFlight | SessionFetch::KeyReturned => false,
+            SessionFetch::Unasked
+            | SessionFetch::NotInBackup
+            | SessionFetch::NoBackup
+            | SessionFetch::Failed => true,
+        };
+        if backup_fetch_allowed(plan, cause) && pool_eligible(reason) && first_sight && open {
+            FetchStep { record: SessionFetch::InFlight, fetch: true }
+        } else {
+            FetchStep { record: self, fetch: false }
+        }
     }
 
     /// Records how the fetch that [`SessionFetch::row_seen`] sent out ended.
@@ -2660,10 +2669,19 @@ impl SessionFetch {
             // KS-42. Nothing is in flight afterwards.
             !(after is InFlight),
     {
-        // A stub (D77): the code and its proof are the verus-prover's. It
-        // reads its argument and leaves the record as it was.
-        let _ = outcome;
-        self
+        match self {
+            SessionFetch::InFlight => match outcome {
+                FetchOutcome::KeyReturned => SessionFetch::KeyReturned,
+                FetchOutcome::NotInBackup => SessionFetch::NotInBackup,
+                FetchOutcome::NoBackup => SessionFetch::NoBackup,
+                FetchOutcome::Failed => SessionFetch::Failed,
+            },
+            SessionFetch::Unasked
+            | SessionFetch::KeyReturned
+            | SessionFetch::NotInBackup
+            | SessionFetch::NoBackup
+            | SessionFetch::Failed => self,
+        }
     }
 }
 
@@ -4031,6 +4049,8 @@ pub proof fn lemma_ks42_a_row_fetches_at_most_once(
             }
         }),
 {
+    // KS-30: the second sight of a row is not a first one.
+    lemma_ks30_a_sight_takes_up_an_unseen_row(seen, event);
 }
 
 /// KS-26. Token integrity: under the facts a permit was issued under, its
