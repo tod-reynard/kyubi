@@ -2481,6 +2481,71 @@ What M6 built is under Done. What is left of the rules in
       answer gives it); what counts as offline, the wait's bounds, which
       polls get a wait, and that the count is not reset, are Q286's.
 
+      Read 2026-12-12 by the verus-specifier (plan task 4S2), for Q140,
+      and not specified: Element X iOS and Android send two texts for a
+      poll's end, alike but for a full stop, each with the poll start's
+      event ID and neither with the top answer
+      ([Q140](docs/open-questions.md#for-the-user) has the files and
+      commits). AT-5's table keeps `The poll has ended.` until the owner
+      answers [Q298](docs/open-questions.md#for-the-user): which text,
+      and whether the event ID belongs in it. Then, for the
+      verus-specifier: `Generated::PollEnd` carries the event ID as
+      text; for the shell: `account/polls.rs` passes it. Q186 needed no
+      spec change: AT-6 is unchanged by it, and the change is
+      `kyubi-media`'s.
+
+      Specified 2026-12-13 by the verus-specifier (plan task 4S2), for
+      Q162: AT-26 to AT-29
+      ([verification.md §17](docs/verification.md#17-attachment-decisions)),
+      in the frozen-spec commit "Freeze the spec change of the saved
+      name's cleaning (AT-26 to AT-29)". `saved_name` keeps its
+      signature; its answer takes thirteen extensions for the shell's,
+      holds no separator, colon, control character or bidirectional
+      control, is no reserved device name of Windows and has at most
+      255 bytes. AT-18 and AT-19 are superseded in part. The body is
+      the old one, so the gate fails on it. Open for the verus-prover:
+      the body, the private helpers `shell_interpreted` and
+      `lemma_tail_not_interpreted`, which still read six extensions,
+      and the eight lemmas, against the frozen spec. Open for the shell:
+      nothing calls `saved_name`, since no "Save as" exists; a call
+      builds in the readings of
+      [Q296](docs/open-questions.md#for-the-user), which the owner has
+      not confirmed (`_` as the replacement, the colon, the embeddings,
+      `_` before a device name, the cut at 240 bytes with an extension
+      of at most 16), while the seven extensions and that the name is
+      cleaned at all rest on the owner's answer. `kyubi-media`'s
+      `tests/saved.rs` holds the old rule's cases, none of which has a
+      character the cleaning changes. Open, by neither Verus role
+      (D77): the test that does not come from the specification, as the
+      row in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      names it.
+
+      Specified 2026-12-12 by the verus-specifier (plan task 4S2), for
+      Q187: AT-24 and AT-25
+      ([verification.md §17](docs/verification.md#17-attachment-decisions)),
+      `jpeg_benign` and `found_places` in the new `attachment::found`,
+      in the frozen-spec commit "Freeze the spec change of which parts of
+      an image are findings (AT-24, AT-25)". A JPEG's JFIF header without
+      a thumbnail is the one benign part; the findings are the parts a
+      strip leaves out but for the first benign one, and the keep list
+      over its own output finds nothing. Both functions are stubs.
+      Open for the verus-prover: the two bodies and the six lemmas,
+      against the frozen spec. Open for the shell (`kyubi-media`): ask
+      `jpeg_benign` for each JPEG segment and `found_places` for the
+      findings among an image's parts, in both parses, and run
+      `kept_places` over the re-encoder's output. A call builds in the
+      readings of [Q297](docs/open-questions.md#for-the-user), which the
+      owner has not confirmed: that the JFIF header alone is benign,
+      whatever its version and density; that only the first passes; and
+      that none passes after the end. Running the JPEG keep list over
+      the re-encoder's JPEG rests on the owner's answer and on no
+      reading; running a list over the re-encoder's other output (PNG,
+      or lossless WebP since D85) is not answered. Open, by neither Verus role (D77): the test that does
+      not come from the specification, as the row in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      names it.
+
 - [ ] The owner's answer to Q146 in the core and the shell
       ([D81](docs/architecture.md#decision-records)). Spec change for
       the verus-specifier, then the verus-prover (D71, D77): RL-15's
@@ -4254,10 +4319,23 @@ What is left:
       rejected every planned mutant (ledger entry "Workspace and layout
       tree (an open that leaves focus)").
 
+      Changed on 2026-12-12 by the verus-specifier (plan task 4S2) for
+      D79: LT-52, in the commit "Freeze the spec change of a background
+      open's profile (LT-52)". `open_background(facts, homes)` takes no
+      profile and asks the workspace's own (LT-48), like the other
+      checked edits. The body changed in one token and the specifier's
+      focused run of `layout::background` gave 16 verified and 0
+      errors; the planned mutants (ledger entry "Workspace and layout
+      tree (a background open reads the workspace's profile)") are not
+      run. Open for the verus-prover: confirm the gate on `kyubi-core`
+      for this module and record it.
+
       Open for the shell (plan task 12B): an arriving verification
-      request asks `open_background` with the registry's rows and the
-      window's profile, which no call of `kyubi-ui` passes yet (the item
-      on profiles above), and leaves the notice on a refusal.
+      request asks `open_background` with the registry's rows, which no
+      call of `kyubi-ui` passes yet (the item on profiles above), and
+      leaves the notice on a refusal. The workspace is made with its
+      window's profile (LT-48); the call hands none. No unconfirmed
+      reading is built in by the call beyond those Q251 confirmed.
 
       Open, by neither Verus role
       ([D77](docs/architecture.md#decision-records)): the independent

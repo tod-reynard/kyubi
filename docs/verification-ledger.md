@@ -20170,3 +20170,309 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   file is being changed on another branch for AT-24 to AT-31 and was
   left alone. `kyubi-core`'s `fmt.rs` changed in one line, the `Debug`
   arm of `Encoding`.
+
+### 2026-12-12, Workspace and layout tree (a background open reads the workspace's profile), not verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  in `kyubi-core::layout::background`. Attempted: LT-52, a background
+  open asks the workspace's own profile (LT-48) and takes none, for the
+  owner's answer to Q195 (D79). It supersedes LT-47 in part: the
+  `window` argument of `open_background`, `background_plan`,
+  `background_contract` and two lemmas is gone, and each reads the
+  workspace's `profile`. Specified and frozen. Every other clause of
+  LT-47 keeps its statement.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-fable-5-2`, as the verus-specifier (D71)
+  in a T3 Code child task (Claude Code harness) in a git worktree of its
+  own, one session for the five items of plan task 4S2. The task was
+  delegated, so the agent definition's `xhigh` did not apply: the
+  harness's reasoning-effort setting was 10. No switch of model. The
+  harness's advisor tool, a reviewer model whose ID the session does not
+  show, was called once before anything was written; for this item it
+  asked for a new property number and for the table rows and the TODO
+  item to follow. No verus-prover has worked on this.
+- **Size**: 127 lines added and 34 removed in `layout/background.rs` by
+  `git diff --numstat`. One token of an exec body changed
+  (`admits(homes, self.profile, …)` for `admits(homes, window, …)`), as
+  `open_within`'s did with LT-48, and one name left an import line. The
+  rest is specification: one spec function
+  (`is_background_other_profile`), two `ensures` clauses, the restated
+  conclusion of one lemma, and two new lemmas of 74 lines whose bodies
+  are empty.
+- **Effort**: the first of the session's five items, written as one edit
+  script and a few edits in about ten minutes by the session's clock.
+  One focused run of `layout::background`
+  (`cargo verus focus -p kyubi-core -- --verify-only-module layout::background`,
+  about four minutes with the first build of the worktree's
+  `target/quick`): 16 verified, 0 errors. No run failed. The gate with
+  `--no-cheating` was not run at this commit; it was run once on the
+  task's last tree, and that commit's message has its count.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: the rule is `background_plan`'s first case,
+  which now reads `w.profile`. It is stated again by two literal clauses
+  of `open_background`'s `ensures` that do not go through the plan (the
+  profile is unchanged; the answer is `OtherProfile` exactly when
+  `spec_admits(homes, old(self).profile, facts.accounts)` is false), by
+  `lemma_lt52_a_background_open_asks_the_workspaces_own_profile` (the
+  plan against `spec_admits`, and two workspaces that differ in their
+  profile alone), by `lemma_lt52_which_workspace_refuses_in_values` (two
+  accounts at home in two profiles, through `background_contract`), and
+  by the restated
+  `lemma_lt47_a_background_open_keeps_a_window_to_its_profile`.
+- **Mutants**: planned by the specifier, not run by the prover (D84).
+  Slips, each a change to the exec body alone: (1) the body does not ask
+  `admits` at all; (2) it asks after the start-panel refusal, so a start
+  panel's facts of another profile's account answer `StartPanel`; (3) it
+  asks only when the context is not open; (4) it writes another profile
+  into `self.profile`. Misreadings, applied to `background_plan` and the
+  body together: (5) the plan reads a profile from the facts' own
+  account's home row, so every account with a row is admitted, which the
+  literal clause on `OtherProfile` and the lemma in values must reject;
+  (6) the plan admits when any row names the workspace's profile, which
+  the lemma in values must reject for account `a` in a workspace of
+  profile `q`. Run so far: none.
+- **Second check**: none yet. `kyubi-ui`'s test of a background open is
+  an open item of [TODO.md](../TODO.md) ("An open that leaves focus
+  where it is"), for neither Verus role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: not reviewed by a person. The owner's answer (D79)
+  names the rule; the specifier's report quotes the changed `ensures`.
+- **Upgrade breakage**: none.
+- **Left unverified**: nothing new. Nothing calls `open_background` yet.
+- **Notes**: no reading was made and no question filed. The item is
+  called "not verified" because the gate was not run at its commit, not
+  because an obligation is known to fail.
+
+### 2026-12-12, Attachment decisions (which parts are findings), not verified
+
+- **Component and properties**:
+  [17. Attachment decisions](verification.md#17-attachment-decisions),
+  in the new `kyubi-core::attachment::found`. Attempted: AT-24 (a JPEG's
+  JFIF header without a thumbnail is the one benign part) and AT-25 (the
+  findings among an image's parts are those a strip leaves out, but for
+  the first benign one; the keep list over its own output finds
+  nothing), for the owner's answer to Q187 (D80). Specified and frozen;
+  not proved. AT-11 to AT-15 keep their statements and their functions:
+  the keep lists are as they were.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-fable-5-2`, as the verus-specifier
+  (D71); the same session as the entry "Workspace and layout tree (a
+  background open reads the workspace's profile)" of this date, with the
+  same setting (reasoning effort 10, the task being delegated) and the
+  same single call of the harness's advisor tool before anything was
+  written. For this item the advisor asked that benign be judged by a
+  part's content and exact length and not by its marker, that benign not
+  mean kept, that a rule say how many benign parts and where, and that
+  `image`'s encoder be read for what it writes. No switch of model. No
+  verus-prover has worked on this.
+- **Size**: `attachment/found.rs`, 450 lines, new, and two lines of
+  `attachment.rs` (the module and its two public names). Seven spec
+  functions, two exec signatures with stub bodies of two lines each, and
+  six lemmas with empty bodies; about 150 of the lines are the byte
+  lists of the lemma in values.
+- **Effort**: written in the same session as two files' worth of edits;
+  the clock gives 11 minutes from the start of the session's first
+  focused run to the end of this module's second. Two focused runs of
+  `attachment::found`. The first stopped before verification: a trigger
+  of `found_places`'s second statement held a closure (`map_values`),
+  which Verus refuses ("triggers cannot contain
+  `let`/`forall`/`exists`/`lambda`/`choose`"); the clause was rewritten
+  over `found@[k]`. The second, 69 seconds: 2 verified, 7 errors, 12
+  error lines, all "postcondition not satisfied" and none of names or
+  types. The seven are the two stubs and five lemmas with empty bodies
+  (`lemma_at24_a_benign_segment_is_dropped`,
+  `lemma_at25_which_parts_are_findings`,
+  `lemma_at25_findings_and_what_a_strip_writes`,
+  `lemma_at25_the_keep_list_over_its_own_output_finds_nothing`,
+  `lemma_at25_findings_in_values`).
+  `lemma_at24_the_benign_header_in_values` verified with an empty body.
+  The gate with `--no-cheating` was not run at this commit; it was run
+  once on the task's last tree, and that commit's message has its count.
+- **Exec bugs a failed proof exposed**: none. There is no exec code yet:
+  the stubs answer `false` and an empty list.
+- **Second statements**: AT-24 is `spec_jpeg_benign`. It is stated again
+  in `jpeg_benign`'s `ensures` with the nine bytes written out and with
+  "a benign segment is dropped", by
+  `lemma_at24_the_benign_header_in_values` (eight segments, two of them
+  benign) and by `lemma_at24_a_benign_segment_is_dropped`. AT-25 is
+  `spec_found_places` over `spec_is_found`. It is stated again in
+  `found_places`'s `ensures` part by part over the two slices, with no
+  specification function, and with the bound and the order; by
+  `lemma_at25_which_parts_are_findings`; by
+  `lemma_at25_findings_and_what_a_strip_writes`, which ties it to
+  AT-15's `spec_kept_places`; by
+  `lemma_at25_the_keep_list_over_its_own_output_finds_nothing`; and by
+  `lemma_at25_findings_in_values`, six lists with their answers.
+- **Mutants**: planned by the specifier, not run by the prover (D84).
+  Slips, each a change to an exec body alone: (1) `jpeg_benign` does not
+  compare the length, so a header with a thumbnail passes; (2) it
+  compares four bytes of `JFIF` and not the zero byte; (3) it does not
+  read the last two bytes; (4) it takes marker `0xE1`; (5)
+  `found_places` passes every flagged part and not the first alone; (6)
+  it passes a flagged part after the end; (7) it stops at the end and
+  does not list what follows; (8) it lists a kept part that stands after
+  a dropped one; (9) it reads a flag beyond the list of flags.
+  Misreadings, each applied to the spec function and the body together:
+  (10) benign is any APP0 segment that begins with `JFIF`, which the
+  thumbnail values of the lemma in values and the literal clause must
+  reject; (11) benign is a JFIF or a JFXX segment, which the JFXX value
+  must reject; (12) the last flagged part passes and not the first,
+  which the second list of `lemma_at25_findings_in_values` must reject;
+  (13) every flagged part passes, which the same list and the "at most
+  one" clause must reject; (14) a part after the end is a finding only
+  when it is dropped, which the fifth list (a kept part after the end)
+  must reject; (15) a benign part is kept, so a strip writes it, which
+  `lemma_at24_a_benign_segment_is_dropped` and the "never both written
+  and a finding" clause must reject. Run so far: none.
+- **Second check**: none yet. The test that does not come from this
+  specification is an open item of [TODO.md](../TODO.md), for neither
+  Verus role (D77): JFIF headers as real encoders write them against
+  `jpeg_benign`, and files of known parts against `found_places`.
+- **Human help**: none.
+- **Unsupported features met**: a closure inside a trigger, as above.
+- **Trusted assumptions added**: none.
+- **Spec review**: not reviewed by a person. Component 17 is on the
+  high-stakes list: the specifier's report quotes the two `ensures` for
+  the owner. The header's layout was read in `image` 0.25.10's
+  `codecs/jpeg/encoder.rs` (`build_jfif_header`) in the registry on
+  2026-12-12, not in the JFIF specification itself. The readings are in
+  verification.md for the owner, as Q297.
+- **Upgrade breakage**: none.
+- **Left unverified**: that `kyubi-media` asks either function, passes
+  `jpeg_benign`'s answers as the flags, reports a finding for each
+  place, and runs the keep list over what the re-encoder wrote. What it
+  reports for a place stays the shell's.
+- **Notes**: no variant was added to `Verdict` or `FindingKind`, which
+  the shell matches on: benign is a second answer about a part, beside
+  its verdict. Nothing calls the two functions, so the stubs change no
+  behaviour; until the shell asks them, a JPEG with stripping off is
+  still asked about for its JFIF header. For the prover:
+  `spec_jpeg_verdict` and `spec_kept_places` are closed in `keep`, and
+  `found`'s proofs reach them through `keep`'s public lemmas
+  `lemma_at11_jpeg_keeps_only_the_coding_segments` and
+  `lemma_at15_nothing_after_the_end_is_written`, whose statements were
+  read for this and not tried.
+
+### 2026-12-13, Attachment decisions (the saved-file name cleaned), not verified
+
+- **Component and properties**:
+  [17. Attachment decisions](verification.md#17-attachment-decisions),
+  in `kyubi-core::attachment::saved`. Attempted: AT-26 (thirteen
+  extensions the shell interprets), AT-27 (separators, the colon and
+  control characters replaced, bidirectional controls removed), AT-28
+  (no reserved device name) and AT-29 (at most 255 bytes, a cut at 240
+  that keeps the extension), for the owner's answer to Q162 (D80). They
+  supersede AT-18 and AT-19 in part. Specified and frozen; not proved.
+  `saved_name` keeps its signature and its three old `ensures` clauses,
+  whose `spec_saved_name` and `spec_shell_interpreted` changed, and
+  gains five.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-fable-5-2`, as the verus-specifier
+  (D71); the same session as the entry "Workspace and layout tree (a
+  background open reads the workspace's profile)" of 2026-12-12, with
+  the same setting (reasoning effort 10, the task being delegated) and
+  the same single call of the harness's advisor tool before anything was
+  written. For this item the advisor asked that the guarantees be stated
+  on the output, that AT-18 be marked superseded in part as well as
+  AT-19, and that Microsoft's page be cited for the device names. No
+  switch of model. No verus-prover has worked on this.
+- **Size**: 529 lines added and 46 removed in `attachment/saved.rs` by
+  `git diff --numstat` before formatting. Seven spec constants and
+  eighteen spec functions are new (`spec_bidi` to `spec_extended`),
+  `spec_shell_interpreted` and `spec_saved_name` changed, `saved_name`
+  has five more `ensures` clauses, two lemmas are restated and six are
+  new with empty bodies. No line of an exec body changed.
+- **Effort**: the same session; the item was written as one edit script
+  and a dozen edits. One focused run of `attachment::saved`, 2 min 3 s
+  by its log: 14 verified, 11 errors, 20 error lines, all "postcondition
+  not satisfied" and none of names or types. Two of the eleven are exec:
+  `saved_name`, whose body is the old rule, and the private
+  `shell_interpreted`, which compares six extensions. Three are old
+  proofs that the changed definitions no longer carry: the private
+  `lemma_tail_not_interpreted` and the two restated lemmas of AT-18 and
+  AT-19. Six are the new lemmas, whose bodies are empty. The gate with
+  `--no-cheating` was not run at this commit; it was run once on the
+  task's last tree, and that commit's message has its count.
+- **Exec bugs a failed proof exposed**: none yet. The exec obligations
+  that fail are the old rule.
+- **Second statements**: the rules are `spec_saved_name` and the
+  functions it reads. They are stated again in `saved_name`'s `ensures`
+  over the answer's own characters and bytes: no separator, colon,
+  control character or bidirectional control, as code points; not blank;
+  the sniffed type's extension; no reserved name; at most 255 bytes. And
+  by lemmas: `lemma_at19_never_a_name_the_shell_interprets` with
+  thirteen byte lists; `lemma_at27_cleaning` (the characters that stay
+  as code points, cleaning as a homomorphism over concatenation, one
+  character alone); `lemma_at27_cleaning_in_values`, six names;
+  `lemma_at28_reserved_names_in_values`, twelve names that are reserved
+  and ten that are not, from Microsoft's page; `lemma_at28_unreserved`;
+  `lemma_at29_the_cut` (the bound, a short name untouched, a prefix and
+  the extension, the longest that fits);
+  `lemma_at29_the_extension_kept`, without the recursion and in four
+  values; and `lemma_at18_the_extension_is_the_sniffed_types` as
+  restated.
+- **Mutants**: planned by the specifier, not run by the prover (D84).
+  Slips, each a change to an exec body alone: (1) the body does not
+  clean, which is the body as it stands; (2) it replaces `/` and not
+  `\`; (3) it removes U+202E alone; (4) it leaves U+007F; (5) it
+  compares device names in upper case only; (6) it does not take the
+  superscript digits; (7) it judges the device name before the cut, so a
+  long name cut to `NUL` passes; (8) the cut drops the extension; (9)
+  the cut counts characters and not bytes; (10) `shell_interpreted`
+  compares six extensions, which is the body as it stands. Misreadings,
+  each applied to the spec functions and the body together: (11) a
+  bidirectional control becomes `_` and is not left out, which the
+  override value of `lemma_at27_cleaning_in_values` must reject; (12)
+  the colon stays, which the literal clause of `saved_name` and the
+  colon value must reject; (13) a device name is judged over the whole
+  name, so `NUL.txt` passes, which the values of AT-28 must reject; (14)
+  the base keeps its trailing spaces, so `CON .txt` passes, which the
+  same values must reject; (15) `COM0` is reserved, which they must
+  reject; (16) the `_` is put after a device name (`CON_`, `NUL.txt_`),
+  which `lemma_at28_unreserved`'s third clause and
+  `!spec_reserved(name@)` must reject; (17) the cut keeps everything
+  from the first full stop, which the `.tar.gz` value of
+  `lemma_at29_the_extension_kept` must reject; (18) the bound is 240
+  characters, which `lemma_at29_the_cut`'s first clause and the 255-byte
+  clause must reject; (19) the list is twelve extensions, one of the
+  seven left out, which the byte lists of the restated AT-19 lemma must
+  reject. Run so far: (1) and (10), which are the frozen spec's failing
+  bodies.
+- **Second check**: none yet. `kyubi-media`'s `tests/saved.rs` (347
+  offered names, 2026-12-07) holds the old rule's cases. The test that
+  does not come from this specification is an open item of
+  [TODO.md](../TODO.md), for neither Verus role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: not reviewed by a person. Component 17 is on the
+  high-stakes list: the specifier's report quotes `saved_name`'s
+  `ensures` for the owner. The device names and the reserved characters
+  were read in Microsoft's "Naming Files, Paths, and Namespaces" on
+  2026-12-12. That the shell interprets each of the seven further
+  extensions was not checked; the list is the owner's. The specifier
+  checked by hand that the clauses can hold together: a name behind `_`
+  has a base that begins with `_`, an appended extension does not change
+  what stands before the first full stop, and 240 bytes, one `_`, a full
+  stop and four bytes are 246. The readings are in verification.md for
+  the owner, as Q296.
+- **Upgrade breakage**: none.
+- **Left unverified**: nothing new. Nothing calls `saved_name`.
+- **Notes**: until the proof lands, `saved_name` answers by the rule of
+  2026-12-07 and the gate on `kyubi-core` fails. The private helpers
+  `shell_interpreted` and `lemma_tail_not_interpreted` keep their
+  statements, which now read thirteen extensions, so the prover extends
+  the first's body and the second's proof. For the body, `vstd` at the
+  pin specifies `str::chars`, `String::push`, `String::pop` and
+  `char::len_utf8`, and has the lemmas `encode_utf8_push` and
+  `encode_utf8_concat` (read in the registry on 2026-12-13, not tried):
+  the specifier expects no trusted addition to be needed.

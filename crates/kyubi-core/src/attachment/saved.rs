@@ -3,7 +3,7 @@
 //! The saved-file name: what the save dialog offers for a file someone sent.
 //!
 //! Component 17 of [verification.md](../../../../docs/verification.md),
-//! properties AT-18 and AT-19. The sender chooses an inbound file's name and
+//! properties AT-18, AT-19 and AT-26 to AT-29. The sender chooses an inbound file's name and
 //! extension, so "Save as" never takes them as given
 //! ([privacy-and-security.md](../../../../docs/privacy-and-security.md#saved-files)).
 //! The operating system decides by a name's extension what a file is, and
@@ -13,7 +13,10 @@
 //! the dialog pre-fills, from the type sniffed from the file's bytes and
 //! the name the sender offered: its extension is the sniffed type's own
 //! where the type is on the allow-list of [`super::MimeKey`], and it never
-//! ends in an extension the shell interprets.
+//! ends in an extension the shell interprets. Since the owner's answer to
+//! Q162 the name is also cleaned: it holds no path separator, colon,
+//! control character or bidirectional control, is no reserved device name
+//! of Windows, and has at most 255 bytes.
 //!
 //! Names are compared as their UTF-8 bytes, ASCII case-insensitively, as
 //! the file systems kyubi runs on compare extensions.
@@ -90,16 +93,64 @@ pub closed spec fn dot_searchconnector_ms() -> Seq<u8> {
     ]
 }
 
-/// AT-19. Whether a name is one the shell interprets: without the dots and
+/// AT-26. The bytes of `.pif`.
+pub closed spec fn dot_pif() -> Seq<u8> {
+    seq![0x2eu8, 0x70u8, 0x69u8, 0x66u8]
+}
+
+/// AT-26. The bytes of `.website`.
+pub closed spec fn dot_website() -> Seq<u8> {
+    seq![0x2eu8, 0x77u8, 0x65u8, 0x62u8, 0x73u8, 0x69u8, 0x74u8, 0x65u8]
+}
+
+/// AT-26. The bytes of `.theme`.
+pub closed spec fn dot_theme() -> Seq<u8> {
+    seq![0x2eu8, 0x74u8, 0x68u8, 0x65u8, 0x6du8, 0x65u8]
+}
+
+/// AT-26. The bytes of `.search-ms`.
+pub closed spec fn dot_search_ms() -> Seq<u8> {
+    seq![0x2eu8, 0x73u8, 0x65u8, 0x61u8, 0x72u8, 0x63u8, 0x68u8, 0x2du8, 0x6du8, 0x73u8]
+}
+
+/// AT-26. The bytes of `.appref-ms`.
+pub closed spec fn dot_appref_ms() -> Seq<u8> {
+    seq![0x2eu8, 0x61u8, 0x70u8, 0x70u8, 0x72u8, 0x65u8, 0x66u8, 0x2du8, 0x6du8, 0x73u8]
+}
+
+/// AT-26. The bytes of `.webloc`.
+pub closed spec fn dot_webloc() -> Seq<u8> {
+    seq![0x2eu8, 0x77u8, 0x65u8, 0x62u8, 0x6cu8, 0x6fu8, 0x63u8]
+}
+
+/// AT-26. The bytes of `.inetloc`.
+pub closed spec fn dot_inetloc() -> Seq<u8> {
+    seq![0x2eu8, 0x69u8, 0x6eu8, 0x65u8, 0x74u8, 0x6cu8, 0x6fu8, 0x63u8]
+}
+
+/// AT-19, AT-26. Whether a name is one the shell interprets: without the dots and
 /// spaces it ends in, it ends, in any ASCII case, in `.lnk`, `.url`,
-/// `.library-ms`, `.searchconnector-ms`, `.scf` or `.desktop`.
+/// `.library-ms`, `.searchconnector-ms`, `.scf` or `.desktop` (AT-19), or in
+/// `.pif`, `.website`, `.theme`, `.search-ms`, `.appref-ms`, `.webloc` or
+/// `.inetloc` (AT-26, since the owner's answer to Q162).
 pub closed spec fn spec_shell_interpreted(name: Seq<u8>) -> bool {
     let trimmed = spec_trimmed(name);
     ends_folded(trimmed, dot_lnk()) || ends_folded(trimmed, dot_url()) || ends_folded(
         trimmed,
         dot_library_ms(),
     ) || ends_folded(trimmed, dot_searchconnector_ms()) || ends_folded(trimmed, dot_scf())
-        || ends_folded(trimmed, dot_desktop())
+        || ends_folded(trimmed, dot_desktop()) || spec_shell_interpreted_more(trimmed)
+}
+
+/// AT-26. Whether a name that ends in no dot and no space ends, in any
+/// ASCII case, in one of the seven extensions the owner's answer to Q162
+/// added.
+pub closed spec fn spec_shell_interpreted_more(trimmed: Seq<u8>) -> bool {
+    ends_folded(trimmed, dot_pif()) || ends_folded(trimmed, dot_website()) || ends_folded(
+        trimmed,
+        dot_theme(),
+    ) || ends_folded(trimmed, dot_search_ms()) || ends_folded(trimmed, dot_appref_ms())
+        || ends_folded(trimmed, dot_webloc()) || ends_folded(trimmed, dot_inetloc())
 }
 
 /// AT-18. A full stop and the extension of a type on the allow-list, as
@@ -108,30 +159,248 @@ pub closed spec fn spec_dot_extension(mime: MimeKey) -> Seq<u8> {
     vstd::utf8::encode_utf8(seq!['.'] + spec_extension(mime))
 }
 
-/// AT-18, AT-19. The name the save dialog pre-fills. An offered name that
-/// is empty once its trailing dots and spaces are gone gives the neutral
-/// name of the sniffed type (AT-1). For a type on the allow-list the name
-/// is the offered one when that already ends in the type's extension, and
-/// the offered one with a full stop and the extension appended otherwise.
-/// For any other type it is the offered name, with `.bin` appended when the
-/// shell would interpret it.
+/// AT-27. Whether a character is a bidirectional override, embedding or
+/// isolate control: U+202A to U+202E and U+2066 to U+2069. A name that
+/// holds one can be drawn in another order than it is stored in, so that
+/// `gpj.exe` behind a right-to-left override reads as ending in `.jpg`.
+pub closed spec fn spec_bidi(c: char) -> bool {
+    (0x202a <= c as u32 <= 0x202e) || (0x2066 <= c as u32 <= 0x2069)
+}
+
+/// AT-27. Whether a character is replaced in a saved name: a path
+/// separator (`/`, `\`), the colon, which separates a drive and a stream
+/// from a name on Windows, and the control characters, U+0000 to U+001F
+/// and U+007F to U+009F.
+pub closed spec fn spec_replaced(c: char) -> bool {
+    c == '/' || c == '\\' || c == ':' || (c as u32) < 0x20 || (0x7f <= c as u32 <= 0x9f)
+}
+
+/// AT-27. Whether a character stays in a saved name as it is: it is neither
+/// removed nor replaced.
+pub closed spec fn spec_plain(c: char) -> bool {
+    !spec_bidi(c) && !spec_replaced(c)
+}
+
+/// AT-27. A name cleaned, character by character and in order: a
+/// bidirectional control is left out, a separator or a control character
+/// becomes `_`, and every other character stays.
+pub closed spec fn spec_cleaned(name: Seq<char>) -> Seq<char>
+    decreases name.len(),
+{
+    if name.len() == 0 {
+        name
+    } else {
+        let before = spec_cleaned(name.drop_last());
+        let c = name.last();
+        if spec_bidi(c) {
+            before
+        } else if spec_replaced(c) {
+            before.push('_')
+        } else {
+            before.push(c)
+        }
+    }
+}
+
+/// The place of the last full stop of a name, if it has one.
+pub closed spec fn spec_last_dot(name: Seq<char>) -> Option<int>
+    decreases name.len(),
+{
+    if name.len() == 0 {
+        None
+    } else if name.last() == '.' {
+        Some(name.len() - 1)
+    } else {
+        spec_last_dot(name.drop_last())
+    }
+}
+
+/// AT-29. The extension a cut keeps: the name from its last full stop on,
+/// when that full stop is not the name's first character and the extension
+/// with its full stop has at most 16 bytes. A name without a full stop, a
+/// name that only begins with one, and a name whose last full stop is
+/// followed by more than that have no extension that is kept.
+pub closed spec fn spec_kept_extension(name: Seq<char>) -> Seq<char> {
+    match spec_last_dot(name) {
+        Some(at) => {
+            let extension = name.subrange(at, name.len() as int);
+            if at > 0 && vstd::utf8::encode_utf8(extension).len() <= 16 {
+                extension
+            } else {
+                Seq::empty()
+            }
+        },
+        None => Seq::empty(),
+    }
+}
+
+/// AT-29. The longest beginning of `stem` whose UTF-8 form has at most
+/// `budget` bytes. It ends between two characters, never inside one.
+pub closed spec fn spec_fitted(stem: Seq<char>, budget: int) -> Seq<char>
+    decreases stem.len(),
+{
+    if stem.len() == 0 || vstd::utf8::encode_utf8(stem).len() <= budget {
+        stem
+    } else {
+        spec_fitted(stem.drop_last(), budget)
+    }
+}
+
+/// AT-29. The number of UTF-8 bytes an offered name is cut to. What the
+/// rules then add (one `_`, a full stop and an extension of at most four
+/// bytes) keeps the saved name within 255 bytes, the longest name of the
+/// file systems kyubi runs on.
+pub open spec fn spec_cut_bytes() -> int {
+    240
+}
+
+/// AT-29. A name cut to at most 240 bytes of UTF-8. A name that is short
+/// enough is itself. A longer one keeps its extension (`spec_kept_extension`)
+/// and as much of what stands before it as fits.
+pub closed spec fn spec_cut(name: Seq<char>) -> Seq<char> {
+    if vstd::utf8::encode_utf8(name).len() <= spec_cut_bytes() {
+        name
+    } else {
+        let extension = spec_kept_extension(name);
+        spec_fitted(
+            name.subrange(0, name.len() - extension.len()),
+            spec_cut_bytes() - vstd::utf8::encode_utf8(extension).len(),
+        ) + extension
+    }
+}
+
+/// The beginning of a name up to its first full stop, or all of it.
+pub closed spec fn spec_until_dot(name: Seq<char>) -> Seq<char>
+    decreases name.len(),
+{
+    if name.len() == 0 || name[0] == '.' {
+        Seq::empty()
+    } else {
+        seq![name[0]] + spec_until_dot(name.drop_first())
+    }
+}
+
+/// A name without the spaces it ends in.
+pub closed spec fn spec_without_end_spaces(name: Seq<char>) -> Seq<char>
+    decreases name.len(),
+{
+    if name.len() > 0 && name.last() == ' ' {
+        spec_without_end_spaces(name.drop_last())
+    } else {
+        name
+    }
+}
+
+/// AT-28. The part of a name Windows reads a device from: what stands
+/// before the first full stop, without the spaces that end it.
+pub closed spec fn spec_base(name: Seq<char>) -> Seq<char> {
+    spec_without_end_spaces(spec_until_dot(name))
+}
+
+/// Whether `c` is the ASCII letter given in its two cases.
+pub closed spec fn spec_letter(c: char, lower: char, upper: char) -> bool {
+    c == lower || c == upper
+}
+
+/// AT-28. Whether a character numbers a serial or a parallel port: the
+/// digits `1` to `9`, and the superscript digits one, two and three
+/// (U+00B9, U+00B2, U+00B3), which Windows reads as digits there.
+pub closed spec fn spec_port_digit(c: char) -> bool {
+    (0x31 <= c as u32 <= 0x39) || c as u32 == 0xb9 || c as u32 == 0xb2 || c as u32 == 0xb3
+}
+
+/// AT-28. Whether a name is a reserved device name of Windows, with or
+/// without an extension: its base is `CON`, `PRN`, `AUX` or `NUL`, or `COM`
+/// or `LPT` and one port digit, in any ASCII case.
+pub closed spec fn spec_reserved(name: Seq<char>) -> bool {
+    let base = spec_base(name);
+    ||| {
+        &&& base.len() == 3
+        &&& {
+            ||| (spec_letter(base[0], 'c', 'C') && spec_letter(base[1], 'o', 'O') && spec_letter(
+                base[2],
+                'n',
+                'N',
+            ))
+            ||| (spec_letter(base[0], 'p', 'P') && spec_letter(base[1], 'r', 'R') && spec_letter(
+                base[2],
+                'n',
+                'N',
+            ))
+            ||| (spec_letter(base[0], 'a', 'A') && spec_letter(base[1], 'u', 'U') && spec_letter(
+                base[2],
+                'x',
+                'X',
+            ))
+            ||| (spec_letter(base[0], 'n', 'N') && spec_letter(base[1], 'u', 'U') && spec_letter(
+                base[2],
+                'l',
+                'L',
+            ))
+        }
+    }
+    ||| {
+        &&& base.len() == 4
+        &&& spec_port_digit(base[3])
+        &&& {
+            ||| (spec_letter(base[0], 'c', 'C') && spec_letter(base[1], 'o', 'O') && spec_letter(
+                base[2],
+                'm',
+                'M',
+            ))
+            ||| (spec_letter(base[0], 'l', 'L') && spec_letter(base[1], 'p', 'P') && spec_letter(
+                base[2],
+                't',
+                'T',
+            ))
+        }
+    }
+}
+
+/// AT-28. A name that is no reserved device name: the name itself, or the
+/// name behind a `_` when it is one.
+pub closed spec fn spec_unreserved(name: Seq<char>) -> Seq<char> {
+    if spec_reserved(name) {
+        seq!['_'] + name
+    } else {
+        name
+    }
+}
+
+/// AT-18, AT-19. A name with the sniffed type's extension. For a type on
+/// the allow-list it is the name when that already ends in the type's
+/// extension, and the name with a full stop and the extension appended
+/// otherwise. For any other type it is the name, with `.bin` appended when
+/// the shell would interpret it.
+pub closed spec fn spec_extended(sniffed: Sniffed, name: Seq<char>) -> Seq<char> {
+    let bytes = vstd::utf8::encode_utf8(name);
+    match sniffed.mime {
+        Some(mime) => if ends_folded(bytes, spec_dot_extension(mime)) {
+            name
+        } else {
+            (name + seq!['.']) + spec_extension(mime)
+        },
+        None => if spec_shell_interpreted(bytes) {
+            name + ".bin"@
+        } else {
+            name
+        },
+    }
+}
+
+/// AT-18, AT-19 and AT-26 to AT-29. The name the save dialog pre-fills, in
+/// this order. The offered name is cleaned (AT-27) and cut (AT-29). A name
+/// that is then empty once its trailing dots and spaces are gone gives the
+/// neutral name of the sniffed type (AT-1). Any other is kept from being a
+/// reserved device name (AT-28) and gets the sniffed type's extension
+/// (AT-18), or `.bin` when it has no entry and the shell would interpret
+/// the name (AT-19, AT-26).
 pub closed spec fn spec_saved_name(sniffed: Sniffed, offered: Seq<char>) -> Seq<char> {
-    let bytes = vstd::utf8::encode_utf8(offered);
-    if spec_trimmed(bytes).len() == 0 {
+    let cut = spec_cut(spec_cleaned(offered));
+    if spec_trimmed(vstd::utf8::encode_utf8(cut)).len() == 0 {
         spec_neutral(sniffed)
     } else {
-        match sniffed.mime {
-            Some(mime) => if ends_folded(bytes, spec_dot_extension(mime)) {
-                offered
-            } else {
-                (offered + seq!['.']) + spec_extension(mime)
-            },
-            None => if spec_shell_interpreted(bytes) {
-                offered + ".bin"@
-            } else {
-                offered
-            },
-        }
+        spec_extended(sniffed, spec_unreserved(cut))
     }
 }
 
@@ -216,12 +485,51 @@ fn shell_interpreted(name: &[u8]) -> (r: bool)
 ///   `.searchconnector-ms`, `.scf` or `.desktop`, in any ASCII case and
 ///   whatever dots and spaces follow, gets `.bin` appended; any other is
 ///   offered as it is.
+/// - AT-26 (since the owner's answer to Q162): the shell also interprets
+///   `.pif`, `.website`, `.theme`, `.search-ms`, `.appref-ms`, `.webloc` and
+///   `.inetloc`, thirteen extensions in all.
+/// - AT-27: the name holds no path separator, no colon, no control
+///   character and no bidirectional override, embedding or isolate: each
+///   separator, colon and control character of the offered name is replaced
+///   by `_`, and each bidirectional control is left out. This supersedes
+///   AT-18's "nothing is taken away from the offered name".
+/// - AT-28: the name is no reserved device name of Windows (`CON`, `PRN`,
+///   `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`, with or without an
+///   extension): such a name gets a `_` before it.
+/// - AT-29: the name has at most 255 bytes of UTF-8. An offered name of
+///   more than 240 is cut between two characters and keeps its extension.
 /// - AT-8: no precondition, no panic.
 pub fn saved_name(sniffed: Sniffed, offered: &str) -> (name: String)
     ensures
         name@ == spec_saved_name(sniffed, offered@),
         !spec_shell_interpreted(vstd::utf8::encode_utf8(name@)),
         name@.len() > 0,
+        // What follows is said of the answer itself, whatever was offered
+        // and without the rule's own functions where a literal says it.
+        // The name is not blank.
+        spec_trimmed(vstd::utf8::encode_utf8(name@)).len() > 0,
+        // AT-18. It ends in the sniffed type's extension.
+        sniffed.mime matches Some(mime) ==> ends_folded(
+            vstd::utf8::encode_utf8(name@),
+            spec_dot_extension(mime),
+        ),
+        // AT-27. No separator, no colon, no control character, no
+        // bidirectional control.
+        forall|k: int|
+            0 <= k < name@.len() ==> {
+                let c = #[trigger] name@[k];
+                &&& c != '/'
+                &&& c != '\\'
+                &&& c != ':'
+                &&& c as u32 >= 0x20
+                &&& !(0x7f <= c as u32 <= 0x9f)
+                &&& !(0x202a <= c as u32 <= 0x202e)
+                &&& !(0x2066 <= c as u32 <= 0x2069)
+            },
+        // AT-28. No reserved device name.
+        !spec_reserved(name@),
+        // AT-29. Within the longest name the file systems allow.
+        vstd::utf8::encode_utf8(name@).len() <= 255,
 {
     proof {
         lemma_at19_never_a_name_the_shell_interprets(sniffed, offered@);
@@ -259,29 +567,39 @@ pub fn saved_name(sniffed: Sniffed, offered: &str) -> (name: String)
     }
 }
 
-/// AT-18. The saved name keeps the offered one and ends in the sniffed
-/// type's extension. For a type on the allow-list and an offered name that
-/// is not blank, the name is the offered name or the offered name with a
-/// full stop and the extension, and either way its bytes end in the
-/// extension. A blank offered name gives the neutral name.
+/// AT-18, as it stands since AT-27 to AT-29. The saved name keeps the name
+/// that was cleaned, cut and kept from being a device name, and ends in
+/// the sniffed type's extension. With `kept` that name: when it is not
+/// blank, the saved name begins with it and is `kept`, `kept` with a full
+/// stop and the type's extension, or, for a type without an entry, `kept`
+/// with `.bin`; and for a type on the allow-list its bytes end in the
+/// extension either way. A name that is blank once cleaned and cut gives
+/// the neutral name. And nothing is taken away from an offered name that
+/// needs no cleaning: one whose every character is plain, that is no
+/// device name and has at most 240 bytes is the beginning of its saved
+/// name, as AT-18 had it for every name before 2026-12-12.
 pub proof fn lemma_at18_the_extension_is_the_sniffed_types(sniffed: Sniffed, offered: Seq<char>)
     ensures
-        spec_trimmed(vstd::utf8::encode_utf8(offered)).len() == 0 ==> spec_saved_name(
-            sniffed,
-            offered,
-        ) == spec_neutral(sniffed),
-        spec_trimmed(vstd::utf8::encode_utf8(offered)).len() > 0 ==> offered.is_prefix_of(
+        ({
+            let cut = spec_cut(spec_cleaned(offered));
+            let kept = spec_unreserved(cut);
+            let saved = spec_saved_name(sniffed, offered);
+            let blank = spec_trimmed(vstd::utf8::encode_utf8(cut)).len() == 0;
+            &&& blank ==> saved == spec_neutral(sniffed)
+            &&& !blank ==> kept.is_prefix_of(saved)
+            &&& sniffed.mime matches Some(mime) ==> ends_folded(
+                vstd::utf8::encode_utf8(saved),
+                spec_dot_extension(mime),
+            )
+            &&& !blank ==> (sniffed.mime matches Some(mime) ==> saved == kept || saved == (kept
+                + seq!['.']) + spec_extension(mime))
+            &&& !blank && sniffed.mime is None ==> saved == kept || saved == kept + ".bin"@
+        }),
+        (forall|k: int| 0 <= k < offered.len() ==> spec_plain(#[trigger] offered[k]))
+            && !spec_reserved(offered) && vstd::utf8::encode_utf8(offered).len() <= 240
+            && spec_trimmed(vstd::utf8::encode_utf8(offered)).len() > 0 ==> offered.is_prefix_of(
             spec_saved_name(sniffed, offered),
         ),
-        spec_trimmed(vstd::utf8::encode_utf8(offered)).len() > 0 ==> (sniffed.mime matches Some(
-            mime,
-        ) ==> ends_folded(
-            vstd::utf8::encode_utf8(spec_saved_name(sniffed, offered)),
-            spec_dot_extension(mime),
-        )),
-        spec_trimmed(vstd::utf8::encode_utf8(offered)).len() > 0 && sniffed.mime is None
-            ==> spec_saved_name(sniffed, offered) == offered || spec_saved_name(sniffed, offered)
-            == offered + ".bin"@,
 {
     let bytes = vstd::utf8::encode_utf8(offered);
     let saved = spec_saved_name(sniffed, offered);
@@ -330,6 +648,13 @@ pub proof fn lemma_at19_never_a_name_the_shell_interprets(sniffed: Sniffed, offe
             b'm',
             b's',
         ],
+        dot_pif() == seq![b'.', b'p', b'i', b'f'],
+        dot_website() == seq![b'.', b'w', b'e', b'b', b's', b'i', b't', b'e'],
+        dot_theme() == seq![b'.', b't', b'h', b'e', b'm', b'e'],
+        dot_search_ms() == seq![b'.', b's', b'e', b'a', b'r', b'c', b'h', b'-', b'm', b's'],
+        dot_appref_ms() == seq![b'.', b'a', b'p', b'p', b'r', b'e', b'f', b'-', b'm', b's'],
+        dot_webloc() == seq![b'.', b'w', b'e', b'b', b'l', b'o', b'c'],
+        dot_inetloc() == seq![b'.', b'i', b'n', b'e', b't', b'l', b'o', b'c'],
         forall|name: Seq<u8>| #[trigger]
             spec_shell_interpreted(name) <==> ends_folded(spec_trimmed(name), dot_lnk())
                 || ends_folded(spec_trimmed(name), dot_url()) || ends_folded(
@@ -338,7 +663,19 @@ pub proof fn lemma_at19_never_a_name_the_shell_interprets(sniffed: Sniffed, offe
             ) || ends_folded(spec_trimmed(name), dot_searchconnector_ms()) || ends_folded(
                 spec_trimmed(name),
                 dot_scf(),
-            ) || ends_folded(spec_trimmed(name), dot_desktop()),
+            ) || ends_folded(spec_trimmed(name), dot_desktop()) || ends_folded(
+                spec_trimmed(name),
+                dot_pif(),
+            ) || ends_folded(spec_trimmed(name), dot_website()) || ends_folded(
+                spec_trimmed(name),
+                dot_theme(),
+            ) || ends_folded(spec_trimmed(name), dot_search_ms()) || ends_folded(
+                spec_trimmed(name),
+                dot_appref_ms(),
+            ) || ends_folded(spec_trimmed(name), dot_webloc()) || ends_folded(
+                spec_trimmed(name),
+                dot_inetloc(),
+            ),
 {
     let bytes = vstd::utf8::encode_utf8(offered);
     if spec_trimmed(bytes).len() == 0 {
@@ -532,6 +869,152 @@ proof fn lemma_neutral_not_interpreted(sniffed: Sniffed)
             );
         },
     }
+}
+
+/// AT-27. Cleaning, said without `spec_cleaned`'s recursion. Which
+/// characters stay is a list of code points. A cleaned name holds only
+/// characters that stay, is never longer than the name, and is the name
+/// when that held only such characters. Cleaning goes character by
+/// character: two names cleaned and joined are the joined names cleaned,
+/// and one character alone is left out, replaced by `_` or kept.
+pub proof fn lemma_at27_cleaning(a: Seq<char>, b: Seq<char>, c: char)
+    ensures
+        spec_plain(c) <==> {
+            &&& c != '/'
+            &&& c != '\\'
+            &&& c != ':'
+            &&& c as u32 >= 0x20
+            &&& !(0x7f <= c as u32 <= 0x9f)
+            &&& !(0x202a <= c as u32 <= 0x202e)
+            &&& !(0x2066 <= c as u32 <= 0x2069)
+        },
+        forall|k: int| 0 <= k < spec_cleaned(a).len() ==> spec_plain(#[trigger] spec_cleaned(a)[k]),
+        spec_cleaned(a).len() <= a.len(),
+        (forall|k: int| 0 <= k < a.len() ==> spec_plain(#[trigger] a[k])) ==> spec_cleaned(a) == a,
+        spec_cleaned(a + b) == spec_cleaned(a) + spec_cleaned(b),
+        (0x202a <= c as u32 <= 0x202e) || (0x2066 <= c as u32 <= 0x2069) ==> spec_cleaned(seq![c])
+            == Seq::<char>::empty(),
+        c == '/' || c == '\\' || c == ':' || (c as u32) < 0x20 || (0x7f <= c as u32 <= 0x9f)
+            ==> spec_cleaned(seq![c]) == seq!['_'],
+        spec_plain(c) ==> spec_cleaned(seq![c]) == seq![c],
+{
+}
+
+/// AT-27 in values. A path loses its separators, a stream name its colon, a
+/// line break and a delete character become `_`, a name written behind a
+/// right-to-left override is read in the order it is stored in, and a
+/// left-to-right mark, which reorders nothing by itself, stays.
+pub proof fn lemma_at27_cleaning_in_values()
+    ensures
+        spec_cleaned(seq!['.', '.', '/', 'a', '\\', 'b']) == seq!['.', '.', '_', 'a', '_', 'b'],
+        spec_cleaned(seq!['a', ':', 'b']) == seq!['a', '_', 'b'],
+        spec_cleaned(seq!['a', '\n', 'b', '\u{7f}', '\u{85}']) == seq!['a', '_', 'b', '_', '_'],
+        spec_cleaned(seq!['g', 'p', 'j', '\u{202e}', 'e', 'x', 'e']) == seq![
+            'g',
+            'p',
+            'j',
+            'e',
+            'x',
+            'e',
+        ],
+        spec_cleaned(seq!['\u{202a}', 'a', '\u{202c}', '\u{2066}', 'b', '\u{2069}']) == seq![
+            'a',
+            'b',
+        ],
+        spec_cleaned(seq!['a', '\u{200e}', ' ', '?', 'b']) == seq!['a', '\u{200e}', ' ', '?', 'b'],
+{
+}
+
+/// AT-28 in values. The names Microsoft's "Naming Files, Paths, and
+/// Namespaces" reserves are device names in any ASCII case, with an
+/// extension or several and with spaces before the full stop; `COM0`,
+/// `COM10`, a longer word and a name behind `_` are not.
+pub proof fn lemma_at28_reserved_names_in_values()
+    ensures
+        spec_reserved(seq!['C', 'O', 'N']),
+        spec_reserved(seq!['p', 'r', 'n']),
+        spec_reserved(seq!['A', 'u', 'x']),
+        spec_reserved(seq!['n', 'u', 'l', '.', 't', 'x', 't']),
+        spec_reserved(seq!['N', 'U', 'L', '.', 't', 'a', 'r', '.', 'g', 'z']),
+        spec_reserved(seq!['C', 'O', 'M', '1']),
+        spec_reserved(seq!['c', 'o', 'm', '9', '.', 'p', 'n', 'g']),
+        spec_reserved(seq!['L', 'p', 't', '5']),
+        spec_reserved(seq!['C', 'O', 'M', '\u{b9}']),
+        spec_reserved(seq!['L', 'P', 'T', '\u{b3}']),
+        spec_reserved(seq!['C', 'O', 'N', ' ', '.', 't', 'x', 't']),
+        spec_reserved(seq!['A', 'U', 'X', ' ', ' ']),
+        !spec_reserved(seq!['C', 'O', 'M', '0']),
+        !spec_reserved(seq!['C', 'O', 'M', '1', '0']),
+        !spec_reserved(seq!['C', 'O', 'M']),
+        !spec_reserved(seq!['C', 'O', 'N', '1']),
+        !spec_reserved(seq!['C', 'O', 'N', 'S', 'O', 'L', 'E']),
+        !spec_reserved(seq!['_', 'C', 'O', 'N']),
+        !spec_reserved(seq![' ', 'C', 'O', 'N']),
+        !spec_reserved(seq!['a', '.', 'C', 'O', 'N']),
+        !spec_reserved(seq!['.', 'C', 'O', 'N']),
+        !spec_reserved(Seq::<char>::empty()),
+{
+}
+
+/// AT-28. A name is kept from being a device name by a `_` before it, and
+/// only then: what `spec_unreserved` gives is never reserved, is the name
+/// when that was not, and is `_` and the name when it was. Whether a name
+/// is reserved is read from what stands before its first full stop, so an
+/// extension changes nothing: a name without a full stop is reserved
+/// exactly when it is with a full stop and anything after it.
+pub proof fn lemma_at28_unreserved(name: Seq<char>, extension: Seq<char>)
+    ensures
+        !spec_reserved(spec_unreserved(name)),
+        !spec_reserved(name) ==> spec_unreserved(name) == name,
+        spec_reserved(name) ==> spec_unreserved(name) == seq!['_'] + name,
+        (forall|k: int| 0 <= k < name.len() ==> #[trigger] name[k] != '.') ==> (spec_reserved(name)
+            <==> spec_reserved((name + seq!['.']) + extension)),
+{
+}
+
+/// AT-29. The cut, said of what it gives. A cut name has at most 240 bytes
+/// of UTF-8. A name within that is not touched. A longer one ends in the
+/// extension it keeps, begins as the name began, and is the longest such
+/// name: no longer beginning of the name fits before that extension.
+pub proof fn lemma_at29_the_cut(name: Seq<char>, longer: Seq<char>)
+    ensures
+        vstd::utf8::encode_utf8(spec_cut(name)).len() <= 240,
+        vstd::utf8::encode_utf8(name).len() <= 240 ==> spec_cut(name) == name,
+        vstd::utf8::encode_utf8(name).len() > 240 ==> ({
+            let extension = spec_kept_extension(name);
+            let cut = spec_cut(name);
+            let stem = cut.len() - extension.len();
+            &&& 0 <= stem < name.len() - extension.len()
+            &&& cut.subrange(0, stem) == name.subrange(0, stem)
+            &&& cut.subrange(stem, cut.len() as int) == extension
+            &&& longer.is_prefix_of(name.subrange(0, name.len() - extension.len()))
+                && vstd::utf8::encode_utf8(longer + extension).len() <= 240 ==> longer.len() <= stem
+        }),
+{
+}
+
+/// AT-29. The extension a cut keeps, said without `spec_last_dot`: it is
+/// empty, or it is the end of the name, begins with the name's last full
+/// stop, holds no other, does not begin the name and has at most 16 bytes.
+/// In values: `a.png` keeps `.png`, `a.tar.gz` keeps `.gz`, and a name
+/// without a full stop or with its only one in front keeps nothing.
+pub proof fn lemma_at29_the_extension_kept(name: Seq<char>)
+    ensures
+        ({
+            let extension = spec_kept_extension(name);
+            extension.len() > 0 ==> {
+                &&& extension.len() < name.len()
+                &&& extension == name.subrange(name.len() - extension.len(), name.len() as int)
+                &&& extension[0] == '.'
+                &&& forall|k: int| 1 <= k < extension.len() ==> #[trigger] extension[k] != '.'
+                &&& vstd::utf8::encode_utf8(extension).len() <= 16
+            }
+        }),
+        spec_kept_extension(seq!['a', '.', 'p', 'n', 'g']) == seq!['.', 'p', 'n', 'g'],
+        spec_kept_extension(seq!['a', '.', 't', 'a', 'r', '.', 'g', 'z']) == seq!['.', 'g', 'z'],
+        spec_kept_extension(seq!['a', 'b', 'c']) == Seq::<char>::empty(),
+        spec_kept_extension(seq!['.', 'b', 'a', 's', 'h', 'r', 'c']) == Seq::<char>::empty(),
+{
 }
 
 } // verus!
