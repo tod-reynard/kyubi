@@ -36,6 +36,20 @@ raw-window-handle.workspace = true
 # memory and OLE namespaces mark a secret copy (`secret_clipboard`).
 windows = { workspace = true, features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "UI_Notifications", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole"] }
 
+# The marked secret copy (`secret_clipboard`): the general pasteboard on
+# macOS.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit.workspace = true
+objc2-foundation.workspace = true
+
+# The marked secret copy on X11 and Wayland, where GPUI runs on Linux and
+# FreeBSD: a connection of its own to the display GPUI uses.
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
+wayland-client.workspace = true
+wayland-protocols.workspace = true
+wayland-protocols-wlr.workspace = true
+x11rb.workspace = true
+
 [dev-dependencies]
 # GPUI's test dispatcher for the feature-module tests (`features::tests`).
 gpui = { workspace = true, features = ["test-support"] }

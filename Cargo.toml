@@ -163,6 +163,15 @@ windows = "0.62.2"
 libc = "0.2.191"
 # The window handle GPUI hands out, for the one platform call kyubi-ui makes (D35, D42).
 raw-window-handle = "0.6.2"
+# The marked secret copy on macOS and Linux (kyubi-ui's `secret_clipboard`):
+# the versions gpui-pre's platform crates already resolve, with features
+# they already enable, so the lockfile gains no crate.
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSPasteboard"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData", "NSString"] }
+wayland-client = "0.31.15"
+wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }
+wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
+x11rb = "0.13.2"
 
 [workspace.lints.rust]
 rust_2018_idioms = { level = "warn", priority = -1 }  # elided_lifetimes_in_paths and friends
