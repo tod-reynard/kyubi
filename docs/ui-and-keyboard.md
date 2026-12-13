@@ -2972,6 +2972,24 @@ handling, and stable accessibility IDs.
   revealed, and the snapshot's row says `rich.spoilers` (`masked` or
   `revealed`). The spoiler's reason is not shown yet.
 
+  A message's plain `body` holds a spoiler's text in the clear, so a
+  message whose formatted body names `data-mx-spoiler` (in any ASCII
+  case, a superset of the spoilers the sanitizer keeps) never shows its
+  `body` until the panel reveals it: not drawn, not in its label, not in
+  the snapshot's text. While its body is being read, or when the
+  sanitizer kept nothing of it, the row shows "Message with a spoiler";
+  once read, its label and snapshot text are the parsed text with each
+  spoiler read as "(spoiler)". The event panel, a thread panel and the
+  pinned list draw no rich text, so they show "Message with a spoiler"
+  for such a message, and so does a desktop notification at a content
+  level that would show the text. The quote `>` puts in the composer
+  takes the parsed text with each spoiler as "(spoiler)", even one the
+  panel revealed, since a quote is sent, or "Message with a spoiler"
+  while the body is not parsed. A media message's formatted caption is
+  not parsed, so where it names `data-mx-spoiler` the row shows "Message
+  with a spoiler" in place of the caption everywhere, and `g h` does not
+  reveal it (2026-12-13, M6 task 11B).
+
 - **Fallback.** Without `formatted_body`, or when sanitizing leaves
   nothing, `body` is shown as plain text with URLs detected. Received
   plain text is not parsed as Markdown.

@@ -108,6 +108,7 @@ fn row(content: RowContent, json: Option<&str>, poll: Option<PollRelations>) -> 
                 encrypted: false,
                 shield: Shield::None,
                 html: None,
+                caption_html: None,
             })
         }),
         fallback: json.map(|j| Arc::new(FallbackText::from_json(j))),

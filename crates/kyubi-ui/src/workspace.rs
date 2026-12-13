@@ -1602,7 +1602,9 @@ impl Workspace {
                                 _ => None,
                             },
                             text: match &r.content {
-                                RowContent::Message { body } => Some(body.clone()),
+                                RowContent::Message { body } => {
+                                    Some(self.shown_body(panel.raw(), r, body))
+                                }
                                 // A module's or the fallback's row: what it
                                 // shows is the renderer's (TODO.md, the rest
                                 // of the module UI).
@@ -2805,7 +2807,8 @@ impl Workspace {
         // What the row shows, and the shared-key badge or the trust notice
         // the key pool adds (D46).
         let (text, muted) = match (&r.content, r.pool) {
-            (RowContent::Message { body }, _) => (body.clone(), false),
+            // A spoiler's text stays out until the panel reveals it.
+            (RowContent::Message { body }, _) => (self.shown_body(p, r, body), false),
             (RowContent::Undecryptable, Some(RowPool::Hidden { by })) => {
                 (row_actions::hidden_text(&self.decrypter(by).1), true)
             }

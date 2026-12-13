@@ -126,7 +126,7 @@ impl PinsUi {
 /// What a pinned row shows, as one line.
 fn entry_text(row: &TimelineRow) -> String {
     match &row.content {
-        RowContent::Message { body } => body.clone(),
+        RowContent::Message { body } => super::rich_rows::plain_body(row, body),
         RowContent::Undecryptable => UNDECRYPTABLE_TEXT.to_owned(),
         _ => "An event kyubi does not show here".to_owned(),
     }

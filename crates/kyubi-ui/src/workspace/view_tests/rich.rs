@@ -60,6 +60,7 @@ fn html_row(key: u64, body: &str, html: &str) -> TimelineRow {
             encrypted: false,
             shield: Shield::None,
             html: Some(Arc::from(html)),
+            caption_html: None,
         })),
         fallback: None,
         poll: None,
@@ -204,5 +205,66 @@ fn spoilers_are_revealed_and_masked_again(cx: &mut TestAppContext) {
     assert_eq!(
         rich(&workspace, cx, 5).and_then(|r| r.spoilers),
         Some("masked")
+    );
+}
+
+/// What the snapshot gives as row `key`'s text, and what the panel draws
+/// as its text and reads in its label (`Workspace::shown_body`, which the
+/// row's plain drawing and its label both take).
+fn texts(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    panel: u64,
+    key: u64,
+) -> (Option<String>, Option<String>) {
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        let snapshot = match ws.panel_model(ws.layout.focused_panel(), cx) {
+            Some(ModelSnap::Timeline { rows, .. }) => {
+                rows.into_iter().find(|r| r.key == key).and_then(|r| r.text)
+            }
+            _ => None,
+        };
+        let shown = ws
+            .accounts
+            .first()
+            .and_then(|m| m.timelines.get(&RoomKey(1)))
+            .and_then(|rows| rows.iter().find(|r| r.key == RowKey(key)))
+            .and_then(|r| match &r.content {
+                RowContent::Message { body } => Some(ws.shown_body(panel, r, body)),
+                _ => None,
+            });
+        (snapshot, shown)
+    })
+}
+
+/// A message with a spoiler shows none of the spoiler's text before the
+/// panel reveals it: while its body is being read the row's drawn text,
+/// its label and the snapshot give the placeholder; once read, the parsed
+/// text with the spoiler masked; once revealed, the message.
+#[gpui::test]
+fn a_spoiler_stays_hidden_while_its_body_is_read(cx: &mut TestAppContext) {
+    let (workspace, cx, panel) = shown(cx);
+    draw(cx);
+    assert_eq!(
+        rich(&workspace, cx, 5),
+        Some(RichSnap::default()),
+        "the body is still being read"
+    );
+    let pending = Some("Message with a spoiler".to_owned());
+    assert_eq!(texts(&workspace, cx, panel, 5), (pending.clone(), pending));
+    cx.run_until_parked();
+    let masked = Some("the end: (spoiler)".to_owned());
+    assert_eq!(texts(&workspace, cx, panel, 5), (masked.clone(), masked));
+    cx.dispatch_action(ToggleSpoilers::default());
+    let revealed = Some("the end: secret".to_owned());
+    assert_eq!(
+        texts(&workspace, cx, panel, 5),
+        (revealed.clone(), revealed)
+    );
+    // A message without a spoiler shows its body throughout.
+    assert_eq!(
+        texts(&workspace, cx, panel, 6).0.map(|t| t.len()),
+        Some(70_000)
     );
 }

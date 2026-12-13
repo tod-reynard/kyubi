@@ -463,7 +463,7 @@ pub(super) fn room_badge_text(badge: RoomBadge) -> String {
 /// The row's text, for the rows a thread panel draws.
 fn row_text(row: &TimelineRow) -> Option<String> {
     match &row.content {
-        RowContent::Message { body } => Some(body.clone()),
+        RowContent::Message { body } => Some(super::rich_rows::plain_body(row, body)),
         RowContent::Undecryptable => Some(super::row_actions::UNDECRYPTABLE_TEXT.to_owned()),
         _ => None,
     }
@@ -2442,7 +2442,9 @@ impl Workspace {
                                     _ => None,
                                 },
                                 text: match &r.content {
-                                    RowContent::Message { body } => Some(body.clone()),
+                                    RowContent::Message { body } => {
+                                        Some(super::rich_rows::plain_body(r, body))
+                                    }
                                     _ => None,
                                 },
                                 undecryptable: r.content == RowContent::Undecryptable,

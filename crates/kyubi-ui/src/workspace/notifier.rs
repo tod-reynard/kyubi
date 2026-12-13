@@ -93,6 +93,9 @@ impl Notifier {
         cx: &mut App,
     ) -> Option<(SharedString, u64)> {
         let raw = u32::try_from(account.checked_add(1)?).ok()?;
+        // A notification cannot mask a spoiler, so a message whose
+        // formatted body may hold one never puts its body in one.
+        let body = super::rich_rows::spoiler_free(facts.html.as_deref(), &facts.body);
         let event = EventFacts {
             account: AcctRef::new(raw),
             room: facts.room.0,
@@ -103,7 +106,7 @@ impl Notifier {
             push_highlight: facts.push_highlight,
             thread: facts.thread,
             sender_name: &facts.sender_name,
-            body: &facts.body,
+            body: &body,
             // TODO (TODO.md, "The owner's answers of 2026-12-12 in the core
             // and the shell"): the room's name, once the actor reports it.
             // With none the core names no room (NT-22).
@@ -581,6 +584,7 @@ mod tests {
             thread: None,
             sender_name: SENDER_NAME.to_owned(),
             body: BODY.to_owned(),
+            html: None,
             settings: settings(content),
             own: OWN.to_vec(),
         }
@@ -713,5 +717,36 @@ mod tests {
         post(cx, &mut notifier, 0, &facts(14, ContentLevel::Full));
         let last = cx.shown_system_notifications().pop().expect("posted");
         assert_eq!(last.body.as_ref(), format!("{SENDER_NAME}: {BODY}"));
+    }
+
+    /// A message whose formatted body holds a spoiler never puts its text
+    /// in a notification: `full` shows the placeholder in its place.
+    #[gpui::test]
+    fn a_spoiler_never_reaches_a_notification(cx: &mut TestAppContext) {
+        identity(cx);
+        let mut notifier = Notifier::default();
+        for (event, level) in [
+            (31, ContentLevel::Generic),
+            (32, ContentLevel::Sender),
+            (33, ContentLevel::Full),
+        ] {
+            let mut spoiler = facts(event, level);
+            spoiler.html = Some(format!("<span data-mx-spoiler>{BODY}</span>"));
+            post(cx, &mut notifier, 0, &spoiler);
+        }
+        let bodies: Vec<String> = cx
+            .shown_system_notifications()
+            .iter()
+            .map(|n| n.body.to_string())
+            .collect();
+        assert_eq!(
+            bodies,
+            [
+                "New message".to_owned(),
+                format!("{SENDER_NAME}: New message"),
+                format!("{SENDER_NAME}: Message with a spoiler"),
+            ]
+        );
+        assert!(bodies.iter().all(|b| !b.contains(BODY)));
     }
 }
