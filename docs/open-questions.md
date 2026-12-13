@@ -1754,6 +1754,19 @@ document in brackets at the end of an entry is the one that raised it.
   calls "bounded". What are they? [verification.md,
   privacy-and-security.md, configuration.md]
 
+  *Answered by the user, 2026-12-13
+  ([D85](architecture.md#decision-records)):* (1) and (2) yes, as
+  specified. (3) Yes: kyubi looks at the pixels and writes JPEG when no
+  pixel is transparent. (4) An image with a transparent pixel is written
+  as lossless WebP, not PNG (`image` 0.25.10 writes only lossless WebP;
+  its documentation says it compresses better than PNG). (5) The JPEG
+  quality is a setting, `privacy.attachments.jpeg_quality`, default 85,
+  bounds 1 to 100; `privacy.attachments.max_dimension` keeps its default
+  of 2048, bounds 1 to 16384 (the decoder's limit). The owner asked for
+  "configurable with sensible default"; the two defaults and the bounds
+  were proposed by the orchestrator and accepted. AT-20 to AT-23 change
+  for (3) and (4), through the verus-specifier and the verus-prover.
+
 - **Q261. A typed device name: is a name of white space alone refused,
   and is 64 bytes the bound?** TODO.md's device-rename item left both to
   the specifier to propose. As specified since 2026-12-12

@@ -2511,10 +2511,12 @@ default, each image goes through this pipeline:
    profile.
 5. Downscale to a long edge of `privacy.attachments.max_dimension` (2048
    px), unless the user picks original quality.
-6. Encode JPEG, or PNG when the image has alpha. `DynamicImage` carries
-   no metadata, and `image`'s encoders write ICC or EXIF only when told
-   to, so the output has none. Lossy WebP input becomes JPEG, because
-   `image`'s WebP encoder is lossless only.
+6. Encode JPEG at `privacy.attachments.jpeg_quality` (85) when no pixel
+   is transparent, or lossless WebP when one is
+   ([D85](architecture.md#decision-records); PNG before D85).
+   `DynamicImage` carries no metadata, and `image`'s encoders write ICC
+   or EXIF only when told to, so the output has none. `image`'s WebP
+   encoder is lossless only, so an opaque lossy WebP becomes JPEG.
 7. Re-parse the output with a parser independent of the writer
    (`kamadak-exif`, [D51](architecture.md#decision-records), Q112), and
    build an inventory of what remains.
