@@ -5473,6 +5473,8 @@ dependencies = [
  "matrix-sdk",
  "matrix-sdk-test",
  "matrix-sdk-ui",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
  "proptest",
  "raw-window-handle",
  "schemars",
@@ -5481,7 +5483,11 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-wlr",
  "windows 0.62.2",
+ "x11rb 0.13.2",
 ]
 
 [[package]]
