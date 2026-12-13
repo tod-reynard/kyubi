@@ -2651,6 +2651,24 @@ What M6 built is under Done. What is left of the rules in
       affect it, `just quick-plan-test` covers its selection, and D83's
       table has its time.
 
+- [ ] The restore tests' stop hang came back after the re-ask fix
+      (2026-12-13). Commit 7374d7c (2026-12-12) made the actor ask the
+      room list's sync loop to stop again every 100 ms until
+      `SyncService::stop` returns, for matrix-sdk-ui 0.20.0's lost stop.
+      On 2026-12-13 CI's Linux test job on `ci/device-verify-4c` (run
+      49063788039, first attempt) failed
+      `kyubi-matrix::it restore::a_restored_account_is_built_with_its_own_receive_from`
+      at the step "the added actor stops: not done within 60s"; the
+      rerun passed, and the change under test did not touch the stop
+      path. So either the re-ask does not cover every way the stop is
+      lost, or a second hang shares the symptom. Intended outcome: the
+      cause found (reproduce with the restore tests under
+      `cargo nextest --stress-count` on Linux or Windows, and log the
+      stop's steps by name), fixed or worked around, and reported
+      upstream with the first race if it is the SDK's. Done when a
+      stress run of the restore tests passes with no stop over the step
+      limit.
+
 - [ ] `just fmt` formats every file
       ([D83](docs/architecture.md#decision-records), 2026-12-12). The
       rule is `just fmt` then `just quick` before every commit, and
