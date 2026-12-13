@@ -202,7 +202,12 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                     Node::new("option", entry.name.clone())
                         .with_ref(entry.reference.clone())
                         .flag("selected", entry.selected)
-                        .attr("account", entry.account.clone()),
+                        .attr("account", entry.account.clone())
+                        .attr_opt("unread", entry.unread.then(|| entry.count.to_string()))
+                        .attr_opt(
+                            "mentions",
+                            (entry.mentions > 0).then(|| entry.mentions.to_string()),
+                        ),
                 );
             }
             let mut panel = panel
@@ -249,6 +254,11 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                     .attr_opt("failure", row.failure.clone())
                     .flag("undecryptable", row.undecryptable)
                     .flag("pinned", row.pinned);
+                if let Some(rich) = &row.rich {
+                    article = article
+                        .flag("shortened", rich.shortened)
+                        .attr_opt("spoilers", rich.spoilers.clone());
+                }
                 if let Some(pool) = &row.pool {
                     article = article
                         .attr("pool", pool.state.clone())

@@ -163,6 +163,8 @@ fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel {
         tab_rooms_for: None,
     };
     model.rooms.push_back(RoomEntry {
+        messages: 0,
+        notifications: 0,
         room: RoomKey(1),
         name: "general".to_owned(),
         direct: false,
@@ -512,6 +514,7 @@ impl AccountHandle for Locating {
 fn message_row(key: u64, pinned: bool) -> kyubi_matrix::account::rows::TimelineRow {
     use kyubi_matrix::account::rows::{RowContent, RowKey, SendState, TimelineRow};
     TimelineRow {
+        time: None,
         key: RowKey(key),
         sender: None,
         sender_name: "Carol".to_owned(),
@@ -771,6 +774,8 @@ fn the_navigator_reports_its_selected_room(cx: &mut TestAppContext) {
         if let Some(model) = ws.accounts.get_mut(0) {
             for (key, name) in [(1, "general"), (2, "random")] {
                 model.tab_rooms.push_back(RoomEntry {
+                    messages: 0,
+                    notifications: 0,
                     room: RoomKey(key),
                     name: name.to_owned(),
                     direct: false,
@@ -1703,6 +1708,10 @@ mod links;
 /// A row's rich text: the background parse and the spoilers
 /// (`view_tests/rich.rs`).
 mod rich;
+
+/// The label data: a row's time and a room entry's badge
+/// (`view_tests/labels.rs`).
+mod labels;
 
 /// The space browser's nested rows, offer and room picker
 /// (`view_tests/spaces.rs`).

@@ -23,8 +23,8 @@ use super::workspace;
 use crate::snapshot::{ModelSnap, RichSnap};
 
 /// An actor that takes every command and answers none.
-struct Quiet {
-    acct: AcctId,
+pub(super) struct Quiet {
+    pub(super) acct: AcctId,
 }
 
 impl AccountHandle for Quiet {
@@ -44,6 +44,7 @@ impl AccountHandle for Quiet {
 /// A message with `html` as its body and `body` as its plain text.
 fn html_row(key: u64, body: &str, html: &str) -> TimelineRow {
     TimelineRow {
+        time: None,
         key: RowKey(key),
         sender: None,
         sender_name: "Carol".to_owned(),

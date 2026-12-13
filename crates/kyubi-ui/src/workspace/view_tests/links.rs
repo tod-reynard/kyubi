@@ -95,6 +95,7 @@ fn settings(
 fn linked_row(key: u64, href: &str) -> TimelineRow {
     let body = format!("see <a href=\"{href}\">the page</a>");
     TimelineRow {
+        time: None,
         key: RowKey(key),
         sender: None,
         sender_name: "Carol".to_owned(),

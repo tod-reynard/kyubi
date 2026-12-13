@@ -84,6 +84,8 @@ pub(super) fn workspace_with(
             tab_rooms_for: Some(Tab::Outside),
         };
         model.rooms.push_back(RoomEntry {
+            messages: 0,
+            notifications: 0,
             room: RoomKey(1),
             name: "general".to_owned(),
             direct: false,

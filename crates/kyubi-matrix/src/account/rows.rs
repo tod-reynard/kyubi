@@ -65,6 +65,12 @@ pub struct RoomEntry {
     /// from its read receipts (the SDK's `num_unread_mentions`), which,
     /// unlike the server's count, covers encrypted rooms.
     pub highlights: u64,
+    /// The room's unread messages, counted the same way
+    /// (`num_unread_messages`).
+    pub messages: u64,
+    /// The room's unread notifying messages, counted the same way
+    /// (`num_unread_notifications`).
+    pub notifications: u64,
 }
 
 /// One space tab of the navigator: a top-level joined space.
@@ -433,6 +439,11 @@ pub struct TimelineRow {
     /// Whether the room's pinned events hold the row's event, in a room's
     /// live timeline (the pins module's mark); `false` elsewhere.
     pub pinned: bool,
+    /// When the event was sent, in milliseconds since the Unix epoch, as
+    /// its `origin_server_ts` (or the local echo's time) says; the sender's
+    /// server sets it, so it is shown, never trusted. `None` for virtual
+    /// rows.
+    pub time: Option<u64>,
 }
 
 /// A main-timeline row's place in a thread
@@ -644,6 +655,8 @@ pub fn entry(keys: &Keys, item: &RoomListItem) -> RoomEntry {
             .map_or_else(String::new, |name| name.to_string()),
         direct: item.direct_targets_length() != 0,
         highlights: item.num_unread_mentions(),
+        messages: item.num_unread_messages(),
+        notifications: item.num_unread_notifications(),
     }
 }
 
@@ -776,6 +789,7 @@ pub fn row(
             poll: None,
             thread: None,
             pinned: false,
+            time: None,
         };
     };
     let sender_name = match event.sender_profile() {
@@ -838,5 +852,6 @@ pub fn row(
         poll: None,
         thread: None,
         pinned: false,
+        time: Some(u64::from(event.timestamp().0)),
     }
 }

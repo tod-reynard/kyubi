@@ -42,6 +42,7 @@ impl AccountHandle for Quiet {
 /// A message row with `key` from `sender`.
 fn message(key: u64, sender: &str, own: bool, body: &str) -> TimelineRow {
     TimelineRow {
+        time: None,
         key: RowKey(key),
         sender: None,
         sender_name: sender.to_owned(),
@@ -91,12 +92,16 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
         };
         let rooms = [
             RoomEntry {
+                messages: 0,
+                notifications: 0,
                 room: RoomKey(1),
                 name: "general".to_owned(),
                 direct: false,
                 highlights: 0,
             },
             RoomEntry {
+                messages: 0,
+                notifications: 0,
                 room: RoomKey(2),
                 name: "Bob".to_owned(),
                 direct: true,

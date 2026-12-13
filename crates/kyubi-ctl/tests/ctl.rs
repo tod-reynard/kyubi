@@ -17,8 +17,8 @@ use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOpt
 use kyubi_automation_proto::{
     AccountSnapshot, ActionInfo, DISCOVERY_DIR, Discovery, EntrySnapshot, NodeSnapshot,
     NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, RailSnapshot,
-    RegionSnapshot, RemovalSnapshot, Reply, Request, Response, RowSnapshot, RowThreadSnapshot,
-    SendAsSnapshot, Snapshot, Stamp, TabSnapshot,
+    RegionSnapshot, RemovalSnapshot, Reply, Request, Response, RichSnapshot, RowSnapshot,
+    RowThreadSnapshot, SendAsSnapshot, Snapshot, Stamp, TabSnapshot,
 };
 use serde_json::{Value, json};
 
@@ -73,12 +73,18 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                     account: "acct:1".to_owned(),
                     name: text("general"),
                     selected: true,
+                    unread: true,
+                    count: 3,
+                    mentions: 1,
                 },
                 EntrySnapshot {
                     reference: "room:2".to_owned(),
                     account: "acct:1".to_owned(),
                     name: text("caf\u{e9}"),
                     selected: false,
+                    unread: false,
+                    count: 0,
+                    mentions: 0,
                 },
             ],
             report: None,
@@ -105,6 +111,11 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                     pinned: true,
                     pool: None,
                     thread: None,
+                    time: Some(1_797_152_730_250),
+                    rich: Some(RichSnapshot {
+                        shortened: true,
+                        spoilers: Some("masked".to_owned()),
+                    }),
                 },
                 RowSnapshot {
                     reference: "msg:2".to_owned(),
@@ -116,6 +127,8 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                     undecryptable: false,
                     pinned: false,
                     pool: None,
+                    time: None,
+                    rich: None,
                     thread: Some(RowThreadSnapshot {
                         thread: "thread:7".to_owned(),
                         role: "root".to_owned(),
@@ -451,12 +464,14 @@ fn snapshot_as_aria_text_is_ascii_and_names_refs() {
     assert!(aria.starts_with("- window \"kyubi\""), "{aria}");
     assert!(aria.contains("[focused-panel=panel:timeline#3]"), "{aria}");
     assert!(
-        aria.contains("- option \"general\" [ref=room:1] [selected] [account=acct:1]"),
+        aria.contains(
+            "- option \"general\" [ref=room:1] [selected] [account=acct:1] [unread=3] [mentions=1]"
+        ),
         "{aria}"
     );
     assert!(
         aria.contains(
-            "- article \"msg:1\" [ref=msg:1] [from=user:2] [state=remote] [pinned] text=\"hello there\""
+            "- article \"msg:1\" [ref=msg:1] [from=user:2] [state=remote] [pinned] [shortened] [spoilers=masked] text=\"hello there\""
         ),
         "{aria}"
     );

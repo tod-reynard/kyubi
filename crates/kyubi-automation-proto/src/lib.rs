@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 20;
+pub const PROTOCOL_VERSION: u32 = 21;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1008,6 +1008,15 @@ pub struct EntrySnapshot {
     pub name: String,
     /// Whether it is selected.
     pub selected: bool,
+    /// Whether the room shows as unread (the core's room badge, TH-7).
+    #[serde(default)]
+    pub unread: bool,
+    /// The badge's count (TH-6).
+    #[serde(default)]
+    pub count: u64,
+    /// The badge's unread mentions (TH-6).
+    #[serde(default)]
+    pub mentions: u64,
 }
 
 /// One timeline row.
@@ -1018,6 +1027,11 @@ pub struct RowSnapshot {
     pub reference: String,
     /// `user:<k>`, for event rows.
     pub from: Option<String>,
+    /// When it was sent, in milliseconds since the Unix epoch, as the
+    /// event says (its sender's server sets it); none for a row without
+    /// an event.
+    #[serde(default)]
+    pub time: Option<u64>,
     /// Whether the panel's account sent it.
     pub own: bool,
     /// `remote`, `sending`, `sent` or `failed`.
@@ -1039,6 +1053,23 @@ pub struct RowSnapshot {
     /// thread panel.
     #[serde(default)]
     pub thread: Option<RowThreadSnapshot>,
+    /// What a timeline panel draws of its HTML body; none in the other
+    /// panels.
+    #[serde(default)]
+    pub rich: Option<RichSnapshot>,
+}
+
+/// What a timeline row draws of its HTML body (ui-and-keyboard.md, Rich
+/// text), once the body is parsed.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct RichSnapshot {
+    /// Whether the sanitizer cut the body short, so the row ends with the
+    /// "Message shortened" control
+    /// (`kyubi.panel.timeline.<p>.row.<k>.shortened`).
+    pub shortened: bool,
+    /// `masked` or `revealed` for a body with a spoiler
+    /// (`timeline::ToggleSpoilers`); none without one.
+    pub spoilers: Option<String>,
 }
 
 /// A main-timeline row's place in a thread (features-and-mscs.md, Threads).

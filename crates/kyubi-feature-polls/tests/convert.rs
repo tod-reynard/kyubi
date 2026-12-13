@@ -305,6 +305,7 @@ fn who_may_end() {
 
 fn row(poll: Option<PollRelations>) -> TimelineRow {
     TimelineRow {
+        time: None,
         key: RowKey(9),
         sender: Some(UserKey(CREATOR)),
         sender_name: "Carol".to_owned(),

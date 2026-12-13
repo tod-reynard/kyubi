@@ -667,7 +667,9 @@ Each sanctioned function carries
   leak probe's `account` and `wire.rs`'s header comparison.
 - **The OS time zone** (proposed): only `kyubi-ui`'s display formatter.
   `impl TryFrom<SystemTime> for jiff::ZonedDateTime` reads it through a
-  trait impl the list cannot catch, so review does.
+  trait impl the list cannot catch, so review does. Built 2026-12-13:
+  `kyubi_ui::workspace::labels::row_head`, the time in a timeline row's
+  accessible label, under an `#[expect]` naming this reason.
 - **`open_url` and `open_with_system`** (proposed): only the link
   opener, which asks `kyubi-core` whether the account's network policy
   allows leaving through the browser. Built 2026-12-07:

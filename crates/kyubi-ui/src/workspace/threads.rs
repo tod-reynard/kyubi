@@ -451,7 +451,8 @@ pub(super) fn badge_text(badge: ThreadBadge) -> String {
     }
 }
 
-fn room_badge_text(badge: RoomBadge) -> String {
+/// A room badge as labels read it: the thread list's and the navigator's.
+pub(super) fn room_badge_text(badge: RoomBadge) -> String {
     if badge.unread {
         format!("{} unread, {} mentions", badge.count, badge.mentions)
     } else {
@@ -2449,6 +2450,7 @@ impl Workspace {
                                 pool: r.pool.map(|pool| self.pool_snap(pool)),
                                 thread: None,
                                 rich: None,
+                                time: r.time,
                             })
                             .collect()
                     });

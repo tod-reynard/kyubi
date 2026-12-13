@@ -603,6 +603,12 @@ pub struct EntrySnap {
     pub name: String,
     /// Whether it is selected.
     pub selected: bool,
+    /// Whether the room shows as unread (the core's room badge, TH-7).
+    pub unread: bool,
+    /// The badge's count (TH-6).
+    pub count: u64,
+    /// The badge's unread mentions (TH-6).
+    pub mentions: u64,
 }
 
 /// One timeline row.
@@ -612,6 +618,9 @@ pub struct RowSnap {
     pub key: u64,
     /// The sender's interned key.
     pub sender: Option<u64>,
+    /// When it was sent, in milliseconds since the Unix epoch, as the
+    /// event says; none for a row without an event.
+    pub time: Option<u64>,
     /// Whether the panel's account sent it.
     pub own: bool,
     /// `remote`, `sending`, `sent` or `failed`.

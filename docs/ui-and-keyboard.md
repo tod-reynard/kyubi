@@ -3573,12 +3573,27 @@ descendant (`aria_active_descendant`), because `j` and `k` move the
 selection while focus stays on the panel. The checks are in
 [testing-and-automation.md](testing-and-automation.md#the-os-accessibility-channel).
 
+*Built (2026-12-13, M6 task 11B):* a timeline row's label reads "sender,
+time, text", the time being the event's `origin_server_ts` in this
+machine's zone as `YYYY-MM-DD HH:MM`, left out when it is outside what a
+calendar holds (the sender's server sets it). Reading the OS zone is
+display only, at the one site `clippy.toml` sanctions
+(`kyubi_ui::workspace::labels::row_head`). A room entry's label reads
+"name, 3 unread, 1 mentions, as account", or "name, nothing unread, as
+account", the core's `room_badge` (TH-6, TH-7) over the room list's own
+counts without threads, as the owner ruled on 2026-12-06. The snapshot
+(protocol 21) gives each row its `time` in milliseconds and each room
+entry `unread`, `count` and `mentions`; `kyubi-ctl view` shows the
+entry's `unread` and `mentions`. The wording is pinned by unit tests and
+the data by view tests; no tier reads the labels from the OS tree yet.
+
 Not built yet (TODO.md, Accessibility):
 
 - the `Splitter` dividers, whose Increment and Decrement need a named
   resize action for one divider;
-- the time in a timeline row's label, and the unread count in a room
-  entry's, neither of which is in the row or room model yet;
+- the time in a module row's label, such as a poll's, whose label the
+  module builds;
+- reading the row and room-entry labels from the OS tree (the GUI tier);
 - masked inputs other than the recovery-key field: the verification
   panel's (2026-12-07) is masked and sets `with_value_exposed(false)`,
   and the contract test checks that a field labelled "Recovery key"

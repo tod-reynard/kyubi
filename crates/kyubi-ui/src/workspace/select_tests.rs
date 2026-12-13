@@ -76,6 +76,8 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
         };
         for (key, name) in [(1, "general"), (2, "random")] {
             let entry = RoomEntry {
+                messages: 0,
+                notifications: 0,
                 room: RoomKey(key),
                 name: name.to_owned(),
                 direct: false,
@@ -92,6 +94,7 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
 
 fn message(key: u64) -> TimelineRow {
     TimelineRow {
+        time: None,
         key: RowKey(key),
         sender: None,
         sender_name: "Carol".to_owned(),
