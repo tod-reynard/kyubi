@@ -2576,6 +2576,22 @@ What M6 built is under Done. What is left of the rules in
 
 ## Testing and automation
 
+- [ ] `just quick` misses rustdoc and the fuzz crate
+      ([D83](docs/architecture.md#decision-records), 2026-12-13). Twice
+      since D83 a change passed `just quick` and failed CI's `lint` job
+      on a rustdoc link (stack C's `layout::background`, 2026-12-12;
+      5C's `kyubi-matrix` attachments module linking private items,
+      2026-12-13), and once its `fuzz` job, because `fuzz/` is its own
+      workspace that no quick stage builds (5C's change to
+      `kyubi_media::Settings`, 2026-12-13). Intended outcome: a stage of
+      `just quick` that runs `cargo doc --no-deps` with warnings denied
+      for the root-workspace crates the change touches and their
+      dependents, and a `cargo check` of the fuzz targets whose crates
+      the change touches, both chosen by `scripts/quick-plan.py` as the
+      other stages are. Done when each stage runs only when a change can
+      affect it, `just quick-plan-test` covers its selection, and D83's
+      table has its time.
+
 - [ ] `just fmt` formats every file
       ([D83](docs/architecture.md#decision-records), 2026-12-12). The
       rule is `just fmt` then `just quick` before every commit, and
