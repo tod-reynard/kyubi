@@ -3381,6 +3381,34 @@ the switch on 2026-12-07; the command is
 `gh api -X PATCH repos/{owner}/{repo}/code-scanning/default-setup -f state=not-configured`.
 The workflow had not run when it was committed.
 
+*Checked, 2026-12-13 (M6 task 15C), through `gh run` and the code
+scanning REST endpoints:* default setup reads `not-configured`, and the
+workflow's runs on master pass for all three languages (run 49131938732
+on `a521fed3`, among others since 2026-12-07). Their analyses carry the
+`analysis_key` `.github/workflows/codeql.yml:analyze`, as inferred
+above. The Rust job's log reports "CodeQL scanned 333 out of 333 Rust
+files", and `a521fed3` holds 479 `.rs` files, 146 of them under the
+ignored paths: 479 − 146 = 333. That is a check by count; the
+file-by-file list is on the tool status page, which the REST API does
+not serve. The Python and Actions jobs scanned 9 of 9 and 7 of 7 files,
+none under the ignored paths, and the three analyses' SARIF (from the
+analyses endpoint) names only files under `src/`. Contrary to the
+expectation above, default setup's alerts in the ignored paths did not
+stay open: each (alerts 2, 5 to 9 and 12 to 16) has one instance on
+master, under the new `analysis_key`, `fixed` at 2026-12-07T12:25:50Z,
+the time of the workflow's first Rust analysis, and the owner had also
+dismissed each as used in tests. Why their instances carry the new key
+was not found. Default setup's 45 analyses (15 per language, the last on
+2026-12-07) are still listed on master. Deleting its configuration would
+no longer close any alert; whether the tool status page still lists it
+was not checked, since that needs the web interface. Alert 1
+(`rust/access-invalid-pointer` in `kyubi-platform`'s Windows ACL reader)
+is closed: the owner dismissed it as a false positive on 2026-12-07, and
+its instance (last seen on `e91c7f3e`) was fixed at 11:40:25Z, in the
+analysis of `a25f2c71`, after `7d7d07c1` bounds-checked each ACL entry
+and moved the read from line 285 to 344. There the same rule opened
+alert 17, which the owner dismissed as a false positive too.
+
 GitHub's Windows runners allow `auditpol` and firewall changes, and
 Filtering Platform event 5156 records loopback connections; a firewall
 rule does not filter loopback
