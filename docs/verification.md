@@ -102,7 +102,7 @@ attempt, successful or not, is recorded in
 
 | # | Component | Crate and module | Property IDs | Main guarantee |
 |---|---|---|---|---|
-| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-52 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified and proved on 2026-12-12, its readings confirmed by the owner the same day in [Q251](open-questions.md#for-the-user); the shell does not ask it yet; since LT-52, specified on 2026-12-12 for [D79](architecture.md#decision-records) and proved on 2026-12-13, it reads the workspace's own profile and takes none) |
+| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-55 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified and proved on 2026-12-12, its readings confirmed by the owner the same day in [Q251](open-questions.md#for-the-user); the shell does not ask it yet; since LT-52, specified on 2026-12-12 for [D79](architecture.md#decision-records) and proved on 2026-12-13, it reads the workspace's own profile and takes none); a workspace's description for a save means the arrangement a save keeps, with every preview and the zoom left out, up to a renumbering of its nodes and panels (LT-53 to LT-55, specified on 2026-12-13 and not proved, its readings for the owner in [Q307](open-questions.md#for-the-user); the shell does not ask it yet) |
 | 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-21 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)) |
 | 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-41 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does, and with the room's `key_pool.confirm` read as `allow` no action asks ([D80](architecture.md#decision-records)); under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit`; a row is taken up on its first sight in a run and never again; an account that starts, or whose key stream lagged, is asked for exactly the waiting rows it is a candidate for; a result stays exactly while a permit would still be issued to its decrypter; a row waits exactly while neither the account's own decryption nor the pool shows it, and the account's own decryption comes first; the pool is on only where `key_pool.enabled` was read as `true`; the selection rests on messages and undecryptable rows; an account whose access token the server rejected is never a candidate; one ask names the candidates in their order, each once, and ends when the row no longer waits or no candidate is left; when the pool turns on for a profile exactly the waiting rows of its accounts are asked again; a rejected token is forgotten only when the actor stops; a stopped requester loses exactly its own rows ([D46](architecture.md#decision-records)) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-15 | Accepted exactly when the spec grammar holds; round-trip; a Matrix link names only identifiers that their own parsers accept, and a link kyubi writes reads back as what it was written from; both writers write an identifier with the encoding ruma's writers use ([D23](architecture.md#decision-records)) |
@@ -375,6 +375,7 @@ existing one:
 |---|---|---|
 | Regions, links, previews, collapsed groups, what each group draws, where an opened panel lands, the closed-panel list, the jump list, layout undo and the layout loaders | [1. Workspace and layout tree](#1-workspace-and-layout-tree), LT-13 to LT-37 | [D17](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#the-layout-tree) |
 | Whether a panel may be in a window of a profile, from the registry's rows; the edits and the loaders that ask first | [1. Workspace and layout tree](#1-workspace-and-layout-tree), LT-44 to LT-46 and LT-48 to LT-51 | [D37, D79](architecture.md#decision-records) |
+| What a save of a workspace keeps and leaves out, and the description it is written as | [1. Workspace and layout tree](#1-workspace-and-layout-tree), LT-53 to LT-55 | [ui-and-keyboard.md](ui-and-keyboard.md#persistence), [D8, D15, D17](architecture.md#decision-records) |
 | Where a panel lands that the app opens without the user's action, and that focus stays where it is | [1. Workspace and layout tree](#1-workspace-and-layout-tree), LT-47 and LT-52 | [ui-and-keyboard.md](ui-and-keyboard.md#focus-rules), [accounts-and-crypto.md](accounts-and-crypto.md#verification) |
 | The directional focus target, its edge step into an adjacent region, and reading order | folded into the layout tree, LT-8 and LT-21 | [ui-and-keyboard.md](ui-and-keyboard.md#directional-focus) |
 | The window's profile, the profile chain, condition facts, the `m.media_preview_config` meet, the values expected after an edit, the settings-sync merge, `permits` and `nonempty_scopes` | [2. Settings resolver](#2-settings-resolver), SR-14 to SR-21 | [configuration.md](configuration.md#properties-verificationmd-proves) |
@@ -2558,6 +2559,129 @@ them so:
   the nodes (`insert_frame`). Until then only the arena's edits stated
   these, so a caller of the public edits could not rely on them.
 
+**A workspace as its description** (added 2026-12-13; ledger entry
+"Workspace and layout tree (a workspace as its description)"; specified
+and frozen, not proved). A session file and a named layout hold the
+workspace as the plain data the loaders read
+([Persistence](ui-and-keyboard.md#persistence)), and until now no core
+function gave it: the shell would have had to decide what a save keeps
+(D15). `Layout::describe` gives it, in `layout/describe.rs`. A
+description names its nodes and panels by their place in its tables, so
+no `NodeId` or `PanelId` of the workspace is in it, and "the same
+arrangement" is stated as a relation, not as equality of IDs.
+
+- LT-53. The saved arrangement. A save keeps the current arrangement:
+  the trees with their weights, tab order, active tabs and collapsed
+  groups, the docks' sizes and visibility, every panel's facts, the
+  links, the thread marks, focus and the focus history. It leaves out
+  every preview, which is a panel with a `Preview` mark that is not a
+  start panel, and the zoom; the closed-panel list, the jump list and
+  the undo and redo stacks are not part of an arrangement. A preview is
+  left out as `close` closes a panel (LT-4), the previews taken lowest
+  `PanelId` first: a group left empty is removed and its weight goes to
+  its sibling, a dock left empty has no tree and is hidden, the centre's
+  last panel is replaced by a start panel, the links are repaired
+  (LT-18), and focus leaves a removed group as LT-4 says, the focus
+  history following it. A thread mark is kept while its timeline is
+  saved; no panel is saved with a `Preview` mark. A workspace with no
+  preview mark is saved as it is, less its zoom. `saved(w, s)` is the
+  rule, and it gives one arrangement
+  (`lemma_lt53_the_saved_arrangement_is_one`).
+- LT-54. The description. `describe()` returns `Exhausted` exactly when
+  the panel counter is spent, and otherwise a description `d` with
+  `describes(w, d)`: `d` is well formed (`desc_wf`), so `from_nested`
+  loads it (LT-12); it gives the focus history, so the loader takes no
+  default; it lists no link twice; and the arrangement it means
+  (`described(d)`) is the saved arrangement up to a renumbering of its
+  nodes and panels. `same_up_to_renumbering(a, b)` holds when some
+  renumbering that gives different nodes different IDs, and different
+  panels different IDs, takes `a` to exactly `b`: parents, children in
+  order, weights, tabs in order, active tabs, collapsed flags, regions
+  and depths, each panel's facts, group and mark, both ends of every
+  link, the roots, the docks, focus and the focus history in its order,
+  with nothing in `b` that does not come from `a`. So what `from_nested`
+  makes of the description is the saved arrangement under new IDs, with
+  no zoom, no preview mark, empty histories and the panel counter one
+  past its panels (`lemma_lt54_a_description_loads_to_what_was_saved`).
+  The description is determined up to the order of its node and panel
+  tables, the order of its links, and the centre's `size` and
+  `visibility`, which no loader reads.
+- LT-55. The shape-only form. The shape-only form of a save
+  ([Persistence](ui-and-keyboard.md#persistence), named layouts) is the
+  description of the workspace `shape_only` makes (LT-37):
+  `l.shape_only()?.describe()`. It holds no room, thread or space: every
+  panel entry's facts are those of a panel of the workspace that shows
+  none, or a start panel's
+  (`lemma_lt55_a_shape_only_description_names_no_room`). The other order
+  cannot be written, since `describe` returns no workspace.
+
+Each of the three is stated twice
+([D77](architecture.md#decision-records)). LT-53 is defined by `saved`,
+a trace of `close`'s steps; it is stated again on `describe` in terms of
+the description's own entries (the workspace without a preview mark is
+described as it is, `unzoomed`; every panel entry's facts are those of a
+panel that is not left out, or the start panel's when every panel of the
+centre is, `kept_facts`), by `lemma_lt53_what_a_save_leaves_out`, which
+says in terms of sets which panels leave, stay and join, what each keeps
+and that a region without a preview keeps every node, and by
+`lemma_lt53_the_saved_arrangement_is_one`. LT-54 is defined by
+`renumber`; it is stated again by `lemma_lt54_renumbering_in_values`
+(two descriptions of one workspace with their tables in different orders
+are the same; exchanged weights, exchanged tabs, a missing link, a
+reordered focus history and exchanged facts are not) and by
+`lemma_lt54_a_renumbering_goes_back` (a renumbering keeps
+well-formedness and is undone by the one that goes the other way). The
+answer's cases are `r is Ok <==> next_panel < u64::MAX` beside
+`describes`. LT-55 is the lemma over `shape_only`'s own contract.
+
+**When the shell asks** (LT-53 to LT-55; the shell does not yet). For
+the session, after an edit and at exit, on the workspace as it is in
+that turn of the main thread; a description read before a later edit is
+an older session and nothing else. For a named layout, when the user
+saves one: `describe()` for the form with contexts, `shape_only()` and
+then `describe()` for the shape-only form. The shell turns the tables
+into the nested file form by walking each region from its root, writes
+each panel's context for its `ContextKey`, and decides nothing else. On
+`Exhausted` it writes nothing, keeps the file it has and says so. What
+comes back is loaded by `from_nested` or `restore_session` and their
+checked forms, as before.
+
+All of what the item asked for can be said through the loaders: the
+focus history's order is kept because the description always gives it. A
+description cannot hold the zoom, a preview mark, the histories or the
+workspace's IDs, and LT-53 says of each that it is not saved.
+
+Readings made where the design is silent, for the owner to confirm
+([Q307](open-questions.md#for-the-user)):
+
+- **A preview is left out as `close` closes it.** "Previews are left out
+  of every save" does not say what becomes of a group whose only panel
+  was a preview. It is removed as `close` removes it, and its weight
+  goes to its sibling, not re-normalized over the split as `prune` does
+  for a preset (LT-37). The previews go lowest `PanelId` first, since
+  the order shows in the weights.
+- **The centre gets a start panel** when every panel of it was a
+  preview, as after a `close` (D29): a first run that has only clicked
+  once in the room list is saved with a start panel.
+- **A start panel that carries a preview mark stays**, without the mark;
+  `wf` allows such a panel, and a start panel is never closed for its
+  mark. A thread mark whose timeline was a preview is dropped with it.
+- **A dock's visibility is its own**, except that a dock the previews
+  emptied is hidden, and a hidden dock that focus fell into is shown
+  (WF-15). In a workspace reached by edits focus never falls for this,
+  because focus entering a preview ends it (every edit that sets focus
+  ends the preview mark of the focused group's active panel).
+- **The focus history is always written.** A description may leave it
+  out; a save never does.
+- **A spent panel counter refuses the save**, also when no start panel
+  would be needed. With the counter below its end, every index of the
+  description fits and `close`'s rules never run out; at its end no edit
+  can open a panel either.
+- **The shape-only form blanks first.** A centre group that held only
+  the preview of a room keeps its place with a start panel, as a centre
+  group that held only a room does, where a save with contexts removes
+  it.
+
 *Unchecked sketch* of one edit's contract:
 
 ```rust
@@ -2605,7 +2729,13 @@ the facts it passes are those of the panel the event is to show, and the
 rows and the profile the ones LT-44 needs; that its views follow the
 workspace without moving focus, since the layout's focus is the group
 and which element of a panel holds the keyboard is GPUI's; and that a
-tab made out of sight is shown to the user in some way.
+tab made out of sight is shown to the user in some way. For LT-53 to
+LT-55: that `kyubi-ui` saves through `describe`, which it does not yet;
+that it writes the description's tables into the nested file form and
+reads them back without changing what they say, and writes for each
+`ContextKey` the context it interned; that it calls `shape_only` before
+`describe` for a shape-only save and for no other; and that the file
+reaches the disk.
 
 **Effort.** 1,400 to 2,100 exec lines; 4,800 to 9,500 proof lines; 9 to
 14 weeks (raised on 2026-11-29 from 1,000 to 1,500, 3,500 to 7,000 and 7
@@ -14601,7 +14731,7 @@ every component is attempted, whatever the earlier ones cost (D18).
 ```mermaid
 flowchart LR
     p0["0. Plumbing<br/>pins, CI, empty trusted.rs,<br/>erasure job (Q13)"]
-    lt["1. Workspace and layout tree<br/>LT-0 to LT-37"]
+    lt["1. Workspace and layout tree<br/>LT-0 to LT-55"]
     eg["2. Network decisions<br/>EG, LA, NP, RS"]
     sr["3. Settings resolver<br/>SR-0 to SR-21"]
     id["4. Identifier parsers<br/>ID-1 to ID-12"]
@@ -14704,6 +14834,7 @@ island lands.
 | Settings resolver | `kyubi-settings` | Random layer stacks against a naive reference resolver written from configuration.md's prose; the worked examples in configuration.md as fixed cases; "a room-scope change never alters an account-only setting" as an executable check |
 | Profiles in the layout (LT-44 to LT-46) | `kyubi-ui` | `admits` against the test's own table of homes, for every kind of panel; `open_within` and `transfer_within` refusing a panel of another profile's account, of an account listed twice and of one not listed, and changing nothing; a group with one such panel at each tab; `open`'s and `transfer`'s refusals passed on; random runs of opens, transfers, closes, undos, redos, reopens and jumps over two windows of one profile and one of another, after each of which no window holds a panel of another profile's account; `close_account` after a move, with nothing bringing a panel back (`tests/layout/profiles.rs`, 2026-12-07; `kyubi-ui` itself still calls plain `open`). Since 2026-12-12 (D79) the tests of `transfer_within` and the transfers of the random runs are gone with the edit, each window is made with its profile, and `open_within` is handed none. For LT-48 to LT-51 no test that does not come from the specification is built ([TODO.md](../TODO.md), by neither Verus role) |
 | A background open (LT-47, LT-52) | `kyubi-ui` | Built 2026-12-13 by neither Verus role ([D77](architecture.md#decision-records)), from ui-and-keyboard.md, accounts-and-crypto.md and the answer to Q251, in `tests/layout/background.rs`: hand-drawn workspaces with the expected arrangement written out for each case of LT-47 (a tab after the active one, the centre's most recent group with focus in a dock, a zoom, a start panel out of focus replaced and a focused one refusing, an open context left as it is, one undo step); for LT-52 a workspace of each profile with rows the test writes itself; and sixty random runs of edits with a background open after each, after which focus, the focused panel, the zoom and every group's `previous_group` are what they were and the panel is where the test's own record of focus puts it. Not tested, as nothing designs it: which refusal wins when two apply, a start panel's facts, a spent counter |
+| A workspace as its description (LT-53 to LT-55) | `kyubi-ui` | Not built: `describe` is specified and not proved, and its test that does not come from the specification is an open item of [TODO.md](../TODO.md), by neither Verus role |
 | Workspace and layout tree | `kyubi-ui` | Random edit sequences, across regions, conserve the panel set, tile each region, leave docks unchanged under centre-wide operations, leave no dangling, cyclic or self-targeting link, and keep the focused group drawn in full, checked against an independently written model; undo and redo after random edits restore the arrangement with no stale `NodeId` resolving; hand-drawn workspaces from ui-and-keyboard.md with expected `focus_move` (edge steps included) and `open` answers |
 | Key-pool policy | `kyubi-matrix` | Random profiles, account states and settings against a naive reference written from accounts-and-crypto.md's prose; integration tests with two `Client`s against a mock homeserver that the coordinator asks only the returned candidates, in order, calls `get_encryption_info` before `decrypt_event`, never asks an account of another profile, drops pooled rows when the setting turns off or the decrypting account locks, asks for confirmation on reply, quote and react and never on a receipt, that a row refused for sender trust is never pooled, and that a pooled attempt makes no backup request under `encryption.backup_download` `once`, nor under `once-and-per-message` with the proposed mapping. For KS-41 (2026-12-13, `tests/pool_confirm.rs`, by neither Verus role, D77): `asks_first` over every action, both provenances and every read of `key_pool.confirm` (`ask`, `allow`, failed, nothing read), each list built through a `match` with no wildcard, against the answer to Q138 written as code; the tests fail on the frozen spec's stub and pass on the proved body. The actor test that a pin, an unpin, a report and a reply on a pooled row go out unconfirmed under `allow` waits until the actor reads the setting ([Q284](open-questions.md#for-the-user), [TODO.md](../TODO.md)) |
 | Identifier parsers | `kyubi-matrix` | Differential testing against ruma's parsers on random and corpus inputs, with disagreements reviewed and recorded; the spec appendix's own examples. Built for Matrix links (2026-12-05, `tests/matrix_uri.rs`): the appendix's twelve examples, the reason each refusal gets, `format` read back, and percent-decoded bytes accepted exactly when the standard library calls them UTF-8. Built for the `matrix.to` writer (2026-12-05, `tests/matrix_to.rs`): links to users, aliases, rooms and events with every list of routing servers, each compared with the text ruma's `MatrixToUri` writes and read back by both parsers. Built for ID-15 (2026-12-07, the same file): the same identifiers and routing servers written by `format`, each compared with the text ruma's `MatrixUri` writes and read back by both parsers; an action written after the routing servers; `=`, `+` and `!` as themselves, an IPv6 routing server as it stands, and `%` as `%25` where ruma leaves it. Built for the parsers (2026-12-07, `tests/uri_differential.rs`, compiled locally and first run in CI): `parse_link` against ruma's `MatrixUri::parse` and `MatrixToUri::parse` on the specification's examples, which both read alike; on 4,000 links generated with a fixed seed from identifiers, routing servers and actions in the forms both read (percent-encoding chosen byte by byte, the drafts' type names, an authority, a fragment), which both must accept and read as built; and on four mutants of each (one or two characters inserted, deleted or replaced), which both must read alike wherever both accept them, but for an action kyubi drops. Mutants one parser alone accepts are counted, not checked one by one. The disagreements found by reading both parsers' source are recorded in section 4, each with an example the test holds to its recorded answer |

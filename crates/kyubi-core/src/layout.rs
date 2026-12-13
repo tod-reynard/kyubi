@@ -26,6 +26,7 @@ mod arena;
 mod background;
 mod check;
 mod desc;
+mod describe;
 mod edit;
 mod extents;
 mod focus;
@@ -62,6 +63,7 @@ pub use desc::{
     LayoutDesc, LayoutSpec, LinkDesc, NodeDesc, NodeRef, NodeSpec, PanelDesc, PanelRef, RegionDesc,
     RegionSpec,
 };
+pub use describe::Renumbering;
 pub use extents::{DockExtent, DockExtents};
 pub use links::FilterPair;
 pub use load::LoadError;

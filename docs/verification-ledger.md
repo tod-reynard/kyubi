@@ -20697,3 +20697,174 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   specifications named served, with `encode_utf8_push`,
   `encode_utf8_concat` and `is_ascii_chars_encode_utf8`; no trusted
   addition was needed.
+
+### 2026-12-13, Workspace and layout tree (a workspace as its description), not verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  in `kyubi-core::layout` (the new `layout/describe.rs`). Attempted:
+  LT-53 (the saved arrangement), LT-54 (the description, up to a
+  renumbering of nodes and panels) and LT-55 (the shape-only form).
+  Specified and frozen; not proved. No existing property, function or
+  proof is changed.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-fable-5-2`, as the verus-specifier (D71)
+  in a T3 Code child task (Claude Code harness) in a git worktree of its
+  own, at reasoning effort 10, which is the setting the session's system
+  turns carry; the definition's `xhigh` did not apply, the task being
+  delegated. The harness's advisor tool reviewed the plan once, before
+  anything was written: it asked for the focus history to be written
+  always, for the renumbering to be a relation of its own beside LT-36's
+  `rename`, for the marks and the focus history to be stated here where
+  `close`'s contract is silent, for the case without a preview to be an
+  exact clause, and for the order of `shape_only` and the description to
+  be fixed in the core. No switch of model. No verus-prover has worked
+  on this yet.
+- **Size**: `layout/describe.rs`, 710 lines, of which 530 are neither
+  blank nor comment, counted by a script over the file's top-level
+  items: 347 in 27 `spec fn` items, 6 in the ghost type `Renumbering`,
+  133 in the six lemmas' statements (their bodies are empty), 23 in the
+  one `impl` block (the signature of `describe`, its five `ensures`
+  clauses, an `expect` for the stub's unread `self` and a stub of one
+  line), and 21 of imports. Two lines in `layout.rs` name the module and
+  export `Renumbering`.
+- **Effort**: one agent session, begun at 03:27Z. Reading (the design's
+  Persistence and saved-layout sections, the loaders, `close`'s and
+  `shape_only`'s contracts, LT-36's renaming) and the advisor's review
+  took until about 03:40Z; the module was written by 03:46Z. One
+  type-check of the specs by Verus with `--no-verify`, about 3 minutes,
+  which passed at the first run. The plain build failed once: the ghost
+  type's fields name `NodeId` and `PanelId`, which were imported under
+  `cfg(verus_only)`. Clippy with warnings denied refused the stub once,
+  for a `self` it does not read, which now carries an `expect` with its
+  reason. Two runs of the gate on the frozen spec, 4 min 57 s and, after
+  that `expect`, 4 min 27 s by the times of their logs, each with 3,792
+  verified and 6 errors. The commit before it was not run here; it
+  passed CI's gate. The six are body obligations, all postconditions,
+  and all in `describe.rs`: the stub, at its first clause, and five
+  lemmas with empty bodies (`lemma_lt53_what_a_save_leaves_out`,
+  `lemma_lt53_the_saved_arrangement_is_one`,
+  `lemma_lt54_a_renumbering_goes_back`,
+  `lemma_lt54_renumbering_in_values` and
+  `lemma_lt55_a_shape_only_description_names_no_room`).
+  `lemma_lt54_a_description_loads_to_what_was_saved` verified with an
+  empty body, as a lemma that only unfolds does. The other stages of
+  `just quick` were run apiece: clippy on the root workspace with
+  warnings denied, the gates on `kyubi-settings` and `kyubi-media`, the
+  plain build of `kyubi-core`, and `just fast`.
+- **Exec bugs a failed proof exposed**: none yet. The one exec
+  obligation that fails is the stub's fixed refusal.
+- **Second statements**: LT-53 is defined by `saved`, a trace of
+  `close`'s steps over the previews in order (`saves_in_order`) with the
+  marks, the docks and the zoom as `saved_from` gives them. It is stated
+  again on `describe`: a workspace without a preview mark is described
+  as itself less its zoom (`unzoomed`, which does not name `saved`), and
+  every panel entry's facts are those of a panel that is not left out,
+  or the start panel's when every panel of the centre is (`kept_facts`);
+  by `lemma_lt53_what_a_save_leaves_out`, in terms of which panels
+  leave, stay and join, what each keeps, and that a region without a
+  preview keeps every node; and by
+  `lemma_lt53_the_saved_arrangement_is_one`, that the rule gives one
+  arrangement. LT-54 is defined by `renumber` and `describes`. It is
+  stated again by `lemma_lt54_renumbering_in_values`, over six written
+  descriptions (one pair that is the same workspace with its tables in
+  another order, five that differ in one thing a save keeps), by
+  `lemma_lt54_a_renumbering_goes_back`, and on `describe` by
+  `r is Ok <==> self@.next_panel < u64::MAX` and `e is Exhausted`.
+  `lemma_lt54_a_description_loads_to_what_was_saved` is for the caller
+  and only unfolds; it is not counted. LT-55 is
+  `lemma_lt55_a_shape_only_description_names_no_room`, over
+  `shape_only`'s own contract (`shape_post`) and `describes`.
+- **Mutants**: planned by the specifier; not run (D84 leaves them to the
+  independent pass). Slips, each a change to the exec body. For LT-53:
+  (1) the body describes the arrangement as it is and leaves no preview
+  out; (2) it drops a preview's mark and keeps the panel as a tab; (3)
+  it leaves the previews out highest `PanelId` first; (4) it keeps the
+  thread mark of a panel whose timeline was a preview; (5) it leaves a
+  dock that the previews emptied shown; (6) it leaves a start panel out
+  because it carries a preview mark. For LT-54: (7) the body refuses
+  everything, which is the stub as it stands; (8) it writes `mru: None`;
+  (9) it writes a group's tabs in `PanelId` order and not in tab order;
+  (10) it writes each split's weights in the order of the children's
+  IDs; (11) it lists a link once for every time the arena's list holds
+  it; (12) it numbers a thread mark's timeline by its index among all
+  panels and not in its region's table; (13) it writes the focus history
+  without the focused group first; (14) it answers `Ok` with the counter
+  spent. For LT-55: (15) the shell's order cannot be mutated in the
+  core; the slip is in `describe`, which keeps a panel `shape_only`
+  blanked, and (1) covers it. Misreadings, each applied to the spec
+  function and the body together. For LT-53: (16) `left_out` reads "a
+  panel whose opener is a navigation panel" and not the `Preview` mark,
+  which `kept_facts` and `no_previews ==> unzoomed` on `describe` must
+  reject; (17) a removed group's split is re-normalized as `prune` does,
+  which `lemma_lt53_the_saved_arrangement_is_one` must reject, since
+  LT-37's `normalized` leaves a tie between two remainders open; it is
+  also the reading Q307 puts to the owner, and the test of TODO.md holds
+  the weights; (18) `saved_from` keeps `m2`'s marks, which the lemma's
+  clause on `saved_mark` and "no panel is saved with a preview mark"
+  must reject; (19) the zoom is kept, which `s.zoomed is None` and the
+  `unzoomed` clause must reject; (20) the victims are in any order,
+  which `lemma_lt53_the_saved_arrangement_is_one` must reject. For
+  LT-54: (21) `renumber_node` leaves the tabs' panels unrenumbered or
+  sorts them, (22) `renumber` drops the links or the focus history's
+  order, (23) `renumber` exchanges nothing but lets facts move between
+  panels, each of which `lemma_lt54_renumbering_in_values` must reject
+  by one of its five negative cases; (24) `renumbers` asks nothing, so
+  two nodes may share an ID, which `lemma_lt54_a_renumbering_goes_back`
+  must reject; (25) `describes` asks `renumber(described(d)) == s` with
+  the description's side renumbered by any function, onto or not, which
+  the same lemma and the round trip in the test must reject. For LT-55:
+  (26) `shaped_out` is read as `per_room` alone, start panels included,
+  which LT-37's own lemmas reject before this one. Run so far: (7), the
+  frozen spec's failing body.
+- **Second check**: none yet. The row "A workspace as its description
+  (LT-53 to LT-55)" of verification.md's *Property tests in the shell*
+  names a test in `kyubi-ui` that is not built; it is an open paragraph
+  of the item "A workspace as its description, for saving" in
+  [TODO.md](../TODO.md), for neither Verus role (D77), with its expected
+  values to be written from the design.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: not reviewed by a person; component 1 is not on the
+  high-stakes list. Before freezing, the specifier checked the rule
+  against `close_op`'s body and `finish`'s contract, which is where the
+  spec's own clauses come from: `close_post` and `close_frame` do not
+  state the focus history when a group goes, a surviving panel's mark,
+  the zoom, or a dock's visibility when a group goes and its region
+  keeps a tree. So `saved_from` takes none of these from the trace's
+  last arrangement: the marks, the docks' sizes and visibility and the
+  zoom are written from the workspace itself, and the focus history is
+  pinned at every step (`history_step`), because where focus lands next
+  is read from it. The specifier checked by hand that the saved
+  arrangement is well formed under these (a kept thread mark names a
+  live timeline; a dock that holds the saved focus is not hidden), that
+  with no victim the trace is the workspace itself, that a stub that
+  always refuses and one that returns an empty description both fail the
+  contract, and each of the six descriptions of the lemma in values
+  against the claim made of it. The contract was read against the
+  planned callers' design
+  ([Persistence](ui-and-keyboard.md#persistence): the debounced session
+  save and `workspace::SaveLayout`), neither of which is built. Seven
+  readings are in verification.md for the owner, as Q307.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: everything: the body of `describe` and the six
+  lemmas. In the shell, none of it built: writing the tables as the
+  nested file form and back, the context of each `ContextKey`, and the
+  calls themselves. `shape_post` (LT-37) says nothing of marks, weights,
+  focus, the focus history or the docks' visibility after `shape_only`,
+  so LT-55 says of the shape-only form only which panels it holds; that
+  is LT-37's precision and is not changed here.
+- **Notes**: until the proof lands `describe` refuses everything, and
+  the gate on `kyubi-core` fails; nothing calls it. What the prover will
+  need beyond `close_op`'s present contract: the focus history after a
+  close (`finish` gives it), that a close leaves a thread mark alone
+  unless its timeline went, that two `PanelId`s with one counter value
+  are one (`spec_raw` is closed outside `layout.rs`), that panels
+  numbered below a counter are no more than it, and that after a start
+  panel is made no later preview is the centre's last panel, so that a
+  counter below its end is never spent. If any of the rule's clauses
+  proves false of `close`, that is a spec change for the specifier, not
+  a reason to loosen the lemma.
