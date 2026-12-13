@@ -2211,6 +2211,31 @@ document in brackets at the end of an entry is the one that raised it.
   this is answered the shell writes no JPEG without a quality that was
   read. [verification.md, configuration.md]
 
+- **Q307. What does a save do with a preview, and with what it leaves
+  empty?** [Persistence](ui-and-keyboard.md#persistence) says that
+  previews are left out of every save and says no more.
+  `Layout::describe` (LT-53 to LT-55, specified 2026-12-13, not proved,
+  called by nothing) rests on these readings. (1) A preview is left out
+  as `close` closes a panel: a group whose only panel it was is removed
+  and its weight goes to its sibling, a dock left empty has no tree and
+  is hidden, and the links are repaired; the previews go lowest
+  `PanelId` first. The weights could instead be re-normalized over the
+  split, as `prune` does for a preset, or the panel could be kept as an
+  ordinary tab without its mark. (2) When every panel of the centre was
+  a preview the save holds a start panel there, so a first run that has
+  only clicked once in the room list restarts on the start panel. (3) A
+  start panel that carries a preview mark is saved, without the mark,
+  and a thread mark whose timeline was a preview is dropped. (4) A dock
+  keeps its visibility, except that a dock the previews emptied is
+  hidden and a hidden dock that focus fell into is shown. (5) The focus
+  history is always written. (6) A save is refused (`Exhausted`) when
+  the panel counter is spent, also when no start panel would be needed;
+  the shell then keeps the file it has. (7) The shape-only form is
+  `shape_only` and then the description, so a centre group that held
+  only the preview of a room keeps its place with a start panel, where a
+  save with contexts removes it. Until this is answered the shell does
+  not call `describe`. [verification.md, ui-and-keyboard.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

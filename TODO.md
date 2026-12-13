@@ -457,6 +457,54 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       its property are specified and proved with their ledger entries,
       and the shell's save calls it.
 
+      Specified 2026-12-13 by the verus-specifier as LT-53 to LT-55
+      ([verification.md](docs/verification.md#1-workspace-and-layout-tree),
+      "A workspace as its description"): `Layout::describe` in
+      `kyubi-core`'s `layout/describe.rs`, a frozen spec whose body is a
+      stub that refuses and whose six lemmas have empty bodies, so the
+      gate on `kyubi-core` fails on the stub and on five of them until
+      the proof lands (the sixth, for the caller, only unfolds). Open for the verus-prover: the body and the proofs. The
+      body may close the previews on a copy of the arena and read the
+      description off it; `close`'s own contract does not state the
+      focus history after a group goes, a panel's mark, or that two
+      `PanelId`s of one counter value are one, and the proof needs each.
+
+      Open for the shell: `kyubi-ui`'s session save and
+      `workspace::SaveLayout` call `describe` (after `shape_only` for
+      the shape-only form), write the tables as the nested file form and
+      keep the file they have on `Exhausted`. What a call would build
+      into behaviour, and so waits on
+      [Q307](docs/open-questions.md#for-the-user): that a preview is
+      left out as `close` closes it, lowest `PanelId` first, the weight
+      of a removed group going to its sibling; that a centre of previews
+      alone is saved as a start panel; that a start panel with a preview
+      mark stays and a thread mark whose timeline was a preview goes;
+      that an emptied dock is saved hidden and a hidden dock focus fell
+      into shown; that the focus history is always written; that a
+      spent panel counter refuses the save; and that the shape-only
+      form blanks before it leaves previews out. That a workspace
+      without a preview is saved as it is, less its zoom, and that what
+      `from_nested` makes of the description is that arrangement under
+      new IDs, is the design's and rests on none of them.
+
+      Open, by neither Verus role
+      ([D77](docs/architecture.md#decision-records)): the independent
+      test in `kyubi-ui`, its expected values written from
+      [Persistence](docs/ui-and-keyboard.md#persistence) and this item
+      and not from the specification functions: hand-drawn workspaces
+      (the design's nested example; two centre groups with unequal
+      weights; a dock with a collapsed group; a thread panel and its
+      timeline; target and filter links; a focus history in an order
+      that is not reading order; a zoomed group) described and loaded
+      back, compared tree by tree by walking both from their roots, with
+      tab order, active tabs, weights, dock sizes and visibility, facts,
+      links, thread marks, focus and the focus history's order; the
+      same with a preview as a second tab, as a group's only tab, as a
+      dock's only panel and as the centre's only panel; random edit
+      sequences followed by describe, load and describe again, whose two
+      descriptions load to the same walk; and the shape-only form of
+      each, in which no entry shows a room, thread or space.
+
 - [ ] The palette's preset entries for actions with arguments
       ([Command palette](docs/ui-and-keyboard.md#command-palette)). The
       palette lists only actions that build without arguments
