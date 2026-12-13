@@ -1497,10 +1497,14 @@ fixture as above, with three differences from the plan:
   for adding and removing a child; and the room `hall` has `peer-a`, its
   creator, and `peer-b`, a moderator at level 50, for a members view of
   several members (a test invites a kyubi user there, as with `vault`).
-  No kyubi user is in any of these at first, so the navigator's tabs and
-  lists are as before. The users are registered in that order, because
-  tuwunel makes the first user a server admin and kyubi's accounts
-  should be ordinary users.
+  Since 2026-12-13 (M6 9C) the room `archive`, `peer-a`'s alone, holds a
+  message `peer-a` pinned with 150 messages after it, so a timeline
+  opened there has not loaded the pinned one, and `kyubi-a` has power
+  level 50 there, to pin; the GUI tier invites it, for the event panel
+  (D68). No kyubi user is in any of these at first, so the navigator's
+  tabs and lists are as before. The users are registered in that order,
+  because tuwunel makes the first user a server admin and kyubi's
+  accounts should be ordinary users.
 - **No fixture user has a device.** Every seeding session logs out
   afterwards.
 - **The kyubi users have an identity and recovery.** Since 2026-12-07
