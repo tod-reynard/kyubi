@@ -3426,6 +3426,11 @@ impl Render for Workspace {
                     this.copy_permalink(w, cx);
                 }),
             )
+            .on_action(
+                cx.listener(|this, a: &link_opener::actions::OpenUri, w, cx| {
+                    this.open_uri(&a.uri, w, cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &pins::actions::ShowPinned, _, cx| {
                 this.toggle_pinned(cx);
             }))

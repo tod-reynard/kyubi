@@ -50,6 +50,23 @@ fn joined(user: &str, n: u32) -> Raw<AnySyncStateEvent> {
     .expect("raw member")
 }
 
+/// The room's create event. Without one the SDK knows no creator, so
+/// `Room::power_levels` fails with `InsufficientData` and every member,
+/// the moderator too, is read at the default power level 0. Room version
+/// 11 makes the sender the creator without the creator power level 12
+/// would give it, so the moderator's 100 is the power-levels event's.
+fn create() -> Raw<AnySyncStateEvent> {
+    serde_json::from_value(json!({
+        "type": "m.room.create",
+        "event_id": "$create:hs.test",
+        "sender": "@mod:other.test",
+        "state_key": "",
+        "origin_server_ts": 1_699_999_970_000_u64,
+        "content": { "room_version": "11" },
+    }))
+    .expect("raw create")
+}
+
 fn power_levels() -> Raw<AnySyncStateEvent> {
     serde_json::from_value(json!({
         "type": "m.room.power_levels",
@@ -69,6 +86,7 @@ async fn room() -> (MatrixMockServer, Room, Keys, RoomKey, Arc<Timeline>) {
     let client = server.client_builder().build().await;
     let room_id = room_id!("!room:hs.test");
     let builder = JoinedRoomBuilder::new(room_id)
+        .add_state_event(create())
         .add_state_event(power_levels())
         .add_state_event(joined("@mod:other.test", 1))
         .add_state_event(joined("@a:one.test", 2))

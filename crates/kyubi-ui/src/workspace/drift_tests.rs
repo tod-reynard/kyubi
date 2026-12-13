@@ -151,6 +151,13 @@ const UNREACHED: &[(&str, &str, &[&str])] = &[
         &[],
     ),
     (
+        "link::OpenUri",
+        "takes the matrix: URI as its argument, as the operating system's \
+         hand-over will (TODO.md, Matrix links in the shell); a link in a \
+         message reaches the same path",
+        &["timeline::OpenLink"],
+    ),
+    (
         "workspace::ResizeDock",
         "TODO.md, The dock resize keys: space d <, >, - and + are unbound; \
          in a dock with no split on the axis, the relative resizes change \

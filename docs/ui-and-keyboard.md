@@ -1833,6 +1833,12 @@ which the panel's account writes through the core's `of_event` and
 SDK's `Room::route` servers, read from the store alone, each identifier
 read first by the core's parser. The status line says "Permalink copied"
 and never shows the link. `y` (copy the plain text) is not built.
+`link::OpenUri` (an argument, no binding; `kyubi-ctl do`) opens a
+`matrix:` URI given as text in the focused timeline's account, read with
+the core's `MatrixUri::parse` and sent as a link in a message is, never
+confirmed, so a join or a new chat asks first; the operating system's
+hand-over of a URI is not built ([TODO.md](../TODO.md), Matrix links in
+the shell).
 
 *Built (2026-12-07):* `g g`/`home` (`timeline::SelectOldestRow`) and
 `shift-g`/`end` (`timeline::SelectNewestRow`), and `j` and `k` move
