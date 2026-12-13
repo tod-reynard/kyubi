@@ -61,6 +61,16 @@ pub(super) struct ReceiptsUi {
     typed: Option<u64>,
 }
 
+impl ReceiptsUi {
+    /// Forgets every composer subscription and the panel last typed in,
+    /// for a newly loaded workspace whose panel numbers mean other panels
+    /// (`layouts.rs`).
+    pub(super) fn forget_panels(&mut self) {
+        self.watched.clear();
+        self.typed = None;
+    }
+}
+
 impl Default for ReceiptsUi {
     fn default() -> Self {
         Self {

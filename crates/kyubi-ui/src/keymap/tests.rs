@@ -72,6 +72,7 @@ fn the_standard_preset_has_the_chords_of_d50() {
         ("secondary-shift-l", "workspace::FocusDock"),
         ("secondary-shift-j", "workspace::FocusDock"),
         ("secondary-shift-e", "workspace::OpenNavigator"),
+        ("secondary-shift-o", "workspace::OpenLayout"),
         ("secondary-,", "workspace::OpenSettings"),
     ];
     let rows = |preset: KeymapPreset| -> Vec<(&'static str, &'static str)> {

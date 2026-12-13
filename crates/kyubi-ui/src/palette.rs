@@ -2,20 +2,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The command palette ([ui-and-keyboard.md](../../docs/ui-and-keyboard.md#command-palette)).
-//! It lists every action that builds without arguments, in the order
-//! `kyubi_core::keys::rank` gives for the query (KT-9 to KT-11); the shell
-//! only case-folds the strings (EX-3) and dispatches the chosen action.
+//! It lists every action that builds without arguments, and the preset
+//! entries of the actions that take arguments ("Toggle the left dock"), in
+//! the order `kyubi_core::keys::rank` gives for the query (KT-9 to KT-11);
+//! the shell only case-folds the strings (EX-3) and dispatches the chosen
+//! action.
 
 use gpui::{
-    App, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement, Render, Role,
+    Action, App, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement, Render, Role,
     SharedString, Styled, Subscription, WeakEntity, Window, div, prelude::*, px,
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 
-use crate::actions;
+use crate::accounts::navigator;
+use crate::actions::{self, RegionArg, Side};
 use crate::features::{self, PaletteOffer};
 use crate::theme::Tokens;
 use crate::workspace::Workspace;
+use crate::workspace::layouts::Preset;
 use kyubi_core::appearance::ThemeMode;
 
 /// How many entries the palette shows at once.
@@ -24,9 +28,101 @@ const SHOWN: usize = 12;
 /// One action the palette offers.
 struct Entry {
     name: &'static str,
+    /// For a preset entry, its number among the action's preset entries
+    /// (counted from 0, the `.<j>` of its accessibility ID) and the action
+    /// with its arguments; none for an action that builds without them.
+    preset: Option<(usize, Box<dyn Action>)>,
+    /// What the entry reads as: the action's name, or a preset entry's
+    /// title.
+    label: SharedString,
     doc: Option<SharedString>,
-    /// The case-folded name as code points (EX-3), the input to `rank`.
+    /// The case-folded label and name as code points (EX-3), the input to
+    /// `rank`.
     folded: Vec<u32>,
+}
+
+impl Entry {
+    /// The action the entry runs.
+    fn action(&self, cx: &App) -> Option<Box<dyn Action>> {
+        match &self.preset {
+            Some((_, action)) => Some(action.boxed_clone()),
+            None => cx.build_action(self.name, None).ok(),
+        }
+    }
+
+    /// The entry's accessibility ID (ui-and-keyboard.md, Accessibility).
+    fn accessibility_id(&self) -> String {
+        match &self.preset {
+            Some((j, _)) => format!("kyubi.palette.item.{}.{j}", self.name),
+            None => format!("kyubi.palette.item.{}", self.name),
+        }
+    }
+}
+
+/// What the workspace hands the palette when it opens it.
+pub struct Offer {
+    /// The theme mode to draw in.
+    pub mode: ThemeMode,
+    /// The accounts of the navigator's rail, by their position from 1.
+    pub accounts: Vec<usize>,
+    /// A query to open with, already typed.
+    pub query: Option<String>,
+}
+
+/// The preset entries of the actions that take arguments: each action with
+/// the arguments it is offered with, and the entry's title.
+fn presets(accounts: &[usize]) -> Vec<(Box<dyn Action>, String)> {
+    let mut out: Vec<(Box<dyn Action>, String)> = Vec::new();
+    let sides = [
+        (Side::Left, "left"),
+        (Side::Right, "right"),
+        (Side::Bottom, "bottom"),
+    ];
+    for (side, word) in sides {
+        out.push((
+            Box::new(actions::ToggleDock { side }),
+            format!("Toggle the {word} dock"),
+        ));
+    }
+    for (side, word) in sides {
+        out.push((
+            Box::new(actions::ToggleDockAutoHide { side }),
+            format!("Toggle auto-hide of the {word} dock"),
+        ));
+    }
+    let regions = [
+        (RegionArg::Left, "the left dock"),
+        (RegionArg::Right, "the right dock"),
+        (RegionArg::Bottom, "the bottom dock"),
+        (RegionArg::Centre, "the centre"),
+    ];
+    for (region, words) in regions {
+        out.push((
+            Box::new(actions::MoveToRegion { region }),
+            format!("Move the panel to {words}"),
+        ));
+    }
+    for (region, words) in regions {
+        out.push((
+            Box::new(actions::MoveGroupToRegion { region }),
+            format!("Move the group to {words}"),
+        ));
+    }
+    for preset in Preset::ALL {
+        out.push((
+            Box::new(actions::OpenLayout {
+                name: Some(preset.name().to_owned()),
+            }),
+            format!("Open the {} layout", preset.name()),
+        ));
+    }
+    for &account in accounts {
+        out.push((
+            Box::new(navigator::BrowseAccount { account }),
+            format!("Browse account {account}"),
+        ));
+    }
+    out
 }
 
 /// The open palette.
@@ -54,15 +150,20 @@ pub(crate) fn fold(text: &str) -> Vec<u32> {
 }
 
 impl Palette {
-    /// Opens the palette over `workspace`, drawn in `mode`. The mode is passed
-    /// in because the workspace opens the palette from its own action handler,
-    /// while GPUI holds it for update.
+    /// Opens the palette over `workspace`, with what the workspace offers
+    /// (`offer`). The offer is passed in because the workspace opens the
+    /// palette from its own action handler, while GPUI holds it for update.
     pub fn new(
         workspace: WeakEntity<Workspace>,
-        mode: ThemeMode,
+        offer: Offer,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
+        let Offer {
+            mode,
+            accounts,
+            query,
+        } = offer;
         let input = cx.new(|cx| {
             let mut state = InputState::new(window, cx).placeholder("Run an action");
             state.set_accessibility(
@@ -71,6 +172,9 @@ impl Palette {
                     .with_placeholder(Some("Run an action".into()))
                     .with_accessibility_id(Some("kyubi.palette.query".into())),
             );
+            if let Some(query) = query {
+                state.set_value(query, window, cx);
+            }
             state
         });
         let docs = cx.action_documentation().clone();
@@ -86,6 +190,8 @@ impl Palette {
             .filter_map(|name| match features::palette_offer(name, window, cx) {
                 PaletteOffer::Core => Some(Entry {
                     name,
+                    preset: None,
+                    label: name.into(),
                     doc: docs
                         .get(name)
                         .map(|d| SharedString::from(d.lines().next().unwrap_or("").to_owned())),
@@ -93,12 +199,35 @@ impl Palette {
                 }),
                 PaletteOffer::Module { title, description } => Some(Entry {
                     name,
+                    preset: None,
+                    label: name.into(),
                     doc: Some(SharedString::from(format!("{title}: {description}"))),
                     folded: fold(name),
                 }),
                 PaletteOffer::Unavailable => None,
             })
             .collect();
+        // The preset entries, each numbered among its action's: a title to
+        // read, the action's name beside it, and both to match the query.
+        let mut counts: std::collections::HashMap<&'static str, usize> =
+            std::collections::HashMap::new();
+        for (action, title) in presets(&accounts) {
+            let name = action.name();
+            let j = counts.entry(name).or_default();
+            entries.push(Entry {
+                name,
+                preset: Some((*j, action)),
+                label: title.clone().into(),
+                doc: Some(name.into()),
+                folded: fold(&format!("{name} {title}")),
+            });
+            *j += 1;
+        }
+        // An action with preset entries is listed by them alone: the
+        // `OpenLayout` that builds without a name only opens the palette
+        // again.
+        entries.retain(|e| e.preset.is_some() || !counts.contains_key(e.name));
+        // Stable, so an action's preset entries stay in their order.
         entries.sort_by(|a, b| a.name.cmp(b.name));
         let subscription = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, _, cx| {
             if matches!(event, InputEvent::Change) {
@@ -121,10 +250,43 @@ impl Palette {
         this
     }
 
-    /// The names of the actions the palette lists, by name.
+    /// The names of the actions the palette lists, by name, once for each
+    /// entry.
     #[cfg(test)]
     pub(crate) fn names(&self) -> Vec<&'static str> {
         self.entries.iter().map(|e| e.name).collect()
+    }
+
+    /// Selects the listed entry whose accessibility ID is `id` and runs it,
+    /// as a click on it does. False when no listed entry has that ID.
+    #[cfg(test)]
+    pub(crate) fn run_id(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        let Some(at) = self.order.iter().position(|i| {
+            self.entries
+                .get(*i)
+                .is_some_and(|e| e.accessibility_id() == id)
+        }) else {
+            return false;
+        };
+        self.selected = at;
+        self.confirm(window, cx);
+        true
+    }
+
+    /// The entries' accessibility IDs, in the palette's order for the
+    /// query.
+    #[cfg(test)]
+    pub(crate) fn shown_ids(&self) -> Vec<String> {
+        self.order
+            .iter()
+            .filter_map(|i| self.entries.get(*i))
+            .map(Entry::accessibility_id)
+            .collect()
     }
 
     /// Puts focus in the query field.
@@ -152,11 +314,9 @@ impl Palette {
             .order
             .get(self.selected)
             .and_then(|i| self.entries.get(*i))
-            .map(|e| e.name);
+            .and_then(|e| e.action(cx));
         self.close(window, cx);
-        if let Some(name) = chosen
-            && let Ok(action) = cx.build_action(name, None)
-        {
+        if let Some(action) = chosen {
             window.dispatch_action(action, cx);
         }
     }
@@ -196,7 +356,7 @@ impl Render for Palette {
                 let selected = row == self.selected;
                 // The binding in force where the action will run, so a
                 // screen reader can say it; none for an unbound action.
-                let keys = cx.build_action(entry.name, None).ok().and_then(|action| {
+                let keys = entry.action(cx).and_then(|action| {
                     let back = self.back.as_ref()?;
                     crate::a11y::shortcut(action.as_ref(), back, window, cx)
                 });
@@ -204,7 +364,7 @@ impl Render for Palette {
                     div()
                         .id(SharedString::from(format!("palette-entry-{row}")))
                         .role(Role::ListBoxOption)
-                        .aria_label(entry.name)
+                        .aria_label(entry.label.clone())
                         .aria_selected(selected)
                         .aria_position_in_set(row + 1)
                         .aria_size_of_set(shown)
@@ -213,7 +373,7 @@ impl Render for Palette {
                             entry.doc.clone(),
                             StatefulInteractiveElement::aria_description,
                         )
-                        .accessibility_id(format!("kyubi.palette.item.{}", entry.name))
+                        .accessibility_id(entry.accessibility_id())
                         // A click runs the entry as enter does: the palette
                         // closes and the action is dispatched.
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -241,7 +401,7 @@ impl Render for Palette {
                         .px_2()
                         .py_0p5()
                         .when(row == self.selected, |d| d.bg(t.accent_bg))
-                        .child(div().text_color(t.fg).child(entry.name))
+                        .child(div().text_color(t.fg).child(entry.label.clone()))
                         .children(
                             entry
                                 .doc

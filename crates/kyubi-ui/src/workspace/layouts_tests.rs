@@ -1,0 +1,264 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Tests of the layout presets and their actions
+//! ([ui-and-keyboard.md, Layout presets and saved layouts](../../../../docs/ui-and-keyboard.md#layout-presets-and-saved-layouts)):
+//! each preset loads through the core's loader, a new window starts with
+//! `classic`, `space w o` lists the layouts in the palette, opening one
+//! keeps the room being read and its draft and no state of a replaced
+//! panel, `space w r` resets to `classic`, and an unknown name is refused.
+
+use gpui::{Entity, TestAppContext, VisualTestContext};
+use kyubi_core::layout::{DOCK_MIN_EM, Layout, OpenKind, PanelId, ProfileRef, Region, Visibility};
+use kyubi_matrix::account::rows::RoomKey;
+use kyubi_settings::groups::KeymapPreset;
+
+use super::layouts::Preset;
+use super::preset_tests::workspace_with;
+use super::{PanelKind, Workspace};
+use crate::actions;
+use crate::views::ViewKind;
+
+/// What the panels of `region` show, in the order of their numbers.
+fn kinds(
+    workspace: &Entity<Workspace>,
+    region: Region,
+    cx: &mut VisualTestContext,
+) -> Vec<PanelKind> {
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        ws.layout
+            .panels()
+            .into_iter()
+            .filter(|p| ws.layout.group_of(*p).and_then(|g| ws.layout.region_of(g)) == Some(region))
+            .map(|p| ws.panel_kind(p))
+            .collect()
+    })
+}
+
+/// The centre's tab groups, in reading order.
+fn centre_groups(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> usize {
+    cx.update(|_, cx| {
+        workspace
+            .read(cx)
+            .layout
+            .reading_order(Region::Centre)
+            .len()
+    })
+}
+
+/// The focused panel.
+fn focused(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> PanelId {
+    cx.update(|_, cx| workspace.read(cx).layout.focused_panel())
+}
+
+/// The draft of `panel`'s composer, if it has one.
+fn draft(
+    workspace: &Entity<Workspace>,
+    panel: PanelId,
+    cx: &mut VisualTestContext,
+) -> Option<String> {
+    cx.update(|_, cx| {
+        workspace
+            .read(cx)
+            .composers
+            .get(&panel.raw())
+            .map(|c| c.read(cx).value().to_string())
+    })
+}
+
+/// Opens room 1 of account 1 and types `text` into its composer; returns
+/// the timeline panel.
+fn open_room_with_draft(
+    workspace: &Entity<Workspace>,
+    text: &str,
+    cx: &mut VisualTestContext,
+) -> PanelId {
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    let timeline = focused(workspace, cx);
+    assert_eq!(
+        cx.update(|_, cx| workspace.read(cx).panel_kind(timeline)),
+        PanelKind::Timeline(0, RoomKey(1)),
+        "the room is open and focused"
+    );
+    let typed = text.to_owned();
+    workspace.update_in(cx, |ws, window, cx| {
+        let composer = ws.composers.get(&timeline.raw()).cloned();
+        if let Some(composer) = composer {
+            composer.update(cx, |state, cx| state.set_value(typed, window, cx));
+        }
+    });
+    cx.run_until_parked();
+    assert_eq!(draft(workspace, timeline, cx).as_deref(), Some(text));
+    timeline
+}
+
+/// Each preset is a well-formed description: the core's loader takes it.
+#[test]
+fn each_preset_loads_through_the_core() {
+    for preset in Preset::ALL {
+        let loaded = Layout::from_nested(&preset.desc(), ViewKind::Start.key(), ProfileRef::new(0));
+        assert!(loaded.is_ok(), "{preset:?}");
+        assert_eq!(Preset::from_name(preset.name()), Some(preset));
+    }
+}
+
+/// A new window starts with `classic`: the start panel alone in the
+/// centre, the navigator focused in the shown left dock, and the right and
+/// bottom docks empty and hidden.
+#[gpui::test]
+fn a_new_window_starts_with_the_classic_preset(cx: &mut TestAppContext) {
+    let (workspace, cx) = workspace_with(cx, KeymapPreset::VimLike);
+    assert_eq!(
+        kinds(&workspace, Region::Centre, cx),
+        [PanelKind::View(ViewKind::Start)]
+    );
+    assert_eq!(
+        kinds(&workspace, Region::Left, cx),
+        [PanelKind::View(ViewKind::Navigator)]
+    );
+    assert_eq!(
+        kinds(&workspace, Region::Right, cx),
+        Vec::<PanelKind>::new()
+    );
+    assert_eq!(
+        kinds(&workspace, Region::Bottom, cx),
+        Vec::<PanelKind>::new()
+    );
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        assert_eq!(ws.layout.dock_visibility(Region::Left), Visibility::Shown);
+        assert_eq!(ws.layout.dock_size(Region::Left), DOCK_MIN_EM);
+        assert_eq!(ws.layout.dock_visibility(Region::Right), Visibility::Hidden);
+        assert_eq!(
+            ws.layout.dock_visibility(Region::Bottom),
+            Visibility::Hidden
+        );
+        assert_eq!(ws.layout.region_of(ws.layout.focus()), Some(Region::Left));
+        assert!(ws.status.is_none(), "the preset loaded");
+    });
+}
+
+/// `space w o` lists the layouts in the palette; its "two chats" entry
+/// replaces the workspace, carrying the room being read, with its draft,
+/// into the first centre group, and no other panel keeps a composer. Then
+/// `space w r` resets to `classic`, carrying the room again.
+#[gpui::test]
+fn opening_a_layout_keeps_the_room_being_read_and_its_draft(cx: &mut TestAppContext) {
+    let (workspace, cx) = workspace_with(cx, KeymapPreset::VimLike);
+    let before = open_room_with_draft(&workspace, "a draft", cx);
+
+    cx.simulate_keystrokes("space w o");
+    cx.run_until_parked();
+    let palette = cx
+        .update(|_, cx| workspace.read(cx).palette.clone())
+        .expect("space w o opens the palette");
+    let shown = cx.update(|_, cx| palette.read(cx).shown_ids());
+    // The layouts come first, in the presets' order, each a preset entry:
+    // `enter` on the first opens a layout, not the palette again.
+    let prefix = "kyubi.palette.item.workspace::OpenLayout";
+    let layouts: Vec<String> = (0..Preset::ALL.len())
+        .map(|j| format!("{prefix}.{j}"))
+        .collect();
+    assert_eq!(shown.get(..layouts.len()), Some(&layouts[..]), "{shown:?}");
+    // "two chats" is the second entry.
+    cx.simulate_keystrokes("down enter");
+    cx.run_until_parked();
+    assert!(
+        cx.update(|_, cx| workspace.read(cx).palette.is_none()),
+        "the palette closed"
+    );
+
+    assert_eq!(centre_groups(&workspace, cx), 2, "two chats");
+    let carried = focused(&workspace, cx);
+    assert_ne!(
+        carried, before,
+        "the loaded workspace numbers its panels afresh"
+    );
+    assert_eq!(
+        cx.update(|_, cx| workspace.read(cx).panel_kind(carried)),
+        PanelKind::Timeline(0, RoomKey(1)),
+        "the room being read is carried and focused"
+    );
+    assert_eq!(draft(&workspace, carried, cx).as_deref(), Some("a draft"));
+    let composers: Vec<u64> =
+        cx.update(|_, cx| workspace.read(cx).composers.keys().copied().collect());
+    assert_eq!(
+        composers,
+        [carried.raw()],
+        "no other panel keeps a composer"
+    );
+
+    cx.simulate_keystrokes("space w r");
+    cx.run_until_parked();
+    assert_eq!(centre_groups(&workspace, cx), 1, "classic");
+    let reset = focused(&workspace, cx);
+    assert_eq!(
+        kinds(&workspace, Region::Centre, cx),
+        [PanelKind::Timeline(0, RoomKey(1))]
+    );
+    assert_eq!(
+        kinds(&workspace, Region::Left, cx),
+        [PanelKind::View(ViewKind::Navigator)]
+    );
+    assert_eq!(draft(&workspace, reset, cx).as_deref(), Some("a draft"));
+}
+
+/// A layout opened while no room is focused carries nothing, and the state
+/// kept for the replaced timeline does not attach to the panel of the new
+/// workspace that takes its number.
+#[gpui::test]
+fn a_loaded_layout_keeps_no_state_of_the_panels_it_replaced(cx: &mut TestAppContext) {
+    let (workspace, cx) = workspace_with(cx, KeymapPreset::VimLike);
+    let timeline = open_room_with_draft(&workspace, "a draft", cx);
+    cx.dispatch_action(actions::FocusDock {
+        side: actions::Side::Left,
+    });
+    cx.run_until_parked();
+    let navigator = focused(&workspace, cx);
+    assert_eq!(
+        cx.update(|_, cx| workspace.read(cx).panel_kind(navigator)),
+        PanelKind::View(ViewKind::Navigator)
+    );
+    cx.dispatch_action(actions::OpenLayout {
+        name: Some("two chats".to_owned()),
+    });
+    cx.run_until_parked();
+    assert_eq!(centre_groups(&workspace, cx), 2);
+    assert!(
+        !kinds(&workspace, Region::Centre, cx).contains(&PanelKind::Timeline(0, RoomKey(1))),
+        "nothing is carried from the navigator"
+    );
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        assert_eq!(ws.composers.len(), 0, "no composer is kept");
+        assert_eq!(ws.timeline_ui.len(), 0, "no timeline state is kept");
+        // The panel that now has the old timeline's number, if any, is no
+        // timeline.
+        if ws.layout.facts(timeline).is_some() {
+            assert!(!matches!(ws.panel_kind(timeline), PanelKind::Timeline(..)));
+        }
+    });
+}
+
+/// A name that is no layout is refused: the workspace is unchanged and the
+/// status line says so.
+#[gpui::test]
+fn an_unknown_layout_is_refused(cx: &mut TestAppContext) {
+    let (workspace, cx) = workspace_with(cx, KeymapPreset::VimLike);
+    let revision = cx.update(|_, cx| workspace.read(cx).revision());
+    let panels = cx.update(|_, cx| workspace.read(cx).layout.panels());
+    cx.dispatch_action(actions::OpenLayout {
+        name: Some("no such layout".to_owned()),
+    });
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        assert_eq!(ws.revision(), revision);
+        assert_eq!(ws.layout.panels(), panels);
+        assert!(ws.status.is_some(), "the refusal is shown");
+    });
+}

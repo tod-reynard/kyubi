@@ -78,6 +78,13 @@ pub(super) struct TimelineLists {
 }
 
 impl TimelineLists {
+    /// Forgets every panel's list, for a newly loaded workspace whose panel
+    /// numbers mean other panels (`layouts.rs`). The paging watches are
+    /// kept by timeline, not by panel, and stay.
+    pub(super) fn forget_panels(&mut self) {
+        self.panels.clear();
+    }
+
     /// Forgets the paging watch of a timeline built again: the next step
     /// starts a new one, and an answer to the old one's request reaches
     /// nothing.
