@@ -736,6 +736,7 @@ fn new_server_facts_reach_watched_rooms(cx: &mut TestAppContext) {
 fn note_row(content: &serde_json::Value) -> TimelineRow {
     let json = serde_json::json!({ "type": SEND_TYPE, "content": content }).to_string();
     TimelineRow {
+        time: None,
         key: RowKey(9),
         sender: None,
         sender_name: "Alice".to_owned(),

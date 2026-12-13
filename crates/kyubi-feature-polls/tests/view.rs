@@ -93,6 +93,7 @@ fn start_content() -> serde_json::Value {
 /// A row with `json` as its latest JSON, of `content`.
 fn row(content: RowContent, json: Option<&str>, poll: Option<PollRelations>) -> TimelineRow {
     TimelineRow {
+        time: None,
         key: RowKey(4),
         sender: Some(UserKey(CREATOR)),
         sender_name: "Carol".to_owned(),

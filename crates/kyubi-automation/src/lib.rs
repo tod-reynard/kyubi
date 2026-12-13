@@ -32,9 +32,9 @@ use kyubi_automation_proto::{
     MemberSnapshot, NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION, PanelModel,
     PanelSnapshot, PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
     RailSnapshot, RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request,
-    Response, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot,
-    SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, TabSnapshot,
-    ThreadEntrySnapshot,
+    Response, RichSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot,
+    ServiceStatusSnapshot, SettingRowSnapshot, SettingsTargetSnapshot, Snapshot,
+    SpaceEntrySnapshot, Stamp, TabSnapshot, ThreadEntrySnapshot,
 };
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
 use kyubi_ui::Workspace;
@@ -957,6 +957,14 @@ fn keystroke_for(c: char) -> Keystroke {
 
 /// Display text as the snapshot shows it: in clear only under the core's
 /// permit to show a snapshot's text, otherwise a length marker.
+/// A row's rich-text state as the protocol carries it.
+fn rich(r: kyubi_ui::snapshot::RichSnap) -> RichSnapshot {
+    RichSnapshot {
+        shortened: r.shortened,
+        spoilers: r.spoilers.map(str::to_owned),
+    }
+}
+
 fn shown(text: &str, clear: Option<&RevealPermit>) -> String {
     if text_in_clear(clear) {
         text.to_owned()
@@ -1068,6 +1076,9 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     account: format!("acct:{}", e.account),
                     name: shown(&e.name, clear),
                     selected: e.selected,
+                    unread: e.unread,
+                    count: e.count,
+                    mentions: e.mentions,
                 })
                 .collect(),
             report: report.as_ref().map(|r| ReportSnapshot {
@@ -1104,6 +1115,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 .map(|r| RowSnapshot {
                     reference: format!("msg:{}", r.key),
                     from: r.sender.map(|s| format!("user:{s}")),
+                    time: r.time,
+                    rich: r.rich.map(rich),
                     own: r.own,
                     state: r.state.to_owned(),
                     failure: r.failure.map(str::to_owned),
@@ -1350,6 +1363,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 .map(|r| RowSnapshot {
                     reference: format!("msg:{}", r.key),
                     from: r.sender.map(|s| format!("user:{s}")),
+                    time: r.time,
+                    rich: r.rich.map(rich),
                     own: r.own,
                     state: r.state.to_owned(),
                     failure: r.failure.map(str::to_owned),
@@ -1441,6 +1456,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 .map(|r| RowSnapshot {
                     reference: format!("msg:{}", r.key),
                     from: r.sender.map(|s| format!("user:{s}")),
+                    time: r.time,
+                    rich: r.rich.map(rich),
                     own: r.own,
                     state: r.state.to_owned(),
                     failure: r.failure.map(str::to_owned),

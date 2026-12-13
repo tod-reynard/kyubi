@@ -612,7 +612,20 @@ What M6 built is under Done. What is left of the rules in
       row's label ("sender, time, text"), which `TimelineRow` does not
       carry, and the unread count in a room entry's, which the navigator
       model does not carry. Done when both are in the labels and the GUI
-      tier reads them.
+      tier reads them. Built 2026-12-13 (M6 task 11B): `TimelineRow`
+      carries `time` (the event's `origin_server_ts`) and `RoomEntry`
+      the room's unread messages and notifications beside its mentions;
+      `kyubi_ui::workspace::labels` formats the time in the local zone
+      (`YYYY-MM-DD HH:MM`, left out when no calendar holds it) and the
+      entry's badge through the core's `room_badge` without threads; the
+      snapshot (protocol 21) carries `time` on rows and `unread`,
+      `count` and `mentions` on room entries. Tested by `labels::tests`
+      (the wording, two zones, times past the calendar) and
+      `view_tests::labels` (the snapshot's times and badges, and each
+      entry's label from its own counts); not yet run. Left: the GUI
+      tier reading both labels (M6 task 16C), and the time in a module
+      row's label (a poll's), which the module builds
+      (`module_rows::prepare`).
 
 - [ ] Accessibility Click handlers on the other elements with a selected
       state: member list items, pinned-list entries, the space browser's
@@ -3964,11 +3977,12 @@ What is left:
     - `threads::MarkRead` stays as it is, without a permit, until
       [Q135](docs/open-questions.md#for-the-user) is answered.
   - Not planned for the first release (the owner, 2026-12-06): the room
-    list's badge with thread counts (TH-6, TH-7). `RoomEntry` has no
-    unread counts at all yet. `room_badge` is drawn only in the thread
-    list's header, over the threads it has loaded, because the SDK
-    offers no way to list a room's threads' counts without the thread
-    list.
+    list's badge with thread counts (TH-6, TH-7). Since 2026-12-13
+    `RoomEntry` carries the room's own counts, and a room entry's label
+    reads `room_badge` over them with no threads. `room_badge` with
+    threads is drawn only in the thread list's header, over the threads
+    it has loaded, because the SDK offers no way to list a room's
+    threads' counts without the thread list.
   - Desktop notifications for thread replies. The decision is built
     (2026-12-04): `kyubi_core::notify::decide_notification` puts an
     event the shell reports as a thread reply to `reply_notifies`, with

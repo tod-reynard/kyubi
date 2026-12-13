@@ -46,6 +46,9 @@ enum Class {
     /// The one hand-over of a link to the operating system's browser, on
     /// the core's `Confirm` (inventory row 9).
     LinkOpener,
+    /// The one reader of the OS time zone: the display formatter of a
+    /// timeline row's accessible label, which never leaves the machine.
+    OsTimeZone,
 }
 
 /// Every exception site: file, the item that follows the attribute (or
@@ -121,6 +124,11 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         "crates/kyubi-ui/src/workspace/link_opener.rs",
         "open_in_browser",
         Class::LinkOpener,
+    ),
+    (
+        "crates/kyubi-ui/src/workspace/labels.rs",
+        "row_head",
+        Class::OsTimeZone,
     ),
 ];
 

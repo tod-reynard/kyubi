@@ -646,6 +646,7 @@ impl Workspace {
                 pool: r.pool.map(|pool| self.pool_snap(pool)),
                 thread: None,
                 rich: None,
+                time: r.time,
             })
             .collect();
         Some(ModelSnap::Event {

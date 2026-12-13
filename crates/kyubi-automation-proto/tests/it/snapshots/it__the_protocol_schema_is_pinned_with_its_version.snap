@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 20,
+  "protocol_version": 21,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1667,6 +1667,25 @@ expression: schema
           "selected": {
             "description": "Whether it is selected.",
             "type": "boolean"
+          },
+          "unread": {
+            "description": "Whether the room shows as unread (the core's room badge, TH-7).",
+            "type": "boolean",
+            "default": false
+          },
+          "count": {
+            "description": "The badge's count (TH-6).",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "default": 0
+          },
+          "mentions": {
+            "description": "The badge's unread mentions (TH-6).",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "default": 0
           }
         },
         "required": [
@@ -1718,6 +1737,16 @@ expression: schema
               "null"
             ]
           },
+          "time": {
+            "description": "When it was sent, in milliseconds since the Unix epoch, as the\nevent says (its sender's server sets it); none for a row without\nan event.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "default": null
+          },
           "own": {
             "description": "Whether the panel's account sent it.",
             "type": "boolean"
@@ -1766,6 +1795,18 @@ expression: schema
             "anyOf": [
               {
                 "$ref": "#/$defs/RowThreadSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "rich": {
+            "description": "What a timeline panel draws of its HTML body; none in the other\npanels.",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/RichSnapshot"
               },
               {
                 "type": "null"
@@ -1875,6 +1916,26 @@ expression: schema
         "required": [
           "thread",
           "role"
+        ]
+      },
+      "RichSnapshot": {
+        "description": "What a timeline row draws of its HTML body (ui-and-keyboard.md, Rich\ntext), once the body is parsed.",
+        "type": "object",
+        "properties": {
+          "shortened": {
+            "description": "Whether the sanitizer cut the body short, so the row ends with the\n\"Message shortened\" control\n(`kyubi.panel.timeline.<p>.row.<k>.shortened`).",
+            "type": "boolean"
+          },
+          "spoilers": {
+            "description": "`masked` or `revealed` for a body with a spoiler\n(`timeline::ToggleSpoilers`); none without one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "shortened"
         ]
       },
       "PinnedSnapshot": {

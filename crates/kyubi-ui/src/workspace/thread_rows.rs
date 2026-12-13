@@ -242,6 +242,7 @@ mod tests {
 
     fn row(key: u64, thread: Option<RowThread>) -> TimelineRow {
         TimelineRow {
+            time: None,
             key: RowKey(key),
             sender: None,
             sender_name: "Carol".to_owned(),

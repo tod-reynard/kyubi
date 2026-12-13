@@ -44,8 +44,8 @@ use crate::palette::Palette;
 use crate::settings::SettingsGlobal;
 use crate::settings_editor::{self, EditorState, Subject};
 use crate::snapshot::{
-    AccountSnap, ConfirmSnap, EntrySnap, ModelSnap, NodeSnap, PanelSnap, PoolSnap, RailSnap,
-    RegionSnap, RowSnap, SendAsSnap, SettingRowSnap, TabSnap, WorkspaceSnap,
+    AccountSnap, ConfirmSnap, ModelSnap, NodeSnap, PanelSnap, PoolSnap, RailSnap, RegionSnap,
+    RowSnap, SendAsSnap, SettingRowSnap, TabSnap, WorkspaceSnap,
 };
 use crate::theme::Tokens;
 use crate::views::ViewKind;
@@ -67,6 +67,7 @@ mod invites;
 pub use invites::{FailedInviteSnap, InviteSnap};
 #[cfg(test)]
 mod invite_tests;
+mod labels;
 pub(crate) mod layouts;
 #[cfg(test)]
 mod layouts_tests;
@@ -1576,12 +1577,7 @@ impl Workspace {
                         .nav_rooms()
                         .into_iter()
                         .enumerate()
-                        .map(|(i, (room, name))| EntrySnap {
-                            account: self.nav.account + 1,
-                            room: room.0,
-                            name,
-                            selected: i == self.nav.selection,
-                        })
+                        .map(|(i, (room, name))| self.nav_entry_snap(i, room.0, name))
                         .collect(),
                     report: self.report_snap(panel.raw(), cx),
                 })
@@ -1617,6 +1613,7 @@ impl Workspace {
                             pool: r.pool.map(|pool| self.pool_snap(pool)),
                             thread: r.thread.as_ref().map(thread_rows::snap),
                             rich: Some(self.rich_snap(panel.raw(), r)),
+                            time: r.time,
                         })
                         .collect()
                 });
@@ -2301,7 +2298,7 @@ impl Workspace {
                 div()
                     .id(SharedString::from(format!("entry-{p}-{k}")))
                     .role(Role::ListBoxOption)
-                    .aria_label(format!("{name}, as {label}"))
+                    .aria_label(self.nav_entry_label(i, &name, &label))
                     .aria_selected(selected)
                     .aria_position_in_set(i + 1)
                     .aria_size_of_set(count)
@@ -2823,9 +2820,8 @@ impl Workspace {
             _ => None,
         };
         let pending = matches!(r.send_state, SendState::Sending | SendState::Failed(_));
-        // "sender, text", then the badge and the send state. The time is not
-        // in the row model yet (TODO.md, accessibility).
-        let mut label = format!("{}, {text}", r.sender_name);
+        // "sender, time, text", then the badge and the send state.
+        let mut label = labels::row_head(&r.sender_name, r.time, &text);
         if let Some(b) = &badge {
             label.push_str(", ");
             label.push_str(b);

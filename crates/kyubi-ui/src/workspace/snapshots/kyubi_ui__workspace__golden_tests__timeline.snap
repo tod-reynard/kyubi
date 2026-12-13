@@ -16,6 +16,7 @@ PanelSnap {
                 RowSnap {
                     key: 1,
                     sender: None,
+                    time: None,
                     own: false,
                     state: "remote",
                     failure: None,
@@ -36,6 +37,7 @@ PanelSnap {
                 RowSnap {
                     key: 2,
                     sender: None,
+                    time: None,
                     own: true,
                     state: "remote",
                     failure: None,
