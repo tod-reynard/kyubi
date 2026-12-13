@@ -331,6 +331,54 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "privacy.attachments.keep_filenames": {
+      "type": "boolean",
+      "title": "Keep file names",
+      "description": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+      "markdownDescription": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+      "default": false,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
+    },
+    "privacy.attachments.original_quality": {
+      "type": "boolean",
+      "title": "Original quality",
+      "description": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+      "markdownDescription": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+      "default": false,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
+    },
+    "privacy.attachments.strip": {
+      "type": "boolean",
+      "title": "Remove metadata",
+      "description": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+      "markdownDescription": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+      "default": true,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": true
+      }
+    },
     "privacy.attachments.unstrippable": {
       "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
       "type": "string",
@@ -937,6 +985,54 @@ expression: s
     "privacy": {
       "type": "object",
       "properties": {
+        "attachments.keep_filenames": {
+          "type": "boolean",
+          "title": "Keep file names",
+          "description": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+          "markdownDescription": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
+        "attachments.original_quality": {
+          "type": "boolean",
+          "title": "Original quality",
+          "description": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+          "markdownDescription": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
+        "attachments.strip": {
+          "type": "boolean",
+          "title": "Remove metadata",
+          "description": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+          "markdownDescription": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": true
+          }
+        },
         "attachments.unstrippable": {
           "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
           "type": "string",
@@ -1073,6 +1169,54 @@ expression: s
         "attachments": {
           "type": "object",
           "properties": {
+            "keep_filenames": {
+              "type": "boolean",
+              "title": "Keep file names",
+              "description": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+              "markdownDescription": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            },
+            "original_quality": {
+              "type": "boolean",
+              "title": "Original quality",
+              "description": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+              "markdownDescription": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            },
+            "strip": {
+              "type": "boolean",
+              "title": "Remove metadata",
+              "description": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+              "markdownDescription": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": true
+              }
+            },
             "unstrippable": {
               "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
               "type": "string",
@@ -1524,6 +1668,54 @@ expression: s
             "safe": false
           }
         },
+        "privacy.attachments.keep_filenames": {
+          "type": "boolean",
+          "title": "Keep file names",
+          "description": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+          "markdownDescription": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
+        "privacy.attachments.original_quality": {
+          "type": "boolean",
+          "title": "Original quality",
+          "description": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+          "markdownDescription": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
+        "privacy.attachments.strip": {
+          "type": "boolean",
+          "title": "Remove metadata",
+          "description": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+          "markdownDescription": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": true
+          }
+        },
         "privacy.attachments.unstrippable": {
           "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
           "type": "string",
@@ -1959,6 +2151,54 @@ expression: s
         "privacy": {
           "type": "object",
           "properties": {
+            "attachments.keep_filenames": {
+              "type": "boolean",
+              "title": "Keep file names",
+              "description": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+              "markdownDescription": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            },
+            "attachments.original_quality": {
+              "type": "boolean",
+              "title": "Original quality",
+              "description": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+              "markdownDescription": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            },
+            "attachments.strip": {
+              "type": "boolean",
+              "title": "Remove metadata",
+              "description": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+              "markdownDescription": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": true
+              }
+            },
             "attachments.unstrippable": {
               "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
               "type": "string",
@@ -2076,6 +2316,54 @@ expression: s
             "attachments": {
               "type": "object",
               "properties": {
+                "keep_filenames": {
+                  "type": "boolean",
+                  "title": "Keep file names",
+                  "description": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+                  "markdownDescription": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+                  "default": false,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": false
+                  }
+                },
+                "original_quality": {
+                  "type": "boolean",
+                  "title": "Original quality",
+                  "description": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+                  "markdownDescription": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+                  "default": false,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": false
+                  }
+                },
+                "strip": {
+                  "type": "boolean",
+                  "title": "Remove metadata",
+                  "description": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+                  "markdownDescription": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": true
+                  }
+                },
                 "unstrippable": {
                   "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
                   "type": "string",
@@ -2483,6 +2771,54 @@ expression: s
             "safe": false
           }
         },
+        "privacy.attachments.keep_filenames": {
+          "type": "boolean",
+          "title": "Keep file names",
+          "description": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+          "markdownDescription": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
+        "privacy.attachments.original_quality": {
+          "type": "boolean",
+          "title": "Original quality",
+          "description": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+          "markdownDescription": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
+        "privacy.attachments.strip": {
+          "type": "boolean",
+          "title": "Remove metadata",
+          "description": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+          "markdownDescription": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": true
+          }
+        },
         "privacy.attachments.unstrippable": {
           "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
           "type": "string",
@@ -2917,6 +3253,54 @@ expression: s
         "privacy": {
           "type": "object",
           "properties": {
+            "attachments.keep_filenames": {
+              "type": "boolean",
+              "title": "Keep file names",
+              "description": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+              "markdownDescription": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            },
+            "attachments.original_quality": {
+              "type": "boolean",
+              "title": "Original quality",
+              "description": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+              "markdownDescription": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            },
+            "attachments.strip": {
+              "type": "boolean",
+              "title": "Remove metadata",
+              "description": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+              "markdownDescription": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": true
+              }
+            },
             "attachments.unstrippable": {
               "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
               "type": "string",
@@ -3034,6 +3418,54 @@ expression: s
             "attachments": {
               "type": "object",
               "properties": {
+                "keep_filenames": {
+                  "type": "boolean",
+                  "title": "Keep file names",
+                  "description": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+                  "markdownDescription": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+                  "default": false,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": false
+                  }
+                },
+                "original_quality": {
+                  "type": "boolean",
+                  "title": "Original quality",
+                  "description": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+                  "markdownDescription": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+                  "default": false,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": false
+                  }
+                },
+                "strip": {
+                  "type": "boolean",
+                  "title": "Remove metadata",
+                  "description": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+                  "markdownDescription": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": true
+                  }
+                },
                 "unstrippable": {
                   "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
                   "type": "string",
@@ -3440,6 +3872,54 @@ expression: s
               ],
               "x-kyubi-safe-order": {
                 "safe": false
+              }
+            },
+            "privacy.attachments.keep_filenames": {
+              "type": "boolean",
+              "title": "Keep file names",
+              "description": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+              "markdownDescription": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            },
+            "privacy.attachments.original_quality": {
+              "type": "boolean",
+              "title": "Original quality",
+              "description": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+              "markdownDescription": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            },
+            "privacy.attachments.strip": {
+              "type": "boolean",
+              "title": "Remove metadata",
+              "description": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+              "markdownDescription": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": true
               }
             },
             "privacy.attachments.unstrippable": {
@@ -3876,6 +4356,54 @@ expression: s
             "privacy": {
               "type": "object",
               "properties": {
+                "attachments.keep_filenames": {
+                  "type": "boolean",
+                  "title": "Keep file names",
+                  "description": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+                  "markdownDescription": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+                  "default": false,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": false
+                  }
+                },
+                "attachments.original_quality": {
+                  "type": "boolean",
+                  "title": "Original quality",
+                  "description": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+                  "markdownDescription": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+                  "default": false,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": false
+                  }
+                },
+                "attachments.strip": {
+                  "type": "boolean",
+                  "title": "Remove metadata",
+                  "description": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+                  "markdownDescription": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": true
+                  }
+                },
                 "attachments.unstrippable": {
                   "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
                   "type": "string",
@@ -3993,6 +4521,54 @@ expression: s
                 "attachments": {
                   "type": "object",
                   "properties": {
+                    "keep_filenames": {
+                      "type": "boolean",
+                      "title": "Keep file names",
+                      "description": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+                      "markdownDescription": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+                      "default": false,
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "never",
+                      "x-kyubi-tags": [
+                        "privacy"
+                      ],
+                      "x-kyubi-safe-order": {
+                        "safe": false
+                      }
+                    },
+                    "original_quality": {
+                      "type": "boolean",
+                      "title": "Original quality",
+                      "description": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+                      "markdownDescription": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+                      "default": false,
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "never",
+                      "x-kyubi-tags": [
+                        "privacy"
+                      ],
+                      "x-kyubi-safe-order": {
+                        "safe": false
+                      }
+                    },
+                    "strip": {
+                      "type": "boolean",
+                      "title": "Remove metadata",
+                      "description": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+                      "markdownDescription": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+                      "default": true,
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "never",
+                      "x-kyubi-tags": [
+                        "privacy"
+                      ],
+                      "x-kyubi-safe-order": {
+                        "safe": true
+                      }
+                    },
                     "unstrippable": {
                       "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
                       "type": "string",
@@ -4400,6 +4976,54 @@ expression: s
             "safe": false
           }
         },
+        "privacy.attachments.keep_filenames": {
+          "type": "boolean",
+          "title": "Keep file names",
+          "description": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+          "markdownDescription": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
+        "privacy.attachments.original_quality": {
+          "type": "boolean",
+          "title": "Original quality",
+          "description": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+          "markdownDescription": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
+        "privacy.attachments.strip": {
+          "type": "boolean",
+          "title": "Remove metadata",
+          "description": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+          "markdownDescription": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": true
+          }
+        },
         "privacy.attachments.unstrippable": {
           "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
           "type": "string",
@@ -4834,6 +5458,54 @@ expression: s
         "privacy": {
           "type": "object",
           "properties": {
+            "attachments.keep_filenames": {
+              "type": "boolean",
+              "title": "Keep file names",
+              "description": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+              "markdownDescription": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            },
+            "attachments.original_quality": {
+              "type": "boolean",
+              "title": "Original quality",
+              "description": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+              "markdownDescription": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            },
+            "attachments.strip": {
+              "type": "boolean",
+              "title": "Remove metadata",
+              "description": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+              "markdownDescription": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": true
+              }
+            },
             "attachments.unstrippable": {
               "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
               "type": "string",
@@ -4951,6 +5623,54 @@ expression: s
             "attachments": {
               "type": "object",
               "properties": {
+                "keep_filenames": {
+                  "type": "boolean",
+                  "title": "Keep file names",
+                  "description": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+                  "markdownDescription": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+                  "default": false,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": false
+                  }
+                },
+                "original_quality": {
+                  "type": "boolean",
+                  "title": "Original quality",
+                  "description": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+                  "markdownDescription": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+                  "default": false,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": false
+                  }
+                },
+                "strip": {
+                  "type": "boolean",
+                  "title": "Remove metadata",
+                  "description": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+                  "markdownDescription": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": true
+                  }
+                },
                 "unstrippable": {
                   "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
                   "type": "string",
@@ -5357,6 +6077,54 @@ expression: s
               ],
               "x-kyubi-safe-order": {
                 "safe": false
+              }
+            },
+            "privacy.attachments.keep_filenames": {
+              "type": "boolean",
+              "title": "Keep file names",
+              "description": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+              "markdownDescription": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            },
+            "privacy.attachments.original_quality": {
+              "type": "boolean",
+              "title": "Original quality",
+              "description": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+              "markdownDescription": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            },
+            "privacy.attachments.strip": {
+              "type": "boolean",
+              "title": "Remove metadata",
+              "description": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+              "markdownDescription": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": true
               }
             },
             "privacy.attachments.unstrippable": {
@@ -5793,6 +6561,54 @@ expression: s
             "privacy": {
               "type": "object",
               "properties": {
+                "attachments.keep_filenames": {
+                  "type": "boolean",
+                  "title": "Keep file names",
+                  "description": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+                  "markdownDescription": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+                  "default": false,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": false
+                  }
+                },
+                "attachments.original_quality": {
+                  "type": "boolean",
+                  "title": "Original quality",
+                  "description": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+                  "markdownDescription": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+                  "default": false,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": false
+                  }
+                },
+                "attachments.strip": {
+                  "type": "boolean",
+                  "title": "Remove metadata",
+                  "description": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+                  "markdownDescription": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": true
+                  }
+                },
                 "attachments.unstrippable": {
                   "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
                   "type": "string",
@@ -5910,6 +6726,54 @@ expression: s
                 "attachments": {
                   "type": "object",
                   "properties": {
+                    "keep_filenames": {
+                      "type": "boolean",
+                      "title": "Keep file names",
+                      "description": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+                      "markdownDescription": "Send a file under the name it has on your computer. Off, kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+                      "default": false,
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "never",
+                      "x-kyubi-tags": [
+                        "privacy"
+                      ],
+                      "x-kyubi-safe-order": {
+                        "safe": false
+                      }
+                    },
+                    "original_quality": {
+                      "type": "boolean",
+                      "title": "Original quality",
+                      "description": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+                      "markdownDescription": "Keep an image's own encoding, and remove its metadata part by part\ninstead of encoding it again. The review panel's toggle changes it\nfor one file.",
+                      "default": false,
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "never",
+                      "x-kyubi-tags": [
+                        "privacy"
+                      ],
+                      "x-kyubi-safe-order": {
+                        "safe": false
+                      }
+                    },
+                    "strip": {
+                      "type": "boolean",
+                      "title": "Remove metadata",
+                      "description": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+                      "markdownDescription": "Remove what a file says about where, when and on what it was made\nbefore it is sent: images are re-encoded upright in sRGB, and the\ntags of audio files are removed. Off, files are sent as they are,\nafter the review lists what they hold.",
+                      "default": true,
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "never",
+                      "x-kyubi-tags": [
+                        "privacy"
+                      ],
+                      "x-kyubi-safe-order": {
+                        "safe": true
+                      }
+                    },
                     "unstrippable": {
                       "description": "What happens to a file whose metadata kyubi cannot remove. A narrower\nscope can make this stricter, never looser.",
                       "type": "string",

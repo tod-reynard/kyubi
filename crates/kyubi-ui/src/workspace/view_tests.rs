@@ -29,6 +29,7 @@ use kyubi_core::layout::{AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFact
 use kyubi_matrix::account::actor::{
     AccountEvent, AccountHandle, ActorGone, Command, SendError, Tab,
 };
+use kyubi_matrix::account::attachments::RoomAttachments;
 use kyubi_matrix::account::device::{Avoided, RenameError};
 use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey, SpaceTab};
 use kyubi_matrix::account::spaces::{
@@ -2861,7 +2862,7 @@ fn a_generated_device_name_is_sent_and_cancel_sends_nothing(cx: &mut TestAppCont
 /// original-quality flags it was asked to prepare, and the sends.
 #[derive(Default)]
 struct Attachments {
-    prepared: Mutex<Vec<(String, bool)>>,
+    prepared: Mutex<Vec<(String, Option<bool>)>>,
     sent: Mutex<Vec<kyubi_matrix::account::attachments::AttachmentSend>>,
     discarded: Mutex<Vec<u64>>,
 }
@@ -2872,6 +2873,8 @@ struct Attachments {
 struct Reviewing {
     acct: AcctId,
     parse_ok: bool,
+    /// The room's attachment settings the actor reports.
+    room: RoomAttachments,
     seen: Arc<Attachments>,
 }
 
@@ -2883,6 +2886,7 @@ impl AccountHandle for Reviewing {
     fn command(&self, command: Command) -> Result<(), ActorGone> {
         use kyubi_core::attachment::{Finding, FindingKind, MimeKey, Sniffed, Stem};
         use kyubi_matrix::account::attachments::{Done, Review};
+        let room = self.room;
         match command {
             Command::PrepareAttachment {
                 attachment,
@@ -2921,6 +2925,8 @@ impl AccountHandle for Reviewing {
                     parse_ok: self.parse_ok,
                     len: attachment.bytes.len(),
                     mime_type: "image/jpeg",
+                    original_quality: original_quality.unwrap_or(room.original_quality),
+                    room,
                 };
                 let _answered = done.send(Ok(review));
             }
@@ -2964,6 +2970,7 @@ fn the_review_dialog_shows_the_cores_names_and_sends_the_choice(cx: &mut TestApp
     let handle: Arc<dyn AccountHandle> = Arc::new(Reviewing {
         acct: AcctId::new_random(),
         parse_ok: true,
+        room: RoomAttachments::DEFAULTS,
         seen: Arc::clone(&seen),
     });
     let (workspace, cx) = workspace(cx, handle);
@@ -3003,8 +3010,11 @@ fn the_review_dialog_shows_the_cores_names_and_sends_the_choice(cx: &mut TestApp
     cx.run_until_parked();
     assert_eq!(
         *seen.prepared.lock().expect("prepared"),
-        [(original.to_owned(), false), (original.to_owned(), true)],
-        "original quality runs the step again"
+        [
+            (original.to_owned(), None),
+            (original.to_owned(), Some(true))
+        ],
+        "the first run takes the room's setting, and original quality runs the step again"
     );
     assert_eq!(*seen.discarded.lock().expect("discarded"), [77]);
 
@@ -3044,6 +3054,63 @@ fn the_review_dialog_shows_the_cores_names_and_sends_the_choice(cx: &mut TestApp
     assert_eq!(snap(cx), None, "queued: the dialog closed");
 }
 
+/// The dialog's two toggles start from the room's
+/// `privacy.attachments.original_quality` and `.keep_filenames` as the
+/// actor read them, and the user's choice, once made, is sent as such.
+#[gpui::test]
+fn the_review_dialog_starts_from_the_rooms_attachment_settings(cx: &mut TestAppContext) {
+    use super::attachment_review::actions as review;
+    let seen = Arc::new(Attachments::default());
+    let handle: Arc<dyn AccountHandle> = Arc::new(Reviewing {
+        acct: AcctId::new_random(),
+        parse_ok: true,
+        room: RoomAttachments {
+            original_quality: true,
+            keep_filenames: true,
+            ..RoomAttachments::DEFAULTS
+        },
+        seen: Arc::clone(&seen),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_review(
+            panel,
+            vec![0xff, 0xd8, 0xff, 0xd9],
+            "IMG_1.jpg".to_owned(),
+            window,
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    let snap =
+        |cx: &mut VisualTestContext| cx.update(|_, cx| workspace.read(cx).review_snap(panel, cx));
+    let first = snap(cx).expect("the dialog is open");
+    assert!(
+        first.original_quality && first.keep_name,
+        "both toggles start as the room's settings say"
+    );
+
+    cx.dispatch_action(review::ToggleOriginalQuality);
+    cx.run_until_parked();
+    cx.dispatch_action(review::ToggleKeepName);
+    cx.run_until_parked();
+    assert_eq!(
+        *seen.prepared.lock().expect("prepared"),
+        [
+            ("IMG_1.jpg".to_owned(), None),
+            ("IMG_1.jpg".to_owned(), Some(false))
+        ],
+        "the user's choice replaces the room's setting"
+    );
+    let chosen = snap(cx).expect("the dialog is open");
+    assert!(!chosen.original_quality && !chosen.keep_name);
+}
+
 /// An item whose parse failed has nothing to confirm and is never sent:
 /// the dialog stays and says so (Q141, read fail closed).
 #[gpui::test]
@@ -3053,6 +3120,7 @@ fn a_failed_parse_is_not_sent(cx: &mut TestAppContext) {
     let handle: Arc<dyn AccountHandle> = Arc::new(Reviewing {
         acct: AcctId::new_random(),
         parse_ok: false,
+        room: RoomAttachments::DEFAULTS,
         seen: Arc::clone(&seen),
     });
     let (workspace, cx) = workspace(cx, handle);

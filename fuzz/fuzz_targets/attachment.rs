@@ -32,10 +32,10 @@ fuzz_target!(|data: &[u8]| {
             strip: true,
             original_quality,
             unstrippable: Unstrippable::Ask,
-            ffmpeg: false,
+            ffmpeg: None,
             policy: NetworkPolicy::Direct,
         };
-        let Ok((sniffed, outcome)) = process(data, settings) else {
+        let Ok((sniffed, outcome)) = process(data, &settings) else {
             continue;
         };
         if let Outcome::Processed { bytes, .. } = outcome

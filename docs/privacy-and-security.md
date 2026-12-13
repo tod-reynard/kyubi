@@ -1805,6 +1805,7 @@ is open.
 | 45 | Space edits ([features-and-mscs.md](features-and-mscs.md#spaces)): an `m.space.child` state event in the space, and the `m.space.parent` the SDK also writes in the child where the account may (matrix-sdk-ui 0.20.0 `add_child_to_space` and `remove_child_from_space`). Part of row 1, listed because it links two rooms in the open, under the core's `SpaceEditPermit` (RL-15) | the account's homeserver, and the rooms' other servers over federation | TCP | To both rooms' members and servers: that the account linked or unlinked the child and the space, and the child's `via` servers | account slot | account slot | proxy | direct | only on the user's action | P |
 | 46 | Attachment uploads ([Metadata in content](#metadata-in-content)): the bytes `kyubi-media`'s processing step produced, or the file as the user gave it when the step left it as it is, to the account's media repository (`POST /_matrix/media/v3/upload`, encrypted on the device first in an encrypted room), then the `m.room.message` media event with its `body`, `filename` and MIME type, through the room's send queue (matrix-sdk-ui 0.20.0 `Timeline::send_attachment` with `use_send_queue`). Part of row 1, listed because it sends new content and metadata | the account's homeserver, which federates the event and serves the media to the room's members' servers on request | TCP | To the homeserver, in every room: the upload's size, its time, and that this account sent it. In an unencrypted room also the bytes, the MIME type and the event's `body` and `filename` (the neutral name, or the original name when the user kept it), which the room's members and their servers read. In an encrypted room the event's content and the file are encrypted, but the size and timing are not. The stored file outlives a redaction of the event. The upload request carries no file name (the plain upload's `filename` query parameter is not set by matrix-sdk 0.20.0's `upload_plain_media_and_thumbnail`). Before its first upload the client asks the homeserver for its media configuration (`GET /_matrix/client/v1/media/config`, or the legacy `/_matrix/media/v3/config`, for `m.upload.size`; matrix-sdk 0.20.0 `Client::load_or_fetch_max_upload_size`), once per client. Before the send the SDK keeps a copy of the bytes in its media cache and send-queue store, under the account's store key | account slot | account slot | proxy | direct | only on the user's `Send` in the review panel | P |
 | 47 | A direct chat started from a Matrix link ([ui-and-keyboard.md](ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model)): when the account has no joined direct room with the user a link names and the user confirms the question, the SDK's `create_dm` (`createRoom` with `is_direct`, encrypted, inviting the user, and the `m.direct` account data). Part of row 1, listed because it creates a lasting record between two users | the account's homeserver, which sends the invite to the user's homeserver over federation when that is another server (inferred) | TCP | To both homeservers: that the account opened a direct room with the user, and when; the user sees the invite. The room outlives the chat on both servers | account slot | account slot | proxy | direct | only when the user confirms the link's question | P |
+| 48 | The user's ffmpeg ([D51, D52](architecture.md#decision-records)): `kyubi-media` runs the program `privacy.attachments.ffmpeg_path` names, or an `ffmpeg` on `PATH` whose full path the user approved once, to convert a HEIC or AVIF attachment to one PNG frame or to copy a video's streams without its metadata. ffmpeg is a network client of its own ("all protocols are allowed by default"), and a crafted file can be probed as a playlist that fetches URLs | none intended; a third party a crafted file names, if the whitelists fail ([Q107](open-questions.md#settled-by-a-test-or-prototype)) | a process outside `kyubi-net`, started with an empty environment (Windows keeps `SystemRoot`), standard error discarded unread, stopped after 60 seconds or 512 MiB of output; HEIC and AVIF from a private temporary file under `-protocol_whitelist file`, `-format_whitelist mov` and `-enable_drefs 0`, video on standard input under `-protocol_whitelist pipe` and `-format_whitelist mov,mp4` | Nothing, if the whitelists hold. If they failed on a crafted file: the real address, and that the file was opened, to whatever host the file names; the file's own URL may carry an identifier its sender chose | never (Q107; the core's `attachment_action` gives no ffmpeg action, and the run refuses one) | never (Q107) | allowed; a request it made would bypass the proxy | allowed | not run: the account actor gives `kyubi-media` no ffmpeg until the re-encode is built (AT-22 and AT-23 change first for [D85](architecture.md#decision-records), the answer to [Q260](open-questions.md#for-the-user)) and [Q300](open-questions.md#for-the-user) is answered. Then only for a HEIC, AVIF, MP4 or `QuickTime` file the user attached, with the strip on | D51, D52; Q107 |
 
 **Row 43's review (2026-12-03).** Reporting sends new content, the
 reason, but only to the account's own homeserver, so D16 asks for its
@@ -1939,6 +1940,7 @@ it.
 | 45 | `kyubi_matrix::account::space_edits::edit`, on the account's own client, under `SpaceEditPermit` |
 | 46 | `kyubi_matrix::account::attachments::upload` (the only call of the SDK's upload and attachment methods, under the core's `AttachmentPermit`, with the send-as permit and the processed item), after `kyubi_matrix::account::attachments::prepare` (the processing step, which sends nothing), on the account's own client |
 | 47 | `kyubi_matrix::account::links::start_chat` (the SDK's `create_dm`, on the account's own client, only when the core's `link_opens` answers `Chat`, which it does only for a confirmed link) |
+| 48 | `kyubi_media::ffmpeg::run` (since 2026-12-12: the one place kyubi starts ffmpeg, with an empty environment, from the methods `still_to_png` and `remux` of `Ffmpeg`, which refuse a `tor` or `tor-external` account), reached only from `kyubi_media::process::process` where the core's `attachment_action` answers an ffmpeg action. The account actor (`kyubi_matrix::account::attachments::settings`) gives it no ffmpeg yet, so nothing in the running client reaches it |
 | 25 | `kyubi_matrix::account::notify::watch` (the facts of a flagged event, read from local state), `kyubi_ui::notify::init` (the process's identity, activation, and the history cleared on exit) and `kyubi_ui::notify::clear_history` (the Windows toast history); the notifier posts through GPUI's `show_system_notification` |
 
 **Row 6 against the
@@ -1971,6 +1973,68 @@ not in a pull request). The Tor network is the third party.
   client; nothing names kyubi.
 - *Item 17.* The leak harness's `tor` run, through the supervisor with
   the fake helper, and the end-to-end `tor` tier.
+
+**Row 48 against the
+[third-party egress review](#third-party-egress-review)** (M6 plan task
+5C, 2026-12-12). ffmpeg contacts no host by design, but it is a process
+that could reach one on crafted input, so the review is answered in
+full. The account actor does not give `kyubi-media` an ffmpeg yet (row
+48's default), so nothing below runs in the client until the re-encode
+is built (AT-22 and AT-23 change first for
+[D85](architecture.md#decision-records)), Q300 is answered, and that is
+changed in its own reviewed commit.
+
+- *Item 1.* ffmpeg runs only when the user configured
+  `privacy.attachments.ffmpeg_path` or approved the full path of an
+  `ffmpeg` found on `PATH` (D51), and only for an attachment the user
+  chose. The setting is application-scope and restricted, so no space,
+  room or other untrusted layer can name a program.
+- *Items 2, 3 and 11.* ffmpeg is not a `kyubi-net` client and gets no
+  isolated slot: it is meant to make no connection at all. Its arguments
+  limit it: `-protocol_whitelist file` or `pipe`,
+  `-format_whitelist mov` or `mov,mp4` (no HLS, concat or other demuxer
+  that follows references), and `-enable_drefs 0` for HEIC and AVIF. It
+  starts with an empty environment, so no `http_proxy` or other variable
+  of kyubi's process reaches it (D20). Whether the whitelists hold
+  against crafted input is Q107; until a test shows they do, ffmpeg
+  never runs for a `tor` or `tor-external` account (the core's
+  `attachment_action`, AT-9, and a second refusal in
+  `kyubi_media::ffmpeg` itself).
+- *Items 4 and 7.* If the whitelists hold, nobody learns anything. If
+  they failed, the host a crafted file names would learn the real
+  address and the time the user attached the file, outside any proxy.
+  UDP, DNS and IPv6 behaviour would be ffmpeg's own (not checked).
+- *Item 5.* Row 48.
+- *Item 6.* ffmpeg declares no transport: it is not a feature's request
+  but a local conversion. The core decides when it runs (AT-9), not the
+  egress decision.
+- *Items 8 and 9.* Nothing is handed to the OS. ffmpeg runs only on the
+  user's attachment, never on receive or render.
+- *Item 10.* The account's network policy decides whether ffmpeg may
+  run, so nothing runs before the policy exists: the actor prepares
+  nothing until the UI has given it the policy.
+- *Items 12 and 13.* ffmpeg's output never leaves as it is: a HEIC or
+  AVIF frame is decoded and goes through the image pipeline (steps 2 to
+  8), and a video is copied with `-map_metadata -1`, `-map_chapters -1`
+  and `-fflags +bitexact` and parsed again by kyubi's own parser before
+  the permit is asked. The fragmented MP4 that a pipe needs is a
+  structure most clients do not write, which may mark a video as sent
+  from kyubi (inferred; Q300 asks whether to write a plain file
+  instead).
+- *Item 14.* The run shares nothing between accounts: each run has its
+  own input file and process.
+- *Item 15.* The HEIC or AVIF input is a new file in an owner-only
+  directory under kyubi's data root, named by kyubi with no part of the
+  original name, and deleted when the run ends, whatever the outcome
+  (D52). ffmpeg's standard error is never read or logged, since it can
+  quote the file.
+- *Item 16.* The approval question names the full path of the program
+  before it runs (D51); the dialog that asks it is not built
+  ([TODO.md](../TODO.md)).
+- *Item 17.* `kyubi-media`'s `ffmpeg` tests run a real ffmpeg where one
+  is installed (each route, the refusal for Tor accounts, the input file
+  deleted after a failure) and skip otherwise. No test yet shows the
+  whitelists hold against crafted input: that is Q107's test.
 
 **Row 47 against the
 [third-party egress review](#third-party-egress-review)** (M6 R11-B,
@@ -2019,8 +2083,10 @@ are answered because the path sends new content.
   still image's re-encode stops before the scaled size and the output
   format, which are specified and proved since 2026-12-12 and not asked
   yet ([verification.md §17](verification.md#17-attachment-decisions),
-  AT-20 to AT-23), so such an image is not sent at all unless the user
-  asks for original quality. A file whose parse failed is never sent
+  AT-20 to AT-23; a call waits on AT-22 and AT-23 changing for the
+  owner's answer to Q260, [D85](architecture.md#decision-records)), so
+  such an image is not sent at all unless the user asks for original
+  quality. A file whose parse failed is never sent
   ([Q141](open-questions.md#for-the-user), read fail closed until the
   owner answers).
 - *Item 9.* Only the user's `Send` in the review panel uploads; opening
@@ -2589,8 +2655,14 @@ accepted.
   `-enable_drefs 0`, and the output is one PNG frame on stdout, decoded
   and re-encoded by kyubi (D52). It is not offered to `tor` and
   `tor-external` accounts until a test shows the whitelist holds against
-  crafted input, or ffmpeg runs without network access. It needs its own
-  inventory row before it ships.
+  crafted input, or ffmpeg runs without network access. Its inventory
+  row is 48. *Built 2026-12-12 in `kyubi-media` (`ffmpeg.rs`), not yet
+  given to it by the account actor:* both routes with these arguments,
+  an empty environment, a timeout and an output bound. The MP4 and `mov`
+  muxers write to a pipe only fragmented, so the video output adds
+  `-movflags frag_keyframe+empty_moov`, and ffmpeg 9.1 cannot read from
+  a pipe a video whose `moov` box follows its media
+  ([Q300](open-questions.md#for-the-user)).
 - **Audio.** `lofty` removes ID3, APE, Vorbis comments, MP4 `ilst`, RIFF
   INFO and AIFF text tags. MP4 `udta` and the Vorbis vendor string may
   survive (inferred), so the panel lists what remains. kyubi records
@@ -2770,11 +2842,14 @@ and `body_and_filename`, the MIME type and size, and each kind of thing
 the parse of what would be uploaded found. `alt-c` confirms every
 finding at once. Not shown yet ([TODO.md](../TODO.md)): whether the room
 is encrypted, dimensions and duration, the thumbnail and blurhash (not
-generated yet), and what was removed beside what remains.
-`privacy.attachments.review`, `.strip`, `.original_quality` and
-`.keep_filenames` are not settings yet: the dialog always opens, the
-strip is on, and original quality and the kept name are its per-send
-toggles, off when it opens.
+generated yet), and what was removed beside what remains. Since
+2026-12-12 `privacy.attachments.strip`, `.original_quality`,
+`.keep_filenames` and `.review` are registered and read for the room
+with `.unstrippable` when an item is prepared: the step runs under the
+room's `strip`, and the dialog's original-quality and keep-name toggles
+start from the room's values and replace them for one send.
+`privacy.attachments.review` is not applied yet: the dialog opens for
+every file.
 
 ### Core and shell
 
@@ -2820,10 +2895,14 @@ Since 2026-12-07 `kyubi-media` calls them: its processing step sniffs an
 item, parses it into the inventory, asks `attachment_action` and strips
 by the keep lists, while a re-encode stops before the scaled size and
 the output format, which are specified and proved since 2026-12-12 and
-not asked yet (AT-20 to AT-23; the readings are
-[Q260](open-questions.md#for-the-user)), and the ffmpeg routes are not
-built ([TODO.md](../TODO.md)). Since 2026-12-07 the account actor runs
-the processing step on an attached file
+not asked yet (AT-20 to AT-23; the owner answered their readings,
+[Q260](open-questions.md#for-the-user), on 2026-12-13 with
+[D85](architecture.md#decision-records), which changes AT-22 and AT-23
+first). The ffmpeg routes are built in `kyubi-media` since 2026-12-12
+(row 48), and the account actor gives them no ffmpeg until the re-encode
+is built and [Q300](open-questions.md#for-the-user) is answered
+([TODO.md](../TODO.md)). Since 2026-12-07 the account actor runs the
+processing step on an attached file
 (`kyubi_matrix::account::attachments::prepare`) and the one upload path
 takes the permit by value (`kyubi_matrix::account::attachments::upload`,
 inventory row 46).
@@ -3430,7 +3509,8 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | `privacy.clipboard.secret_clear_secs` | `45` | application | replace | P |
 | `privacy.attachments.strip` | `true`: images re-encoded with orientation applied and colour converted to sRGB | room | replace\* | P |
 | `privacy.attachments.original_quality` | `false`; `true` uses the segment allow-list, never the raw bytes | room | replace\* | P |
-| `privacy.attachments.max_dimension` | `2048` (long edge, pixels) | application | replace | P |
+| `privacy.attachments.max_dimension` | `2048` (long edge, pixels; 1 to 16384) | application | replace | D85 |
+| `privacy.attachments.jpeg_quality` | `85` (1 to 100) | application | replace | D85 |
 | `privacy.attachments.keep_filenames` | `false` (neutral names; proposed replacement: `privacy.attachments.filename_mode` with `neutral`, `hash`, `random`, `original`, default `neutral`, safety order `neutral` ⊑ `random` ⊑ `hash` ⊑ `original`) | room | replace\* | P |
 | `privacy.attachments.unstrippable` | `ask`; values `ask`, `refuse` | room | tighten-only\* | P |
 | `privacy.attachments.review` | `always`; values `always`, `when-unclean` | application | replace | P |

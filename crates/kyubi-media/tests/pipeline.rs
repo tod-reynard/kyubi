@@ -35,7 +35,7 @@ fn settings(strip: bool, original_quality: bool) -> Settings {
         strip,
         original_quality,
         unstrippable: Unstrippable::Ask,
-        ffmpeg: false,
+        ffmpeg: None,
         policy: NetworkPolicy::Direct,
     }
 }
@@ -204,7 +204,7 @@ fn a_tiff_file_is_refused_and_never_decoded() {
         );
     }
     for strip in [true, false] {
-        let (_, outcome) = process(&tiff, settings(strip, false)).expect("an answer");
+        let (_, outcome) = process(&tiff, &settings(strip, false)).expect("an answer");
         assert!(matches!(outcome, Outcome::Refused { .. }));
     }
 }
@@ -262,7 +262,7 @@ fn a_jpeg_inventory_lists_what_a_strip_would_remove() {
 #[test]
 fn a_stripped_jpeg_with_an_orientation_passes_the_permit() {
     let bytes = jpeg_fixture();
-    let (sniffed, outcome) = process(&bytes, settings(true, true)).expect("stripped");
+    let (sniffed, outcome) = process(&bytes, &settings(true, true)).expect("stripped");
     let Outcome::Processed {
         bytes: out,
         inventory,
@@ -309,7 +309,7 @@ fn a_stripped_png_keeps_its_pixels_and_its_orientation() {
     let given = examine(&bytes);
     assert!(given.inventory.parse_ok);
     assert!(kinds(&given.inventory).contains(&FindingKind::Embedded));
-    let (_, outcome) = process(&bytes, settings(true, true)).expect("stripped");
+    let (_, outcome) = process(&bytes, &settings(true, true)).expect("stripped");
     let Outcome::Processed {
         bytes: out,
         inventory,
@@ -345,7 +345,7 @@ fn an_animated_gif_is_stripped_by_its_blocks() {
     let given = examine(&bytes);
     assert!(given.animated);
     assert!(kinds(&given.inventory).contains(&FindingKind::Embedded));
-    let (_, outcome) = process(&bytes, settings(true, false)).expect("stripped");
+    let (_, outcome) = process(&bytes, &settings(true, false)).expect("stripped");
     let Outcome::Processed {
         bytes: out,
         inventory,
@@ -377,7 +377,7 @@ fn a_plain_webp_is_clean_and_survives_a_strip() {
     assert!(matches!(given.sniffed.mime, Some(MimeKey::Webp)));
     assert!(!given.animated);
     assert!(clean(&given.inventory));
-    let (_, outcome) = process(&bytes, settings(true, true)).expect("stripped");
+    let (_, outcome) = process(&bytes, &settings(true, true)).expect("stripped");
     let Outcome::Processed {
         bytes: out,
         inventory,
@@ -397,7 +397,7 @@ fn a_plain_webp_is_clean_and_survives_a_strip() {
 fn a_re_encode_stops_where_the_core_has_no_decision() {
     let bytes = jpeg_fixture();
     assert!(matches!(
-        process(&bytes, settings(true, false)),
+        process(&bytes, &settings(true, false)),
         Err(MediaError::Undecided)
     ));
     let prepared = prepare(ImageFormat::Jpeg, &bytes).expect("decodes");
@@ -421,13 +421,13 @@ fn a_re_encode_stops_where_the_core_has_no_decision() {
 #[test]
 fn with_the_strip_off_the_inventory_decides() {
     let bytes = jpeg_fixture();
-    let (_, asked) = process(&bytes, settings(false, false)).expect("an answer");
+    let (_, asked) = process(&bytes, &settings(false, false)).expect("an answer");
     assert!(matches!(asked, Outcome::Ask { .. }));
     let refuse = Settings {
         unstrippable: Unstrippable::Refuse,
         ..settings(false, false)
     };
-    let (_, refused) = process(&bytes, refuse).expect("an answer");
+    let (_, refused) = process(&bytes, &refuse).expect("an answer");
     assert!(matches!(refused, Outcome::Refused { .. }));
 }
 
@@ -439,7 +439,7 @@ fn audio_tags_are_removed() {
     assert!(matches!(given.sniffed.mime, Some(MimeKey::Wav)));
     assert!(given.inventory.parse_ok);
     assert_ne!(given.inventory.findings.len(), 0);
-    let (_, outcome) = process(&bytes, settings(true, false)).expect("stripped");
+    let (_, outcome) = process(&bytes, &settings(true, false)).expect("stripped");
     let Outcome::Processed {
         bytes: out,
         inventory,
@@ -455,10 +455,10 @@ fn audio_tags_are_removed() {
 /// kyubi has no parser, is refused (Q186).
 #[test]
 fn text_is_as_is_and_webm_is_refused() {
-    let (_, text) = process(b"a line of text\n", settings(true, false)).expect("an answer");
+    let (_, text) = process(b"a line of text\n", &settings(true, false)).expect("an answer");
     assert!(matches!(text, Outcome::AsIs { .. }));
     let webm = b"\x1a\x45\xdf\xa3\x9f\x42\x82\x84webm\x42\x87\x81\x04";
-    let (sniffed, outcome) = process(webm, settings(true, false)).expect("an answer");
+    let (sniffed, outcome) = process(webm, &settings(true, false)).expect("an answer");
     assert!(matches!(sniffed.mime, Some(MimeKey::Webm)));
     assert!(matches!(outcome, Outcome::Refused { .. }));
 }

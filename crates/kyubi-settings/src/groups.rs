@@ -340,14 +340,234 @@ pub enum Unstrippable {
     Ask,
 }
 
+/// When the pre-send review panel appears for an attachment.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum AttachmentReview {
+    /// For every attachment.
+    #[default]
+    Always,
+    /// Only for an attachment in which kyubi found something it could not
+    /// remove.
+    WhenUnclean,
+}
+
+/// A whole number outside the bounds its setting takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OutOfBounds {
+    /// The least value the setting takes.
+    pub min: u32,
+    /// The greatest value the setting takes.
+    pub max: u32,
+}
+
+impl std::fmt::Display for OutOfBounds {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "a whole number from {} to {}", self.min, self.max)
+    }
+}
+
+/// The long edge, in pixels, that a re-encoded image is scaled down to:
+/// from 1 to 16384.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub struct MaxDimension(u32);
+
+impl MaxDimension {
+    /// The least value.
+    pub const MIN: u32 = 1;
+    /// The greatest value.
+    pub const MAX: u32 = 16_384;
+
+    /// The edge in pixels.
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+}
+
+impl Default for MaxDimension {
+    /// 2048 pixels (D85).
+    fn default() -> Self {
+        Self(2048)
+    }
+}
+
+impl TryFrom<u32> for MaxDimension {
+    type Error = OutOfBounds;
+
+    fn try_from(value: u32) -> Result<Self, OutOfBounds> {
+        if (Self::MIN..=Self::MAX).contains(&value) {
+            Ok(Self(value))
+        } else {
+            Err(OutOfBounds {
+                min: Self::MIN,
+                max: Self::MAX,
+            })
+        }
+    }
+}
+
+impl From<MaxDimension> for u32 {
+    fn from(value: MaxDimension) -> Self {
+        value.0
+    }
+}
+
+impl JsonSchema for MaxDimension {
+    fn schema_name() -> Cow<'static, str> {
+        "MaxDimension".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "integer", "minimum": Self::MIN, "maximum": Self::MAX })
+    }
+}
+
+/// The quality a re-encoded image is written at as JPEG: from 1 to 100.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub struct JpegQuality(u8);
+
+impl JpegQuality {
+    /// The least value.
+    pub const MIN: u8 = 1;
+    /// The greatest value.
+    pub const MAX: u8 = 100;
+
+    /// The quality.
+    #[must_use]
+    pub const fn get(self) -> u8 {
+        self.0
+    }
+}
+
+impl Default for JpegQuality {
+    /// 85 (D85).
+    fn default() -> Self {
+        Self(85)
+    }
+}
+
+impl TryFrom<u32> for JpegQuality {
+    type Error = OutOfBounds;
+
+    fn try_from(value: u32) -> Result<Self, OutOfBounds> {
+        u8::try_from(value)
+            .ok()
+            .filter(|q| (Self::MIN..=Self::MAX).contains(q))
+            .map(Self)
+            .ok_or(OutOfBounds {
+                min: u32::from(Self::MIN),
+                max: u32::from(Self::MAX),
+            })
+    }
+}
+
+impl From<JpegQuality> for u32 {
+    fn from(value: JpegQuality) -> Self {
+        Self::from(value.0)
+    }
+}
+
+impl JsonSchema for JpegQuality {
+    fn schema_name() -> Cow<'static, str> {
+        "JpegQuality".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "integer", "minimum": Self::MIN, "maximum": Self::MAX })
+    }
+}
+
 /// # Attachments
-#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "privacy.attachments", order = 620)]
 pub struct Attachments {
+    /// # Remove metadata
+    /// Remove what a file says about where, when and on what it was made
+    /// before it is sent: images are re-encoded upright in sRGB, and the
+    /// tags of audio files are removed. Off, files are sent as they are,
+    /// after the review lists what they hold.
+    #[setting(safe = true, tags = ["privacy"], keywords = ["metadata", "exif", "location", "gps", "strip"])]
+    pub strip: bool,
+
+    /// Keep an image's own encoding, and remove its metadata part by part
+    /// instead of encoding it again. The review panel's toggle changes it
+    /// for one file.
+    #[setting(safe = false, tags = ["privacy"], keywords = ["quality", "resolution", "re-encode"])]
+    pub original_quality: bool,
+
+    /// # Keep file names
+    /// Send a file under the name it has on your computer. Off, kyubi names
+    /// it by its type, such as `image.jpg`, because names often hold the
+    /// time, the language or the app that made the file. The review panel's
+    /// toggle changes it for one file.
+    #[setting(safe = false, tags = ["privacy"], keywords = ["file name", "filename", "name"])]
+    pub keep_filenames: bool,
+
     /// What happens to a file whose metadata kyubi cannot remove. A narrower
     /// scope can make this stricter, never looser.
     #[setting(merge = "tighten-only", safe = "variants", tags = ["privacy"], keywords = ["metadata", "exif"])]
     pub unstrippable: Unstrippable,
+
+    /// # Show the review
+    /// When the review panel appears before a file is sent. Not applied
+    /// yet: the panel appears for every file, whatever this says.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["review", "confirm", "preview"])]
+    pub review: AttachmentReview,
+
+    /// # Largest image size
+    /// The longest edge, in pixels, of an image kyubi encodes again to
+    /// remove its metadata; a larger image is scaled down to it. Original
+    /// quality keeps the image's size. Not applied yet: kyubi does not encode
+    /// images again, whatever this says.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["resolution", "size", "pixels", "downscale"])]
+    pub max_dimension: MaxDimension,
+
+    /// # JPEG quality
+    /// The quality, from 1 to 100, at which kyubi writes an image it encodes
+    /// again as JPEG. Not applied yet: kyubi does not encode images again,
+    /// whatever this says.
+    #[setting(max_scope = "application", tags = ["privacy"], keywords = ["quality", "jpeg", "compression"])]
+    pub jpeg_quality: JpegQuality,
+
+    /// # ffmpeg
+    /// The ffmpeg program kyubi runs to convert HEIC and AVIF images and to
+    /// remove the metadata of videos, as a full path, or `none` for never.
+    /// Empty, kyubi offers an `ffmpeg` it finds on your `PATH` and asks you
+    /// once to approve its path. Never used for accounts that use Tor. Not
+    /// applied yet: kyubi runs no ffmpeg, whatever this says.
+    #[setting(max_scope = "application", restricted, tags = ["privacy"], keywords = ["ffmpeg", "heic", "avif", "video"])]
+    pub ffmpeg_path: String,
+}
+
+impl Default for Attachments {
+    /// Metadata removed, images re-encoded, neutral names, `ask` for what
+    /// cannot be removed, the review for every file, a long edge of 2048
+    /// pixels at JPEG quality 85 (D85) and no ffmpeg path, which is the empty
+    /// text
+    /// ([privacy-and-security.md, Defaults](../../../docs/privacy-and-security.md#defaults)).
+    fn default() -> Self {
+        Self {
+            strip: true,
+            original_quality: false,
+            keep_filenames: false,
+            unstrippable: Unstrippable::Ask,
+            review: AttachmentReview::Always,
+            max_dimension: MaxDimension::default(),
+            jpeg_quality: JpegQuality::default(),
+            ffmpeg_path: String::new(),
+        }
+    }
 }
 
 /// # Screen capture
