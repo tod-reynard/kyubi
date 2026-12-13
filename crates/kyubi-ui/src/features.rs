@@ -338,8 +338,9 @@ impl FeatureState {
     /// lists the (account index, room) of every open timeline panel, and
     /// `handle` gives an account's handle by index. A stopped room's facts,
     /// resolutions and claim set are dropped, so nothing evaluates it
-    /// again; opening it again starts over. Where the room had resolutions,
-    /// every module's `on_room_dropped` hook hears that they are gone.
+    /// again, and its account's actor closes its live timeline; opening it
+    /// again starts over. Where the room had resolutions, every module's
+    /// `on_room_dropped` hook hears that they are gone.
     pub fn keep_rooms(
         &mut self,
         shown: &[(usize, RoomKey)],
@@ -374,7 +375,14 @@ impl FeatureState {
                         }
                     }
                 }
-                gate.claims.remove(&room);
+                // A room with a claim set had its live timeline opened
+                // through `open_timeline`: the actor closes it, and the
+                // room's subscription with it.
+                if gate.claims.remove(&room).is_some()
+                    && let Some(handle) = handle(index)
+                {
+                    let _sent = handle.command(Command::CloseTimeline { room });
+                }
             }
         }
     }

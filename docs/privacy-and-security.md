@@ -1822,8 +1822,10 @@ homeserver for an event and its context
 matrix-sdk-ui's `TimelineFocus::Event`) only when the user jumps to an
 event the timeline has not loaded, from a pinned entry or an "in thread"
 link; it tells that homeserver which event the user looked at, as
-scrolling back does, and sends no receipt. The members view asks the
-account's own homeserver for a room's members
+scrolling back does, and sends no receipt. Scrolling toward the start of
+its context asks the same homeserver for older events
+(`GET /rooms/{roomId}/messages`, row 1), as a timeline panel does. The
+members view asks the account's own homeserver for a room's members
 (`GET /rooms/{roomId}/members`, part of row 1, through `Room::members`)
 when the store does not hold them all, as with lazy-loaded members, only
 when the user opens the view or refreshes it. While the view is open, a

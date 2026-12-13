@@ -2133,26 +2133,32 @@ The actor's side is `kyubi_matrix::account::pins`: `PinCommand::Pin` and
 `Unpin` resolve the row to its event in the room's live timeline or the
 open list (whose rows are keyed in a space of their own), and call the
 SDK; `OpenList` builds the `PinnedEvents` timeline and streams it as
-`PinEvent::List`, whole on each change. Both the list and
-`Room::pin_event` read the room's `m.room.pinned_events` from the room's
+`PinEvent::List`, whole on each change. The list, and the pinned mark on
+the live rows, read the room's `m.room.pinned_events` from the room's
 info, and simplified sliding sync delivers that state only for a
 subscribed room (`DEFAULT_ROOM_SUBSCRIPTION_EXTRA_REQUIRED_STATE` in
 matrix-sdk-ui 0.20.0's `room_list_service`, read 2026-12-03). The actor
 therefore subscribes the room of every open live timeline, as
 [ui-and-keyboard.md](ui-and-keyboard.md#where-an-open-lands) says
 opening a room does, in one set with the rooms of running in-room
-verifications (built 2026-12-03). A subscription is a request of the one
-account whose panel opened the room, to its own homeserver: D11 and D16
-are unchanged. Where the room's info holds no list, `pin_event` reads it
-from the homeserver first, so a pin set elsewhere survives (tested).
-Pinning or unpinning a row the key pool decrypted asks first, as a reply
-does ([D56](architecture.md#decision-records)): the core's
-`needs_confirmation` (KS-24) has the pin and unpin actions, the timeline
-panel's pooled-row confirmation carries them, and the actor refuses one
-that needs the confirmation and comes without it (built 2026-12-04).
-Pinning publishes, to every member of the room, which events the account
-pinned; it is a state event of row 1 of the egress inventory and reaches
-no third party
+verifications (built 2026-12-03). When no timeline, thread or
+thread-list panel shows the room any more, the UI has the actor close
+its live timeline, and the room leaves the set (built 2026-12-13). A
+subscription is a request of the one account whose panel opened the
+room, to its own homeserver: D11 and D16 are unchanged. A pin or unpin
+does not trust the room's info, which may hold a list the store kept
+from an earlier session: it reads the list from the homeserver
+(`Room::load_pinned_events`) before every change, adds or removes the
+event as `Room::pin_event` would, and sends the result, so a pin set
+elsewhere survives; a failed read sends nothing (built and tested
+2026-12-13). Pinning or unpinning a row the key pool decrypted asks
+first, as a reply does ([D56](architecture.md#decision-records)): the
+core's `needs_confirmation` (KS-24) has the pin and unpin actions, the
+timeline panel's pooled-row confirmation carries them, and the actor
+refuses one that needs the confirmation and comes without it (built
+2026-12-04). Pinning publishes, to every member of the room, which
+events the account pinned; it is a state event of row 1 of the egress
+inventory and reaches no third party
 ([privacy-and-security.md](privacy-and-security.md#the-inventory)).
 
 Tests: the module's gate table across server versions, flags, network

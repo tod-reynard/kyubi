@@ -19,28 +19,53 @@
 //! The panel is read-only: it draws the rows the actor sends with the
 //! focused event selected, and has no composer, no row actions and no
 //! read receipts (`receipts.rs` reports only timeline and thread panels).
-//! Closing it closes the actor's timeline at the next reconcile.
+//! A row the key pool decrypted carries the shared-key badge, and one it
+//! hides the trust notice, as on a timeline panel (D46). Closing it closes
+//! the actor's timeline at the next reconcile.
+//!
+//! The rows are drawn through a GPUI `ListState` that holds one item for
+//! each row, oldest first, drawn or not, as a timeline panel's list does
+//! (`timeline_list.rs`): the rows arrive whole once, as a reset, and then
+//! as diffs, each carried out by the core's `list_call` (TL-1 to TL-3). A
+//! diff that does not fit has the panel ask for the timeline again. Older
+//! rows are asked for when the core's `PageWatch`, one for each panel's
+//! timeline, says so (TL-11 to TL-13): it is stepped once after the rows
+//! changed and after each scroll event, with the first row on screen and
+//! the focused event's place, and never on a frame or on an answer. Newer
+//! rows than the context brought are not asked for: the core has no rule
+//! for when to (TODO.md, "An event that is not loaded opens in a new
+//! panel").
 
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::{Rc, Weak};
 
+use eyeball_im::Vector;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, InteractiveElement as _, IntoElement as _, ParentElement as _, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div,
+    AnyElement, Context, InteractiveElement as _, IntoElement as _, ListAlignment, ListOffset,
+    ListState, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div, list, px,
 };
 use kyubi_core::layout::{
     AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole,
 };
-use kyubi_matrix::account::actor::Command;
+use kyubi_core::timeline::refills_first_screen;
+use kyubi_core::timeline_list::{ListCall, PageOutcome, PageSeen, PageWatch, list_call};
+use kyubi_matrix::account::actor::{Command, PageAnswer, diff_kind, page_reply};
 use kyubi_matrix::account::focused::{FocusCommand, FocusEvent, FocusTarget};
-use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, SendState, TimelineRow};
+use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, RowPool, SendState, TimelineRow};
 
-use super::{PanelKind, Workspace};
+use super::{PanelKind, Workspace, row_actions};
 use crate::snapshot::{ModelSnap, RowSnap};
 
 /// The view name of the event panel, for its accessibility IDs and key
 /// context.
 pub(super) const EVENT_VIEW: &str = "event";
+
+/// How far above and below the viewport an event panel's list measures
+/// rows, as a timeline panel's does.
+const OVERDRAW: f32 = 400.;
 
 /// Where an event panel's timeline stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,15 +88,49 @@ impl Loading {
     }
 }
 
+/// Carries out one call of the core's on an event panel's list (TL-1), as
+/// a timeline panel's list does.
+fn carry_out(list: &ListState, call: ListCall) {
+    match call {
+        ListCall::Splice { start, end, count } => list.splice(start..end, count),
+        ListCall::Replace { index } => list.splice(index..index + 1, 1),
+        ListCall::Reset { count } => list.reset(count),
+        ListCall::Nothing | ListCall::Unfit => {}
+    }
+}
+
 /// One event panel's context and what the actor sent for it.
 struct FocusedPanel {
     account: usize,
     room: RoomKey,
     target: FocusTarget,
-    rows: Vec<TimelineRow>,
+    /// The rows, one for each item of the actor's timeline, oldest first.
+    rows: Vector<TimelineRow>,
     /// The focused event's row, once loaded.
     at: Option<RowKey>,
     loading: Loading,
+    /// The list GPUI draws: one item for each row.
+    list: ListState,
+    /// The place of the first row on screen, as the list's latest scroll
+    /// event gave it; none before the first and once the rows changed
+    /// since.
+    first_visible: Option<usize>,
+    /// When older rows are asked for (TL-11 to TL-13).
+    watch: Rc<RefCell<PageWatch>>,
+    /// Whether the watch is to be stepped at the next reconcile: the rows
+    /// changed since it was last stepped.
+    step_due: bool,
+    /// Whether a diff did not fit the rows (TL-3): the timeline is asked
+    /// for again at the next reconcile.
+    unfit: bool,
+}
+
+impl FocusedPanel {
+    /// The focused event's place among the rows, once loaded.
+    fn at_place(&self) -> Option<usize> {
+        let at = self.at?;
+        self.rows.iter().position(|r| r.key == at)
+    }
 }
 
 /// The workspace's event panels, by their context key, which is also the
@@ -89,7 +148,11 @@ impl FocusedUi {
             .map(|f| PanelKind::Event(f.account, f.room, context))
     }
 
-    /// Takes an actor's focus event for account `index`.
+    /// Takes an actor's focus event for account `index`. The rows that
+    /// open a timeline replace the list and reveal the focused event; each
+    /// diff after them goes to the rows through the core's `list_call`, and
+    /// a diff that does not fit, with every diff after it in the batch, is
+    /// applied to nothing.
     pub(super) fn apply(&mut self, index: usize, event: FocusEvent) {
         match event {
             FocusEvent::Rows {
@@ -100,9 +163,59 @@ impl FocusedUi {
                 if let Some(panel) = self.contexts.get_mut(&focus)
                     && panel.account == index
                 {
-                    panel.rows = rows;
+                    panel.rows = rows.into_iter().collect();
                     panel.at = target;
                     panel.loading = Loading::Shown;
+                    panel.unfit = false;
+                    panel.list.reset(panel.rows.len());
+                    panel.watch.borrow_mut().replaced();
+                    panel.first_visible = None;
+                    panel.step_due = true;
+                    // The event's row at the top of the panel. GPUI's
+                    // `scroll_to_reveal_item` reads the rows' heights, which
+                    // no row has before its first layout.
+                    if let Some(place) = panel.at_place() {
+                        panel.list.scroll_to(ListOffset {
+                            item_ix: place,
+                            offset_in_item: px(0.),
+                        });
+                    }
+                }
+            }
+            FocusEvent::Timeline {
+                focus,
+                diffs,
+                target,
+            } => {
+                if let Some(panel) = self.contexts.get_mut(&focus)
+                    && panel.account == index
+                    && !panel.unfit
+                {
+                    let mut len = panel.rows.len();
+                    let mut kinds = Vec::with_capacity(diffs.len());
+                    for diff in diffs {
+                        let step = list_call(len, crate::accounts::list_diff(&diff));
+                        if step.call == ListCall::Unfit {
+                            panel.unfit = true;
+                            break;
+                        }
+                        kinds.push(diff_kind(&diff));
+                        diff.apply(&mut panel.rows);
+                        len = step.len;
+                        carry_out(&panel.list, step.call);
+                        if step.call != ListCall::Nothing {
+                            panel.first_visible = None;
+                            panel.step_due = true;
+                        }
+                    }
+                    // Whether the applied diffs replaced the rows is the
+                    // core's (EF-10), as for a timeline panel.
+                    if refills_first_screen(&kinds) {
+                        panel.watch.borrow_mut().replaced();
+                    }
+                    if !panel.unfit {
+                        panel.at = target;
+                    }
                 }
             }
             FocusEvent::Failed { focus } => {
@@ -114,14 +227,25 @@ impl FocusedUi {
             }
         }
     }
+
+    /// The list of event panel `focus`, for the view tests.
+    #[cfg(test)]
+    pub(super) fn list_of(&self, focus: u64) -> Option<&ListState> {
+        self.contexts.get(&focus).map(|f| &f.list)
+    }
 }
 
-/// What a row says in the event panel.
-fn row_text(row: &TimelineRow) -> String {
-    match &row.content {
-        RowContent::Message { body } => body.clone(),
-        RowContent::Undecryptable => super::row_actions::UNDECRYPTABLE_TEXT.to_owned(),
-        _ => "An event this panel does not draw".to_owned(),
+/// What a row says in the event panel, with the key pool's notice for a
+/// row it hides (D46).
+fn row_text(ws: &Workspace, row: &TimelineRow) -> Option<String> {
+    match (&row.content, row.pool) {
+        (RowContent::Message { body }, _) => Some(body.clone()),
+        (RowContent::Undecryptable, Some(RowPool::Hidden { by })) => {
+            Some(row_actions::hidden_text(&ws.decrypter(by).1))
+        }
+        (RowContent::Undecryptable, _) => Some(row_actions::UNDECRYPTABLE_TEXT.to_owned()),
+        (RowContent::Virtual, _) => None,
+        _ => Some("An event this panel does not draw".to_owned()),
     }
 }
 
@@ -138,7 +262,7 @@ impl Workspace {
         room: RoomKey,
         target: FocusTarget,
         window: &mut Window,
-        cx: &mut gpui::Context<'_, Self>,
+        cx: &mut Context<'_, Self>,
     ) {
         let Ok(raw) = u32::try_from(account + 1) else {
             return;
@@ -154,15 +278,32 @@ impl Workspace {
         } else {
             let key = self.next_context;
             self.next_context += 1;
+            let list = ListState::new(0, ListAlignment::Top, px(OVERDRAW));
+            let this = cx.entity().downgrade();
+            list.set_scroll_handler(move |event, _window, cx| {
+                // Inside the list's borrow: only the event is read, and the
+                // workspace hears of it once the borrow has ended (the gpui
+                // skill's gotcha 8).
+                let start = event.visible_range.start;
+                let this = this.clone();
+                cx.defer(move |cx| {
+                    let _heard = this.update(cx, |ws, cx| ws.focused_scrolled(key, start, cx));
+                });
+            });
             self.focused.contexts.insert(
                 key,
                 FocusedPanel {
                     account,
                     room,
                     target,
-                    rows: Vec::new(),
+                    rows: Vector::new(),
                     at: None,
                     loading: Loading::Asked,
+                    list,
+                    first_visible: None,
+                    watch: Rc::new(RefCell::new(PageWatch::idle())),
+                    step_due: false,
+                    unfit: false,
                 },
             );
             (key, true)
@@ -174,26 +315,37 @@ impl Workspace {
             per_room: true,
         };
         self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
-        if ask && let Some(model) = self.accounts.get(account) {
-            if let Some(panel) = self.focused.contexts.get_mut(&key) {
-                panel.loading = Loading::Asked;
-            }
-            let sent = model.handle.command(Command::Focus(FocusCommand::Open {
-                room,
-                target,
-                focus: key,
-            }));
-            if sent.is_err() {
-                self.status = Some("Refused: the account has stopped".into());
-            }
+        if ask {
+            self.ask_focused(key, account, room, target);
         }
         self.data_revision += 1;
         cx.notify();
     }
 
+    /// Asks `account`'s actor for focused timeline `key` on `target` of
+    /// `room`, and marks the panel as waiting for it.
+    fn ask_focused(&mut self, key: u64, account: usize, room: RoomKey, target: FocusTarget) {
+        let Some(model) = self.accounts.get(account) else {
+            return;
+        };
+        if let Some(panel) = self.focused.contexts.get_mut(&key) {
+            panel.loading = Loading::Asked;
+        }
+        let sent = model.handle.command(Command::Focus(FocusCommand::Open {
+            room,
+            target,
+            focus: key,
+        }));
+        if sent.is_err() {
+            self.status = Some("Refused: the account has stopped".into());
+        }
+    }
+
     /// Forgets the event panels no panel shows any more, and has their
-    /// accounts' actors close the focused timelines.
-    pub(super) fn reconcile_focused(&mut self) {
+    /// accounts' actors close the focused timelines. Of those shown, a
+    /// timeline whose diff did not fit is asked for again, and a watch
+    /// whose rows changed is stepped.
+    pub(super) fn reconcile_focused(&mut self, cx: &mut Context<'_, Self>) {
         let shown: Vec<u64> = self
             .layout
             .panels()
@@ -215,6 +367,97 @@ impl Workspace {
                     .command(Command::Focus(FocusCommand::Close { focus: key }));
             }
         }
+        let unfit: Vec<(u64, usize, RoomKey, FocusTarget)> = self
+            .focused
+            .contexts
+            .iter()
+            .filter(|(_, f)| f.unfit && f.loading == Loading::Shown)
+            .map(|(key, f)| (*key, f.account, f.room, f.target))
+            .collect();
+        for (key, account, room, target) in unfit {
+            self.status = Some(
+                "A change to the event's context did not fit its rows; it is loaded again".into(),
+            );
+            self.ask_focused(key, account, room, target);
+        }
+        let due: Vec<u64> = self
+            .focused
+            .contexts
+            .iter()
+            .filter(|(_, f)| f.step_due)
+            .map(|(key, _)| *key)
+            .collect();
+        for key in due {
+            self.step_focused_paging(key, cx);
+        }
+    }
+
+    /// Event panel `focus`'s list scrolled: its first row on screen is
+    /// `start`, and its watch is stepped once.
+    fn focused_scrolled(&mut self, focus: u64, start: usize, cx: &mut Context<'_, Self>) {
+        if let Some(panel) = self.focused.contexts.get_mut(&focus) {
+            panel.first_visible = Some(start);
+            self.step_focused_paging(focus, cx);
+        }
+    }
+
+    /// Steps event panel `focus`'s paging watch with what it shows, and
+    /// sends one request for older rows when it asks (TL-11).
+    fn step_focused_paging(&mut self, focus: u64, cx: &mut Context<'_, Self>) {
+        let Some(panel) = self.focused.contexts.get_mut(&focus) else {
+            return;
+        };
+        panel.step_due = false;
+        let seen = PageSeen {
+            first_visible: panel.first_visible,
+            selected: panel.at_place(),
+        };
+        let ask = panel.watch.borrow_mut().step(seen);
+        if ask {
+            let account = panel.account;
+            let watch = Rc::downgrade(&panel.watch);
+            self.paginate_focused(focus, account, watch, cx);
+        }
+    }
+
+    /// Sends the one request the watch asked for to the account's actor,
+    /// and reports its outcome to that watch, a failure, a dropped answer
+    /// and a command the actor could not take included (TL-12). Nothing is
+    /// stepped on the answer, as on a timeline panel.
+    fn paginate_focused(
+        &mut self,
+        focus: u64,
+        account: usize,
+        watch: Weak<RefCell<PageWatch>>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let report = move |watch: &Weak<RefCell<PageWatch>>, outcome: PageOutcome| {
+            if let Some(watch) = watch.upgrade() {
+                let _again = watch.borrow_mut().answered(outcome);
+            }
+        };
+        let (done, answer) = page_reply();
+        let sent = self.accounts.get(account).is_some_and(|m| {
+            m.handle
+                .command(Command::Focus(FocusCommand::Paginate { focus, done }))
+                .is_ok()
+        });
+        if !sent {
+            report(&watch, PageOutcome::Failed);
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let outcome = match answer.await {
+                Ok(PageAnswer::Loaded { reached_start }) => PageOutcome::Loaded { reached_start },
+                Ok(PageAnswer::Failed) | Err(_) => PageOutcome::Failed,
+            };
+            report(&watch, outcome);
+            let _updated = this.update(cx, |this, cx| {
+                this.data_revision += 1;
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// An event panel's tab title.
@@ -225,9 +468,14 @@ impl Workspace {
         )
     }
 
-    /// Draws an event panel: its state, then its rows with the focused
-    /// event selected.
-    pub(super) fn render_focused(&self, panel: PanelId, focus: u64) -> AnyElement {
+    /// Draws an event panel: its state, then its rows through its list,
+    /// with the focused event selected.
+    pub(super) fn render_focused(
+        &self,
+        panel: PanelId,
+        focus: u64,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
         let t = &self.tokens;
         let p = panel.raw();
         let Some(focused) = self.focused.contexts.get(&focus) else {
@@ -239,28 +487,14 @@ impl Workspace {
             Loading::Shown if focused.at.is_none() => Some("The event is not among the rows"),
             Loading::Shown => None,
         };
-        let rows = focused.rows.iter().map(|row| {
-            let key = row.key.0;
-            let selected = focused.at == Some(row.key);
-            let text = row_text(row);
-            let label = format!("{}: {text}", row.sender_name);
-            div()
-                .id(SharedString::from(format!("event-{p}-row-{key}")))
-                .role(Role::ListItem)
-                .aria_label(label)
-                .aria_selected(selected)
-                .accessibility_id(format!("kyubi.panel.{EVENT_VIEW}.{p}.row.{key}"))
-                .px_1()
-                .rounded_sm()
-                .when(selected, |d| d.bg(t.accent_bg).text_color(t.fg))
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(t.muted)
-                        .child(row.sender_name.clone()),
-                )
-                .child(text)
-        });
+        let rows = list(
+            focused.list.clone(),
+            cx.processor(move |this: &mut Self, ix: usize, _window, _cx| {
+                this.render_focused_row(panel, focus, ix)
+            }),
+        )
+        .flex_1()
+        .w_full();
         div()
             .flex()
             .flex_col()
@@ -287,21 +521,70 @@ impl Workspace {
                     .accessibility_id(format!("kyubi.panel.{EVENT_VIEW}.{p}.rows"))
                     .flex()
                     .flex_col()
-                    .gap_1()
                     .flex_grow(1.)
-                    .overflow_hidden()
-                    .children(rows),
+                    .min_h_0()
+                    .child(rows),
             )
             .into_any_element()
     }
 
-    /// An event panel's view model.
+    /// Draws row `ix` of event panel `focus`: a row nothing draws, such as
+    /// a day divider, is an item without height.
+    fn render_focused_row(&self, panel: PanelId, focus: u64, ix: usize) -> AnyElement {
+        let t = &self.tokens;
+        let p = panel.raw();
+        let Some(focused) = self.focused.contexts.get(&focus) else {
+            return div().into_any_element();
+        };
+        let Some(row) = focused.rows.get(ix) else {
+            return div().into_any_element();
+        };
+        let Some(text) = row_text(self, row) else {
+            return div().into_any_element();
+        };
+        let key = row.key.0;
+        let selected = focused.at == Some(row.key);
+        let badge = match row.pool {
+            Some(RowPool::Shown { by, .. }) => Some(row_actions::badge_text(&self.decrypter(by).1)),
+            _ => None,
+        };
+        let mut label = format!("{}: {text}", row.sender_name);
+        if let Some(b) = &badge {
+            label.push_str(", ");
+            label.push_str(b);
+        }
+        div()
+            .id(SharedString::from(format!("event-{p}-row-{key}")))
+            .role(Role::ListItem)
+            .aria_label(label)
+            .aria_selected(selected)
+            .accessibility_id(format!("kyubi.panel.{EVENT_VIEW}.{p}.row.{key}"))
+            .px_1()
+            .pb_1()
+            .rounded_sm()
+            .when(selected, |d| d.bg(t.accent_bg).text_color(t.fg))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(t.muted)
+                    .child(row.sender_name.clone()),
+            )
+            .child(text)
+            .when_some(badge, |d, badge| {
+                d.child(div().text_sm().text_color(t.muted).child(badge))
+            })
+            .into_any_element()
+    }
+
+    /// An event panel's view model: its event rows, each with how it
+    /// stands in the key pool.
     pub(super) fn focused_model(&self, focus: u64) -> Option<ModelSnap> {
         let focused = self.focused.contexts.get(&focus)?;
         let model = self.accounts.get(focused.account)?;
         let rows = focused
             .rows
             .iter()
+            .filter(|r| !matches!(r.content, RowContent::Virtual))
             .map(|r| RowSnap {
                 key: r.key.0,
                 sender: r.sender.map(|s| s.0),
@@ -322,7 +605,7 @@ impl Workspace {
                 },
                 undecryptable: r.content == RowContent::Undecryptable,
                 pinned: r.pinned,
-                pool: None,
+                pool: r.pool.map(|pool| self.pool_snap(pool)),
                 thread: None,
             })
             .collect();
@@ -343,7 +626,7 @@ impl Workspace {
     }
 
     /// Shows `rows` as event panel `focus`'s, with `at` the focused event,
-    /// as the actor would send them.
+    /// as the actor would send them when the timeline opens.
     #[cfg(test)]
     pub(super) fn show_focused_rows(
         &mut self,
@@ -358,6 +641,27 @@ impl Workspace {
                 focus,
                 rows,
                 target: at,
+            },
+        );
+    }
+
+    /// Applies `diffs` to event panel `focus`'s rows, as the actor would
+    /// send them after the timeline opened.
+    #[cfg(test)]
+    pub(super) fn change_focused_rows(
+        &mut self,
+        focus: u64,
+        account: usize,
+        diffs: Vec<eyeball_im::VectorDiff<TimelineRow>>,
+    ) {
+        // The focused event keeps its row.
+        let target = self.focused.contexts.get(&focus).and_then(|f| f.at);
+        self.focused.apply(
+            account,
+            FocusEvent::Timeline {
+                focus,
+                diffs,
+                target,
             },
         );
     }
