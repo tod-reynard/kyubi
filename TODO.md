@@ -1685,6 +1685,18 @@ What M6 built is under Done. What is left of the rules in
       ([decision records](docs/architecture.md#decision-records)); they
       are left for the independent mutation pass.
 
+      The owner answered Q260 on 2026-12-13
+      ([D85](docs/architecture.md#decision-records)): the size stands,
+      and the format changes. For the verus-specifier, then the
+      verus-prover: `image_encoding` decides from whether any pixel is
+      transparent, not whether the image has an alpha channel, and
+      answers lossless WebP in place of PNG; `encoded_as` follows. For
+      the shell, after the proof: `kyubi-media` passes whether a pixel
+      is transparent, encodes JPEG at `privacy.attachments.jpeg_quality`
+      and WebP with `image`'s lossless encoder, and the re-encode takes
+      size and format from the core. Done as above, with the corpus
+      rows of a transparent and an opaque image with alpha.
+
       Open for the shell (plan task 5C): `kyubi-media`'s re-encode asks
       the three functions as "When the shell asks" says there, where it
       stops with `MediaError::Undecided` today. What a call would build

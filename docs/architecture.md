@@ -2443,3 +2443,27 @@ Reason: mutants chosen by the author of the specification or the proof
 test what that author already believes the specification says, and found
 nothing at a high cost; mutants chosen by someone reading the design
 apart from the specification are the ones that found gaps.
+
+### D85. The owner's answers of 2026-12-13 to Q260 (accepted)
+
+The owner answered on 2026-12-13 (open-questions.md has the answer):
+
+- **The size of a re-encoded image (Q260 (1), (2)).** AT-20 and AT-21
+  stand as specified: the long edge is the bound, the short edge the
+  nearest whole pixel, a half upwards and at least 1, and a bound that
+  cannot be read, or of 0, refuses the image.
+- **Its format (Q260 (3), (4)).** An image is written as JPEG when no
+  pixel is transparent, and as lossless WebP when one is, in place of
+  PNG for an image with an alpha channel. `image` 0.25.10 writes WebP
+  only losslessly (VP8L), so no dependency changes. This supersedes step
+  6 of the image pipeline in privacy-and-security.md as it stood, and
+  AT-22 and AT-23 change through the verus-specifier and the
+  verus-prover (D71, D77) before the shell's re-encode reads them.
+- **The numbers (Q260 (5)).** `privacy.attachments.jpeg_quality`, a new
+  setting, application scope, `replace`, default 85, bounds 1 to 100;
+  `privacy.attachments.max_dimension` keeps its default of 2048, bounds
+  1 to 16384. Reason: the owner's choices. An opaque image stored with
+  an alpha channel is sent as the smaller JPEG; a transparent one keeps
+  its transparency at a smaller size than PNG gives, with no new
+  dependency; the numbers are settings because the trade between size
+  and quality is the user's.
