@@ -2173,6 +2173,30 @@ debug_variants!(crate::key_pool::UtdReason {
     Other,
 });
 
+debug_variants!(crate::key_pool::FetchOutcome {
+    KeyReturned,
+    NotInBackup,
+    NoBackup,
+    Failed,
+});
+debug_variants!(crate::key_pool::SessionFetch {
+    Unasked,
+    InFlight,
+    KeyReturned,
+    NotInBackup,
+    NoBackup,
+    Failed,
+});
+
+impl fmt::Debug for crate::key_pool::FetchStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FetchStep")
+            .field("record", &self.record)
+            .field("fetch", &self.fetch)
+            .finish()
+    }
+}
+
 impl fmt::Debug for crate::key_pool::DownloadPlan {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("DownloadPlan")

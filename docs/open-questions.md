@@ -2236,6 +2236,36 @@ document in brackets at the end of an entry is the one that raised it.
   save with contexts removes it. Until this is answered the shell does
   not call `describe`. [verification.md, ui-and-keyboard.md]
 
+- **Q308. When may an undecryptable row's key be fetched from the backup
+  again?** Under `encryption.backup_download = once-and-per-message` the
+  design gives the account's own undecryptable rows one fetch each, at
+  the moment the row is shown, and never a pooled attempt
+  (accounts-and-crypto.md, "Backups and their download"; D46). It does
+  not say what follows a fetch that found nothing. As specified on
+  2026-12-13 ([verification.md §3](verification.md#3-key-pool-policy),
+  KS-42; the section lists twelve readings and the runs walked through
+  them), not proved and not called by the shell: (1) a row fetches at
+  its first sight in a run and at no later one, whatever its fetch gave,
+  a failure in transit included. (2) Fetches are counted by room and
+  session: one at a time, and none in the run once the backup returned a
+  key. (3) After a fetch that found nothing the session is fetched again
+  at the first sight of another of its rows, a later message or an older
+  one paged to, with no limit and no wait; no timer ever fetches, so a
+  single row whose fetch found nothing stays undecryptable until the
+  next run. Confirm, or choose: once a session and run; or a back-off in
+  time as the SDK's own task has (two minutes doubling to a day), which
+  needs a clock in the core. (4) A restored backup resets nothing,
+  because a newly enabled backup key downloads the whole backup
+  (`OneShot`); a new run starts clean, the record being kept in memory
+  only. (5) Only a row with a missing session or an unknown message
+  index fetches. (6) Nothing lets the user ask again, and the first
+  fetch does not wait for the key to arrive, as the SDK's task does: a
+  live message whose key another client writes to the backup a moment
+  later loses that race. Should there be a named action to fetch a row's
+  key again, or a delay before the first fetch? Until this is answered
+  the shell builds no per-row fetch. [verification.md,
+  accounts-and-crypto.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

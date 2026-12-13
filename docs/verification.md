@@ -104,7 +104,7 @@ attempt, successful or not, is recorded in
 |---|---|---|---|---|
 | 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-55 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified and proved on 2026-12-12, its readings confirmed by the owner the same day in [Q251](open-questions.md#for-the-user); the shell does not ask it yet; since LT-52, specified on 2026-12-12 for [D79](architecture.md#decision-records) and proved on 2026-12-13, it reads the workspace's own profile and takes none); a workspace's description for a save means the arrangement a save keeps, with every preview and the zoom left out, up to a renumbering of its nodes and panels (LT-53 to LT-55, specified and proved on 2026-12-13, its readings for the owner in [Q307](open-questions.md#for-the-user); the shell does not ask it yet) |
 | 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-21 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)) |
-| 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-41 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does, and with the room's `key_pool.confirm` read as `allow` no action asks ([D80](architecture.md#decision-records)); under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit`; a row is taken up on its first sight in a run and never again; an account that starts, or whose key stream lagged, is asked for exactly the waiting rows it is a candidate for; a result stays exactly while a permit would still be issued to its decrypter; a row waits exactly while neither the account's own decryption nor the pool shows it, and the account's own decryption comes first; the pool is on only where `key_pool.enabled` was read as `true`; the selection rests on messages and undecryptable rows; an account whose access token the server rejected is never a candidate; one ask names the candidates in their order, each once, and ends when the row no longer waits or no candidate is left; when the pool turns on for a profile exactly the waiting rows of its accounts are asked again; a rejected token is forgotten only when the actor stops; a stopped requester loses exactly its own rows ([D46](architecture.md#decision-records)) |
+| 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-42 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does, and with the room's `key_pool.confirm` read as `allow` no action asks ([D80](architecture.md#decision-records)); under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit`; a row is taken up on its first sight in a run and never again; an account that starts, or whose key stream lagged, is asked for exactly the waiting rows it is a candidate for; a result stays exactly while a permit would still be issued to its decrypter; a row waits exactly while neither the account's own decryption nor the pool shows it, and the account's own decryption comes first; the pool is on only where `key_pool.enabled` was read as `true`; the selection rests on messages and undecryptable rows; an account whose access token the server rejected is never a candidate; one ask names the candidates in their order, each once, and ends when the row no longer waits or no candidate is left; when the pool turns on for a profile exactly the waiting rows of its accounts are asked again; a rejected token is forgotten only when the actor stops; a stopped requester loses exactly its own rows ([D46](architecture.md#decision-records)); under `once-and-per-message` a row of the account's own that lacks a key fetches it from the backup at its first sight in a run and at no later one, one fetch of a session at a time, none after the backup returned its key, and after a fetch that found nothing only at the first sight of another row of the session (KS-42, specified on 2026-12-13, not proved; its readings are [Q308](open-questions.md#for-the-user); the shell does not ask it yet) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-15 | Accepted exactly when the spec grammar holds; round-trip; a Matrix link names only identifiers that their own parsers accept, and a link kyubi writes reads back as what it was written from; both writers write an identifier with the encoding ruma's writers use ([D23](architecture.md#decision-records)) |
 | 5 | Device-name generator and typed-name checker | `kyubi-core::device_name` | DN-1 to DN-13 | Used only when the user asks for a name: generated names come only from fixed word lists and alphabet; a typed name containing a listed local string is flagged ([D23](architecture.md#decision-records)); a typed name is sent only with the core's permit: never an empty name, a name of white space alone or one of more than 64 bytes, and a flagged name only when the user confirmed that very name (DN-9 to DN-13, specified and proved on 2026-12-12, not yet asked by the shell, which waits on [Q261](open-questions.md#for-the-user); `kyubi-matrix`'s `typed_name::` tests them, by neither Verus role) |
 | 6 | Log redactor span finder | `kyubi-core::redact` | LR-1 to LR-9 | In every log value, every identifier or secret the grammar matches is replaced by its kind and a caller-supplied tag; bounded output per value ([D22](architecture.md#decision-records)) |
@@ -379,7 +379,7 @@ existing one:
 | Where a panel lands that the app opens without the user's action, and that focus stays where it is | [1. Workspace and layout tree](#1-workspace-and-layout-tree), LT-47 and LT-52 | [ui-and-keyboard.md](ui-and-keyboard.md#focus-rules), [accounts-and-crypto.md](accounts-and-crypto.md#verification) |
 | The directional focus target, its edge step into an adjacent region, and reading order | folded into the layout tree, LT-8 and LT-21 | [ui-and-keyboard.md](ui-and-keyboard.md#directional-focus) |
 | The window's profile, the profile chain, condition facts, the `m.media_preview_config` meet, the values expected after an edit, the settings-sync merge, `permits` and `nonempty_scopes` | [2. Settings resolver](#2-settings-resolver), SR-14 to SR-21 | [configuration.md](configuration.md#properties-verificationmd-proves) |
-| Which rows the key pool takes, which accounts it asks, whether a pooled result is shown, whether an action on a pooled row needs confirmation, how a backup is downloaded, and which waiting rows are asked again; the coordinator's choices: which sight of a row takes it up, which rows are asked again when an account starts, a key stream lags or the pool turns on, whether a result stays, how a row stands between the account's own decryption and the pool's, what an unread setting counts as, which rows the selection rests on, and which actor counts as signed in and unlocked; the coordinator's bookkeeping: which candidate one ask names next and when it ends, which rows are asked again when the pool turns on, what a seat taken, a rejected token and a stop do to what the pool knows of an actor, and which rows a stopped requester loses; whether the room's `key_pool.confirm` leaves the asking on | [3. Key-pool policy](#3-key-pool-policy), KS-17 to KS-41 | [accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool), [D46](architecture.md#decision-records) |
+| Which rows the key pool takes, which accounts it asks, whether a pooled result is shown, whether an action on a pooled row needs confirmation, how a backup is downloaded, and which waiting rows are asked again; the coordinator's choices: which sight of a row takes it up, which rows are asked again when an account starts, a key stream lags or the pool turns on, whether a result stays, how a row stands between the account's own decryption and the pool's, what an unread setting counts as, which rows the selection rests on, and which actor counts as signed in and unlocked; the coordinator's bookkeeping: which candidate one ask names next and when it ends, which rows are asked again when the pool turns on, what a seat taken, a rejected token and a stop do to what the pool knows of an actor, and which rows a stopped requester loses; whether the room's `key_pool.confirm` leaves the asking on; which sight of an undecryptable row fetches its key from the account's backup, and again after a fetch that found nothing | [3. Key-pool policy](#3-key-pool-policy), KS-17 to KS-42 | [accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool), [D46](architecture.md#decision-records) |
 | Whether a feature module's gate is open for a context, at which server tier, for which reason, and which identifiers the module then uses | [8. Gate evaluation](#8-gate-evaluation) | [features-and-mscs.md](features-and-mscs.md#the-gate) |
 | Which account may send a receipt or typing notice, and when the window asks for one; whether a read receipt is public and which typing notice is ended and turned on, from what reading their settings gave | [9. Sending-account checks](#9-sending-account-checks) | [ui-and-keyboard.md](ui-and-keyboard.md#focus-rules), [accounts-and-crypto.md](accounts-and-crypto.md#no-side-effects-across-accounts) |
 | The send-as check and its send permit; what an unread `composer.confirm_send` does to a send, and when a session counts as having confirmed one; which send waits behind a panel's confirmation | [9. Sending-account checks](#9-sending-account-checks) | [accounts-and-crypto.md](accounts-and-crypto.md#never-sending-from-the-wrong-account) |
@@ -3185,6 +3185,20 @@ nothing calls `asks_first` yet, and `needs_confirmation` goes once every
 call has moved
 ([TODO.md](../TODO.md)).
 
+**Status (2026-12-13).** KS-42, below, says which sight of an
+undecryptable row fetches the row's key from the account's backup under
+`encryption.backup_download = once-and-per-message`, and when a session
+is fetched again after a fetch that found nothing. It is specified and
+frozen, not proved (ledger entry "Key-pool policy (the backup
+re-fetch)"): `SessionFetch::row_seen` and `SessionFetch::answered` are
+stubs, and the gate fails on them. KS-25 and `backup_fetch_allowed`
+stand as proved; `row_seen` holds KS-25's rule and more, and is what the
+shell is to ask at the per-row fetch, which is not built
+([TODO.md](../TODO.md)). The design says only that the fetch is for the
+account's own undecryptable rows, never for a pooled attempt, at the
+moment the row is shown; everything else of KS-42 is a reading, listed
+below for the owner ([Q308](open-questions.md#for-the-user)).
+
 **Exec data structure.** *As built*: abridged from the verified module,
 `crates/kyubi-core/src/key_pool.rs` (2026-12-02), which is the
 authority. It replaces the unchecked sketch that stood here.
@@ -3261,6 +3275,24 @@ pub fn download_plan(setting: BackupDownload) -> (plan: DownloadPlan)
     ensures plan.one_shot, plan.own_row_fetch == (setting is OnceAndPerMessage);
 pub fn backup_fetch_allowed(plan: DownloadPlan, cause: FetchCause) -> (r: bool)
     ensures r == (cause is OwnRow && plan.own_row_fetch);
+// Added 2026-12-13 (KS-42, specified; the two bodies are stubs).
+pub enum FetchOutcome { KeyReturned, NotInBackup, NoBackup, Failed }   // how download_room_key ended
+pub enum SessionFetch { Unasked, InFlight, KeyReturned, NotInBackup, NoBackup, Failed }
+pub struct FetchStep { pub record: SessionFetch, pub fetch: bool }
+impl SessionFetch {
+    pub fn unasked() -> (record: SessionFetch)
+        ensures record is Unasked;
+    pub fn row_seen(self, plan: DownloadPlan, cause: FetchCause, reason: UtdReason,
+                    first_sight: bool) -> (step: FetchStep)
+        ensures step.fetch <==> cause is OwnRow && plan.own_row_fetch
+                    && (reason is MissingSession || reason is UnknownIndex) && first_sight
+                    && !(self is InFlight) && !(self is KeyReturned),
+                step.fetch ==> step.record is InFlight,
+                !step.fetch ==> step.record == self;
+    pub fn answered(self, outcome: FetchOutcome) -> (after: SessionFetch)
+        ensures self is InFlight ==> after == spec_outcome_record(outcome),   // the outcome's variant
+                !(self is InFlight) ==> after == self;
+}
 
 pub enum UtdReason { MissingSession, UnknownIndex, SenderNotTrusted, Other }   // from UnableToDecryptReason
 pub fn pool_eligible(reason: UtdReason) -> (r: bool)
@@ -3434,6 +3466,19 @@ panel when it chooses between the dialog and the command, and again by
 the account actor when the command arrives, from the settings as they
 are then. The actor never takes the panel's read or the panel's answer.
 A value that is neither `ask` nor `allow` is passed as `Failed`.
+
+For KS-42, which the shell does not do yet: the account's own asker
+keeps one `SessionFetch` for each room and session of a row it has
+reported, in memory, starting from `SessionFetch::unasked()`. At each
+report of an undecryptable row of the account's own timelines, in the
+step that asks `SeenRows::sight`, it asks `row_seen` on the session's
+record with the plan the client was built with, `OwnRow`, the reason of
+that report and `sight`'s answer; it keeps the record of the answer and,
+where the answer says `fetch`, starts one
+`Backups::download_room_key(room, session)`. When that call ends it asks
+`answered` with how it ended and keeps the result.
+`backup_fetch_allowed` is then asked by nothing at the per-row fetch:
+`row_seen` holds its rule.
 
 For KS-37 to KS-40 the coordinator keeps two values of the core's and
 feeds each what happened (wired 2026-12-03). For each registered account
@@ -3759,6 +3804,35 @@ one the work started from, or adds to it, it says so.
   for `key_pool.enabled` (KS-34). Under every read but `allow` the
   answer is KS-24's. A read receipt never asks and no action on an `Own`
   row does, whatever the read.
+- KS-42. The backup re-fetch (added 2026-12-13; specified, not proved;
+  every clause but (a) is a reading,
+  [Q308](open-questions.md#for-the-user)). The shell keeps a
+  `SessionFetch` for each room and session of an account: what is known
+  of the fetches of that session's key from the account's backup in this
+  run. `row_seen(record, plan, cause, reason, first_sight)` is asked at
+  each sight of an undecryptable row and answers whether the key is
+  fetched now. It is true exactly when all five hold: (a) KS-25 allows
+  the fetch, so the cause is the account's own row and the plan has the
+  own-row fetch (`once-and-per-message`), and no pooled attempt fetches
+  or changes a record ([D46](architecture.md#decision-records)); (b) the
+  row lacks a key: the account's own client gave a missing session or an
+  unknown message index, the reasons KS-29 pools for; (c) this is the
+  row's first sight in the run (`SeenRows::sight`, KS-30); (d) no fetch
+  of the session is in flight; (e) no fetch of the session has had the
+  backup return a key. When it is true the record is `InFlight`;
+  otherwise the record is as it was. `answered(record, outcome)` records
+  how the fetch ended: a record in flight becomes the outcome's
+  (`KeyReturned`, `NotInBackup`, `NoBackup`, `Failed`), and any other
+  record is as it was, so no record is in flight after an answer. So,
+  for the question the property answers: after a fetch found nothing,
+  the row it was sent for never fetches again in the run, and nor does a
+  row first seen while that fetch was in flight; the session is fetched
+  again exactly at the first sight of another of its rows, a message
+  that arrives later or an older one the user pages to. The same holds
+  after a fetch that sent nothing (no backup key or version) and after
+  one that failed. A row fetches at most once in a run, at most one
+  fetch of a session is out at a time, and no timer, no received key, no
+  pool route and no change of the backup's state fetches anything.
 
 Readings fixed by proof (2026-12-02, ledger entry "Key-pool policy",
 which proves KS-17 to KS-29 in `kyubi-core::key_pool`):
@@ -3934,6 +4008,133 @@ Where the answer was silent, these readings were made with KS-41 on
   Until then the shell asks whatever the setting says, which is the
   behaviour before the answer.
 
+KS-42 is stated twice ([D77](architecture.md#decision-records)).
+`row_seen` holds, beside the equation with `spec_row_seen`: the rule
+over its five arguments in literal terms; that a fetch implies KS-25's
+`spec_fetch_allowed`; that a pooled attempt neither fetches nor changes
+the record; that nothing is fetched under a plan without the own-row
+fetch, at a sight that is not the first, for a row refused for sender
+trust or another reason, while a fetch is in flight or after a key came
+back; that after a fetch that found nothing, sent nothing or failed the
+answer is the one for a session never asked; and that the record is
+`InFlight` exactly when the fetch goes out. `answered` holds each
+outcome's record in literal terms, that a record not in flight is
+unchanged, and that no record is in flight afterwards. In another form:
+
+- `lemma_ks42_cases`: 24 answers in values, among them a first sight
+  after each of `NotInBackup`, `NoBackup` and `Failed` (fetched), under
+  `InFlight` and `KeyReturned` (not), a later sight under three records
+  (not), the two reasons a key does not cure, `once`, a pooled attempt,
+  and eight answers of `answered`;
+- `lemma_ks42_one_fetch_at_a_time_and_again_only_at_a_new_row`,
+  relational, over a sight, its answer and the sight after: a fetch goes
+  out only where KS-25 allows, so under no plan of `once`; the sight
+  after a fetch that is still out fetches nothing; after `KeyReturned`
+  nothing is fetched and the record stays; after any other outcome the
+  next sight answers as it would for a session never asked; no answer
+  leaves a fetch in flight and a second answer changes nothing;
+- `lemma_ks42_a_row_fetches_at_most_once`, over KS-30's `spec_sight`: a
+  row's second sight is not a first one, and fetches nothing under any
+  record, plan and reason.
+
+**When the shell asks** (KS-42). The rule is in the paragraph "For
+KS-42" above: one call of `row_seen` at each report of an undecryptable
+row by the account's own client, one call of `answered` when the fetch
+it sent out ends, and no other call. Walked by hand before the freeze:
+
+- *A fetch that fails.* Row A is seen for the first time and its fetch
+  goes out; the request fails; the shell tells `Failed`. Nothing asks
+  again: A's later sights are not first sights, and nothing but a sight
+  asks. The next request for the session waits for a row the account has
+  not reported before, which takes a new message or the user paging to
+  an older one. A failure cannot loop, and nor can a fetch that found
+  nothing.
+- *A second row while the first fetch is out.* Row B of the same session
+  is seen while A's fetch is in flight: nothing goes out, the record
+  stays, and B's first sight is spent. If the fetch returns the key,
+  both rows are the SDK's to decrypt again (inferred from its store's
+  room-key stream, not read through). If it found nothing, B never
+  fetches for itself. So a page of fifty rows of one session costs one
+  request.
+- *A stale input.* The reason is the one of the report the step is made
+  for; if the key arrives between the report and the step, one request
+  goes out that was not needed, once. The plan cannot be stale: the
+  setting is fixed when the client is built. An outcome that arrives for
+  a record that is not in flight (the records were dropped when the
+  actor stopped, or the outcome is told twice) changes nothing.
+- *An answer that never comes.* If the shell does not tell a fetch's
+  end, the record stays `InFlight` and the session is not fetched again
+  in the run. That is the closed end; the shell tells every end, a fetch
+  it dropped as `Failed`.
+- *Several accounts* ([D11](architecture.md#decision-records)). Every
+  call is made for one account's own report or one account's own request
+  ending. No event of a profile (the pool turning on, an account
+  starting, a key another account received) calls either function.
+
+What the SDK gives (matrix-sdk 0.20.0, `encryption/backups/mod.rs`
+L503–545 and L571–620, read 2026-12-13). `download_room_key` returns
+`Ok(false)` without a request when the store holds no backup decryption
+key or no backup version: `NoBackup`. It returns the request's error
+when the request fails; the Client-Server API answers 404 `M_NOT_FOUND`
+("The key or backup was not found",
+`GET /_matrix/client/v3/room_keys/keys/{roomId}/{sessionId}`,
+[v1.16](https://spec.matrix.org/v1.16/client-server-api/#get_matrixclientv3room_keyskeysroomidsessionid))
+when the backup holds no such key, which the shell passes as
+`NotInBackup`. The same answer covers a backup version the server no
+longer has, which the SDK's call does not tell apart. No server was
+asked, so that a homeserver answers so is from the specification. Every
+other error is `Failed`. It returns `Ok(true)` once the key data is
+handed to the store, and a key it could not deserialize or decrypt is
+skipped with a warning, so `KeyReturned` does not say that the row
+decrypts.
+
+Where the design is silent, these readings were made with KS-42 on
+2026-12-13, for the owner to confirm
+([Q308](open-questions.md#for-the-user)). The design gives clause (a) of
+the property, "one fetch for each undecryptable row of the account's
+own" (privacy-and-security.md), "at the moment it shows the row"
+(accounts-and-crypto.md):
+
+1. **The record is per room and session, not per row.**
+   `download_room_key` names a session and many rows share one. A rule
+   by row alone would send fifty requests for a page of one session.
+2. **A row fetches at its first sight only, whatever came of it.** A
+   fetch that failed in transit is not tried again for that row, and a
+   row seen while another row's fetch was out has had its turn.
+3. **After a fetch that found nothing, the next first sight of a row of
+   the session fetches again**, with no count and no wait between. The
+   setting is there "because another client may write keys to the backup
+   later" (D46), so the session cannot be closed for the run; and a
+   request tied to a new row is the link the setting accepts. The SDK's
+   own task (`AfterDecryptionFailure`) instead backs off in time, from
+   two minutes to a day, which needs a clock and was not taken.
+4. **No timer fetches.** A row whose fetch found nothing, with no later
+   row of its session, stays undecryptable until the next run.
+5. **A restored backup resets nothing.** A newly enabled backup key
+   starts the one-time download of the whole backup (`OneShot`), which
+   holds every key a row could fetch. A one-time download that fails is
+   [Q122](open-questions.md#settled-by-a-test-or-prototype).
+6. **A new run starts every session unasked.** The records are kept in
+   memory and written nowhere: a stored one would hold session IDs at
+   rest.
+7. **After the backup returned a key the session is not fetched again in
+   the run**, also when the row still does not decrypt (a key that could
+   not be read, or one from a later message index).
+8. **Only a row that lacks a key fetches**: a missing session or an
+   unknown message index, KS-29's reasons. A row refused for sender
+   trust is not cured by a key.
+9. **A fetch that sent nothing (`NoBackup`) counts as the row's fetch.**
+   When a backup key arrives later, reading 5 applies.
+10. **No user action fetches again.** None is designed, and one would be
+    a named action ([D25](architecture.md#decision-records)).
+11. **A row the pool shows still fetches.** The fetch is the account's
+    own, and the pool's result is not asked for.
+12. **The first fetch does not wait.** The SDK's task waits before it
+    asks, in case the key arrives; a wait is a timed delay, which the
+    core would schedule, and none is specified. A live message whose key
+    another client has not yet written to the backup loses that race and
+    falls under reading 4.
+
 **Not proved.** That the facts are true: profile membership comes from
 the registry, and signed-in and unlocked from the actor states. That the
 shell passes the UUID's number as `Uuid::as_u128` gives it, parses the
@@ -3994,6 +4195,19 @@ that the `ConfirmRead` is what reading it for the action's room in the
 acting account's context gave, at the step that decides; that the actor
 reads it again when a command arrives and trusts no panel's read; and
 that every call of `needs_confirmation` has moved.
+
+For KS-42 (nothing calls `row_seen` or `answered` yet): that the shell
+asks `row_seen` at every report of an undecryptable row of the account's
+own and nowhere else, in the step of `SeenRows::sight` and with its
+answer; that the record it passes is the one the core last gave it for
+the row's room and session, and `unasked()` where it holds none; that
+the plan is the one the client was built with; that it calls
+`download_room_key` exactly when the answer says so, once, for the row's
+room and session; that it tells every fetch's end, once, and reads the
+SDK's answer as the outcomes above; that it keeps the records in memory
+only and drops them when the account's actor stops; that a pooled
+attempt never reaches either function; and that an open timeline shows
+the row decrypted after the key is imported.
 
 For KS-37 to KS-40 (wired 2026-12-03; the T1a and T1b key-pool tests and
 `kyubi-matrix`'s unit tests of the pool exercise the paths, which is
@@ -14836,7 +15050,7 @@ island lands.
 | A background open (LT-47, LT-52) | `kyubi-ui` | Built 2026-12-13 by neither Verus role ([D77](architecture.md#decision-records)), from ui-and-keyboard.md, accounts-and-crypto.md and the answer to Q251, in `tests/layout/background.rs`: hand-drawn workspaces with the expected arrangement written out for each case of LT-47 (a tab after the active one, the centre's most recent group with focus in a dock, a zoom, a start panel out of focus replaced and a focused one refusing, an open context left as it is, one undo step); for LT-52 a workspace of each profile with rows the test writes itself; and sixty random runs of edits with a background open after each, after which focus, the focused panel, the zoom and every group's `previous_group` are what they were and the panel is where the test's own record of focus puts it. Not tested, as nothing designs it: which refusal wins when two apply, a start panel's facts, a spent counter |
 | A workspace as its description (LT-53 to LT-55) | `kyubi-ui` | Not built: `describe` is specified and proved, the shell does not call it, and its test that does not come from the specification is an open item of [TODO.md](../TODO.md), by neither Verus role |
 | Workspace and layout tree | `kyubi-ui` | Random edit sequences, across regions, conserve the panel set, tile each region, leave docks unchanged under centre-wide operations, leave no dangling, cyclic or self-targeting link, and keep the focused group drawn in full, checked against an independently written model; undo and redo after random edits restore the arrangement with no stale `NodeId` resolving; hand-drawn workspaces from ui-and-keyboard.md with expected `focus_move` (edge steps included) and `open` answers |
-| Key-pool policy | `kyubi-matrix` | Random profiles, account states and settings against a naive reference written from accounts-and-crypto.md's prose; integration tests with two `Client`s against a mock homeserver that the coordinator asks only the returned candidates, in order, calls `get_encryption_info` before `decrypt_event`, never asks an account of another profile, drops pooled rows when the setting turns off or the decrypting account locks, asks for confirmation on reply, quote and react and never on a receipt, that a row refused for sender trust is never pooled, and that a pooled attempt makes no backup request under `encryption.backup_download` `once`, nor under `once-and-per-message` with the proposed mapping. For KS-41 (2026-12-13, `tests/pool_confirm.rs`, by neither Verus role, D77): `asks_first` over every action, both provenances and every read of `key_pool.confirm` (`ask`, `allow`, failed, nothing read), each list built through a `match` with no wildcard, against the answer to Q138 written as code; the tests fail on the frozen spec's stub and pass on the proved body. The actor test that a pin, an unpin, a report and a reply on a pooled row go out unconfirmed under `allow` waits until the actor reads the setting ([Q284](open-questions.md#for-the-user), [TODO.md](../TODO.md)) |
+| Key-pool policy | `kyubi-matrix` | Random profiles, account states and settings against a naive reference written from accounts-and-crypto.md's prose; integration tests with two `Client`s against a mock homeserver that the coordinator asks only the returned candidates, in order, calls `get_encryption_info` before `decrypt_event`, never asks an account of another profile, drops pooled rows when the setting turns off or the decrypting account locks, asks for confirmation on reply, quote and react and never on a receipt, that a row refused for sender trust is never pooled, and that a pooled attempt makes no backup request under `encryption.backup_download` `once`, nor under `once-and-per-message` with the proposed mapping. For KS-41 (2026-12-13, `tests/pool_confirm.rs`, by neither Verus role, D77): `asks_first` over every action, both provenances and every read of `key_pool.confirm` (`ask`, `allow`, failed, nothing read), each list built through a `match` with no wildcard, against the answer to Q138 written as code; the tests fail on the frozen spec's stub and pass on the proved body. The actor test that a pin, an unpin, a report and a reply on a pooled row go out unconfirmed under `allow` waits until the actor reads the setting ([Q284](open-questions.md#for-the-user), [TODO.md](../TODO.md)). For KS-42: none yet; the test of `SessionFetch::row_seen` and `answered` written by neither Verus role (D77) is an open item of [TODO.md](../TODO.md) |
 | Identifier parsers | `kyubi-matrix` | Differential testing against ruma's parsers on random and corpus inputs, with disagreements reviewed and recorded; the spec appendix's own examples. Built for Matrix links (2026-12-05, `tests/matrix_uri.rs`): the appendix's twelve examples, the reason each refusal gets, `format` read back, and percent-decoded bytes accepted exactly when the standard library calls them UTF-8. Built for the `matrix.to` writer (2026-12-05, `tests/matrix_to.rs`): links to users, aliases, rooms and events with every list of routing servers, each compared with the text ruma's `MatrixToUri` writes and read back by both parsers. Built for ID-15 (2026-12-07, the same file): the same identifiers and routing servers written by `format`, each compared with the text ruma's `MatrixUri` writes and read back by both parsers; an action written after the routing servers; `=`, `+` and `!` as themselves, an IPv6 routing server as it stands, and `%` as `%25` where ruma leaves it. Built for the parsers (2026-12-07, `tests/uri_differential.rs`, compiled locally and first run in CI): `parse_link` against ruma's `MatrixUri::parse` and `MatrixToUri::parse` on the specification's examples, which both read alike; on 4,000 links generated with a fixed seed from identifiers, routing servers and actions in the forms both read (percent-encoding chosen byte by byte, the drafts' type names, an authority, a fragment), which both must accept and read as built; and on four mutants of each (one or two characters inserted, deleted or replaced), which both must read alike wherever both accept them, but for an action kyubi drops. Mutants one parser alone accepts are counted, not checked one by one. The disagreements found by reading both parsers' source are recorded in section 4, each with an example the test holds to its recorded answer |
 | Device names | `kyubi-matrix` | Every output over many index pairs is in the reviewed word lists; typed names built from a seeded MXID, host name and user name in mixed case are flagged. For DN-9 to DN-13, by neither Verus role ([D77](architecture.md#decision-records)): `typed_name::`, the empty name, each `White_Space` character alone and mixed, invisible characters outside it, 64 and 65 bytes in characters of one to four bytes, a flagged name with no confirmation, its own and another's, and the name sent byte for byte. The test of `rename_step`'s call waits for the call ([Q261](open-questions.md#for-the-user)) |
 | Log redactor | `kyubi` (the binary's log setup) | A corpus of realistic log values with seeded identifiers and tokens; a recording sink showing that every value of every JSON Lines record (fields, span fields, message) passed through the redactor and every name came out unchanged; nothing seeded survives in any value; placeholders stay readable; no event or field name in the registry matches component 4's grammars. Not built for LR-9 (where an opaque ID's span ends, 2026-12-12): values with a `!` or a `$` before a space, each control byte, the end of the value and a visible byte, opaque IDs of every length to 255 bytes and beyond, and room IDs with a domain whose localpart holds a space, each against spans worked out with the standard library's searches; an open item of [TODO.md](../TODO.md) for neither Verus role |
