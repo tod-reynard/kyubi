@@ -52,6 +52,11 @@ const MODULE: &str = "pins";
 /// The list's actions: core timeline actions, offered where the module is
 /// active for the panel's account.
 pub mod actions {
+    #![expect(
+        clippy::unsafe_derive_deserialize,
+        reason = "the unsafe is in the impls gpui's Action derive generates; the argument structs hold integers"
+    )]
+
     gpui::actions!(
         timeline,
         [
@@ -66,6 +71,18 @@ pub mod actions {
             GoToPinned,
         ]
     );
+
+    /// Select an entry of the focused timeline's shown pinned-events list
+    /// by its row's interned key, as in its `.pinned.entry.<k>` ID. What
+    /// selecting an entry through the accessibility tree does.
+    #[derive(
+        Clone, PartialEq, Eq, Debug, serde::Deserialize, schemars::JsonSchema, gpui::Action,
+    )]
+    #[action(namespace = timeline)]
+    pub struct SelectPinned {
+        /// The entry's interned row key.
+        pub entry: u64,
+    }
 }
 
 /// One panel's shown list.
@@ -174,6 +191,28 @@ impl Workspace {
         let next = move_in(at, keys.len(), step).and_then(|i| keys.get(i).copied());
         if let Some(shown) = self.pins.panels.get_mut(&panel) {
             shown.selected = next;
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// `timeline::SelectPinned`: selects entry `entry` of the focused
+    /// panel's shown list, if it lists one, as `]` and `[` move the
+    /// selection.
+    pub(super) fn select_pinned(&mut self, entry: u64, cx: &mut Context<'_, Self>) {
+        let panel = self.layout.focused_panel().raw();
+        let listed = self.pins.panels.get(&panel).is_some_and(|shown| {
+            self.pins
+                .rows(shown.account, shown.room)
+                .iter()
+                .any(|r| r.key.0 == entry)
+        });
+        match self.pins.panels.get_mut(&panel) {
+            Some(shown) if listed => {
+                shown.selected = Some(RowKey(entry));
+                self.status = None;
+            }
+            _ => self.status = Some("Refused: the pinned events list no such entry".into()),
         }
         self.data_revision += 1;
         cx.notify();
@@ -409,6 +448,13 @@ impl Workspace {
                     .aria_position_in_set(at + 1)
                     .aria_size_of_set(count)
                     .accessibility_id(format!("kyubi.panel.timeline.{p}.pinned.entry.{}", r.key.0))
+                    .on_a11y_action(
+                        gpui::AccessibleAction::Click,
+                        crate::a11y::select_handler(
+                            Some(p),
+                            Box::new(actions::SelectPinned { entry: r.key.0 }),
+                        ),
+                    )
                     .flex()
                     .flex_row()
                     .gap_2()

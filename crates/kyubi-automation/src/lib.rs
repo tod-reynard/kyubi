@@ -1407,6 +1407,9 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             state,
             rows,
             target,
+            // Not in the protocol's event panel model yet: the view tests
+            // read it, and the protocol keeps its number.
+            selected: _,
         } => PanelModel::Event {
             account: format!("acct:{account}"),
             account_label: shown(account_label, clear),

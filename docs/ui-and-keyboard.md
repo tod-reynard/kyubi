@@ -3371,10 +3371,11 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   report dialog has the same suffixes (2026-12-06). Since 2026-12-07 a
   timeline panel's sync state is `.sync`, the navigator's, for the
   account it browses, `.sync` too, and a pending or failed row's send
-  state `.row.<k>.send`. Since 2026-12-07 (M6 R11-C) the divider after
-  child `<c>` (from 0) of a split is `kyubi.split.<i>.<g>.divider.<c>`,
-  with `<i>` and `<g>` the split's `NodeId` index and generation, as the
-  snapshot names the split. The start panel's accounts button is
+  state `.row.<k>.send` (a thread panel's rows too, since 2026-12-13).
+  Since 2026-12-07 (M6 R11-C) the divider after child `<c>` (from 0) of
+  a split is `kyubi.split.<i>.<g>.divider.<c>`, with `<i>` and `<g>` the
+  split's `NodeId` index and generation, as the snapshot names the
+  split. The start panel's accounts button is
   `kyubi.panel.start.<p>.accounts` (2026-12-07). The composer's and the
   settings value field's IDs sit on the input itself, not on a group
   around it, so `SetValue` reaches the control that holds them. The
@@ -3461,7 +3462,33 @@ above, with the gaps listed below. The roles in use:
   select one; AT-SPI's `click` can
   ([Q165](open-questions.md#for-the-user)). Selecting an element inside
   a panel that is already its group's active tab only focuses the group,
-  so it does not end the panel's preview.
+  so it does not end the panel's preview. Since 2026-12-13 (M6 task 8A)
+  the other elements with a selected state have one too, each with an
+  absolute select of no default binding: a members view's members
+  (`members::Select { member }`), a timeline panel's pinned-events
+  entries (`timeline::SelectPinned { entry }`), a space browser's rows
+  (`space_browser::Select { entry, list }`, `list` the expansion number
+  of a row shown in place) and the rooms of its leave question
+  (`space_browser::SelectLeaveRoom { room }`), a thread panel's rows
+  (`thread::SelectRow { row }`), a thread list's entries
+  (`thread_list::Select { thread }`) and an event panel's rows
+  (`event::SelectRow { row }`). The spaces and threads modules' actions
+  carry no arguments, so the selects of their views are the host's. Each
+  selects what its view lists, as `j` and `k` move the selection, and
+  refuses in the status line what it does not list; a space browser's
+  row is not selected while the leave question waits. The drift test's
+  exception lines name the relative moves the keyboard reaches the same
+  selection through for the members view and the pinned list only: the
+  spaces and threads modules' moves are not linked into its test binary,
+  and the event panel has none. A leave-question room's check box is
+  selected, not chosen, by its Click: UIA's Toggle reaches the same
+  Click (`accesskit_windows` 0.34 `Toggle` calls `click`), so through
+  the OS tree a room is chosen with `spaces::ToggleLeaveRoom` once
+  selected. The event panel selects the focused event until another row
+  is selected; its snapshot keeps the event as `target` and adds
+  `selected`, which the automation protocol does not carry yet. A thread
+  panel's pending or failed row has the send-state `Status` a timeline
+  row has, `.row.<k>.send`.
 - A bound element carries the binding in force for its action as
   `aria_keyshortcuts` (2026-12-07; `kyubi_ui::a11y::shortcut`), read
   from the element's panel in the last frame: the rail markers (`1` to
@@ -3512,18 +3539,16 @@ Not built yet (TODO.md, Accessibility):
 - masked inputs other than the recovery-key field: the verification
   panel's (2026-12-07) is masked and sets `with_value_exposed(false)`,
   and the contract test checks that a field labelled "Recovery key"
-  publishes no value and writes no text runs, but no tier has opened it
-  in a live window yet; login still takes its password as action
-  arguments;
+  publishes no value and writes no text runs; since 2026-12-13 the GUI
+  tier opens it in a live window with text typed into it (not yet run).
+  Login still takes its password as action arguments;
 - the live-region announcer's send-failure and Tor-loss events: the
   element and its message announcements are built (2026-12-05), those
   two events are not fed to it yet;
-- a send-state `Status` on a thread panel's rows;
-- a11y actions behind the other elements with a selected state: member
-  list items, pinned-list entries, the space browser's rows and its
-  leave list, thread panel rows, thread list entries and event panel
-  rows. AccessKit offers UIA `Select` on each, but no handler is
-  registered, so selecting one through the OS tree does nothing.
+- a run of the GUI tier's contract checks with each view open that has
+  selectable elements (built 2026-12-13): the thread panel, the thread
+  list, the space browser and its leave question, the members view and
+  the pinned-events list and the event panel `g p` opens from it.
 
 **Live regions.** Core GPUI has no live-region API, and `LiveRegion` is
 not in the pinned gpui-component: it exists only on gpui-kit's `main`
@@ -3641,7 +3666,12 @@ the test boundary in
   live window, not `test_support`. It is the `a11y` tier of `just e2e`.
   It opens each view, reads GPUI's own AccessKit tree through
   `kyubi-ctl a11y dump`, and fails on any node whose role a reader
-  announces and which has no label. On Windows it also reads the OS tree
+  announces and which has no name: a label, or for a `Label` its value,
+  which AccessKit's Windows and AT-SPI adapters announce as its name
+  (`label_comes_from_value`). GPUI's `InteractiveText`, which draws a
+  message's rich text, writes its text there and has no label (checked
+  2026-12-13 in `gpui-pre` 0.3.14, `accesskit_windows` 0.34.0 and
+  `accesskit_atspi_common` 0.19.1). On Windows it also reads the OS tree
   and fails on any `accessibility_id` outside the scheme or used twice.
   GPUI's dump records no author ID, so the scheme can only be read from
   the OS tree. The live tree is what assistive technology reads, actions

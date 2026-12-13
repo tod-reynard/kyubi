@@ -86,6 +86,50 @@ const fn core_membership(membership: Membership) -> Option<CoreMembership> {
     }
 }
 
+/// The browser's absolute selects (D25): what selecting a row or a room of
+/// the leave question through the accessibility tree does. The spaces
+/// module's actions carry no arguments (`HostRequest`), so these are the
+/// host's; `j` and `k` (`spaces::SelectNext` and `SelectPrev`) reach the
+/// same selection from the keyboard.
+pub mod actions {
+    #![expect(
+        clippy::unsafe_derive_deserialize,
+        reason = "the unsafe is in the impls gpui's Action derive generates; the argument structs hold integers"
+    )]
+
+    use gpui::Action;
+    use schemars::JsonSchema;
+    use serde::Deserialize;
+
+    /// Select a row of the focused space browser by its interned (account,
+    /// room) key and, for a row shown in place under an expanded subspace,
+    /// the number that expansion pages under: the `<k>` and `<n>` of its
+    /// `.entry.<k>` or `.entry.<k>.<n>` ID.
+    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = space_browser)]
+    pub struct Select {
+        /// The row's interned (account, room) key.
+        pub entry: u64,
+        /// The expansion the row is shown in; none for a child of the
+        /// browser's own space.
+        #[serde(default)]
+        pub list: Option<u64>,
+    }
+
+    /// Select a room of the focused space browser's leave question by its
+    /// interned (account, room) key, as in its `.leave.<k>` ID. It selects
+    /// and does not choose: `spaces::ToggleLeaveRoom` (`x`) chooses the
+    /// selected room. UIA's Toggle on the room's check box reaches the same
+    /// accessibility Click as Select does (`accesskit_windows` 0.34
+    /// `Toggle` calls `click`), so through the OS tree it selects too.
+    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = space_browser)]
+    pub struct SelectLeaveRoom {
+        /// The room's interned (account, room) key.
+        pub room: u64,
+    }
+}
+
 /// One space browser's state, by its context key. The browser's number on
 /// the account's actor is that key.
 pub(super) struct BrowserUi {
@@ -223,7 +267,7 @@ pub(super) struct LeaveUi {
 impl LeaveUi {
     /// The question for `rooms`: only the space chosen, the first room
     /// selected.
-    fn listing(rooms: Vec<LeaveRoom>) -> Self {
+    pub(super) fn listing(rooms: Vec<LeaveRoom>) -> Self {
         let chosen = rooms.iter().map(|r| r.is_target).collect();
         Self {
             rooms,
@@ -1148,6 +1192,90 @@ impl Workspace {
         cx.notify();
     }
 
+    /// `space_browser::Select`: selects the focused browser's row of
+    /// interned (account, room) key `entry` in list `list`, as `j` and `k`
+    /// move the selection: the join question and the summary close, and
+    /// selecting the last row loads the next page where the core says
+    /// (`select_asks_page`, SH-14). While the leave question waits, the
+    /// rows are not selected.
+    pub(super) fn browser_select_entry(
+        &mut self,
+        entry: u64,
+        list: Option<u64>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let PanelKind::SpaceBrowser(context) = self.panel_kind(self.layout.focused_panel()) else {
+            self.refuse("Refused: the focused panel is no space browser", cx);
+            return;
+        };
+        let Some(leaving) = self.browsers.get(&context).map(|ui| ui.leave.is_some()) else {
+            self.refuse("Refused: the focused panel is no space browser", cx);
+            return;
+        };
+        if leaving {
+            self.refuse(
+                "Refused: answer the leave question first (y leave, escape cancel)",
+                cx,
+            );
+            return;
+        }
+        let at = self.browsers.get(&context).and_then(|ui| {
+            ui.shown().iter().position(|s| {
+                s.list == list && self.interned_context(ui.account, s.child.room) == Some(entry)
+            })
+        });
+        let Some(at) = at else {
+            self.refuse("Refused: the space browser lists no such row", cx);
+            return;
+        };
+        let asks = if let Some(ui) = self.browsers.get_mut(&context) {
+            ui.selection = at;
+            ui.confirm = None;
+            ui.preview = None;
+            select_asks_page(at, ui.shown().len())
+        } else {
+            false
+        };
+        self.status = None;
+        if asks {
+            self.page(context, cx);
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// `space_browser::SelectLeaveRoom`: selects the room of interned
+    /// (account, room) key `room` in the focused browser's leave question,
+    /// as `j` and `k` move through its rooms. It chooses nothing.
+    pub(super) fn browser_select_leave_room(&mut self, room: u64, cx: &mut Context<'_, Self>) {
+        let PanelKind::SpaceBrowser(context) = self.panel_kind(self.layout.focused_panel()) else {
+            self.refuse("Refused: the focused panel is no space browser", cx);
+            return;
+        };
+        let at = self.browsers.get(&context).and_then(|ui| {
+            let account = ui.account;
+            ui.leave
+                .as_ref()?
+                .rooms
+                .iter()
+                .position(|r| self.interned_context(account, r.room) == Some(room))
+        });
+        let Some(at) = at else {
+            self.refuse("Refused: the leave question lists no such room", cx);
+            return;
+        };
+        if let Some(leave) = self
+            .browsers
+            .get_mut(&context)
+            .and_then(|ui| ui.leave.as_mut())
+        {
+            leave.cursor = at;
+        }
+        self.status = None;
+        self.data_revision += 1;
+        cx.notify();
+    }
+
     /// The panel that shows browser `context`.
     fn browser_panel(&self, context: u64) -> Option<PanelId> {
         self.layout.panels().into_iter().find(|p| {
@@ -1875,6 +2003,13 @@ impl Workspace {
                         }
                     })
                     .when(selected, StatefulInteractiveElement::aria_active_descendant)
+                    .on_a11y_action(
+                        gpui::AccessibleAction::Click,
+                        crate::a11y::select_handler(
+                            Some(p),
+                            Box::new(actions::Select { entry: k, list }),
+                        ),
+                    )
                     .px_1()
                     .pl(gpui::px(4.0 + 16.0 * indent))
                     .flex()
@@ -1969,6 +2104,13 @@ impl Workspace {
                         .aria_position_in_set(i + 1)
                         .aria_size_of_set(size)
                         .accessibility_id(format!("kyubi.panel.space_browser.{p}.leave.{k}"))
+                        .on_a11y_action(
+                            gpui::AccessibleAction::Click,
+                            crate::a11y::select_handler(
+                                Some(p),
+                                Box::new(actions::SelectLeaveRoom { room: k }),
+                            ),
+                        )
                         .px_1()
                         .when(selected, |d| d.bg(t.accent_bg))
                         .child(format!("{mark} {}{note}", r.name))

@@ -620,6 +620,36 @@ What M6 built is under Done. What is left of the rules in
       handler and the GUI tier runs the contract check with each view
       open.
 
+      Built 2026-12-13 (M6 task 8A), not yet run: every one has its
+      handler (`a11y::select_handler`) and an absolute select with no
+      default binding, `members::Select`, `timeline::SelectPinned`,
+      `space_browser::Select` and `SelectLeaveRoom`, `thread::SelectRow`,
+      `thread_list::Select` and `event::SelectRow`, each with its line in
+      the drift test's exceptions (`workspace/drift_tests.rs`). Only
+      the members view's and the pinned list's lines name the relative
+      moves it checks; the space browser's and thread views' moves are
+      the modules' actions, which its test binary does not link, and
+      `event::SelectRow` has none; thread
+      panel rows carry the send-state `Status` (`.row.<k>.send`). View
+      tests: `a_listed_member_is_selected_by_key`
+      (`view_tests/members.rs`),
+      `thread_rows_and_entries_are_selected_by_key`
+      (`view_tests/threads.rs`),
+      `pinned_entries_and_event_rows_are_selected_by_key`
+      (`view_tests/selects.rs`) and the space browser's expansion test
+      (`view_tests/spaces.rs`). The GUI tier (`kyubi-e2e/tests/gui.rs`,
+      `contract_with_view`) runs the contract with the thread panel, the
+      thread list, the space browser, its leave question, the members
+      view, the pinned-events list and the event panel open
+      (`pins_and_the_event_panel` opens it), and on Windows presses a
+      member row through the OS tree (`kyubi-ctl a11y press`). Left:
+      green runs of the view tests, the drift test and the T1b tier
+      (CI); the event panel's
+      `selected` in the automation protocol (it is in the view's
+      snapshot only, so the protocol keeps its number); and relative
+      moves in the event panel, which has none (its exception line
+      says so).
+
 - [ ] Q88's open half: whether UIA Invoke reaches an `on_click` through
       GPUI's fallback (a synthesized mouse click at the node's centre)
       in a minimized window. Done when a control is invocable in
@@ -668,7 +698,15 @@ What M6 built is under Done. What is left of the rules in
       field in a live window yet. Login still takes its password as
       action arguments, so no password field exists. Done when each such
       field is masked and unexposed and the contract test has read each
-      one in a live window.
+      one in a live window. Built 2026-12-13 (M6 task 8A), not yet run:
+      the T1b tier's `recovery_key_field` (`kyubi-e2e/tests/gui.rs`)
+      opens account 1's field with `verification::EnterRecoveryKey`,
+      types placeholder text into it, finds one node labelled "Recovery
+      key" in GPUI's tree and holds the tree to the contract (no value,
+      no text runs), on Windows reads no value from the OS tree's
+      `.recovery_entry`, and cancels without submitting. Left: its run
+      in CI, and the login and account-manager fields when they exist
+      (`account_manager::AddPassword` and `Recover` cite this item).
 
 - [ ] The live-region announcer: a `Status` element with `live` written
       from `write_a11y_info`. Which events are announced, how they are
@@ -695,14 +733,24 @@ What M6 built is under Done. What is left of the rules in
       2026-12-05 too: `kyubi_core::announce::new_messages` (AN-9), which
       `announcer::added_rows` asks with the kinds of the batch's diffs,
       each row it carries and the number of rows the mirror held before.
-      Left: send failures and a lost Tor connection are not fed to it;
-      the text names a sender without a display name by what the row
-      shows, the user ID, which the owner should confirm; a thread
-      panel's focus counts as no room; the test runs in the T1b tier,
-      which has a peer, not the `a11y` tier; and the owner's word on the
-      readings section 34 lists (messages that waited for a room the
-      focus left are dropped; assertive announcements are not
-      rate-limited; typing is never announced).
+      Since 2026-12-13 (M6 task 8A) a focused thread panel gives the
+      core its account and room, as a timeline panel of the room does
+      (view test `thread_rows_and_entries_are_selected_by_key`, not yet
+      run). Left: send failures and a lost Tor connection are not fed to
+      it. Which rows of a timeline batch are newly failed sends is a
+      decision over plain data of the kind AN-9 made the core's, so it
+      waits on its core function (Verified core, "Which timeline rows
+      are newly failed sends"); a lost Tor connection is not told apart
+      from an account that restores or resumes into `WaitingForTor` by
+      `AccountEvent::State` alone, so it waits on that core function's
+      Tor half or a new `AccountEvent` from the actor (`actor.rs`, task
+      8C's this round). The text names a sender without a display name
+      by what the row shows, the user ID, which the owner should
+      confirm; the test runs in the T1b tier, which has a peer, not the
+      `a11y` tier; and the owner's word on the readings section 34 lists
+      (messages that waited for a room the focus left are dropped;
+      assertive announcements are not rate-limited; typing is never
+      announced).
 
 - [ ] The in-process contract layer over gpui-base's `test_support`
   ([Q75](docs/open-questions.md#settled-by-a-test-or-prototype)): the
@@ -1906,6 +1954,28 @@ What M6 built is under Done. What is left of the rules in
       policy, and no onboarding form exists yet. Done when one does and
       a view test shows the Tails preselection made with detection on
       and not with it off.
+
+- [ ] Which timeline rows are newly failed sends, and when a Tor
+      connection is lost, for the verus-specifier (from "The live-region
+      announcer" under Accessibility, M6 task 8A, 2026-12-13). The
+      announcer core (`kyubi_core::announce`, section 34) hears
+      `Heard::SendFailed` and `Heard::TorLost`, but nothing in the
+      window may decide when either happened: AN-9 made the like
+      decision for new messages a core function. Failed sends: inputs, a
+      timeline batch's diff kinds, the send states of the rows it
+      carries and the mirror's rows before it; wanted, each row whose
+      send state became failed in this batch, once, and no row that was
+      failed already or that a reply to a confirmation (`ConfirmSend`,
+      `NeedsConfirmation`) only redraws. Tor: inputs, an account's route
+      kind and its previous and new `AccountState`; wanted, a loss only
+      for a `tor` or `tor-external` account that was connected and now
+      waits for Tor, and not for one that restores or resumes into
+      waiting. Whether the actor can tell those apart from
+      `AccountEvent::State` alone, or needs a new event, is for its
+      owner (`kyubi-matrix` `actor.rs`). Until then the window feeds the
+      announcer neither. Done when both are specified and verified with
+      their ledger entries, and the window feeds the announcer from them
+      alone.
 
 - [ ] The size and format of a re-encoded image, for the verus-specifier
       (from "The privacy-and-security batch", now under Done). Two

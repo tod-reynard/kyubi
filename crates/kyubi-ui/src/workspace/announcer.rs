@@ -269,13 +269,15 @@ fn account_number(account: usize) -> u64 {
 
 impl Workspace {
     /// The focused panel's context as the core reads it: the account and
-    /// room of a timeline panel.
-    fn announce_focus(&self) -> Option<Focus> {
+    /// room of a timeline panel, or of a thread panel's room.
+    pub(super) fn announce_focus(&self) -> Option<Focus> {
         match self.panel_kind(self.layout.focused_panel()) {
-            PanelKind::Timeline(account, room) => Some(Focus {
-                account: account_number(account),
-                room: Some(room.0),
-            }),
+            PanelKind::Timeline(account, room) | PanelKind::Thread(account, room, _) => {
+                Some(Focus {
+                    account: account_number(account),
+                    room: Some(room.0),
+                })
+            }
             _ => None,
         }
     }

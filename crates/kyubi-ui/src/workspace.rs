@@ -107,6 +107,7 @@ mod view_tests;
 pub use account_manager::manager_actions as account_manager_actions;
 pub use account_manager::rename_actions as device_rename_actions;
 pub use attachment_review::actions as attachment_review_actions;
+pub use focused::actions as event_panel_actions;
 pub use hints::actions as hint_actions;
 pub use link_opener::actions as link_actions;
 pub use members::actions as members_actions;
@@ -117,6 +118,8 @@ pub use reporting::actions as report_dialog_actions;
 pub use rich_rows::actions as rich_text_actions;
 use row_actions::{Act, TimelineUi};
 use space_browser::BrowserUi;
+pub use space_browser::actions as space_browser_actions;
+pub use threads::actions as thread_select_actions;
 pub use verification::actions as verification_actions;
 
 const RESIZE_STEP: u32 = 500;
@@ -2729,7 +2732,7 @@ impl Workspace {
                 .when(is_selected, |d| d.bg(t.accent_bg))
                 .child(drawn.body)
                 .children(self.render_row_thread(p, r))
-                .children(send_status(p, r, &t))
+                .children(send_status("timeline", p, r, &t))
                 .into_any_element();
         }
         // What the row shows, and the shared-key badge or the trust notice
@@ -2803,7 +2806,7 @@ impl Workspace {
                     .child(self.render_body(p, r, text)),
             )
             .children(self.render_row_thread(p, r))
-            .children(send_status(p, r, &t))
+            .children(send_status("timeline", p, r, &t))
             .when(r.pinned, |d| {
                 d.child(div().text_sm().text_color(t.muted).child("pinned"))
             })
@@ -2902,8 +2905,10 @@ fn window_units(window: &Window) -> (u32, u32) {
 }
 
 /// A pending or failed row's send state as a `Status` node of its own
-/// (ui-and-keyboard.md, Accessibility); the row's label says it too.
+/// (ui-and-keyboard.md, Accessibility), `.row.<k>.send` in panel `p` of
+/// `view` (a timeline or a thread panel); the row's label says it too.
 fn send_status(
+    view: &str,
     p: u64,
     r: &kyubi_matrix::account::rows::TimelineRow,
     t: &Tokens,
@@ -2918,7 +2923,7 @@ fn send_status(
             .id(SharedString::from(format!("send-{p}-{}", r.key.0)))
             .role(Role::Status)
             .aria_label(text.clone())
-            .accessibility_id(format!("kyubi.panel.timeline.{p}.row.{}.send", r.key.0))
+            .accessibility_id(format!("kyubi.panel.{view}.{p}.row.{}.send", r.key.0))
             .text_sm()
             .text_color(t.muted)
             .child(text)
@@ -3320,6 +3325,31 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &pins::actions::GoToPinned, w, cx| {
                 this.go_to_pinned(w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &pins::actions::SelectPinned, _, cx| {
+                this.select_pinned(a.entry, cx);
+            }))
+            .on_action(cx.listener(|this, a: &members::actions::Select, _, cx| {
+                this.select_member(a.member, cx);
+            }))
+            .on_action(
+                cx.listener(|this, a: &space_browser::actions::Select, _, cx| {
+                    this.browser_select_entry(a.entry, a.list, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, a: &space_browser::actions::SelectLeaveRoom, _, cx| {
+                    this.browser_select_leave_room(a.room, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, a: &threads::actions::SelectRow, _, cx| {
+                this.select_thread_row(a.row, cx);
+            }))
+            .on_action(cx.listener(|this, a: &threads::actions::Select, _, cx| {
+                this.select_thread_entry(a.thread, cx);
+            }))
+            .on_action(cx.listener(|this, a: &focused::actions::SelectRow, _, cx| {
+                this.select_event_row(a.row, cx);
             }))
             .on_action(
                 cx.listener(|this, _: &members::actions::OpenMembers, w, cx| {

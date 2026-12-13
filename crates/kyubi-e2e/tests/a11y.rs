@@ -19,7 +19,11 @@
 //!   `Splitter` with the weight before it as its value, and once the
 //!   centre is split, `kyubi-ctl a11y increment` and `decrement` on its
 //!   divider must move the weights. The GUI tier runs the same
-//!   [`contract`] over the views that need accounts.
+//!   [`contract`] over the views that need accounts: the timelines and the
+//!   navigator, and, each while it is open, the thread panel, the thread
+//!   list, the space browser and its leave question, the members view, a
+//!   timeline's pinned-events list, an event panel and the verification
+//!   panel's masked recovery-key field, with text typed into it.
 //! - **The smoke test** (Q88 on Windows, Q89 on Linux) checks that a fresh
 //!   window, never brought to the front, exposes a populated tree with the
 //!   expected IDs (role and name pairs on Linux), that pressing a palette
@@ -174,6 +178,23 @@ pub(super) fn label(node: &Value) -> &str {
         .unwrap_or_default()
 }
 
+/// The name a reader announces a node by, as AccessKit's adapters give it
+/// (`accesskit_windows` 0.34 and `accesskit_atspi_common` 0.19.1,
+/// `name()`, through `accesskit_consumer` 0.38's
+/// `label_comes_from_value`): a `Label` is named by its value, the text
+/// GPUI's text elements with an ID write there (`InteractiveText`, which
+/// draws a message's rich text), and any other node by its label. Empty
+/// when it has none.
+pub(super) fn name(node: &Value) -> &str {
+    if role(node) == "Label" {
+        node.pointer("/aria/value")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+    } else {
+        label(node)
+    }
+}
+
 /// The name of the GPUI element a node was drawn from, such as
 /// `setting-3-0`: the dump writes the element ID's `Debug` form
 /// (`Name("setting-3-0")`) in debug builds, which the automation build is.
@@ -201,7 +222,8 @@ fn whence(node: &Value) -> String {
 /// The contract's violations in one dump of GPUI's tree, read
 /// unredacted. Synthetic nodes are the inputs' own text runs.
 ///
-/// - Every node with a role a reader announces has a label.
+/// - Every node with a role a reader announces has a [`name`]: a label,
+///   or for a `Label` its value.
 /// - Every node with a selected state has a Click action: AccessKit sends
 ///   UIA `SelectionItem.Select` and AT-SPI's `click` as Click, and the
 ///   element's handler dispatches the named action its keys reach (D25).
@@ -217,7 +239,7 @@ pub(super) fn contract(dump: &Value) -> Vec<String> {
         .filter(|node| node.get("synthetic").and_then(Value::as_bool) != Some(true))
         .filter(|node| node.pointer("/aria/role").is_some())
     {
-        if !UNNAMED_ROLES.contains(&role(node)) && label(node).is_empty() {
+        if !UNNAMED_ROLES.contains(&role(node)) && name(node).is_empty() {
             problems.push(format!("no label: {}", whence(node)));
         }
         if node.pointer("/aria/selected").is_some() && !actions(node).contains(&"Click") {

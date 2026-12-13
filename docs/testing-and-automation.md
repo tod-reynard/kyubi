@@ -436,22 +436,27 @@ gpui-component register, and outside the actions `kyubi-ui`'s own tests
 declare. Each must have documentation, build without arguments or have a
 JSON Schema, and be bound in either preset's default keymap or listed by
 the palette. The actions reached neither way are named in the test with
-the reason and the actions the keyboard reaches the same effect through,
-which it checks are reached in each preset: the absolute selects, which
-are what selecting through the accessibility tree does, the divider's
-resize, and three with an open [TODO.md](../TODO.md) item (login and
-recovery, which wait for masked fields, and `workspace::ResizeDock`,
-whose `space d` keys are unbound). The feature-module crates are not
-linked into `kyubi-ui`'s tests, so their actions are not checked there.
-CI's `test` job, on Linux and Windows, runs `just test-ui` a second time
-with `ITERATIONS=50`, so every `#[gpui::test]` of `kyubi-ui` and the
-feature crates, the async wiring tests among them, runs under 50 seeds
-of the test dispatcher (locally, 2026-12-13: `kyubi-ui`'s 190 tests in
-113 s, against 18 s at one). The accessibility contract test is not
-built: gpui-base's query helpers need its `test-support` feature, which
-`cargo deny` refuses, and they see only elements that call
-`.test_support()`, which no kyubi view does ([TODO.md](../TODO.md), the
-in-process contract layer;
+the reason and, where `kyubi-ui`'s test binary holds them, the actions
+the keyboard reaches the same effect through, which it checks are
+reached in each preset. Five name none (2026-12-13, M6 task 8A): the
+selects of the space browser and of the thread panel and list, whose
+relative moves are the spaces and threads modules' actions, which the
+test binary does not link, so their reasons name them instead; and
+`event::SelectRow`, as the event panel has no relative move. The
+exceptions are the absolute selects, which are what selecting through
+the accessibility tree does, the divider's resize, and three with an
+open [TODO.md](../TODO.md) item (login and recovery, which wait for
+masked fields, and `workspace::ResizeDock`, whose `space d` keys are
+unbound). The feature-module crates are not linked into `kyubi-ui`'s
+tests, so their actions are not checked there. CI's `test` job, on Linux
+and Windows, runs `just test-ui` a second time with `ITERATIONS=50`, so
+every `#[gpui::test]` of `kyubi-ui` and the feature crates, the async
+wiring tests among them, runs under 50 seeds of the test dispatcher
+(locally, 2026-12-13: `kyubi-ui`'s 190 tests in 113 s, against 18 s at
+one). The accessibility contract test is not built: gpui-base's query
+helpers need its `test-support` feature, which `cargo deny` refuses, and
+they see only elements that call `.test_support()`, which no kyubi view
+does ([TODO.md](../TODO.md), the in-process contract layer;
 [Q75](open-questions.md#settled-by-a-test-or-prototype)).
 
 ### 5. Property and model-based tests
@@ -1658,13 +1663,23 @@ stack alone, for live automation sessions.
   account once and a moderator at level 50, and `space r u` on another
   member must open the members view's report dialog for that member,
   which the homeserver takes too. Each report's outcome is the first
-  `account.report_*` record after it in the log outline. It ends with a
-  screenshot in `target/e2e/artifacts/`. Without the runtime the tier is
-  `SKIPPED reason=no-homeserver-runtime`, and on Linux without a display
-  `SKIPPED reason=no-display`. The real tier excludes the GUI tier's
-  tests (`not test(/^gui::/)`, the `gui` module of the crate's one test
-  binary), so it never runs the GUI test and still runs the ignored T1a
-  tests of every other module.
+  `account.report_*` record after it in the log outline. Since
+  2026-12-13 (M6 task 8A) the accessibility contract also runs with each
+  view open that has selectable elements, each with one selected (the
+  thread panel, the thread list, the space browser and its leave
+  question, the members view, the pinned-events list and the event
+  panel), and a member row pressed through the OS tree on Windows must
+  be selected; and `verification::EnterRecoveryKey` opens account 1's
+  masked recovery-key field, where typed placeholder text must show in
+  neither tree, before `verification::CancelRecoveryKey` closes it
+  unsubmitted
+  ([ui-and-keyboard.md, Accessibility](ui-and-keyboard.md#accessibility)).
+  It ends with a screenshot in `target/e2e/artifacts/`. Without the
+  runtime the tier is `SKIPPED reason=no-homeserver-runtime`, and on
+  Linux without a display `SKIPPED reason=no-display`. The real tier
+  excludes the GUI tier's tests (`not test(/^gui::/)`, the `gui` module
+  of the crate's one test binary), so it never runs the GUI test and
+  still runs the ignored T1a tests of every other module.
 
 On 2026-11-30 the run on Windows passed: `RAN tier=mock tests=3` and
 `RAN tier=real tests=3`.
@@ -3016,26 +3031,28 @@ for the host terminal.
   passes on Windows 11.
   - **The contract test** opens each view and its overlays. It fails on
     any node of GPUI's tree, read with `kyubi-ctl a11y dump`, whose role
-    a reader announces and which has no label. On Windows it also fails
-    on any `accessibility_id` in the OS tree that is outside the scheme
-    or used twice; the frame's own AutomationIds are skipped. Since
-    2026-12-07 it also reads which-key's hints while `space` is pending
-    (a `Status` labelled "Pending keys" whose items are "key: action"),
-    and checks that after `settings_editor::SelectNext` the dump's
-    `active_descendant_focus` is the node of the setting the snapshot
-    reports selected. It fails on a node with a selected state and no
-    Click action, and on a keyboard shortcut that is an action's name
-    rather than a binding; checks that each palette entry has a shortcut
-    exactly when `kyubi-ctl actions` reports a binding for it; and on
-    Windows presses a setting that is not selected and waits for the
-    editor to select it. Since 2026-12-07 (M6 R11-C, not yet run) it
-    checks that every divider of a split the snapshot reports drawn is a
-    labelled `Splitter` in GPUI's tree, with the weight before it as its
-    value and Increment, Decrement and SetValue; and once the centre is
-    split, that `kyubi-ctl a11y increment` on its divider (by
-    AutomationId on Windows, by name on Linux) raises the first weight
-    by 500 basis points and `decrement` lowers it back, read from the
-    snapshot.
+    a reader announces and which has no name, a label or for a `Label`
+    its value, as AccessKit's adapters name it
+    ([ui-and-keyboard.md, Accessibility](ui-and-keyboard.md#accessibility)).
+    On Windows it also fails on any `accessibility_id` in the OS tree
+    that is outside the scheme or used twice; the frame's own
+    AutomationIds are skipped. Since 2026-12-07 it also reads
+    which-key's hints while `space` is pending (a `Status` labelled
+    "Pending keys" whose items are "key: action"), and checks that after
+    `settings_editor::SelectNext` the dump's `active_descendant_focus`
+    is the node of the setting the snapshot reports selected. It fails
+    on a node with a selected state and no Click action, and on a
+    keyboard shortcut that is an action's name rather than a binding;
+    checks that each palette entry has a shortcut exactly when
+    `kyubi-ctl actions` reports a binding for it; and on Windows presses
+    a setting that is not selected and waits for the editor to select
+    it. Since 2026-12-07 (M6 R11-C, not yet run) it checks that every
+    divider of a split the snapshot reports drawn is a labelled
+    `Splitter` in GPUI's tree, with the weight before it as its value
+    and Increment, Decrement and SetValue; and once the centre is split,
+    that `kyubi-ctl a11y increment` on its divider (by AutomationId on
+    Windows, by name on Linux) raises the first weight by 500 basis
+    points and `decrement` lowers it back, read from the snapshot.
   - **The smoke test** checks a fresh minimized window. Its tree must
     fill, the structural IDs must be found, `SetValue` on the palette
     query must filter the palette, and pressing an entry must run its
