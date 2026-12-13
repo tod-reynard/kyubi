@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 19;
+pub const PROTOCOL_VERSION: u32 = 20;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -393,6 +393,11 @@ pub struct AccountSnapshot {
     /// `recovered` or `failed`; none before one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recovery: Option<String>,
+    /// The encryption states its marker shows, device first:
+    /// `unverified_device`, then `recovery_not_set_up` or
+    /// `recovery_incomplete`; empty when none has a mark (protocol 20).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub marks: Vec<String>,
 }
 
 /// A panel's view model.
@@ -454,7 +459,14 @@ pub enum PanelModel {
         poll: Option<PollDraftSnapshot>,
         /// The attachment review dialog, while it is open.
         #[serde(default)]
-        attachment: Option<AttachmentReviewSnapshot>,
+        attachment: Option<Box<AttachmentReviewSnapshot>>,
+        /// The invite dialog, while it is open (protocol 20).
+        #[serde(default)]
+        invite: Option<InviteDialogSnapshot>,
+        /// The room's invites through the panel's account that failed and
+        /// wait for the user's choice, oldest first (protocol 20).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        failed_invites: Vec<FailedInviteSnapshot>,
     },
     /// A settings editor, for one account or for the window.
     Settings {
@@ -567,6 +579,11 @@ pub enum PanelModel {
         members: Vec<MemberSnapshot>,
         /// `user:<k>`: the selected member.
         selected: Option<String>,
+        /// The selected member's identity, as the panel's account trusts
+        /// it: `reading`, `verified`, `unverified`, `unknown` (no identity
+        /// in the account's store) or `failed` (protocol 20).
+        #[serde(default)]
+        identity: Option<String>,
         /// The report dialog, while it is open (`reporting::ReportUser`).
         #[serde(default)]
         report: Option<ReportSnapshot>,
@@ -1093,6 +1110,28 @@ pub struct PollDraftSnapshot {
     pub undisclosed: bool,
     /// How many answers one user may select.
     pub max_selections: u64,
+}
+
+/// A timeline's open invite dialog. The user ID typed is an identifier and
+/// is given by length only, whatever the redaction.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct InviteDialogSnapshot {
+    /// How many characters the user-ID field holds.
+    pub user_chars: usize,
+    /// Whether its invite is out, waiting for the account's answer.
+    pub sending: bool,
+}
+
+/// An invite that failed and waits for the user's choice: retry with the
+/// room's history, or invite without it (Q70). It names no user.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct FailedInviteSnapshot {
+    /// `invite:<k>`: the key `invite::RetryWithHistory` and
+    /// `SendWithoutHistory` take as `{"invite": k}`.
+    #[serde(rename = "ref")]
+    pub reference: String,
+    /// Whether a choice for it is out, waiting for the account's answer.
+    pub sending: bool,
 }
 
 /// A timeline's open attachment review dialog, without the file's name

@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 19,
+  "protocol_version": 20,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -921,6 +921,25 @@ expression: schema
                   }
                 ],
                 "default": null
+              },
+              "invite": {
+                "description": "The invite dialog, while it is open (protocol 20).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/InviteDialogSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "failed_invites": {
+                "description": "The room's invites through the panel's account that failed and\nwait for the user's choice, oldest first (protocol 20).",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/FailedInviteSnapshot"
+                }
               }
             },
             "required": [
@@ -1256,6 +1275,14 @@ expression: schema
                   "string",
                   "null"
                 ]
+              },
+              "identity": {
+                "description": "The selected member's identity, as the panel's account trusts\nit: `reading`, `verified`, `unverified`, `unknown` (no identity\nin the account's store) or `failed` (protocol 20).",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
               },
               "report": {
                 "description": "The report dialog, while it is open (`reporting::ReportUser`).",
@@ -2091,6 +2118,44 @@ expression: schema
           "caption_chars"
         ]
       },
+      "InviteDialogSnapshot": {
+        "description": "A timeline's open invite dialog. The user ID typed is an identifier and\nis given by length only, whatever the redaction.",
+        "type": "object",
+        "properties": {
+          "user_chars": {
+            "description": "How many characters the user-ID field holds.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "sending": {
+            "description": "Whether its invite is out, waiting for the account's answer.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "user_chars",
+          "sending"
+        ]
+      },
+      "FailedInviteSnapshot": {
+        "description": "An invite that failed and waits for the user's choice: retry with the\nroom's history, or invite without it (Q70). It names no user.",
+        "type": "object",
+        "properties": {
+          "ref": {
+            "description": "`invite:<k>`: the key `invite::RetryWithHistory` and\n`SendWithoutHistory` take as `{\"invite\": k}`.",
+            "type": "string"
+          },
+          "sending": {
+            "description": "Whether a choice for it is out, waiting for the account's answer.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ref",
+          "sending"
+        ]
+      },
       "SettingsTargetSnapshot": {
         "description": "One scope a settings editor can edit.",
         "type": "object",
@@ -2782,6 +2847,13 @@ expression: schema
               "string",
               "null"
             ]
+          },
+          "marks": {
+            "description": "The encryption states its marker shows, device first:\n`unverified_device`, then `recovery_not_set_up` or\n`recovery_incomplete`; empty when none has a mark (protocol 20).",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [

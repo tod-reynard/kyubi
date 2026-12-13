@@ -142,6 +142,8 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
             report: None,
             poll: None,
             attachment: None,
+            invite: None,
+            failed_invites: Vec::new(),
         }),
     };
     Snapshot {
@@ -184,6 +186,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
             state: "syncing".to_owned(),
             rooms: 2,
             recovery: None,
+            marks: Vec::new(),
         }],
         hints: Vec::new(),
         announcement: None,
@@ -963,6 +966,7 @@ fn login_account(n: usize, state: &str) -> AccountSnapshot {
         state: state.to_owned(),
         rooms: 0,
         recovery: None,
+        marks: Vec::new(),
     }
 }
 

@@ -231,6 +231,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             link,
             poll,
             attachment,
+            invite,
+            failed_invites,
         } => {
             let mut panel = panel
                 .attr("account", account.clone())
@@ -319,6 +321,20 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         .flag("keep-name", review.keep_name)
                         .flag("original-quality", review.original_quality)
                         .attr("caption", format!("{} chars", review.caption_chars)),
+                );
+            }
+            if let Some(invite) = invite {
+                panel = panel.child(
+                    Node::new("dialog", "invite")
+                        .attr("user", format!("{} chars", invite.user_chars))
+                        .flag("sending", invite.sending),
+                );
+            }
+            for failed in failed_invites {
+                panel = panel.child(
+                    Node::new("alert", "invite failed")
+                        .with_ref(failed.reference.clone())
+                        .flag("sending", failed.sending),
                 );
             }
             panel
@@ -498,6 +514,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             filter,
             members,
             selected,
+            identity,
             report,
         } => {
             let mut panel = panel
@@ -506,7 +523,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr("state", state.clone())
                 .attr("membership", membership.clone())
                 .attr("filter", filter.clone())
-                .attr_opt("selected", selected.clone());
+                .attr_opt("selected", selected.clone())
+                .attr_opt("identity", identity.clone());
             for member in members {
                 let mut item = Node::new("listitem", member.reference.clone())
                     .with_ref(member.reference.clone())

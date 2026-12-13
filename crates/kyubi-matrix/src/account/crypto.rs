@@ -199,6 +199,18 @@ impl fmt::Debug for Invitee {
     }
 }
 
+impl Invitee {
+    /// The user a typed user ID names, as an invite dialog takes it: the
+    /// core's parser reads it first (`kyubi_core::ids::UserId::parse`), then
+    /// ruma's; text either refuses names no one. The text is the user's
+    /// and an identifier: nothing here logs it.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        kyubi_core::ids::UserId::parse(text).ok()?;
+        ruma::UserId::parse(text).ok().map(Self)
+    }
+}
+
 /// Another user, the other side of a verification. Its `Debug` names no
 /// one.
 #[derive(Clone)]

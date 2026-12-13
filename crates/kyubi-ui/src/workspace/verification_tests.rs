@@ -428,3 +428,91 @@ fn a_member_is_asked_to_verify_from_the_members_view(cx: &mut TestAppContext) {
     assert!(snap.flows[0].outgoing);
     assert_eq!(snap.flows[0].actions, ["cancel"]);
 }
+
+/// An actor that answers `MemberIdentityStatus` from its own table, and
+/// records each user it was asked about.
+struct Identifying {
+    acct: AcctId,
+    asked: Arc<Mutex<Vec<u64>>>,
+}
+
+impl AccountHandle for Identifying {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        use kyubi_matrix::account::crypto::{CryptoError, IdentityStatus};
+        if let Command::MemberIdentityStatus { user, done } = command {
+            if let Ok(mut asked) = self.asked.lock() {
+                asked.push(user.0);
+            }
+            let answer = match user.0 {
+                41 => Ok(IdentityStatus::Verified),
+                42 => Ok(IdentityStatus::Unverified),
+                _ => Err(CryptoError::UnknownUser),
+            };
+            let _answered = done.send(answer);
+        }
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// The selected member's identity in the members view: asked of the
+/// panel's account when the selection moves to a member, shown one to one
+/// in the snapshot, not asked again while held, and asked again on
+/// `members::Refresh` and when one of the account's verifications moves
+/// on.
+#[gpui::test]
+fn the_selected_members_identity_is_read_through_the_panels_account(cx: &mut TestAppContext) {
+    use super::members::actions as members;
+    let asked: Arc<Mutex<Vec<u64>>> = Arc::default();
+    let handle: Arc<dyn AccountHandle> = Arc::new(Identifying {
+        acct: AcctId::new_random(),
+        asked: Arc::clone(&asked),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    cx.dispatch_action(members::OpenMembers);
+    cx.run_until_parked();
+    workspace.update(cx, |ws, cx| {
+        ws.members_event(0, members_two(), cx);
+    });
+    cx.run_until_parked();
+    let identity = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            match ws.panel_model(ws.layout.focused_panel(), cx) {
+                Some(ModelSnap::Members { identity, .. }) => identity,
+                other => panic!("the focused panel is no members view: {other:?}"),
+            }
+        })
+    };
+    let asked_now = || asked.lock().map_or_else(|_| Vec::new(), |a| a.clone());
+    assert_eq!(identity(cx), None);
+    assert_eq!(asked_now(), [] as [u64; 0]);
+
+    cx.dispatch_action(members::SelectNext);
+    cx.run_until_parked();
+    assert_eq!(identity(cx), Some("verified"));
+    cx.dispatch_action(members::SelectNext);
+    cx.run_until_parked();
+    assert_eq!(identity(cx), Some("unverified"));
+    assert_eq!(asked_now(), [41, 42]);
+
+    // Asked again for the selected member on a refresh, and when one of
+    // the account's verifications moves on.
+    cx.dispatch_action(members::Refresh);
+    cx.run_until_parked();
+    assert_eq!(asked_now(), [41, 42, 42]);
+    step(&workspace, cx, VerificationStep::Done);
+    assert_eq!(asked_now(), [41, 42, 42, 42]);
+    assert_eq!(identity(cx), Some("unverified"));
+}

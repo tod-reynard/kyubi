@@ -5031,18 +5031,53 @@ What is left:
       clippy here and run by CI only. Left: opening the panel when a
       request arrives, which needs an open from the layout core that
       leaves focus where it is (now a notice names the account; item
-      below); the member's identity state from `MemberIdentityStatus` in
-      the members view; the marker's "unverified device", "recovery not
-      set up" and "recovery incomplete" states; the invite dialog; and
-      the failed-invite notice with `invite::RetryWithHistory` and
-      `invite::SendWithoutHistory`
-      ([When the history share fails](docs/accounts-and-crypto.md#when-the-history-share-fails-q70)).
-      The notice cannot name the cause: matrix-sdk 0.20 returns one
-      error for the share and the invite request. Done when a
-      `TestAppContext` test accepts a verification and compares emoji
-      through named actions and the snapshot (written, 2026-12-07; its
-      first CI run is pending), and the T1b tier does the same in the
-      window (R18-A).
+      below). The failed-invite notice
+      ([When the history share fails](docs/accounts-and-crypto.md#when-the-history-share-fails-q70))
+      cannot name the cause: matrix-sdk 0.20 returns one error for the
+      share and the invite request. Done when a `TestAppContext` test
+      accepts a verification and compares emoji through named actions
+      and the snapshot (written, 2026-12-07; its first CI run is
+      pending), and the T1b tier does the same in the window (R18-A).
+
+      Built (M6, 2026-12-13, plan task 12B): the marker's "unverified
+      device", "recovery not set up" and "recovery incomplete" states, on
+      the rail and in timeline and composer headers, each the name of one
+      status value (`verification::CryptoMark`), in the accessible labels
+      and in the snapshot's account `marks` (protocol 20); the unit test
+      `the_marker_names_each_encryption_state_that_has_a_mark`. The space
+      browser's and thread panels' markers do not draw them. The selected
+      member's identity in the members view, from `MemberIdentityStatus`
+      through the panel's account, asked when the selection moves and
+      again on `members::Refresh` and on the account's verification
+      events, in the `.identity` status and the snapshot's `identity`;
+      the view test
+      `the_selected_members_identity_is_read_through_the_panels_account`
+      (compiled by clippy here, run by CI). The invite dialog
+      (`invite::Open`, `space i u` in a timeline; the user ID read by the
+      core's parser through `Invitee::parse`, its field's value kept out
+      of the accessibility tree and the snapshot) and the failed-invite
+      notice in the room's timelines, with `invite::RetryWithHistory`
+      (`space i r`) and `invite::SendWithoutHistory` (`space i w`), each
+      taking the invite's key and refusing without one when several
+      wait; the snapshot's timeline `invite` and `failed_invites`
+      (protocol 20); the view test
+      `a_failed_invite_waits_for_the_users_choice`
+      (`kyubi-ui/src/workspace/invite_tests.rs`, compiled by clippy
+      here, run by CI).
+
+      Left: opening the panel when a request arrives (the item below;
+      the view's attention to a new tab out of sight is open in
+      [Q251](docs/open-questions.md#for-the-user)); the invite dialog's
+      sentence when the invitee is another local account, which needs
+      an own-account decision for invites: for the verus-specifier, an
+      answer over the account's user ID, the typed user ID and the
+      profile's user IDs as read (or unread), whose property says when
+      the dialog names the invitee as one of the user's accounts.
+      `key_verification::party` (KV-13) answers this for verification
+      only, and the list it reads waits on
+      [Q258](docs/open-questions.md#for-the-user); whether the dialog
+      then asks before sending is the owner's. The space browser's and
+      thread panels' markers; and R18-A.
 
 - [ ] An open that leaves focus where it is, for a panel the app opens
       without the user's action

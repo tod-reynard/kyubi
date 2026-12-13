@@ -41,6 +41,19 @@
 //! selected member, through the panel's account; the reporting module's
 //! handlers are installed on the panel where the core resolves the module
 //! active for that account (`reporting.rs`).
+//!
+//! The selected member's identity: when the selection moves to a member,
+//! the view asks the panel's account how it trusts that member's identity
+//! (`Command::MemberIdentityStatus`), which the actor reads from its own
+//! store and sends nothing for
+//! ([accounts-and-crypto.md, Verification](../../../../docs/accounts-and-crypto.md#verification)).
+//! The answer is shown one to one: verified, not verified, or no identity
+//! known. It is kept by (account, member) while a members view has that
+//! member selected, and asked again on `members::Refresh` and whenever one
+//! of the account's verifications moves on. The store turns a member
+//! verified only once a later key query brings the signature back, so an
+//! answer read just as a verification ends may still say "not verified";
+//! `members::Refresh` reads it again.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -59,6 +72,7 @@ use kyubi_core::layout::{
 use kyubi_core::members::{MemberSeen, member_order};
 use kyubi_core::navigator::Step;
 use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::crypto::{IdentityStatus, identity_reply};
 use kyubi_matrix::account::members::{
     Member, MembersCommand, MembersEvent, Membership, Power, chat_reply,
 };
@@ -148,6 +162,42 @@ impl Listing {
     }
 }
 
+/// What a members view knows of a member's identity, as the account's
+/// actor read it from its own store.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Identity {
+    /// Asked for, nothing back yet.
+    Reading,
+    /// The actor's answer.
+    Read(IdentityStatus),
+    /// The actor could not read it.
+    Failed,
+}
+
+impl Identity {
+    /// Its name in snapshots.
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Reading => "reading",
+            Self::Read(IdentityStatus::Unknown) => "unknown",
+            Self::Read(IdentityStatus::Verified) => "verified",
+            Self::Read(IdentityStatus::Unverified) => "unverified",
+            Self::Failed => "failed",
+        }
+    }
+
+    /// What the view says of it.
+    const fn text(self) -> &'static str {
+        match self {
+            Self::Reading => "Reading the member's identity",
+            Self::Read(IdentityStatus::Unknown) => "This account knows no identity of the member",
+            Self::Read(IdentityStatus::Verified) => "Identity verified by this account",
+            Self::Read(IdentityStatus::Unverified) => "Identity not verified by this account",
+            Self::Failed => "The member's identity could not be read",
+        }
+    }
+}
+
 /// One (account, room)'s members, as the actor last sent them.
 struct MemberList {
     members: Vec<Member>,
@@ -195,6 +245,11 @@ pub(super) struct MembersUi {
     panels: HashMap<u64, PanelState>,
     /// Each members panel's filter field, by `PanelId`.
     filters: HashMap<u64, Filter>,
+    /// The identities of the members selected in a members view, by
+    /// (account, member).
+    identities: HashMap<(usize, UserKey), Identity>,
+    /// Identity reads in flight, for the idle signal.
+    pending: usize,
 }
 
 impl MembersUi {
@@ -203,6 +258,11 @@ impl MembersUi {
     pub(super) fn forget_panels(&mut self) {
         self.panels.clear();
         self.filters.clear();
+    }
+
+    /// Identity reads in flight.
+    pub(super) const fn pending(&self) -> usize {
+        self.pending
     }
 
     /// What a context key names, if it is a members view's.
@@ -307,10 +367,89 @@ impl Workspace {
         }
     }
 
-    /// `members::Refresh`: reads the focused members view's list again.
+    /// `members::Refresh`: reads the focused members view's list again, and
+    /// its selected member's identity.
     pub(super) fn refresh_members(&mut self, cx: &mut Context<'_, Self>) {
-        if let PanelKind::Members(account, room) = self.panel_kind(self.layout.focused_panel()) {
+        let panel = self.layout.focused_panel();
+        if let PanelKind::Members(account, room) = self.panel_kind(panel) {
             self.ask_members(account, room, MembersCommand::Refresh { room }, cx);
+            if let Some(user) = self
+                .members
+                .panels
+                .get(&panel.raw())
+                .and_then(|s| s.selected)
+            {
+                self.ask_identity(account, user, true, cx);
+            }
+        }
+    }
+
+    /// Asks account `account`'s actor, and no other (D11), how it trusts
+    /// member `user`'s identity (`Command::MemberIdentityStatus`: a read of
+    /// its own store; nothing is sent). An answer held or on its way is
+    /// kept unless `again`.
+    fn ask_identity(
+        &mut self,
+        account: usize,
+        user: UserKey,
+        again: bool,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if !again && self.members.identities.contains_key(&(account, user)) {
+            return;
+        }
+        let Some(model) = self.accounts.get(account) else {
+            return;
+        };
+        let (done, answer) = identity_reply();
+        if model
+            .handle
+            .command(Command::MemberIdentityStatus { user, done })
+            .is_err()
+        {
+            self.members
+                .identities
+                .insert((account, user), Identity::Failed);
+            return;
+        }
+        self.members
+            .identities
+            .insert((account, user), Identity::Reading);
+        self.members.pending += 1;
+        cx.spawn(async move |this, cx| {
+            let outcome = answer.await;
+            let _updated = this.update(cx, |this, cx| {
+                this.members.pending = this.members.pending.saturating_sub(1);
+                let identity = match outcome {
+                    Ok(Ok(status)) => Identity::Read(status),
+                    Ok(Err(_)) | Err(_) => Identity::Failed,
+                };
+                // An answer for a member no view selects any more is dropped
+                // with its entry. The actor answers in the order it was
+                // asked, so each answer is newer than the one held.
+                if let Some(held) = this.members.identities.get_mut(&(account, user)) {
+                    *held = identity;
+                }
+                this.data_revision += 1;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// One of account `account`'s verifications moved on: the identities
+    /// its members views show are read again, since a verification is what
+    /// changes them.
+    pub(super) fn verification_moved(&mut self, account: usize, cx: &mut Context<'_, Self>) {
+        let users: Vec<UserKey> = self
+            .members
+            .identities
+            .keys()
+            .filter(|(a, _)| *a == account)
+            .map(|(_, u)| *u)
+            .collect();
+        for user in users {
+            self.ask_identity(account, user, true, cx);
         }
     }
 
@@ -436,6 +575,7 @@ impl Workspace {
         let live: Vec<u64> = panels.iter().map(PanelId::raw).collect();
         self.members.panels.retain(|raw, _| live.contains(raw));
         self.members.filters.retain(|raw, _| live.contains(raw));
+        self.keep_identities();
         let shown: Vec<(u64, (usize, RoomKey))> = panels
             .iter()
             .filter_map(|p| match self.panel_kind(*p) {
@@ -542,6 +682,10 @@ impl Workspace {
         if let Some(i) = to {
             state.scroll.scroll_to_item(i, ScrollStrategy::Nearest);
         }
+        if let Some(user) = state.selected {
+            self.ask_identity(account, user, false, cx);
+        }
+        self.keep_identities();
         self.data_revision += 1;
         cx.notify();
     }
@@ -569,8 +713,34 @@ impl Workspace {
         state.selected = Some(UserKey(member));
         state.scroll.scroll_to_item(at, ScrollStrategy::Nearest);
         self.status = None;
+        self.ask_identity(account, UserKey(member), false, cx);
+        self.keep_identities();
         self.data_revision += 1;
         cx.notify();
+    }
+
+    /// Forgets the identities no members view has selected.
+    fn keep_identities(&mut self) {
+        let selected: Vec<(usize, UserKey)> = self
+            .layout
+            .panels()
+            .into_iter()
+            .filter_map(|p| match self.panel_kind(p) {
+                PanelKind::Members(account, _) => {
+                    Some((account, self.members.panels.get(&p.raw())?.selected?))
+                }
+                _ => None,
+            })
+            .collect();
+        self.members
+            .identities
+            .retain(|key, _| selected.contains(key));
+    }
+
+    /// The identity members view `panel` shows for its selected member.
+    fn selected_identity(&self, panel: u64, account: usize) -> Option<Identity> {
+        let user = self.members.panels.get(&panel)?.selected?;
+        self.members.identities.get(&(account, user)).copied()
     }
 
     /// `members::NextMembership` and `PrevMembership`: shows the next or
@@ -847,6 +1017,18 @@ impl Workspace {
                     .overflow_hidden()
                     .child(rows),
             )
+            .when_some(self.selected_identity(p, account), |d, identity| {
+                d.child(
+                    div()
+                        .id(SharedString::from(format!("members-{p}-identity")))
+                        .role(Role::Status)
+                        .aria_label(identity.text())
+                        .accessibility_id(format!("kyubi.panel.{MEMBERS_VIEW}.{p}.identity"))
+                        .text_sm()
+                        .text_color(t.muted)
+                        .child(identity.text()),
+                )
+            })
             .children(self.render_report(p, &room_name))
             .into_any_element()
     }
@@ -888,6 +1070,9 @@ impl Workspace {
                 .map_or_default(|f| f.input.read(cx).value().to_string()),
             members,
             selected: state.and_then(|s| s.selected).map(|k| k.0),
+            identity: self
+                .selected_identity(panel.raw(), account)
+                .map(Identity::name),
             report: self.report_snap(panel.raw(), cx),
         })
     }
