@@ -6,7 +6,8 @@
 //! waits behind its dialog and reaches the browser only through
 //! `link::Confirm`, a copy-only link is copied and never opened, a
 //! second link is refused while a question waits, and a Matrix link to a
-//! room the account has not joined asks before it joins.
+//! room the account has not joined asks before it joins; `shift-y` copies
+//! the selected row's permalink as the panel's account writes it.
 
 use std::sync::{Arc, Mutex};
 
@@ -16,7 +17,7 @@ use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::focused::{FocusCommand, FocusTarget};
-use kyubi_matrix::account::links::{LinkCommand, LinkTarget, LinkedEvent};
+use kyubi_matrix::account::links::{LinkCommand, LinkTarget, LinkedEvent, PermalinkError};
 use kyubi_matrix::account::rows::{
     RoomKey, RowContent, RowKey, RowSource, SendState, Shield, TimelineRow,
 };
@@ -391,5 +392,96 @@ fn a_matrix_link_to_an_unjoined_room_asks_then_joins(cx: &mut TestAppContext) {
         cx.opened_url(),
         None,
         "a Matrix link never reaches the browser"
+    );
+}
+
+/// An actor that writes the permalink of row 5 of room 1 and refuses any
+/// other row, recording the rows it was asked for.
+struct Permalinking {
+    acct: AcctId,
+    asked: Arc<Mutex<Vec<(RoomKey, RowKey)>>>,
+}
+
+impl AccountHandle for Permalinking {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        if let Command::Links(LinkCommand::Permalink { room, row, done }) = command {
+            if let Ok(mut asked) = self.asked.lock() {
+                asked.push((room, row));
+            }
+            let answer = if (room, row) == (RoomKey(1), RowKey(5)) {
+                Ok(PERMALINK.to_owned())
+            } else {
+                Err(PermalinkError::NoSuchRow)
+            };
+            let _answered = done.send(answer);
+        }
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// The permalink the fake writes.
+const PERMALINK: &str = "https://matrix.to/#/!room:example.org/$event?via=example.org";
+
+/// `timeline::CopyPermalink` (`shift-y`) asks the panel's account for the
+/// selected row's permalink and copies what it writes; the status line
+/// says so without the link, and the snapshot never holds it. With no row
+/// selected nothing is asked.
+#[gpui::test]
+fn the_selected_rows_permalink_is_copied(cx: &mut TestAppContext) {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let handle: Arc<dyn AccountHandle> = Arc::new(Permalinking {
+        acct: AcctId::new_random(),
+        asked: Arc::clone(&asked),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
+    feed(
+        &workspace,
+        cx,
+        vec![VectorDiff::Reset {
+            values: [linked_row(5, "https://example.org/page")]
+                .into_iter()
+                .collect(),
+        }],
+    );
+
+    cx.dispatch_action(link::CopyPermalink);
+    cx.run_until_parked();
+    assert!(
+        status(&workspace, cx).is_some_and(|s| s.starts_with("Refused")),
+        "no row selected"
+    );
+    assert!(asked.lock().unwrap().is_empty(), "nothing asked");
+
+    workspace.update(cx, |ws, _| {
+        ws.timeline_ui.entry(panel).or_default().selected = Some(RowKey(5));
+    });
+    cx.dispatch_action(link::CopyPermalink);
+    cx.run_until_parked();
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+        Some(PERMALINK)
+    );
+    assert_eq!(status(&workspace, cx).as_deref(), Some("Permalink copied"));
+    assert_eq!(asked.lock().unwrap().clone(), [(RoomKey(1), RowKey(5))]);
+    let snap = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        format!("{:?}", ws.panel_model(ws.layout.focused_panel(), cx))
+    });
+    assert!(
+        !snap.contains(PERMALINK),
+        "the snapshot never holds the link"
     );
 }

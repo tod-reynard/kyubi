@@ -125,6 +125,9 @@ pub const ACCOUNT_MEMBER_CHAT_FOUND: &str = "account.member_chat_found";
 /// The members view found no direct room of a member's to open; `reason`
 /// a written-out word.
 pub const ACCOUNT_MEMBER_CHAT_REFUSED: &str = "account.member_chat_refused";
+/// The user agreed to a new direct chat with a member; `ok` whether the
+/// direct room was created.
+pub const ACCOUNT_MEMBER_CHAT_STARTED: &str = "account.member_chat_started";
 /// An event-focused timeline opened (D68); `context` is how many events
 /// of context were asked for around the event.
 pub const ACCOUNT_FOCUS_OPENED: &str = "account.focus_opened";
@@ -194,6 +197,10 @@ pub const ACCOUNT_LINK_JOINED: &str = "account.link_joined";
 /// The user confirmed a link's chat; `ok` whether the direct room was
 /// created.
 pub const ACCOUNT_LINK_CHAT_STARTED: &str = "account.link_chat_started";
+/// A row's permalink was written for the UI to copy.
+pub const ACCOUNT_PERMALINK_WRITTEN: &str = "account.permalink_written";
+/// A row has no permalink; `reason` a written-out word.
+pub const ACCOUNT_PERMALINK_REFUSED: &str = "account.permalink_refused";
 
 /// `key_pool.enabled` changed for a profile.
 pub const KEY_POOL_ENABLED: &str = "key_pool.enabled";
@@ -428,6 +435,11 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("reason", "string")],
     },
     EventDecl {
+        name: ACCOUNT_MEMBER_CHAT_STARTED,
+        level: "info",
+        fields: &[("ok", "boolean")],
+    },
+    EventDecl {
         name: ACCOUNT_FOCUS_OPENED,
         level: "info",
         fields: &[("context", "number")],
@@ -545,6 +557,16 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_LINK_CHAT_STARTED,
         level: "info",
         fields: &[("ok", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_PERMALINK_WRITTEN,
+        level: "info",
+        fields: &[],
+    },
+    EventDecl {
+        name: ACCOUNT_PERMALINK_REFUSED,
+        level: "info",
+        fields: &[("reason", "string")],
     },
     EventDecl {
         name: KEY_POOL_ENABLED,

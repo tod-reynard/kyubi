@@ -8,8 +8,8 @@
 //! [`MembersEvent`]s from `AccountEvent::Members`. It names a member by an
 //! interned [`UserKey`], never by a user ID: the user IDs stay in the
 //! actor's interner, and a report of a member (`reporting::Subject::Member`)
-//! and a member's direct room ([`MembersCommand::OpenChat`]) are resolved
-//! here.
+//! and a member's direct room ([`MembersCommand::OpenChat`],
+//! [`MembersCommand::StartChat`]) are resolved here.
 //!
 //! This file is SDK glue and conversion (D18). The list is the room's
 //! joined, invited, left and banned members, each with the power level and
@@ -36,6 +36,7 @@ use matrix_sdk::Client;
 use matrix_sdk::RoomMemberships;
 use matrix_sdk::event_handler::EventHandlerHandle;
 use matrix_sdk::room::{RoomMember, RoomMemberRole};
+use matrix_sdk::ruma::OwnedUserId;
 use matrix_sdk::ruma::events::room::member::{MembershipState, SyncRoomMemberEvent};
 use matrix_sdk::ruma::events::room::power_levels::{SyncRoomPowerLevelsEvent, UserPowerLevel};
 use tokio::sync::{mpsc, oneshot};
@@ -170,6 +171,10 @@ pub enum ChatError {
     /// The core's parser, or ruma's, refused the member's identifier.
     #[error("the member's identifier is not valid")]
     Identifier,
+    /// The user agreed to a new direct chat, and the homeserver did not
+    /// create it.
+    #[error("the chat could not be started")]
+    ChatFailed,
 }
 
 impl ChatError {
@@ -179,6 +184,7 @@ impl ChatError {
             Self::NoSuchMember => "no_such_member",
             Self::NoChat => "no_chat",
             Self::Identifier => "identifier",
+            Self::ChatFailed => "chat_failed",
         }
     }
 }
@@ -219,6 +225,18 @@ pub enum MembersCommand {
     /// would open. Nothing is created: with no joined direct room the
     /// answer is [`ChatError::NoChat`].
     OpenChat {
+        /// The member.
+        member: UserKey,
+        /// Answered with the room, or why there is none.
+        done: oneshot::Sender<ChatOutcome>,
+    },
+    /// The user was asked whether to start a direct chat with a member, as
+    /// [`ChatError::NoChat`] has the view ask (`room::StartDm`), and
+    /// agreed. The core's `link_opens` is asked again, confirmed, over the
+    /// client's direct rooms with the member then: a joined direct room that
+    /// appeared meanwhile opens, and otherwise the core's `Chat` creates one
+    /// (`Client::create_dm`, inventory row 47).
+    StartChat {
         /// The member.
         member: UserKey,
         /// Answered with the room, or why there is none.
@@ -297,16 +315,51 @@ impl Members {
                 }
             }
             MembersCommand::OpenChat { member, done } => {
-                let answer = chat(&self.client, &self.keys, member);
-                match &answer {
-                    Ok(_) => {
-                        tracing::info!(name: log_events::ACCOUNT_MEMBER_CHAT_FOUND, "direct room found");
-                    }
-                    Err(e) => {
-                        tracing::info!(name: log_events::ACCOUNT_MEMBER_CHAT_REFUSED, reason = e.reason(), "no direct room");
-                    }
-                }
+                let answer = match chat(&self.client, &self.keys, member, false) {
+                    Ok(ChatStep::Open(room)) => Ok(room),
+                    // Never confirmed here, so the core answers a room or a
+                    // question, never `Chat`.
+                    Ok(ChatStep::Create(_)) => Err(ChatError::NoChat),
+                    Err(e) => Err(e),
+                };
+                log_chat(&answer);
                 let _gone = done.send(answer);
+            }
+            MembersCommand::StartChat { member, done } => {
+                let step = chat(&self.client, &self.keys, member, true);
+                let client = self.client.clone();
+                let keys = self.keys.clone();
+                let busy = self.busy.raise();
+                drop(tokio::spawn(
+                    async move {
+                        let _busy = busy;
+                        let answer = match step {
+                            Ok(ChatStep::Create(user)) => {
+                                let started = links::start_dm(&client, &user).await;
+                                tracing::info!(
+                                    name: log_events::ACCOUNT_MEMBER_CHAT_STARTED,
+                                    ok = started.is_ok()
+                                );
+                                started
+                                    .map(|room| keys.room(room.room_id()))
+                                    .map_err(|_failed| ChatError::ChatFailed)
+                            }
+                            // A joined direct room appeared meanwhile.
+                            Ok(ChatStep::Open(room)) => {
+                                let answer = Ok(room);
+                                log_chat(&answer);
+                                answer
+                            }
+                            Err(e) => {
+                                let answer = Err(e);
+                                log_chat(&answer);
+                                answer
+                            }
+                        };
+                        let _gone = done.send(answer);
+                    }
+                    .in_current_span(),
+                ));
             }
         }
     }
@@ -502,23 +555,48 @@ fn role(role: &RoomMemberRole) -> Role {
     }
 }
 
-/// The joined direct room this account shares with `member`, by the
-/// core's `link_opens` over the client's direct rooms with them, as a link
-/// to the member opens one (`super::links`).
-fn chat(client: &Client, keys: &Keys, member: UserKey) -> ChatOutcome {
+/// What the core's answer has the actor do about a member's direct room.
+enum ChatStep {
+    /// Open this joined direct room.
+    Open(RoomKey),
+    /// Create a direct room with this user: the core answered `Chat`.
+    Create(OwnedUserId),
+}
+
+/// What opens for `member`: the core's `link_opens` over the client's
+/// direct rooms with them, as a link to the member opens one
+/// (`super::links`), with `confirmed` saying whether the user agreed to a
+/// new chat. Without it the answer is a joined direct room or
+/// [`ChatError::NoChat`], the core's `AskChat`.
+fn chat(
+    client: &Client,
+    keys: &Keys,
+    member: UserKey,
+    confirmed: bool,
+) -> Result<ChatStep, ChatError> {
     let user = keys.user_id(member).ok_or(ChatError::NoSuchMember)?;
     // The core's parser reads the ruma identifier; a refusal there is an
     // error, never a panic (TODO.md, Matrix links in the shell).
     let parsed = UserId::parse(user.as_str()).map_err(|_refused| ChatError::Identifier)?;
     let uri = MatrixUri::of_user(&parsed);
     let rooms: Vec<matrix_sdk::Room> = client.get_dm_rooms(&user).collect();
-    // Never confirmed here: the members view starts no chat yet (TODO.md,
-    // "Matrix links in the shell"), so the core answers a room or a
-    // question.
-    match links::opens(&uri, &rooms, keys, false) {
-        LinkOpens::Room { room, .. } => Ok(RoomKey(room)),
-        LinkOpens::AskChat | LinkOpens::Chat | LinkOpens::AskJoin | LinkOpens::Join => {
-            Err(ChatError::NoChat)
-        }
+    match links::opens(&uri, &rooms, keys, confirmed) {
+        LinkOpens::Room { room, .. } => Ok(ChatStep::Open(RoomKey(room))),
+        LinkOpens::Chat => Ok(ChatStep::Create(user)),
+        // `AskChat` without confirmation; `AskJoin` and `Join` are never
+        // the answer for a user (LA-9).
+        LinkOpens::AskChat | LinkOpens::AskJoin | LinkOpens::Join => Err(ChatError::NoChat),
+    }
+}
+
+/// Logs a member's direct-room answer, without what it named.
+fn log_chat(answer: &ChatOutcome) {
+    match answer {
+        Ok(_) => tracing::info!(name: log_events::ACCOUNT_MEMBER_CHAT_FOUND, "direct room found"),
+        Err(e) => tracing::info!(
+            name: log_events::ACCOUNT_MEMBER_CHAT_REFUSED,
+            reason = e.reason(),
+            "no direct room"
+        ),
     }
 }

@@ -4559,8 +4559,10 @@ hash-based event IDs; that a server agrees an identifier exists; RFC
 3513 validity of IPv6 literals beyond the grammar's character set;
 internationalised domain names; that the shell turns the bytes of a
 link's identifier into the same text before it parses them; that the
-shell writes a mention or a permalink with `format_matrix_to`, which
-nothing calls yet ([TODO.md](../TODO.md)); agreement with ruma's
+shell writes a mention or a permalink with `format_matrix_to`: the
+permalinks `shift-y` copies are written with it since 2026-12-13, which
+`kyubi-matrix`'s `permalink::` tests compare with ruma's, and no shell
+path writes a mention yet ([TODO.md](../TODO.md)); agreement with ruma's
 parsers, `MatrixUri` and `MatrixToUri` included, which a differential
 property test checks; that `format_matrix_to` writes what ruma's
 `MatrixToUri` writes, which `kyubi-matrix`'s `matrix_to::` tests compare

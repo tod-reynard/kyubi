@@ -8,8 +8,8 @@
 //! text; the selection stays on its member while the list changes and is
 //! dropped when the member is no longer listed; each member carries its
 //! membership, power and role; and `members::OpenChat` opens the selected
-//! member's direct room through the panel's account, or says there is
-//! none.
+//! member's direct room through the panel's account, or asks whether to
+//! start one, which only `room::StartDm` does, for the member asked about.
 
 use std::sync::{Arc, Mutex};
 
@@ -22,16 +22,18 @@ use kyubi_matrix::account::members::{
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
 use kyubi_matrix::storage::AcctId;
 
+use super::super::link_opener::LINK_WAITS;
 use super::super::members::actions as members;
 use super::super::{PanelKind, Workspace};
 use super::workspace;
-use crate::snapshot::{MemberSnap, ModelSnap};
+use crate::snapshot::{ChatAskSnap, MemberSnap, ModelSnap};
 
 /// What the fake heard: each members command, written out.
 type Heard = Arc<Mutex<Vec<String>>>;
 
 /// An actor that records the members commands it is sent, and answers a
-/// member's direct room: room 7 for member 42, none for any other.
+/// member's direct room: room 7 for member 42, none for any other; a
+/// confirmed chat answers room 8.
 struct Following {
     acct: AcctId,
     heard: Heard,
@@ -56,6 +58,10 @@ impl AccountHandle for Following {
                     };
                     let _answered = done.send(answer);
                     format!("chat {}", member.0)
+                }
+                MembersCommand::StartChat { member, done } => {
+                    let _answered = done.send(Ok(RoomKey(8)));
+                    format!("start {}", member.0)
                 }
             };
             if let Ok(mut heard) = self.heard.lock() {
@@ -353,10 +359,15 @@ fn opening_a_member_opens_their_direct_room_through_the_panels_account(cx: &mut 
         (ws.panel_kind(ws.layout.focused_panel()), ws.status.clone())
     });
     assert_eq!(focused, PanelKind::Members(0, RoomKey(1)), "nothing opened");
-    assert!(
-        status.is_some_and(|s| s.starts_with("Refused")),
-        "Ann shares no direct room with the account"
+    assert_eq!(status, None);
+    assert_eq!(
+        chat_asked(&workspace, cx),
+        Some(41),
+        "Ann shares no direct room with the account: the panel asks"
     );
+    cx.dispatch_action(members::CancelStartDm);
+    cx.run_until_parked();
+    assert_eq!(chat_asked(&workspace, cx), None);
 
     cx.dispatch_action(members::SelectNext);
     cx.run_until_parked();
@@ -373,6 +384,109 @@ fn opening_a_member_opens_their_direct_room_through_the_panels_account(cx: &mut 
     );
     let heard = heard.lock().map_or_else(|_| Vec::new(), |h| h.clone());
     assert_eq!(heard, ["open 1", "chat 41", "chat 42"]);
+}
+
+/// The member the focused members view's question asks about, if one
+/// waits; the snapshot names it by key and holds the question's text.
+fn chat_asked(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<u64> {
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        match ws.panel_model(ws.layout.focused_panel(), cx) {
+            Some(ModelSnap::Members {
+                chat: Some(ChatAskSnap { member, text }),
+                ..
+            }) => {
+                assert!(text.starts_with("This account has no direct chat"));
+                Some(member)
+            }
+            _ => None,
+        }
+    })
+}
+
+/// LA-9 in the members view: a member without a direct room is offered
+/// one, and nothing is created until `room::StartDm`. While the question
+/// waits another `members::OpenChat` is refused; `room::CancelStartDm`
+/// drops it and sends nothing. `room::StartDm` starts the chat with the
+/// member asked about, though the selection moved meanwhile, and the room
+/// the account answers opens; with no question it is refused.
+#[gpui::test]
+fn a_member_without_a_direct_room_is_offered_one_and_it_starts_on_yes(cx: &mut TestAppContext) {
+    let heard = Heard::default();
+    let handle: Arc<dyn AccountHandle> = Arc::new(Following {
+        acct: AcctId::new_random(),
+        heard: Arc::clone(&heard),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    open_with(
+        &workspace,
+        cx,
+        vec![
+            member(
+                41,
+                Some("Ann"),
+                Membership::Joined,
+                Power::Level(0),
+                Role::User,
+            ),
+            member(
+                42,
+                Some("Ben"),
+                Membership::Joined,
+                Power::Level(0),
+                Role::User,
+            ),
+        ],
+    );
+    let status = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| workspace.read(cx).status.as_ref().map(ToString::to_string))
+    };
+
+    cx.dispatch_action(members::SelectNext);
+    cx.run_until_parked();
+    cx.dispatch_action(members::OpenChat);
+    cx.run_until_parked();
+    assert_eq!(chat_asked(&workspace, cx), Some(41));
+    cx.dispatch_action(members::OpenChat);
+    cx.run_until_parked();
+    assert_eq!(
+        status(cx).as_deref(),
+        Some(LINK_WAITS),
+        "one question a panel"
+    );
+    cx.dispatch_action(members::CancelStartDm);
+    cx.run_until_parked();
+    assert_eq!(chat_asked(&workspace, cx), None, "the question is dropped");
+
+    cx.dispatch_action(members::OpenChat);
+    cx.run_until_parked();
+    assert_eq!(chat_asked(&workspace, cx), Some(41), "asked again");
+    cx.dispatch_action(members::SelectNext);
+    cx.run_until_parked();
+    cx.dispatch_action(members::StartDm);
+    cx.run_until_parked();
+    let focused = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        ws.panel_kind(ws.layout.focused_panel())
+    });
+    assert_eq!(
+        focused,
+        PanelKind::Timeline(0, RoomKey(8)),
+        "the started chat opens"
+    );
+    let heard_now = heard.lock().map_or_else(|_| Vec::new(), |h| h.clone());
+    assert_eq!(
+        heard_now,
+        ["open 1", "chat 41", "chat 41", "start 41"],
+        "the chat starts with the member asked about, not the one selected"
+    );
+
+    cx.dispatch_action(members::StartDm);
+    cx.run_until_parked();
+    assert!(
+        status(cx).is_some_and(|s| s.starts_with("Refused")),
+        "no question, nothing to start"
+    );
 }
 
 /// `members::Select`, which a member's accessibility Click dispatches,

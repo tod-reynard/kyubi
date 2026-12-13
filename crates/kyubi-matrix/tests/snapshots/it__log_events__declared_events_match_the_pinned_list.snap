@@ -42,6 +42,7 @@ account.members_listed info members:number
 account.members_failed warn reason:string
 account.member_chat_found info 
 account.member_chat_refused info reason:string
+account.member_chat_started info ok:boolean
 account.focus_opened info context:number
 account.focus_failed warn stage:string
 account.report_sent info subject:string
@@ -64,6 +65,8 @@ account.link_refused info reason:string
 account.link_asked info ask:string
 account.link_joined info ok:boolean
 account.link_chat_started info ok:boolean
+account.permalink_written info 
+account.permalink_refused info reason:string
 key_pool.enabled info enabled:boolean
 key_pool.row_seen info eligible:boolean
 key_pool.answered info answer:string
