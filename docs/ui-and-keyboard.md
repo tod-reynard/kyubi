@@ -2137,7 +2137,17 @@ it failed), `.rows` (a `List`) and `.row.<k>` (each a `ListItem`, the
 event's `aria-selected`). Its snapshot model is `event`: the account,
 the room, `opened_from` (`pinned` or `thread`), `state` (`loading`,
 `shown` or `failed`), the rows and the `target` row. `q` closes it, and
-the account's actor closes the focused timeline.
+the account's actor closes the focused timeline. Since 2026-12-13 (M6
+task 10B) the panel draws its rows through a `ListState`, as a timeline
+panel does: the rows arrive whole when it opens and as diffs after that,
+each carried out by the core's `list_call` (a diff that does not fit
+asks for the timeline again), the panel opens scrolled to the event's
+row, and older rows are asked for when the core's `PageWatch` says so,
+with the first row on screen and the event's place (TL-11 to TL-13).
+Newer rows than the context brought are not asked for: the core has no
+rule for when. A row the key pool decrypted carries the shared-key
+badge, and one it hides the trust notice, read from the account's seat
+as on the timeline (D46), and the snapshot's rows carry `pool`.
 
 #### Palette
 

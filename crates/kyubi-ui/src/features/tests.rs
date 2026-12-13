@@ -249,6 +249,7 @@ impl AccountHandle for FakeAccount {
         let name = match command {
             Command::RefreshServerFacts { .. } => "refresh_server_facts",
             Command::OpenTimeline { .. } => "open_timeline",
+            Command::CloseTimeline { .. } => "close_timeline",
             Command::WatchRoomFacts { .. } => "watch_room_facts",
             Command::UnwatchRoomFacts { .. } => "unwatch_room_facts",
             Command::RefreshRoomSettings => "refresh_room_settings",
@@ -855,8 +856,9 @@ fn rows_draw_through_the_chosen_renderer(cx: &mut TestAppContext) {
 /// Opening a room's timeline asks for it with the claim set of the
 /// modules active there and watches its facts; the facts that make the
 /// module active open it again with a new claim set; facts that change
-/// nothing do not; and closing its last panel stops the watch and tells
-/// the module's hook that the room's resolutions are gone, once.
+/// nothing do not; and closing its last panel stops the watch, closes the
+/// room's live timeline in the actor and tells the module's hook that the
+/// room's resolutions are gone, once.
 #[gpui::test]
 fn the_timeline_is_opened_again_when_the_gate_changes(cx: &mut TestAppContext) {
     let dir = config("reopen", "{}");
@@ -901,12 +903,18 @@ fn the_timeline_is_opened_again_when_the_gate_changes(cx: &mut TestAppContext) {
                 .count()
         };
         let before = dropped();
+        // While a panel shows the room, its timeline stays open.
+        state.keep_rooms(&[(0, RoomKey(4))], &|_| Some(Arc::clone(&handle)), cx);
+        assert_eq!(account.take(), Vec::<&str>::new());
+        // Once none does, the room is no longer watched and the actor
+        // closes its live timeline, once.
         state.keep_rooms(&[], &|_| Some(Arc::clone(&handle)), cx);
-        assert_eq!(account.take(), vec!["unwatch_room_facts"]);
+        assert_eq!(account.take(), vec!["unwatch_room_facts", "close_timeline"]);
         assert_eq!(state.resolutions(0, Some(RoomKey(4))).len(), 0);
         assert_eq!(dropped(), before + 1, "the hook heard the room dropped");
         state.keep_rooms(&[], &|_| Some(Arc::clone(&handle)), cx);
         assert_eq!(dropped(), before + 1, "and hears it once");
+        assert_eq!(account.take(), Vec::<&str>::new(), "closed once");
     });
 }
 

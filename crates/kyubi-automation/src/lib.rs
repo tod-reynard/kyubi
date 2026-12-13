@@ -1422,7 +1422,12 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     text: r.text.as_deref().map(|t| shown(t, clear)),
                     undecryptable: r.undecryptable,
                     pinned: r.pinned,
-                    pool: None,
+                    pool: r.pool.as_ref().map(|p| PoolRowSnapshot {
+                        state: p.state.to_owned(),
+                        by: p.by.map(|n| format!("acct:{n}")),
+                        by_label: shown(&p.by_label, clear),
+                        text: shown(&p.text, clear),
+                    }),
                     thread: None,
                 })
                 .collect(),

@@ -4004,7 +4004,37 @@ What is left:
   `pins::kyubi_pins_lists_and_unpins_against_tuwunel`, which now opens
   the pinned entry as a focused timeline through the actor's
   `Command::Focus` (the entry resolved to its event, the event's row
-  named). Left:
+  named). Built 2026-12-13 (M6 task 10B), each compiled under
+  `just quick`, with CI's test job their first run:
+  - the key pool: the focused timeline's rows are marked from the
+    account's seat (D46) and its undecryptable rows reported to the
+    pool's asker, as a thread timeline's are, and a change in the pool
+    sends the rows it changes again; the panel draws the shared-key
+    badge and the trust notice, and its snapshot's rows carry `pool`.
+    Tested in the view:
+    `workspace::view_tests::focused::the_rows_carry_pool_marks_and_page_through_the_watch`.
+    The actor's marking has no test of its own (the seat is the crate's;
+    a T1a key-pool step would show it);
+  - the "in thread" path has its own view test,
+    `the_in_thread_link_opens_an_unloaded_root_in_an_event_panel`;
+  - the panel draws its rows through a `ListState`: the actor sends the
+    rows whole when the timeline opens (`FocusEvent::Rows`, one row for
+    each item, virtual ones included) and as diffs after that
+    (`FocusEvent::Timeline`), each carried out by the core's
+    `list_call`, a diff that does not fit asking for the timeline again;
+    the panel opens scrolled to the event's row (the list's top; that it
+    is drawn there only a live session shows); older rows are asked for
+    (`FocusCommand::Paginate`) when the core's `PageWatch`, one for each
+    panel, says so. Tests:
+    `focused::older_rows_arrive_as_diffs_on_request` (mock server) and
+    the view test above;
+  - reopening, as built on 2026-12-07, has its view test,
+    `reopening_focuses_the_panel_and_asks_again_only_after_a_failure`
+    (the same target focuses its panel and asks nothing; after a failure
+    it is asked again under the same number; closing the panel closes
+    the actor's timeline).
+
+  Left:
   - a T1b step through `kyubi-ctl` (the pinned entry's event out of the
     live timeline's reach, then `g p`): built 2026-12-13 (M6 9C) as the
     GUI tier's `pins_and_the_event_panel` step (`kyubi-e2e`'s `gui.rs`).
@@ -4013,19 +4043,25 @@ What is left:
     precondition that its rows lack that message, `g p` on the list's
     entry opens an event panel, focused, `opened_from` `pinned`,
     `shown`, its target row the pinned message, and the timeline keeps
-    its selection. Not run here (no local `just e2e` within the disk
-    limit); CI's `gui-linux` and `gui-windows` jobs are its first run.
-    Done when a CI run passes it;
-  - the key pool: the focused timeline's rows are not marked from the
-    account's seat (D46), so a pooled event shows as undecryptable
-    there;
-  - the "in thread" path has no view test of its own (the shared
-    `open_focused` is tested through `GoToPinned`), and a thread whose
-    root lies outside the loaded rows comes from a reply's row only;
-  - the panel draws every row it got (about 40) and cannot scroll or
-    paginate further; that waits for the `ListState` timeline;
-  - opening the same target again while its panel shows focuses that
-    panel and asks nothing; a failed one is asked again.
+    its selection. It passed in CI run 49109140818 (`gui-linux` and
+    `gui-windows`, attempt 1) and landed as `9515d031`;
+  - a thread whose root lies outside the loaded rows comes from a
+    reply's row only;
+  - the panel scrolls, and so pages, by the pointer only: no action or
+    binding moves its rows yet (D25);
+  - newer rows than the context brought are never asked for
+    (`paginate_forwards`): when to ask is a decision with no core rule,
+    open for the verus-specifier (inputs: the rows' count, the place of
+    the last row on screen and the event's, whether a request is out and
+    whether the end was reached; wanted: TL-11 to TL-13 read from the
+    end of the list, so at most one request is out, none after the end
+    is reached, and one is asked only near the end);
+  - whether a reopen asks the actor again is decided in the shell
+    (`open_focused`): a core rule for it is open for the verus-specifier
+    (inputs: the (account, room, target) and state of each event panel
+    shown, and the target asked for; wanted: a target a shown panel
+    holds is never asked for again unless its timeline failed, and keeps
+    its number; any other gets a number no shown panel holds).
 
   The design:
   - Actor: a `kyubi_matrix::account::focused` module that opens a
@@ -4122,13 +4158,44 @@ What is left:
     here; CI's `gui-linux` and `gui-windows` jobs are its first run.
     Done when a CI run passes it.
   - A pin made just after the account starts, before the room
-    subscription's first response, can read a pinned list the store kept
-    from an earlier session and overwrite a newer one; reading the list
-    from the homeserver before every change would close it.
-  - The actor never closes a live timeline, so the room subscriptions it
-    holds for open timelines grow over a session: closing a panel should
-    close its room's timeline in the actor when no other panel shows it,
-    and drop the subscription with it.
+    subscription's first response, could read a pinned list the store
+    kept from an earlier session and overwrite a newer one. Built
+    2026-12-13 (M6 task 10B): a pin and an unpin read the list from the
+    homeserver (`Room::load_pinned_events`, `404` as an empty list)
+    before every change, never from the room's info, and a failed read
+    sends nothing (`PinError::Request`); the event is added or removed
+    as `Room::pin_event` and `unpin_event` do, and the state event sent
+    with `send_state_event`. Tests (`kyubi-matrix/tests/pins.rs`):
+    `a_change_reads_the_homeservers_list_over_the_stores` (the store
+    holds one list, the homeserver another; the sent list is built from
+    the homeserver's, and an unpin it makes needless sends nothing) and
+    `a_failed_read_sends_no_list`. Compiled under `just quick`; CI's
+    test job is their first run. Adding or removing the event is a
+    decision over the list, made in the shell as the SDK made it: a core
+    rule for it is open for the verus-specifier (inputs: the
+    homeserver's list as interned event numbers, the event, pin or
+    unpin; wanted: a pin of a listed event and an unpin of an unlisted
+    one change nothing and send nothing, a pin appends the event once
+    and keeps the others' order, an unpin removes it and keeps the
+    others' order). Done once that rule is specified, proved and asked.
+  - The actor never closed a live timeline, so the room subscriptions it
+    holds for open timelines grew over a session. Built 2026-12-13 (M6
+    task 10B): `Command::CloseTimeline` ends the room's forwarder, drops
+    the timeline and resubscribes without the room (`subscribe_rooms`),
+    and the room's next opening builds its rows under the next
+    generation's keys (log event `account.timeline_closed`). The UI
+    sends it from `FeatureState::keep_rooms` for each room whose claim
+    set it drops, that is a room whose live timeline it opened and that
+    no timeline, thread or thread-list panel shows any more. Test:
+    `kyubi-ui`'s `the_timeline_is_opened_again_when_the_gate_changes`
+    (no close while a panel shows the room, one close once none does).
+    Left: an actor-level test that the room leaves the subscription set
+    (a T0 test of a started actor against `MatrixMockServer`, or a T1a
+    step); which rooms `keep_rooms` drops is the shell decision already
+    open for the verus-specifier under "Shell-side decisions of the M6
+    wiring", and what the UI keeps of a closed timeline's rows (its
+    mirror stays until the next opening resets it) waits for the same
+    rule.
 
 - [ ] The members view
   ([ui-and-keyboard.md, Views](docs/ui-and-keyboard.md#views); the owner

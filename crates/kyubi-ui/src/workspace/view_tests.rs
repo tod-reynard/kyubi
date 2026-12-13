@@ -1708,6 +1708,10 @@ mod spaces;
 /// workspace hands out (`view_tests/threads.rs`).
 mod threads;
 
+/// The event panel's "in thread" link, reopening, pool marks and paging
+/// (`view_tests/focused.rs`).
+mod focused;
+
 /// A feature module the slash-command test registers, which no build
 /// links: `/probe <n>` dispatches `kyubi_probe::Probe`, whose handler
 /// records where it ran and what the view host says of the panel's place.

@@ -10,15 +10,16 @@
 //! [`RoomKey`] and an event by its row's [`RowKey`]; the event IDs, the
 //! `m.room.pinned_events` content and the senders never leave the actor.
 //!
-//! This file is SDK glue and conversion (D18). Pinning and unpinning are
-//! the SDK's `Room::pin_event` and `Room::unpin_event`, which read the
-//! room's pinned list, add or remove the event and send the new
-//! `m.room.pinned_events` state event when it changed. Whether the user may
-//! send that state event is the core's GT-6, asked through the pins
-//! module's room predicate before the UI offers the actions; the
-//! homeserver checks it again. The list is a matrix-sdk-ui timeline with
-//! `TimelineFocus::PinnedEvents`, which loads the pinned events and follows
-//! the state event.
+//! This file is SDK glue and conversion (D18). Pinning and unpinning read
+//! the room's pinned list from the homeserver (`Room::load_pinned_events`),
+//! add or remove the event as `Room::pin_event` and `Room::unpin_event`
+//! would, and send the new `m.room.pinned_events` state event when it
+//! changed; the room's info is not read, since its list may be older than
+//! the homeserver's. Whether the user may send that state event is the
+//! core's GT-6, asked through the pins module's room predicate before the
+//! UI offers the actions; the homeserver checks it again. The list is a
+//! matrix-sdk-ui timeline with `TimelineFocus::PinnedEvents`, which loads
+//! the pinned events and follows the state event.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -28,6 +29,7 @@ use futures_util::StreamExt as _;
 use kyubi_core::key_pool::{Provenance, RowAction, needs_confirmation};
 use matrix_sdk::Client;
 use matrix_sdk::ruma::OwnedEventId;
+use matrix_sdk::ruma::events::room::pinned_events::RoomPinnedEventsEventContent;
 use matrix_sdk_ui::timeline::{
     Timeline, TimelineBuilder, TimelineFocus, TimelineItem, TimelineReadReceiptTracking,
 };
@@ -49,7 +51,8 @@ const PIN_ROW_SPACE: u64 = 1 << 41;
 
 /// A pins command from the UI.
 pub enum PinCommand {
-    /// Pin a row of the room's open live timeline (`Room::pin_event`).
+    /// Pin a row of the room's open live timeline: the list read from the
+    /// homeserver, with the event added.
     Pin {
         /// The room; its live timeline must be open.
         room: RoomKey,
@@ -62,8 +65,9 @@ pub enum PinCommand {
         /// Answered when the state event is sent, or refused.
         done: oneshot::Sender<PinOutcome>,
     },
-    /// Unpin a row (`Room::unpin_event`): a row of the room's live timeline,
-    /// or an entry of its open pinned-events list.
+    /// Unpin a row, the list read from the homeserver without it: a row of
+    /// the room's live timeline, or an entry of its open pinned-events
+    /// list.
     Unpin {
         /// The room.
         room: RoomKey,
@@ -367,17 +371,24 @@ impl Pins {
             .room_id(room)
             .and_then(|id| self.client.get_room(&id))
             .ok_or(PinError::NotOpen)?;
-        let changed = if pin {
-            sdk_room.pin_event(&event).await
-        } else {
-            sdk_room.unpin_event(&event).await
-        }
-        .map_err(|e| PinError::Request(Box::new(e)))?;
-        Ok(if changed {
-            PinChange::Changed
-        } else {
-            PinChange::Unchanged
-        })
+        // The list is read from the homeserver before every change, never
+        // from the room's info: a list the store kept from an earlier
+        // session, or one sync has not brought up to date, would overwrite
+        // a newer one. A room with no list (`404`) has an empty one; a
+        // failed read changes nothing.
+        let pinned = sdk_room
+            .load_pinned_events()
+            .await
+            .map_err(|e| PinError::Request(Box::new(e)))?
+            .unwrap_or_default();
+        let Some(pinned) = changed_list(pinned, event, pin) else {
+            return Ok(PinChange::Unchanged);
+        };
+        sdk_room
+            .send_state_event(RoomPinnedEventsEventContent::new(pinned))
+            .await
+            .map_err(|e| PinError::Request(Box::new(e)))?;
+        Ok(PinChange::Changed)
     }
 
     async fn open(&mut self, room: RoomKey) {
@@ -431,6 +442,28 @@ pub fn locate_reply() -> (
     oneshot::Receiver<Option<RowKey>>,
 ) {
     oneshot::channel()
+}
+
+/// The pinned list after pinning (`pin`) or unpinning `event` in
+/// `pinned`, the list read from the homeserver; `None` when nothing
+/// changes, which sends nothing. As `Room::pin_event` and `unpin_event`
+/// change it (matrix-sdk 0.20.0): a pin appends an event not listed, an
+/// unpin removes the first entry of a listed one. A decision over the
+/// list kept in the shell until the core has a rule for it (TODO.md,
+/// "Pinned events: the rest of the module").
+fn changed_list(
+    mut pinned: Vec<OwnedEventId>,
+    event: OwnedEventId,
+    pin: bool,
+) -> Option<Vec<OwnedEventId>> {
+    match (pin, pinned.iter().position(|e| *e == event)) {
+        (true, None) => pinned.push(event),
+        (false, Some(at)) => {
+            pinned.remove(at);
+        }
+        (true, Some(_)) | (false, None) => return None,
+    }
+    Some(pinned)
 }
 
 /// The event item of `timeline` whose row key is `row`.

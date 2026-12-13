@@ -38,6 +38,9 @@ pub const ACCOUNT_TIMELINE_REBUILT: &str = "account.timeline_rebuilt";
 /// The SDK reset an open timeline's list (after a limited sync with a gap),
 /// and its first screen is filled again; `rows` is how many it kept.
 pub const ACCOUNT_TIMELINE_REFILLED: &str = "account.timeline_refilled";
+/// An open timeline was closed, because no panel shows its room any more;
+/// `generation` is the one its next opening builds its row keys with.
+pub const ACCOUNT_TIMELINE_CLOSED: &str = "account.timeline_closed";
 /// A watched room's room-scope settings were resolved (D54); `keys` is how
 /// many.
 pub const ACCOUNT_ROOM_SETTINGS: &str = "account.room_settings";
@@ -249,6 +252,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_TIMELINE_REFILLED,
         level: "info",
         fields: &[("rows", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_TIMELINE_CLOSED,
+        level: "info",
+        fields: &[("generation", "number")],
     },
     EventDecl {
         name: ACCOUNT_ROOM_SETTINGS,

@@ -2022,7 +2022,7 @@ impl Workspace {
                 PanelKind::ThreadList(account, room) => {
                     body.child(self.render_thread_list(panel, account, room))
                 }
-                PanelKind::Event(_, _, focus) => body.child(self.render_focused(panel, focus)),
+                PanelKind::Event(_, _, focus) => body.child(self.render_focused(panel, focus, cx)),
                 PanelKind::Members(account, room) => {
                     body.child(self.render_members(panel, account, room, cx))
                 }
@@ -2889,7 +2889,7 @@ impl Render for Workspace {
         self.reconcile_composers(window, cx);
         self.reconcile_lists(cx);
         self.reconcile_threads(window, cx);
-        self.reconcile_focused();
+        self.reconcile_focused(cx);
         self.reconcile_members(window, cx);
         self.reconcile_verification();
         self.reconcile_browsers();

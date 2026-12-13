@@ -3,10 +3,11 @@
 
 //! T0 tests of the actor's pins path (`kyubi_matrix::account::pins`)
 //! against matrix-sdk's `MatrixMockServer`: a row of the live timeline is
-//! pinned and unpinned through `m.room.pinned_events`, a pin that changes
-//! nothing sends nothing, a row the timeline does not hold is refused
-//! without a request, and the pinned-events list arrives as kyubi-owned
-//! rows. Every identifier is synthetic.
+//! pinned and unpinned through `m.room.pinned_events` over the list read
+//! from the homeserver, a pin that changes nothing sends nothing, a failed
+//! read sends no list, a row the timeline does not hold is refused without
+//! a request, and the pinned-events list arrives as kyubi-owned rows. Every
+//! identifier is synthetic.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -152,6 +153,21 @@ impl Account {
         answer.await.expect("answered")
     }
 
+    /// Has the homeserver answer a read of the room's pinned list with
+    /// `ids`, or with `404` when there is none.
+    async fn serve_list(&self, ids: Option<&[&str]>) {
+        let response = match ids {
+            Some(ids) => ResponseTemplate::new(200).set_body_json(json!({ "pinned": ids })),
+            None => ResponseTemplate::new(404)
+                .set_body_json(json!({ "errcode": "M_NOT_FOUND", "error": "no list" })),
+        };
+        Mock::given(method("GET"))
+            .and(path_regex(r"/state/m\.room\.pinned_events"))
+            .respond_with(response)
+            .mount(self.server.server())
+            .await;
+    }
+
     /// The bodies of the `m.room.pinned_events` state events sent.
     async fn sent_lists(&self) -> Vec<serde_json::Value> {
         self.server
@@ -168,11 +184,11 @@ impl Account {
     }
 }
 
-/// Pinning a live row sends the room's list with the event added, and
-/// pinning it again changes nothing and sends nothing more.
+/// Pinning a live row sends the room's list with the event added.
 #[tokio::test(flavor = "multi_thread")]
 async fn pinning_a_row_sends_the_list_with_its_event() {
     let mut a = account(&[]).await;
+    a.serve_list(Some(&[])).await;
     a.server
         .mock_set_room_pinned_events()
         .ok(owned_event_id!("$set:hs.test"))
@@ -188,6 +204,7 @@ async fn pinning_a_row_sends_the_list_with_its_event() {
 #[tokio::test(flavor = "multi_thread")]
 async fn unpinning_sends_the_list_without_the_event() {
     let mut a = account(&[EVENT, "$older:hs.test"]).await;
+    a.serve_list(Some(&[EVENT, "$older:hs.test"])).await;
     a.server
         .mock_set_room_pinned_events()
         .ok(owned_event_id!("$set:hs.test"))
@@ -201,6 +218,7 @@ async fn unpinning_sends_the_list_without_the_event() {
     );
 
     let mut b = account(&["$older:hs.test"]).await;
+    b.serve_list(Some(&["$older:hs.test"])).await;
     let row = b.message_row().await;
     assert!(matches!(
         b.change(false, row).await,
@@ -210,28 +228,19 @@ async fn unpinning_sends_the_list_without_the_event() {
 }
 
 /// With no pinned list in the room's info, pinning reads the list from the
-/// homeserver first, so a pin someone else set survives; a room with no
-/// list at all (`404`) gets one with the event alone.
+/// homeserver, so a pin someone else set survives; a room with no list at
+/// all (`404`) gets one with the event alone.
 #[tokio::test(flavor = "multi_thread")]
 async fn pinning_without_a_synced_list_keeps_the_servers_list() {
     for (answer, want) in [
         (
-            Some(json!({ "pinned": ["$foreign:hs.test"] })),
+            Some(&["$foreign:hs.test"][..]),
             json!({ "pinned": ["$foreign:hs.test", EVENT] }),
         ),
         (None, json!({ "pinned": [EVENT] })),
     ] {
         let mut a = account_with(None).await;
-        let response = match &answer {
-            Some(body) => ResponseTemplate::new(200).set_body_json(body),
-            None => ResponseTemplate::new(404)
-                .set_body_json(json!({ "errcode": "M_NOT_FOUND", "error": "no list" })),
-        };
-        Mock::given(method("GET"))
-            .and(path_regex(r"/state/m\.room\.pinned_events"))
-            .respond_with(response)
-            .mount(a.server.server())
-            .await;
+        a.serve_list(answer).await;
         a.server
             .mock_set_room_pinned_events()
             .ok(owned_event_id!("$set:hs.test"))
@@ -241,6 +250,65 @@ async fn pinning_without_a_synced_list_keeps_the_servers_list() {
         assert!(matches!(a.change(true, row).await, Ok(PinChange::Changed)));
         assert_eq!(a.sent_lists().await, [want]);
     }
+}
+
+/// The list is read from the homeserver before every change, even where
+/// the room's info holds one: a list the store kept, older than the
+/// homeserver's, is not written back over a pin set elsewhere, and an
+/// unpin the homeserver's list makes needless sends nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_reads_the_homeservers_list_over_the_stores() {
+    let mut a = account(&["$a:hs.test"]).await;
+    a.serve_list(Some(&["$a:hs.test", "$b:hs.test"])).await;
+    a.server
+        .mock_set_room_pinned_events()
+        .ok(owned_event_id!("$set:hs.test"))
+        .mount()
+        .await;
+    let row = a.message_row().await;
+    assert!(matches!(a.change(true, row).await, Ok(PinChange::Changed)));
+    assert_eq!(
+        a.sent_lists().await,
+        [json!({ "pinned": ["$a:hs.test", "$b:hs.test", EVENT] })]
+    );
+
+    // The store says the event is pinned, the homeserver that it no longer
+    // is: the unpin changes nothing.
+    let mut b = account(&[EVENT]).await;
+    b.serve_list(Some(&[])).await;
+    let row = b.message_row().await;
+    assert!(matches!(
+        b.change(false, row).await,
+        Ok(PinChange::Unchanged)
+    ));
+    assert_eq!(b.sent_lists().await, [] as [serde_json::Value; 0]);
+}
+
+/// A failed read of the homeserver's list changes nothing: the pin is
+/// answered with a request error and no list is sent, the store's
+/// included.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_read_sends_no_list() {
+    let mut a = account(&["$a:hs.test"]).await;
+    Mock::given(method("GET"))
+        .and(path_regex(r"/state/m\.room\.pinned_events"))
+        .respond_with(
+            ResponseTemplate::new(500)
+                .set_body_json(json!({ "errcode": "M_UNKNOWN", "error": "down" })),
+        )
+        .mount(a.server.server())
+        .await;
+    a.server
+        .mock_set_room_pinned_events()
+        .ok(owned_event_id!("$set:hs.test"))
+        .mount()
+        .await;
+    let row = a.message_row().await;
+    assert!(matches!(
+        a.change(true, row).await,
+        Err(PinError::Request(_))
+    ));
+    assert_eq!(a.sent_lists().await, [] as [serde_json::Value; 0]);
 }
 
 /// A row the timeline does not hold, and a room with no open timeline, are
@@ -272,6 +340,7 @@ async fn refusals_send_nothing_or_report_the_server() {
     ));
     assert_eq!(a.sent_lists().await, [] as [serde_json::Value; 0]);
 
+    a.serve_list(Some(&[])).await;
     a.server
         .mock_set_room_pinned_events()
         .unauthorized()
@@ -288,6 +357,7 @@ async fn refusals_send_nothing_or_report_the_server() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_pinned_list_arrives_as_rows_and_unpins() {
     let mut a = account(&[EVENT]).await;
+    a.serve_list(Some(&[EVENT])).await;
     a.server
         .mock_room_event()
         .match_event_id()

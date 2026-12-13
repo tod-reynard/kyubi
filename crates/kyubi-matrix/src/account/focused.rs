@@ -17,9 +17,13 @@
 //! matrix-sdk-ui's with `TimelineFocus::Event`, which asks the account's
 //! own homeserver for the event and its context (`/context`, egress row 1)
 //! and follows nothing live; receipt tracking is off, so opening it sends
-//! nothing. Its rows are sent whole, as the pinned-events list's are, in a
-//! row-key space of their own. The key pool is not asked: a row the
-//! account cannot decrypt shows as undecryptable here (TODO.md).
+//! nothing. Its rows, one for each of the timeline's items, are sent whole
+//! when it opens and as diffs after that, in a row-key space of their own;
+//! older rows are loaded on the UI's request, which the core's
+//! `PageWatch` makes (TL-11 to TL-13). Each row carries what the key pool
+//! holds for its event, read from the account's seat (D46), as the room's
+//! live timeline does, and the pool's asker hears of every row the
+//! account cannot decrypt.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -27,18 +31,19 @@ use std::sync::Arc;
 use eyeball_im::{Vector, VectorDiff};
 use futures_util::StreamExt as _;
 use matrix_sdk::Client;
-use matrix_sdk::ruma::OwnedEventId;
+use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId};
 use matrix_sdk_ui::timeline::{
-    TimelineBuilder, TimelineEventFocusThreadMode, TimelineFocus, TimelineItem,
-    TimelineReadReceiptTracking,
+    EncryptedMessage, Timeline, TimelineBuilder, TimelineEventFocusThreadMode, TimelineFocus,
+    TimelineItem, TimelineReadReceiptTracking,
 };
-use tokio::sync::mpsc;
+use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 
-use super::actor::AccountEvent;
+use super::actor::{AccountEvent, BusyGuard, PAGE, PageAnswer};
 use super::rows::{self, Keys, RoomKey, RowKey, TimelineRow};
 use super::threads::ThreadKey;
+use crate::key_pool::{Ask, Seat};
 use crate::log_events;
 
 /// The row keys of an event-focused timeline are made in a key space of
@@ -84,14 +89,25 @@ pub enum FocusCommand {
         /// The timeline's number.
         focus: u64,
     },
+    /// Load older rows of an open focused timeline: [`PAGE`] events back
+    /// (`Timeline::paginate_backwards`), on a task of its own, as
+    /// `Command::Paginate` loads them for a room's live timeline. The rows
+    /// arrive as [`FocusEvent::Timeline`] diffs; the answer says how the
+    /// request ended, a timeline that is not open included.
+    Paginate {
+        /// The timeline's number.
+        focus: u64,
+        /// Answered when the page is loaded or the request failed.
+        done: oneshot::Sender<PageAnswer>,
+    },
 }
 
 /// What the actor tells the UI about focused timelines.
 #[derive(Debug)]
 pub enum FocusEvent {
-    /// A focused timeline's rows, oldest first, event rows only, and the
-    /// row of the event it is focused on once loaded. Sent when it opens
-    /// and whenever it changes.
+    /// A focused timeline's rows, oldest first, one for each of its items,
+    /// and the row of the event it is focused on once loaded. Sent when it
+    /// opens; the changes after it come as [`FocusEvent::Timeline`].
     Rows {
         /// The timeline's number.
         focus: u64,
@@ -106,10 +122,22 @@ pub enum FocusEvent {
         /// The timeline's number.
         focus: u64,
     },
+    /// A focused timeline's rows changed since its [`FocusEvent::Rows`]:
+    /// the diffs, in order, as `AccountEvent::Timeline` carries a room's.
+    Timeline {
+        /// The timeline's number.
+        focus: u64,
+        /// The changes, in order.
+        diffs: Vec<VectorDiff<TimelineRow>>,
+        /// The focused event's row after them, read again for each batch:
+        /// the SDK may clear and refill the rows under new keys.
+        target: Option<RowKey>,
+    },
 }
 
 /// An open focused timeline.
 struct Open {
+    timeline: Arc<Timeline>,
     forward: JoinHandle<()>,
 }
 
@@ -118,6 +146,8 @@ pub struct Focused {
     client: Client,
     keys: Keys,
     events: mpsc::UnboundedSender<AccountEvent>,
+    /// The account's seat in the key pool (D46).
+    seat: Option<Seat>,
     open: HashMap<u64, Open>,
     opened: u64,
 }
@@ -129,9 +159,18 @@ impl Focused {
             client,
             keys,
             events,
+            seat: None,
             open: HashMap::new(),
             opened: 0,
         }
+    }
+
+    /// Marks the focused timelines' rows from the account's seat in the
+    /// key pool (D46), and tells the pool's asker of their undecryptable
+    /// rows.
+    pub(crate) fn with_seat(mut self, seat: Option<Seat>) -> Self {
+        self.seat = seat;
+        self
     }
 
     /// Opens a focused timeline numbered `focus` on `event` of `room`, the
@@ -140,11 +179,9 @@ impl Focused {
     /// the first.
     pub async fn open(&mut self, room: RoomKey, focus: u64, event: Option<OwnedEventId>) {
         self.close(focus);
-        let sdk_room = self
-            .keys
-            .room_id(room)
-            .and_then(|id| self.client.get_room(&id));
-        let (Some(sdk_room), Some(target)) = (sdk_room, event) else {
+        let room_id = self.keys.room_id(room);
+        let sdk_room = room_id.as_ref().and_then(|id| self.client.get_room(id));
+        let (Some(room_id), Some(sdk_room), Some(target)) = (room_id, sdk_room, event) else {
             self.failed(focus, "target");
             return;
         };
@@ -172,25 +209,55 @@ impl Focused {
         let (items, stream) = timeline.subscribe().await;
         let forward = Forward {
             room,
+            room_id,
             focus,
             generation,
             target,
             keys: self.keys.clone(),
+            seat: self.seat.clone(),
             events: self.events.clone(),
         };
-        // The task holds the timeline, so it lives as long as the task.
-        let task = tokio::spawn(
-            async move {
-                let _timeline = timeline;
-                forward.run(items, stream).await;
-            }
-            .in_current_span(),
-        );
+        let task = tokio::spawn(forward.run(items, stream).in_current_span());
         tracing::info!(
             name: log_events::ACCOUNT_FOCUS_OPENED,
             context = u64::from(CONTEXT_EVENTS)
         );
-        self.open.insert(focus, Open { forward: task });
+        self.open.insert(
+            focus,
+            Open {
+                timeline,
+                forward: task,
+            },
+        );
+    }
+
+    /// Loads one page of older rows of focused timeline `focus` on a task
+    /// of its own, and answers how it went: a timeline that is not open,
+    /// and a failed request, answer [`PageAnswer::Failed`], logged by the
+    /// command's name alone. `busy` is held until it ends.
+    pub fn paginate(&self, focus: u64, done: oneshot::Sender<PageAnswer>, busy: BusyGuard) {
+        let Some(open) = self.open.get(&focus) else {
+            tracing::warn!(name: log_events::ACCOUNT_COMMAND_FAILED, command = "focus_paginate");
+            let _answered = done.send(PageAnswer::Failed);
+            return;
+        };
+        let timeline = Arc::clone(&open.timeline);
+        tokio::spawn(
+            async move {
+                let answer = if let Ok(reached_start) = timeline.paginate_backwards(PAGE).await {
+                    PageAnswer::Loaded { reached_start }
+                } else {
+                    tracing::warn!(
+                        name: log_events::ACCOUNT_COMMAND_FAILED,
+                        command = "focus_paginate"
+                    );
+                    PageAnswer::Failed
+                };
+                drop(busy);
+                let _answered = done.send(answer);
+            }
+            .in_current_span(),
+        );
     }
 
     /// Closes focused timeline `focus`, if it is open.
@@ -217,54 +284,155 @@ impl Focused {
 }
 
 /// The one writer of a focused timeline's rows: it keeps a mirror of the
-/// items and sends the event rows whole whenever they change.
+/// items and of the rows sent, and sends each batch of changes as diffs.
 struct Forward {
     room: RoomKey,
+    room_id: OwnedRoomId,
     focus: u64,
     generation: u64,
     target: OwnedEventId,
     keys: Keys,
+    /// The account's seat in the key pool (D46).
+    seat: Option<Seat>,
     events: mpsc::UnboundedSender<AccountEvent>,
 }
 
 impl Forward {
-    fn send(&self, mirror: &Vector<Arc<TimelineItem>>) -> bool {
-        let mut target = None;
-        let rows: Vec<TimelineRow> = mirror
+    /// Converts an item with what the key pool holds for it (D46), as the
+    /// room timeline's forwarder does.
+    fn convert(&self, item: &Arc<TimelineItem>) -> TimelineRow {
+        let mark = self
+            .seat
+            .as_ref()
+            .and_then(|seat| seat.mark(item.as_event()?.event_id()?));
+        rows::row(&self.keys, self.room, self.generation, item, mark)
+    }
+
+    /// Tells the pool's asker how an event stands in the account's own
+    /// client, as the room timeline's forwarder does: undecryptable, with
+    /// its Megolm session if it names one, or not (any longer). The asker
+    /// asks the core which undecryptable events the pool takes.
+    fn report(&self, item: &Arc<TimelineItem>) {
+        let Some(seat) = &self.seat else { return };
+        let Some(event) = item.as_event() else { return };
+        let Some(event_id) = event.event_id() else {
+            return;
+        };
+        let ask = match event.content().as_unable_to_decrypt() {
+            Some(encrypted) => Ask::Seen {
+                room: self.room_id.clone(),
+                event: event_id.to_owned(),
+                session: match encrypted {
+                    EncryptedMessage::MegolmV1AesSha2 { session_id, .. } => {
+                        Some(session_id.clone())
+                    }
+                    _ => None,
+                },
+                sender: event.sender().to_owned(),
+            },
+            None => Ask::Decrypted {
+                event: event_id.to_owned(),
+            },
+        };
+        let _sent = seat.asks().send(ask);
+    }
+
+    /// The row of the event the timeline is focused on, once loaded.
+    fn target_row(
+        &self,
+        mirror: &Vector<Arc<TimelineItem>>,
+        shown: &Vector<TimelineRow>,
+    ) -> Option<RowKey> {
+        mirror
             .iter()
-            .filter_map(|i| Some((i, i.as_event()?)))
-            .map(|(item, event)| {
-                let row = rows::row(&self.keys, self.room, self.generation, item, None);
-                if event.event_id() == Some(&*self.target) {
-                    target = Some(row.key);
-                }
-                row
-            })
-            .collect();
-        self.events
-            .send(AccountEvent::Focused(FocusEvent::Rows {
-                focus: self.focus,
-                rows,
-                target,
-            }))
-            .is_ok()
+            .zip(shown.iter())
+            .find(|(item, _)| item.as_event().and_then(|e| e.event_id()) == Some(&*self.target))
+            .map(|(_, row)| row.key)
+    }
+
+    fn send(&self, event: FocusEvent) -> bool {
+        self.events.send(AccountEvent::Focused(event)).is_ok()
+    }
+
+    /// Converts every item again and returns a `Set` for each row that
+    /// changed: after the key pool's results changed.
+    fn reconvert(
+        &self,
+        mirror: &Vector<Arc<TimelineItem>>,
+        shown: &mut Vector<TimelineRow>,
+    ) -> Vec<VectorDiff<TimelineRow>> {
+        let mut out = Vec::new();
+        for (index, item) in mirror.iter().enumerate() {
+            let row = self.convert(item);
+            if shown.get(index) != Some(&row) {
+                shown.set(index, row.clone());
+                out.push(VectorDiff::Set { index, value: row });
+            }
+        }
+        out
     }
 
     async fn run(
         self,
         items: Vector<Arc<TimelineItem>>,
-        mut stream: impl futures_util::Stream<Item = Vec<VectorDiff<Arc<TimelineItem>>>> + Unpin,
+        stream: impl futures_util::Stream<Item = Vec<VectorDiff<Arc<TimelineItem>>>>,
     ) {
         let mut mirror = items;
-        if !self.send(&mirror) {
+        let mut shown: Vector<TimelineRow> = mirror.iter().map(|i| self.convert(i)).collect();
+        for item in &mirror {
+            self.report(item);
+        }
+        let target = self.target_row(&mirror, &shown);
+        // What the key pool shows for the rows changes when another account
+        // of the profile decrypts one (D46).
+        let mut pool_changes = self.seat.as_ref().map(Seat::changes);
+        if !self.send(FocusEvent::Rows {
+            focus: self.focus,
+            rows: shown.iter().cloned().collect(),
+            target,
+        }) {
             return;
         }
-        while let Some(diffs) = stream.next().await {
-            for diff in diffs {
-                diff.apply(&mut mirror);
-            }
-            if !self.send(&mirror) {
-                return;
+        let mut stream = std::pin::pin!(stream);
+        loop {
+            tokio::select! {
+                diffs = stream.next() => {
+                    let Some(diffs) = diffs else { break };
+                    let mut out = Vec::with_capacity(diffs.len());
+                    for diff in diffs {
+                        for item in super::actor::diff_values(&diff) {
+                            self.report(item);
+                        }
+                        let rows = diff.clone().map(|item| self.convert(&item));
+                        diff.apply(&mut mirror);
+                        rows.clone().apply(&mut shown);
+                        out.push(rows);
+                    }
+                    let target = self.target_row(&mirror, &shown);
+                    let event = FocusEvent::Timeline { focus: self.focus, diffs: out, target };
+                    if !self.send(event) {
+                        break;
+                    }
+                }
+                change = super::actor::next_change(&mut pool_changes) => {
+                    match change {
+                        Ok(room) if room != self.room_id => continue,
+                        Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                        Err(broadcast::error::RecvError::Closed) => {
+                            pool_changes = None;
+                            continue;
+                        }
+                    }
+                    let out = self.reconvert(&mirror, &mut shown);
+                    if out.is_empty() {
+                        continue;
+                    }
+                    let target = self.target_row(&mirror, &shown);
+                    let event = FocusEvent::Timeline { focus: self.focus, diffs: out, target };
+                    if !self.send(event) {
+                        break;
+                    }
+                }
             }
         }
     }

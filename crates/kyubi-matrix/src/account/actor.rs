@@ -108,6 +108,14 @@ pub enum Command {
         /// The claims of the modules active for the room.
         claims: TimelineClaims,
     },
+    /// Close a room's live timeline, which no panel shows any more: its
+    /// rows stop, and the room leaves the account's room subscriptions
+    /// (`subscribe_rooms`). Opened again, it is built anew, its rows under
+    /// new keys. A room whose timeline is not open is left as it is.
+    CloseTimeline {
+        /// The room.
+        room: RoomKey,
+    },
     /// Load older rows of a room's open timeline: [`PAGE`] events back
     /// (`Timeline::paginate_backwards`), on a task of its own so the
     /// commands after it are not held up. The rows arrive as ordinary
@@ -1283,7 +1291,8 @@ pub async fn start_prepared(
     .with_seat(seat.clone());
     let pins = Pins::new(client.clone(), keys.clone(), events.clone());
     let members = Members::new(client.clone(), keys.clone(), events.clone(), busy.clone());
-    let focused = Focused::new(client.clone(), keys.clone(), events.clone());
+    let focused =
+        Focused::new(client.clone(), keys.clone(), events.clone()).with_seat(seat.clone());
     let receipts = Receipts::new(client.clone(), acct, options.room_settings.clone());
     let send_checks = SendChecks::new(acct, options.room_settings.clone());
     tokio::spawn(
@@ -1294,6 +1303,7 @@ pub async fn start_prepared(
             busy,
             events,
             timelines: HashMap::new(),
+            closed: HashMap::new(),
             tasks,
             session_task,
             state,
@@ -1362,6 +1372,9 @@ struct Actor {
     busy: Busy,
     events: mpsc::UnboundedSender<AccountEvent>,
     timelines: HashMap<RoomKey, OpenTimeline>,
+    /// The generation each closed timeline's next opening builds its row
+    /// keys with, so its rows never take the keys of the rows it had.
+    closed: HashMap<RoomKey, u64>,
     tasks: Vec<JoinHandle<()>>,
     /// The task that follows the client's session changes: it writes
     /// refreshed tokens and reports rejected ones.
@@ -1536,6 +1549,10 @@ async fn serve(mut actor: Actor) {
             Command::OpenTimeline { room, claims } => {
                 let _busy = actor.busy.raise();
                 actor.open_timeline(room, claims).await;
+            }
+            Command::CloseTimeline { room } => {
+                let _busy = actor.busy.raise();
+                actor.close_timeline(room).await;
             }
             Command::Paginate { room, done } => actor.paginate(room, done),
             Command::SendText {
@@ -1958,6 +1975,9 @@ async fn serve(mut actor: Actor) {
                 actor.focused.open(room, focus, event).await;
             }
             Command::Focus(FocusCommand::Close { focus }) => actor.focused.close(focus),
+            Command::Focus(FocusCommand::Paginate { focus, done }) => {
+                actor.focused.paginate(focus, done, actor.busy.raise());
+            }
             Command::Members(command) => actor.members.command(command),
             Command::RenameDevice(command) => {
                 let _busy = actor.busy.raise();
@@ -2537,15 +2557,21 @@ impl Actor {
     /// the new task's first diff is a reset (Q47: what a rebuild costs, and
     /// keeping the scroll anchor, are open).
     async fn open_timeline(&mut self, room: RoomKey, claims: TimelineClaims) {
-        let mut generation = 0;
+        // A timeline closed before continues its generations.
+        let mut generation = self.closed.get(&room).copied().unwrap_or(0);
+        let mut rebuilt = false;
         if let Some(open) = self.timelines.get(&room) {
             if open.claims.same(&claims) {
                 let _asked = open.resend.send(());
                 return;
             }
             generation = open.generation + 1;
+            rebuilt = true;
             open.forward.abort();
             self.timelines.remove(&room);
+            // Kept until the new timeline is in, so a build that fails
+            // leaves the next opening this generation.
+            self.closed.insert(room, generation);
             tracing::info!(name: log_events::ACCOUNT_TIMELINE_REBUILT, generation);
         }
         let Some(room_id) = self.keys.room_id(room) else {
@@ -2591,7 +2617,7 @@ impl Actor {
         self.tasks.push(task);
         // Fill the first screen from the event cache or the server.
         let _filled = timeline.paginate_backwards(FIRST_SCREEN).await;
-        let new_room = generation == 0;
+        self.closed.remove(&room);
         self.timelines.insert(
             room,
             OpenTimeline {
@@ -2602,9 +2628,25 @@ impl Actor {
                 forward,
             },
         );
-        if new_room {
+        // A rebuilt timeline's room is subscribed already.
+        if !rebuilt {
             self.subscribe_rooms().await;
         }
+    }
+
+    /// Closes `room`'s live timeline: its forwarding task ends, the room
+    /// leaves the room subscriptions, and its next opening builds its rows
+    /// under the next generation's keys. An answer to a page request in
+    /// flight still reaches the UI, which no longer waits for it.
+    async fn close_timeline(&mut self, room: RoomKey) {
+        let Some(open) = self.timelines.remove(&room) else {
+            return;
+        };
+        open.forward.abort();
+        let generation = open.generation + 1;
+        self.closed.insert(room, generation);
+        tracing::info!(name: log_events::ACCOUNT_TIMELINE_CLOSED, generation);
+        self.subscribe_rooms().await;
     }
 
     /// Loads one page of older rows of `room`'s open timeline on a task of
