@@ -39,6 +39,13 @@
 //! which may hold a Matrix identifier: the link itself is drawn as text
 //! with no role or label, as the source panel's JSON is.
 //!
+//! `link::OpenUri` takes a `matrix:` URI as its argument, as the operating
+//! system would hand one over (TODO.md, "Matrix links in the shell": the
+//! hand-over itself waits for the single-instance lock). The text is read
+//! with the core's `MatrixUri::parse` (ID-9) and goes to the focused
+//! timeline's account as a link in a message would, never confirmed: its
+//! `action` changes nothing (LA-10), so a join or a new chat asks first.
+//!
 //! The way back: `timeline::CopyPermalink` (`shift-y`) copies the selected
 //! row's `matrix.to` permalink, which the panel's account writes through
 //! the core (`kyubi_matrix::account::links::permalink`, ID-13, ID-14). The
@@ -59,8 +66,14 @@ use super::{PanelKind, Workspace};
 use crate::settings::SettingsGlobal;
 use crate::snapshot::LinkAskSnap;
 
-/// The answers to a link's question.
+/// The answers to a link's question, `matrix:` URIs given as text, and
+/// permalinks.
 pub mod actions {
+    #![expect(
+        clippy::unsafe_derive_deserialize,
+        reason = "the unsafe is in the impls gpui's Action derive generates; the argument struct holds a string"
+    )]
+
     gpui::actions!(
         link,
         [
@@ -84,6 +97,19 @@ pub mod actions {
             CopyPermalink,
         ]
     );
+
+    /// Open a `matrix:` URI given as text in the focused timeline's account,
+    /// as a link in a message opens: a joined room opens, and a join or a
+    /// new chat asks first, whatever the URI's `action` says. What the
+    /// operating system's hand-over of a URI is to dispatch.
+    #[derive(
+        Clone, PartialEq, Eq, Debug, serde::Deserialize, schemars::JsonSchema, gpui::Action,
+    )]
+    #[action(namespace = link)]
+    pub struct OpenUri {
+        /// The URI, such as `matrix:roomid/room:example.org`.
+        pub uri: String,
+    }
 }
 
 /// What the status line says of a link refused because a question waits
@@ -332,6 +358,29 @@ impl Workspace {
             self.data_revision += 1;
             cx.notify();
         }
+    }
+
+    /// `link::OpenUri`: reads `uri` with the core's parser and sends it to
+    /// the focused timeline's account, unconfirmed, as a link in a message
+    /// is sent.
+    pub(super) fn open_uri(&mut self, uri: &str, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let focused = self.layout.focused_panel();
+        let PanelKind::Timeline(account, _) = self.panel_kind(focused) else {
+            self.status = Some("Refused: open a matrix: URI from a room's timeline".into());
+            cx.notify();
+            return;
+        };
+        if MatrixUri::parse(uri).is_err() {
+            self.status = Some("Refused: not a matrix: URI".into());
+            cx.notify();
+            return;
+        }
+        if self.link_asking(focused.raw()) {
+            self.status = Some(LINK_WAITS.into());
+            cx.notify();
+            return;
+        }
+        self.send_link(focused.raw(), account, uri.to_owned(), false, window, cx);
     }
 
     /// `timeline::CopyPermalink`: asks the focused timeline's account for

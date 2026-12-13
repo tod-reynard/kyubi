@@ -242,6 +242,10 @@ struct PanelState {
     /// The member the panel asks about starting a direct chat with, while
     /// the question waits.
     chat: Option<UserKey>,
+    /// Whether a direct chat the user agreed to is being created: until
+    /// the account answers, the panel neither asks again nor starts
+    /// another, so one answer creates one room.
+    starting: bool,
 }
 
 impl Default for PanelState {
@@ -252,9 +256,13 @@ impl Default for PanelState {
             shown: Vec::new(),
             scroll: UniformListScrollHandle::new(),
             chat: None,
+            starting: false,
         }
     }
 }
+
+/// What the status line says while a direct chat is being created.
+const CHAT_STARTING: &str = "Refused: a direct chat is being started from this panel";
 
 /// A members panel's filter field.
 struct Filter {
@@ -828,6 +836,11 @@ impl Workspace {
             cx.notify();
             return;
         }
+        if self.member_chat_starting(panel.raw()) {
+            self.status = Some(CHAT_STARTING.into());
+            cx.notify();
+            return;
+        }
         let Some(member) = self.selected_member(panel.raw()).map(|m| m.user) else {
             self.status = Some("Refused: no member selected".into());
             cx.notify();
@@ -878,6 +891,10 @@ impl Workspace {
             self.status = Some(super::link_opener::LINK_WAITS.into());
             return;
         }
+        if state.starting {
+            self.status = Some(CHAT_STARTING.into());
+            return;
+        }
         state.chat = Some(member);
         self.status = None;
         self.data_revision += 1;
@@ -891,16 +908,22 @@ impl Workspace {
             .is_some_and(|s| s.chat.is_some())
     }
 
+    /// Whether members panel `panel` waits for the account to create a
+    /// direct chat the user agreed to.
+    fn member_chat_starting(&self, panel: u64) -> bool {
+        self.members.panels.get(&panel).is_some_and(|s| s.starting)
+    }
+
     /// The focused members panel's question, taken from it, with the
-    /// panel's account.
-    fn take_member_chat(&mut self) -> Option<(usize, UserKey)> {
+    /// panel and its account.
+    fn take_member_chat(&mut self) -> Option<(u64, usize, UserKey)> {
         let panel = self.layout.focused_panel();
         let PanelKind::Members(account, _) = self.panel_kind(panel) else {
             return None;
         };
         let member = self.members.panels.get_mut(&panel.raw())?.chat.take()?;
         self.data_revision += 1;
-        Some((account, member))
+        Some((panel.raw(), account, member))
     }
 
     /// `room::StartDm`: answers the focused members panel's question yes.
@@ -908,7 +931,7 @@ impl Workspace {
     /// confirmed, and the room the actor answers opens where the layout
     /// core's open rules place it.
     pub(super) fn start_member_dm(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let Some((account, member)) = self.take_member_chat() else {
+        let Some((panel, account, member)) = self.take_member_chat() else {
             self.status = Some("Refused: no direct chat is offered here".into());
             cx.notify();
             return;
@@ -926,11 +949,17 @@ impl Workspace {
             cx.notify();
             return;
         }
+        if let Some(state) = self.members.panels.get_mut(&panel) {
+            state.starting = true;
+        }
         self.status = Some("Starting the direct chat".into());
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await;
             let _updated = this.update_in(cx, |this, window, cx| {
+                if let Some(state) = this.members.panels.get_mut(&panel) {
+                    state.starting = false;
+                }
                 match outcome {
                     Ok(Ok(room)) => {
                         this.status = None;

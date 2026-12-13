@@ -17,7 +17,7 @@ use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::members::{
-    ChatError, Member, MembersCommand, MembersEvent, Membership, Power, Role,
+    ChatError, ChatOutcome, Member, MembersCommand, MembersEvent, Membership, Power, Role,
 };
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
 use kyubi_matrix::storage::AcctId;
@@ -487,6 +487,102 @@ fn a_member_without_a_direct_room_is_offered_one_and_it_starts_on_yes(cx: &mut T
         status(cx).is_some_and(|s| s.starts_with("Refused")),
         "no question, nothing to start"
     );
+}
+
+/// A held answer to a confirmed chat.
+type Answer = Box<dyn FnOnce(ChatOutcome) + Send>;
+
+/// An actor with no direct room for any member that holds the answer to a
+/// confirmed chat until the test gives it, counting the chats it was
+/// asked to start.
+struct Slow {
+    acct: AcctId,
+    held: Arc<Mutex<Option<Answer>>>,
+    started: Arc<Mutex<usize>>,
+}
+
+impl AccountHandle for Slow {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        match command {
+            Command::Members(MembersCommand::OpenChat { done, .. }) => {
+                let _answered = done.send(Err(ChatError::NoChat));
+            }
+            Command::Members(MembersCommand::StartChat { done, .. }) => {
+                if let Ok(mut started) = self.started.lock() {
+                    *started += 1;
+                }
+                if let Ok(mut held) = self.held.lock() {
+                    *held = Some(Box::new(move |outcome| {
+                        let _answered = done.send(outcome);
+                    }));
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// While the account creates a direct chat the user agreed to, the panel
+/// asks no new question and starts no second chat: one yes creates one
+/// room. The room opens once the account answers.
+#[gpui::test]
+fn a_chat_being_started_blocks_a_second_one(cx: &mut TestAppContext) {
+    let held = Arc::new(Mutex::new(None));
+    let started = Arc::new(Mutex::new(0));
+    let handle: Arc<dyn AccountHandle> = Arc::new(Slow {
+        acct: AcctId::new_random(),
+        held: Arc::clone(&held),
+        started: Arc::clone(&started),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    open_with(
+        &workspace,
+        cx,
+        vec![member(
+            41,
+            Some("Ann"),
+            Membership::Joined,
+            Power::Level(0),
+            Role::User,
+        )],
+    );
+    cx.dispatch_action(members::SelectNext);
+    cx.run_until_parked();
+    cx.dispatch_action(members::OpenChat);
+    cx.run_until_parked();
+    cx.dispatch_action(members::StartDm);
+    cx.run_until_parked();
+    assert_eq!(*started.lock().unwrap(), 1);
+
+    cx.dispatch_action(members::OpenChat);
+    cx.run_until_parked();
+    assert_eq!(chat_asked(&workspace, cx), None, "no second question");
+    let status = cx.update(|_, cx| workspace.read(cx).status.as_ref().map(ToString::to_string));
+    assert!(
+        status.is_some_and(|s| s.starts_with("Refused: a direct chat is being started")),
+        "the panel waits for the first chat"
+    );
+    cx.dispatch_action(members::StartDm);
+    cx.run_until_parked();
+    assert_eq!(*started.lock().unwrap(), 1, "one chat started");
+
+    let answer = held.lock().unwrap().take().expect("the held answer");
+    answer(Ok(RoomKey(9)));
+    cx.run_until_parked();
+    let focused = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        ws.panel_kind(ws.layout.focused_panel())
+    });
+    assert_eq!(focused, PanelKind::Timeline(0, RoomKey(9)));
 }
 
 /// `members::Select`, which a member's accessibility Click dispatches,

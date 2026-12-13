@@ -485,3 +485,44 @@ fn the_selected_rows_permalink_is_copied(cx: &mut TestAppContext) {
         "the snapshot never holds the link"
     );
 }
+
+/// `link::OpenUri`, what the operating system's hand-over is to dispatch:
+/// a `matrix:` URI given as text goes to the focused timeline's account
+/// unconfirmed, so `action=join` asks before it joins (LA-10); text the
+/// core's parser refuses is refused and sends nothing.
+#[gpui::test]
+fn a_matrix_uri_given_as_text_asks_before_it_joins(cx: &mut TestAppContext) {
+    let seen = Arc::new(Mutex::new(Seen::default()));
+    let acct = AcctId::new_random();
+    settings(cx, "uri", acct, NetworkPolicy::Direct, false);
+    let handle: Arc<dyn AccountHandle> = Arc::new(Joining {
+        acct,
+        seen: Arc::clone(&seen),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+
+    cx.dispatch_action(link::OpenUri {
+        uri: "https://example.org/not-matrix".to_owned(),
+    });
+    cx.run_until_parked();
+    assert!(
+        status(&workspace, cx).is_some_and(|s| s.starts_with("Refused")),
+        "not a matrix: URI"
+    );
+    assert!(seen.lock().unwrap().confirmed.is_empty(), "nothing sent");
+
+    cx.dispatch_action(link::OpenUri {
+        uri: "matrix:roomid/elsewhere:example.org?action=join&via=example.org".to_owned(),
+    });
+    cx.run_until_parked();
+    assert_eq!(asked(&workspace, cx), Some(("join", false)));
+    assert_eq!(
+        seen.lock().unwrap().confirmed.clone(),
+        [false],
+        "sent unconfirmed, whatever its action says"
+    );
+}

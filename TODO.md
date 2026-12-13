@@ -910,18 +910,23 @@ What M6 built is under Done. What is left of the rules in
     filed, and 13A added no rule); a T1b step (R17-A);
   - a `matrix:` URI that the operating system hands over is read with
     `MatrixUri::parse`, and its `action` asks the user before a join or
-    a new chat. Not built (checked 2026-12-13, M6 13A). The in-app half
-    would reuse the link path (`LinkCommand::Open`, which reads a
-    `matrix:` URI through `parse_link`; LA-10 already makes `action`
-    change nothing, so a join or a chat still asks). Two things it needs
-    are not there: a running instance to hand the URI to, since the
-    operating system starts a new process for each URI and two processes
-    must never sync one account (the item "kyubi's single-instance lock
-    on `<data>`", neither designed nor built); and which account opens a
-    URI that arrives with no panel of its own (D11 names the focused
-    panel's account for actions; whether a handed-over URI is such an
-    action, and what happens with no timeline focused, is an unconfirmed
-    reading, recorded here and not built). No handler is registered:
+    a new chat. Built 2026-12-13 for the in-app half (M6 13A):
+    `link::OpenUri { uri }` reads the text with `MatrixUri::parse` and
+    sends it to the focused timeline's account unconfirmed, through the
+    link path (`LinkCommand::Open`), so a joined room opens and a join
+    or a new chat asks first whatever the URI's `action` says (LA-10);
+    without a focused timeline, or for text the parser refuses, it is
+    refused. It has no binding, since it takes its URI as an argument
+    (`drift_tests.rs` lists it); `kyubi-ctl do` reaches it. Test:
+    `kyubi-ui`'s
+    `workspace::view_tests::links::a_matrix_uri_given_as_text_asks_before_it_joins`,
+    first run in CI. Left: the hand-over itself. The operating system
+    starts a new process for each URI, and two processes must never sync
+    one account, so the URI needs a running instance to go to (the item
+    "kyubi's single-instance lock on `<data>`", neither designed nor
+    built). Which account opens a URI that arrives while no timeline is
+    focused, or before any panel has focus at startup, is an unconfirmed
+    reading, recorded here and not built. No handler is registered:
     per-platform registration (a Windows `URL Protocol` key, a Linux
     `x-scheme-handler/matrix` desktop entry, a macOS `CFBundleURLTypes`
     entry) belongs in packaging, which the repository does not have yet,
@@ -4573,10 +4578,20 @@ What is left:
     (mock server: one `createRoom`, `is_direct`, inviting the member)
     and `kyubi-ui`'s
     `workspace::view_tests::members::a_member_without_a_direct_room_is_offered_one_and_it_starts_on_yes`;
-    compiled under `just quick`, first run in CI. Left: a member who is
+    compiled under `just quick`, first run in CI. While the account
+    creates the room the panel asks no new question and starts no second
+    chat, so one yes creates one room (the view test
+    `a_chat_being_started_blocks_a_second_one`). Left: a member who is
     another local account is asked about and started like any other
-    ([Q239](docs/open-questions.md#for-the-user) covers this path too).
-    `v` and `s` (open right, below) are not bound in the members view.
+    ([Q239](docs/open-questions.md#for-the-user) covers this path too);
+    the account's own member, whom the list includes, is offered a chat
+    with itself, and refusing that is a decision over plain data for the
+    core (inputs: whether the member is the account; wanted: no question
+    and no `Chat` for it), not a shell rule; and `reporting::ReportUser`
+    opens its dialog even while the question waits (the question's keys
+    are then out of reach until the report closes), since the report
+    dialog's code does not read the question. `v` and `s` (open right,
+    below) are not bound in the members view.
 
   - A live `uniform_list`. Built 2026-12-07 (M6 R7-C):
     `MembersCommand::Open` makes the actor follow the room: room event
