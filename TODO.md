@@ -5076,7 +5076,8 @@ What is left:
       `key_verification::party` (KV-13) answers this for verification
       only, and the list it reads waits on
       [Q258](docs/open-questions.md#for-the-user); whether the dialog
-      then asks before sending is the owner's. The space browser's and
+      then asks before sending is the owner's
+      ([Q312](docs/open-questions.md#for-the-user)). The space browser's and
       thread panels' markers; and R18-A.
 
 - [ ] An open that leaves focus where it is, for a panel the app opens
