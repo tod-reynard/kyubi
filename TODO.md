@@ -1438,82 +1438,6 @@ What M6 built is under Done. What is left of the rules in
   Done when each is decided and, where it changes the core, re-proved
   with a ledger entry.
 
-- [ ] The navigator's lists from the core.
-  [verification.md §14](docs/verification.md#14-room-list) is rewritten
-  for the navigator and `kyubi_core::room_list` is verified (2026-12-04,
-  RL-7, RL-8, RL-10 to RL-15), tested from
-  `kyubi-matrix/tests/room_list.rs`. Built 2026-12-05: the actor's
-  `tab_filter` is one closure that converts each room to `RoomFacts`
-  (its key from `Keys`, `left` when the SDK says `Left` or `Banned`, as
-  its non-left filter reads it, `is_space` from the room) and asks
-  `tab_lists` with the `SpaceFilter`s converted to `SpaceList`s
-  (`top_level` is `level == 0`) when the tab or the space graph changes;
-  `kyubi-ui`'s `Workspace::nav_tabs` asks `nav_tabs` over the browsed
-  account's space keys. Also built 2026-12-05: when the browsed
-  account's spaces change, `kyubi-ui`'s `workspace/nav_tab.rs` asks the
-  core's `kept_tab_after` (RL-16) with the tab browsed, the kinds of the
-  batch's changes and the spaces once the batch is applied, and browses
-  the pinned tab when the answer names it. matrix-sdk-ui 0.20.0 replaces
-  the joined spaces with a `clear` and an `append` under one lock
-  (`spaces/mod.rs`, `update_space_state_if_needed`), and its batched
-  stream can be polled between the two; the core answers a batch that
-  ends in a clear with `Wait`, so the navigator keeps its tab while the
-  spaces are briefly empty. Tests: `kyubi-matrix`'s `room_list::rl16_`
-  and `kyubi-ui`'s `nav_tab::tests`. Left:
-  - between the two batches the tab strip, which draws `nav_tabs` of the
-    mirrored list, shows the pinned tab alone for a frame while the
-    navigator stays on its space's tab. Specified 2026-12-07 by the
-    verus-specifier as `kyubi_core::room_list::strip_after`
-    ([verification.md §14](docs/verification.md#14-room-list), RL-20),
-    in the frozen-spec commit "Freeze the spec of the tab strip over
-    batches (RL-20)": from the kinds of a batch it answers `Hold` (the
-    strip goes on showing the spaces it showed) exactly when
-    `kept_tab_after` answers `Wait`, and `Show` (the strip shows the
-    account's spaces as they are) otherwise. Nothing of RL-16 changed,
-    and `nav_tab.rs` builds as it was.
-
-    Proved 2026-12-07 by the verus-prover:
-    `lemma_rl20_a_cleared_list_would_show_the_pinned_tab_alone`, with
-    one assertion, and `strip_after` and the other two lemmas
-    (`lemma_rl20_the_tab_browsed_is_on_the_strip`,
-    `lemma_rl20_the_strip_holds_through_a_split_replacement`) confirmed
-    as committed (ledger entry "Room list (the tab strip over batches)",
-    verified; the gate gave 3,168 verified, 0 errors).
-
-    Built in the shell on 2026-12-07 (M6 R5-B): each `AccountModel`
-    keeps the spaces its strip shows (`strip`, key and name) beside its
-    mirror `spaces`, both empty at first, and `AccountModel::apply`
-    steps it on every batch of that account's spaces, browsed or not: on
-    `Show` it takes the mirror as the batch left it, on `Hold` it keeps
-    what it has. `Workspace::nav_tabs` (and so `step_tab`, `select.rs`
-    and `space_browser.rs`), the navigator's snapshot (`tabs` and their
-    names) and the drawn strip read `strip`; `tab_to_browse` still
-    passes the mirror to `kept_tab_after`. The view test
-    `workspace::view_tests::the_tab_strip_holds_through_a_replacement_in_two_batches`
-    feeds a clear and an append in two batches through
-    `AccountModel::apply` and `spaces_changed` and checks the snapshot's
-    `tabs` (keys, names, selection) between and after them; it and
-    `kyubi-matrix`'s `room_list::rl20_` tests are first run by CI.
-
-  - a check of the live navigator through `kyubi-ctl` (the item "A space
-    left other than from a space browser" under "Spaces: the rest of the
-    module"). Built 2026-12-13 (M6 R6-C): the T1b step
-    `space_left_elsewhere` in
-    `gui::two_accounts_send_read_and_pool_keys_in_their_own_panels`
-    browses account 2 on its `team` tab, has `kyubi-b` leave `team` from
-    another device (`kyubi-ctl peer kyubi-b leave team`, a verb added
-    for it, which logs that device out as `join` does), and waits until
-    the navigator browses the pinned tab, the only one left, listing
-    `planning`. Compiled under `just quick`; CI's GUI jobs are its first
-    run, so this stays open until one passes.
-
-  Not planned until decided: the all-accounts rail item of
-  [D38](docs/architecture.md#decision-records), proposed, with the
-  coverage and per-account counts of RL-1 and RL-3 and the space union
-  of RL-6, which section 14 lists as waiting; and unread counts on room
-  entries, which `RoomEntry` does not carry. Done when the tab strip
-  holds through a replacement and the live check passes.
-
 - [ ] Profiles hold accounts ([D37](docs/architecture.md#decision-records)):
   a core property that the layout's `transfer` and `open` never carry an
   account's panel into a window of another profile. Built (M3,
@@ -3409,8 +3333,9 @@ What is left:
     `gui::two_accounts_send_read_and_pool_keys_in_their_own_panels` over
     a seeded public subspace `projects` of `team`, with its public room
     `roadmap`, which no kyubi user joins (`right` lists `roadmap` right
-    under it at depth 1, `left` hides it). Both compiled under
-    `just quick`; CI is their first run.
+    under it at depth 1, `left` hides it). Done 2026-12-13: both passed
+    on Linux and Windows in CI run 49087813935 on `ci/t6c` (tip
+    `6e68bc14`, landed as `ca000db6`). Nothing of this part is left.
   - Each row's "whether each local account has joined". Built
     2026-12-05: each local account's actor reports its joined rooms from
     its local room list (`Command::JoinedRooms`, no request, D11), asked
@@ -3456,7 +3381,9 @@ What is left:
       `spaces::a_browser_opened_again_pages_from_the_start` (mock
       server: after the last page, the first page is requested again
       without a token and the rows are replaced). The UI half has no
-      view test yet (below);
+      view test; the T1b step `offer_and_picker` (below) shows the
+      browser listing the added room after the add, passing in CI since
+      2026-12-13;
     - a `kyubi-ui` view test of the offer and the picker, and a T1b
       check through `kyubi-ctl`. The harness of
       `kyubi-ui/src/workspace/view_tests.rs` builds the rows and
@@ -3474,8 +3401,9 @@ What is left:
       `shift-d` and `y` remove it again). It reads nothing of
       `m.space.parent` (Q146) and does not ask the parent option of
       RL-21 and RL-22, which the shell still does not call
-      ([Q285](docs/open-questions.md#for-the-user)). Compiled under
-      `just quick`; CI is their first run.
+      ([Q285](docs/open-questions.md#for-the-user)). Done 2026-12-13:
+      both passed on Linux and Windows in CI run 49087813935 on `ci/t6c`
+      (tip `6e68bc14`, landed as `ca000db6`).
   - The browser's context menu into the settings editor at the (account,
     space) scope: not in the M6 brief; the editor's space scope is not
     built either.
@@ -3490,9 +3418,11 @@ What is left:
     navigator at the leave because the tabs could not be trusted, is no
     longer needed for that and can go. Left: a T1b check through
     `kyubi-ctl` that a space left from another client moves the
-    navigator to the pinned tab. Done when that check passes. Built
-    2026-12-13 (M6 R6-C): the T1b step `space_left_elsewhere` (the item
-    "The navigator's lists from the core"), first run by CI.
+    navigator to the pinned tab. Done when that check passes. Done
+    2026-12-13: the T1b step `space_left_elsewhere` (M6 R6-C) passed on
+    Linux and Windows in CI run 49087813935 on `ci/t6c` (tip `6e68bc14`,
+    landed as `ca000db6`). Left: removing `leave_nav_tab`, which
+    `space_browser.rs` still calls after a leave from the browser.
   - The space list view and `FilterBy`, `ClearFilter`, `NextSpace`,
     `PrevSpace`: not planned. The owner accepted D59 on 2026-12-04
     ([Q132](docs/open-questions.md#for-the-user)): the navigator's space
@@ -4054,80 +3984,6 @@ What is left:
       `mb8_the_designs_cases`. Checked 2026-12-13 against the proved
       body and against the frozen spec's stub, in a scratch crate on
       `kyubi-core` alone: it passes on the one and fails on the other.
-
-- [ ] Reporting: the rest of the module
-  ([Reporting](docs/features-and-mscs.md#reporting)). Built 2026-12-03:
-  `kyubi-feature-reporting` (gate `Tiered` on v1.1, flag,
-  `reporting::ReportRoom`, `ReportEvent` and `ReportUser` with bindings
-  `space r r`, `space r e` and `space r u`), the actor's
-  `kyubi_matrix::account::reporting` (room and event reports through the
-  SDK, user reports as ruma's `report_user`, ruma choosing the stable or
-  unstable path, `M_UNRECOGNIZED` refreshing the server facts), the
-  report dialog in the timeline panel
-  (`kyubi-ui/src/workspace/reporting.rs`), and egress inventory row 43,
-  with mock-server tests and a T1a test. Done when each item below is
-  built with its test, or recorded as not planned. Left:
-  - Reporting a pooled row asks first
-    ([D56](docs/architecture.md#decision-records)). Built 2026-12-04:
-    the panel asks before it opens the report dialog, and the actor asks
-    the core's `needs_confirmation` (KS-24) again. Tested 2026-12-07 (M6
-    R1-C):
-    `workspace::view_tests::pin_unpin_and_report_on_a_pooled_row_ask_first`
-    (the report of a pooled row asks before its dialog opens, and the
-    report sent from the dialog carries the confirmation). Compiled
-    under `just quick`; CI's test job is its first run.
-  - Reporting from a member list, and reporting a room the account has
-    not joined from a room directory entry. Built 2026-12-07 (M6 S6a,
-    the owner's decision of 2026-12-06 that M6 builds a member list
-    view): `reporting::ReportUser` in the members view (`space r u` in
-    `Members && !Input`, palette `Timeline || Members`) opens the report
-    dialog in the members panel for its selected member
-    (`kyubi.panel.members.<p>.report`, the model's `report`), and the
-    actor reports the member by its interned key
-    (`reporting::Subject::Member`, the user ID from the interner;
-    `ReportError::NoSuchMember` for a key it never made). Tests:
-    `kyubi-matrix`'s `reporting::a_member_is_reported_by_key`,
-    `kyubi-ui`'s
-    `workspace::view_tests::the_members_view_lists_the_room_and_reports_a_member`
-    and `kyubi-feature-reporting`'s module test (the binding); the
-    members view itself is the item "The members view" below. Left: a
-    T1b step that reports a member through `kyubi-ctl`. Built 2026-12-13
-    (M6 R6-C): the T1b step `report_from_timeline_and_members` in
-    `gui::two_accounts_send_read_and_pool_keys_in_their_own_panels`:
-    `peer-a` invites `kyubi-a` to the seeded `hall` (`peer-a` and
-    `peer-b`, a moderator at level 50), `timeline::OpenMembers` lists it
-    with the account once and the moderator, and `space r u` on another
-    member opens the members view's report dialog for that member; the
-    homeserver takes the report (the first `account.report_*` record
-    after it is `account.report_sent`). Compiled under `just quick`; CI
-    is its first run. Built 2026-12-06 (M6 S5c): `reporting::ReportRoom`
-    in the navigator, which is the room list in this build (`space r r`
-    in `Navigator && !Input`), reports the selected room through the
-    browsed account, an invited room included since the navigator lists
-    invites (Q137); the dialog is the navigator's
-    (`kyubi.panel.navigator.<p>.report`, the snapshot's `report`).
-    Tests: `kyubi-ui`'s
-    `workspace::view_tests::the_navigator_reports_its_selected_room`,
-    `kyubi-feature-reporting`'s module test (the binding), and the T1b
-    step `report_from_navigator` in
-    `gui::two_accounts_send_read_and_pool_keys_in_their_own_panels`.
-  - Whether `features.reporting` may be turned off at all was
-    [Q151](docs/open-questions.md#for-the-user) (2026-12-06), answered
-    by the owner the same day: the flag stays an ordinary module flag,
-    as built (on by default, merge kind `replace`, so a user or a space
-    layer can turn it off). Nothing is left of it.
-  - A T1b test that reports from a timeline panel through `kyubi-ctl`
-    (the navigator's is built, above). The dialog's view test is built
-    (2026-12-06, M6 S5a):
-    `workspace::view_tests::the_report_dialog_sends_through_the_panels_account`
-    (the reason sent through the panel's account, the notice, the dialog
-    closed; a cancelled one sends nothing). Built 2026-12-13 (M6 R6-C):
-    in the same step `report_from_timeline_and_members`, `space r e` on
-    `peer-a`'s row in account 1's `hall` timeline opens the timeline's
-    report dialog for that row, and the homeserver takes the report.
-    `report_from_navigator` now also waits for the first report outcome
-    after its own report, so an earlier report's outcome answers for
-    none of them. Compiled under `just quick`; CI is its first run.
 
 - [ ] The polls module, what is left after 2026-12-06
   ([features-and-mscs.md](docs/features-and-mscs.md#limits-of-the-module-path),
@@ -6037,8 +5893,8 @@ choices as `D`-records.
       withdrawn as superseded by D38, and RL-1, RL-3 and RL-6 wait for
       the proposed all-accounts view. Evidence: the ledger entry "Room
       list" and the tests `room_list::` in `kyubi-matrix`. The shell's
-      calls are the open item "The navigator's lists from the core"
-      under Verified core, and whether invited rooms are listed is
+      calls are the item "The navigator's lists from the core", done
+      since 2026-12-13, and whether invited rooms are listed is
       [Q137](docs/open-questions.md#for-the-user).
 
 - [x] Room-scope settings lookups through the account actor (M6,
@@ -7869,3 +7725,172 @@ choices as `D`-records.
       type-checked by clippy and first run by CI. Restarting the actor
       on a change is the open item "A changed `encryption.receive_from`
       restarts the account's actor".
+
+- [x] The navigator's lists from the core.
+  [verification.md §14](docs/verification.md#14-room-list) is rewritten
+  for the navigator and `kyubi_core::room_list` is verified (2026-12-04,
+  RL-7, RL-8, RL-10 to RL-15), tested from
+  `kyubi-matrix/tests/room_list.rs`. Built 2026-12-05: the actor's
+  `tab_filter` is one closure that converts each room to `RoomFacts`
+  (its key from `Keys`, `left` when the SDK says `Left` or `Banned`, as
+  its non-left filter reads it, `is_space` from the room) and asks
+  `tab_lists` with the `SpaceFilter`s converted to `SpaceList`s
+  (`top_level` is `level == 0`) when the tab or the space graph changes;
+  `kyubi-ui`'s `Workspace::nav_tabs` asks `nav_tabs` over the browsed
+  account's space keys. Also built 2026-12-05: when the browsed
+  account's spaces change, `kyubi-ui`'s `workspace/nav_tab.rs` asks the
+  core's `kept_tab_after` (RL-16) with the tab browsed, the kinds of the
+  batch's changes and the spaces once the batch is applied, and browses
+  the pinned tab when the answer names it. matrix-sdk-ui 0.20.0 replaces
+  the joined spaces with a `clear` and an `append` under one lock
+  (`spaces/mod.rs`, `update_space_state_if_needed`), and its batched
+  stream can be polled between the two; the core answers a batch that
+  ends in a clear with `Wait`, so the navigator keeps its tab while the
+  spaces are briefly empty. Tests: `kyubi-matrix`'s `room_list::rl16_`
+  and `kyubi-ui`'s `nav_tab::tests`. Left:
+  - between the two batches the tab strip, which draws `nav_tabs` of the
+    mirrored list, shows the pinned tab alone for a frame while the
+    navigator stays on its space's tab. Specified 2026-12-07 by the
+    verus-specifier as `kyubi_core::room_list::strip_after`
+    ([verification.md §14](docs/verification.md#14-room-list), RL-20),
+    in the frozen-spec commit "Freeze the spec of the tab strip over
+    batches (RL-20)": from the kinds of a batch it answers `Hold` (the
+    strip goes on showing the spaces it showed) exactly when
+    `kept_tab_after` answers `Wait`, and `Show` (the strip shows the
+    account's spaces as they are) otherwise. Nothing of RL-16 changed,
+    and `nav_tab.rs` builds as it was.
+
+    Proved 2026-12-07 by the verus-prover:
+    `lemma_rl20_a_cleared_list_would_show_the_pinned_tab_alone`, with
+    one assertion, and `strip_after` and the other two lemmas
+    (`lemma_rl20_the_tab_browsed_is_on_the_strip`,
+    `lemma_rl20_the_strip_holds_through_a_split_replacement`) confirmed
+    as committed (ledger entry "Room list (the tab strip over batches)",
+    verified; the gate gave 3,168 verified, 0 errors).
+
+    Built in the shell on 2026-12-07 (M6 R5-B): each `AccountModel`
+    keeps the spaces its strip shows (`strip`, key and name) beside its
+    mirror `spaces`, both empty at first, and `AccountModel::apply`
+    steps it on every batch of that account's spaces, browsed or not: on
+    `Show` it takes the mirror as the batch left it, on `Hold` it keeps
+    what it has. `Workspace::nav_tabs` (and so `step_tab`, `select.rs`
+    and `space_browser.rs`), the navigator's snapshot (`tabs` and their
+    names) and the drawn strip read `strip`; `tab_to_browse` still
+    passes the mirror to `kept_tab_after`. The view test
+    `workspace::view_tests::the_tab_strip_holds_through_a_replacement_in_two_batches`
+    feeds a clear and an append in two batches through
+    `AccountModel::apply` and `spaces_changed` and checks the snapshot's
+    `tabs` (keys, names, selection) between and after them; it and
+    `kyubi-matrix`'s `room_list::rl20_` tests are first run by CI.
+
+  - a check of the live navigator through `kyubi-ctl` (the item "A space
+    left other than from a space browser" under "Spaces: the rest of the
+    module"). Built 2026-12-13 (M6 R6-C): the T1b step
+    `space_left_elsewhere` in
+    `gui::two_accounts_send_read_and_pool_keys_in_their_own_panels`
+    browses account 2 on its `team` tab, has `kyubi-b` leave `team` from
+    another device (`kyubi-ctl peer kyubi-b leave team`, a verb added
+    for it, which logs that device out as `join` does), and waits until
+    the navigator browses the pinned tab, the only one left, listing
+    `planning`. Passed on Linux and Windows in CI run 49087813935 on
+    `ci/t6c` (tip `6e68bc14`, landed as `ca000db6`), 2026-12-13.
+
+  Not planned until decided: the all-accounts rail item of
+  [D38](docs/architecture.md#decision-records), proposed, with the
+  coverage and per-account counts of RL-1 and RL-3 and the space union
+  of RL-6, which section 14 lists as waiting; and unread counts on room
+  entries, which `RoomEntry` does not carry. Done when the tab strip
+  holds through a replacement and the live check passes.
+
+  Done 2026-12-13: the tab strip's view test and `kyubi-matrix`'s
+  `room_list::rl20_` tests pass in CI's test job, and the live check
+  `space_left_elsewhere` passed in the GUI jobs on Linux and Windows,
+  all in CI run 49087813935 on `ci/t6c` (tip `6e68bc14`, landed as
+  `ca000db6`). What is not planned until decided is tracked in the open
+  items "Labels that need data the models lack" (unread counts on room
+  entries) and "Reconcile the multi-account navigator with free split
+  panels" (D38's all-accounts rail).
+
+- [x] Reporting: the rest of the module
+  ([Reporting](docs/features-and-mscs.md#reporting)). Built 2026-12-03:
+  `kyubi-feature-reporting` (gate `Tiered` on v1.1, flag,
+  `reporting::ReportRoom`, `ReportEvent` and `ReportUser` with bindings
+  `space r r`, `space r e` and `space r u`), the actor's
+  `kyubi_matrix::account::reporting` (room and event reports through the
+  SDK, user reports as ruma's `report_user`, ruma choosing the stable or
+  unstable path, `M_UNRECOGNIZED` refreshing the server facts), the
+  report dialog in the timeline panel
+  (`kyubi-ui/src/workspace/reporting.rs`), and egress inventory row 43,
+  with mock-server tests and a T1a test. Done when each item below is
+  built with its test, or recorded as not planned. Left:
+  - Reporting a pooled row asks first
+    ([D56](docs/architecture.md#decision-records)). Built 2026-12-04:
+    the panel asks before it opens the report dialog, and the actor asks
+    the core's `needs_confirmation` (KS-24) again. Tested 2026-12-07 (M6
+    R1-C):
+    `workspace::view_tests::pin_unpin_and_report_on_a_pooled_row_ask_first`
+    (the report of a pooled row asks before its dialog opens, and the
+    report sent from the dialog carries the confirmation). It passes in
+    CI's test job (among others in CI run 49087813935 on `ci/t6c` (tip
+    `6e68bc14`, landed as `ca000db6`)).
+  - Reporting from a member list, and reporting a room the account has
+    not joined from a room directory entry. Built 2026-12-07 (M6 S6a,
+    the owner's decision of 2026-12-06 that M6 builds a member list
+    view): `reporting::ReportUser` in the members view (`space r u` in
+    `Members && !Input`, palette `Timeline || Members`) opens the report
+    dialog in the members panel for its selected member
+    (`kyubi.panel.members.<p>.report`, the model's `report`), and the
+    actor reports the member by its interned key
+    (`reporting::Subject::Member`, the user ID from the interner;
+    `ReportError::NoSuchMember` for a key it never made). Tests:
+    `kyubi-matrix`'s `reporting::a_member_is_reported_by_key`,
+    `kyubi-ui`'s
+    `workspace::view_tests::the_members_view_lists_the_room_and_reports_a_member`
+    and `kyubi-feature-reporting`'s module test (the binding); the
+    members view itself is the item "The members view" below. Left: a
+    T1b step that reports a member through `kyubi-ctl`. Built 2026-12-13
+    (M6 R6-C): the T1b step `report_from_timeline_and_members` in
+    `gui::two_accounts_send_read_and_pool_keys_in_their_own_panels`:
+    `peer-a` invites `kyubi-a` to the seeded `hall` (`peer-a` and
+    `peer-b`, a moderator at level 50), `timeline::OpenMembers` lists it
+    with the account once and the moderator, and `space r u` on another
+    member opens the members view's report dialog for that member; the
+    homeserver takes the report (the first `account.report_*` record
+    after it is `account.report_sent`). Passed on Linux and Windows in
+    CI run 49087813935 on `ci/t6c` (tip `6e68bc14`, landed as
+    `ca000db6`), 2026-12-13. Built 2026-12-06 (M6 S5c):
+    `reporting::ReportRoom` in the navigator, which is the room list in
+    this build (`space r r` in `Navigator && !Input`), reports the
+    selected room through the browsed account, an invited room included
+    since the navigator lists invites (Q137); the dialog is the
+    navigator's (`kyubi.panel.navigator.<p>.report`, the snapshot's
+    `report`). Tests: `kyubi-ui`'s
+    `workspace::view_tests::the_navigator_reports_its_selected_room`,
+    `kyubi-feature-reporting`'s module test (the binding), and the T1b
+    step `report_from_navigator` in
+    `gui::two_accounts_send_read_and_pool_keys_in_their_own_panels`.
+  - Whether `features.reporting` may be turned off at all was
+    [Q151](docs/open-questions.md#for-the-user) (2026-12-06), answered
+    by the owner the same day: the flag stays an ordinary module flag,
+    as built (on by default, merge kind `replace`, so a user or a space
+    layer can turn it off). Nothing is left of it.
+  - A T1b test that reports from a timeline panel through `kyubi-ctl`
+    (the navigator's is built, above). The dialog's view test is built
+    (2026-12-06, M6 S5a):
+    `workspace::view_tests::the_report_dialog_sends_through_the_panels_account`
+    (the reason sent through the panel's account, the notice, the dialog
+    closed; a cancelled one sends nothing). Built 2026-12-13 (M6 R6-C):
+    in the same step `report_from_timeline_and_members`, `space r e` on
+    `peer-a`'s row in account 1's `hall` timeline opens the timeline's
+    report dialog for that row, and the homeserver takes the report.
+    `report_from_navigator` now also waits for the first report outcome
+    after its own report, so an earlier report's outcome answers for
+    none of them. Passed on Linux and Windows in CI run 49087813935 on
+    `ci/t6c` (tip `6e68bc14`, landed as `ca000db6`), 2026-12-13.
+
+  Done 2026-12-13: every part above is built with its test, recorded as
+  answered or not needed, and the tests passed in CI run 49087813935 on
+  `ci/t6c` (tip `6e68bc14`, landed as `ca000db6`), the GUI jobs on Linux
+  and Windows included. A room the account has not joined is reported
+  from the navigator, which lists invites (Q137); this build has no room
+  directory view.
