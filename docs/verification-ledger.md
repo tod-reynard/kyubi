@@ -20171,7 +20171,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   left alone. `kyubi-core`'s `fmt.rs` changed in one line, the `Debug`
   arm of `Encoding`.
 
-### 2026-12-12, Workspace and layout tree (a background open reads the workspace's profile), not verified
+### 2026-12-12, Workspace and layout tree (a background open reads the workspace's profile), verified
 
 - **Component and properties**:
   [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
@@ -20182,9 +20182,18 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `background_contract` and two lemmas is gone, and each reads the
   workspace's `profile`. Specified and frozen. Every other clause of
   LT-47 keeps its statement.
+
+  Proved by the verus-prover on 2026-12-13 (M6 task 4P2), as committed:
+  nothing in `layout/background.rs` was changed. The prover's focused
+  run of `layout::background` gave 16 verified and 0 errors, as the
+  specifier's had, and the gate on `kyubi-core` with `--no-cheating` on
+  this tree has no error: 3,863 verified, 0 errors. So LT-52 is proved.
+
 - **Kind**: core (`kyubi-core`).
+
 - **Versions**: Verus `0.2026.11.22.1ce6a59`,
   `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
 - **Model and effort**: `claude-fable-5-2`, as the verus-specifier (D71)
   in a T3 Code child task (Claude Code harness) in a git worktree of its
   own, one session for the five items of plan task 4S2. The task was
@@ -20193,7 +20202,16 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   harness's advisor tool, a reviewer model whose ID the session does not
   show, was called once before anything was written; for this item it
   asked for a new property number and for the table rows and the TODO
-  item to follow. No verus-prover has worked on this.
+  item to follow.
+
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71) in the T3 Code
+    child task of M6 task 4P2 named in the entry "Attachment decisions
+    (which parts are findings)", with the same setting (reasoning effort
+    15, the task being delegated, so the definition's xhigh did not
+    apply). No switch of model and no escalation to the specifier. The
+    session's two calls of the advisor tool are recorded in that entry;
+    this entry took up nothing from them.
+
 - **Size**: 127 lines added and 34 removed in `layout/background.rs` by
   `git diff --numstat`. One token of an exec body changed
   (`admits(homes, self.profile, …)` for `admits(homes, window, …)`), as
@@ -20202,6 +20220,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   (`is_background_other_profile`), two `ensures` clauses, the restated
   conclusion of one lemma, and two new lemmas of 74 lines whose bodies
   are empty.
+
 - **Effort**: the first of the session's five items, written as one edit
   script and a few edits in about ten minutes by the session's clock.
   One focused run of `layout::background`
@@ -20210,7 +20229,18 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `target/quick`): 16 verified, 0 errors. No run failed. The gate with
   `--no-cheating` was not run at this commit; it was run once on the
   task's last tree, and that commit's message has its count.
+
+  The proof: one focused run of `layout::background` by the prover, 2
+  minutes 28 seconds of build and verification ending at 02:56 UTC on
+  2026-12-13: 16 verified, 0 errors. Then the gate on `kyubi-core` with
+  `--no-cheating`, 5 minutes from 02:58 UTC, on a tree that also held
+  another frozen spec, since moved above this commit to be held: no
+  error in `layout::background`, the only errors that spec's own. Once
+  the branch was reordered, the gate on this commit's code, 7 minutes
+  from 04:28 UTC: 3,863 verified, 0 errors. No edit, no failed run.
+
 - **Exec bugs a failed proof exposed**: none.
+
 - **Second statements**: the rule is `background_plan`'s first case,
   which now reads `w.profile`. It is stated again by two literal clauses
   of `open_background`'s `ensures` that do not go through the plan (the
@@ -20222,6 +20252,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   accounts at home in two profiles, through `background_contract`), and
   by the restated
   `lemma_lt47_a_background_open_keeps_a_window_to_its_profile`.
+
 - **Mutants**: planned by the specifier, not run by the prover (D84).
   Slips, each a change to the exec body alone: (1) the body does not ask
   `admits` at all; (2) it asks after the start-panel refusal, so a start
@@ -20234,21 +20265,30 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   (6) the plan admits when any row names the workspace's profile, which
   the lemma in values must reject for account `a` in a workspace of
   profile `q`. Run so far: none.
+
 - **Second check**: none yet. `kyubi-ui`'s test of a background open is
   an open item of [TODO.md](../TODO.md) ("An open that leaves focus
   where it is"), for neither Verus role (D77).
+
 - **Human help**: none.
+
 - **Unsupported features met**: none.
+
 - **Trusted assumptions added**: none.
+
 - **Spec review**: not reviewed by a person. The owner's answer (D79)
   names the rule; the specifier's report quotes the changed `ensures`.
-- **Upgrade breakage**: none.
-- **Left unverified**: nothing new. Nothing calls `open_background` yet.
-- **Notes**: no reading was made and no question filed. The item is
-  called "not verified" because the gate was not run at its commit, not
-  because an obligation is known to fail.
 
-### 2026-12-12, Attachment decisions (which parts are findings), not verified
+- **Upgrade breakage**: none.
+
+- **Left unverified**: nothing new. Nothing calls `open_background` yet.
+
+- **Notes**: no reading was made and no question filed. The item was
+  called "not verified" because the gate was not run at its commit, not
+  because an obligation was known to fail; since the prover's gate of
+  2026-12-13 it is verified.
+
+### 2026-12-12, Attachment decisions (which parts are findings), verified
 
 - **Component and properties**:
   [17. Attachment decisions](verification.md#17-attachment-decisions),
@@ -20259,9 +20299,27 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   nothing), for the owner's answer to Q187 (D80). Specified and frozen;
   not proved. AT-11 to AT-15 keep their statements and their functions:
   the keep lists are as they were.
+
+  Proved by the verus-prover on 2026-12-13 (M6 task 4P2), against the
+  frozen spec and without changing it: both bodies and all six lemmas,
+  so AT-24 and AT-25 are proved, under the readings of Q297. Not proved:
+  none. `jpeg_benign` compares the marker, the length and the seven
+  bytes; a private lemma ties the five bytes to `jfif().is_prefix_of`,
+  and AT-11's public lemma gives the drop. `found_places` walks the
+  parts once, without stopping at an end, carrying whether an end and
+  whether a flag stand before the part; four private items (`spec_seen`
+  and the lemmas `lemma_after_end_step`, `lemma_seen_step` and
+  `lemma_found_among_the_first`, the last shaped like `keep`'s
+  `lemma_kept_among_the_first`) carry the invariant and the order. The
+  lemmas over the keep list reach it through AT-15's public lemma, as
+  the specifier's note said. `lemma_at25_findings_in_values` takes
+  `reveal_with_fuel(spec_found_places, 7)`.
+
 - **Kind**: core (`kyubi-core`).
+
 - **Versions**: Verus `0.2026.11.22.1ce6a59`,
   `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
 - **Model and effort**: `claude-fable-5-2`, as the verus-specifier
   (D71); the same session as the entry "Workspace and layout tree (a
   background open reads the workspace's profile)" of this date, with the
@@ -20270,13 +20328,39 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   written. For this item the advisor asked that benign be judged by a
   part's content and exact length and not by its marker, that benign not
   mean kept, that a rule say how many benign parts and where, and that
-  `image`'s encoder be read for what it writes. No switch of model. No
-  verus-prover has worked on this.
+  `image`'s encoder be read for what it writes. No switch of model.
+
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71) in a T3 Code
+    child task (Claude Code harness) in a git worktree of its own:
+    milestone M6, task 4P2, which proved this entry first and then the
+    entries of AT-26 to AT-29 and LT-52. The session was a delegated
+    task told to read the agent definition and act as it, so the
+    definition's effort (xhigh) did not apply: the harness ran it with a
+    reasoning-effort setting of 15. No switch of model, and no
+    escalation to the specifier for this entry: every frozen statement
+    was proved as written. The harness's advisor tool was called before
+    the first edit, with the four specs read. For this entry it said: to
+    prove `jpeg_benign`'s drop and the benign lemma through AT-11's
+    lemma and the keep-list lemmas through AT-15's; to write a prefix
+    lemma shaped like `keep`'s for `found_places`; not to stop the loop
+    at an end; and to note a flag on any flagged part, whatever its
+    verdict. All of it was taken up. The advisor (its model named
+    `claude-fable-5-2` by the session) was called a second time after
+    the task's last commit, before the report: it asked for a check of
+    the spec diff over the task's commits, a search of `kyubi-core` for
+    callers, and this record of its calls, and changed no proof.
+
 - **Size**: `attachment/found.rs`, 450 lines, new, and two lines of
   `attachment.rs` (the module and its two public names). Seven spec
   functions, two exec signatures with stub bodies of two lines each, and
   six lemmas with empty bodies; about 150 of the lines are the byte
-  lists of the lemma in values.
+  lists of the lemma in values. The proof added 315 lines and removed 7
+  (the stubs' bodies): about 35 exec lines in the two bodies, a private
+  spec function of four lines, three import lines, and about 270 proof
+  lines (the bodies' proof blocks, four private lemmas and the bodies of
+  five public lemmas; `lemma_at24_the_benign_header_in_values` kept its
+  empty body).
+
 - **Effort**: written in the same session as two files' worth of edits;
   the clock gives 11 minutes from the start of the session's first
   focused run to the end of this module's second. Two focused runs of
@@ -20295,8 +20379,25 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `lemma_at24_the_benign_header_in_values` verified with an empty body.
   The gate with `--no-cheating` was not run at this commit; it was run
   once on the task's last tree, and that commit's message has its count.
-- **Exec bugs a failed proof exposed**: none. There is no exec code yet:
-  the stubs answer `false` and an empty list.
+
+  The proof: about 18 minutes by the clock, from the first edit to the
+  end of the third focused run (01:20 to 01:39 UTC on 2026-12-13), each
+  run about five minutes, most of it the build. Three focused runs of
+  `attachment::found`. The first gave 13 verified and 1 error:
+  `lemma_at25_findings_in_values`, whose four lists of six parts the
+  solver did not unfold at the default fuel (the two lists of three
+  passed). The second, of that lemma alone with
+  `reveal_with_fuel(spec_found_places, 7)`, verified. The third, of the
+  whole module, gave 14 verified and 0 errors. Every other body and
+  lemma verified as first written. Clippy on `kyubi-core` with warnings
+  denied then refused one thing (`semicolon_if_nothing_returned` on a
+  `proof` block that ended an `if` in the loop); the block was moved
+  after the `if`, and a fourth focused run, of `found_places` alone,
+  gave 2 verified and 0 errors.
+
+- **Exec bugs a failed proof exposed**: none. No failed run showed a
+  wrong answer; the one failure was a lemma in values that needed fuel.
+
 - **Second statements**: AT-24 is `spec_jpeg_benign`. It is stated again
   in `jpeg_benign`'s `ensures` with the nine bytes written out and with
   "a benign segment is dropped", by
@@ -20310,6 +20411,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   AT-15's `spec_kept_places`; by
   `lemma_at25_the_keep_list_over_its_own_output_finds_nothing`; and by
   `lemma_at25_findings_in_values`, six lists with their answers.
+
 - **Mutants**: planned by the specifier, not run by the prover (D84).
   Slips, each a change to an exec body alone: (1) `jpeg_benign` does not
   compare the length, so a header with a thumbnail passes; (2) it
@@ -20331,24 +20433,32 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   must reject; (15) a benign part is kept, so a strip writes it, which
   `lemma_at24_a_benign_segment_is_dropped` and the "never both written
   and a finding" clause must reject. Run so far: none.
+
 - **Second check**: none yet. The test that does not come from this
   specification is an open item of [TODO.md](../TODO.md), for neither
   Verus role (D77): JFIF headers as real encoders write them against
   `jpeg_benign`, and files of known parts against `found_places`.
+
 - **Human help**: none.
+
 - **Unsupported features met**: a closure inside a trigger, as above.
+
 - **Trusted assumptions added**: none.
+
 - **Spec review**: not reviewed by a person. Component 17 is on the
   high-stakes list: the specifier's report quotes the two `ensures` for
   the owner. The header's layout was read in `image` 0.25.10's
   `codecs/jpeg/encoder.rs` (`build_jfif_header`) in the registry on
   2026-12-12, not in the JFIF specification itself. The readings are in
   verification.md for the owner, as Q297.
+
 - **Upgrade breakage**: none.
+
 - **Left unverified**: that `kyubi-media` asks either function, passes
   `jpeg_benign`'s answers as the flags, reports a finding for each
   place, and runs the keep list over what the re-encoder wrote. What it
   reports for a place stays the shell's.
+
 - **Notes**: no variant was added to `Verdict` or `FindingKind`, which
   the shell matches on: benign is a second answer about a part, beside
   its verdict. Nothing calls the two functions, so the stubs change no
@@ -20358,9 +20468,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `found`'s proofs reach them through `keep`'s public lemmas
   `lemma_at11_jpeg_keeps_only_the_coding_segments` and
   `lemma_at15_nothing_after_the_end_is_written`, whose statements were
-  read for this and not tried.
+  read for this and not tried. They served as they stand.
 
-### 2026-12-13, Attachment decisions (the saved-file name cleaned), not verified
+### 2026-12-13, Attachment decisions (the saved-file name cleaned), verified
 
 - **Component and properties**:
   [17. Attachment decisions](verification.md#17-attachment-decisions),
@@ -20373,9 +20483,41 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `saved_name` keeps its signature and its three old `ensures` clauses,
   whose `spec_saved_name` and `spec_shell_interpreted` changed, and
   gains five.
+
+  Proved by the verus-prover the same day (M6 task 4P2), against the
+  frozen spec and without changing it: `saved_name`'s body and all eight
+  lemmas, so AT-26 to AT-29 are proved, and AT-18 and AT-19 as restated,
+  under the readings of Q296. Not proved: none. The body cleans the
+  offered name over its characters (`for` over `str::chars`), cuts it on
+  a `Vec<char>`, asks whether the cut name is blank, puts `_` before a
+  device name, and appends the extension as before; thirteen private
+  exec helpers, one a function of the spec each (`cleaned`, `cut`,
+  `reserved`, `extended` and the like). The cut counts bytes with
+  `char::len_utf8` and stops counting where the answer is known, so no
+  count overflows: whether the name fits stops past 240, the search for
+  the extension past 16, and the kept beginning is counted greedily from
+  the front and tied to `spec_fitted`'s recursion from the back by a
+  lemma. Twenty-two private lemmas carry it, among them the clean
+  neutral name, the appended extension, the base of a name and the cut's
+  characters.
+
+  One private helper was changed, not only extended: `safe_tail`, which
+  `lemma_tail_not_interpreted` reads. It allowed any name whose last two
+  bytes were plain and ended none of `nk`, `rl`, `ms`, `cf` and `op`; it
+  now also excludes `te`, `me` and `oc`, and reads a third byte, since
+  two bytes do not tell `.pif` from `.gif` and `.avif`. As committed the
+  lemma was false: the bytes of `.pif` are a safe tail by the old
+  predicate and a name the shell interprets (found by reading, before
+  any run; the harness's advisor named it first). The specifier's note
+  below, that the lemma "keeps its statement" and needs only a longer
+  proof, did not hold for the predicate it reads. No public statement
+  names `safe_tail`.
+
 - **Kind**: core (`kyubi-core`).
+
 - **Versions**: Verus `0.2026.11.22.1ce6a59`,
   `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
 - **Model and effort**: `claude-fable-5-2`, as the verus-specifier
   (D71); the same session as the entry "Workspace and layout tree (a
   background open reads the workspace's profile)" of 2026-12-12, with
@@ -20384,13 +20526,37 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   written. For this item the advisor asked that the guarantees be stated
   on the output, that AT-18 be marked superseded in part as well as
   AT-19, and that Microsoft's page be cited for the device names. No
-  switch of model. No verus-prover has worked on this.
+  switch of model.
+
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in the session
+    of M6 task 4P2 that the entry "Attachment decisions (which parts are
+    findings)" names, with the same setting (reasoning effort 15, the
+    task being delegated, so the definition's xhigh did not apply). No
+    switch of model. No escalation to the specifier: every frozen
+    statement was proved as written; the false private lemma is reported
+    above and below. The harness's advisor call before the first edit
+    said, for this entry: that `lemma_tail_not_interpreted` looked false
+    as frozen, with `.pif` as the counterexample, so not to spend three
+    approaches on it but to give the private helper a third byte; to
+    write one exec helper a spec function; to prove that a greedy count
+    from the front gives `spec_fitted`; that an appended extension
+    leaves a name's base as it was; to check the neutral name against
+    every new clause; and to look for tests of the old behaviour. All of
+    it was taken up.
+
 - **Size**: 529 lines added and 46 removed in `attachment/saved.rs` by
   `git diff --numstat` before formatting. Seven spec constants and
   eighteen spec functions are new (`spec_bidi` to `spec_extended`),
   `spec_shell_interpreted` and `spec_saved_name` changed, `saved_name`
   has five more `ensures` clauses, two lemmas are restated and six are
-  new with empty bodies. No line of an exec body changed.
+  new with empty bodies. No line of an exec body changed. The proof
+  added 1,136 lines and removed 78 in `attachment/saved.rs`, by
+  `git diff --numstat` after formatting: `saved_name`'s body (16 lines
+  where 34 were), thirteen private exec functions (436 lines with their
+  contracts and proof blocks), the module's `expect` of
+  `manual_range_contains`, the bodies of the eight public lemmas,
+  `safe_tail` rewritten, and twenty-two private lemmas.
+
 - **Effort**: the same session; the item was written as one edit script
   and a dozen edits. One focused run of `attachment::saved`, 2 min 3 s
   by its log: 14 verified, 11 errors, 20 error lines, all "postcondition
@@ -20402,8 +20568,31 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   AT-19. Six are the new lemmas, whose bodies are empty. The gate with
   `--no-cheating` was not run at this commit; it was run once on the
   task's last tree, and that commit's message has its count.
-- **Exec bugs a failed proof exposed**: none yet. The exec obligations
-  that fail are the old rule.
+
+  The proof: about 50 minutes by the clock, from the commit of AT-24 and
+  AT-25 (02:05 UTC) to the end of the fourth focused run (02:33), and
+  then clippy and a fifth run to 02:46. The code was written as two
+  edits of the exec helpers and one script of the lemmas before any run.
+  Five focused runs of `attachment::saved`. The first stopped before
+  verification: seven type errors, a `nat` length where `subrange` takes
+  an `int`. The second: 68 verified and 2 errors,
+  `lemma_at27_cleaning`'s two clauses on one character (the empty name's
+  cleaning was not unfolded; one assertion) and the private
+  `lemma_last_dot` (its induction step). The third: 69 and 1, the same
+  step, whose quantifier over the shorter name was not instantiated; the
+  fourth, with the step's cases written out: 70 verified and 0 errors.
+  Every other body and lemma verified as first written, `cleaned`'s
+  `for` loop over `str::chars` included. Clippy on `kyubi-core` with
+  warnings denied then refused 14 warnings (`manual_range_contains`,
+  `ptr_arg` on `&Vec<char>`, `assign_op_pattern`, `single_match_else`):
+  the helpers took slices, the counts `+=`, the module an `expect` as
+  `keep` has, and `extended` the old `match` arm's form, and clippy then
+  gave no warning. The fifth run, after those: 70 verified and 0 errors.
+
+- **Exec bugs a failed proof exposed**: none. The two exec obligations
+  that failed on the frozen spec were the old rule; no failed run of the
+  proof showed a wrong answer.
+
 - **Second statements**: the rules are `spec_saved_name` and the
   functions it reads. They are stated again in `saved_name`'s `ensures`
   over the answer's own characters and bytes: no separator, colon,
@@ -20420,6 +20609,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `lemma_at29_the_extension_kept`, without the recursion and in four
   values; and `lemma_at18_the_extension_is_the_sniffed_types` as
   restated.
+
 - **Mutants**: planned by the specifier, not run by the prover (D84).
   Slips, each a change to an exec body alone: (1) the body does not
   clean, which is the body as it stands; (2) it replaces `/` and not
@@ -20447,13 +20637,18 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   seven left out, which the byte lists of the restated AT-19 lemma must
   reject. Run so far: (1) and (10), which are the frozen spec's failing
   bodies.
+
 - **Second check**: none yet. `kyubi-media`'s `tests/saved.rs` (347
   offered names, 2026-12-07) holds the old rule's cases. The test that
   does not come from this specification is an open item of
   [TODO.md](../TODO.md), for neither Verus role (D77).
+
 - **Human help**: none.
+
 - **Unsupported features met**: none.
+
 - **Trusted assumptions added**: none.
+
 - **Spec review**: not reviewed by a person. Component 17 is on the
   high-stakes list: the specifier's report quotes `saved_name`'s
   `ensures` for the owner. The device names and the reserved characters
@@ -20465,8 +20660,28 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   what stands before the first full stop, and 240 bytes, one `_`, a full
   stop and four bytes are 246. The readings are in verification.md for
   the owner, as Q296.
+
+  The prover's change was reviewed by the verus-specifier
+  (`claude-fable-5-2`) on 2026-12-13 and accepted: the rewritten private
+  `safe_tail` and the two conjuncts added to the `ensures` of the
+  private `lemma_tail_not_interpreted` (the name is its own trim, and
+  not empty). The frozen predicate was false for `.pif` and for four of
+  the seven extensions Q162 added (`.website`, `.theme`, `.webloc` and
+  `.inetloc`, whose last pairs `te`, `me` and `oc` it did not exclude),
+  and `.pif` needs a third byte. No public spec function, `requires` or
+  `ensures` changed. The new predicate also refuses some harmless tails,
+  such as `.doc`, which costs nothing public.
+
 - **Upgrade breakage**: none.
-- **Left unverified**: nothing new. Nothing calls `saved_name`.
+
+- **Left unverified**: nothing new. Nothing calls `saved_name` but
+  `kyubi-media`'s `tests/saved.rs`, whose 347 names and the design's
+  cases were read against the new rule for this proof: none holds a
+  character the cleaning changes, a device name, more than 240 bytes or
+  one of the seven further extensions, so its expectations hold
+  unchanged. Read, not run: the test is not part of `just quick`, and CI
+  runs it.
+
 - **Notes**: until the proof lands, `saved_name` answers by the rule of
   2026-12-07 and the gate on `kyubi-core` fails. The private helpers
   `shell_interpreted` and `lemma_tail_not_interpreted` keep their
@@ -20475,4 +20690,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   pin specifies `str::chars`, `String::push`, `String::pop` and
   `char::len_utf8`, and has the lemmas `encode_utf8_push` and
   `encode_utf8_concat` (read in the registry on 2026-12-13, not tried):
-  the specifier expects no trusted addition to be needed.
+  the specifier expects no trusted addition to be needed. The prover
+  found `shell_interpreted`'s body extended as said, but
+  `lemma_tail_not_interpreted` false as stated: its statement stands and
+  the private `safe_tail` it reads was rewritten (above). The `vstd`
+  specifications named served, with `encode_utf8_push`,
+  `encode_utf8_concat` and `is_ascii_chars_encode_utf8`; no trusted
+  addition was needed.

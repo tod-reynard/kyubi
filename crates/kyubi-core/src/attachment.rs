@@ -4,7 +4,7 @@
 //! user wrote.
 //!
 //! Component 17 of [verification.md](../../../docs/verification.md),
-//! properties AT-1 to AT-29. What kyubi sends carries metadata too: a local
+//! properties AT-1 to AT-29 and AT-32. What kyubi sends carries metadata too: a local
 //! file name, fallback text in the UI's language, a time that shows the
 //! timezone (D16,
 //! [privacy-and-security.md](../../../docs/privacy-and-security.md#metadata-in-content)).
@@ -44,7 +44,7 @@
 //! `saved` gives the name the save dialog offers for a file someone sent
 //! ([`saved_name`], AT-18, AT-19 and AT-26 to AT-29). `encode` gives the size a re-encoded
 //! image is scaled to and the format it is written in ([`scaled_size`],
-//! [`image_encoding`], [`encoded_as`]; AT-20 to AT-23). `found` says which
+//! [`image_encoding`], [`encoded_as`]; AT-20, AT-21, AT-23 and AT-32). `found` says which
 //! parts of an image are findings: those a strip leaves out, but for a
 //! JPEG's JFIF header ([`jpeg_benign`], [`found_places`]; AT-24 and AT-25).
 use crate::key_pool::AcctId;

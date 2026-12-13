@@ -20,6 +20,10 @@
 //!
 //! Names are compared as their UTF-8 bytes, ASCII case-insensitively, as
 //! the file systems kyubi runs on compare extensions.
+#![expect(
+    clippy::manual_range_contains,
+    reason = "the comparisons are the code-point ranges, written as their spec functions write them"
+)]
 #[cfg(verus_only)]
 use super::{MimeKey, spec_extension, spec_neutral};
 use super::{Sniffed, extension, neutral_name};
@@ -469,7 +473,418 @@ fn shell_interpreted(name: &[u8]) -> (r: bool)
         name,
         end,
         desktop.as_slice(),
-    )
+    ) || shell_interpreted_more(name, end)
+}
+
+/// Whether the first `end` bytes of a name, which end in no dot and no
+/// space, end in one of the seven extensions AT-26 added.
+fn shell_interpreted_more(name: &[u8], end: usize) -> (r: bool)
+    requires
+        end <= name@.len(),
+    ensures
+        r == spec_shell_interpreted_more(name@.subrange(0, end as int)),
+{
+    let pif: [u8; 4] = [0x2e, 0x70, 0x69, 0x66];
+    let website: [u8; 8] = [0x2e, 0x77, 0x65, 0x62, 0x73, 0x69, 0x74, 0x65];
+    let theme: [u8; 6] = [0x2e, 0x74, 0x68, 0x65, 0x6d, 0x65];
+    let search: [u8; 10] = [0x2e, 0x73, 0x65, 0x61, 0x72, 0x63, 0x68, 0x2d, 0x6d, 0x73];
+    let appref: [u8; 10] = [0x2e, 0x61, 0x70, 0x70, 0x72, 0x65, 0x66, 0x2d, 0x6d, 0x73];
+    let webloc: [u8; 7] = [0x2e, 0x77, 0x65, 0x62, 0x6c, 0x6f, 0x63];
+    let inetloc: [u8; 8] = [0x2e, 0x69, 0x6e, 0x65, 0x74, 0x6c, 0x6f, 0x63];
+    ends_with_folded(name, end, pif.as_slice()) || ends_with_folded(name, end, website.as_slice())
+        || ends_with_folded(name, end, theme.as_slice()) || ends_with_folded(
+        name,
+        end,
+        search.as_slice(),
+    ) || ends_with_folded(name, end, appref.as_slice()) || ends_with_folded(
+        name,
+        end,
+        webloc.as_slice(),
+    ) || ends_with_folded(name, end, inetloc.as_slice())
+}
+
+/// Whether a character is a bidirectional control (AT-27).
+fn is_bidi(c: char) -> (r: bool)
+    ensures
+        r == spec_bidi(c),
+{
+    let u = c as u32;
+    (0x202a <= u && u <= 0x202e) || (0x2066 <= u && u <= 0x2069)
+}
+
+/// Whether a character is replaced by `_` (AT-27).
+fn is_replaced(c: char) -> (r: bool)
+    ensures
+        r == spec_replaced(c),
+{
+    let u = c as u32;
+    c == '/' || c == '\\' || c == ':' || u < 0x20 || (0x7f <= u && u <= 0x9f)
+}
+
+/// The offered name cleaned, character by character (AT-27).
+fn cleaned(offered: &str) -> (chars: Vec<char>)
+    ensures
+        chars@ == spec_cleaned(offered@),
+{
+    let mut chars: Vec<char> = Vec::new();
+    for c in it: offered.chars()
+        invariant
+            it.seq() == offered@,
+            chars@ == spec_cleaned(offered@.subrange(0, it.index())),
+    {
+        proof {
+            let i = it.index();
+            assert(c == offered@[i]);
+            assert(offered@.subrange(0, i + 1).drop_last() =~= offered@.subrange(0, i));
+        }
+        if is_bidi(c) {
+        } else if is_replaced(c) {
+            chars.push('_');
+        } else {
+            chars.push(c);
+        }
+    }
+    proof {
+        assert(offered@.subrange(0, offered@.len() as int) =~= offered@);
+    }
+    chars
+}
+
+/// Whether the UTF-8 form of a name has at most 240 bytes (AT-29). It
+/// counts no further than it must, so the count never overflows.
+fn fits(name: &[char]) -> (fits: bool)
+    ensures
+        fits == (vstd::utf8::encode_utf8(name@).len() <= spec_cut_bytes()),
+{
+    let mut at: usize = 0;
+    let mut count: usize = 0;
+    while at < name.len() && count <= 240
+        invariant
+            at <= name@.len(),
+            count == vstd::utf8::encode_utf8(name@.subrange(0, at as int)).len(),
+            count <= 244,
+        decreases name.len() - at,
+    {
+        proof {
+            lemma_encode_step(name@, at as int);
+        }
+        count += name[at].len_utf8();
+        at += 1;
+    }
+    proof {
+        lemma_encode_split(name@, at as int);
+    }
+    count <= 240
+}
+
+/// Where the extension a cut keeps begins, and its number of UTF-8 bytes;
+/// `None` when a cut keeps none (AT-29).
+fn kept_extension(name: &[char]) -> (kept: Option<(usize, usize)>)
+    ensures
+        match kept {
+            Some((at, bytes)) => {
+                &&& 0 < at < name@.len()
+                &&& spec_kept_extension(name@) == name@.subrange(at as int, name@.len() as int)
+                &&& bytes == vstd::utf8::encode_utf8(spec_kept_extension(name@)).len()
+                &&& bytes <= 16
+            },
+            None => spec_kept_extension(name@) == Seq::<char>::empty(),
+        },
+{
+    let mut i: usize = name.len();
+    let mut count: usize = 0;
+    while i > 0 && name[i - 1] != '.' && count <= 16
+        invariant
+            i <= name@.len(),
+            count == vstd::utf8::encode_utf8(name@.subrange(i as int, name@.len() as int)).len(),
+            count <= 20,
+            forall|k: int| i <= k < name@.len() ==> #[trigger] name@[k] != '.',
+        decreases i,
+    {
+        proof {
+            lemma_encode_front(name@, (i - 1) as int);
+        }
+        count += name[i - 1].len_utf8();
+        i -= 1;
+    }
+    proof {
+        lemma_last_dot(name@);
+    }
+    if i > 0 && name[i - 1] == '.' && count < 16 && i > 1 {
+        proof {
+            lemma_encode_front(name@, (i - 1) as int);
+            assert(spec_last_dot(name@) == Some((i - 1) as int));
+        }
+        Some((i - 1, count + 1))
+    } else {
+        proof {
+            match spec_last_dot(name@) {
+                Some(at) => {
+                    if at < i - 1 || (at == i - 1 && count >= 16) {
+                        lemma_encode_split(name@.subrange(at, name@.len() as int), i - at);
+                        assert(name@.subrange(at, name@.len() as int).subrange(
+                            i - at,
+                            name@.len() - at,
+                        ) =~= name@.subrange(i as int, name@.len() as int));
+                    }
+                },
+                None => {},
+            }
+        }
+        None
+    }
+}
+
+/// The number of characters `spec_fitted` keeps of the first `end`
+/// characters of a name: the most whose UTF-8 form has at most `budget`
+/// bytes (AT-29).
+fn fitted_len(name: &[char], end: usize, budget: usize) -> (keep: usize)
+    requires
+        end <= name@.len(),
+        budget <= 240,
+    ensures
+        keep <= end,
+        name@.subrange(0, keep as int) == spec_fitted(name@.subrange(0, end as int), budget as int),
+{
+    let mut at: usize = 0;
+    let mut count: usize = 0;
+    while at < end && count + name[at].len_utf8() <= budget
+        invariant
+            at <= end <= name@.len(),
+            budget <= 240,
+            count == vstd::utf8::encode_utf8(name@.subrange(0, at as int)).len(),
+            count <= budget,
+        decreases end - at,
+    {
+        proof {
+            lemma_encode_step(name@, at as int);
+        }
+        count += name[at].len_utf8();
+        at += 1;
+    }
+    proof {
+        let stem = name@.subrange(0, end as int);
+        assert(stem.subrange(0, at as int) =~= name@.subrange(0, at as int));
+        if at < end {
+            lemma_encode_step(name@, at as int);
+            assert(stem.subrange(0, at + 1) =~= name@.subrange(0, at + 1));
+        }
+        lemma_fitted_greedy(stem, budget as int, at as int, end as int);
+        assert(stem.subrange(0, end as int) =~= stem);
+    }
+    at
+}
+
+/// A name cut to at most 240 bytes of UTF-8, keeping its extension
+/// (AT-29).
+fn cut(name: Vec<char>) -> (cut: Vec<char>)
+    ensures
+        cut@ == spec_cut(name@),
+{
+    if fits(name.as_slice()) {
+        return name;
+    }
+    let (start, bytes) = match kept_extension(name.as_slice()) {
+        Some((at, bytes)) => (at, bytes),
+        None => (name.len(), 0),
+    };
+    proof {
+        assert(name@.subrange(name@.len() as int, name@.len() as int) =~= Seq::<char>::empty());
+        assert(start + spec_kept_extension(name@).len() == name@.len());
+    }
+    let keep = fitted_len(name.as_slice(), start, 240 - bytes);
+    let mut cut: Vec<char> = Vec::new();
+    let mut at: usize = 0;
+    while at < keep
+        invariant
+            keep <= start <= name@.len(),
+            at <= keep,
+            cut@ == name@.subrange(0, at as int),
+        decreases keep - at,
+    {
+        proof {
+            assert(name@.subrange(0, at + 1) =~= name@.subrange(0, at as int).push(
+                name@[at as int],
+            ));
+        }
+        cut.push(name[at]);
+        at += 1;
+    }
+    let mut at: usize = start;
+    while at < name.len()
+        invariant
+            keep <= start <= at <= name@.len(),
+            cut@ == name@.subrange(0, keep as int) + name@.subrange(start as int, at as int),
+        decreases name.len() - at,
+    {
+        proof {
+            assert(name@.subrange(start as int, at + 1) =~= name@.subrange(
+                start as int,
+                at as int,
+            ).push(name@[at as int]));
+        }
+        cut.push(name[at]);
+        at += 1;
+    }
+    cut
+}
+
+/// Whether a character is the ASCII letter given in its two cases.
+fn letter(c: char, lower: char, upper: char) -> (r: bool)
+    ensures
+        r == spec_letter(c, lower, upper),
+{
+    c == lower || c == upper
+}
+
+/// Whether a name is a reserved device name of Windows (AT-28).
+fn reserved(name: &[char]) -> (r: bool)
+    ensures
+        r == spec_reserved(name@),
+{
+    let mut dot: usize = 0;
+    while dot < name.len() && name[dot] != '.'
+        invariant
+            dot <= name@.len(),
+            forall|k: int| 0 <= k < dot ==> #[trigger] name@[k] != '.',
+        decreases name.len() - dot,
+    {
+        dot += 1;
+    }
+    let mut end: usize = dot;
+    while end > 0 && name[end - 1] == ' '
+        invariant
+            end <= dot <= name@.len(),
+            forall|k: int| end <= k < dot ==> #[trigger] name@[k] == ' ',
+        decreases end,
+    {
+        end -= 1;
+    }
+    proof {
+        lemma_base(name@, dot as int, end as int);
+    }
+    if end == 3 {
+        (letter(name[0], 'c', 'C') && letter(name[1], 'o', 'O') && letter(name[2], 'n', 'N')) || (
+        letter(name[0], 'p', 'P') && letter(name[1], 'r', 'R') && letter(name[2], 'n', 'N')) || (
+        letter(name[0], 'a', 'A') && letter(name[1], 'u', 'U') && letter(name[2], 'x', 'X')) || (
+        letter(name[0], 'n', 'N') && letter(name[1], 'u', 'U') && letter(name[2], 'l', 'L'))
+    } else if end == 4 {
+        let u = name[3] as u32;
+        let digit = (0x31 <= u && u <= 0x39) || u == 0xb9 || u == 0xb2 || u == 0xb3;
+        digit && ((letter(name[0], 'c', 'C') && letter(name[1], 'o', 'O') && letter(
+            name[2],
+            'm',
+            'M',
+        )) || (letter(name[0], 'l', 'L') && letter(name[1], 'p', 'P') && letter(name[2], 't', 'T')))
+    } else {
+        false
+    }
+}
+
+/// A name that is no reserved device name: `_` before it when it is one
+/// (AT-28).
+fn unreserved(name: Vec<char>) -> (kept: Vec<char>)
+    ensures
+        kept@ == spec_unreserved(name@),
+{
+    if !reserved(name.as_slice()) {
+        return name;
+    }
+    let mut kept: Vec<char> = Vec::new();
+    kept.push('_');
+    let mut at: usize = 0;
+    while at < name.len()
+        invariant
+            at <= name@.len(),
+            kept@ == seq!['_'] + name@.subrange(0, at as int),
+        decreases name.len() - at,
+    {
+        proof {
+            assert(name@.subrange(0, at + 1) =~= name@.subrange(0, at as int).push(
+                name@[at as int],
+            ));
+            assert(seq!['_'] + name@.subrange(0, at + 1) =~= (seq!['_'] + name@.subrange(
+                0,
+                at as int,
+            )).push(name@[at as int]));
+        }
+        kept.push(name[at]);
+        at += 1;
+    }
+    proof {
+        assert(name@.subrange(0, name@.len() as int) =~= name@);
+    }
+    kept
+}
+
+/// The characters as a string.
+fn text(chars: &[char]) -> (text: String)
+    ensures
+        text@ == chars@,
+{
+    let mut text = String::new();
+    let mut at: usize = 0;
+    while at < chars.len()
+        invariant
+            at <= chars@.len(),
+            text@ == chars@.subrange(0, at as int),
+        decreases chars.len() - at,
+    {
+        proof {
+            assert(chars@.subrange(0, at + 1) =~= chars@.subrange(0, at as int).push(
+                chars@[at as int],
+            ));
+        }
+        text.push(chars[at]);
+        at += 1;
+    }
+    proof {
+        assert(chars@.subrange(0, chars@.len() as int) =~= chars@);
+    }
+    text
+}
+
+/// A name with the sniffed type's extension, or with `.bin` where the
+/// shell would interpret it (AT-18, AT-19).
+fn extended(sniffed: Sniffed, name: String) -> (extended: String)
+    ensures
+        extended@ == spec_extended(sniffed, name@),
+{
+    match sniffed.mime {
+        Some(mime) => {
+            let mut dotted = ".".to_owned();
+            dotted.push_str(extension(mime));
+            let ends = {
+                let bytes = utf8(name.as_str());
+                let suffix = utf8(dotted.as_str());
+                proof {
+                    reveal_strlit(".");
+                    assert(bytes@.subrange(0, bytes@.len() as int) =~= bytes@);
+                    assert(dotted@ =~= seq!['.'] + spec_extension(mime));
+                }
+                ends_with_folded(bytes, bytes.len(), suffix)
+            };
+            if ends {
+                name
+            } else {
+                let ghost before = name@;
+                let mut extended = name;
+                extended.push('.');
+                extended.push_str(extension(mime));
+                proof {
+                    assert(extended@ =~= (before + seq!['.']) + spec_extension(mime));
+                }
+                extended
+            }
+        },
+        None => if shell_interpreted(utf8(name.as_str())) {
+            let mut extended = name;
+            extended.push_str(".bin");
+            extended
+        } else {
+            name
+        },
+    }
 }
 
 /// Gives the name the save dialog pre-fills for an inbound file, from the
@@ -533,38 +948,20 @@ pub fn saved_name(sniffed: Sniffed, offered: &str) -> (name: String)
 {
     proof {
         lemma_at19_never_a_name_the_shell_interprets(sniffed, offered@);
+        lemma_at18_the_extension_is_the_sniffed_types(sniffed, offered@);
+        lemma_saved_name_is_clean(sniffed, offered@);
     }
-    let bytes = utf8(offered);
-    if trimmed_len(bytes) == 0 {
+    let cut = cut(cleaned(offered));
+    let blank = {
+        let cut_text = text(cut.as_slice());
+        let bytes = utf8(cut_text.as_str());
+        trimmed_len(bytes) == 0
+    };
+    if blank {
         return neutral_name(sniffed);
     }
-    match sniffed.mime {
-        Some(mime) => {
-            let mut dotted = ".".to_owned();
-            dotted.push_str(extension(mime));
-            let suffix = utf8(dotted.as_str());
-            proof {
-                reveal_strlit(".");
-                assert(bytes@.subrange(0, bytes@.len() as int) =~= bytes@);
-                assert(dotted@ =~= seq!['.'] + spec_extension(mime));
-            }
-            if ends_with_folded(bytes, bytes.len(), suffix) {
-                offered.to_owned()
-            } else {
-                let mut name = offered.to_owned();
-                name.push('.');
-                name.push_str(extension(mime));
-                name
-            }
-        },
-        None => if shell_interpreted(bytes) {
-            let mut name = offered.to_owned();
-            name.push_str(".bin");
-            name
-        } else {
-            offered.to_owned()
-        },
-    }
+    let kept = unreserved(cut);
+    extended(sniffed, text(kept.as_slice()))
 }
 
 /// AT-18, as it stands since AT-27 to AT-29. The saved name keeps the name
@@ -601,18 +998,20 @@ pub proof fn lemma_at18_the_extension_is_the_sniffed_types(sniffed: Sniffed, off
             spec_saved_name(sniffed, offered),
         ),
 {
-    let bytes = vstd::utf8::encode_utf8(offered);
-    let saved = spec_saved_name(sniffed, offered);
-    if spec_trimmed(bytes).len() > 0 {
-        match sniffed.mime {
-            Some(mime) => {
-                if !ends_folded(bytes, spec_dot_extension(mime)) {
-                    lemma_appended_extension(offered, mime);
-                    lemma_ends_in_itself(bytes, spec_dot_extension(mime));
-                }
-            },
-            None => {},
-        }
+    let cut = spec_cut(spec_cleaned(offered));
+    let kept = spec_unreserved(cut);
+    if spec_trimmed(vstd::utf8::encode_utf8(cut)).len() == 0 {
+        lemma_neutral(sniffed);
+    } else {
+        lemma_extended(sniffed, kept);
+    }
+    if (forall|k: int| 0 <= k < offered.len() ==> spec_plain(#[trigger] offered[k]))
+        && !spec_reserved(offered) && vstd::utf8::encode_utf8(offered).len() <= 240 && spec_trimmed(
+        vstd::utf8::encode_utf8(offered),
+    ).len() > 0 {
+        lemma_cleaned(offered);
+        lemma_at29_the_cut(offered, offered);
+        lemma_extended(sniffed, offered);
     }
 }
 
@@ -677,34 +1076,11 @@ pub proof fn lemma_at19_never_a_name_the_shell_interprets(sniffed: Sniffed, offe
                 dot_inetloc(),
             ),
 {
-    let bytes = vstd::utf8::encode_utf8(offered);
-    if spec_trimmed(bytes).len() == 0 {
-        lemma_neutral_not_interpreted(sniffed);
+    let cut = spec_cut(spec_cleaned(offered));
+    if spec_trimmed(vstd::utf8::encode_utf8(cut)).len() == 0 {
+        lemma_neutral(sniffed);
     } else {
-        match sniffed.mime {
-            Some(mime) => {
-                lemma_dot_extension_tail(mime);
-                if ends_folded(bytes, spec_dot_extension(mime)) {
-                    lemma_tail_not_interpreted(bytes, spec_dot_extension(mime));
-                } else {
-                    lemma_appended_extension(offered, mime);
-                    lemma_ends_in_itself(bytes, spec_dot_extension(mime));
-                    lemma_tail_not_interpreted(
-                        bytes + spec_dot_extension(mime),
-                        spec_dot_extension(mime),
-                    );
-                }
-            },
-            None => {
-                if spec_shell_interpreted(bytes) {
-                    let bin = vstd::utf8::encode_utf8(".bin"@);
-                    lemma_bin_tail();
-                    vstd::utf8::encode_utf8_concat(offered, ".bin"@);
-                    lemma_ends_in_itself(bytes, bin);
-                    lemma_tail_not_interpreted(bytes + bin, bin);
-                }
-            },
-        }
+        lemma_extended(sniffed, spec_unreserved(cut));
     }
 }
 
@@ -714,18 +1090,26 @@ spec fn plain_byte(b: u8) -> bool {
     (0x61 <= b <= 0x7a) || (0x30 <= b <= 0x39)
 }
 
-/// Whether a name that ends in `tail` is safe by its last two bytes: both
-/// are plain, and together they end none of the six extensions the shell
-/// interprets (`nk`, `rl`, `ms`, `cf` and `op`).
+/// Whether a name that ends in `tail` is safe by its last three bytes: all
+/// three are plain; the last two end none of the extensions the shell
+/// interprets but `.pif` (`nk`, `rl`, `ms`, `cf`, `op`, `te`, `me` and
+/// `oc`); and the three are not `pif`. Two bytes do not tell `.pif` from
+/// `.gif` and `.avif`, so the third is read.
 spec fn safe_tail(tail: Seq<u8>) -> bool {
-    &&& tail.len() >= 2
+    &&& tail.len() >= 3
     &&& plain_byte(tail[tail.len() - 1])
     &&& plain_byte(tail[tail.len() - 2])
+    &&& plain_byte(tail[tail.len() - 3])
     &&& !(tail[tail.len() - 2] == 0x6e && tail[tail.len() - 1] == 0x6b)
     &&& !(tail[tail.len() - 2] == 0x72 && tail[tail.len() - 1] == 0x6c)
     &&& !(tail[tail.len() - 2] == 0x6d && tail[tail.len() - 1] == 0x73)
     &&& !(tail[tail.len() - 2] == 0x63 && tail[tail.len() - 1] == 0x66)
     &&& !(tail[tail.len() - 2] == 0x6f && tail[tail.len() - 1] == 0x70)
+    &&& !(tail[tail.len() - 2] == 0x74 && tail[tail.len() - 1] == 0x65)
+    &&& !(tail[tail.len() - 2] == 0x6d && tail[tail.len() - 1] == 0x65)
+    &&& !(tail[tail.len() - 2] == 0x6f && tail[tail.len() - 1] == 0x63)
+    &&& !(tail[tail.len() - 3] == 0x70 && tail[tail.len() - 2] == 0x69 && tail[tail.len() - 1]
+        == 0x66)
 }
 
 /// A name does not end in a word when its last byte or the one before it,
@@ -748,29 +1132,61 @@ proof fn lemma_does_not_end_in(name: Seq<u8>, word: Seq<u8>)
     }
 }
 
+/// A name does not end in a word when one of its last three bytes, folded,
+/// differs from the word's.
+proof fn lemma_does_not_end_in3(name: Seq<u8>, word: Seq<u8>)
+    requires
+        3 <= word.len(),
+        3 <= name.len(),
+        fold(name[name.len() - 1]) != fold(word[word.len() - 1]) || fold(name[name.len() - 2])
+            != fold(word[word.len() - 2]) || fold(name[name.len() - 3]) != fold(
+            word[word.len() - 3],
+        ),
+    ensures
+        !ends_folded(name, word),
+{
+    crate::network::lemma_ends_folded(name, word);
+    if name.len() >= word.len() {
+        let sub = name.subrange(name.len() - word.len(), name.len() as int);
+        crate::network::lemma_np1_comparison_is_ascii_case_insensitive(sub, word);
+        assert(sub[word.len() - 1] == name[name.len() - 1]);
+        assert(sub[word.len() - 2] == name[name.len() - 2]);
+        assert(sub[word.len() - 3] == name[name.len() - 3]);
+    }
+}
+
 /// A name that ends, in any ASCII case, in a safe tail is none the shell
 /// interprets: it ends in no dot or space, so it is its own trimmed form,
-/// and its last two bytes end none of the six extensions.
+/// and its last three bytes end none of the thirteen extensions.
 proof fn lemma_tail_not_interpreted(name: Seq<u8>, tail: Seq<u8>)
     requires
         ends_folded(name, tail),
         safe_tail(tail),
     ensures
         !spec_shell_interpreted(name),
+        spec_trimmed(name) == name,
+        name.len() > 0,
 {
     crate::network::lemma_ends_folded(name, tail);
     let sub = name.subrange(name.len() - tail.len(), name.len() as int);
     crate::network::lemma_np1_comparison_is_ascii_case_insensitive(sub, tail);
-    let last = name[name.len() - 1];
-    let before = name[name.len() - 2];
-    assert(sub[tail.len() - 1] == last);
-    assert(sub[tail.len() - 2] == before);
+    assert(sub[tail.len() - 1] == name[name.len() - 1]);
+    assert(sub[tail.len() - 2] == name[name.len() - 2]);
+    assert(sub[tail.len() - 3] == name[name.len() - 3]);
+    assert(spec_trimmed(name) == name);
     lemma_does_not_end_in(name, dot_lnk());
     lemma_does_not_end_in(name, dot_url());
     lemma_does_not_end_in(name, dot_scf());
     lemma_does_not_end_in(name, dot_desktop());
     lemma_does_not_end_in(name, dot_library_ms());
     lemma_does_not_end_in(name, dot_searchconnector_ms());
+    lemma_does_not_end_in3(name, dot_pif());
+    lemma_does_not_end_in(name, dot_website());
+    lemma_does_not_end_in(name, dot_theme());
+    lemma_does_not_end_in(name, dot_search_ms());
+    lemma_does_not_end_in(name, dot_appref_ms());
+    lemma_does_not_end_in(name, dot_webloc());
+    lemma_does_not_end_in(name, dot_inetloc());
 }
 
 /// Bytes followed by a tail end in that tail.
@@ -898,6 +1314,12 @@ pub proof fn lemma_at27_cleaning(a: Seq<char>, b: Seq<char>, c: char)
             ==> spec_cleaned(seq![c]) == seq!['_'],
         spec_plain(c) ==> spec_cleaned(seq![c]) == seq![c],
 {
+    lemma_cleaned(a);
+    lemma_cleaned_concat(a, b);
+    assert(seq![c].drop_last() =~= Seq::<char>::empty());
+    assert(spec_cleaned(Seq::<char>::empty()) == Seq::<char>::empty());
+    assert(Seq::<char>::empty().push('_') =~= seq!['_']);
+    assert(Seq::<char>::empty().push(c) =~= seq![c]);
 }
 
 /// AT-27 in values. A path loses its separators, a stream name its colon, a
@@ -923,6 +1345,7 @@ pub proof fn lemma_at27_cleaning_in_values()
         ],
         spec_cleaned(seq!['a', '\u{200e}', ' ', '?', 'b']) == seq!['a', '\u{200e}', ' ', '?', 'b'],
 {
+    reveal_with_fuel(spec_cleaned, 8);
 }
 
 /// AT-28 in values. The names Microsoft's "Naming Files, Paths, and
@@ -954,6 +1377,8 @@ pub proof fn lemma_at28_reserved_names_in_values()
         !spec_reserved(seq!['.', 'C', 'O', 'N']),
         !spec_reserved(Seq::<char>::empty()),
 {
+    reveal_with_fuel(spec_until_dot, 12);
+    reveal_with_fuel(spec_without_end_spaces, 4);
 }
 
 /// AT-28. A name is kept from being a device name by a `_` before it, and
@@ -970,6 +1395,18 @@ pub proof fn lemma_at28_unreserved(name: Seq<char>, extension: Seq<char>)
         (forall|k: int| 0 <= k < name.len() ==> #[trigger] name[k] != '.') ==> (spec_reserved(name)
             <==> spec_reserved((name + seq!['.']) + extension)),
 {
+    if spec_reserved(name) {
+        let u = seq!['_'] + name;
+        assert(u[0] == '_');
+        assert(u.drop_first() =~= name);
+        lemma_wes_front(spec_until_dot(u));
+    }
+    if forall|k: int| 0 <= k < name.len() ==> #[trigger] name[k] != '.' {
+        lemma_until_dot(name, name.len() as int);
+        assert(name.subrange(0, name.len() as int) =~= name);
+        assert((name + seq!['.']) + extension =~= name + (seq!['.'] + extension));
+        lemma_until_dot_append(name, extension);
+    }
 }
 
 /// AT-29. The cut, said of what it gives. A cut name has at most 240 bytes
@@ -991,6 +1428,34 @@ pub proof fn lemma_at29_the_cut(name: Seq<char>, longer: Seq<char>)
                 && vstd::utf8::encode_utf8(longer + extension).len() <= 240 ==> longer.len() <= stem
         }),
 {
+    lemma_at29_the_extension_kept(name);
+    let ext = spec_kept_extension(name);
+    let n = name.len() as int;
+    let e = ext.len() as int;
+    let stem_full = name.subrange(0, n - e);
+    let budget = spec_cut_bytes() - vstd::utf8::encode_utf8(ext).len();
+    assert(name =~= stem_full + ext);
+    vstd::utf8::encode_utf8_concat(stem_full, ext);
+    if vstd::utf8::encode_utf8(name).len() > 240 {
+        let f = spec_fitted(stem_full, budget);
+        lemma_fitted(stem_full, budget);
+        vstd::utf8::encode_utf8_concat(f, ext);
+        let cut = spec_cut(name);
+        assert(cut == f + ext);
+        if f.len() == stem_full.len() {
+            assert(f =~= stem_full);
+        }
+        assert(cut.subrange(0, f.len() as int) =~= f);
+        assert(stem_full.subrange(0, f.len() as int) =~= name.subrange(0, f.len() as int));
+        assert(cut.subrange(f.len() as int, cut.len() as int) =~= ext);
+        if longer.is_prefix_of(stem_full) && vstd::utf8::encode_utf8(longer + ext).len() <= 240
+            && longer.len() > f.len() {
+            let m = f.len() as int + 1;
+            assert(longer.subrange(0, m) =~= stem_full.subrange(0, m));
+            lemma_encode_split(longer, m);
+            vstd::utf8::encode_utf8_concat(longer, ext);
+        }
+    }
 }
 
 /// AT-29. The extension a cut keeps, said without `spec_last_dot`: it is
@@ -1015,6 +1480,599 @@ pub proof fn lemma_at29_the_extension_kept(name: Seq<char>)
         spec_kept_extension(seq!['a', 'b', 'c']) == Seq::<char>::empty(),
         spec_kept_extension(seq!['.', 'b', 'a', 's', 'h', 'r', 'c']) == Seq::<char>::empty(),
 {
+    lemma_last_dot(name);
+    reveal_with_fuel(spec_last_dot, 8);
+    let s1 = seq!['a', '.', 'p', 'n', 'g'];
+    assert(spec_last_dot(s1) == Some(1int));
+    assert(s1.subrange(1, 5) =~= seq!['.', 'p', 'n', 'g']);
+    vstd::utf8::is_ascii_chars_encode_utf8(seq!['.', 'p', 'n', 'g']);
+    let s2 = seq!['a', '.', 't', 'a', 'r', '.', 'g', 'z'];
+    assert(spec_last_dot(s2) == Some(5int));
+    assert(s2.subrange(5, 8) =~= seq!['.', 'g', 'z']);
+    vstd::utf8::is_ascii_chars_encode_utf8(seq!['.', 'g', 'z']);
+    assert(spec_last_dot(seq!['a', 'b', 'c']) is None);
+    assert(spec_last_dot(seq!['.', 'b', 'a', 's', 'h', 'r', 'c']) == Some(0int));
+}
+
+/// The UTF-8 form of a character has one to four bytes, and that of a
+/// name's first `at + 1` characters is that of its first `at` and then the
+/// next character's.
+proof fn lemma_encode_step(name: Seq<char>, at: int)
+    requires
+        0 <= at < name.len(),
+    ensures
+        vstd::utf8::encode_utf8(name.subrange(0, at + 1)) == vstd::utf8::encode_utf8(
+            name.subrange(0, at),
+        ) + vstd::utf8::encode_scalar(name[at] as u32),
+        1 <= vstd::utf8::encode_scalar(name[at] as u32).len() <= 4,
+{
+    assert(name.subrange(0, at + 1) =~= name.subrange(0, at).push(name[at]));
+    vstd::utf8::encode_utf8_push(name.subrange(0, at), name[at]);
+}
+
+/// The UTF-8 form of a name from character `at` on is that character's and
+/// then the form of the rest.
+proof fn lemma_encode_front(name: Seq<char>, at: int)
+    requires
+        0 <= at < name.len(),
+    ensures
+        vstd::utf8::encode_utf8(name.subrange(at, name.len() as int)) == vstd::utf8::encode_scalar(
+            name[at] as u32,
+        ) + vstd::utf8::encode_utf8(name.subrange(at + 1, name.len() as int)),
+        1 <= vstd::utf8::encode_scalar(name[at] as u32).len() <= 4,
+{
+    assert(name.subrange(at, name.len() as int).drop_first() =~= name.subrange(
+        at + 1,
+        name.len() as int,
+    ));
+}
+
+/// The UTF-8 form of a name is that of its first `at` characters and then
+/// that of the rest; the first part has a byte when it has a character.
+proof fn lemma_encode_split(name: Seq<char>, at: int)
+    requires
+        0 <= at <= name.len(),
+    ensures
+        vstd::utf8::encode_utf8(name) == vstd::utf8::encode_utf8(name.subrange(0, at))
+            + vstd::utf8::encode_utf8(name.subrange(at, name.len() as int)),
+        at > 0 ==> vstd::utf8::encode_utf8(name.subrange(0, at)).len() >= 1,
+{
+    assert(name =~= name.subrange(0, at) + name.subrange(at, name.len() as int));
+    vstd::utf8::encode_utf8_concat(name.subrange(0, at), name.subrange(at, name.len() as int));
+    if at > 0 {
+        lemma_encode_front(name.subrange(0, at), 0);
+        assert(name.subrange(0, at).subrange(0, at) =~= name.subrange(0, at));
+    }
+}
+
+/// The place `spec_last_dot` gives is a full stop with none after it, and
+/// a name it gives none for holds none.
+proof fn lemma_last_dot(name: Seq<char>)
+    ensures
+        match spec_last_dot(name) {
+            Some(at) => {
+                &&& 0 <= at < name.len()
+                &&& name[at] == '.'
+                &&& forall|k: int| at < k < name.len() ==> #[trigger] name[k] != '.'
+            },
+            None => forall|k: int| 0 <= k < name.len() ==> #[trigger] name[k] != '.',
+        },
+    decreases name.len(),
+{
+    if name.len() > 0 && name.last() != '.' {
+        let shorter = name.drop_last();
+        lemma_last_dot(shorter);
+        match spec_last_dot(shorter) {
+            Some(at) => {
+                assert forall|k: int| at < k < name.len() implies #[trigger] name[k] != '.' by {
+                    if k < shorter.len() {
+                        assert(shorter[k] == name[k]);
+                    }
+                }
+            },
+            None => {
+                assert forall|k: int| 0 <= k < name.len() implies #[trigger] name[k] != '.' by {
+                    if k < shorter.len() {
+                        assert(shorter[k] == name[k]);
+                    }
+                }
+            },
+        }
+    }
+}
+
+/// `spec_fitted` gives a beginning of the name whose UTF-8 form fits the
+/// budget, and one character more would not fit.
+proof fn lemma_fitted(stem: Seq<char>, budget: int)
+    requires
+        0 <= budget,
+    ensures
+        spec_fitted(stem, budget).len() <= stem.len(),
+        spec_fitted(stem, budget) == stem.subrange(0, spec_fitted(stem, budget).len() as int),
+        vstd::utf8::encode_utf8(spec_fitted(stem, budget)).len() <= budget,
+        spec_fitted(stem, budget).len() < stem.len() ==> vstd::utf8::encode_utf8(
+            stem.subrange(0, spec_fitted(stem, budget).len() as int + 1),
+        ).len() > budget,
+    decreases stem.len(),
+{
+    if stem.len() == 0 || vstd::utf8::encode_utf8(stem).len() <= budget {
+        assert(stem.subrange(0, stem.len() as int) =~= stem);
+    } else {
+        let shorter = stem.drop_last();
+        lemma_fitted(shorter, budget);
+        let r = spec_fitted(shorter, budget);
+        assert(shorter.subrange(0, r.len() as int) =~= stem.subrange(0, r.len() as int));
+        if r.len() < shorter.len() {
+            assert(shorter.subrange(0, r.len() as int + 1) =~= stem.subrange(
+                0,
+                r.len() as int + 1,
+            ));
+        } else {
+            assert(stem.subrange(0, r.len() as int + 1) =~= stem);
+        }
+    }
+}
+
+/// A greedy count from the front gives what `spec_fitted` keeps: when the
+/// first `keep` characters fit and one more would not, `spec_fitted` keeps
+/// the first `keep` of any longer beginning.
+proof fn lemma_fitted_greedy(stem: Seq<char>, budget: int, keep: int, end: int)
+    requires
+        0 <= keep <= end <= stem.len(),
+        vstd::utf8::encode_utf8(stem.subrange(0, keep)).len() <= budget,
+        keep < end ==> vstd::utf8::encode_utf8(stem.subrange(0, keep + 1)).len() > budget,
+    ensures
+        spec_fitted(stem.subrange(0, end), budget) == stem.subrange(0, keep),
+    decreases end,
+{
+    if end > keep {
+        let head = stem.subrange(0, end);
+        lemma_encode_split(head, keep + 1);
+        assert(head.subrange(0, keep + 1) =~= stem.subrange(0, keep + 1));
+        assert(head.drop_last() =~= stem.subrange(0, end - 1));
+        lemma_fitted_greedy(stem, budget, keep, end - 1);
+    }
+}
+
+/// What stands before the first full stop, when that is at `dot` (or the
+/// name has none and `dot` is its length).
+proof fn lemma_until_dot(name: Seq<char>, dot: int)
+    requires
+        0 <= dot <= name.len(),
+        forall|k: int| 0 <= k < dot ==> #[trigger] name[k] != '.',
+        dot == name.len() || name[dot] == '.',
+    ensures
+        spec_until_dot(name) == name.subrange(0, dot),
+    decreases name.len(),
+{
+    if name.len() > 0 && name[0] != '.' {
+        assert(dot > 0);
+        lemma_until_dot(name.drop_first(), dot - 1);
+        assert(seq![name[0]] + name.drop_first().subrange(0, dot - 1) =~= name.subrange(0, dot));
+    }
+}
+
+/// A full stop and anything after a name leave what stands before its first
+/// full stop as it was.
+proof fn lemma_until_dot_append(name: Seq<char>, rest: Seq<char>)
+    ensures
+        spec_until_dot(name + (seq!['.'] + rest)) == spec_until_dot(name),
+    decreases name.len(),
+{
+    let tail = seq!['.'] + rest;
+    if name.len() == 0 {
+        assert(name + tail =~= tail);
+    } else {
+        assert((name + tail)[0] == name[0]);
+        if name[0] != '.' {
+            assert((name + tail).drop_first() =~= name.drop_first() + tail);
+            lemma_until_dot_append(name.drop_first(), rest);
+        }
+    }
+}
+
+/// A name without the spaces it ends in, when those begin at `end`.
+proof fn lemma_without_end_spaces(name: Seq<char>, end: int)
+    requires
+        0 <= end <= name.len(),
+        forall|k: int| end <= k < name.len() ==> #[trigger] name[k] == ' ',
+        end == 0 || name[end - 1] != ' ',
+    ensures
+        spec_without_end_spaces(name) == name.subrange(0, end),
+    decreases name.len(),
+{
+    if name.len() > end {
+        assert(name.last() == ' ');
+        lemma_without_end_spaces(name.drop_last(), end);
+        assert(name.drop_last().subrange(0, end) =~= name.subrange(0, end));
+    } else {
+        assert(name.subrange(0, end) =~= name);
+    }
+}
+
+/// The base of a name whose first full stop is at `dot` and whose spaces
+/// before it begin at `end`.
+proof fn lemma_base(name: Seq<char>, dot: int, end: int)
+    requires
+        0 <= end <= dot <= name.len(),
+        forall|k: int| 0 <= k < dot ==> #[trigger] name[k] != '.',
+        dot == name.len() || name[dot] == '.',
+        forall|k: int| end <= k < dot ==> #[trigger] name[k] == ' ',
+        end == 0 || name[end - 1] != ' ',
+    ensures
+        spec_base(name) == name.subrange(0, end),
+{
+    lemma_until_dot(name, dot);
+    let head = name.subrange(0, dot);
+    lemma_without_end_spaces(head, end);
+    assert(head.subrange(0, end) =~= name.subrange(0, end));
+}
+
+/// A name that begins with a character other than a space keeps it when
+/// the spaces it ends in are taken off.
+proof fn lemma_wes_front(name: Seq<char>)
+    ensures
+        name.len() > 0 && name[0] != ' ' ==> spec_without_end_spaces(name).len() > 0
+            && spec_without_end_spaces(name)[0] == name[0],
+    decreases name.len(),
+{
+    if name.len() > 0 && name[0] != ' ' && name.last() == ' ' {
+        lemma_wes_front(name.drop_last());
+    }
+}
+
+/// AT-27's clauses over one name: every character of a cleaned name stays,
+/// it is never longer, and a name of characters that stay is its own
+/// cleaned form.
+proof fn lemma_cleaned(name: Seq<char>)
+    ensures
+        forall|k: int|
+            0 <= k < spec_cleaned(name).len() ==> spec_plain(#[trigger] spec_cleaned(name)[k]),
+        spec_cleaned(name).len() <= name.len(),
+        (forall|k: int| 0 <= k < name.len() ==> spec_plain(#[trigger] name[k])) ==> spec_cleaned(
+            name,
+        ) == name,
+    decreases name.len(),
+{
+    if name.len() > 0 {
+        let shorter = name.drop_last();
+        lemma_cleaned(shorter);
+        assert(spec_plain('_'));
+        if forall|k: int| 0 <= k < name.len() ==> spec_plain(#[trigger] name[k]) {
+            assert forall|k: int| 0 <= k < shorter.len() implies spec_plain(
+                #[trigger] shorter[k],
+            ) by {
+                assert(shorter[k] == name[k]);
+            }
+            assert(spec_plain(name[name.len() - 1]));
+            assert(shorter.push(name.last()) =~= name);
+        }
+    }
+}
+
+/// Cleaning goes character by character: two names cleaned and joined are
+/// the joined names cleaned.
+proof fn lemma_cleaned_concat(a: Seq<char>, b: Seq<char>)
+    ensures
+        spec_cleaned(a + b) == spec_cleaned(a) + spec_cleaned(b),
+    decreases b.len(),
+{
+    if b.len() == 0 {
+        assert(a + b =~= a);
+        assert(spec_cleaned(a) + spec_cleaned(b) =~= spec_cleaned(a));
+    } else {
+        let shorter = b.drop_last();
+        let c = b.last();
+        assert((a + b).drop_last() =~= a + shorter);
+        assert((a + b).last() == c);
+        lemma_cleaned_concat(a, shorter);
+        assert((spec_cleaned(a) + spec_cleaned(shorter)).push('_') =~= spec_cleaned(a)
+            + spec_cleaned(shorter).push('_'));
+        assert((spec_cleaned(a) + spec_cleaned(shorter)).push(c) =~= spec_cleaned(a) + spec_cleaned(
+            shorter,
+        ).push(c));
+    }
+}
+
+/// Without the dots and spaces it ends in, a name that ends in bytes that
+/// are not all dots and spaces is what stands before them and those bytes
+/// so trimmed.
+proof fn lemma_trimmed_concat(head: Seq<u8>, tail: Seq<u8>)
+    requires
+        spec_trimmed(tail).len() > 0,
+    ensures
+        spec_trimmed(head + tail) == head + spec_trimmed(tail),
+    decreases tail.len(),
+{
+    assert(tail.len() > 0);
+    assert((head + tail).last() == tail.last());
+    if tail.last() == 0x2eu8 || tail.last() == 0x20u8 {
+        assert((head + tail).drop_last() =~= head + tail.drop_last());
+        lemma_trimmed_concat(head, tail.drop_last());
+    }
+}
+
+/// The characters of a type's extension stay in a name, none is a full
+/// stop, there are at most four, and with a full stop before them they are
+/// ASCII.
+proof fn lemma_extension_chars(mime: MimeKey)
+    ensures
+        forall|k: int|
+            0 <= k < spec_extension(mime).len() ==> spec_plain(#[trigger] spec_extension(mime)[k])
+                && spec_extension(mime)[k] != '.',
+        spec_extension(mime).len() <= 4,
+        vstd::utf8::is_ascii_chars(seq!['.'] + spec_extension(mime)),
+{
+    match mime {
+        MimeKey::Jpeg => reveal_strlit("jpg"),
+        MimeKey::Png => reveal_strlit("png"),
+        MimeKey::Gif => reveal_strlit("gif"),
+        MimeKey::Webp => reveal_strlit("webp"),
+        MimeKey::Heic => reveal_strlit("heic"),
+        MimeKey::Avif => reveal_strlit("avif"),
+        MimeKey::Mp4 => reveal_strlit("mp4"),
+        MimeKey::Webm => reveal_strlit("webm"),
+        MimeKey::QuickTime => reveal_strlit("mov"),
+        MimeKey::Ogg => reveal_strlit("ogg"),
+        MimeKey::Mp3 => reveal_strlit("mp3"),
+        MimeKey::M4a => reveal_strlit("m4a"),
+        MimeKey::Flac => reveal_strlit("flac"),
+        MimeKey::Wav => reveal_strlit("wav"),
+        MimeKey::Pdf => reveal_strlit("pdf"),
+        MimeKey::Zip => reveal_strlit("zip"),
+        MimeKey::Text => reveal_strlit("txt"),
+    }
+}
+
+/// A name with the sniffed type's extension, or with `.bin`: it begins with
+/// the name, ends as AT-18 and AT-19 say, is none the shell interprets, adds
+/// only characters that stay and at most five bytes, is a device name
+/// exactly when the name is, and is not blank when the name is not.
+proof fn lemma_extended(sniffed: Sniffed, name: Seq<char>)
+    ensures
+        ({
+            let extended = spec_extended(sniffed, name);
+            let bytes = vstd::utf8::encode_utf8(name);
+            &&& name.is_prefix_of(extended)
+            &&& sniffed.mime matches Some(mime) ==> ends_folded(
+                vstd::utf8::encode_utf8(extended),
+                spec_dot_extension(mime),
+            ) && (extended == name || extended == (name + seq!['.']) + spec_extension(mime))
+            &&& sniffed.mime is None ==> extended == name || extended == name + ".bin"@
+            &&& !spec_shell_interpreted(vstd::utf8::encode_utf8(extended))
+            &&& (forall|k: int| 0 <= k < name.len() ==> spec_plain(#[trigger] name[k])) ==> forall|
+                k: int,
+            |
+                0 <= k < extended.len() ==> spec_plain(#[trigger] extended[k])
+            &&& spec_reserved(extended) == spec_reserved(name)
+            &&& vstd::utf8::encode_utf8(extended).len() <= bytes.len() + 5
+            &&& spec_trimmed(bytes).len() > 0 ==> spec_trimmed(
+                vstd::utf8::encode_utf8(extended),
+            ).len() > 0
+        }),
+{
+    let bytes = vstd::utf8::encode_utf8(name);
+    let extended = spec_extended(sniffed, name);
+    assert(name.subrange(0, name.len() as int) =~= name);
+    match sniffed.mime {
+        Some(mime) => {
+            lemma_dot_extension_tail(mime);
+            if ends_folded(bytes, spec_dot_extension(mime)) {
+                lemma_tail_not_interpreted(bytes, spec_dot_extension(mime));
+            } else {
+                let tail = seq!['.'] + spec_extension(mime);
+                lemma_extension_chars(mime);
+                lemma_appended_extension(name, mime);
+                lemma_ends_in_itself(bytes, spec_dot_extension(mime));
+                lemma_tail_not_interpreted(
+                    bytes + spec_dot_extension(mime),
+                    spec_dot_extension(mime),
+                );
+                assert(extended =~= name + tail);
+                assert(extended.subrange(0, name.len() as int) =~= name);
+                lemma_until_dot_append(name, spec_extension(mime));
+                vstd::utf8::is_ascii_chars_encode_utf8(tail);
+                if forall|k: int| 0 <= k < name.len() ==> spec_plain(#[trigger] name[k]) {
+                    assert forall|k: int| 0 <= k < extended.len() implies spec_plain(
+                        #[trigger] extended[k],
+                    ) by {
+                        if k >= name.len() {
+                            assert(extended[k] == tail[k - name.len()]);
+                        }
+                    }
+                }
+            }
+        },
+        None => {
+            if spec_shell_interpreted(bytes) {
+                reveal_strlit(".bin");
+                reveal_strlit("bin");
+                let bin = vstd::utf8::encode_utf8(".bin"@);
+                lemma_bin_tail();
+                vstd::utf8::encode_utf8_concat(name, ".bin"@);
+                lemma_ends_in_itself(bytes, bin);
+                lemma_tail_not_interpreted(bytes + bin, bin);
+                assert(".bin"@ =~= seq!['.'] + "bin"@);
+                lemma_until_dot_append(name, "bin"@);
+                vstd::utf8::is_ascii_chars_encode_utf8(".bin"@);
+                assert(extended.subrange(0, name.len() as int) =~= name);
+                if forall|k: int| 0 <= k < name.len() ==> spec_plain(#[trigger] name[k]) {
+                    assert forall|k: int| 0 <= k < extended.len() implies spec_plain(
+                        #[trigger] extended[k],
+                    ) by {
+                        if k >= name.len() {
+                            assert(extended[k] == ".bin"@[k - name.len()]);
+                        }
+                    }
+                }
+            }
+        },
+    }
+}
+
+/// What a stem's base is: the stem itself, which has no full stop and ends
+/// in no space.
+proof fn lemma_stem_base(stem: super::Stem, rest: Seq<char>)
+    ensures
+        spec_base(super::spec_stem(stem) + (seq!['.'] + rest)) == super::spec_stem(stem),
+        !spec_reserved(super::spec_stem(stem) + (seq!['.'] + rest)),
+{
+    let word = super::spec_stem(stem);
+    match stem {
+        super::Stem::Image => reveal_strlit("image"),
+        super::Stem::Video => reveal_strlit("video"),
+        super::Stem::Audio => reveal_strlit("audio"),
+        super::Stem::VoiceMessage => reveal_strlit("voice-message"),
+        super::Stem::File => reveal_strlit("file"),
+    }
+    lemma_until_dot_append(word, rest);
+    lemma_until_dot(word, word.len() as int);
+    lemma_without_end_spaces(word, word.len() as int);
+    assert(word.subrange(0, word.len() as int) =~= word);
+}
+
+/// The neutral name of a sniffed type is clean: its characters stay, it is
+/// no device name, it has at most 18 bytes, it is not blank, the shell does
+/// not interpret it, and for a type on the allow-list it ends in the type's
+/// extension.
+proof fn lemma_neutral(sniffed: Sniffed)
+    ensures
+        ({
+            let neutral = spec_neutral(sniffed);
+            let bytes = vstd::utf8::encode_utf8(neutral);
+            &&& forall|k: int| 0 <= k < neutral.len() ==> spec_plain(#[trigger] neutral[k])
+            &&& !spec_reserved(neutral)
+            &&& bytes.len() <= 18
+            &&& spec_trimmed(bytes).len() > 0
+            &&& !spec_shell_interpreted(bytes)
+            &&& sniffed.mime matches Some(mime) ==> ends_folded(bytes, spec_dot_extension(mime))
+        }),
+{
+    let neutral = spec_neutral(sniffed);
+    super::lemma_at1_names_are_few_and_plain(sniffed);
+    lemma_neutral_not_interpreted(sniffed);
+    assert(vstd::utf8::is_ascii_chars(neutral));
+    vstd::utf8::is_ascii_chars_encode_utf8(neutral);
+    match sniffed.mime {
+        Some(mime) => {
+            let stem = super::spec_stem(sniffed.stem);
+            assert(neutral =~= stem + (seq!['.'] + spec_extension(mime)));
+            vstd::utf8::encode_utf8_concat(stem, seq!['.'] + spec_extension(mime));
+            lemma_dot_extension_tail(mime);
+            lemma_ends_in_itself(vstd::utf8::encode_utf8(stem), spec_dot_extension(mime));
+            lemma_tail_not_interpreted(vstd::utf8::encode_utf8(neutral), spec_dot_extension(mime));
+            lemma_stem_base(sniffed.stem, spec_extension(mime));
+        },
+        None => {
+            reveal_strlit("file.bin");
+            reveal_strlit("file");
+            reveal_strlit(".bin");
+            reveal_strlit("bin");
+            assert("file.bin"@ =~= "file"@ + ".bin"@);
+            vstd::utf8::encode_utf8_concat("file"@, ".bin"@);
+            lemma_bin_tail();
+            lemma_ends_in_itself(
+                vstd::utf8::encode_utf8("file"@),
+                vstd::utf8::encode_utf8(".bin"@),
+            );
+            lemma_tail_not_interpreted(
+                vstd::utf8::encode_utf8(neutral),
+                vstd::utf8::encode_utf8(".bin"@),
+            );
+            assert("file.bin"@ =~= super::spec_stem(super::Stem::File) + (seq!['.'] + "bin"@));
+            lemma_stem_base(super::Stem::File, "bin"@);
+        },
+    }
+}
+
+/// The characters of a cut name are characters of the name: when every
+/// character of the name stays, every one of the cut name does.
+proof fn lemma_cut_chars(name: Seq<char>)
+    requires
+        forall|k: int| 0 <= k < name.len() ==> spec_plain(#[trigger] name[k]),
+    ensures
+        forall|k: int| 0 <= k < spec_cut(name).len() ==> spec_plain(#[trigger] spec_cut(name)[k]),
+{
+    lemma_at29_the_cut(name, Seq::<char>::empty());
+    if vstd::utf8::encode_utf8(name).len() > 240 {
+        lemma_at29_the_extension_kept(name);
+        let ext = spec_kept_extension(name);
+        let cut = spec_cut(name);
+        let stem = cut.len() - ext.len();
+        assert forall|k: int| 0 <= k < cut.len() implies spec_plain(#[trigger] cut[k]) by {
+            if k < stem {
+                assert(cut.subrange(0, stem)[k] == cut[k]);
+                assert(name.subrange(0, stem)[k] == name[k]);
+            } else {
+                assert(cut.subrange(stem, cut.len() as int)[k - stem] == cut[k]);
+                assert(ext[k - stem] == name[name.len() - ext.len() + k - stem]);
+            }
+        }
+    }
+}
+
+/// The name kept from the offered one, cleaned, cut and kept from being a
+/// device name: its characters stay, it is no device name, it has at most
+/// 241 bytes, and it is not blank when the cut name is not.
+proof fn lemma_kept_name(offered: Seq<char>)
+    ensures
+        ({
+            let cut = spec_cut(spec_cleaned(offered));
+            let kept = spec_unreserved(cut);
+            &&& forall|k: int| 0 <= k < kept.len() ==> spec_plain(#[trigger] kept[k])
+            &&& !spec_reserved(kept)
+            &&& vstd::utf8::encode_utf8(kept).len() <= 241
+            &&& spec_trimmed(vstd::utf8::encode_utf8(cut)).len() > 0 ==> spec_trimmed(
+                vstd::utf8::encode_utf8(kept),
+            ).len() > 0
+        }),
+{
+    let cleaned = spec_cleaned(offered);
+    let cut = spec_cut(cleaned);
+    lemma_cleaned(offered);
+    lemma_cut_chars(cleaned);
+    lemma_at29_the_cut(cleaned, Seq::<char>::empty());
+    lemma_at28_unreserved(cut, Seq::<char>::empty());
+    if spec_reserved(cut) {
+        let kept = seq!['_'] + cut;
+        vstd::utf8::encode_utf8_concat(seq!['_'], cut);
+        vstd::utf8::is_ascii_chars_encode_utf8(seq!['_']);
+        assert(spec_plain('_'));
+        assert forall|k: int| 0 <= k < kept.len() implies spec_plain(#[trigger] kept[k]) by {
+            if k > 0 {
+                assert(kept[k] == cut[k - 1]);
+            }
+        }
+        if spec_trimmed(vstd::utf8::encode_utf8(cut)).len() > 0 {
+            lemma_trimmed_concat(vstd::utf8::encode_utf8(seq!['_']), vstd::utf8::encode_utf8(cut));
+        }
+    }
+}
+
+/// The saved name is clean: it is not empty or blank, its characters stay,
+/// it is no device name, and it has at most 255 bytes.
+proof fn lemma_saved_name_is_clean(sniffed: Sniffed, offered: Seq<char>)
+    ensures
+        ({
+            let saved = spec_saved_name(sniffed, offered);
+            &&& saved.len() > 0
+            &&& spec_trimmed(vstd::utf8::encode_utf8(saved)).len() > 0
+            &&& forall|k: int| 0 <= k < saved.len() ==> spec_plain(#[trigger] saved[k])
+            &&& !spec_reserved(saved)
+            &&& vstd::utf8::encode_utf8(saved).len() <= 255
+        }),
+{
+    let cut = spec_cut(spec_cleaned(offered));
+    let saved = spec_saved_name(sniffed, offered);
+    if spec_trimmed(vstd::utf8::encode_utf8(cut)).len() == 0 {
+        lemma_neutral(sniffed);
+    } else {
+        lemma_kept_name(offered);
+        lemma_extended(sniffed, spec_unreserved(cut));
+    }
+    if saved.len() == 0 {
+        assert(vstd::utf8::encode_utf8(saved) =~= Seq::<u8>::empty());
+    }
 }
 
 } // verus!

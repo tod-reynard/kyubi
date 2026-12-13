@@ -2502,11 +2502,13 @@ What M6 built is under Done. What is left of the rules in
       signature; its answer takes thirteen extensions for the shell's,
       holds no separator, colon, control character or bidirectional
       control, is no reserved device name of Windows and has at most
-      255 bytes. AT-18 and AT-19 are superseded in part. The body is
-      the old one, so the gate fails on it. Open for the verus-prover:
-      the body, the private helpers `shell_interpreted` and
-      `lemma_tail_not_interpreted`, which still read six extensions,
-      and the eight lemmas, against the frozen spec. Open for the shell:
+      255 bytes. AT-18 and AT-19 are superseded in part. Proved
+      2026-12-13 by the verus-prover (plan task 4P2) against the frozen
+      spec, unchanged: the body, `shell_interpreted` with the seven
+      further extensions, and the eight lemmas; the private `safe_tail`
+      that `lemma_tail_not_interpreted` reads now compares three bytes
+      (ledger entry "Attachment decisions (the saved-file name
+      cleaned)"). Open for the shell:
       nothing calls `saved_name`, since no "Save as" exists; a call
       builds in the readings of
       [Q296](docs/open-questions.md#for-the-user), which the owner has
@@ -2529,9 +2531,10 @@ What M6 built is under Done. What is left of the rules in
       an image are findings (AT-24, AT-25)". A JPEG's JFIF header without
       a thumbnail is the one benign part; the findings are the parts a
       strip leaves out but for the first benign one, and the keep list
-      over its own output finds nothing. Both functions are stubs.
-      Open for the verus-prover: the two bodies and the six lemmas,
-      against the frozen spec. Open for the shell (`kyubi-media`): ask
+      over its own output finds nothing. Proved 2026-12-13 by the
+      verus-prover (plan task 4P2) against the frozen spec, unchanged:
+      both bodies and the six lemmas (ledger entry "Attachment decisions
+      (which parts are findings)"). Open for the shell (`kyubi-media`): ask
       `jpeg_benign` for each JPEG segment and `found_places` for the
       findings among an image's parts, in both parses, and run
       `kept_places` over the re-encoder's output. A call builds in the
@@ -4327,8 +4330,10 @@ What is left:
       focused run of `layout::background` gave 16 verified and 0
       errors; the planned mutants (ledger entry "Workspace and layout
       tree (a background open reads the workspace's profile)") are not
-      run. Open for the verus-prover: confirm the gate on `kyubi-core`
-      for this module and record it.
+      run. Done by the verus-prover (plan task 4P2, 2026-12-13): its
+      focused run gave the same count, the gate on `kyubi-core` has no
+      error in this module, and nothing needed changing; the ledger
+      entry now says verified. The mutants are not run (D84).
 
       Open for the shell (plan task 12B): an arriving verification
       request asks `open_background` with the registry's rows, which no
