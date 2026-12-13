@@ -130,6 +130,14 @@ const ROLES: [&str; 4] = ["peer-a", "peer-b", "kyubi-a", "kyubi-b"];
 /// only `peer-a` is in, for the key pool's scenario; and the encrypted
 /// room `cellar`, which only `peer-b` is in, where the kyubi-ctl test
 /// invites `kyubi-b` and sends encrypted from a second instance of it.
+/// `team` also lists the public subspace `projects`, with its own public
+/// room `roadmap`, both joined by `peer-a` alone, so the space browser has
+/// a subspace to show in place; and `kyubi-b` has power level 50 in `team`,
+/// the level its `m.space.child` events need, so it is the account the
+/// browser offers for adding and removing a child. The room `hall` has
+/// `peer-a`, its creator, and `peer-b`, a moderator at level 50; a test
+/// invites a kyubi user there at its own moment (as with `vault`), for a
+/// members view of several members.
 /// `kyubi-a` and `kyubi-b` get a
 /// cross-signing identity and recovery here, and the fixture keeps their
 /// recovery keys, so no kyubi instance bootstraps an identity and each
@@ -185,8 +193,23 @@ async fn seed_default(homeserver: &str, token: &str, run_id: &str) -> anyhow::Re
         .create_public_room("lobby")
         .await
         .context("could not create the lobby room")?;
+    // A public subspace of `team` with one public room, neither joined by a
+    // kyubi user, so the navigator's tabs and lists stay as they were and
+    // the space browser pages it in place through account 1.
+    let roadmap = get("peer-a")?
+        .create_public_room("roadmap")
+        .await
+        .context("could not create the roadmap room")?;
+    let projects = get("peer-a")?
+        .create_public_space("projects", std::slice::from_ref(&roadmap))
+        .await
+        .context("could not create the projects space")?;
     let team = get("peer-a")?
-        .create_space("team", &invite, &[planning.clone(), lobby.clone()])
+        .create_space(
+            "team",
+            &invite,
+            &[planning.clone(), lobby.clone(), projects.clone()],
+        )
         .await
         .context("could not create the team space")?;
     // The key pool's room (D46): encrypted, with `shared` history, and
@@ -205,6 +228,14 @@ async fn seed_default(homeserver: &str, token: &str, run_id: &str) -> anyhow::Re
         .create_encrypted_room("cellar", &[])
         .await
         .context("could not create the cellar room")?;
+    // A room of several members for the members view: `peer-a` made it,
+    // `peer-b` is a moderator. No kyubi user is invited, so the navigator's
+    // pinned tab still lists `general` alone; a test invites one when it
+    // needs the room.
+    let hall = get("peer-a")?
+        .create_room("hall", &[user_id("peer-b")?])
+        .await
+        .context("could not create the hall room")?;
     for role in ["peer-b", "kyubi-a", "kyubi-b"] {
         for room in [&general, &planning, &team] {
             get(role)?
@@ -213,6 +244,19 @@ async fn seed_default(homeserver: &str, token: &str, run_id: &str) -> anyhow::Re
                 .with_context(|| format!("the {role} user could not join"))?;
         }
     }
+    get("peer-b")?
+        .join(&hall)
+        .await
+        .context("the peer-b user could not join the hall")?;
+    // `kyubi-b` may add and remove `team`'s children; `kyubi-a` may not.
+    get("peer-a")?
+        .set_power(&team, &user_id("kyubi-b")?, 50)
+        .await
+        .context("could not raise kyubi-b's power in team")?;
+    get("peer-a")?
+        .set_power(&hall, &user_id("peer-b")?, 50)
+        .await
+        .context("could not raise peer-b's power in the hall")?;
 
     // The users kyubi logs in to get their cross-signing identity and
     // recovery from this seeding session, the plain client's way
@@ -259,6 +303,30 @@ async fn seed_default(homeserver: &str, token: &str, run_id: &str) -> anyhow::Re
                 room_id: lobby,
                 encrypted: false,
                 joined: vec!["peer-a".to_owned()],
+            },
+        ),
+        (
+            "projects".to_owned(),
+            FixtureRoom {
+                room_id: projects,
+                encrypted: false,
+                joined: vec!["peer-a".to_owned()],
+            },
+        ),
+        (
+            "roadmap".to_owned(),
+            FixtureRoom {
+                room_id: roadmap,
+                encrypted: false,
+                joined: vec!["peer-a".to_owned()],
+            },
+        ),
+        (
+            "hall".to_owned(),
+            FixtureRoom {
+                room_id: hall,
+                encrypted: false,
+                joined: vec!["peer-a".to_owned(), "peer-b".to_owned()],
             },
         ),
         (

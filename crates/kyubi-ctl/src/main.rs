@@ -254,6 +254,8 @@ enum Command {
     /// `<role> invite <room> <other-role>` to invite another fixture
     /// user, sharing no history; or `<role> join <room>` to join a room the
     /// user was invited to, after which the peer's device logs out; or
+    /// `<role> leave <room>` to leave a room as another client of the user
+    /// would, after which the peer's device logs out; or
     /// `<role> link <room> <other-room>` to send a message whose HTML links
     /// the other fixture room by its ID, as a `matrix.to` link, with the
     /// plain body `see <other-room>`. A peer keeps one device and its keys
@@ -261,8 +263,8 @@ enum Command {
     Peer {
         /// The peer's role in the fixture, such as `peer-a`.
         role: String,
-        /// `send`, `wait`, `react`, `pin`, `invite`, `join`, `link` or
-        /// `verify`.
+        /// `send`, `wait`, `react`, `pin`, `invite`, `join`, `leave`, `link`
+        /// or `verify`.
         verb: String,
         /// The room's name in the fixture, such as `general`.
         room: String,

@@ -1571,6 +1571,10 @@ mod members;
 /// The link opener's tests (`view_tests/links.rs`).
 mod links;
 
+/// The space browser's nested rows, offer and room picker
+/// (`view_tests/spaces.rs`).
+mod spaces;
+
 /// A feature module the slash-command test registers, which no build
 /// links: `/probe <n>` dispatches `kyubi_probe::Probe`, whose handler
 /// records where it ran and what the view host says of the panel's place.
