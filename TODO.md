@@ -1385,12 +1385,28 @@ What M6 built is under Done. What is left of the rules in
     emits a `Close` for every element, void ones included (tested, with
     `br` inside `mx-reply` and a message nested 10,000 deep), and
     `workspace/rich_rows.rs` draws the sanitizer's tokens, falling back
-    to `body` when it keeps nothing. Left: the corpus and fuzz tests
-    section 16's row of the test table asks for; parsing off the UI
-    thread or under a size bound (a 10,000-deep message costs about 3 s
-    to parse in a debug build, in html5ever's tree builder); the
-    spoiler's reveal action, which the drawing now masks; and the
-    "Message shortened" notice's `g s` to the source;
+    to `body` when it keeps nothing. The fuzz target `formatted_body`
+    exists since 2026-12-06 (testing-and-automation.md, Fuzzing). Built
+    2026-12-13 (M6 task 11B), compiled under `just quick` and first run
+    by CI: the corpus test (`kyubi_ui::html::corpus`: 28 real-shaped and
+    hostile synthetic bodies and the fuzzer's 12 seeds through the real
+    parser and the sanitizer, checked against HS-1 to HS-8 restated over
+    the output and against what the design keeps of each, plus
+    `rich_rows`' `the_corpus_prepares_within_its_text`); the parse off
+    the UI thread (a row's body is parsed on GPUI's background executor
+    the first time the row is drawn, `body` shows meanwhile, and the
+    row's list item is measured again when the answer is in; an action
+    on a row whose answer is not in parses it on the spot), with the
+    view test `view_tests::rich::a_body_is_parsed_off_the_ui_thread`;
+    the spoiler's reveal, `timeline::ToggleSpoilers` (`g h`, the
+    palette, a click on the masked text), kept per row by the panel and
+    shown in the snapshot's `rich.spoilers`, tested by
+    `spoilers_are_revealed_and_masked_again`; and the "Message
+    shortened" notice as a button
+    (`kyubi.panel.timeline.<p>.row.<k>.shortened`) that selects the row
+    and shows its source as `g s` does, with the snapshot's
+    `rich.shortened`. Not done: no test clicks the button or a spoiler
+    (only a live session does);
   - the voice-message and location texts of
     `kyubi_core::attachment::generated_text` (`VoiceMessage`,
     `Location`, `LocationAttachment`) wait for their features.

@@ -26,6 +26,12 @@ PanelSnap {
                     pinned: false,
                     pool: None,
                     thread: None,
+                    rich: Some(
+                        RichSnap {
+                            shortened: false,
+                            spoilers: None,
+                        },
+                    ),
                 },
                 RowSnap {
                     key: 2,
@@ -40,6 +46,12 @@ PanelSnap {
                     pinned: false,
                     pool: None,
                     thread: None,
+                    rich: Some(
+                        RichSnap {
+                            shortened: false,
+                            spoilers: None,
+                        },
+                    ),
                 },
             ],
             draft_chars: 0,

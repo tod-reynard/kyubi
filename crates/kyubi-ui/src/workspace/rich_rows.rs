@@ -11,6 +11,21 @@
 //! character boundary. When the sanitizer keeps nothing, or there is no
 //! `formatted_body`, the row shows `body` as plain text.
 //!
+//! The parse runs on GPUI's background executor, never on the UI thread:
+//! html5ever's tree builder takes seconds over a hostile message nested
+//! thousands deep, which is still within an event's size. The first time a
+//! row is drawn its body is asked for and the row shows `body` meanwhile;
+//! once the answer is in the cache the row's list item is measured again
+//! and drawn from it. An action that needs a body whose answer is not in
+//! yet (`timeline::OpenLink` on a row never drawn, or drawn a moment ago)
+//! parses it on the spot, on the user's request.
+//!
+//! A spoiler is drawn masked until `timeline::ToggleSpoilers` (or a click
+//! on it) reveals the row's spoilers, which the panel keeps for the row;
+//! the masking is applied as the row is drawn, never in the cache. A body
+//! the sanitizer cut short ends with a "Message shortened" control that
+//! selects the row and shows its source, as `g s` does.
+//!
 //! A `MatrixLink` node is drawn as a mention and a `Link` node as a link,
 //! and a click on either runs [`actions::OpenLink`], which asks the core's
 //! `link_action_for` with the panel's network policy (LA-1 to LA-11). On
@@ -26,8 +41,8 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, Context, FontStyle, FontWeight, HighlightStyle, Hsla, InteractiveText, IntoElement,
-    ParentElement, Rgba, SharedString, StrikethroughStyle, StyledText, UnderlineStyle, Window, div,
-    prelude::*, px,
+    ParentElement, Rgba, Role, SharedString, StrikethroughStyle, StyledText, UnderlineStyle,
+    Window, div, prelude::*, px,
 };
 use kyubi_core::egress::{LinkAction, link_action_for};
 use kyubi_core::layout::OpenKind;
@@ -39,6 +54,7 @@ use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow};
 
 use super::link_opener::{LinkAsk, facts};
 use super::{PanelKind, Workspace};
+use crate::snapshot::RichSnap;
 use crate::theme::Tokens;
 
 /// The rich-text actions: core timeline actions.
@@ -70,6 +86,21 @@ pub mod actions {
         /// The link's place among the row's links, from 0.
         #[serde(default)]
         pub link: usize,
+    }
+
+    /// Reveal a message's spoilers, or mask them again. With no arguments,
+    /// the selected message of the focused timeline panel.
+    #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
+    #[action(namespace = timeline)]
+    pub struct ToggleSpoilers {
+        /// The timeline panel's ID, as the snapshot gives it; the focused
+        /// panel when absent. A click names the panel it was in.
+        #[serde(default)]
+        pub panel: Option<u64>,
+        /// The row's key, as the snapshot gives it; the selected row when
+        /// absent.
+        #[serde(default)]
+        pub row: Option<u64>,
     }
 }
 
@@ -105,6 +136,8 @@ struct Block {
     styles: Vec<(Range<usize>, Inline)>,
     /// The links in the text, with their place in [`Prepared::links`].
     links: Vec<(Range<usize>, usize)>,
+    /// The stretches of the text inside a spoiler.
+    spoilers: Vec<Range<usize>>,
 }
 
 impl Block {
@@ -115,6 +148,7 @@ impl Block {
             text: String::new(),
             styles: Vec::new(),
             links: Vec::new(),
+            spoilers: Vec::new(),
         }
     }
 }
@@ -126,6 +160,13 @@ pub(super) struct Prepared {
     /// order.
     links: Vec<String>,
     shortened: bool,
+}
+
+impl Prepared {
+    /// Whether any of the text is inside a spoiler.
+    fn has_spoilers(&self) -> bool {
+        self.blocks.iter().any(|b| !b.spoilers.is_empty())
+    }
 }
 
 /// What a node open on the walk's stack is.
@@ -171,6 +212,13 @@ fn prepare_tokens(input: &[HtmlToken], rich: &[RichToken], shortened: bool) -> P
             let start = current.text.len();
             current.text.push_str(text);
             current.styles.push((start..current.text.len(), inline));
+            if inline.spoiler && current.text.len() > start {
+                // A stretch that runs on from the last one joins it.
+                match current.spoilers.last_mut() {
+                    Some(last) if last.end == start => last.end = current.text.len(),
+                    _ => current.spoilers.push(start..current.text.len()),
+                }
+            }
         };
 
     for token in rich {
@@ -342,35 +390,101 @@ pub(super) fn prepare(html: &str, background: Rgb) -> Option<Prepared> {
     Some(prepare_tokens(&input, rich.tokens(), rich.shortened()))
 }
 
+/// Where a body stands in the cache.
+#[derive(Clone)]
+enum Slot {
+    /// Being parsed on the background executor.
+    Pending,
+    /// Parsed: the rich text, or none when the sanitizer kept nothing.
+    Done(Option<Arc<Prepared>>),
+}
+
 /// A cache entry: the HTML it was made from, which keeps the key's address
-/// in use, and what it made.
-type Cached = (Arc<str>, Option<Arc<Prepared>>);
+/// in use, and where its body stands.
+type Cached = (Arc<str>, Slot);
+
+/// A cache key: the address of a row's HTML and the background.
+type CacheKey = (usize, [u8; 3]);
 
 thread_local! {
     /// Prepared bodies, by the address of the row's HTML, so a frame does
-    /// not parse every drawn row again. GPUI draws on one thread.
-    static PREPARED: RefCell<HashMap<(usize, [u8; 3]), Cached>> =
+    /// not parse every drawn row again. GPUI draws on one thread, and the
+    /// background parses report to it.
+    static PREPARED: RefCell<HashMap<CacheKey, Cached>> =
         RefCell::new(HashMap::new());
 }
 
-/// The prepared body of `html`, from the cache when it is there.
-fn prepared(html: &Arc<str>, background: Rgb) -> Option<Arc<Prepared>> {
-    let key = (
+fn cache_key(html: &Arc<str>, background: Rgb) -> CacheKey {
+    (
         Arc::as_ptr(html).cast::<u8>() as usize,
         [background.red, background.green, background.blue],
-    );
+    )
+}
+
+/// Where `html`'s body stands, if it was asked for.
+fn cached(html: &Arc<str>, background: Rgb) -> Option<Slot> {
+    let key = cache_key(html, background);
+    PREPARED.with_borrow(|cache| cache.get(&key).map(|(_, slot)| slot.clone()))
+}
+
+/// Empties this thread's parse cache, for a view test that reads whether a
+/// body is parsed yet: GPUI's test dispatcher runs a test body again on the
+/// same thread (`ITERATIONS`), and the cache outlives each run.
+#[cfg(test)]
+pub(super) fn forget_prepared() {
+    PREPARED.with_borrow_mut(HashMap::clear);
+}
+
+/// Puts `slot` in the cache for `html`. Rows that are gone hold the
+/// cache's copy of their HTML alone, and go first when it is full; a body
+/// being parsed is held by its task too.
+fn store(html: &Arc<str>, background: Rgb, slot: Slot) {
+    let key = cache_key(html, background);
     PREPARED.with_borrow_mut(|cache| {
-        if let Some((_, done)) = cache.get(&key) {
-            return done.clone();
-        }
-        // Rows that are gone hold the cache's copy alone.
-        if cache.len() > 1024 {
+        if cache.len() > 1024 && !cache.contains_key(&key) {
             cache.retain(|_, (held, _)| Arc::strong_count(held) > 1);
         }
-        let done = prepare(html, background).map(Arc::new);
-        cache.insert(key, (Arc::clone(html), done.clone()));
-        done
+        cache.insert(key, (Arc::clone(html), slot));
+    });
+}
+
+/// The prepared body of `html` for an action on its row, parsed on the
+/// spot when the cache has no answer yet: a row never drawn, or one whose
+/// background parse has not reported. That parse's answer, when it comes,
+/// is the same.
+fn prepared_now(html: &Arc<str>, background: Rgb) -> Option<Arc<Prepared>> {
+    if let Some(Slot::Done(done)) = cached(html, background) {
+        return done;
+    }
+    let done = prepare(html, background).map(Arc::new);
+    store(html, background, Slot::Done(done.clone()));
+    done
+}
+
+/// Parses `html` against `background` on the background executor and
+/// puts the answer in the cache, then has the workspace measure the row
+/// (`account`, `room`, `key`) again. The body is marked as being parsed
+/// first, so a frame drawn meanwhile asks for it no second time.
+fn parse_in_background(
+    html: Arc<str>,
+    background: Rgb,
+    (account, room, key): (usize, RoomKey, RowKey),
+    cx: &mut Context<'_, Workspace>,
+) {
+    store(&html, background, Slot::Pending);
+    let task = cx.background_spawn({
+        let html = Arc::clone(&html);
+        async move { prepare(&html, background).map(Arc::new) }
+    });
+    cx.spawn(async move |this, cx| {
+        let done = task.await;
+        store(&html, background, Slot::Done(done));
+        let _drawn = this.update(cx, |ws, cx| {
+            ws.rich_text_ready(account, room, key);
+            cx.notify();
+        });
     })
+    .detach();
 }
 
 /// The theme's background as the sanitizer reads it.
@@ -404,7 +518,9 @@ fn hsla(colour: Rgb) -> Hsla {
     .into()
 }
 
-fn highlight(inline: Inline, t: &Tokens) -> HighlightStyle {
+/// The style of a stretch of text; a spoiler's is masked unless the row's
+/// spoilers are `revealed`.
+fn highlight(inline: Inline, revealed: bool, t: &Tokens) -> HighlightStyle {
     let mut style = HighlightStyle::default();
     if inline.bold {
         style.font_weight = Some(FontWeight::BOLD);
@@ -437,23 +553,50 @@ fn highlight(inline: Inline, t: &Tokens) -> HighlightStyle {
         style.background_color = Some(t.accent_bg);
     }
     if inline.spoiler {
-        // Hidden: the text in the colour of its own background.
-        style.color = Some(t.muted);
-        style.background_color = Some(t.muted);
+        if revealed {
+            // Shown, on a background that still says it was a spoiler.
+            style.background_color = Some(t.accent_bg);
+        } else {
+            // Hidden: the text in the colour of its own background.
+            style.color = Some(t.muted);
+            style.background_color = Some(t.muted);
+        }
     }
     style
 }
 
 impl Workspace {
-    /// What a timeline row of panel `p` shows of its message: its rich text
-    /// when it has some the sanitizer keeps, or else `text`.
-    pub(super) fn render_body(&self, p: u64, row: &TimelineRow, text: String) -> AnyElement {
+    /// What a timeline row of panel `p`, of (`account`, `room`), shows of
+    /// its message: its rich text when it has some the sanitizer keeps, or
+    /// else `text`. A body not parsed yet is asked for on the background
+    /// executor, and `text` shows until it is in.
+    pub(super) fn render_body(
+        &self,
+        p: u64,
+        (account, room): (usize, RoomKey),
+        row: &TimelineRow,
+        text: String,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
         let t = &self.tokens;
-        let html = row.source.as_ref().and_then(|s| s.html.as_ref());
-        let Some(rich) = html.and_then(|html| prepared(html, background(t))) else {
-            return div().child(text).into_any_element();
+        let plain = |text: String| div().child(text).into_any_element();
+        let Some(html) = row.source.as_ref().and_then(|s| s.html.as_ref()) else {
+            return plain(text);
+        };
+        let background = background(t);
+        let rich = match cached(html, background) {
+            Some(Slot::Done(Some(rich))) => rich,
+            Some(Slot::Done(None) | Slot::Pending) => return plain(text),
+            None => {
+                parse_in_background(Arc::clone(html), background, (account, room, row.key), cx);
+                return plain(text);
+            }
         };
         let key = row.key;
+        let revealed = self
+            .timeline_ui
+            .get(&p)
+            .is_some_and(|ui| ui.spoilers.contains(&key));
         let mut column = div().flex().flex_col().min_w_0();
         for (at, block) in rich.blocks.iter().enumerate() {
             let left = px(16.0 * f32::from(u16::try_from(block.indent).unwrap_or(u16::MAX)));
@@ -465,25 +608,36 @@ impl Workspace {
                 block
                     .styles
                     .iter()
-                    .map(|(r, s)| (r.clone(), highlight(*s, t))),
+                    .map(|(r, s)| (r.clone(), highlight(*s, revealed, t))),
             );
-            let ranges: Vec<Range<usize>> = block.links.iter().map(|(r, _)| r.clone()).collect();
-            let places: Vec<usize> = block.links.iter().map(|(_, place)| *place).collect();
+            // A masked spoiler takes the click before a link inside it, so
+            // the first click reveals and never opens what is still hidden.
+            let mut ranges: Vec<Range<usize>> = Vec::new();
+            let mut targets: Vec<Option<usize>> = Vec::new();
+            if !revealed {
+                ranges.extend(block.spoilers.iter().cloned());
+                targets.extend(block.spoilers.iter().map(|_| None));
+            }
+            ranges.extend(block.links.iter().map(|(r, _)| r.clone()));
+            targets.extend(block.links.iter().map(|(_, place)| Some(*place)));
             let interactive = InteractiveText::new(
                 SharedString::from(format!("rich-{p}-{}-{at}", key.0)),
                 styled,
             )
             .on_click(ranges, move |ix, window, cx| {
-                if let Some(&link) = places.get(ix) {
-                    window.dispatch_action(
-                        Box::new(actions::OpenLink {
-                            panel: Some(p),
-                            row: Some(key.0),
-                            link,
-                        }),
-                        cx,
-                    );
-                }
+                let action: Box<dyn gpui::Action> = match targets.get(ix) {
+                    Some(Some(link)) => Box::new(actions::OpenLink {
+                        panel: Some(p),
+                        row: Some(key.0),
+                        link: *link,
+                    }),
+                    Some(None) => Box::new(actions::ToggleSpoilers {
+                        panel: Some(p),
+                        row: Some(key.0),
+                    }),
+                    None => return,
+                };
+                window.dispatch_action(action, cx);
             });
             let mut line = div().ml(left).child(interactive);
             line = match block.kind {
@@ -495,14 +649,166 @@ impl Workspace {
             column = column.child(line);
         }
         if rich.shortened {
+            // The keyboard's way is `g s` on the selected row; the control
+            // selects this row and shows its source the same way.
+            let show = move |window: &mut Window, cx: &mut gpui::App| {
+                let mut select = crate::a11y::select_handler(
+                    Some(p),
+                    Box::new(crate::accounts::SelectRow { row: key.0 }),
+                );
+                select(None, window, cx);
+                window.dispatch_action(Box::new(crate::accounts::ViewSource), cx);
+            };
             column = column.child(
                 div()
+                    .id(SharedString::from(format!("shortened-{p}-{}", key.0)))
+                    .role(Role::Button)
+                    .aria_label("Message shortened: show its source")
+                    .accessibility_id(format!("kyubi.panel.timeline.{p}.row.{}.shortened", key.0))
+                    .on_a11y_action(gpui::AccessibleAction::Click, move |_, window, cx| {
+                        show(window, cx);
+                    })
+                    .on_click(move |_, window, cx| show(window, cx))
+                    .cursor_pointer()
                     .text_sm()
                     .text_color(t.muted)
-                    .child("Message shortened"),
+                    .child("Message shortened \u{b7} show its source"),
             );
         }
         column.into_any_element()
+    }
+
+    /// What a timeline row's snapshot says of its rich text, from the
+    /// cache: whether its body was cut short and whether its spoilers are
+    /// revealed in panel `p`. Both are false for a body not parsed yet.
+    pub(super) fn rich_snap(&self, p: u64, row: &TimelineRow) -> RichSnap {
+        let rich = row
+            .source
+            .as_ref()
+            .and_then(|s| s.html.as_ref())
+            .and_then(|html| match cached(html, background(&self.tokens)) {
+                Some(Slot::Done(done)) => done,
+                Some(Slot::Pending) | None => None,
+            });
+        let revealed = self
+            .timeline_ui
+            .get(&p)
+            .is_some_and(|ui| ui.spoilers.contains(&row.key));
+        RichSnap {
+            shortened: rich.as_ref().is_some_and(|r| r.shortened),
+            spoilers: rich
+                .as_ref()
+                .filter(|r| r.has_spoilers())
+                .map(|_| if revealed { "revealed" } else { "masked" }),
+        }
+    }
+
+    /// A body parsed in the background is in the cache: each timeline
+    /// panel that shows (`account`, `room`) measures the row `key` again,
+    /// whose height its rich text changes.
+    fn rich_text_ready(&mut self, account: usize, room: RoomKey, key: RowKey) {
+        let place = self
+            .accounts
+            .get(account)
+            .and_then(|m| m.timelines.get(&room))
+            .and_then(|rows| rows.iter().position(|r| r.key == key));
+        let Some(place) = place else {
+            return;
+        };
+        for panel in self.layout.panels() {
+            if self.panel_kind(panel) == PanelKind::Timeline(account, room)
+                && let Some(list) = self.lists.list(panel.raw())
+            {
+                list.remeasure_items(place..place + 1);
+            }
+        }
+        self.data_revision += 1;
+    }
+
+    /// `timeline::ToggleSpoilers`: reveals the spoilers of a message of a
+    /// timeline panel, or masks them again.
+    pub(super) fn toggle_spoilers(
+        &mut self,
+        action: &actions::ToggleSpoilers,
+        cx: &mut Context<'_, Self>,
+    ) {
+        match self.find_spoilers(action) {
+            Ok((panel, row)) => {
+                let shown = &mut self.timeline_ui.entry(panel).or_default().spoilers;
+                if !shown.remove(&row) {
+                    shown.insert(row);
+                }
+                self.status = None;
+            }
+            Err(why) => self.status = Some(why.into()),
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// The timeline panel and row `action` names, where the row's message
+    /// holds a spoiler.
+    fn find_spoilers(
+        &self,
+        action: &actions::ToggleSpoilers,
+    ) -> Result<(u64, RowKey), &'static str> {
+        let (panel, account, room) = self.find_panel(action.panel)?;
+        let row = self.find_row(panel, action.row)?;
+        let html = self
+            .row_html(account, room, row)?
+            .ok_or("Refused: the message has no spoilers")?;
+        match prepared_now(&html, background(&self.tokens)) {
+            Some(rich) if rich.has_spoilers() => Ok((panel, row)),
+            _ => Err("Refused: the message has no spoilers"),
+        }
+    }
+
+    /// The timeline panel `raw` names, or the focused panel, with its
+    /// account and room.
+    fn find_panel(&self, raw: Option<u64>) -> Result<(u64, usize, RoomKey), &'static str> {
+        let panel = match raw {
+            Some(raw) => self
+                .layout
+                .panels()
+                .into_iter()
+                .find(|p| p.raw() == raw)
+                .ok_or("Refused: no such panel")?,
+            None => self.layout.focused_panel(),
+        };
+        let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
+            return Err("Refused: the focused panel is no timeline");
+        };
+        Ok((panel.raw(), account, room))
+    }
+
+    /// The row `row` names in timeline panel `panel`, or its selected row.
+    fn find_row(&self, panel: u64, row: Option<u64>) -> Result<RowKey, &'static str> {
+        match row {
+            Some(row) => Some(RowKey(row)),
+            None => self.timeline_ui.get(&panel).and_then(|ui| ui.selected),
+        }
+        .ok_or("Refused: no message selected")
+    }
+
+    /// The HTML body of row `row` of (`account`, `room`), if it has one.
+    fn row_html(
+        &self,
+        account: usize,
+        room: RoomKey,
+        row: RowKey,
+    ) -> Result<Option<Arc<str>>, &'static str> {
+        let model = self
+            .accounts
+            .get(account)
+            .ok_or("Refused: no such account")?;
+        Ok(model
+            .timelines
+            .get(&room)
+            .and_then(|rows| rows.iter().find(|r| r.key == row))
+            .ok_or("Refused: no such message")?
+            .source
+            .as_ref()
+            .and_then(|s| s.html.clone()))
     }
 
     /// `timeline::OpenLink`: does with a link of a message of a timeline
@@ -545,46 +851,18 @@ impl Workspace {
 
     /// The timeline panel, account and target of the link `action` names.
     fn find_link(&self, action: &actions::OpenLink) -> Result<(u64, usize, String), &'static str> {
-        let panel = match action.panel {
-            Some(raw) => self
-                .layout
-                .panels()
-                .into_iter()
-                .find(|p| p.raw() == raw)
-                .ok_or("Refused: no such panel")?,
-            None => self.layout.focused_panel(),
-        };
-        let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
-            return Err("Refused: the focused panel is no timeline");
-        };
-        let row = match action.row {
-            Some(row) => Some(RowKey(row)),
-            None => self
-                .timeline_ui
-                .get(&panel.raw())
-                .and_then(|ui| ui.selected),
-        }
-        .ok_or("Refused: no message selected")?;
-        let model = self
-            .accounts
-            .get(account)
-            .ok_or("Refused: no such account")?;
-        let html = model
-            .timelines
-            .get(&room)
-            .and_then(|rows| rows.iter().find(|r| r.key == row))
-            .ok_or("Refused: no such message")?
-            .source
-            .as_ref()
-            .and_then(|s| s.html.clone())
+        let (panel, account, room) = self.find_panel(action.panel)?;
+        let row = self.find_row(panel, action.row)?;
+        let html = self
+            .row_html(account, room, row)?
             .ok_or("Refused: the message has no links")?;
-        let rich =
-            prepared(&html, background(&self.tokens)).ok_or("Refused: the message has no links")?;
+        let rich = prepared_now(&html, background(&self.tokens))
+            .ok_or("Refused: the message has no links")?;
         let href = rich
             .links
             .get(action.link)
             .ok_or("Refused: the message has no such link")?;
-        Ok((panel.raw(), account, href.clone()))
+        Ok((panel, account, href.clone()))
     }
 
     /// Asks `account`'s actor what the Matrix link `href` names, from
@@ -744,5 +1022,48 @@ mod tests {
     #[test]
     fn nothing_kept_falls_back_to_the_body() {
         assert!(prepare("<mx-reply>quoted</mx-reply>", WHITE).is_none());
+    }
+
+    /// The sanitizer's corpus through the step that draws it: every link
+    /// and spoiler stretch lies within its block's text, on character
+    /// boundaries, and names a link the body holds.
+    #[test]
+    fn the_corpus_prepares_within_its_text() {
+        for case in crate::html::corpus::cases() {
+            let Some(rich) = prepare(&case.html, WHITE) else {
+                continue;
+            };
+            for block in &rich.blocks {
+                let inside = |r: &std::ops::Range<usize>| {
+                    r.start < r.end
+                        && block.text.is_char_boundary(r.start)
+                        && block.text.is_char_boundary(r.end)
+                };
+                for (range, place) in &block.links {
+                    assert!(inside(range), "{}: a link outside its text", case.name);
+                    assert!(*place < rich.links.len(), "{}: no such link", case.name);
+                }
+                for range in &block.spoilers {
+                    assert!(inside(range), "{}: a spoiler outside its text", case.name);
+                }
+            }
+        }
+    }
+
+    /// A spoiler's text is one stretch, beside the text around it, and a
+    /// body without one has none.
+    #[test]
+    fn a_spoiler_is_a_stretch_of_its_block() {
+        let rich = prepare(
+            "the end: <span data-mx-spoiler=\"\">he <b>was</b> dead</span>!",
+            WHITE,
+        )
+        .expect("kept");
+        assert!(rich.has_spoilers());
+        let block = rich.blocks.first().expect("one block");
+        assert_eq!(block.spoilers.len(), 1);
+        let stretch = block.spoilers.first().expect("one stretch").clone();
+        assert_eq!(block.text.get(stretch), Some("he was dead"));
+        assert!(!prepare("<b>plain</b>", WHITE).expect("kept").has_spoilers());
     }
 }

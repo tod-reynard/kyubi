@@ -1616,6 +1616,7 @@ impl Workspace {
                             pinned: r.pinned,
                             pool: r.pool.map(|pool| self.pool_snap(pool)),
                             thread: r.thread.as_ref().map(thread_rows::snap),
+                            rich: Some(self.rich_snap(panel.raw(), r)),
                         })
                         .collect()
                 });
@@ -2526,13 +2527,13 @@ impl Workspace {
         let rows = self.lists.list(p).cloned().map(|state| {
             list(
                 state,
-                cx.processor(move |this: &mut Self, ix: usize, _window, _cx| {
+                cx.processor(move |this: &mut Self, ix: usize, _window, cx| {
                     let drawn = DrawnRows {
                         modules: &modules,
                         setting,
                         positions: &positions,
                     };
-                    this.render_timeline_row(panel, account, room, ix, &drawn)
+                    this.render_timeline_row(panel, account, room, ix, &drawn, cx)
                 }),
             )
             // The feed's column gives the list the height left over
@@ -2741,6 +2742,7 @@ impl Workspace {
         room: RoomKey,
         ix: usize,
         drawn_rows: &DrawnRows<'_>,
+        cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let empty = || div().into_any_element();
         let Some(r) = self
@@ -2871,7 +2873,7 @@ impl Workspace {
                     .gap_2()
                     .when(pending || muted, |d| d.text_color(t.muted))
                     .child(div().text_color(t.accent).child(r.sender_name.clone()))
-                    .child(self.render_body(p, r, text)),
+                    .child(self.render_body(p, (account, room), r, text, cx)),
             )
             .children(self.render_row_thread(p, r))
             .children(send_status("timeline", p, r, &t))
@@ -3367,6 +3369,11 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, a: &rich_rows::actions::OpenLink, w, cx| {
                     this.open_link(a, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, a: &rich_rows::actions::ToggleSpoilers, _, cx| {
+                    this.toggle_spoilers(a, cx);
                 }),
             )
             .on_action(
