@@ -3483,12 +3483,19 @@ What is left:
   - The space list view and `FilterBy`, `ClearFilter`, `NextSpace`,
     `PrevSpace`: not planned. The owner accepted D59 on 2026-12-04
     ([Q132](docs/open-questions.md#for-the-user)): the navigator's space
-    tabs replace them. Left here: drop the view, its four actions and
-    the settings `spaces.bar` and `spaces.merge_across_accounts` from
-    features-and-mscs.md's Spaces section and configuration.md. The
-    owner may later want configurable navigation views, one resembling
-    the space list; keep the space filter and tab order as core data
-    over one account's lists so such a view can be added.
+    tabs replace them. Done 2026-12-13 in the design docs:
+    features-and-mscs.md's Spaces section describes the navigator's tabs
+    filtering one account's room tree with the SDK's `SpaceFilter`
+    instead of the view and its four actions, and its settings line no
+    longer names `spaces.bar` or `spaces.merge_across_accounts`;
+    ui-and-keyboard.md drops the space list from the views table, the
+    `classic` preset row and its diagram, the layout-file example, the
+    filter-link pairs and the navigation-panel keys; the glossary's
+    view, navigation panel and link entries in architecture.md name the
+    navigator instead. configuration.md never listed the two settings.
+    The owner may later want configurable navigation views, one
+    resembling the space list; keep the space filter and tab order as
+    core data over one account's lists so such a view can be added.
 
 - [ ] Threads: the rest of the module
   ([Threads](docs/features-and-mscs.md#threads)). Built 2026-12-03:
