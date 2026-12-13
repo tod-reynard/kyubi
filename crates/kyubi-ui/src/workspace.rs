@@ -63,6 +63,10 @@ mod focused;
 #[cfg(test)]
 mod golden_tests;
 mod hints;
+mod invites;
+pub use invites::{FailedInviteSnap, InviteSnap};
+#[cfg(test)]
+mod invite_tests;
 pub(crate) mod layouts;
 #[cfg(test)]
 mod layouts_tests;
@@ -109,6 +113,7 @@ pub use account_manager::rename_actions as device_rename_actions;
 pub use attachment_review::actions as attachment_review_actions;
 pub use focused::actions as event_panel_actions;
 pub use hints::actions as hint_actions;
+pub use invites::actions as invite_actions;
 pub use link_opener::actions as link_actions;
 pub use members::actions as members_actions;
 pub use pins::actions as pins_actions;
@@ -264,6 +269,9 @@ pub struct Workspace {
     announcer: announcer::AnnouncerUi,
     /// The report dialogs of timeline panels (`reporting.rs`).
     reports: reporting::ReportsUi,
+    /// The invite dialogs of timeline panels and the failed invites
+    /// (`invites.rs`).
+    invites: invites::InvitesUi,
     /// The poll dialogs of timeline panels (`poll_dialog.rs`).
     poll_dialogs: poll_dialog::PollDialogs,
     /// The attachment review dialogs of timeline panels
@@ -352,6 +360,7 @@ impl Workspace {
             hints: hints::HintUi::default(),
             announcer: announcer::AnnouncerUi::default(),
             reports: reporting::ReportsUi::default(),
+            invites: invites::InvitesUi::default(),
             poll_dialogs: poll_dialog::PollDialogs::default(),
             review_dialogs: attachment_review::ReviewDialogs::default(),
             manager: account_manager::ManagerUi::default(),
@@ -478,6 +487,8 @@ impl Workspace {
         let busy = self.pending_logins
             + self.pending_recoveries
             + self.verification.pending()
+            + self.members.pending()
+            + self.invites.pending()
             + self.manager.pending
             + self.removal.pending
             + self.accounts.iter().map(|a| a.handle.busy()).sum::<usize>();
@@ -1135,6 +1146,7 @@ impl Workspace {
         self.editors.retain(|raw, _| live.contains(raw));
         self.keep_pinned(&live);
         self.keep_reports(&live);
+        self.keep_invites(&live);
         self.keep_poll_dialogs(&live);
         self.keep_review_dialogs(&live);
         self.keep_manager(&live);
@@ -1470,6 +1482,12 @@ impl Workspace {
                     },
                     rooms: a.rooms.len(),
                     recovery: self.recoveries.get(&i).copied(),
+                    marks: self
+                        .verification
+                        .marks(i)
+                        .into_iter()
+                        .map(verification::CryptoMark::name)
+                        .collect(),
                 })
                 .collect(),
             hints: self.hints.snap(),
@@ -1634,7 +1652,9 @@ impl Workspace {
                         }),
                     link: self.link_snap(panel.raw()),
                     poll: self.poll_draft_snap(panel.raw(), cx),
-                    attachment: self.review_snap(panel.raw(), cx),
+                    attachment: self.review_snap(panel.raw(), cx).map(Box::new),
+                    invite: self.invite_snap(panel.raw(), cx),
+                    failed_invites: self.failed_invites_snap(account, room),
                 })
             }
             PanelKind::Settings(account) => {
@@ -2138,6 +2158,37 @@ impl Workspace {
             .child(text.to_owned())
     }
 
+    /// The encryption states account `account`'s marker shows beside it
+    /// (accounts-and-crypto.md, Cross-signing bootstrap; Recovery and key
+    /// backup): "unverified device", "recovery not set up" or "recovery
+    /// incomplete", each in words; none when no state has a mark. The
+    /// rail, the timeline's header and the composer's draw it.
+    fn crypto_marks(&self, account: usize) -> Option<gpui::Div> {
+        let marks = self.verification.marks(account);
+        (!marks.is_empty()).then(|| {
+            div()
+                .flex()
+                .flex_row()
+                .gap_1()
+                .text_sm()
+                .text_color(self.tokens.muted)
+                .children(marks.into_iter().map(|m| format!("({})", m.text())))
+        })
+    }
+
+    /// The marks of [`Self::crypto_marks`] for an accessible label: each
+    /// after a comma, or nothing.
+    fn crypto_marks_label(&self, account: usize) -> String {
+        self.verification
+            .marks(account)
+            .into_iter()
+            .fold(String::new(), |mut label, m| {
+                label.push_str(", ");
+                label.push_str(m.text());
+                label
+            })
+    }
+
     /// What a short marker shows: the tag where one is set, the label
     /// otherwise.
     fn marker_text(account: &AccountModel) -> String {
@@ -2166,7 +2217,12 @@ impl Workspace {
                 div()
                     .id(SharedString::from(format!("rail-{p}-{}", i + 1)))
                     .role(Role::Tab)
-                    .aria_label(format!("{}, {}", a.label, accounts::state_name(a.state)))
+                    .aria_label(format!(
+                        "{}, {}{}",
+                        a.label,
+                        accounts::state_name(a.state),
+                        self.crypto_marks_label(i)
+                    ))
                     .aria_selected(selected)
                     .accessibility_id(format!("kyubi.panel.navigator.{p}.account.{}", i + 1))
                     .when_some(
@@ -2180,7 +2236,11 @@ impl Workspace {
                             Box::new(navigator::BrowseAccount { account: i + 1 }),
                         ),
                     )
+                    .flex()
+                    .flex_row()
+                    .gap_1()
                     .child(self.marker(&a.marker, &Self::marker_text(a), selected))
+                    .children(self.crypto_marks(i))
                     .into_any_element()
             })
             .collect();
@@ -2573,7 +2633,8 @@ impl Workspace {
                         .gap_2()
                         .text_color(t.muted)
                         .child("Sending as")
-                        .child(self.marker(&model.marker, &model.label, true)),
+                        .child(self.marker(&model.marker, &model.label, true))
+                        .children(self.crypto_marks(account)),
                 )
                 .children(reply)
                 .child(Textarea::new(state))
@@ -2586,11 +2647,16 @@ impl Workspace {
                 div()
                     .id(SharedString::from(format!("timeline-header-{p}")))
                     .role(Role::Heading)
-                    .aria_label(format!("{room_name}, as {}", model.label))
+                    .aria_label(format!(
+                        "{room_name}, as {}{}",
+                        model.label,
+                        self.crypto_marks_label(account)
+                    ))
                     .flex()
                     .flex_row()
                     .gap_2()
                     .child(self.marker(&model.marker, &model.label, true))
+                    .children(self.crypto_marks(account))
                     .child(div().text_color(t.muted).child(room_name.clone()))
                     .child({
                         let state = accounts::state_name(model.state);
@@ -2623,7 +2689,9 @@ impl Workspace {
             .children(confirm)
             .children(send_confirm)
             .children(self.render_link_ask(p))
+            .children(self.render_failed_invites(p, account, room))
             .children(self.render_report(p, &room_name))
+            .children(self.render_invite(p, &room_name))
             .children(self.render_poll_dialog(p))
             .children(self.render_review(p, &model.label, cx))
             .children(composer)
@@ -3356,6 +3424,25 @@ impl Render for Workspace {
                     this.open_members(w, cx);
                 }),
             )
+            .on_action(cx.listener(|this, _: &invites::actions::Open, w, cx| {
+                this.open_invite(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &invites::actions::Send, w, cx| {
+                this.send_invite(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &invites::actions::Cancel, w, cx| {
+                this.cancel_invite(w, cx);
+            }))
+            .on_action(
+                cx.listener(|this, action: &invites::actions::RetryWithHistory, _, cx| {
+                    this.choose_for_invite(invites::Choice::Retry, action.invite, cx);
+                }),
+            )
+            .on_action(cx.listener(
+                |this, action: &invites::actions::SendWithoutHistory, _, cx| {
+                    this.choose_for_invite(invites::Choice::WithoutHistory, action.invite, cx);
+                },
+            ))
             .on_action(
                 cx.listener(|this, _: &members::actions::SelectNext, _, cx| {
                     this.step_member(Step::Next, cx);
@@ -3723,6 +3810,12 @@ async fn drain_events(
                 }
                 kyubi_matrix::account::actor::AccountEvent::Notification(facts) => {
                     this.notified(index, &facts, cx);
+                    None
+                }
+                // A failed invite waits for the user's choice in its
+                // room's timelines (`invites.rs`).
+                kyubi_matrix::account::actor::AccountEvent::InviteFailed { invite, room } => {
+                    this.invite_failed(index, invite, room, cx);
                     None
                 }
                 // The account's verifications and its device,

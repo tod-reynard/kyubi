@@ -367,6 +367,18 @@ impl VerificationUi {
         }
     }
 
+    /// What account `account`'s marker says of its encryption: a mark for
+    /// its own device's state and one for recovery's, where that state has
+    /// one ([`CryptoMark`]), device first.
+    pub(super) fn marks(&self, account: usize) -> Vec<CryptoMark> {
+        self.accounts.get(&account).map_or_else(Vec::new, |state| {
+            device_mark(state.device)
+                .into_iter()
+                .chain(recovery_mark(state.recovery))
+                .collect()
+        })
+    }
+
     /// Records a flow this side asked for, once the actor answered with
     /// it. An event for the flow may have come first; it is kept.
     fn requested(&mut self, account: usize, flow: FlowKey) {
@@ -429,6 +441,62 @@ pub struct FlowSnap {
     /// The actions the core offers at the step: `accept`, `start_sas`,
     /// `accept_sas`, `confirm`, `cancel`.
     pub actions: Vec<&'static str>,
+}
+
+/// A state of an account's encryption that its marker shows
+/// ([accounts-and-crypto.md, Cross-signing bootstrap](../../../../docs/accounts-and-crypto.md#cross-signing-bootstrap)
+/// and [Recovery and key backup](../../../../docs/accounts-and-crypto.md#recovery-and-key-backup)).
+/// Each is the name of one value of one status the actor streams, read one
+/// to one: no state is weighed against another, and a status the actor has
+/// not reported yet (`Unknown`) has none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum CryptoMark {
+    /// `DeviceStatus::Unverified`: this device is not verified by the
+    /// account's identity, so it cannot send encrypted.
+    UnverifiedDevice,
+    /// `RecoveryStatus::Disabled`.
+    RecoveryNotSetUp,
+    /// `RecoveryStatus::Incomplete`.
+    RecoveryIncomplete,
+}
+
+impl CryptoMark {
+    /// Its name in snapshots.
+    #[must_use]
+    pub(super) const fn name(self) -> &'static str {
+        match self {
+            Self::UnverifiedDevice => "unverified_device",
+            Self::RecoveryNotSetUp => "recovery_not_set_up",
+            Self::RecoveryIncomplete => "recovery_incomplete",
+        }
+    }
+
+    /// What the marker says.
+    #[must_use]
+    pub(super) const fn text(self) -> &'static str {
+        match self {
+            Self::UnverifiedDevice => "unverified device",
+            Self::RecoveryNotSetUp => "recovery not set up",
+            Self::RecoveryIncomplete => "recovery incomplete",
+        }
+    }
+}
+
+/// The mark of the own device's state, if it has one.
+const fn device_mark(status: DeviceStatus) -> Option<CryptoMark> {
+    match status {
+        DeviceStatus::Unverified => Some(CryptoMark::UnverifiedDevice),
+        DeviceStatus::Unknown | DeviceStatus::Verified => None,
+    }
+}
+
+/// The mark of recovery's state, if it has one.
+const fn recovery_mark(status: RecoveryStatus) -> Option<CryptoMark> {
+    match status {
+        RecoveryStatus::Disabled => Some(CryptoMark::RecoveryNotSetUp),
+        RecoveryStatus::Incomplete => Some(CryptoMark::RecoveryIncomplete),
+        RecoveryStatus::Unknown | RecoveryStatus::Enabled => None,
+    }
 }
 
 fn device_name(status: DeviceStatus) -> &'static str {
@@ -524,10 +592,12 @@ impl Workspace {
     }
 
     /// Drops everything the panel holds for a removed account: its flows, a
-    /// shown recovery key and an open recovery-key field. Its slot keeps its
-    /// index, so no other account's state moves.
+    /// shown recovery key and an open recovery-key field, and its failed
+    /// invites (`invites.rs`). Its slot keeps its index, so no other
+    /// account's state moves.
     pub(super) fn forget_verification_account(&mut self, account: usize) {
         self.verification.accounts.remove(&account);
+        self.invites.forget_account(account);
     }
 
     /// Opens account `account`'s verification panel from the focused
@@ -562,7 +632,11 @@ impl Workspace {
         event: AccountEvent,
         cx: &mut Context<'_, Self>,
     ) {
+        let moved = matches!(event, AccountEvent::Verification { .. });
         let arrived = self.verification.apply(account, event);
+        if moved {
+            self.verification_moved(account, cx);
+        }
         if arrived && !self.verification_shown(account) {
             let label = self
                 .accounts
@@ -1202,5 +1276,44 @@ impl Workspace {
             recovery_task: state.and_then(|s| s.task),
             clipboard: state.and_then(|s| s.clipboard),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kyubi_matrix::account::actor::AccountEvent;
+    use kyubi_matrix::account::crypto::{DeviceStatus, RecoveryStatus};
+
+    use super::{CryptoMark, VerificationUi};
+
+    /// The marker's marks are the device's and recovery's states one to
+    /// one: none before the actor reports them, each state with a mark
+    /// shown, both together, device first, and a state without a mark
+    /// takes its mark away.
+    #[test]
+    fn the_marker_names_each_encryption_state_that_has_a_mark() {
+        let mut ui = VerificationUi::default();
+        assert_eq!(ui.marks(0), Vec::<CryptoMark>::new());
+        let _ = ui.apply(0, AccountEvent::Recovery(RecoveryStatus::Disabled));
+        assert_eq!(ui.marks(0), [CryptoMark::RecoveryNotSetUp]);
+        let _ = ui.apply(0, AccountEvent::Device(DeviceStatus::Unverified));
+        assert_eq!(
+            ui.marks(0),
+            [CryptoMark::UnverifiedDevice, CryptoMark::RecoveryNotSetUp]
+        );
+        let _ = ui.apply(0, AccountEvent::Recovery(RecoveryStatus::Incomplete));
+        assert_eq!(
+            ui.marks(0),
+            [CryptoMark::UnverifiedDevice, CryptoMark::RecoveryIncomplete]
+        );
+        let _ = ui.apply(0, AccountEvent::Device(DeviceStatus::Verified));
+        let _ = ui.apply(0, AccountEvent::Recovery(RecoveryStatus::Enabled));
+        assert_eq!(ui.marks(0), Vec::<CryptoMark>::new());
+        // Another account's states are its own.
+        let _ = ui.apply(1, AccountEvent::Device(DeviceStatus::Unverified));
+        assert_eq!(ui.marks(0), Vec::<CryptoMark>::new());
+        assert_eq!(ui.marks(1), [CryptoMark::UnverifiedDevice]);
+        assert_eq!(CryptoMark::UnverifiedDevice.name(), "unverified_device");
+        assert_eq!(CryptoMark::RecoveryIncomplete.text(), "recovery incomplete");
     }
 }

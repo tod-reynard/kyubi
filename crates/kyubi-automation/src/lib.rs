@@ -27,13 +27,14 @@ use interprocess::local_socket::tokio::prelude::*;
 use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOptions};
 use kyubi_automation_proto::{
     AccountSnapshot, ActionInfo, AttachmentReviewSnapshot, ConfirmSnapshot, DISCOVERY_DIR,
-    Discovery, EmojiSnapshot, EntrySnapshot, ErrorCode, FeatureRowSnapshot, FieldOutline,
-    FlowSnapshot, HintSnapshot, LinkAskSnapshot, LogOutline, MemberSnapshot, NodeSnapshot,
-    NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, PinnedEntrySnapshot,
-    PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot, RailSnapshot, RegionSnapshot,
-    RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, Response, RowSnapshot,
-    RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot,
-    SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, TabSnapshot, ThreadEntrySnapshot,
+    Discovery, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot, FeatureRowSnapshot,
+    FieldOutline, FlowSnapshot, HintSnapshot, InviteDialogSnapshot, LinkAskSnapshot, LogOutline,
+    MemberSnapshot, NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION, PanelModel,
+    PanelSnapshot, PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
+    RailSnapshot, RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request,
+    Response, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot,
+    SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, TabSnapshot,
+    ThreadEntrySnapshot,
 };
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
 use kyubi_ui::Workspace;
@@ -994,6 +995,7 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
                 state: a.state.to_owned(),
                 rooms: a.rooms,
                 recovery: a.recovery.map(str::to_owned),
+                marks: a.marks.iter().map(|m| (*m).to_owned()).collect(),
             })
             .collect(),
         hints: snap
@@ -1090,6 +1092,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             link,
             poll,
             attachment,
+            invite,
+            failed_invites,
         } => PanelModel::Timeline {
             account: format!("acct:{account}"),
             account_label: shown(account_label, clear),
@@ -1168,20 +1172,33 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 undisclosed: p.undisclosed,
                 max_selections: p.max_selections,
             }),
-            attachment: attachment.as_ref().map(|a| AttachmentReviewSnapshot {
-                stage: a.stage.to_owned(),
-                done: a.done.map(str::to_owned),
-                findings: a.findings.iter().map(|k| (*k).to_owned()).collect(),
-                parse_ok: a.parse_ok,
-                confirmed: a.confirmed,
-                keep_name: a.keep_name,
-                original_quality: a.original_quality,
-                sending: a.sending,
-                name: a.name.clone(),
-                mime_type: a.mime_type.map(str::to_owned),
-                len: a.len.and_then(|n| u64::try_from(n).ok()),
-                caption_chars: a.caption_chars,
+            attachment: attachment.as_ref().map(|a| {
+                Box::new(AttachmentReviewSnapshot {
+                    stage: a.stage.to_owned(),
+                    done: a.done.map(str::to_owned),
+                    findings: a.findings.iter().map(|k| (*k).to_owned()).collect(),
+                    parse_ok: a.parse_ok,
+                    confirmed: a.confirmed,
+                    keep_name: a.keep_name,
+                    original_quality: a.original_quality,
+                    sending: a.sending,
+                    name: a.name.clone(),
+                    mime_type: a.mime_type.map(str::to_owned),
+                    len: a.len.and_then(|n| u64::try_from(n).ok()),
+                    caption_chars: a.caption_chars,
+                })
             }),
+            invite: invite.as_ref().map(|i| InviteDialogSnapshot {
+                user_chars: i.chars,
+                sending: i.sending,
+            }),
+            failed_invites: failed_invites
+                .iter()
+                .map(|f| FailedInviteSnapshot {
+                    reference: format!("invite:{}", f.invite),
+                    sending: f.sending,
+                })
+                .collect(),
         },
         ModelSnap::Settings {
             account,
@@ -1371,6 +1388,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             filter,
             members,
             selected,
+            identity,
             report,
         } => PanelModel::Members {
             account: format!("acct:{account}"),
@@ -1392,6 +1410,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 })
                 .collect(),
             selected: selected.map(|k| format!("user:{k}")),
+            identity: identity.map(str::to_owned),
             report: report.as_ref().map(|r| ReportSnapshot {
                 subject: r.subject.to_owned(),
                 row: r.row.map(|k| format!("msg:{k}")),

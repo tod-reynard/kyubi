@@ -132,6 +132,9 @@ pub struct AccountSnap {
     /// How its last `account_manager::Recover` went: `recovering`,
     /// `recovered` or `failed`; none before one.
     pub recovery: Option<&'static str>,
+    /// The encryption states its marker shows: `unverified_device`,
+    /// `recovery_not_set_up`, `recovery_incomplete`.
+    pub marks: Vec<&'static str>,
 }
 
 /// A panel's view model.
@@ -183,7 +186,12 @@ pub enum ModelSnap {
         /// The poll dialog, while it is open (polls module).
         poll: Option<crate::workspace::PollDraftSnap>,
         /// The attachment review dialog, while it is open.
-        attachment: Option<crate::workspace::ReviewSnap>,
+        attachment: Option<Box<crate::workspace::ReviewSnap>>,
+        /// The invite dialog, while it is open.
+        invite: Option<crate::workspace::InviteSnap>,
+        /// The room's failed invites through the panel's account, oldest
+        /// first, each waiting for the user's choice (Q70).
+        failed_invites: Vec<crate::workspace::FailedInviteSnap>,
     },
     /// A settings editor: its context, its edited scope and its rows.
     Settings {
@@ -287,6 +295,9 @@ pub enum ModelSnap {
         members: Vec<MemberSnap>,
         /// The selected member's key.
         selected: Option<u64>,
+        /// The selected member's identity, as the account trusts it:
+        /// `reading`, `verified`, `unverified`, `unknown` or `failed`.
+        identity: Option<&'static str>,
         /// The report dialog, while it is open (`reporting::ReportUser`).
         report: Option<ReportSnap>,
     },

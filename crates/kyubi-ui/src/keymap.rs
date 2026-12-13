@@ -526,6 +526,21 @@ fn rows() -> Vec<Row> {
             vim("shift-v", verification::RequestVerification, MEMBERS),
         ]);
     }
+    // Inviting to a timeline's room, and the choices for a failed invite
+    // (accounts-and-crypto.md, When the history share fails): the dialog's
+    // field pushes `Input` inside `InviteDialog`. In `standard` the field's
+    // keys are the same and the palette reaches the rest.
+    {
+        use crate::workspace::invite_actions as invite;
+        const DIALOG: &str = "InviteDialog > Input";
+        rows.extend([
+            vim("space i u", invite::Open, TL),
+            vim("space i r", invite::RetryWithHistory::default(), TL),
+            vim("space i w", invite::SendWithoutHistory::default(), TL),
+            both("enter", invite::Send, DIALOG),
+            both("escape", invite::Cancel, DIALOG),
+        ]);
+    }
     // The poll dialog (`polls::Create` from the palette): its two fields
     // push `Input` inside `PollQuestion` and `PollAnswer`.
     {

@@ -33,6 +33,7 @@ const GROUPS: &[(&str, &str)] = &[
     ("space l", "Links"),
     ("space w", "Layouts and windows"),
     ("space o", "Open"),
+    ("space i", "Invite"),
     ("ctrl-w", "Window"),
     ("g", "Go"),
 ];

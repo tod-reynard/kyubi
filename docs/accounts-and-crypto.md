@@ -1067,8 +1067,20 @@ row 2), on the throwaway slot for a Tor account. Against tuwunel v2.1.0
 the device ends cross-signed, which the actor reports as
 `DeviceStatus::Verified`. The T1a tests in
 [testing-and-automation.md](testing-and-automation.md#e2ee-scenarios)
-show it. The status shown in the account marker and the identity-reset
-dialog are not built.
+show it. The identity-reset dialog is not built.
+
+*Built (2026-12-13, M6): the marker's states.* Where the rail, a
+timeline's header and its composer's header draw an account's marker,
+they add "(unverified device)" while the actor's `DeviceStatus` is
+`Unverified`, and "(recovery not set up)" or "(recovery incomplete)"
+while its `RecoveryStatus` is `Disabled` or `Incomplete`, in words
+beside the marker and at the end of the rail entry's and the header's
+accessible labels. Each is the name of one value of one status, read one
+to one (`kyubi_ui::workspace`'s `verification::CryptoMark`): no state is
+weighed against another, both show when both hold, and a status not yet
+reported shows nothing. The snapshot gives them as the account's `marks`
+(automation protocol 20). The space browser's and thread panels' markers
+do not draw them yet.
 
 Element X Android 26.10.1 fixed "duplicate key backup and lost
 cross-signing keys after adding an account"
@@ -1124,7 +1136,9 @@ it holds as `Recover` and clears it, and `escape` closes it. Neither the
 key nor the field's text reaches the snapshot, a log line or an error.
 The view test `the_recovery_key_is_shown_once_and_never_snapshotted`
 checks the snapshot and GPUI's clipboard for the key. The marker states
-and the `is_last_device()` check are not built.
+are built (2026-12-13,
+[Cross-signing bootstrap](#cross-signing-bootstrap)); the
+`is_last_device()` check is not.
 
 ### Verification
 
@@ -1218,6 +1232,18 @@ users' devices: nothing in matrix-sdk-crypto 0.20.0 restricts a
 to-device request to the own user (`receive_any_event`,
 `verification/machine.rs`), and nothing in the identity marking below
 depends on the transport *[source-read, not tested]*.
+
+*Built (2026-12-13, M6): the member's identity in the members view.*
+When the selection of a members view moves to a member, the view asks
+the panel's account `MemberIdentityStatus` for that member and says
+"Identity verified by this account", "Identity not verified by this
+account" or "This account knows no identity of the member", one to one
+from `IdentityStatus`, or that it could not be read. It keeps the answer
+while a members view has the member selected, and asks again on
+`members::Refresh` and whenever one of the account's verifications moves
+on. Since the stored identity turns verified only once a later key query
+brings the signature back (below), an answer read as a verification ends
+may still say "not verified" until a refresh.
 
 How the identities end verified, in matrix-sdk-crypto 0.20.0 *[source]*:
 each side adds its own master key to the SAS MAC when its own identity
@@ -1545,6 +1571,34 @@ known, so a failed send is always reported as
 user asks for it. A retry or an invite without history for a key that
 names no failed invite is answered with `CryptoError::UnknownInvite` and
 sends nothing.
+
+*Built, 2026-12-13 (M6): the invite dialog and the failed-invite notice*
+(`kyubi_ui::workspace`'s `invites.rs`). `space i u` (`invite::Open`) in
+a timeline opens the invite dialog for its room, through the panel's
+account, with a field for the user ID that publishes no value to the
+accessibility tree; the snapshot gives its length only. `enter`
+(`invite_dialog::Send`) has the core's parser read the text
+(`Invitee::parse`: `kyubi_core::ids::UserId::parse`, then ruma's); text
+it refuses sends nothing. Otherwise the account's actor gets `Invite`,
+and `escape` (`invite_dialog::Cancel`) closes the dialog. A failed
+invite, reported by the command's answer or by
+`AccountEvent::InviteFailed`, shows in every timeline panel of its
+(account, room) as a notice (`Alert`,
+`kyubi.panel.timeline.<p>.invite_failed.<k>`) that says the share or the
+invite failed, without saying which or naming the user, and offers the
+two choices: `space i r` (`invite::RetryWithHistory`) and `space i w`
+(`invite::SendWithoutHistory`), whose text says the invitee may be
+unable to read the room's earlier encrypted messages. Each takes the
+invite's key (`{"invite": k}`); without one it acts on the panel's
+notice when there is exactly one and refuses otherwise, so the view
+never chooses among several. A choice is not sent again while its first
+send is out. The notice goes when its invite is sent or the actor
+answers `UnknownInvite`; it stays, ready for the next choice, when the
+invite fails again. The snapshot's timeline carries `invite` and
+`failed_invites` (`invite:<k>`; automation protocol 20). Not built: the
+sentence that names another local account as the invitee (above), which
+needs an own-account answer for invites that no core function gives yet
+([TODO.md](../TODO.md), Encryption in the UI).
 
 ### The local key pool
 

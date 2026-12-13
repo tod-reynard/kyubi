@@ -1818,6 +1818,8 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `g r` | select the root of the thread this reply is in, where replies show inline; a root not loaded opens in an event panel (D68) (`timeline::SelectThreadRoot`) | yes |
 | `space p p` / `space p u` | pin the event / unpin it, or the pinned list's selected entry (`pins::Pin` / `pins::Unpin`; pins module, only where the user may send `m.room.pinned_events`) | yes |
 | `space r r` / `space r e` / `space r u` | report the room / this event / its sender to the account's own homeserver, through the report dialog (`reporting::ReportRoom` / `ReportEvent` / `ReportUser`; reporting module) | yes |
+| `space i u` | invite a user to the room through the panel's account, sharing the room's history (`invite::Open`; in the dialog `enter` invites, `escape` cancels) | yes |
+| `space i r` / `space i w` | for the room's failed invite: retry, sharing the history again / invite without history (`invite::RetryWithHistory` / `SendWithoutHistory`; [accounts-and-crypto.md](accounts-and-crypto.md#when-the-history-share-fails-q70)) | yes |
 | `space v 1` … `space v 9` / `space v e` | toggle the nth answer of the selected poll / end it (`polls::Vote` with `number`, `polls::End`; polls module, also in a thread panel) | yes |
 | `.`, `shift-f10`, `menu` | the action menu for this event | yes for `.` |
 
@@ -2096,14 +2098,24 @@ dialog. Key context `Navigation Members`; accessibility IDs
 `kyubi.panel.members.<p>`, its `.membership` (a `Heading` naming the
 membership shown and its count), `.filter` (a `SearchInput`), `.state`,
 `.list`, `.member.<k>` (each a `ListItem` labelled with the name, role
-and power, the selection `aria-selected`) and `.report`. Its snapshot
-model is `members` (automation protocol 13): the account, the room,
-`state`, `membership`, `filter`, the members listed in the view's order
-(`ref` `user:<k>`, the display name, `own`, `membership`, `power`,
-`role`), `selected` and the report dialog. In the `standard` preset the
-bare keys above are not bound: `enter` opens the direct room, the filter
-field's `escape` and `enter` are the same, and the palette runs the
-rest.
+and power, the selection `aria-selected`), `.identity` and `.report`.
+Its snapshot model is `members` (automation protocol 13): the account,
+the room, `state`, `membership`, `filter`, the members listed in the
+view's order (`ref` `user:<k>`, the display name, `own`, `membership`,
+`power`, `role`), `selected` and the report dialog. In the `standard`
+preset the bare keys above are not bound: `enter` opens the direct room,
+the filter field's `escape` and `enter` are the same, and the palette
+runs the rest.
+
+*Built (2026-12-13):* the selected member's identity. When the selection
+moves to a member, the view asks the panel's account how it trusts that
+member's identity (`MemberIdentityStatus`, a read of the account's own
+store that sends nothing) and shows the answer in a `Status` under the
+list (`.identity`): verified by this account, not verified, no identity
+known, or not read. It is asked again on `r` (`members::Refresh`) and
+when one of the account's verifications moves on. The snapshot's
+`members` model carries it as `identity` (`reading`, `verified`,
+`unverified`, `unknown` or `failed`; automation protocol 20).
 
 #### Verification panel
 
@@ -3217,6 +3229,16 @@ headers. The built-in themes' eight values are provisional until a
 design language is chosen ([Q117](open-questions.md#for-the-user)). The
 avatar waits on Q73. The semantic snapshot's rail carries each account's
 `colour` and `tag`.
+
+*Built (2026-12-13):* the marker's encryption states. On the rail, in a
+timeline's header and in its composer's header the marker is followed by
+"(unverified device)", "(recovery not set up)" or "(recovery
+incomplete)" while the account's own device or recovery is in that state
+([accounts-and-crypto.md](accounts-and-crypto.md#cross-signing-bootstrap)),
+and the rail entry's and the header's accessible labels end with the
+same words. The snapshot's account carries them as `marks`
+(`unverified_device`, `recovery_not_set_up`, `recovery_incomplete`;
+automation protocol 20).
 
 ### User colours
 

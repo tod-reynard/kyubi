@@ -347,9 +347,8 @@ impl AccountModel {
             }
             // The workspace hands the verifications and the device, recovery
             // and backup states to the account's verification panel before
-            // the model sees them (`workspace/verification.rs`). The
-            // failed-invite notice is not drawn yet (TODO.md, Encryption in
-            // the UI).
+            // the model sees them (`workspace/verification.rs`), and a
+            // failed invite to its room's timelines (`workspace/invites.rs`).
             AccountEvent::Verification { .. }
             | AccountEvent::Recovery(_)
             | AccountEvent::Backup(_)
