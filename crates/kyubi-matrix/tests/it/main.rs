@@ -47,8 +47,12 @@ mod pins;
 mod policy;
 #[path = "../poll_backfill.rs"]
 mod poll_backfill;
+#[path = "../poll_return.rs"]
+mod poll_return;
 #[path = "../polls.rs"]
 mod polls;
+#[path = "../pool_confirm.rs"]
+mod pool_confirm;
 #[path = "../receipts.rs"]
 mod receipts;
 #[path = "../removal.rs"]
@@ -67,6 +71,8 @@ mod send;
 mod send_as;
 #[path = "../space_edits.rs"]
 mod space_edits;
+#[path = "../space_parent.rs"]
+mod space_parent;
 #[path = "../spaces.rs"]
 mod spaces;
 #[path = "../storage.rs"]

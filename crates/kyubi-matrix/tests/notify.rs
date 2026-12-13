@@ -14,7 +14,10 @@
 //! apply and the posted text. So are the rules added for the owner's
 //! decisions of 2026-12-06 and the M6 shell work (NT-16 to NT-20): nothing
 //! older than the session's start, a timed "do not disturb", an account's
-//! count from its rooms, the process's delivery and the mute as read.
+//! count from its rooms, the process's delivery and the mute as read. The
+//! two settings of the owner's answer to Q136 (NT-21 to NT-24) have the
+//! tests D77 asks for, written by neither Verus role, apart from the cases
+//! that rest on a reading of Q265.
 
 use kyubi_core::layout::AcctRef;
 use kyubi_core::notify::{
@@ -730,8 +733,8 @@ fn nt12_an_unread_setting_reports_nothing_and_an_absent_one_takes_its_default() 
         show_account: Read::Value(false),
         from_own_accounts: Read::Value(true),
         threads_notify: Read::Value(ThreadNotify::Mentions),
-        // The two settings of NT-23 are read as their defaults here: the
-        // test of the two is a TODO.md item.
+        // The two settings of NT-23 are read as their defaults here; they
+        // have a test of their own (`nt23_the_two_settings_are_taken_as_read`).
         encrypted_text: Read::Value(true),
         show_room: Read::Value(false),
     };
@@ -840,6 +843,207 @@ fn nt15_the_posted_text_holds_what_the_notification_names() {
     };
     let both = merged(decide_notification(&second, hidden, &OWN, &[record]));
     assert_eq!(posted_text(&both, &[label(1), label(2)]).title, "Account 1");
+}
+
+// ---- The two notification settings (NT-21 to NT-24), D77 ----
+//
+// The tests that do not come from the specification, written by neither
+// Verus role, against the owner's answer to Q136 (2026-12-12, D78): "Whether
+// `full` shows the decrypted text of an encrypted room is a room-scope
+// setting (default: shown), and whether a notification names its room is
+// another (default: not named)". Left out, as readings of Q265 still open:
+// two accounts whose settings differ (1), the room named at `generic` and
+// `sender` (2), a merged notification's room name as another account holds
+// it (3), where in the posted text the name goes (4), a room of unknown
+// encryption (5) and the two settings with nothing read (6). The actor's
+// part waits until the actor reads the two settings, which is held on Q265.
+
+/// A room name no other field of the tests holds.
+const ROOM_NAME: &str = "the garden room";
+
+/// NT-21: the NT-2 table again with `notifications.show_encrypted_text` on
+/// and off: only `full` shows the text, and for an encrypted room only with
+/// the setting on.
+#[expect(
+    clippy::match_same_arms,
+    reason = "each arm cites the design sentence its answer comes from"
+)]
+#[test]
+fn nt21_the_text_of_an_encrypted_room_follows_its_setting() {
+    for content in LEVELS {
+        for encrypted in BOOLS {
+            for encrypted_text in BOOLS {
+                let ev = EventFacts {
+                    encrypted,
+                    ..event()
+                };
+                let s = NotifySettings {
+                    content,
+                    encrypted_text,
+                    ..defaults()
+                };
+                let n = shown(decide_notification(&ev, s, &OWN, &[]));
+                let case = format!("{content:?} encrypted={encrypted} setting={encrypted_text}");
+                let (sender, text) = match (content, encrypted, encrypted_text) {
+                    // "`generic` shows "New message" and the local account
+                    // label, with no sender and no body".
+                    (ContentLevel::Generic, _, _) => (None, "New message"),
+                    (ContentLevel::Sender, _, _) => (Some(SENDER), "New message"),
+                    (ContentLevel::Full, false, _) => (Some(SENDER), BODY),
+                    // Q136: whether `full` shows the decrypted text of an
+                    // encrypted room is the setting.
+                    (ContentLevel::Full, true, true) => (Some(SENDER), BODY),
+                    (ContentLevel::Full, true, false) => (Some(SENDER), "New message"),
+                };
+                assert_eq!(n.sender, sender, "{case}");
+                assert_eq!(n.text, text, "{case}");
+            }
+        }
+    }
+}
+
+/// NT-22: the room is named under `notifications.show_room` on, and not
+/// under it off at any content level; a room with no name is not named.
+#[expect(
+    clippy::match_same_arms,
+    reason = "each arm cites the design sentence its answer comes from"
+)]
+#[test]
+fn nt22_the_room_is_named_where_its_setting_allows_it() {
+    for content in LEVELS {
+        for show_room in BOOLS {
+            for room_name in ["", ROOM_NAME] {
+                let ev = EventFacts {
+                    room_name,
+                    ..event()
+                };
+                let s = NotifySettings {
+                    content,
+                    show_room,
+                    ..defaults()
+                };
+                let n = shown(decide_notification(&ev, s, &OWN, &[]));
+                let case = format!("{content:?} setting={show_room} name={room_name:?}");
+                let expected = match (show_room, room_name.is_empty(), content) {
+                    // Q136: "whether a notification names its room is
+                    // another" setting, "default: not named".
+                    (false, _, _) => Some(None),
+                    // A room with no name has none to show.
+                    (true, true, _) => Some(None),
+                    (true, false, ContentLevel::Full) => Some(Some(ROOM_NAME)),
+                    // At `generic` and `sender`: Q265 (2).
+                    (true, false, ContentLevel::Generic | ContentLevel::Sender) => None,
+                };
+                if let Some(room) = expected {
+                    assert_eq!(n.room, room, "{case}");
+                }
+            }
+        }
+    }
+}
+
+/// NT-21, NT-22: two accounts receive one event of an encrypted room, both
+/// at `full`, under the two settings both on and both off. Where both
+/// allow it the merged notification shows the text and names the room;
+/// where neither does it shows neither. A pair of differing settings is
+/// Q265 (1), and the same content level for both keeps Q136's open cut of
+/// two levels out.
+#[test]
+fn nt21_nt22_two_accounts_that_agree_on_both_settings() {
+    let ev = EventFacts {
+        encrypted: true,
+        room_name: ROOM_NAME,
+        ..event()
+    };
+    let second = EventFacts {
+        account: AcctRef::new(2),
+        room: 20,
+        ..ev
+    };
+    for allowed in BOOLS {
+        let s = NotifySettings {
+            content: ContentLevel::Full,
+            encrypted_text: allowed,
+            show_room: allowed,
+            ..defaults()
+        };
+        let first = shown(decide_notification(&ev, s, &OWN, &[]));
+        let both = merged(decide_notification(&second, s, &OWN, &[first.record]));
+        let (text, room) = if allowed {
+            (BODY, Some(ROOM_NAME))
+        } else {
+            ("New message", None)
+        };
+        assert_eq!((first.text, first.room), (text, room), "alone, {allowed}");
+        assert_eq!((both.text, both.room), (text, room), "merged, {allowed}");
+    }
+}
+
+/// NT-23: each of the two settings read as a value is used as read, and a
+/// failed read of either gives nothing, as NT-12 has it for every other
+/// notification setting. The other one is read as a value, so that no case
+/// rests on the defaults with nothing read (Q265 (6)).
+#[test]
+fn nt23_the_two_settings_are_taken_as_read() {
+    for encrypted_text in BOOLS {
+        for show_room in BOOLS {
+            let reads = NotifyReads {
+                encrypted_text: Read::Value(encrypted_text),
+                show_room: Read::Value(show_room),
+                ..absent()
+            };
+            let read = settings_as_read(reads, false, false).expect("both read");
+            assert_eq!(
+                (read.settings.encrypted_text, read.settings.show_room),
+                (encrypted_text, show_room)
+            );
+        }
+        for which in ["encrypted_text", "show_room"] {
+            let failed = if which == "show_room" {
+                NotifyReads {
+                    encrypted_text: Read::Value(encrypted_text),
+                    show_room: Read::Failed,
+                    ..absent()
+                }
+            } else {
+                NotifyReads {
+                    encrypted_text: Read::Failed,
+                    show_room: Read::Value(encrypted_text),
+                    ..absent()
+                }
+            };
+            assert!(
+                settings_as_read(failed, false, false).is_none(),
+                "{which} failed, the other {encrypted_text}"
+            );
+        }
+    }
+}
+
+/// NT-24: what is posted carries the room's name where the notification
+/// names its room, with the account's label shown and without; and does
+/// not where it names none. Where in the posted text the name goes is
+/// Q265 (4).
+#[test]
+fn nt24_the_posted_text_carries_the_room_it_names() {
+    let ev = EventFacts {
+        room_name: ROOM_NAME,
+        ..event()
+    };
+    let label = Some("Account 1".to_owned());
+    for show_room in BOOLS {
+        let s = NotifySettings {
+            content: ContentLevel::Full,
+            show_room,
+            ..defaults()
+        };
+        let n = shown(decide_notification(&ev, s, &OWN, &[]));
+        for labels in [vec![label.clone()], vec![None], vec![]] {
+            let posted = posted_text(&n, &labels);
+            let carried = posted.title.contains(ROOM_NAME) || posted.body.contains(ROOM_NAME);
+            assert_eq!(carried, show_room, "setting={show_room} labels={labels:?}");
+        }
+    }
 }
 
 // ---- The account actor's facts (`kyubi_matrix::account::notify`), T0 ----
