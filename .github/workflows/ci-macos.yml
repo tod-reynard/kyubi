@@ -62,6 +62,16 @@ jobs:
         with:
           tool: just@1.59.0,cargo-nextest@0.9.152
       - run: just test
+      # The secret copy read back from outside the process (TODO.md, "Secret
+      # copies on macOS and Linux"): kyubi-ui's ignored read-back test, run
+      # by name, which reads the general pasteboard's types with osascript
+      # and its text with pbpaste. The command line is `just test`'s, so the
+      # test binary is the one already built, and `--no-tests=fail` fails a
+      # filter that matches nothing.
+      - name: The secret copy read back with osascript and pbpaste
+        run: >-
+          cargo nextest run --workspace --locked --run-ignored only --no-tests=fail
+          -E 'test(/^secret_clipboard::readback_tests::/)'
 
   # Runs only when lint or test failed (not when either was cancelled), and
   # only for the nightly run: a run started by hand is watched by whoever

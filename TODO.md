@@ -685,17 +685,6 @@ What M6 built is under Done. What is left of the rules in
       an accessibility Click handler that dispatches the action, as
       `a11y::select_handler` does, and record that.
 
-- [ ] Secret copies on macOS and Linux
-      ([privacy-and-security.md, Clipboard](docs/privacy-and-security.md#clipboard)).
-      `kyubi_ui::secret_clipboard` marks a copy on Windows only (Q40,
-      2026-12-07); elsewhere it refuses the copy, so the recovery key
-      cannot be copied there at all. Left:
-      `org.nspasteboard.ConcealedType` and `TransientType` on macOS,
-      `x-kde-passwordManagerHint` on Linux (X11 and Wayland), each
-      through platform code beside the Windows module. Done when a copy
-      on each platform carries its markers, read back from outside the
-      process.
-
 - [ ] `privacy.clipboard.mark_messages` read when message text is copied
       ([privacy-and-security.md, Clipboard](docs/privacy-and-security.md#clipboard)).
       The setting is registered (room scope, safe end `true`,
@@ -6185,6 +6174,36 @@ choices as `D`-records.
       with the kyubi-ctl test, then `RAN tier=gui-order-pool tests=1`
       with the key-pool test alone on the same server. Both tests log
       `kyubi-b` in and send encrypted, and passed in either order, again in run 49149509979 (`79030732`) with the key-pool test's pinned-tab check exact.
+
+- [x] Secret copies on macOS and Linux
+      ([privacy-and-security.md, Clipboard](docs/privacy-and-security.md#clipboard)).
+      `kyubi_ui::secret_clipboard` marked a copy on Windows only (Q40,
+      2026-12-07) and refused it elsewhere. Built 2026-12-13 (M6 task
+      16A): `org.nspasteboard.ConcealedType` and `TransientType` on
+      macOS (`secret_clipboard/macos.rs`), and
+      `x-kde-passwordManagerHint` (`secret`) on X11 (`linux/x11.rs`) and
+      on Wayland through `ext-data-control-v1` or
+      `wlr-data-control-unstable-v1` (`linux/wayland.rs`), on the
+      display GPUI is connected to. Done 2026-12-13: the read-back test
+      (`secret_clipboard::readback_tests`, ignored by default, run by
+      name in CI) passed on every platform at commit 4affc162. Linux: ci
+      run 49159951445's `test (ubuntu-26.04)` job, under Xvfb with
+      `xclip` and under a headless sway with `wl-paste` (also run
+      49157613729, job 151218833540). macOS: ci-macos run 49159952528,
+      job 151226279660, with `osascript` and `pbpaste`. Each listed the
+      marker types and the text from another program, read the text (and
+      on Linux `secret`) back, saw the clear empty the clipboard, and
+      saw a later copy by another program survive a clear. Not covered:
+      sway offered both data-control protocols and the copy took `ext`,
+      so the `wlr` fallback has not run; ci-macos's `lint` job (clippy)
+      found no runner in any of three runs, so the macOS module has been
+      compiled with warnings denied but not linted by clippy.
+      Unconfirmed readings: that a manager polling macOS's change count
+      never sees the text before the markers (written first); that
+      destroying a Wayland source empties the selection on KDE's
+      compositor, as on wlroots; and that GNOME's Mutter offers no
+      data-control protocol, so a GNOME Wayland session refuses the
+      copy.
 
 - [x] The tor tier in CI (from "CI as the gate before master", now under
       Done). CI's `e2e` job skips the tor tier

@@ -3430,11 +3430,54 @@ seconds by default) to empty the clipboard, which it does only while
 that number is still the clipboard's, read with the clipboard held open.
 A copy another program makes in the moment between kyubi's close and its
 read of the number would be taken for kyubi's (inferred, not tested). On
-macOS and Linux the copy is refused with an error and nothing reaches
-the clipboard: a secret is never copied unmarked. Not built: the marking
-on macOS and Linux (TODO.md). The one secret copied so far is the
-recovery key, from the verification panel's one-time display
+macOS and Linux the copy was refused with an error and nothing reached
+the clipboard, until the marking there was built (below): a secret is
+never copied unmarked. The one secret copied so far is the recovery key,
+from the verification panel's one-time display
 ([accounts-and-crypto.md](accounts-and-crypto.md#recovery-and-key-backup)).
+
+*Built, 2026-12-13 (M6), on macOS and Linux.* GPUI 0.3.14 cannot carry
+the marking there either: gpui-pre-macos writes the string type and its
+own two types, and gpui-pre-linux offers a fixed list of text types on
+X11 and Wayland (source read 2026-12-13). `kyubi_ui::secret_clipboard`
+therefore copies with platform code of its own:
+
+- **macOS.** On the general pasteboard, `clearContents`, then the two
+  markers of the table with empty data (nspasteboard.org's example),
+  then the text as `public.utf8-plain-text`. Markers first, so a manager
+  polling the change count never sees the text without them (inferred
+  from AppKit's documentation, not tested). The copy's number is the
+  change count after it; the clear empties the pasteboard only while the
+  count is unchanged. Unlike the Windows clipboard the pasteboard cannot
+  be held between that check and the clear, so a copy made in that
+  moment would be wiped (inferred, not tested).
+- **Linux, on the display GPUI is connected to** (GPUI's
+  `compositor_name` and `graphical_environment`; headless, the copy is
+  refused). The text is offered with the type
+  `x-kde-passwordManagerHint` and the value `secret`, served by a thread
+  on a connection of kyubi's own until another copy takes the selection
+  or the clear gives it up; the thread then zeroes its copy of the text.
+  On X11 an unmapped window owns `CLIPBOARD` from a server timestamp,
+  and the clear gives it up at that same timestamp, which the server
+  ignores once a later owner holds the selection. On Wayland the core
+  protocol needs an input serial from a focused surface of the same
+  connection, which GPUI keeps to itself, so the copy uses
+  `ext-data-control-v1`, else `wlr-data-control-unstable-v1`; a
+  compositor with neither (GNOME's Mutter, from its protocol list, not
+  tested) refuses the copy. The clear destroys the source if it still
+  holds the selection, after a `sync` with the serving thread; it never
+  sets the selection to null, which would wipe a later copy. That
+  destroying the selection's source empties the selection is what
+  wlroots and KWin do, not what the protocol states.
+
+The display connection is the one GPUI already uses (a local socket, or
+whatever `DISPLAY` names), so nothing new leaves the machine. Nothing is
+logged. The read-back test (`secret_clipboard::readback_tests`) reads a
+copy from another program, and passed in CI on 2026-12-13: on Linux
+under Xvfb with `xclip` and under a headless sway with `wl-clipboard`
+(ci run 49159951445; the `ext` protocol, so the `wlr` fallback has not
+run), and on macOS with `osascript` and `pbpaste` (ci-macos run
+49159952528).
 
 *Registered, 2026-12-12 (M6).* Both settings are in `kyubi-settings`
 (`groups.rs`, group `privacy.clipboard`).

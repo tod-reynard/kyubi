@@ -5,46 +5,80 @@
 //! sensitive, and clearing it later if it is still there
 //! ([privacy-and-security.md, Clipboard](../../docs/privacy-and-security.md#clipboard)).
 //!
-//! GPUI's clipboard cannot carry the marking: gpui-pre-windows 0.3.14's
+//! GPUI's clipboard cannot carry the marking. gpui-pre-windows 0.3.14's
 //! `write_to_clipboard` puts `CF_UNICODETEXT` and its own two registered
 //! formats ("GPUI internal text hash", "GPUI internal metadata") and no
-//! other (`src/clipboard.rs`, read 2026-12-07; Q40). So a secret never goes
-//! through `cx.write_to_clipboard`: it goes through [`copy_secret`], which
-//! on Windows opens the clipboard itself and places, beside the text, the
-//! registered formats `ExcludeClipboardContentFromMonitorProcessing`,
-//! `CanIncludeInClipboardHistory` (DWORD 0) and `CanUploadToCloudClipboard`
-//! (DWORD 0). Where the marking is not built (macOS and Linux) the copy is
-//! refused with [`ClipboardError::Unsupported`]: a secret is never copied
-//! unmarked.
+//! other (`src/clipboard.rs`, read 2026-12-07; Q40). gpui-pre-macos 0.3.14
+//! writes `NSPasteboardTypeString` and its own `zed-text-hash` and
+//! `zed-metadata` types (`src/pasteboard.rs`), and gpui-pre-linux 0.3.14
+//! offers a fixed list of text types on Wayland (`TEXT_MIME_TYPES` in
+//! `src/linux/wayland/clipboard.rs`) and on X11 (`src/linux/x11/clipboard.rs`),
+//! none of them a marker (all read 2026-12-13). So a secret never goes
+//! through `cx.write_to_clipboard`: it goes through [`Platform`], which
+//! places the text and the markers itself.
 //!
-//! What is kept of a copy is the clipboard's sequence number after it, a
-//! [`SecretCopy`], never the text. [`clear_if_current`] empties the
-//! clipboard only while that number is still the clipboard's, so a later
-//! copy by the user is never wiped.
+//! - **Windows** opens the clipboard and places, beside the text, the
+//!   registered formats `ExcludeClipboardContentFromMonitorProcessing`,
+//!   `CanIncludeInClipboardHistory` (DWORD 0) and `CanUploadToCloudClipboard`
+//!   (DWORD 0).
+//! - **macOS** (`macos.rs`) writes the general pasteboard: the markers
+//!   `org.nspasteboard.ConcealedType` and `org.nspasteboard.TransientType`
+//!   (empty data, as nspasteboard.org's example has it), then the text.
+//! - **Linux** (`linux.rs`) offers, beside the text, the type
+//!   `x-kde-passwordManagerHint` with the value `secret`, on the display
+//!   GPUI is connected to: on X11 through a connection and window of its
+//!   own (`linux/x11.rs`), on Wayland through a connection of its own and
+//!   the data-control protocol (`linux/wayland.rs`). A Wayland compositor
+//!   without that protocol, and a GPUI without a display, refuse the copy
+//!   with [`ClipboardError::Unsupported`]: a secret is never copied
+//!   unmarked.
+//!
+//! What is kept of a copy is a number that names it, a [`SecretCopy`],
+//! never the text: the clipboard's sequence number on Windows, the
+//! pasteboard's change count on macOS, and on Linux the count of kyubi's
+//! own secret copies. [`SecretClipboard::clear_if_current`] empties the
+//! clipboard only while that copy is still its content, so a later copy by
+//! the user is never wiped.
 //!
 //! Views reach the clipboard through [`SecretClipboardGlobal`] when a test
 //! installs one, and through the platform otherwise, so a view test never
-//! touches the real clipboard.
+//! touches the real clipboard. The read-back tests (`readback_tests.rs`)
+//! do, and run only where CI starts them by name.
 
 use std::rc::Rc;
 
-/// A secret copy the clipboard may still hold: the clipboard's sequence
-/// number just after it. It holds nothing of the secret.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(all(
+    test,
+    any(target_os = "linux", target_os = "freebsd", target_os = "macos")
+))]
+mod readback_tests;
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+use linux as platform;
+#[cfg(target_os = "macos")]
+use macos as platform;
+
+/// A secret copy the clipboard may still hold: the number that names it
+/// (see the module documentation). It holds nothing of the secret.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SecretCopy {
-    sequence: u32,
+    sequence: u64,
 }
 
 impl SecretCopy {
     /// A copy with this sequence number, for a test's clipboard.
     #[must_use]
-    pub fn new(sequence: u32) -> Self {
+    pub fn new(sequence: u64) -> Self {
         Self { sequence }
     }
 
     /// Its sequence number.
     #[must_use]
-    pub fn sequence(self) -> u32 {
+    pub fn sequence(self) -> u64 {
         self.sequence
     }
 }
@@ -52,10 +86,12 @@ impl SecretCopy {
 /// Why a secret was not copied or cleared. Messages hold nothing of it.
 #[derive(Debug, thiserror::Error, Clone, Copy, PartialEq, Eq)]
 pub enum ClipboardError {
-    /// This platform's clipboard cannot be marked yet, so nothing was copied.
-    #[error("this platform's clipboard cannot mark a secret yet, so nothing was copied")]
+    /// This clipboard cannot be marked, so nothing was copied: no marking
+    /// is built for the platform, GPUI has no display, or the Wayland
+    /// compositor offers no data-control protocol.
+    #[error("this clipboard cannot mark a secret, so nothing was copied")]
     Unsupported,
-    /// The operating system refused a clipboard call.
+    /// The operating system or display server refused a clipboard call.
     #[error("the clipboard could not be used")]
     Os,
 }
@@ -66,7 +102,7 @@ pub trait SecretClipboard {
     ///
     /// # Errors
     ///
-    /// [`ClipboardError::Unsupported`] where marking is not built, and
+    /// [`ClipboardError::Unsupported`] where marking is not possible, and
     /// [`ClipboardError::Os`] when a clipboard call fails.
     fn copy(&self, text: &str) -> Result<SecretCopy, ClipboardError>;
 
@@ -86,46 +122,57 @@ pub struct SecretClipboardGlobal(pub Rc<dyn SecretClipboard>);
 
 impl gpui::Global for SecretClipboardGlobal {}
 
-/// The platform's clipboard.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Platform;
+/// The platform's clipboard: on Linux, the one of the display GPUI is
+/// connected to.
+#[derive(Clone, Debug, Default)]
+pub struct Platform {
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    display: Option<linux::Display>,
+}
+
+impl Platform {
+    /// The clipboard of the display `cx`'s platform is connected to. On
+    /// Linux that is GPUI's own choice of X11 or Wayland
+    /// (`App::compositor_name`) at the socket or display name GPUI connected
+    /// to (`App::graphical_environment`); headless, there is none, and a
+    /// copy is refused. Elsewhere there is one clipboard.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    #[must_use]
+    pub fn of(cx: &gpui::App) -> Self {
+        Self {
+            display: linux::Display::of(cx),
+        }
+    }
+
+    /// The platform's one clipboard (see the Linux variant).
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+    #[must_use]
+    pub fn of(_cx: &gpui::App) -> Self {
+        Self {}
+    }
+}
 
 impl SecretClipboard for Platform {
     fn copy(&self, text: &str) -> Result<SecretCopy, ClipboardError> {
-        copy_secret(text)
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        let sequence = platform::copy(self.display.as_ref(), text)?;
+        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+        let sequence = platform::copy(text)?;
+        Ok(SecretCopy { sequence })
     }
 
     fn clear_if_current(&self, copy: SecretCopy) -> Result<bool, ClipboardError> {
-        clear_if_current(copy)
+        platform::clear_if_current(copy.sequence)
     }
 }
 
 /// The clipboard views use: the test's, if one is installed, else the
-/// platform's.
+/// platform's ([`Platform::of`]).
 pub fn current(cx: &gpui::App) -> Rc<dyn SecretClipboard> {
     cx.try_global::<SecretClipboardGlobal>().map_or_else(
-        || Rc::new(Platform) as Rc<dyn SecretClipboard>,
+        || Rc::new(Platform::of(cx)) as Rc<dyn SecretClipboard>,
         |g| Rc::clone(&g.0),
     )
-}
-
-/// Places `text` on the platform's clipboard, marked as sensitive.
-///
-/// # Errors
-///
-/// [`ClipboardError::Unsupported`] on macOS and Linux, where the marking is
-/// not built; [`ClipboardError::Os`] when a Windows clipboard call fails.
-pub fn copy_secret(text: &str) -> Result<SecretCopy, ClipboardError> {
-    platform::copy(text).map(|sequence| SecretCopy { sequence })
-}
-
-/// Empties the platform's clipboard if `copy` is still its content.
-///
-/// # Errors
-///
-/// As for [`copy_secret`].
-pub fn clear_if_current(copy: SecretCopy) -> Result<bool, ClipboardError> {
-    platform::clear_if_current(copy.sequence)
 }
 
 #[cfg(windows)]
@@ -207,7 +254,7 @@ mod platform {
         Ok(())
     }
 
-    pub(super) fn copy(text: &str) -> Result<u32, ClipboardError> {
+    pub(super) fn copy(text: &str) -> Result<u64, ClipboardError> {
         let mut wide: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
         let put_all = (|| {
             let _open = Open::new()?;
@@ -232,15 +279,15 @@ mod platform {
         // copy made. A copy by another program in the moment between the
         // close and this read would be taken for kyubi's, and cleared later.
         // SAFETY: no precondition.
-        Ok(unsafe { GetClipboardSequenceNumber() })
+        Ok(u64::from(unsafe { GetClipboardSequenceNumber() }))
     }
 
-    pub(super) fn clear_if_current(sequence: u32) -> Result<bool, ClipboardError> {
+    pub(super) fn clear_if_current(sequence: u64) -> Result<bool, ClipboardError> {
         let _open = Open::new()?;
         // While the clipboard is open no other program can change it, so
         // the check and the clear see the same content.
         // SAFETY: no precondition.
-        if unsafe { GetClipboardSequenceNumber() } != sequence {
+        if u64::from(unsafe { GetClipboardSequenceNumber() }) != sequence {
             return Ok(false);
         }
         // SAFETY: this thread holds the clipboard open.
@@ -249,15 +296,21 @@ mod platform {
     }
 }
 
-#[cfg(not(windows))]
+/// Platforms where no marking is built: a secret copy is refused.
+#[cfg(not(any(
+    windows,
+    target_os = "macos",
+    target_os = "linux",
+    target_os = "freebsd"
+)))]
 mod platform {
     use super::ClipboardError;
 
-    pub(super) fn copy(_text: &str) -> Result<u32, ClipboardError> {
+    pub(super) fn copy(_text: &str) -> Result<u64, ClipboardError> {
         Err(ClipboardError::Unsupported)
     }
 
-    pub(super) fn clear_if_current(_sequence: u32) -> Result<bool, ClipboardError> {
+    pub(super) fn clear_if_current(_sequence: u64) -> Result<bool, ClipboardError> {
         Err(ClipboardError::Unsupported)
     }
 }

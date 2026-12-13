@@ -125,6 +125,37 @@ jobs:
       - run: just test-ui
         env:
           ITERATIONS: "50"
+      # The secret copy read back from outside the process (TODO.md, "Secret
+      # copies on macOS and Linux"): kyubi-ui's ignored read-back test, run
+      # by name on X11 under Xvfb (read with xclip), then on Wayland under
+      # a headless sway, which offers the data-control protocols (read with
+      # wl-paste). The command line is test-ui's, so the test binary is the
+      # one already built, and `--no-tests=fail` fails a filter that matches
+      # nothing.
+      - name: The secret copy read back on X11 and Wayland
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get install -y --no-install-recommends \
+            xvfb xclip sway wl-clipboard wayland-utils
+          read_back() {
+            cargo nextest run --workspace --locked --run-ignored only --no-tests=fail \
+              -E 'test(/^secret_clipboard::readback_tests::/)'
+          }
+          Xvfb :97 -screen 0 640x480x24 -nolisten tcp &
+          sleep 1
+          DISPLAY=:97 WAYLAND_DISPLAY= read_back
+          export XDG_RUNTIME_DIR=$(mktemp -d) && chmod 700 "$XDG_RUNTIME_DIR"
+          WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 WLR_RENDERER=pixman sway --config /dev/null \
+            > "$XDG_RUNTIME_DIR/sway.log" 2>&1 &
+          for _ in $(seq 50); do
+            socket=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -type s -name 'wayland-*' -printf '%f\n' | head -n 1)
+            [ -n "$socket" ] && break
+            sleep 0.2
+          done
+          [ -n "$socket" ] || { cat "$XDG_RUNTIME_DIR/sway.log"; exit 1; }
+          WAYLAND_DISPLAY=$socket wayland-info | grep -i data_control || true
+          DISPLAY= WAYLAND_DISPLAY=$socket read_back
 
   # Verus with --no-cheating, and the plain-cargo erasure build, on Linux and
   # Windows (the two first-tier Verus platforms): the two verified crates and
