@@ -440,6 +440,12 @@ impl FeatureModule for Threads {
         &SETTINGS
     }
 
+    fn start_settings(&self) -> &'static [&'static str] {
+        // `kyubi_matrix::account::Threading` is read from both when the
+        // account's client is built.
+        &["features.threads", "threads.subscriptions"]
+    }
+
     fn account_hooks(&self) -> Option<&dyn AccountHooks> {
         Some(&HOOKS)
     }

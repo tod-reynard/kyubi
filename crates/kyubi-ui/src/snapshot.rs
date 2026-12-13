@@ -342,6 +342,28 @@ pub enum ModelSnap {
     /// and the actions the core offers, and its device, recovery and backup
     /// states. Nothing of the recovery key.
     Verification(crate::workspace::VerificationSnap),
+    /// The Features view: each account's modules, with their account-level
+    /// resolution and their services' last statuses.
+    Features {
+        /// One row per (account, module), accounts in order, modules by ID.
+        rows: Vec<FeatureRowSnap>,
+    },
+}
+
+/// One (account, module) row of the Features view.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FeatureRowSnap {
+    /// The account's position, from 1.
+    pub account: usize,
+    /// The module's ID.
+    pub module: &'static str,
+    /// Whether the module is active for the account; `None` before the
+    /// account's server facts arrived.
+    pub active: Option<bool>,
+    /// Why, as `features::diagnostics::reason_code` names it.
+    pub reason: &'static str,
+    /// Each service that reported a status, with its last status word.
+    pub services: Vec<(&'static str, &'static str)>,
 }
 
 /// One member of a members view. No user ID: the member is named by the
@@ -520,6 +542,13 @@ pub struct SettingRowSnap {
     pub also_set_in: Vec<String>,
     /// Whether it is selected.
     pub selected: bool,
+    /// Whether it is listed under "Experimental": its module's maturity is
+    /// `Experimental`.
+    pub experimental: bool,
+    /// Whether a change takes effect at the account's next start.
+    pub next_start: bool,
+    /// Whether its module's gate is closed for the edited account.
+    pub inactive_here: bool,
 }
 
 /// One marker of the navigator's account rail.

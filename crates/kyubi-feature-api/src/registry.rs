@@ -39,7 +39,8 @@ use kyubi_settings::SettingGroup;
 use crate::actions::{ActionCx, ActionEntry, ActionRegistry};
 use crate::composer::SlashCommand;
 use crate::events::{EventKind, EventRole, EventTypeSpec};
-use crate::keys::KeyBindingSpec;
+use crate::gate::Maturity;
+use crate::keys::{KeyBindingSpec, KeyGroupSpec};
 use crate::render::{RendererEntry, RendererKey, RendererRegistry};
 use crate::{FeatureModule, ModuleId, ModuleRegistration};
 
@@ -283,7 +284,10 @@ pub struct Modules {
     renderers: Vec<RendererEntry>,
     actions: Vec<ActionEntry>,
     bindings: Vec<(ModuleId, KeyBindingSpec)>,
+    key_groups: Vec<(ModuleId, KeyGroupSpec)>,
+    key_contexts: Vec<(ModuleId, &'static str)>,
     settings: Vec<(ModuleId, &'static SettingGroup)>,
+    start_settings: Vec<(ModuleId, &'static str)>,
     commands: Vec<(ModuleId, SlashCommand)>,
 }
 
@@ -316,7 +320,10 @@ impl Modules {
             renderers: Vec::new(),
             actions: Vec::new(),
             bindings: Vec::new(),
+            key_groups: Vec::new(),
+            key_contexts: Vec::new(),
             settings: Vec::new(),
+            start_settings: Vec::new(),
             commands: Vec::new(),
         };
         for module in modules {
@@ -346,8 +353,14 @@ impl Modules {
             out.actions.extend(actions.into_entries());
             out.bindings
                 .extend(module.keybindings().iter().map(|b| (id, *b)));
+            out.key_groups
+                .extend(module.key_groups().iter().map(|g| (id, *g)));
+            out.key_contexts
+                .extend(module.key_contexts().iter().map(|c| (id, *c)));
             out.settings
                 .extend(module.settings().iter().map(|g| (id, *g)));
+            out.start_settings
+                .extend(module.start_settings().iter().map(|k| (id, *k)));
             out.commands
                 .extend(module.composer_commands().iter().map(|c| (id, *c)));
         }
@@ -651,9 +664,38 @@ impl Modules {
         &self.bindings
     }
 
+    /// Every key-group name, with its module: the which-key overlay shows
+    /// them after the core's.
+    pub fn key_groups(&self) -> &[(ModuleId, KeyGroupSpec)] {
+        &self.key_groups
+    }
+
+    /// Every key-context identifier a module defines, with its module.
+    pub fn key_contexts(&self) -> &[(ModuleId, &'static str)] {
+        &self.key_contexts
+    }
+
     /// Every setting group a module listed, with its module.
     pub fn settings(&self) -> &[(ModuleId, &'static SettingGroup)] {
         &self.settings
+    }
+
+    /// Every setting key a module reads when an account's client is built,
+    /// with its module: a change to one takes effect at the account's next
+    /// start.
+    pub fn start_settings(&self) -> &[(ModuleId, &'static str)] {
+        &self.start_settings
+    }
+
+    /// The IDs of the modules whose maturity is `Experimental`: the
+    /// settings editor lists their settings under "Experimental"
+    /// (features-and-mscs.md, Flag tier).
+    pub fn experimental(&self) -> Vec<&'static str> {
+        self.modules
+            .iter()
+            .filter(|m| m.module.gate().maturity == Maturity::Experimental)
+            .map(|m| m.id.as_str())
+            .collect()
     }
 
     /// Every slash command, with its module.

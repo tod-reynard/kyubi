@@ -14,6 +14,14 @@
 //! write procedure, checked against `expected_after` (SR-20). [`view`]
 //! converts those answers into rows, as plain data, for the panel and its
 //! semantic snapshot alike.
+//!
+//! The feature modules add three notes, from their declarations and the
+//! account's resolutions ([`ModuleNotes`]): an `Experimental` module's
+//! settings are listed last, under "Experimental"; a setting read when an
+//! account's client is built says that a change takes effect at the
+//! account's next start; and in an account's editor a module whose gate is
+//! closed for the account marks its settings "inactive here"
+//! ([features-and-mscs.md, Settings contributions](../../docs/features-and-mscs.md#settings-contributions)).
 
 #![expect(
     clippy::unsafe_derive_deserialize,
@@ -26,17 +34,19 @@ use gpui::{
 };
 use gpui_base::input::{Input, InputState};
 use kyubi_core::navigator::Step;
+use kyubi_feature_api::registry::Modules;
 use kyubi_settings::edit::EditOp;
 use kyubi_settings::schema::{FileFormat, Slot, SlotPermit};
 use kyubi_settings::store::{
     Context, FileId, Origin, Place, Role as LayerRole, Settings, SettingsError,
 };
 use kyubi_settings::write::{Edit as SettingsEdit, Target};
-use kyubi_settings::{Scope, SettingMeta};
+use kyubi_settings::{Scope, SettingGroup, SettingMeta};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::features::ModulesGlobal;
 use crate::settings::SettingsGlobal;
 use crate::theme::Tokens;
 use crate::workspace::move_in;
@@ -216,9 +226,60 @@ pub struct RowView {
     pub module_id: Option<&'static str>,
     /// Whether the module's gate is closed for the context being edited:
     /// the editor marks its settings "inactive here" (features-and-mscs.md,
-    /// Settings contributions). The caller sets it from the core's
-    /// resolution; [`view`] leaves it unset.
+    /// Settings contributions), from [`ModuleNotes::inactive`].
     pub inactive_here: bool,
+    /// Whether the module's maturity is `Experimental`: the editor lists
+    /// the setting under "Experimental", after every other.
+    pub experimental: bool,
+    /// Whether the setting is read when an account's client is built, so
+    /// that a change takes effect at the account's next start.
+    pub next_start: bool,
+}
+
+/// What the editor says about the feature modules beside the store's
+/// answer (features-and-mscs.md, Settings contributions and Flag tier).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ModuleNotes {
+    /// The IDs of the modules whose maturity is `Experimental`: their
+    /// settings are listed last, under "Experimental".
+    pub experimental: Vec<&'static str>,
+    /// The keys the modules read when an account's client is built: a
+    /// change takes effect at the account's next start.
+    pub next_start: Vec<&'static str>,
+    /// The IDs of the modules whose gate is closed for the edited account,
+    /// by its account-level resolution: their settings are "inactive
+    /// here". Empty for a window's editor, which has no single context.
+    pub inactive: Vec<&'static str>,
+}
+
+impl ModuleNotes {
+    /// The notes of `modules`, with `inactive` saying, by module ID,
+    /// whether the edited account's resolution closes a module's gate.
+    pub fn of(modules: &Modules, inactive: &dyn Fn(&str) -> bool) -> Self {
+        Self {
+            experimental: modules.experimental(),
+            next_start: modules.start_settings().iter().map(|(_, k)| *k).collect(),
+            inactive: modules
+                .modules()
+                .iter()
+                .map(|m| m.id.as_str())
+                .filter(|id| inactive(id))
+                .collect(),
+        }
+    }
+
+    /// The notes of the window's installed modules; none before they are
+    /// installed.
+    pub fn installed(cx: &App, inactive: &dyn Fn(&str) -> bool) -> Self {
+        cx.try_global::<ModulesGlobal>()
+            .map_or_default(|m| Self::of(&m.0, inactive))
+    }
+
+    fn is_experimental(&self, group: &SettingGroup) -> bool {
+        group
+            .feature
+            .is_some_and(|id| self.experimental.contains(&id))
+    }
 }
 
 /// The editor's contents for one context and edited scope.
@@ -297,13 +358,15 @@ pub fn edit_text(value: &Value) -> String {
     }
 }
 
-/// Every registered setting in the editor's order: groups by their
-/// `order`, then each group's settings by theirs.
-pub fn ordered(settings: &Settings) -> Vec<&'static SettingMeta> {
+/// Every registered setting in the editor's order: the groups of
+/// `Experimental` modules after all others, then groups by their `order`,
+/// then each group's settings by theirs. The panel, its selection and its
+/// snapshot all take this order.
+pub fn ordered(settings: &Settings, notes: &ModuleNotes) -> Vec<&'static SettingMeta> {
     let mut groups: Vec<_> = settings.registry().groups().collect();
     // Ties, such as the one-setting groups of module flags, go by prefix and
     // title, so the order modules link in changes nothing.
-    groups.sort_by_key(|g| (g.order, g.prefix, g.title));
+    groups.sort_by_key(|g| (notes.is_experimental(g), g.order, g.prefix, g.title));
     groups
         .into_iter()
         .flat_map(|group| {
@@ -314,7 +377,8 @@ pub fn ordered(settings: &Settings) -> Vec<&'static SettingMeta> {
         .collect()
 }
 
-/// The editor's rows for `subject`, editing in its `target`th scope file.
+/// The editor's rows for `subject`, editing in its `target`th scope file,
+/// with the modules' `notes`.
 ///
 /// # Errors
 ///
@@ -324,6 +388,7 @@ pub fn view(
     settings: &Settings,
     subject: &Subject,
     target: usize,
+    notes: &ModuleNotes,
 ) -> Result<EditorView, SettingsError> {
     let targets = subject.targets();
     let edited = targets.get(target).or(targets.last());
@@ -332,9 +397,9 @@ pub fn view(
         .and_then(|t| settings.file(&target_file(t)))
         .and_then(|f| f.format)
         .unwrap_or_else(|| settings.new_file_format());
-    let rows = ordered(settings)
+    let rows = ordered(settings, notes)
         .into_iter()
-        .map(|meta| row(settings, &stack, meta, edited))
+        .map(|meta| row(settings, &stack, meta, edited, notes))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(EditorView {
         targets: targets
@@ -355,6 +420,7 @@ fn row(
     stack: &kyubi_settings::store::ContextStack<'_>,
     meta: &'static SettingMeta,
     edited: Option<&Target>,
+    notes: &ModuleNotes,
 ) -> Result<RowView, SettingsError> {
     let inspection = stack.inspect(meta.key)?;
     let group = settings
@@ -430,7 +496,11 @@ fn row(
         also_set_in,
         module: group.and_then(|g| g.feature.map(|_| g.title)),
         module_id: group.and_then(|g| g.feature),
-        inactive_here: false,
+        inactive_here: group
+            .and_then(|g| g.feature)
+            .is_some_and(|id| notes.inactive.contains(&id)),
+        experimental: group.is_some_and(|g| notes.is_experimental(g)),
+        next_start: notes.next_start.contains(&meta.key),
     })
 }
 
@@ -522,6 +592,9 @@ pub fn render(
         if row.inactive_here {
             notes.push("inactive here".to_owned());
         }
+        if row.next_start {
+            notes.push(NEXT_START.to_owned());
+        }
         if !row.overridden_by.is_empty() {
             notes.push(format!("overridden by {}", row.overridden_by.join(", ")));
         }
@@ -532,7 +605,7 @@ pub fn render(
             notes.push(format!("also set in {}", row.also_set_in.join(", ")));
         }
         let notes = notes.join("; ");
-        div()
+        let option = div()
             .id(SharedString::from(format!("setting-{p}-{i}")))
             .role(Role::ListBoxOption)
             .aria_label(format!("{}, {}, from {}", row.title, row.value, row.origin))
@@ -572,7 +645,31 @@ pub fn render(
             )
             .when(!notes.is_empty(), |d| {
                 d.child(div().text_xs().text_color(t.muted).child(notes))
-            })
+            });
+        (row.experimental, option)
+    });
+    // The settings of `Experimental` modules come last (`ordered`), in a
+    // group of their own under its heading.
+    let (experimental, rows): (Vec<_>, Vec<_>) = rows.partition(|(e, _)| *e);
+    let rows = rows.into_iter().map(|(_, option)| option);
+    let experimental = (!experimental.is_empty()).then(|| {
+        div()
+            .id(SharedString::from(format!("settings-experimental-{p}")))
+            .role(Role::Group)
+            .aria_label(EXPERIMENTAL)
+            .accessibility_id(format!("kyubi.panel.settings.{p}.experimental"))
+            .flex()
+            .flex_col()
+            .mt_2()
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(t.muted)
+                    .border_b_1()
+                    .border_color(t.border)
+                    .child(EXPERIMENTAL),
+            )
+            .children(experimental.into_iter().map(|(_, option)| option))
     });
     let field = state.editing.then(|| {
         let key = view.rows.get(state.selection).map_or("", |r| r.key);
@@ -644,10 +741,17 @@ pub fn render(
                 .flex()
                 .flex_col()
                 .overflow_hidden()
-                .children(rows),
+                .children(rows)
+                .children(experimental),
         )
         .into_any_element()
 }
+
+/// The heading of the `Experimental` modules' settings.
+pub const EXPERIMENTAL: &str = "Experimental";
+
+/// The note on a setting read when an account's client is built.
+pub const NEXT_START: &str = "takes effect at the account's next start";
 
 /// One settings editor action, as the workspace hands it over.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -693,7 +797,10 @@ pub fn act(
         state.message = Some(error("No settings store in this window"));
         return false;
     };
-    let keys: Vec<&'static str> = ordered(settings).iter().map(|m| m.key).collect();
+    // The order alone matters here, and it does not depend on which
+    // modules are inactive.
+    let notes = ModuleNotes::installed(cx, &|_| false);
+    let keys: Vec<&'static str> = ordered(settings, &notes).iter().map(|m| m.key).collect();
     let targets = subject.targets();
     match action {
         // A move closes the value field, so the text typed for one setting
@@ -736,7 +843,7 @@ pub fn act(
             false
         }
         EditorAction::Edit => {
-            let view = match view(settings, subject, state.target) {
+            let view = match view(settings, subject, state.target, &notes) {
                 Ok(view) => view,
                 Err(e) => {
                     state.message = Some(error(e.to_string()));
@@ -940,8 +1047,11 @@ mod tests {
             .expect("a command-line value");
         let subject = account();
         // The application file is the edited scope.
-        let view = view(&settings, &subject, 0).expect("the view");
-        assert_eq!(view.rows.len(), ordered(&settings).len());
+        let view = view(&settings, &subject, 0, &ModuleNotes::default()).expect("the view");
+        assert_eq!(
+            view.rows.len(),
+            ordered(&settings, &ModuleNotes::default()).len()
+        );
         assert_eq!(
             view.targets
                 .iter()
@@ -967,7 +1077,7 @@ mod tests {
         assert_eq!(tag.also_set_in, ["account"]);
         // The account file is the edited scope: log.filter may not be set
         // there, and the tag is its own value.
-        let view = super::view(&settings, &subject, 2).expect("the view");
+        let view = super::view(&settings, &subject, 2, &ModuleNotes::default()).expect("the view");
         assert_eq!(row(&view, "log.filter").refusal, Some("max-scope"));
         assert_eq!(
             row(&view, "accounts.marker_tag").here.as_deref(),
@@ -992,12 +1102,61 @@ mod tests {
         let window = Subject::Window {
             profile: "default".to_owned(),
         };
-        let view = view(&settings, &window, 0).expect("the view");
+        let view = view(&settings, &window, 0, &ModuleNotes::default()).expect("the view");
         assert_eq!(view.format, FileFormat::Yaml);
         assert_eq!(view.notice, Some(YAML_NOTICE));
         assert_eq!(view.targets.len(), 2);
-        let view = super::view(&settings, &window, 1).expect("the view");
+        let view = super::view(&settings, &window, 1, &ModuleNotes::default()).expect("the view");
         assert_eq!(view.notice, None, "a new profile file is JSONC");
+        let _removed = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The settings of an `Experimental` module come after every other, in
+    /// the order the panel, its selection and its snapshot share; a key read
+    /// when an account's client is built says so; and a module whose gate is
+    /// closed for the account is inactive here. The test binary links one
+    /// module, `kyubi_test` (`features::tests`), whose flag is
+    /// `features.kyubi_test`.
+    #[test]
+    fn module_settings_are_grouped_and_noted() {
+        let dir = config("modules", &[]);
+        let settings = load(&dir);
+        let subject = account();
+        let flag = "features.kyubi_test";
+
+        let plain = view(&settings, &subject, 2, &ModuleNotes::default()).expect("the view");
+        let module = row(&plain, flag);
+        assert_eq!(module.module_id, Some("kyubi_test"));
+        assert!(!module.experimental && !module.next_start && !module.inactive_here);
+
+        let notes = ModuleNotes {
+            experimental: vec!["kyubi_test"],
+            next_start: vec![flag],
+            inactive: vec!["kyubi_test"],
+        };
+        let noted = view(&settings, &subject, 2, &notes).expect("the view");
+        let module = row(&noted, flag);
+        assert!(module.experimental && module.next_start && module.inactive_here);
+        // Only the module's own settings are marked.
+        assert!(
+            noted
+                .rows
+                .iter()
+                .filter(|r| r.module_id != Some("kyubi_test"))
+                .all(|r| !r.experimental && !r.next_start && !r.inactive_here)
+        );
+        // Every experimental row comes after every other row.
+        let first = noted
+            .rows
+            .iter()
+            .position(|r| r.experimental)
+            .expect("an experimental row");
+        assert!(noted.rows[first..].iter().all(|r| r.experimental));
+        assert!(first > 0, "the core's settings come first");
+        // The same order is the one selection moves through.
+        let keys: Vec<&str> = ordered(&settings, &notes).iter().map(|m| m.key).collect();
+        let shown: Vec<&str> = noted.rows.iter().map(|r| r.key).collect();
+        assert_eq!(keys, shown);
         let _removed = std::fs::remove_dir_all(&dir);
     }
 

@@ -1156,6 +1156,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Keymap editor | `KeymapEditor` | none | the loaded keymap layers ([below](#keymap-files-feature-bindings-and-conflicts)) | `kyubi-ui` | |
 | Log viewer | `LogViewer` | none; optional filter by `acct-id` | the redacted in-memory log (`kyubi-core` redactor) | `kyubi-ui` | |
 | Account manager | `AccountManager` | none | account registry, login and logout, network policy, device names | `kyubi-ui` | |
+| Features | `Features` | none; one section per account | each account's account-level gate resolutions and its module services' last statuses, as `kyubi-ui`'s `FeatureState` keeps them ([features-and-mscs.md](features-and-mscs.md#the-gate)) | `kyubi-ui` (built 2026-12-13) | |
 | Tor status | `TorStatus` | none; one entry per account whose network policy is `tor` or `tor-external` | `kyubi-net` bootstrap status stream | `kyubi-ui` | |
 | Notifications | `Notifications` | A set of accounts | per-account unread and highlight counts, `NotificationClient` | `kyubi-ui` | yes; opens the room at the event |
 | Start (the start panel) | `Start` | none | the window's jump list for recent contexts, the keymap for the main keys; the centre's empty state ([Panel chrome and empty states](#panel-chrome-and-empty-states)) | `kyubi-ui` | |
@@ -1464,6 +1465,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `space o n` / `o t` / `o l` | open notifications / Tor status / log viewer | yes |
 | `space o m` / `o i` / `o h` / `o b` / `o /` | open members / room info / thread list / space browser / search for the focused room | yes |
 | `space o v` | `verification::Open`: the verification panel of the focused panel's account (built 2026-12-07; [Verification](#verification-panel)) | yes |
+| `space o f` | `features::Open`: the Features view, each account's feature modules and why each is active or not (built 2026-12-13; [Features view](#features-view)); the `standard` preset reaches it through the palette | yes |
 | `space d h` / `d l` / `d j` | `workspace::FocusDock(side)`: focus the left / right / bottom dock, showing it if hidden | yes |
 | `space d shift-h` / `d shift-l` / `d shift-j` | `workspace::ToggleDock(side)`: show or hide that dock | yes |
 | `space d a h` / `d a l` / `d a j` | `workspace::ToggleDockAutoHide(side)`: turn auto-hide on or off for that dock | yes |
@@ -1694,7 +1696,14 @@ names the step and never the value. A YAML file being edited shows D40's
 style notice. The value field reads its text as JSON where the setting's
 type takes that and as a string otherwise. Row and scope moves are the
 core's `move_selection`, and a move closes the value field, so text
-typed for one setting is never applied to another.
+typed for one setting is never applied to another. *Built, 2026-12-13:*
+a feature module's settings name it ("from the Threads module"); an
+`Experimental` module's settings come last, in a group labelled
+"Experimental" (`kyubi.panel.settings.<p>.experimental`); a setting read
+when an account's client is built says "takes effect at the account's
+next start"; and in an account's editor a module whose gate is closed
+for the account marks its settings "inactive here"
+([features-and-mscs.md](features-and-mscs.md#settings-contributions)).
 
 | Keys | Action | Not in text |
 |---|---|---|
@@ -1724,6 +1733,24 @@ the list, the rename dialog and the removal dialog.
 | `enter` / `ctrl-enter` / `escape` in the name field | rename (`device_rename::Submit`) / send a flagged name as it is (`device_rename::SendAnyway`) / close the dialog (`device_rename::Cancel`) | |
 | `shift-d` / `shift-f` | remove the selected account, signing its device out (`account_manager::RemoveAccount`) / forget it locally, without the sign-out (`account_manager::ForgetAccount`): both open the removal dialog | yes |
 | `enter` / `ctrl-enter` / `alt-r` / `alt-k` / `escape` while `removing` | remove as the dialog says (`account_removal::Confirm`) / go on past the key-loss warning (`account_removal::ConfirmKeyLoss`) / set up recovery first instead (`account_removal::SetUpRecoveryFirst`) / keep or delete the settings (`account_removal::KeepSettings`) / close the dialog (`account_removal::Cancel`) | yes |
+
+#### Features view
+
+Context `Features`. *Built, 2026-12-13:* `features::Open` (`space o f`)
+opens it. For each account it lists every linked module with its
+account-level resolution in words: "not resolved yet" before the
+account's server facts arrive, the check that failed when the module is
+inactive (its flag, the network policy, the server, the capability), or
+the server tier when it is active
+([features-and-mscs.md](features-and-mscs.md#the-gate)). Under a module
+it lists each of its background services that reported a status
+(`AccountEvent::ServiceStatus`) with the word it reported last; a
+module's are dropped when its services stop. Each account is a list
+(`kyubi.panel.features.<p>.account.<n>`) of one item per module
+(`….module.<id>`), labelled with the module's title, the reason and the
+statuses; the snapshot's `features` model gives the same as codes
+(protocol 19). The view has no selection or keys of its own, sends no
+command when it opens, and does not show room-level resolutions.
 
 #### RoomList
 
@@ -2573,6 +2600,21 @@ propagation, so GPUI tries the next matching binding or lets the key
 through to text input (dispatch loop in `gpui-pre` 0.3.14
 `src/window.rs`). A module's bindings may only name actions in its own
 namespace.
+
+*Built, 2026-12-13:* a module names key groups with
+`FeatureModule::key_groups` (`KeyGroupSpec`: a prefix written as a
+binding's keystrokes, and a name) and its new key-context identifiers
+with `FeatureModule::key_contexts`. At install `kyubi-ui` spells each
+group's prefix for the OS as the which-key overlay spells pending
+keystrokes, `secondary-` resolved, and leaves out, with its error, a
+group whose prefix does not parse. The overlay's key-group registry is
+the core's groups and then the modules', in module-ID order, so where
+both name one prefix the core's name is shown, as the core's `which_key`
+takes the first group of a prefix (KT-3). Nothing reads the declared key
+contexts yet: the keymap loader and the conflict checker's shell, which
+would check a fragment's predicate against them, are not built, and a
+startup check of the contexts and groups modules declare is a TODO.md
+item.
 
 ### Conflict detection
 

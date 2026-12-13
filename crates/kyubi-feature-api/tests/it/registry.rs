@@ -13,7 +13,7 @@ use kyubi_feature_api::events::{EventKind, EventRole, EventTypeSpec};
 use kyubi_feature_api::gate::{
     DestinationClass, EgressNeed, Gate, Maturity, RoomPredicate, ServerRequirement, TransportNeeds,
 };
-use kyubi_feature_api::keys::KeyBindingSpec;
+use kyubi_feature_api::keys::{KeyBindingSpec, KeyGroupSpec};
 use kyubi_feature_api::registry::{CoreDefaults, Modules};
 use kyubi_feature_api::render::{Rendered, RendererKey, RendererRegistry};
 use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, feature_flag};
@@ -104,6 +104,17 @@ static BINDINGS: [KeyBindingSpec; 1] = [KeyBindingSpec {
     args: None,
 }];
 
+static GROUPS: [KeyGroupSpec; 2] = [
+    KeyGroupSpec {
+        keystrokes: "g",
+        name: "Alpha",
+    },
+    KeyGroupSpec {
+        keystrokes: "secondary-k a",
+        name: "Alpha keys",
+    },
+];
+
 fn render(
     _: &kyubi_feature_api::render::RenderCx<'_>,
     _: &mut gpui::Window,
@@ -145,8 +156,17 @@ impl FeatureModule for Alpha {
     fn keybindings(&self) -> &'static [KeyBindingSpec] {
         &BINDINGS
     }
+    fn key_groups(&self) -> &'static [KeyGroupSpec] {
+        &GROUPS
+    }
+    fn key_contexts(&self) -> &'static [&'static str] {
+        &["AlphaDialog"]
+    }
     fn settings(&self) -> &'static [&'static SettingGroup] {
         &ALPHA_SETTINGS
+    }
+    fn start_settings(&self) -> &'static [&'static str] {
+        &["features.alpha"]
     }
 }
 
@@ -181,8 +201,30 @@ impl FeatureModule for Beta {
     }
 }
 
+struct Settled;
+
+static SETTLED_GATE: Gate = Gate {
+    maturity: Maturity::Spec,
+    capability: None,
+    room: None,
+    ..GATE
+};
+
+impl FeatureModule for Settled {
+    fn id(&self) -> ModuleId {
+        ModuleId::new("settled")
+    }
+    fn info(&self) -> &ModuleInfo {
+        &INFO
+    }
+    fn gate(&self) -> &Gate {
+        &SETTLED_GATE
+    }
+}
+
 static ALPHA: Alpha = Alpha;
 static BETA: Beta = Beta;
+static SETTLED: Settled = Settled;
 
 #[test]
 fn freezing_keeps_every_entry_in_module_order() {
@@ -204,6 +246,44 @@ fn freezing_keeps_every_entry_in_module_order() {
         );
     }
     assert_eq!(forward.claims(), backward.claims());
+}
+
+/// A module's key groups, key contexts and next-start settings are kept
+/// with their module, and its maturity says whether it is experimental.
+#[test]
+fn groups_contexts_and_start_settings_are_kept_with_their_module() {
+    let modules = Modules::freeze([&BETA as &dyn FeatureModule, &ALPHA]);
+    let alpha = ModuleId::new("alpha");
+    assert_eq!(
+        modules.key_groups(),
+        [(alpha, GROUPS[0]), (alpha, GROUPS[1])]
+    );
+    assert_eq!(modules.key_contexts(), [(alpha, "AlphaDialog")]);
+    assert_eq!(modules.start_settings(), [(alpha, "features.alpha")]);
+    // Both test gates are `Experimental`.
+    assert_eq!(modules.experimental(), ["alpha", "beta"]);
+    let stable = Modules::freeze([&SETTLED as &dyn FeatureModule]);
+    assert_eq!(stable.experimental(), Vec::<&str>::new());
+}
+
+/// A group's prefix is spelled as the which-key overlay spells pending
+/// keystrokes, with `secondary-` resolved for the OS.
+#[test]
+fn a_group_prefix_is_spelled_for_the_os() {
+    use gpui::OperatingSystem;
+    assert_eq!(
+        GROUPS[1].prefix(OperatingSystem::Windows).ok(),
+        Some(vec!["ctrl-k".to_owned(), "a".to_owned()])
+    );
+    assert_eq!(
+        GROUPS[1].prefix(OperatingSystem::Mac).ok(),
+        Some(vec!["cmd-k".to_owned(), "a".to_owned()])
+    );
+    let broken = KeyGroupSpec {
+        keystrokes: "nosuchmodifier-x",
+        name: "Broken",
+    };
+    let _err = broken.prefix(OperatingSystem::Linux).unwrap_err();
 }
 
 #[test]

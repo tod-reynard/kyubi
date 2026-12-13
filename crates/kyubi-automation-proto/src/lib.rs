@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 18;
+pub const PROTOCOL_VERSION: u32 = 19;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -657,6 +657,41 @@ pub enum PanelModel {
         /// platform cannot mark it), `failed` or `cleared`.
         clipboard: Option<String>,
     },
+    /// The Features view: each account's feature modules, whether each is
+    /// active for the account and why, and what its services last
+    /// reported (protocol 19).
+    Features {
+        /// One row per (account, module), accounts in order, modules by ID.
+        rows: Vec<FeatureRowSnapshot>,
+    },
+}
+
+/// One (account, module) row of the Features view (protocol 19).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct FeatureRowSnapshot {
+    /// `acct:<n>`.
+    pub account: String,
+    /// The module's ID, such as `threads`.
+    pub module: String,
+    /// Whether the module is active for the account; none before the
+    /// account's server facts arrived.
+    pub active: Option<bool>,
+    /// Why: `unresolved`; when inactive, the check that failed (`flag`,
+    /// `network_policy`, `server`, `capability`, `room`); when active, the
+    /// server tier (`spec`, `stable_flag`, `unstable`).
+    pub reason: String,
+    /// Each service that reported a status, with the status word it
+    /// reported last.
+    pub services: Vec<ServiceStatusSnapshot>,
+}
+
+/// A module service's last status (protocol 19).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ServiceStatusSnapshot {
+    /// The service's name, unique within its module.
+    pub service: String,
+    /// The status word it reported last.
+    pub status: String,
 }
 
 /// One verification of a verification panel, named by the app's key: no
@@ -901,6 +936,18 @@ pub struct SettingRowSnapshot {
     pub also_set_in: Vec<String>,
     /// Whether it is selected.
     pub selected: bool,
+    /// Whether it is listed under "Experimental", its module's maturity
+    /// being `Experimental` (protocol 19).
+    #[serde(default)]
+    pub experimental: bool,
+    /// Whether a change takes effect at the account's next start
+    /// (protocol 19).
+    #[serde(default)]
+    pub next_start: bool,
+    /// Whether its module's gate is closed for the edited account
+    /// (protocol 19).
+    #[serde(default)]
+    pub inactive_here: bool,
 }
 
 /// One marker of the navigator's account rail.

@@ -12,7 +12,39 @@
 
 use std::rc::Rc;
 
-use gpui::{App, KeyBinding, KeyBindingContextPredicate};
+use gpui::{App, KeyBinding, KeyBindingContextPredicate, Keystroke, OperatingSystem};
+
+/// A name for a keystroke prefix in the which-key overlay: the module's
+/// part of the key-group registry
+/// ([ui-and-keyboard.md, Feature-module bindings](../../../docs/ui-and-keyboard.md#feature-module-bindings)).
+/// The core's groups come first, so where a module names a prefix the core
+/// names too, the core's name is the one shown (KT-3 takes the first).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KeyGroupSpec {
+    /// The prefix, written as a binding's keystrokes are: `space p`.
+    pub keystrokes: &'static str,
+    /// The group's name, such as "Polls".
+    pub name: &'static str,
+}
+
+impl KeyGroupSpec {
+    /// The prefix's keystrokes, each spelled for `os` as the which-key
+    /// overlay spells a pending keystroke, with `secondary-` resolved.
+    ///
+    /// # Errors
+    ///
+    /// When a keystroke does not parse.
+    pub fn prefix(&self, os: OperatingSystem) -> Result<Vec<String>, BindingError> {
+        self.keystrokes
+            .split_whitespace()
+            .map(|k| {
+                Keystroke::parse_with_os(k, os)
+                    .map(|k| k.unparse(os))
+                    .map_err(BindingError::Keystrokes)
+            })
+            .collect()
+    }
+}
 
 /// One default binding of a module's action.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

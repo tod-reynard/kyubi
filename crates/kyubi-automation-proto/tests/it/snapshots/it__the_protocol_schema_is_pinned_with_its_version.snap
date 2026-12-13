@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 18,
+  "protocol_version": 19,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1536,6 +1536,27 @@ expression: schema
               "recovery_key_shown",
               "recovery_entry_open"
             ]
+          },
+          {
+            "description": "The Features view: each account's feature modules, whether each is\nactive for the account and why, and what its services last\nreported (protocol 19).",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "features"
+              },
+              "rows": {
+                "description": "One row per (account, module), accounts in order, modules by ID.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/FeatureRowSnapshot"
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "rows"
+            ]
           }
         ]
       },
@@ -2149,6 +2170,21 @@ expression: schema
           "selected": {
             "description": "Whether it is selected.",
             "type": "boolean"
+          },
+          "experimental": {
+            "description": "Whether it is listed under \"Experimental\", its module's maturity\nbeing `Experimental` (protocol 19).",
+            "type": "boolean",
+            "default": false
+          },
+          "next_start": {
+            "description": "Whether a change takes effect at the account's next start\n(protocol 19).",
+            "type": "boolean",
+            "default": false
+          },
+          "inactive_here": {
+            "description": "Whether its module's gate is closed for the edited account\n(protocol 19).",
+            "type": "boolean",
+            "default": false
           }
         },
         "required": [
@@ -2656,6 +2692,62 @@ expression: schema
         "required": [
           "symbol",
           "description"
+        ]
+      },
+      "FeatureRowSnapshot": {
+        "description": "One (account, module) row of the Features view (protocol 19).",
+        "type": "object",
+        "properties": {
+          "account": {
+            "description": "`acct:<n>`.",
+            "type": "string"
+          },
+          "module": {
+            "description": "The module's ID, such as `threads`.",
+            "type": "string"
+          },
+          "active": {
+            "description": "Whether the module is active for the account; none before the\naccount's server facts arrived.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "reason": {
+            "description": "Why: `unresolved`; when inactive, the check that failed (`flag`,\n`network_policy`, `server`, `capability`, `room`); when active, the\nserver tier (`spec`, `stable_flag`, `unstable`).",
+            "type": "string"
+          },
+          "services": {
+            "description": "Each service that reported a status, with the status word it\nreported last.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/ServiceStatusSnapshot"
+            }
+          }
+        },
+        "required": [
+          "account",
+          "module",
+          "reason",
+          "services"
+        ]
+      },
+      "ServiceStatusSnapshot": {
+        "description": "A module service's last status (protocol 19).",
+        "type": "object",
+        "properties": {
+          "service": {
+            "description": "The service's name, unique within its module.",
+            "type": "string"
+          },
+          "status": {
+            "description": "The status word it reported last.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "service",
+          "status"
         ]
       },
       "AccountSnapshot": {
