@@ -3155,7 +3155,11 @@ What M6 built is under Done. What is left of the rules in
       the harness homeserver (the thread timeline's relations arriving
       late, or the 30 s step being too short under load), and fixed or
       the wait justified. Done when a stress run of the test passes with
-      no step over its limit.
+      no step over its limit. It timed out a second time at the same
+      step on 2026-12-13: CI's `e2e` job on `ci/t9bc` (run 49109140818
+      attempt 1, tip 010d1a91), a change that touched the other poll
+      tests' `round` and the T1a harness's client handle, not this test;
+      its rerun (attempt 2) passed, and the change landed as `9515d031`.
 
 - [ ] `just fmt` formats every file
       ([D83](docs/architecture.md#decision-records), 2026-12-12). The
