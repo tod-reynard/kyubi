@@ -2296,6 +2296,21 @@ document in brackets at the end of an entry is the one that raised it.
   change nothing. Either rule needs a D-record, a specification, a proof
   and a ledger entry. [verification.md §20, TODO.md]
 
+- **Q312. Inviting another of the user's own accounts: warn, ask, or
+  send?** An invite is public: the room's members and both homeservers
+  see the inviter and the invitee, so an invite from one local account
+  to another links them (D11 keeps accounts unlinked by timing; this
+  links them by name). Since 2026-12-13 (M6 task 12B) the invite dialog
+  (`invite::Open`, `space i u`) sends an invite to any user ID that
+  parses, with no word when the invitee is another account kyubi holds.
+  Choose: (a) send without a word, as now; (b) name the invitee as one
+  of the user's accounts and send; (c) ask before sending; (d) refuse.
+  Any of (b) to (d) needs a core answer over the account's user ID, the
+  typed user ID and the user's other accounts, and which accounts count
+  is [Q258](#for-the-user)'s question asked for verification. A line
+  saying an invite is public, for every invitee, would need no decision.
+  [TODO.md, "Encryption in the UI"; accounts-and-crypto.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
