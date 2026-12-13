@@ -2875,16 +2875,40 @@ What M6 built is under Done. What is left of the rules in
       runs of the watch in which a step follows each loaded answer and
       no failed one.
 
-- [ ] Run the first independent mutation pass (D84) over the components
-      specified or changed since D77 (2026-12-12): CT-13, CT-14, MB-8,
-      LT-47, KV-13 to KV-16, AT-20 to AT-23, DN-9 to DN-13, KT-19, EG-25
-      to EG-27, NT-21 to NT-24, LR-9, LT-48 to LT-51, and those of later
-      batches that have landed by then. By an agent that is neither role
-      for them, from the design documents and the frozen specifications
-      only, with its own misreadings and slips beside the planned ones
-      (docs/implementation/verus.md, Checking a spec by mutating it).
-      Done when each component's mutants are run and recorded in a
-      ledger entry of the pass, and every survivor has gone to the
+- [ ] Run the planned mutants that the first independent mutation pass
+      (D84) left, and the pass over what had not landed. The pass ran on
+      2026-12-13, by an agent that is neither role, over CT-13, CT-14,
+      MB-8, LT-47 to LT-52, KV-13 to KV-16, AT-20, AT-21, AT-23 to
+      AT-29, AT-32, DN-9 to DN-13, KT-19 to KT-22, EG-25 to EG-27, NT-21
+      to NT-24, LR-9, SL-12, SL-13, TL-15 to TL-19, KS-41, RL-21, RL-22
+      and PL-26 to PL-28: 411 mutants (203 of its own from the design,
+      208 of the specifiers' planned ones that are not among them), none
+      of which verified; 11 of the misreadings count as rejected by an
+      argument from a frozen statement, not by a run, because their
+      errors fell in proof steps only. No survivor, so nothing went to
+      the verus-specifier. The runs, each mutant and where it was
+      rejected are in the entry "The first independent mutation pass
+      (D84)" of [verification-ledger.md](docs/verification-ledger.md).
+      Left, each a planned mutant of a specifier's ledger entry that the
+      pass did not run because it needs a second walk, a helper or an
+      operation the body does not have, or a rewritten recursion: KT-19
+      (4) and (6); AT-29 (17); LT-48 (2) and (14); LT-49 (17); LT-50
+      (10), (11), (18) and (20); LR-9 (9) and (11); NT (5); DN's "a name
+      is trimmed before it is judged and sent" and "the last entry that
+      flags answered in place of the first"; TL-15's `newest` answered
+      as false at the last row; TL-18's "the screen read with a row
+      selected"; of LT-47, the slips "the start panel recorded as
+      closed" and "the focused panel's mark given to the new one" and
+      the misreadings "an open context is revealed", "the panel lands in
+      the centre's first group" and "the open clears the links of the
+      group it lands in"; the stubs of LT-49 (3) and LT-50 (8) for the
+      three functions each that the pass did not write them for; and
+      five planned mutants run only in a narrower or a neighbouring form
+      (the entry names them). Not in the pass at all, because they had
+      not landed: LT-53 to LT-55, AT-30 and AT-31. Done when each of
+      these is run and recorded in a ledger entry, or shown there to be
+      impossible against the frozen signature, by an agent that is
+      neither role for the component, and every survivor has gone to the
       verus-specifier as a `TODO.md` item or a fixed spec.
 
 ## Testing and automation
