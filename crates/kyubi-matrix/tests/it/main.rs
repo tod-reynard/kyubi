@@ -87,3 +87,5 @@ mod timeline_list;
 mod typed_name;
 #[path = "../uri_differential.rs"]
 mod uri_differential;
+#[path = "../verify_direct_room.rs"]
+mod verify_direct_room;

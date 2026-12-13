@@ -1894,6 +1894,14 @@ The test names are:
   room open, the flow's room subscription is no longer new when the flow
   starts, so the redelivery of a request that a new subscription causes
   is no longer sure to happen in this test.
+- `a_request_to_a_user_who_shares_no_direct_room_invites_them_to_nothing`
+  (written 2026-12-13, not yet run). Kyubi asks a peer user with a
+  cross-signing identity, with whom it shares no direct room, to verify.
+  The actor answers `NoDirectRoom` after the key query, and the peer is
+  invited to no room. Kyubi is to make the room and wait for the join
+  ([D47](architecture.md#decision-records)), once the core decides when
+  the wait ends (TODO.md); this test then gives way to one that verifies
+  such a user.
 - `a_second_device_recovers_and_reads_old_messages_from_the_backup`. The
   account sends in an encrypted room and sets up recovery. A second
   kyubi device of the same user recovers with the key, becomes

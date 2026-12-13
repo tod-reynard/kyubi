@@ -1302,9 +1302,13 @@ SDK does not yet count it as one, so a request then would open a second
 DM. The owner decided on 2026-12-02 that kyubi waits ([D47][dr]): when
 no DM exists, it creates one, shows that it is waiting for the other
 user to join, and sends the request once they have joined and `m.direct`
-has come back with a sync. Not built yet (TODO.md). Kyubi often sees the
-other side's event about 30 seconds late, one sliding-sync long poll; a
-traced run placed the delay on the server's side
+has come back with a sync. Not built yet: when the wait ends and what a
+cancel undoes wait on a core specification (TODO.md), and until then the
+actor refuses a request when the SDK finds no direct room with the user
+(`Client::get_dm_room`), so no room is made and nothing is sent
+(2026-12-13). Kyubi often sees the other side's event about 30 seconds
+late, one sliding-sync long poll; a traced run placed the delay on the
+server's side
 ([Q125](open-questions.md#settled-by-a-test-or-prototype)).
 
 The actor cannot tell whether the other user is another local account.
