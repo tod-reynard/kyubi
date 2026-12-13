@@ -21290,3 +21290,2261 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `kyubi-core`; it skipped clippy on `tor/`, the gate of `kyubi-socks`
   and its erasure build, as nothing they read changed. The count is the
   specifier's 3,984 plus the three obligations it left failing.
+
+### 2026-12-13, The first independent mutation pass (D84), not verified
+
+- **Component and properties**: no component of its own and no proof.
+  This is the pass that [D84](architecture.md#decision-records) puts in
+  place of the prover's mutant runs, over the properties specified or
+  changed since D77: CT-13 and CT-14 (component 35), MB-8 (38), LT-47 to
+  LT-52 (1), KV-13 to KV-16 (25), AT-20, AT-21, AT-23 to AT-29 and AT-32
+  (17; AT-22 is superseded), DN-9 to DN-13 (5), KT-19 to KT-22 (15),
+  EG-25 to EG-27 (13), NT-21 to NT-24 (10), LR-9 (6), SL-12 and SL-13
+  (32), TL-15 to TL-19 (36), KS-41 (3), RL-21 and RL-22 (14) and PL-26
+  to PL-28 (26). Not LT-53 to LT-55 or AT-30 and AT-31, which had not
+  landed. Nothing was attempted to prove, so the outcome word is "not
+  verified"; what the pass found is under *Mutants*: none of the 411
+  mutants it ran verified, and none survived.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2` at the effort the harness set
+  for the session (10; the brief names none), in Claude Code, as a
+  delegated T3 Code child task. It is neither the specifier nor the
+  prover of any of these components. It read the design documents, the
+  property sections of verification.md, the spec functions, the
+  contracts and the exec bodies, through a filter that leaves out the
+  bodies of proof functions and `proof` blocks, and wrote its own
+  mutants for every component before it read any *Mutants* field of this
+  ledger or any proof. From then on, while it wrote the planned mutants
+  and judged the results, it read the files whole, proofs included. The
+  harness's advisor tool (a stronger reviewer model that reads the
+  transcript) was consulted on the plan and on how a rejection is
+  counted. No other model worked on it.
+
+- **Size**: no exec line and no proof line changed. 411 mutants have a
+  result: 123 misreadings and 80 slips of the pass's own, and 66
+  misreadings and 142 slips from the specifiers' plans that are not
+  among its own.
+
+- **Effort**: one agent session, continued after its context was
+  summarized, from 06:26 to 09:13 UTC on 2026-12-13 by the shell's
+  clock. The mutants ran on a copy of the tree at `856cbcac`
+  (`git archive`), with its own `target`. The copy's gate without a
+  mutant: 3864 verified, 0 errors, about ten minutes with the build of
+  `vstd`. 4 runs of the whole gate with `--no-cheating` (25 minutes
+  together, 4.6 to 7.5 minutes each) and 39 focused runs (91 minutes
+  together, 1.1 to 4.7 minutes each), from the runs' own start and end
+  times; other agents ran Verus on the machine throughout. Runs that
+  count for nothing: 3 that did not start to verify or did not build (5
+  minutes; *Unsupported features met* and *Notes*), and one focused run
+  that the harness stopped at its time limit, whose two mutants were run
+  again. 30 results were taken a second time, in runs of their own kind
+  (*Notes*).
+
+- **Exec bugs a failed proof exposed**: none. The pass runs no proof of
+  the code as committed but the gate above.
+
+- **Second statements**: not this entry's to give. What the pass shows
+  about them is under *Mutants*: for each misreading, the statement that
+  rejected it. Of the 189 misreadings, 174 failed the statement of a
+  public lemma, 4 more failed a clause of an exec contract that does not
+  name the changed spec function, and 11 failed only in proof steps or
+  private helpers. For each of those 11 the line names an input on which
+  a frozen statement is false under the mutant; Verus did not report
+  that statement itself, because it checks each function against the
+  others' statements and the error falls in the helper. That is an
+  argument, not a run.
+
+- **Mutants**: 411 run, all rejected; no survivor, so nothing goes back
+  to the verus-specifier from this pass. A slip is a change to an exec
+  body alone. A misreading is one wrong idea applied to the exec body
+  and to the spec function it names, with every lemma statement and
+  every other `ensures` left alone; where a property has no spec
+  function of its own, the line says so. "Own" is the pass's, written
+  from the design before the plans were read; "planned" is the
+  specifier's, from its entry's *Mutants* field, numbered as there.
+  After each result stand the functions in which Verus reported an error
+  and the kind of each (Verus reports at most a few errors in a
+  function, so a clause not named may fail too). A function named there
+  that is not the mutant's own body is a lemma, or a private helper
+  whose contract is the spec function. A slip counts as rejected on an
+  error inside the function it changes. A misreading counts as rejected
+  only on a failed statement of a public lemma or a failed clause of an
+  exec contract that does not name the changed spec function, and its
+  line quotes the first such clause of each kind as the source has it,
+  cut at about ninety characters.
+
+  - CT-13:
+    - an account is found only when it syncs ("only waits until it
+      syncs" read as a condition of finding) (misreading, own, whole
+      gate): rejected at `lemma_ct13_cases` (postcondition),
+      `lemma_ct13_the_account_an_earlier_login_made` (postcondition),
+      `login_known` (postcondition). The failed clause: the statement of
+      `lemma_ct13_the_account_an_earlier_login_made`, at
+      `recorded matches Some(id) ==> { ...`; and the contract of
+      `login_known`, at
+      `known matches Some(at) ==> (recorded matches Some(id) && { ...`.
+    - a removed account with the recorded id still counts (the id alone
+      finds it) (misreading, own, whole gate): rejected at
+      `lemma_ct13_cases` (postcondition),
+      `lemma_ct13_the_account_an_earlier_login_made` (postcondition),
+      `login_known` (postcondition). The failed clause: the statement of
+      `lemma_ct13_the_account_an_earlier_login_made`, at
+      `recorded matches Some(id) ==> { ...`; and the contract of
+      `login_known`, at
+      `known matches Some(at) ==> (recorded matches Some(id) && { ...`.
+    - the state test is dropped from the body (slip, own, whole gate):
+      rejected at `login_kept` (postcondition).
+    - the walk starts at the second account (slip, own, whole gate):
+      rejected at `login_known` (invariant).
+    - the test of the state without its negation, so that a removed
+      account is found (slip, planned): rejected at `login_kept`
+      (postcondition).
+    - the last match where the first is asked (slip, planned): rejected
+      at `login_known` (invariant and postcondition).
+    - `Some(0)` where nothing is recorded (slip, planned): rejected at
+      `login_known` (postcondition).
+    - `removed` in any letter case (misreading, planned): rejected at
+      `lemma_ct13_cases` (postcondition),
+      `lemma_ct13_the_account_an_earlier_login_made` (postcondition),
+      `login_known` (postcondition). The failed clause: the statement of
+      `lemma_ct13_the_account_an_earlier_login_made`, at
+      `recorded matches Some(id) ==> { ...`; and the contract of
+      `login_known`, at
+      `known matches Some(at) ==> (recorded matches Some(id) && { ...`.
+    - the first account of the `acct-id` decides, so that a removed
+      entry hides a live one (misreading, planned): rejected at
+      `lemma_ct13_cases` (postcondition),
+      `lemma_ct13_kept_among_the_first` (postcondition), `login_known`
+      (postcondition). The failed clause: the statement of
+      `lemma_ct13_cases`, at
+      `spec_login_known( seq![LoginSeen { id, state: removed }, LoginSeen { id, state: syncing }] ...`;
+      and the contract of `login_known`, at
+      `known is None ==> spec_login_known(accounts@, recorded) is None`.
+  - CT-14:
+    - the account made is the last listed, once the list has grown
+      (misreading, own, whole gate): rejected at `lemma_ct14_cases`
+      (postcondition), `lemma_ct14_the_account_a_login_made`
+      (postcondition), `login_made` (postcondition). The failed clause:
+      the statement of `lemma_ct14_the_account_a_login_made`, at
+      `spec_login_made(accounts, before) is Some <==> before < accounts.len()`;
+      and the contract of `login_made`, at
+      `made is Some <==> before < accounts@.len() && accounts@[before as int].state@ == seq![ ...`.
+    - the login is made once the account is listed, in whatever state
+      (misreading, own): rejected at `lemma_ct14_cases` (postcondition),
+      `lemma_ct14_the_account_a_login_made` (postcondition),
+      `login_made` (postcondition). The failed clause: the statement of
+      `lemma_ct14_the_account_a_login_made`, at
+      `spec_login_made(accounts, before) is Some <==> before < accounts.len()`;
+      and the contract of `login_made`, at
+      `made is Some <==> before < accounts@.len() && accounts@[before as int].state@ == seq![ ...`.
+    - the answer is the first place, not the place asked for (slip, own,
+      whole gate): rejected at `login_made` (postcondition).
+    - `starting` compared where `syncing` is asked (slip, planned):
+      rejected at `login_made` (postcondition).
+    - the last place answered (slip, planned): rejected at `login_made`
+      (postcondition).
+    - `<=` for `<` in the bound (slip, planned): rejected at
+      `login_made` (precondition not met: index in bounds for this
+      access).
+    - the login is made when any account syncs (misreading, planned):
+      rejected at `lemma_ct14_cases` (postcondition),
+      `lemma_ct14_the_account_a_login_made` (postcondition),
+      `login_made` (postcondition). The failed clause: the statement of
+      `lemma_ct14_the_account_a_login_made`, at
+      `spec_login_made(accounts, before) is Some <==> before < accounts.len()`;
+      and the contract of `login_made`, at
+      `made is Some <==> before < accounts@.len() && accounts@[before as int].state@ == seq![ ...`.
+  - MB-8:
+    - a dropped selection goes to the first member (misreading, own,
+      whole gate): rejected at `lemma_mb8_cases` (postcondition),
+      `lemma_mb8_the_selection_follows_its_member` (postcondition),
+      `lemma_mb8_the_selection_stays_on_its_member` (postcondition),
+      `selection_after` (postcondition). The failed clause: the
+      statement of `lemma_mb8_the_selection_stays_on_its_member`, at
+      `spec_selection_after(listed, selected) matches Some(at) ==> { ...`;
+      and the contract of `selection_after`, at
+      `place matches Some(at) ==> { &&& at < listed@.len() ...`.
+    - with nothing selected the first member is selected (misreading,
+      own, whole gate): rejected at `lemma_mb8_cases` (postcondition),
+      `lemma_mb8_the_selection_stays_on_its_member` (postcondition),
+      `selection_after` (postcondition). The failed clause: the
+      statement of `lemma_mb8_the_selection_stays_on_its_member`, at
+      `selected is None ==> spec_selection_after(listed, selected) is None`;
+      and the contract of `selection_after`, at
+      `selected is None ==> place is None`.
+    - the walk skips every other place (slip, own, whole gate): rejected
+      at `selection_after` (invariant and overflow).
+    - the answer is the first place (slip, own): rejected at
+      `selection_after` (postcondition).
+    - the last place of the key where the first is asked (slip,
+      planned): rejected at `selection_after` (invariant and
+      postcondition).
+    - the place after the one found (slip, planned): rejected at
+      `selection_after` (postcondition).
+    - the last member left out of the search (slip, planned): rejected
+      at `selection_after` (postcondition).
+    - `Some(0)` for an empty selection (slip, planned): rejected at
+      `selection_after` (postcondition).
+    - the selection keeps its place, not its member (the key read as the
+      old index, brought into range) (misreading, planned): rejected at
+      `lemma_mb8_cases` (postcondition), `lemma_mb8_the_only_place`
+      (postcondition), `lemma_mb8_the_selection_follows_its_member`
+      (postcondition), `lemma_mb8_the_selection_stays_on_its_member`
+      (postcondition), `selection_after` (postcondition). The failed
+      clause: the statement of
+      `lemma_mb8_the_selection_stays_on_its_member`, at
+      `spec_selection_after(listed, selected) matches Some(at) ==> { ...`;
+      and the contract of `selection_after`, at
+      `place matches Some(at) ==> { &&& at < listed@.len() ...`.
+  - LT-47:
+    - a start panel's refusal comes before the profile's (misreading,
+      own): rejected at
+      `lemma_lt52_a_background_open_asks_the_workspaces_own_profile`
+      (postcondition), `lemma_lt52_which_workspace_refuses_in_values`
+      (postcondition), `open_background` (postcondition). The failed
+      clause: the statement of
+      `lemma_lt52_a_background_open_asks_the_workspaces_own_profile`, at
+      `background_plan(w, facts, homes) == BackgroundPlan::Refuse(BackgroundError::OtherProfile)`;
+      and the contract of `open_background`, at
+      `is_background_other_profile(r) <==> !spec_admits( ...`.
+    - the new panel becomes the tab before the active one (misreading,
+      own): rejected at `lemma_background_keeps_focus` (postcondition),
+      `lemma_background_made_post` (assertion and postcondition). No
+      lemma's statement and no literal clause is reported as failed: the
+      errors are in the private lemmas that restate the contract's
+      clauses for the body (`lemma_background_keeps_focus` and
+      `lemma_background_made_post`). It is rejected all the same, by the
+      contract of `open_background`, whose literal clauses no body can
+      meet together with the misread plan: the group shows the tab it
+      showed
+      (`m2.tabs(g)[m2.nodes[g].kind->active as int] == m.tabs(g)[...]`)
+      and the focused panel is the same, and the mutant's
+      `background_tab` puts the new panel at the active index of the
+      focused group.
+    - a focused landing group that holds the start panel is no refusal:
+      the start panel is replaced (misreading, own): rejected at
+      `open_background` (postcondition and precondition). The failed
+      clause: the contract of `open_background`, at
+      `r == Err::<PanelId, BackgroundError>(BackgroundError::NoPlace) <==> { ...`.
+    - a context that is open is answered before the profile is asked
+      (misreading, own): rejected at
+      `lemma_lt52_a_background_open_asks_the_workspaces_own_profile`
+      (postcondition), `lemma_lt52_which_workspace_refuses_in_values`
+      (postcondition), `open_background` (postcondition). The failed
+      clause: the statement of
+      `lemma_lt52_a_background_open_asks_the_workspaces_own_profile`, at
+      `background_plan(w, facts, homes) == BackgroundPlan::Refuse(BackgroundError::OtherProfile)`;
+      and the contract of `open_background`, at
+      `is_background_other_profile(r) <==> !spec_admits( ...`.
+    - the panel counter is not advanced (slip, own): rejected at
+      `open_background` (postcondition and precondition).
+    - the new tab made the active one (slip, planned): rejected at
+      `open_background` (assertion).
+    - "focus stays" read as the focused group only, so that the new tab
+      is activated in it (misreading, planned): rejected at
+      `lemma_background_keeps_focus` (postcondition),
+      `lemma_background_made_post` (postcondition), `open_background`
+      (overflow). No lemma's statement and no literal clause is reported
+      as failed: the errors are in the private lemmas that restate the
+      contract's clauses for the body (`lemma_background_keeps_focus`
+      and `lemma_background_made_post`), and an overflow in the body. It
+      is rejected all the same, by the contract of `open_background`,
+      whose literal clauses no body can meet together with the misread
+      plan: a panel made in a group that did not hold the start panel
+      leaves the group's active tab as it was
+      (`m2.nodes[g].kind->active == m.nodes[g].kind->active`) and the
+      focused panel the same, and with focus in the centre the mutant's
+      `background_tab` makes the new tab the active one of the focused
+      group.
+    - the panel lands in the most recently focused group of any region
+      (written as the focused group) (misreading, planned): rejected at
+      `open_background` (assertion). No lemma's statement and no literal
+      clause is reported as failed: the error is the body's assertion
+      that the arrangement made is the private `background_made`, which
+      Verus reports before it comes to the contract. It is rejected all
+      the same, by the contract of `open_background`, whose literal
+      clauses no body can meet together with the misread plan: the group
+      of a panel that was made is in the centre
+      (`m2.nodes[g].region is Centre`) and is `default_group(m)`, and
+      with focus in a dock the mutant's plan puts the panel in the
+      dock's group.
+    - the new tab goes last in the group (misreading, planned): rejected
+      at `lemma_background_made_post` (assertion and postcondition). No
+      lemma's statement and no literal clause is reported as failed: the
+      errors are in the private `lemma_background_made_post`, which
+      restates the contract's clauses for the body. It is rejected all
+      the same, by the contract of `open_background`, whose literal
+      clauses no body can meet together with the misread plan: the panel
+      made is the tab after the one the group shows
+      (`m2.tabs(g)[at] == p` with `at` the active index and one), and in
+      a group of three tabs that shows the first the mutant's
+      `background_tab` puts it at place 3.
+    - a counter that is spent is asked before the place (misreading,
+      planned): rejected at `open_background` (postcondition). The
+      failed clause: the contract of `open_background`, at
+      `r == Err::<PanelId, BackgroundError>(BackgroundError::NoPlace) <==> { ...`.
+    - the edit recorded as one that keeps the panel set (no push onto
+      the undo stack) (slip, planned): rejected at `open_background`
+      (postcondition).
+    - the new tab goes first in the group (the active index moved, so
+      that the group shows the tab it showed) (misreading, planned):
+      rejected at `lemma_background_made_post` (assertion),
+      `open_background` (overflow). No lemma's statement and no literal
+      clause is reported as failed: the errors are in the private
+      `lemma_background_made_post`, which restates the contract's
+      clauses for the body, and an overflow in the body. It is rejected
+      all the same, by the contract of `open_background`, whose literal
+      clauses no body can meet together with the misread plan: the
+      group's active index is as it was and the panel made is the tab
+      after it (`m2.tabs(g)[at] == p`), and in a group of one tab the
+      mutant's `background_tab` gives the tabs the new panel and then
+      the old one, with the active index 1.
+  - LT-48:
+    - profile() answers a fixed profile (slip, own): rejected at
+      `profile` (postcondition).
+    - a workspace of one start panel takes a fixed profile (slip, own):
+      rejected at `single` (postcondition).
+    - apply_layout gives the new workspace a fixed profile, not the old
+      one's (slip, own): rejected at `apply_layout` (postcondition).
+  - LT-49:
+    - open_within does not ask (slip, own): rejected at `open_within`
+      (postcondition).
+    - insert's own refusal is answered as the profile's (slip, own):
+      rejected at `insert_within` (postcondition).
+    - the edit's own refusals come before the profile's (the edit runs
+      first) (slip, own): rejected at `open_within` (postcondition).
+    - `split_within` calls `split` and does not ask (slip, planned):
+      rejected at `split_within` (postcondition).
+    - `replace_context_within` asks only when no panel shows the context
+      already (slip, planned): rejected at `replace_context_within`
+      (postcondition and precondition).
+    - `open_thread_tab_within` asks against a fixed profile and not the
+      workspace's (slip, planned): rejected at `open_thread_tab_within`
+      (postcondition).
+    - `insert_within` asks after `insert` refused, so a panel that is
+      not admitted gets `insert`'s reason (slip, planned): rejected at
+      `insert_within` (postcondition).
+    - an account listed under two profiles is at home in the first
+      (misreading, planned): rejected at `at_home` (postcondition),
+      `lemma_lt44_who_is_admitted_in_values` (postcondition). The failed
+      clause: the statement of `lemma_lt44_who_is_admitted_in_values`,
+      at one of its cases in values.
+    - a checked edit refuses everything (the frozen spec's stub, written
+      for `split_within`, one of the four) (slip, planned): rejected at
+      `split_within` (postcondition).
+  - LT-49 to LT-52 (admission):
+    - an account the rows do not list is at home everywhere, so its
+      panel is admitted (misreading, own, whole gate): rejected at
+      `lemma_lt44_an_account_has_one_home` (postcondition),
+      `lemma_lt44_who_is_admitted_in_values` (postcondition). The failed
+      clause: the statement of `lemma_lt44_an_account_has_one_home`, at
+      `spec_at_home(homes, a, p) && spec_at_home(homes, a, q) ==> p == q`.
+    - a panel that names all accounts is admitted nowhere (misreading,
+      own, whole gate): rejected at `admits` (postcondition),
+      `lemma_lt44_an_account_has_one_home` (postcondition),
+      `lemma_lt44_who_is_admitted_in_values` (postcondition),
+      `lemma_lt51_a_fresh_workspace_is_confined_as_its_panels_are`
+      (assertion). The failed clause: the statement of
+      `lemma_lt44_an_account_has_one_home`, at
+      `spec_admits(homes, p, PanelAccounts::All)`; and the contract of
+      `admits`, at `accounts is NoAccount || accounts is All ==> r`.
+  - LT-50:
+    - prune_within asks about the panels it prunes too (misreading, own,
+      whole gate): rejected at
+      `lemma_lt50_a_pruned_workspace_is_admitted_as_what_stays`
+      (postcondition), `prune_within` (postcondition). The failed
+      clause: the statement of
+      `lemma_lt50_a_pruned_workspace_is_admitted_as_what_stays`, at
+      `arrangement_admitted(l.now, homes, window) <==> pruned_admitted( ...`;
+      and the contract of `prune_within`, at `match r { Ok(l) => { ...`.
+    - from_nested_within does not check what it made (slip, own):
+      rejected at `from_nested_within` (postcondition).
+    - a panel that is not admitted ends the check with yes (slip, own):
+      rejected at `all_panels_admitted` (postcondition).
+    - apply_layout_within asks about a fixed profile, not the
+      workspace's own (slip, own): rejected at `apply_layout_within`
+      (postcondition).
+    - a restored session that holds a panel of another profile is given
+      anyway (slip, own): rejected at `restore_session_within`
+      (postcondition).
+    - `prune_within` asks about the description's panels before it
+      prunes (slip, planned): rejected at `prune_within`
+      (postcondition).
+    - `from_nested_within` answers `OtherProfile` for a description that
+      does not load (slip, planned): rejected at `from_nested_within`
+      (postcondition).
+    - a checked loader refuses everything (the frozen spec's stub,
+      written for `from_nested_within`, one of the four) (slip,
+      planned): rejected at `from_nested_within` (postcondition).
+  - LT-51:
+    - a workspace names only what its panels, closed list and undo/redo
+      hold: the jump list is not counted (spec function only; LT-51 has
+      no exec body) (misreading, own): rejected at
+      `lemma_lt51_within_its_profile_by_where_an_account_is_named`
+      (assertion). No lemma's statement and no literal clause is
+      reported as failed: the error is an assertion in the proof of the
+      public lemma
+      `lemma_lt51_within_its_profile_by_where_an_account_is_named`. It
+      is rejected all the same, by that lemma's statement, which is
+      false of it: its clause that an account named in the jump list is
+      at home in the profile follows from `spec_confined` only while
+      `spec_names` counts the jump list, and a workspace whose jump list
+      alone names an account of another profile is confined under the
+      mutant.
+    - the pass over the panels of what a loader made leaves one out
+      (written: the last panel listed; the plan names the bottom dock's)
+      (slip, planned): rejected at `all_panels_admitted` (assertion).
+    - a workspace is within its profile when the accounts it names are
+      listed, in whatever profile (spec function only; LT-51 has no exec
+      body) (misreading, planned): rejected at
+      `lemma_lt46_moving_an_account_keeps_a_window_to_its_profile`
+      (assertion),
+      `lemma_lt51_a_fresh_workspace_is_confined_as_its_panels_are`
+      (assertion),
+      `lemma_lt51_within_its_profile_by_where_an_account_is_named`
+      (postcondition). The failed clause: the statement of
+      `lemma_lt51_within_its_profile_by_where_an_account_is_named`, at
+      `w.now.info.contains_key(q) && bound_to(w.now.info[q].facts, a) ==> spec_at_home( ...`.
+    - only the panels on screen count (spec function only; LT-51 has no
+      exec body) (misreading, planned): rejected at
+      `lemma_lt51_within_its_profile_by_where_an_account_is_named`
+      (assertion). No lemma's statement and no literal clause is
+      reported as failed: the errors are assertions in the proof of the
+      public lemma
+      `lemma_lt51_within_its_profile_by_where_an_account_is_named`. It
+      is rejected all the same, by that lemma's statement, which is
+      false of it: its clauses on the closed list, the jump list and the
+      undo and redo stacks follow from `spec_confined` only while
+      `spec_names` counts them, and a workspace whose closed list alone
+      names an account of another profile is confined under the mutant.
+  - LT-52:
+    - the background open asks about a fixed profile, not the
+      workspace's own (slip, own): rejected at `open_background`
+      (postcondition).
+    - the body does not ask `admits` at all (slip, planned): rejected at
+      `open_background` (postcondition).
+    - it asks after the start-panel refusal, so a start panel's facts of
+      another profile's account answer `StartPanel` (slip, planned):
+      rejected at `open_background` (postcondition).
+    - it asks only when the context is not open (slip, planned):
+      rejected at `open_background` (postcondition).
+    - it writes another profile into `self.profile` (slip, planned):
+      rejected at `open_background` (postcondition).
+    - the plan reads a profile from the facts' own account's home row,
+      so every account with a row is admitted (the body is written
+      without the check of the workspace's profile; an account with no
+      row is not refused by it) (misreading, planned): rejected at
+      `lemma_lt47_a_background_open_keeps_a_window_to_its_profile`
+      (postcondition),
+      `lemma_lt52_a_background_open_asks_the_workspaces_own_profile`
+      (postcondition), `lemma_lt52_which_workspace_refuses_in_values`
+      (postcondition), `open_background` (postcondition). The failed
+      clause: the statement of
+      `lemma_lt47_a_background_open_keeps_a_window_to_its_profile`, at
+      `spec_confined(w, homes, w.profile) ==> spec_confined(w2, homes, w2.profile)`;
+      and the contract of `open_background`, at
+      `background_contract(old(self)@, final(self)@, facts, homes@, r)`.
+    - the plan admits when any row names the workspace's profile (the
+      body is written without the check) (misreading, planned): rejected
+      at `lemma_lt47_a_background_open_keeps_a_window_to_its_profile`
+      (postcondition),
+      `lemma_lt52_a_background_open_asks_the_workspaces_own_profile`
+      (postcondition), `lemma_lt52_which_workspace_refuses_in_values`
+      (postcondition), `open_background` (postcondition). The failed
+      clause: the statement of
+      `lemma_lt47_a_background_open_keeps_a_window_to_its_profile`, at
+      `spec_confined(w, homes, w.profile) ==> spec_confined(w2, homes, w2.profile)`;
+      and the contract of `open_background`, at
+      `background_contract(old(self)@, final(self)@, facts, homes@, r)`.
+  - KV-13:
+    - a list that could not be read answers Unread for the account's own
+      user too (misreading, own, whole gate): rejected at
+      `lemma_kv13_cases` (postcondition),
+      `lemma_kv13_what_the_list_changes` (postcondition),
+      `lemma_kv14_who_is_refused` (postcondition), `party`
+      (postcondition). The failed clause: the statement of
+      `lemma_kv13_what_the_list_changes`, at
+      `spec_party(account_user, other_user, None) is SameUser <==> other_user == account_user`;
+      and the contract of `party`, at
+      `who is SameUser <==> other_user@ == account_user@`.
+    - the walk over the list starts at its second entry (slip, own):
+      rejected at `party` (invariant).
+    - a user the list does not hold is answered as an own account (slip,
+      own): rejected at `party` (postcondition).
+    - the list is searched before the other user is compared with the
+      account's own (slip, planned): rejected at `party` (invariant).
+    - the last entry of the list is left out of the search (slip,
+      planned): rejected at `party` (postcondition).
+    - `Other` for a list that was not read (slip, planned): rejected at
+      `party` (postcondition).
+    - whoever is on the list is refused, the account's own user too
+      (misreading, planned): rejected at `lemma_kv13_cases`
+      (postcondition), `lemma_kv13_what_the_list_changes`
+      (postcondition), `lemma_kv14_who_is_refused` (postcondition),
+      `party` (invariant). The failed clause: the statement of
+      `lemma_kv13_what_the_list_changes`, at
+      `spec_party(account_user, other_user, Some(own)) is SameUser <==> other_user == account_user`.
+    - a list that could not be read lists nobody, which lets every
+      request through (misreading, planned): rejected at
+      `lemma_kv13_cases` (postcondition), `lemma_kv14_who_is_refused`
+      (postcondition), `party` (postcondition). The failed clause: the
+      statement of `lemma_kv14_who_is_refused`, at
+      `other_user != account_user ==> spec_refused(spec_party(account_user, other_user, None))`;
+      and the contract of `party`, at
+      `who is Unread <==> other_user@ != account_user@ && own_users is None`.
+    - two user IDs taken as equal when one begins with the other (slip,
+      planned): rejected at `party` (assertion and invariant).
+    - user IDs are compared without regard to case (misreading,
+      planned): rejected at `lemma_holds_grows` (assertion),
+      `lemma_holds_is_contains` (postcondition), `lemma_kv13_cases`
+      (postcondition), `lemma_kv13_what_the_list_changes`
+      (postcondition), `party` (assertion and invariant and
+      postcondition). The failed clause: the statement of
+      `lemma_kv13_what_the_list_changes`, at
+      `(forall|user: Seq<u8>| own.contains(user) <==> more.contains(user)) ==> spec_party( ...`;
+      and the contract of `party`, at
+      `who == spec_party(account_user@, other_user@, spec_own(own_users))`.
+  - KV-14:
+    - no permit for the account's own user (slip, own): rejected at
+      `request_permit` (postcondition).
+    - a permit for `Unread` (slip, planned): rejected at
+      `request_permit` (postcondition).
+  - KV-14, KV-15:
+    - only an own account is refused: while the list cannot be read
+      every other user is treated as Other (misreading, own, whole
+      gate): rejected at `allowed_with` (postcondition),
+      `lemma_kv14_who_is_refused` (postcondition),
+      `lemma_kv15_only_cancel` (postcondition), `request_permit`
+      (postcondition). The failed clause: the statement of
+      `lemma_kv14_who_is_refused`, at
+      `other_user != account_user ==> spec_refused(spec_party(account_user, other_user, None))`;
+      and the contract of `request_permit`, at
+      `permit is Some <==> other_user@ == account_user@ || (own_users matches Some(list) && forall| ...`.
+  - KV-15:
+    - with a refused party Cancel is held at every step, also one that
+      ended the flow (misreading, own, whole gate): rejected at
+      `allowed_with` (postcondition), `lemma_kv15_only_cancel`
+      (postcondition), `lemma_kv16_agreement` (postcondition). The
+      failed clause: the statement of `lemma_kv15_only_cancel`, at
+      `spec_allowed_with(FlowStep::SasDone, Party::OwnAccount) == only( ...`;
+      and the contract of `allowed_with`, at
+      `who is OwnAccount || who is Unread ==> set == only( ...`.
+    - a refused party may accept (slip, own): rejected at `allowed_with`
+      (postcondition).
+    - the empty set for an own account, so that `Cancel` is gone (slip,
+      planned): rejected at `allowed_with` (postcondition).
+    - `allowed(step)` whatever the party (slip, planned): rejected at
+      `allowed_with` (postcondition).
+    - `Cancel` at a step that ended the flow (slip, planned): rejected
+      at `allowed_with` (postcondition).
+    - a flow with an own account is refused `Accept` and nothing else
+      (misreading, planned): rejected at `allowed_with` (postcondition),
+      `lemma_kv15_only_cancel` (postcondition). The failed clause: the
+      statement of `lemma_kv15_only_cancel`, at
+      `spec_allowed_with(FlowStep::Ready, Party::OwnAccount) == only( ...`;
+      and the contract of `allowed_with`, at
+      `who is OwnAccount || who is Unread ==> set == only( ...`.
+    - a flow with an own account takes nothing, `Cancel` included
+      (misreading, planned): rejected at `allowed_with` (postcondition),
+      `lemma_kv15_only_cancel` (postcondition), `lemma_kv16_agreement`
+      (postcondition). The failed clause: the statement of
+      `lemma_kv15_only_cancel`, at
+      `spec_allowed_with(FlowStep::Created, Party::OwnAccount) == only( ...`;
+      and the contract of `allowed_with`, at
+      `who is OwnAccount || who is Unread ==> set == only( ...`.
+    - a user kyubi cannot place is treated as anyone else in a flow
+      (misreading, planned): rejected at `allowed_with` (postcondition),
+      `lemma_kv15_only_cancel` (postcondition). The failed clause: the
+      statement of `lemma_kv15_only_cancel`, at
+      `spec_allowed_with(step, Party::Unread) == spec_allowed_with(step, Party::OwnAccount)`;
+      and the contract of `allowed_with`, at
+      `who is OwnAccount || who is Unread ==> set == only( ...`.
+  - KV-16:
+    - permits_with agrees with permits: the party is not read
+      (misreading, own): rejected at `allowed_with` (postcondition),
+      `lemma_kv15_only_cancel` (postcondition). The failed clause: the
+      statement of `lemma_kv15_only_cancel`, at
+      `spec_allowed_with(FlowStep::Requested, Party::OwnAccount) == only( ...`;
+      and the contract of `allowed_with`, at
+      `who is OwnAccount || who is Unread ==> set == only( ...`.
+    - permits_with reads the table without the party (slip, own):
+      rejected at `permits_with` (postcondition).
+    - `Cancel` taken at every step (slip, planned): rejected at
+      `permits_with` (postcondition).
+  - AT-20:
+    - the bound is applied with original quality too (misreading, own,
+      whole gate): rejected at
+      `lemma_at20_never_larger_never_above_the_bound` (postcondition),
+      `lemma_at21_cases` (postcondition), `scaled_size` (postcondition).
+      The failed clause: the statement of
+      `lemma_at20_never_larger_never_above_the_bound`, at
+      `spec_scaled_size(width, height, max_dimension, true) == spec_scaled_size( ...`;
+      and the contract of `scaled_size`, at
+      `size == Err::<Pixels, ScaleRefusal>(ScaleRefusal::Unread) <==> width > 0 && height > 0`.
+    - every image gets the bound as its long edge, a smaller one is
+      enlarged (misreading, own, whole gate): rejected at `bounded_size`
+      (precondition), `lemma_at20_a_greater_bound_gives_no_less`
+      (postcondition), `lemma_at20_never_larger_never_above_the_bound`
+      (postcondition), `lemma_at21_cases` (postcondition),
+      `lemma_at21_turned` (postcondition), `scaled_size`
+      (postcondition). The failed clause: the statement of
+      `lemma_at20_never_larger_never_above_the_bound`, at
+      `spec_scaled_size(width, height, max_dimension, original_quality) matches Ok(to) ==> { ...`;
+      and the contract of `scaled_size`, at
+      `size matches Ok(to) ==> { AT-20. Never above the bound, unless original quality was ...`.
+    - an image is kept when either side is within the bound (slip, own):
+      rejected at `bounded_size` (postcondition).
+    - original quality not looked at (slip, planned): rejected at
+      `scaled_size` (postcondition).
+  - AT-21:
+    - the short edge is rounded down, not to the nearest whole number
+      (misreading, own): rejected at `lemma_at21_cases` (postcondition),
+      `lemma_at21_the_rounding` (assertion and precondition),
+      `lemma_scaled_short_grows` (postcondition). The failed clause: the
+      statement of `lemma_at21_cases`, at
+      `spec_scaled_size(4096, 2731, Some(2048u32), false) == Ok::<Pixels, ScaleRefusal>( ...`.
+    - the short edge may come out as 0 (misreading, own): rejected at
+      `lemma_at21_cases` (postcondition), `lemma_at21_the_rounding`
+      (assertion and postcondition). The failed clause: the statement of
+      `lemma_at21_the_rounding`, at
+      `nearest_short(spec_scaled_short(short, long, bound), short, long, bound)`.
+    - the least short edge is 2 (slip, own): rejected at `scaled_short`
+      (postcondition).
+    - a wide image comes out tall (slip, own): rejected at
+      `bounded_size` (postcondition).
+    - the short edge rounded down (slip, planned): rejected at
+      `scaled_short` (postcondition).
+    - the edge of an image that keeps one row left at 0 (slip, planned):
+      rejected at `scaled_short` (postcondition).
+    - width and height exchanged in the answer for a tall image (slip,
+      planned): rejected at `bounded_size` (postcondition).
+    - the product of the short edge and the bound taken in 32 bits,
+      where it wraps (slip, planned): rejected at `scaled_short`
+      (postcondition).
+    - a half is rounded to the even number (misreading, planned):
+      rejected at `lemma_at21_cases` (postcondition),
+      `lemma_at21_the_rounding` (assertion and precondition),
+      `lemma_scaled_short_grows` (postcondition). The failed clause: the
+      statement of `lemma_at21_cases`, at
+      `spec_scaled_size(8, 4, Some(5u32), false) == Ok::<Pixels, ScaleRefusal>( ...`.
+    - the width is the edge that is bound (misreading, planned):
+      rejected at `bounded_size` (precondition),
+      `lemma_at20_a_greater_bound_gives_no_less` (postcondition),
+      `lemma_at20_never_larger_never_above_the_bound` (postcondition),
+      `lemma_at21_cases` (postcondition), `lemma_at21_turned`
+      (postcondition), `scaled_size` (postcondition). The failed clause:
+      the statement of `lemma_at20_never_larger_never_above_the_bound`,
+      at
+      `spec_scaled_size(width, height, max_dimension, original_quality) matches Ok(to) ==> { ...`;
+      and the contract of `scaled_size`, at
+      `size matches Ok(to) ==> { AT-20. Never above the bound, unless original quality was ...`.
+    - the long edge may fall a pixel short (written for a wide image:
+      the width is the bound less one where the bound is above one)
+      (misreading, planned): rejected at
+      `lemma_at20_never_larger_never_above_the_bound` (postcondition),
+      `lemma_at21_cases` (postcondition), `lemma_at21_turned`
+      (postcondition), `scaled_size` (postcondition). The failed clause:
+      the statement of `lemma_at20_never_larger_never_above_the_bound`,
+      at
+      `spec_scaled_size(width, height, max_dimension, original_quality) matches Ok(to) ==> { ...`;
+      and the contract of `scaled_size`, at
+      `size matches Ok(to) ==> { AT-20. Never above the bound, unless original quality was ...`.
+  - AT-23:
+    - an unread bound refuses before an image without pixels does
+      (misreading, own): rejected at `lemma_at21_cases` (postcondition),
+      `scaled_size` (postcondition). The failed clause: the statement of
+      `lemma_at21_cases`, at
+      `spec_scaled_size(0, 3000, None, false) == Err::<Pixels, ScaleRefusal>(ScaleRefusal::Empty)`;
+      and the contract of `scaled_size`, at
+      `size == Err::<Pixels, ScaleRefusal>(ScaleRefusal::Empty) <==> width == 0 || height == 0`.
+    - a bound of 0 is no bound: the image keeps its size (misreading,
+      own): rejected at `lemma_at20_a_greater_bound_gives_no_less`
+      (postcondition), `lemma_at20_never_larger_never_above_the_bound`
+      (postcondition), `lemma_at21_cases` (postcondition), `scaled_size`
+      (postcondition). The failed clause: the statement of
+      `lemma_at20_never_larger_never_above_the_bound`, at
+      `spec_scaled_size(width, height, max_dimension, original_quality) matches Ok(to) ==> { ...`;
+      and the contract of `scaled_size`, at
+      `size == Err::<Pixels, ScaleRefusal>(ScaleRefusal::Zero) <==> width > 0 && height > 0`.
+    - a bound of 0 is refused as unread (slip, own): rejected at
+      `scaled_size` (postcondition).
+    - `Unread` answered before `Empty` (slip, planned): rejected at
+      `scaled_size` (postcondition).
+    - a bound of 0 taken as no limit (slip, planned): rejected at
+      `scaled_size` (postcondition).
+    - a bound that could not be read is no limit (misreading, planned):
+      rejected at `lemma_at20_never_larger_never_above_the_bound`
+      (postcondition), `lemma_at21_cases` (postcondition), `scaled_size`
+      (postcondition). The failed clause: the statement of
+      `lemma_at20_never_larger_never_above_the_bound`, at
+      `spec_scaled_size(width, height, max_dimension, original_quality) matches Ok(to) ==> { ...`;
+      and the contract of `scaled_size`, at
+      `size == Err::<Pixels, ScaleRefusal>(ScaleRefusal::Unread) <==> width > 0 && height > 0`.
+  - AT-32:
+    - JPEG when a pixel is transparent, WebP when none is (misreading,
+      own): rejected at `image_encoding` (postcondition),
+      `lemma_at32_formats` (postcondition),
+      `lemma_at32_jpeg_only_without_a_transparent_pixel`
+      (postcondition). The failed clause: the statement of
+      `lemma_at32_formats`, at
+      `spec_image_encoding(true) == Encoding::Webp`; and the contract of
+      `image_encoding`, at `encoding is Webp <==> transparent`.
+    - a WebP is sent under the JPEG type (misreading, own): rejected at
+      `encoded_as` (postcondition), `lemma_at32_formats` (assertion),
+      `lemma_at32_jpeg_only_without_a_transparent_pixel`
+      (postcondition). The failed clause: the statement of
+      `lemma_at32_jpeg_only_without_a_transparent_pixel`, at
+      `spec_encoded_as(spec_image_encoding(transparent)).mime == Some(MimeKey::Jpeg)`;
+      and the contract of `encoded_as`, at
+      `encoding is Jpeg <==> sniffed.mime == Some(MimeKey::Jpeg)`.
+    - every image is a JPEG (slip, own): rejected at `image_encoding`
+      (postcondition).
+    - the output has no type (slip, own): rejected at `encoded_as`
+      (postcondition).
+    - the two answers exchanged (slip, planned): rejected at
+      `image_encoding` (postcondition).
+    - WebP always (slip, planned): rejected at `image_encoding`
+      (postcondition).
+    - a WebP sent as `image/png` (slip, planned): rejected at
+      `encoded_as` (postcondition).
+    - a WebP sent as `image/jpeg` (slip, planned): rejected at
+      `encoded_as` (postcondition).
+    - a re-encoded image is always a JPEG, the transparency flattened
+      (misreading, planned): rejected at `image_encoding`
+      (postcondition), `lemma_at32_formats` (postcondition),
+      `lemma_at32_jpeg_only_without_a_transparent_pixel`
+      (postcondition). The failed clause: the statement of
+      `lemma_at32_formats`, at
+      `spec_image_encoding(true) == Encoding::Webp`; and the contract of
+      `image_encoding`, at `encoding is Webp <==> transparent`.
+    - a WebP is sent under the name of a PNG, as before D85 (misreading,
+      planned): rejected at `encoded_as` (postcondition),
+      `lemma_at32_formats` (assertion and postcondition),
+      `lemma_at32_jpeg_only_without_a_transparent_pixel`
+      (postcondition). The failed clause: the statement of
+      `lemma_at32_formats`, at
+      `spec_encoded_as(Encoding::Webp) == (Sniffed { ...`; and the
+      contract of `encoded_as`, at
+      `encoding is Webp <==> sniffed.mime == Some(MimeKey::Webp)`.
+  - AT-24:
+    - a JFIF header is benign whether or not it holds a thumbnail
+      (misreading, own, whole gate): rejected at `jpeg_benign`
+      (postcondition), `lemma_at24_the_benign_header_in_values`
+      (postcondition). The failed clause: the statement of
+      `lemma_at24_the_benign_header_in_values`, at
+      `!spec_jpeg_benign( 0xe0 ...`; and the contract of `jpeg_benign`,
+      at `benign <==> { &&& marker == 0xe0 ...`.
+    - a JFIF header of 14 bytes or more is benign (a longer one holds a
+      thumbnail) (misreading, own, whole gate): rejected at
+      `jpeg_benign` (postcondition). The failed clause: the contract of
+      `jpeg_benign`, at `benign <==> { &&& marker == 0xe0 ...`.
+    - the marker tested is APP1 (slip, own): rejected at `jpeg_benign`
+      (postcondition).
+    - the length is not compared, so a header with a thumbnail passes
+      (slip, planned): rejected at `jpeg_benign` (postcondition).
+    - four bytes of `JFIF` are compared and not the zero byte (slip,
+      planned): rejected at `jpeg_benign` (postcondition).
+    - the last two bytes are not read (slip, planned): rejected at
+      `jpeg_benign` (postcondition).
+    - benign is a JFIF or a JFXX segment (misreading, planned): rejected
+      at `jpeg_benign` (postcondition),
+      `lemma_at24_the_benign_header_in_values` (postcondition). The
+      failed clause: the statement of
+      `lemma_at24_the_benign_header_in_values`, at
+      `!spec_jpeg_benign( 0xe0 ...`; and the contract of `jpeg_benign`,
+      at `benign <==> { &&& marker == 0xe0 ...`.
+  - AT-25:
+    - every part flagged benign passes, not only the first (misreading,
+      own): rejected at `lemma_at25_findings_and_what_a_strip_writes`
+      (assertion), `lemma_at25_findings_in_values` (postcondition),
+      `lemma_at25_which_parts_are_findings` (assertion),
+      `lemma_seen_step` (assertion). The failed clause: the statement of
+      `lemma_at25_findings_in_values`, at one of its cases in values.
+    - a benign part passes also after the part that ends the file
+      (misreading, own): rejected at
+      `lemma_at25_findings_and_what_a_strip_writes` (assertion),
+      `lemma_at25_findings_in_values` (postcondition),
+      `lemma_at25_which_parts_are_findings` (assertion). The failed
+      clause: the statement of `lemma_at25_findings_in_values`, at one
+      of its cases in values.
+    - the part that ends the file is itself a finding (misreading, own):
+      rejected at `found_places` (invariant), `lemma_after_end_step`
+      (assertion and postcondition),
+      `lemma_at25_findings_and_what_a_strip_writes` (assertion),
+      `lemma_at25_findings_in_values` (postcondition),
+      `lemma_at25_the_keep_list_over_its_own_output_finds_nothing`
+      (assertion), `lemma_at25_which_parts_are_findings` (assertion).
+      The failed clause: the statement of
+      `lemma_at25_findings_in_values`, at one of its cases in values.
+    - a flagged part is not remembered, so a later flagged part passes
+      too (slip, own): rejected at `found_places` (invariant).
+    - the place pushed is the first (slip, own): rejected at
+      `found_places` (assertion).
+    - a flagged part after the end passes (slip, planned): rejected at
+      `found_places` (assertion).
+    - it stops at the end and does not list what follows (slip,
+      planned): rejected at `found_places` (invariant).
+    - a kept part that stands after a dropped one is listed (written:
+      every part after the first finding) (slip, planned): rejected at
+      `found_places` (assertion).
+    - a flag is read beyond the list of flags (slip, planned): rejected
+      at `found_places` (precondition not met: index in bounds for this
+      access).
+    - the last flagged part passes and not the first (misreading,
+      planned): rejected at `found_places` (assertion),
+      `lemma_at25_findings_in_values` (postcondition),
+      `lemma_at25_which_parts_are_findings` (assertion),
+      `lemma_seen_step` (assertion and postcondition). The failed
+      clause: the statement of `lemma_at25_findings_in_values`, at one
+      of its cases in values.
+    - a part after the end is a finding only when it is dropped
+      (misreading, planned): rejected at
+      `lemma_at25_findings_and_what_a_strip_writes` (assertion),
+      `lemma_at25_findings_in_values` (postcondition),
+      `lemma_at25_which_parts_are_findings` (assertion). The failed
+      clause: the statement of `lemma_at25_findings_in_values`, at one
+      of its cases in values.
+  - AT-26:
+    - twelve extensions: `.webloc` is not one the shell interprets
+      (misreading, own, whole gate): rejected at
+      `lemma_at19_never_a_name_the_shell_interprets` (postcondition).
+      The failed clause: the statement of
+      `lemma_at19_never_a_name_the_shell_interprets`, at
+      `forall|name: Seq<u8>| #[trigger]`.
+    - the name is tested as it stands, with the dots and spaces it ends
+      in (misreading, own, whole gate): rejected at
+      `lemma_at19_never_a_name_the_shell_interprets` (postcondition),
+      `shell_interpreted` (postcondition). The failed clause: the
+      statement of `lemma_at19_never_a_name_the_shell_interprets`, at
+      `forall|name: Seq<u8>| #[trigger]`.
+    - a name the shell interprets gets `.bin` whatever the type
+      (misreading, own): rejected at `lemma_extended` (assertion and
+      postcondition). No lemma's statement and no literal clause is
+      reported as failed: the errors are in the private
+      `lemma_extended`. It is rejected all the same, by a frozen
+      statement that is false of it:
+      `lemma_at18_the_extension_is_the_sniffed_types` has every saved
+      name of a sniffed type on the allow-list end in that type's
+      extension, and the offered name `a.lnk` with a PNG sniffed is
+      saved as `a.lnk.bin` under the mutant.
+    - the `.pif` test is done twice and `.website` not at all (slip,
+      own): rejected at `shell_interpreted_more` (postcondition).
+    - a name the shell interprets is left as it is for a type without an
+      entry (slip, own): rejected at `extended` (postcondition).
+    - six extensions are compared (the frozen spec's stub) (slip,
+      planned): rejected at `shell_interpreted` (postcondition).
+  - AT-27:
+    - a bidirectional control becomes `_` instead of being left out
+      (misreading, own): rejected at `lemma_at27_cleaning`
+      (postcondition), `lemma_at27_cleaning_in_values` (postcondition).
+      The failed clause: the statement of `lemma_at27_cleaning`, at
+      `(0x202a <= c as u32 <= 0x202e) || (0x2066 <= c as u32 <= 0x2069) ==> spec_cleaned(seq![c])`.
+    - only the embeddings and overrides are bidirectional controls: the
+      isolates stay (misreading, own): rejected at `lemma_at27_cleaning`
+      (postcondition), `lemma_at27_cleaning_in_values` (postcondition),
+      `saved_name` (postcondition). The failed clause: the statement of
+      `lemma_at27_cleaning`, at `spec_plain(c) <==> { &&& c != '/' ...`;
+      and the contract of `saved_name`, at
+      `forall|k: int| 0 <= k < name@.len() ==> { ...`.
+    - U+007F is no control character (misreading, own): rejected at
+      `lemma_at27_cleaning` (postcondition),
+      `lemma_at27_cleaning_in_values` (postcondition), `saved_name`
+      (postcondition). The failed clause: the statement of
+      `lemma_at27_cleaning`, at `spec_plain(c) <==> { &&& c != '/' ...`;
+      and the contract of `saved_name`, at
+      `forall|k: int| 0 <= k < name@.len() ==> { ...`.
+    - a colon stays (misreading, own): rejected at `lemma_at27_cleaning`
+      (postcondition), `lemma_at27_cleaning_in_values` (postcondition),
+      `saved_name` (postcondition). The failed clause: the statement of
+      `lemma_at27_cleaning`, at `spec_plain(c) <==> { &&& c != '/' ...`;
+      and the contract of `saved_name`, at
+      `forall|k: int| 0 <= k < name@.len() ==> { ...`.
+    - a space is replaced too (slip, own): rejected at `is_replaced`
+      (postcondition).
+    - a bidirectional control is kept (slip, own): rejected at `cleaned`
+      (invariant).
+    - `/` is replaced and not `\` (slip, planned): rejected at
+      `is_replaced` (postcondition).
+    - U+202E alone is removed (slip, planned): rejected at `is_bidi`
+      (postcondition).
+    - U+007F is left (slip, planned): rejected at `is_replaced`
+      (postcondition).
+    - the body does not clean (the frozen spec's stub) (slip, planned):
+      rejected at `cleaned` (invariant).
+  - AT-28:
+    - the spaces that end the part before the full stop are not taken
+      off (`CON .txt` is not reserved) (misreading, own): rejected at
+      `lemma_at28_reserved_names_in_values` (postcondition),
+      `lemma_base` (postcondition), `reserved` (precondition). The
+      failed clause: the statement of
+      `lemma_at28_reserved_names_in_values`, at
+      `spec_reserved(seq!['C', 'O', 'N', ' ', '.', 't', 'x', 't'])`.
+    - the digits are 0 to 9, so `COM0` is reserved (misreading, own):
+      rejected at `lemma_at28_reserved_names_in_values` (postcondition).
+      The failed clause: the statement of
+      `lemma_at28_reserved_names_in_values`, at
+      `!spec_reserved(seq!['C', 'O', 'M', '0'])`.
+    - the superscript digits do not count (misreading, own): rejected at
+      `lemma_at28_reserved_names_in_values` (postcondition). The failed
+      clause: the statement of `lemma_at28_reserved_names_in_values`, at
+      `spec_reserved(seq!['C', 'O', 'M', '\u{b9}'])`.
+    - the `_` is put after a reserved name, not before it (misreading,
+      own): rejected at `lemma_at28_unreserved` (postcondition). The
+      failed clause: the statement of `lemma_at28_unreserved`, at
+      `!spec_reserved(spec_unreserved(name))`.
+    - `LPT` and a digit is no device name (misreading, own): rejected at
+      `lemma_at28_reserved_names_in_values` (postcondition). The failed
+      clause: the statement of `lemma_at28_reserved_names_in_values`, at
+      `spec_reserved(seq!['L', 'p', 't', '5'])`.
+    - `NUL` is tested as `NUM` (slip, own): rejected at `reserved`
+      (postcondition).
+    - a reserved name is returned as it is (slip, own): rejected at
+      `unreserved` (postcondition).
+    - device names are compared in upper case only (slip, planned):
+      rejected at `letter` (postcondition).
+    - the superscript digits are not taken (slip, planned): rejected at
+      `reserved` (postcondition).
+    - the device name is judged before the cut, so a long name cut to
+      `NUL` passes (slip, planned): rejected at `saved_name`
+      (postcondition).
+    - a device name is judged over the whole name, so `NUL.txt` passes
+      (misreading, planned): rejected at
+      `lemma_at28_reserved_names_in_values` (postcondition),
+      `lemma_at28_unreserved` (postcondition), `lemma_base`
+      (postcondition), `lemma_extended` (postcondition),
+      `lemma_stem_base` (postcondition), `reserved` (invariant). The
+      failed clause: the statement of `lemma_at28_unreserved`, at
+      `!spec_reserved(spec_unreserved(name))`.
+  - AT-29:
+    - the cut is at 255 bytes, the file systems' longest name
+      (misreading, own): rejected at `lemma_at29_the_cut`
+      (postcondition). The failed clause: the statement of
+      `lemma_at29_the_cut`, at
+      `vstd::utf8::encode_utf8(spec_cut(name)).len() <= 240`.
+    - the extension is not kept: the name is cut from its end
+      (misreading, own): rejected at `cut` (assertion),
+      `lemma_at29_the_cut` (assertion and function body check: resource
+      limit (rlimit) exceeded; consi). No lemma's statement and no
+      literal clause is reported as failed: the errors are an assertion
+      in `cut` and an assertion and a resource limit in the proof of the
+      public lemma `lemma_at29_the_cut`. It is rejected all the same, by
+      that lemma's statement, which is false of it: a cut name ends in
+      the extension it keeps, and 300 letters `a` and then `.png` are
+      cut to 240 letters `a` under the mutant.
+    - the 16 bytes are counted without the full stop (misreading, own):
+      rejected at `kept_extension` (invariant and postcondition),
+      `lemma_at29_the_extension_kept` (postcondition). The failed
+      clause: the statement of `lemma_at29_the_extension_kept`, at one
+      of its cases in values; and the contract of `kept_extension`, at
+      `match kept { Some((at, bytes)) => { ...`.
+    - a full stop that is the first character begins an extension too
+      (misreading, own): rejected at `kept_extension` (postcondition),
+      `lemma_at29_the_extension_kept` (postcondition). The failed
+      clause: the statement of `lemma_at29_the_extension_kept`, at
+      `spec_kept_extension(seq!['.', 'b', 'a', 's', 'h', 'r', 'c']) == Seq::<char>::empty()`;
+      and the contract of `kept_extension`, at
+      `match kept { Some((at, bytes)) => { ...`.
+    - the stem's budget does not leave room for the extension (slip,
+      own): rejected at `cut` (postcondition).
+    - a name of 241 bytes fits (slip, own): rejected at `fits`
+      (postcondition).
+    - the cut drops the extension (slip, planned): rejected at `cut`
+      (assertion).
+    - the cut counts characters and not bytes (slip, planned): rejected
+      at `fits` (invariant).
+    - the bound is 240 characters (misreading, planned): rejected at
+      `cut` (postcondition), `fits` (invariant), `fitted_len`
+      (invariant), `lemma_at29_the_cut` (assertion and postcondition),
+      `lemma_fitted` (postcondition), `lemma_fitted_greedy`
+      (postcondition). The failed clause: the statement of
+      `lemma_at29_the_cut`, at
+      `vstd::utf8::encode_utf8(spec_cut(name)).len() <= 240`.
+  - DN-9:
+    - an empty name the user confirmed is sent (misreading, own, whole
+      gate): rejected at `typed_permit` (postcondition). The failed
+      clause: the contract of `typed_permit`, at
+      `(answer matches Err(NameRefusal::Empty)) <==> name@.len() == 0`.
+    - the empty name is refused as blank (slip, own): rejected at
+      `typed_permit` (postcondition).
+  - DN-10:
+    - white space is the ASCII space alone (misreading, own, whole
+      gate): rejected at `blank` (assertion), `lemma_dn10_white_space`
+      (postcondition), `lemma_dn13_cases` (postcondition). The failed
+      clause: the statement of `lemma_dn10_white_space`, at
+      `spec_space(c) <==> vstd::std_specs::char::is_white_space(c)`.
+    - the ideographic space U+3000 is no white space (misreading, own):
+      rejected at `blank` (assertion), `lemma_dn10_white_space`
+      (postcondition), `lemma_dn13_cases` (postcondition). The failed
+      clause: the statement of `lemma_dn10_white_space`, at
+      `spec_space(c) <==> vstd::std_specs::char::is_white_space(c)`.
+    - a name with another character is blank (slip, own): rejected at
+      `blank` (postcondition).
+    - a name blank when its first character is white space (slip,
+      planned): rejected at `blank` (postcondition).
+    - the ASCII space the only white space (slip, planned): rejected at
+      `blank` (assertion).
+    - white space is ASCII white space (misreading, planned): rejected
+      at `blank` (assertion), `lemma_dn10_white_space` (postcondition),
+      `lemma_dn13_cases` (postcondition). The failed clause: the
+      statement of `lemma_dn10_white_space`, at
+      `spec_space(c) <==> vstd::std_specs::char::is_white_space(c)`.
+    - invisible characters count as white space (the zero-width space)
+      (misreading, planned): rejected at `blank` (invariant),
+      `lemma_dn10_white_space` (postcondition), `lemma_dn13_cases`
+      (assertion). The failed clause: the statement of
+      `lemma_dn10_white_space`, at
+      `spec_space(c) <==> vstd::std_specs::char::is_white_space(c)`.
+  - DN-11:
+    - a name of 64 bytes is too long already (misreading, own): rejected
+      at `lemma_dn11_the_bound` (postcondition), `lemma_dn13_cases`
+      (postcondition), `typed_permit` (postcondition). The failed
+      clause: the statement of `lemma_dn11_the_bound`, at
+      `vstd::utf8::is_ascii_chars(name) ==> (spec_too_long(name) <==> name.len() > 64)`;
+      and the contract of `typed_permit`, at
+      `(answer matches Err(NameRefusal::TooLong)) <==> vstd::utf8::encode_utf8(name@).len() > 64`.
+    - a name of 65 bytes passes (slip, own): rejected at `typed_permit`
+      (postcondition).
+    - the bound taken as `>= 64` (slip, planned): rejected at
+      `typed_permit` (postcondition).
+    - the length counted in characters (slip, planned): rejected at
+      `typed_permit` (postcondition).
+    - the bound is 64 characters (misreading, planned): rejected at
+      `lemma_dn11_the_bound` (postcondition), `typed_permit`
+      (postcondition). The failed clause: the statement of
+      `lemma_dn11_the_bound`, at
+      `name.len() >= 33 && (forall|i: int| ...`; and the contract of
+      `typed_permit`, at
+      `(answer matches Err(NameRefusal::TooLong)) <==> vstd::utf8::encode_utf8(name@).len() > 64`.
+  - DN-12:
+    - a confirmation of any name confirms this one (misreading, own):
+      rejected at `lemma_dn12_which_confirmation` (postcondition),
+      `typed_permit` (postcondition). The failed clause: the statement
+      of `lemma_dn12_which_confirmation`, at
+      `other@ != name@ ==> !spec_confirms(Some(other), name@)`; and the
+      contract of `typed_permit`, at
+      `answer matches Ok(permit) ==> { ...`.
+    - the refusal names the first entry of the list, not the one that
+      flags (slip, own): rejected at `typed_permit` (postcondition).
+    - no confirmation counts as one (slip, own): rejected at `confirms`
+      (postcondition).
+    - the confirmation taken as given whatever name it is for (slip,
+      planned): rejected at `confirms` (postcondition).
+    - a confirmation is needed for every name (misreading, planned):
+      rejected at `lemma_dn12_what_a_confirmation_changes`
+      (postcondition), `lemma_dn13_cases` (postcondition),
+      `typed_permit` (postcondition). The failed clause: the statement
+      of `lemma_dn12_what_a_confirmation_changes`, at
+      `spec_sent(name, avoid, true) && !spec_sent(name, avoid, false) <==> name.len() > 0`;
+      and the contract of `typed_permit`, at
+      `answer matches Err(NameRefusal::Flagged(k)) ==> { ...`.
+  - DN-13:
+    - the order of the refusals: Blank before TooLong (the property's
+      order has no spec function of its own, so this misreading is a
+      body change) (slip, own): rejected at `typed_permit`
+      (postcondition).
+    - a flagged name that was not confirmed is sent all the same (the
+      flag is advice) (misreading, own): rejected at
+      `lemma_dn12_what_a_confirmation_changes` (postcondition),
+      `typed_permit` (postcondition). The failed clause: the statement
+      of `lemma_dn12_what_a_confirmation_changes`, at
+      `spec_sent(name, avoid, true) && !spec_sent(name, avoid, false) <==> name.len() > 0`;
+      and the contract of `typed_permit`, at
+      `answer matches Ok(permit) ==> { ...`.
+    - a confirmed name that no entry flags refused (slip, planned):
+      rejected at `typed_permit` (postcondition).
+  - KT-19:
+    - a target's bottom edge is counted in: a line on the bottom edge
+      crosses the target (misreading, own, whole gate): rejected at
+      `lemma_kt19_clear_line_at_a_top_edge` (assertion and termination),
+      `lemma_kt19_row_above_at` (assertion). No lemma's statement and no
+      literal clause is reported as failed: the errors are in the
+      private lemmas that the public ones call. It is rejected all the
+      same, by a frozen statement that is false of it:
+      `lemma_kt19_reading_order_in_values` has the two targets whose
+      edges touch (0 to 10 at left 50, 10 to 20 at left 0) as two rows,
+      and with the bottom edge counted in, the only line between them,
+      at 10, crosses the upper one, so they are one row and the lower
+      one reads first.
+    - the parting line lies above `b`'s top edge, not on it (misreading,
+      own): rejected at `first_unread` (invariant),
+      `lemma_kt19_reading_order_is_total` (postcondition),
+      `lemma_kt19_row_above_at` (postcondition), `row_is_above`
+      (postcondition). The failed clause: the statement of
+      `lemma_kt19_reading_order_is_total`, at
+      `reads_before(targets, a, b) && reads_before(targets, b, c) ==> reads_before(targets, a, c)`.
+    - within a row the higher top edge reads first, then the left edge
+      (misreading, own): rejected at
+      `lemma_kt19_overlapping_targets_share_a_row` (postcondition),
+      `lemma_kt19_reading_order_in_values` (postcondition). The failed
+      clause: the statement of
+      `lemma_kt19_overlapping_targets_share_a_row`, at
+      `reads_before(targets, a, b) <==> targets[a].left < targets[b].left || (targets[a].left ...`.
+    - of two targets with one top left corner the one the shell listed
+      later reads first (misreading, own): rejected at
+      `lemma_kt19_overlapping_targets_share_a_row` (postcondition). The
+      failed clause: the statement of
+      `lemma_kt19_overlapping_targets_share_a_row`, at
+      `reads_before(targets, a, b) <==> targets[a].left < targets[b].left || (targets[a].left ...`.
+    - with one left edge the lower top edge reads first (misreading,
+      own): rejected at `lemma_kt19_overlapping_targets_share_a_row`
+      (postcondition), `lemma_kt19_reading_order_in_values`
+      (postcondition). The failed clause: the statement of
+      `lemma_kt19_overlapping_targets_share_a_row`, at
+      `reads_before(targets, a, b) <==> targets[a].left < targets[b].left || (targets[a].left ...`.
+    - a line on a target's top edge crosses it (slip, own): rejected at
+      `line_clear` (postcondition).
+    - a target in a row below is not ruled out before the left edges are
+      compared (slip, own): rejected at `comes_before` (postcondition).
+    - a clear line on `a`'s own top edge parts the rows (slip, own):
+      rejected at `row_is_above` (postcondition).
+    - order by the top edge, then the left edge (no rows) (slip,
+      planned): rejected at `comes_before` (postcondition).
+    - the bottom edge counted into the extent (`<=` for `<`), so that
+      touching targets share a row (slip, planned): rejected at
+      `line_clear` (postcondition).
+    - in one row, the top edge compared before the left edge (slip,
+      planned): rejected at `comes_before` (postcondition).
+    - extents closed at both ends (misreading, planned): rejected at
+      `lemma_kt19_clear_line_at_a_top_edge` (assertion and termination),
+      `lemma_kt19_row_above_at` (assertion). No lemma's statement and no
+      literal clause is reported as failed: the errors are in the
+      private lemmas that the public ones call. It is rejected all the
+      same, by a frozen statement that is false of it: the touching pair
+      of `lemma_kt19_reading_order_in_values` (0 to 10 at left 50, 10 to
+      20 at left 0) is two rows there, and with extents closed at both
+      ends the line at 10 crosses both targets, so they are one row and
+      the lower one reads first.
+    - order by the middle of the vertical extent, then the left edge (no
+      rows) (misreading, planned): rejected at
+      `lemma_kt19_overlapping_targets_share_a_row` (postcondition),
+      `lemma_kt19_reading_order_in_values` (postcondition),
+      `lemma_kt19_reading_order_is_total` (postcondition). The failed
+      clause: the statement of `lemma_kt19_reading_order_is_total`, at
+      `row_above(targets, a, b) ==> reads_before(targets, a, b)`.
+  - KT-20:
+    - a row names the modifiers it needs: Windows's `alt-f4` is reserved
+      with shift held too (misreading, own, whole gate): rejected at
+      `lemma_kt20_the_table_by_key` (postcondition). The failed clause:
+      the statement of `lemma_kt20_the_table_by_key`, at
+      `chord.key matches ChordKey::F(n) ==> !spec_reserved_chord(System::MacOs, chord) && ( ...`.
+    - macOS reserves `shift-cmd-3` and `shift-cmd-4`, not `shift-cmd-5`
+      (misreading, own): rejected at `lemma_kt20_macos_in_values`
+      (postcondition). The failed clause: the statement of
+      `lemma_kt20_macos_in_values`, at
+      `spec_reserved_chord( System::MacOs ...`.
+    - macOS reserves `ctrl-up`, not `ctrl-down` (misreading, own):
+      rejected at `lemma_kt20_macos_in_values` (postcondition),
+      `lemma_kt20_the_table_by_key` (postcondition). The failed clause:
+      the statement of `lemma_kt20_the_table_by_key`, at
+      `chord.key is Up || chord.key is Down ==> (spec_reserved_chord(System::MacOs, chord) ...`.
+    - Linux's virtual terminals are `ctrl-alt-f1` to `ctrl-alt-f7`
+      (misreading, own): rejected at `lemma_kt20_the_table_by_key`
+      (postcondition). The failed clause: the statement of
+      `lemma_kt20_the_table_by_key`, at
+      `chord.key matches ChordKey::F(n) ==> !spec_reserved_chord(System::MacOs, chord) && ( ...`.
+    - Windows's `ctrl-shift-escape` is not in the table (misreading,
+      own): rejected at `lemma_kt20_the_table_by_key` (postcondition).
+      The failed clause: the statement of `lemma_kt20_the_table_by_key`,
+      at
+      `chord.key is Escape && !chord.platform ==> (spec_reserved_chord(System::Windows, chord) ...`.
+    - Linux's `alt-f2` is not in the table (misreading, own): rejected
+      at `lemma_kt20_the_table_by_key` (postcondition). The failed
+      clause: the statement of `lemma_kt20_the_table_by_key`, at
+      `chord.key matches ChordKey::F(n) ==> !spec_reserved_chord(System::MacOs, chord) && ( ...`.
+    - macOS's `alt-cmd-d` (the Dock) is not in the table (misreading,
+      own): rejected at `lemma_kt20_macos_in_values` (postcondition).
+      The failed clause: the statement of `lemma_kt20_macos_in_values`,
+      at `spec_reserved_chord( System::MacOs ...`.
+    - `ctrl-delete` is tested for `ctrl-alt-delete` (slip, own):
+      rejected at `reserved_windows` (postcondition).
+    - Linux's `alt-space` is left out (slip, own): rejected at
+      `reserved_linux` (postcondition).
+    - a row matched with a modifier too many allowed (`alt-f4` also with
+      `shift`) (slip, planned): rejected at `reserved_windows`
+      (postcondition).
+    - a row's system swapped (`alt-f4` reserved on macOS) (slip,
+      planned): rejected at `reserved_macos` (postcondition).
+    - `ctrl-space` on Windows alone (slip, planned): rejected at
+      `reserved_chord` (postcondition).
+    - `f2` for `f4` (slip, planned): rejected at `reserved_windows`
+      (postcondition).
+    - `ctrl-alt-f13` reserved on Linux (slip, planned): rejected at
+      `reserved_linux` (postcondition).
+    - a row matches whatever further modifiers are held (written for
+      Windows's `alt-space`) (misreading, planned): rejected at
+      `lemma_kt20_the_table_by_key` (postcondition). The failed clause:
+      the statement of `lemma_kt20_the_table_by_key`, at
+      `chord.key is Space && !chord.platform ==> (spec_reserved_chord(System::Windows, chord) ...`.
+    - `ctrl-space` is Windows's alone (misreading, planned): rejected at
+      `lemma_kt20_the_designs_examples` (postcondition),
+      `lemma_kt20_the_table_by_key` (postcondition),
+      `lemma_kt21_the_rules_of_the_table` (postcondition),
+      `reserved_chord` (postcondition). The failed clause: the statement
+      of `lemma_kt20_the_designs_examples`, at
+      `spec_reserved_chord(System::MacOs, spec_chord(true, false, false, false, ChordKey::Space))`;
+      and the contract of `reserved_chord`, at
+      `chord.key is Space && chord.control && !chord.alt && !chord.shift && !chord.platform`.
+    - Linux reserves what Windows does (`ctrl-escape`,
+      `ctrl-shift-escape`) (misreading, planned): rejected at
+      `lemma_kt20_the_table_by_key` (postcondition). The failed clause:
+      the statement of `lemma_kt20_the_table_by_key`, at
+      `chord.key is Escape && !chord.platform ==> (spec_reserved_chord(System::Windows, chord) ...`.
+  - KT-21:
+    - a chord with the function key is never reserved (misreading, own):
+      rejected at `lemma_kt20_the_table_by_key` (postcondition),
+      `lemma_kt21_the_rules_of_the_table` (postcondition),
+      `reserved_chord` (postcondition). The failed clause: the statement
+      of `lemma_kt20_the_table_by_key`, at
+      `chord.key is Space && !chord.platform ==> (spec_reserved_chord(System::Windows, chord) ...`;
+      and the contract of `reserved_chord`, at
+      `chord.platform && !(os is MacOs) ==> reserved`.
+    - on macOS too every chord with the platform key is reserved
+      (misreading, own): rejected at `lemma_kt20_macos_in_values`
+      (postcondition), `lemma_kt20_the_table_by_key` (postcondition).
+      The failed clause: the statement of `lemma_kt20_the_table_by_key`,
+      at
+      `chord.key is Space ==> (spec_reserved_chord(System::MacOs, chord) <==> (spec_mods( ...`.
+    - `ctrl-space` is not tested on macOS (slip, own): rejected at
+      `reserved_chord` (postcondition).
+    - the platform-key rule applied on macOS (slip, planned): rejected
+      at `reserved_macos` (postcondition).
+    - the function key read (a chord with it is not reserved) (slip,
+      planned): rejected at `reserved_chord` (postcondition).
+    - a bare key can be reserved (`f11`) (misreading, planned): rejected
+      at `lemma_kt20_the_table_by_key` (postcondition),
+      `lemma_kt21_the_rules_of_the_table` (postcondition),
+      `reserved_chord` (postcondition). The failed clause: the statement
+      of `lemma_kt20_the_table_by_key`, at
+      `chord.key matches ChordKey::F(n) ==> !spec_reserved_chord(System::MacOs, chord) && ( ...`;
+      and the contract of `reserved_chord`, at
+      `reserved ==> chord.control || chord.alt || chord.platform`.
+  - KT-22:
+    - the place answered is the first of the binding (slip, own):
+      rejected at `first_reserved` (postcondition).
+    - the first keystroke is not looked at (KT-22 has no spec function
+      of its own, so its misreadings are body changes) (slip, own):
+      rejected at `first_reserved` (invariant).
+    - none is answered although a keystroke is reserved: only the first
+      keystroke is tested (slip, own): rejected at `first_reserved`
+      (postcondition).
+    - the last reserved place is answered (slip, planned): rejected at
+      `first_reserved` (invariant and postcondition).
+    - the place after the first reserved one is answered (slip,
+      planned): rejected at `first_reserved` (postcondition).
+    - an empty binding answers `Some(0)` (slip, planned): rejected at
+      `first_reserved` (postcondition).
+  - EG-25:
+    - the plain hop off an onion host is refused only on the isolated
+      Tor route (misreading, own, whole gate): rejected at
+      `lemma_eg20_plain_hops_are_followed` (postcondition),
+      `lemma_eg20_refusal_lists_every_failed_rule` (postcondition),
+      `lemma_eg25_no_plain_hop_off_an_onion_host` (postcondition),
+      `lemma_eg25_off_onion_reads_schemes_and_hosts` (postcondition),
+      `redirect_hop` (postcondition). The failed clause: the statement
+      of `lemma_eg20_plain_hops_are_followed`, at
+      `spec_hop(route, Some(from), Some(to), chain_len).follow <==> (route != Route::Tor( ...`;
+      and the contract of `redirect_hop`, at one of its cases in values.
+    - a hop off an onion host to plain `http` is refused whatever scheme
+      it starts at (misreading, own): rejected at
+      `lemma_eg20_refusal_lists_every_failed_rule` (postcondition),
+      `lemma_eg25_no_plain_hop_off_an_onion_host` (postcondition),
+      `redirect_hop` (postcondition). The failed clause: the statement
+      of `lemma_eg20_refusal_lists_every_failed_rule`, at one of its
+      cases in values; and the contract of `redirect_hop`, at one of its
+      cases in values.
+    - "another host" counts a trailing dot: `x.onion` to `x.onion.` is
+      refused (misreading, own): rejected at
+      `lemma_eg20_plain_hops_are_followed` (postcondition),
+      `lemma_eg20_refusal_lists_every_failed_rule` (postcondition),
+      `lemma_eg25_no_plain_hop_off_an_onion_host` (postcondition),
+      `lemma_eg25_off_onion_reads_schemes_and_hosts` (postcondition),
+      `redirect_hop` (postcondition). The failed clause: the statement
+      of `lemma_eg20_plain_hops_are_followed`, at
+      `spec_hop(route, Some(from), Some(to), chain_len).follow <==> (route != Route::Tor( ...`;
+      and the contract of `redirect_hop`, at one of its cases in values.
+    - the hop that stays on its onion host is the one refused (slip,
+      own): rejected at `redirect_hop` (postcondition).
+    - `off_onion` always clear (the frozen spec's stub) (slip, planned):
+      rejected at `redirect_hop` (postcondition).
+    - `off_onion` compares the two hosts with their trailing dots (slip,
+      planned): rejected at `redirect_hop` (postcondition).
+    - `off_onion` leaves out the next URL's scheme, so a hop to `https`
+      is refused (slip, planned): rejected at `redirect_hop`
+      (postcondition).
+    - EG-25 refuses only a hop to a host that does not end in `.onion`
+      (misreading, planned): rejected at
+      `lemma_eg20_plain_hops_are_followed` (postcondition),
+      `lemma_eg20_refusal_lists_every_failed_rule` (postcondition),
+      `lemma_eg25_no_plain_hop_off_an_onion_host` (postcondition),
+      `lemma_eg25_off_onion_reads_schemes_and_hosts` (postcondition),
+      `redirect_hop` (postcondition). The failed clause: the statement
+      of `lemma_eg20_plain_hops_are_followed`, at
+      `spec_hop(route, Some(from), Some(to), chain_len).follow <==> (route != Route::Tor( ...`;
+      and the contract of `redirect_hop`, at one of its cases in values.
+    - EG-25 refuses every hop off an onion host to another host,
+      whatever the schemes (misreading, planned): rejected at
+      `lemma_eg20_plain_hops_are_followed` (postcondition),
+      `lemma_eg20_refusal_lists_every_failed_rule` (postcondition),
+      `lemma_eg25_no_plain_hop_off_an_onion_host` (postcondition),
+      `redirect_hop` (postcondition). The failed clause: the statement
+      of `lemma_eg20_plain_hops_are_followed`, at
+      `spec_hop(route, Some(from), Some(to), chain_len).follow <==> (route != Route::Tor( ...`;
+      and the contract of `redirect_hop`, at one of its cases in values.
+    - EG-25 refuses every `http` to `http` hop to another host
+      (misreading, planned): rejected at
+      `lemma_eg20_plain_hops_are_followed` (postcondition),
+      `lemma_eg20_refusal_lists_every_failed_rule` (postcondition),
+      `lemma_eg25_hops_the_answer_keeps_followed` (postcondition),
+      `lemma_eg25_no_plain_hop_off_an_onion_host` (postcondition),
+      `redirect_hop` (postcondition). The failed clause: the statement
+      of `lemma_eg20_plain_hops_are_followed`, at
+      `spec_hop(route, Some(from), Some(to), chain_len).follow <==> (route != Route::Tor( ...`;
+      and the contract of `redirect_hop`, at one of its cases in values.
+  - EG-26:
+    - on an isolated slot hosts are compared without their trailing
+      dots, as everywhere else (misreading, own): rejected at
+      `lemma_eg17_followed_chain_stays_on_one_host` (postcondition and
+      precondition), `lemma_eg17_isolated_slot_stays_on_its_host`
+      (postcondition),
+      `lemma_eg17_third_party_over_tor_stays_on_its_host`
+      (postcondition), `lemma_eg20_plain_hops_are_followed`
+      (postcondition), `lemma_eg20_refusal_lists_every_failed_rule`
+      (postcondition), `lemma_eg26_a_trailing_dot_is_another_host`
+      (postcondition and precondition), `redirect_hop` (postcondition).
+      The failed clause: the statement of
+      `lemma_eg17_third_party_over_tor_stays_on_its_host`, at
+      `(facts.policy is Tor || facts.policy is TorExternal) && facts.dest is ThirdParty`;
+      and the contract of `redirect_hop`, at one of its cases in values.
+    - every Tor route is an isolated slot, not only the per-destination
+      one (misreading, own): rejected at
+      `lemma_eg17_isolated_slot_stays_on_its_host` (postcondition),
+      `lemma_eg17_third_party_over_tor_stays_on_its_host`
+      (postcondition), `lemma_eg20_plain_hops_are_followed`
+      (postcondition), `lemma_eg20_refusal_lists_every_failed_rule`
+      (postcondition), `lemma_eg25_hops_the_answer_keeps_followed`
+      (postcondition), `lemma_eg26_a_trailing_dot_is_another_host`
+      (postcondition), `redirect_hop` (postcondition). The failed
+      clause: the statement of
+      `lemma_eg17_third_party_over_tor_stays_on_its_host`, at
+      `isolated(facts.route) <==> (facts.policy is Tor || facts.policy is TorExternal)`;
+      and the contract of `redirect_hop`, at one of its cases in values.
+    - another host is refused on every route (slip, own): rejected at
+      `redirect_hop` (postcondition).
+    - `other_host` compares without trailing dots (the frozen spec's
+      stub) (slip, planned): rejected at `redirect_hop` (postcondition).
+    - an isolated slot compares hosts byte for byte, case counted
+      (misreading, planned): rejected at
+      `lemma_eg17_isolated_slot_stays_on_its_host` (postcondition),
+      `lemma_eg17_third_party_over_tor_stays_on_its_host`
+      (postcondition), `lemma_eg20_plain_hops_are_followed`
+      (postcondition), `lemma_eg20_refusal_lists_every_failed_rule`
+      (postcondition), `lemma_eg26_a_trailing_dot_is_another_host`
+      (precondition), `redirect_hop` (postcondition). The failed clause:
+      the statement of
+      `lemma_eg17_third_party_over_tor_stays_on_its_host`, at
+      `(facts.policy is Tor || facts.policy is TorExternal) && facts.dest is ThirdParty`;
+      and the contract of `redirect_hop`, at one of its cases in values.
+  - EG-27:
+    - only a setting read as off holds another server's media: unread or
+      absent it loads, as the default is on (misreading, own, whole
+      gate): rejected at `lemma_eg24_what_loads_without_a_click`
+      (postcondition),
+      `lemma_eg27_another_servers_media_waits_for_its_setting`
+      (postcondition), `lemma_eg27_in_values` (postcondition),
+      `media_loads` (postcondition). The failed clause: the statement of
+      `lemma_eg24_what_loads_without_a_click`, at
+      `spec_autoload_in_force(item) is Joined ==> (spec_autoloads(item) <==> item.membership ...`;
+      and the contract of `media_loads`, at
+      `loads && !item.clicked ==> item.own_server || item.other_servers == Read::Value(true)`.
+    - the setting holds the account's own server's media back too
+      (misreading, own): rejected at
+      `lemma_eg24_what_loads_without_a_click` (postcondition),
+      `lemma_eg27_another_servers_media_waits_for_its_setting`
+      (postcondition), `lemma_eg27_in_values` (postcondition). The
+      failed clause: the statement of
+      `lemma_eg24_what_loads_without_a_click`, at
+      `spec_autoload_in_force(item) is Joined ==> (spec_autoloads(item) <==> item.membership ...`.
+    - two empty server names are the same server (misreading, own):
+      rejected at `lemma_eg27_own_server_is_the_same_name`
+      (postcondition), `own_media_server` (postcondition). The failed
+      clause: the statement of `lemma_eg27_own_server_is_the_same_name`,
+      at
+      `spec_own_media_server(item_server, account_server) <==> item_server.len() > 0 && item_server`;
+      and the contract of `own_media_server`, at
+      `own <==> item_server@.len() > 0 && item_server@ == account_server@`.
+    - a click does not load an item that another server hosts while the
+      setting is off (misreading, own): rejected at
+      `lemma_eg24_what_loads_without_a_click` (postcondition),
+      `lemma_eg27_another_servers_media_waits_for_its_setting`
+      (postcondition), `lemma_eg27_in_values` (postcondition),
+      `media_loads` (postcondition). The failed clause: the statement of
+      `lemma_eg24_what_loads_without_a_click`, at
+      `item.clicked ==> spec_media_loads(item)`; and the contract of
+      `media_loads`, at `item.clicked ==> loads`.
+    - the server is not looked at (slip, own): rejected at `media_loads`
+      (postcondition).
+    - names that differ in a byte are one server (slip, own): rejected
+      at `own_media_server` (postcondition).
+    - the account's own media is held back too when the setting is off
+      (slip, planned): rejected at `media_loads` (postcondition).
+    - yes for two empty names (slip, planned): rejected at
+      `own_media_server` (postcondition).
+    - the account's own server is compared with letters folded
+      (misreading, planned): rejected at
+      `lemma_eg27_own_server_is_the_same_name` (postcondition),
+      `own_media_server` (postcondition). The failed clause: the
+      statement of `lemma_eg27_own_server_is_the_same_name`, at
+      `spec_own_media_server(item_server, account_server) <==> item_server.len() > 0 && item_server`;
+      and the contract of `own_media_server`, at
+      `own <==> item_server@.len() > 0 && item_server@ == account_server@`.
+  - NT-21:
+    - with the setting on, an encrypted room's text is shown at every
+      content level (misreading, own): rejected at `decide_notification`
+      (postcondition), `lemma_nt21_the_text_of_an_encrypted_room`
+      (postcondition), `lemma_nt2_content` (postcondition),
+      `lemma_nt2_merge_respects_every_account` (postcondition). The
+      failed clause: the statement of `lemma_nt2_content`, at
+      `s.content is Generic ==> spec_notification(ev, s, already).sender is None`;
+      and the contract of `decide_notification`, at
+      `answer matches NotifyAnswer::Show(shown) ==> { ...`.
+    - only the event's own context's setting is read: an earlier
+      record's does not hold the text back (misreading, own): rejected
+      at `lemma_merged_encrypted_text_needs_all` (postcondition),
+      `lemma_nt21_nt22_in_values` (postcondition). The failed clause:
+      the statement of `lemma_nt21_nt22_in_values`, at one of its cases
+      in values.
+    - the text is shown when the setting is on for any account the
+      notification names (misreading, own): rejected at
+      `lemma_merged_encrypted_text_needs_all` (postcondition),
+      `lemma_nt21_nt22_in_values` (postcondition). The failed clause:
+      the statement of `lemma_nt21_nt22_in_values`, at one of its cases
+      in values.
+    - the setting is not read: an encrypted room's text is never shown
+      (slip, own): rejected at `decide_notification` (postcondition).
+    - the text of an encrypted room is shown below `full` when the
+      setting is on (slip, planned): rejected at `decide_notification`
+      (postcondition).
+    - the setting hides the text of every room (misreading, planned):
+      rejected at `decide_notification` (postcondition),
+      `lemma_nt21_the_text_of_an_encrypted_room` (postcondition),
+      `lemma_nt2_content` (postcondition). The failed clause: the
+      statement of `lemma_nt2_content`, at
+      `forall|level: ContentLevel, encrypted: bool, encrypted_text: bool|`;
+      and the contract of `decide_notification`, at
+      `answer matches NotifyAnswer::Show(shown) ==> { ...`.
+  - NT-21, NT-22:
+    - a merge reads the two settings of the event's own context only,
+      and not the records' (slip, planned): rejected at
+      `decide_notification` (invariant).
+  - NT-22:
+    - the room is named only at the content level `full` (misreading,
+      own): rejected at `decide_notification` (postcondition),
+      `lemma_nt22_the_rooms_name` (postcondition). The failed clause:
+      the statement of `lemma_nt22_the_rooms_name`, at
+      `spec_notification(ev, s, already).room is Some <==> ev.room_name.len() > 0 && s.show_room`;
+      and the contract of `decide_notification`, at
+      `answer matches NotifyAnswer::Show(shown) ==> { ...`.
+    - a room without a name is named too, by its empty name (misreading,
+      own): rejected at `decide_notification` (postcondition),
+      `lemma_nt22_the_rooms_name` (postcondition). The failed clause:
+      the statement of `lemma_nt22_the_rooms_name`, at
+      `spec_notification(ev, s, already).room matches Some(name) ==> name == ev.room_name`;
+      and the contract of `decide_notification`, at
+      `answer matches NotifyAnswer::Merge(merged) ==> { ...`.
+    - only the event's own context's setting is read for the room's name
+      (misreading, own): rejected at `lemma_merged_show_room_needs_all`
+      (postcondition), `lemma_nt21_nt22_in_values` (postcondition). The
+      failed clause: the statement of `lemma_nt21_nt22_in_values`, at
+      one of its cases in values.
+    - the sender's name is put where the room's goes (slip, own):
+      rejected at `decide_notification` (postcondition).
+    - it names no room (the frozen spec's stub) (slip, planned):
+      rejected at `decide_notification` (postcondition).
+    - it names a room whose name is empty (slip, planned): rejected at
+      `decide_notification` (postcondition).
+    - the room is named from `sender` up only (misreading, planned):
+      rejected at `decide_notification` (postcondition),
+      `lemma_nt22_the_rooms_name` (postcondition). The failed clause:
+      the statement of `lemma_nt22_the_rooms_name`, at
+      `spec_notification(ev, s, already).room is Some <==> ev.room_name.len() > 0 && s.show_room`;
+      and the contract of `decide_notification`, at
+      `answer matches NotifyAnswer::Show(shown) ==> { ...`.
+  - NT-23:
+    - with nothing to read, the text of an encrypted room is not shown
+      (default off) (misreading, own): rejected at
+      `lemma_nt12_a_setting_as_read` (postcondition),
+      `lemma_nt23_the_two_settings_as_read` (postcondition),
+      `settings_as_read` (postcondition). The failed clause: the
+      statement of `lemma_nt12_a_setting_as_read`, at
+      `reads.enabled is Absent && reads.content is Absent && reads.images is Absent`;
+      and the contract of `settings_as_read`, at
+      `r matches Some(read) ==> { &&& (reads.enabled is Absent ==> read.settings.enabled) ...`.
+    - a failed read takes the registered default (misreading, own):
+      rejected at `lemma_nt12_a_setting_as_read` (postcondition),
+      `lemma_nt20_the_mute_as_read` (postcondition),
+      `lemma_nt23_the_two_settings_as_read` (postcondition),
+      `muted_as_read` (postcondition), `settings_as_read`
+      (postcondition). The failed clause: the statement of
+      `lemma_nt20_the_mute_as_read`, at
+      `spec_read(Read::<bool>::Failed, false) == None::<bool>`; and the
+      contract of `settings_as_read`, at
+      `r is None <==> reads.enabled is Failed || reads.content is Failed || reads.images is Failed`.
+    - with nothing to read, the room is named (default on) (misreading,
+      own): rejected at `lemma_nt12_a_setting_as_read` (postcondition),
+      `lemma_nt23_the_two_settings_as_read` (postcondition),
+      `settings_as_read` (postcondition). The failed clause: the
+      statement of `lemma_nt12_a_setting_as_read`, at
+      `reads.enabled is Absent && reads.content is Absent && reads.images is Absent`;
+      and the contract of `settings_as_read`, at
+      `r matches Some(read) ==> { &&& (reads.enabled is Absent ==> read.settings.enabled) ...`.
+    - the two reads are swapped (slip, own): rejected at
+      `settings_as_read` (postcondition).
+    - an absent `notifications.show_room` is taken as on (slip,
+      planned): rejected at `settings_as_read` (postcondition).
+    - the defaults are given for a failed read (slip, planned): rejected
+      at `read_or` (postcondition).
+  - NT-24:
+    - the room's name is joined to the labels as one more label, by a
+      comma and a space (misreading, own): rejected at
+      `lemma_nt24_the_title_with_a_room` (postcondition). The failed
+      clause: the statement of `lemma_nt24_the_title_with_a_room`, at
+      `labels.len() > 0 ==> spec_title(labels, Some(name)) == spec_joined(labels) + ": "@ + name`.
+    - behind the labels stands a colon and no space (misreading, own):
+      rejected at `lemma_nt24_the_title_with_a_room` (postcondition).
+      The failed clause: the statement of
+      `lemma_nt24_the_title_with_a_room`, at
+      `labels.len() > 0 ==> spec_title(labels, Some(name)) == spec_joined(labels) + ": "@ + name`.
+    - the colon is written before a room that stands alone too (slip,
+      own): rejected at `posted_text` (postcondition).
+    - the title is the room alone, the labels dropped (misreading,
+      planned): rejected at `lemma_nt24_the_title_with_a_room`
+      (postcondition). The failed clause: the statement of
+      `lemma_nt24_the_title_with_a_room`, at
+      `labels.len() > 0 ==> spec_title(labels, Some(name)) == spec_joined(labels) + ": "@ + name`.
+  - LR-9:
+    - U+007F is no control byte: it does not end the span (misreading,
+      own): rejected at `lemma_lr9_spans_in_values` (precondition),
+      `lemma_lr9_what_an_opaque_span_is` (postcondition),
+      `lemma_lr9_where_an_opaque_span_ends` (assertion). The failed
+      clause: the statement of `lemma_lr9_what_an_opaque_span_is`, at
+      `opaque_span_ok(s, sigil) <==> 2 <= s.len() <= 255 && s[0] == sigil && forall|k: int|`.
+    - the span ends at a space only: a control byte is part of it
+      (misreading, own): rejected at `lemma_lr9_spans_in_values`
+      (precondition), `lemma_lr9_what_an_opaque_span_is`
+      (postcondition), `lemma_lr9_where_an_opaque_span_ends`
+      (assertion). The failed clause: the statement of
+      `lemma_lr9_what_an_opaque_span_is`, at
+      `opaque_span_ok(s, sigil) <==> 2 <= s.len() <= 255 && s[0] == sigil && forall|k: int|`.
+    - 255 bytes after the sigil, 256 in all (misreading, own): rejected
+      at `lemma_lr9_what_an_opaque_span_is` (postcondition),
+      `lemma_lr9_where_an_opaque_span_ends` (postcondition). The failed
+      clause: the statement of `lemma_lr9_what_an_opaque_span_is`, at
+      `opaque_span_ok(s, sigil) <==> 2 <= s.len() <= 255 && s[0] == sigil && forall|k: int|`.
+    - a sigil alone is a span (misreading, own): rejected at
+      `lemma_lr9_what_an_opaque_span_is` (postcondition),
+      `lemma_lr9_where_an_opaque_span_ends` (postcondition),
+      `lemma_no_span_at` (postcondition). The failed clause: the
+      statement of `lemma_lr9_what_an_opaque_span_is`, at
+      `opaque_span_ok(s, sigil) <==> 2 <= s.len() <= 255 && s[0] == sigil && forall|k: int|`.
+    - a space is part of the span (slip, own): rejected at
+      `longest_opaque` (invariant).
+    - the span is cut at 254 bytes (slip, own): rejected at
+      `longest_opaque` (assertion).
+    - at a `!` the room ID with a domain is the span also where the
+      opaque span is longer (slip, own): rejected at `longest_free`
+      (postcondition).
+    - it stops at NUL only (the frozen spec's stub) (slip, planned):
+      rejected at `longest_opaque` (invariant).
+    - it stops at a space and not at a tab or another control byte
+      (slip, planned): rejected at `longest_opaque` (invariant).
+    - it does not stop at `0x7F` (slip, planned): rejected at
+      `longest_opaque` (invariant).
+    - it stops at every byte from `0x80` up (slip, planned): rejected at
+      `longest_opaque` (assertion).
+    - at a `!` the opaque span is returned and no room ID with a domain
+      is looked for (slip, planned): rejected at `longest_free`
+      (postcondition).
+    - the cap is 256 bytes (slip, planned): rejected at `longest_opaque`
+      (invariant).
+    - the span ends at any byte that is not a letter, a digit or one of
+      a few signs (misreading, planned): rejected at
+      `lemma_lr9_spans_in_values` (assertion),
+      `lemma_lr9_what_an_opaque_span_is` (postcondition),
+      `lemma_lr9_where_an_opaque_span_ends` (precondition). The failed
+      clause: the statement of `lemma_lr9_what_an_opaque_span_is`, at
+      `opaque_span_ok(s, sigil) <==> 2 <= s.len() <= 255 && s[0] == sigil && forall|k: int|`.
+  - SL-12:
+    - `enter` on a menu with no selected entry accepts its first entry
+      (misreading, own): rejected at `enter_step` (postcondition),
+      `lemma_sl12_enter_accepts_the_selected_entry` (postcondition). The
+      failed clause: the statement of
+      `lemma_sl12_enter_accepts_the_selected_entry`, at
+      `spec_enter_step(EnterKey::Enter, Some(CompletionMenu { entries: 3, selected: None }))`;
+      and the contract of `enter_step`, at
+      `step is Accept <==> key is Enter && (menu matches Some(open) && (open.selected matches Some( ...`.
+    - a selection at the menu's number of entries still names an entry
+      (misreading, own): rejected at `enter_step` (postcondition),
+      `lemma_sl12_enter_accepts_the_selected_entry` (postcondition),
+      `lemma_sl13_every_other_press_sends` (postcondition). The failed
+      clause: the statement of
+      `lemma_sl12_enter_accepts_the_selected_entry`, at
+      `spec_enter_step(EnterKey::Enter, Some(CompletionMenu { entries: 3, selected: Some(3) }))`;
+      and the contract of `enter_step`, at
+      `step is Accept <==> key is Enter && (menu matches Some(open) && (open.selected matches Some( ...`.
+    - the entry accepted is the first, not the selected one (slip, own):
+      rejected at `enter_step` (postcondition).
+    - `entry <= open.entries` for `<` (slip, planned): rejected at
+      `enter_step` (postcondition).
+    - `enter` with no selected entry accepts entry 0 (slip, planned):
+      rejected at `enter_step` (postcondition).
+    - any selected place is accepted, held or not (misreading, planned):
+      rejected at `enter_step` (postcondition),
+      `lemma_sl12_enter_accepts_the_selected_entry` (postcondition),
+      `lemma_sl13_every_other_press_sends` (postcondition). The failed
+      clause: the statement of
+      `lemma_sl12_enter_accepts_the_selected_entry`, at
+      `spec_enter_step(EnterKey::Enter, Some(CompletionMenu { entries: 3, selected: Some(3) }))`;
+      and the contract of `enter_step`, at
+      `step is Accept <==> key is Enter && (menu matches Some(open) && (open.selected matches Some( ...`.
+    - the menu's places count from 1 (misreading, planned): rejected at
+      `enter_step` (postcondition),
+      `lemma_sl12_enter_accepts_the_selected_entry` (postcondition),
+      `lemma_sl13_every_other_press_sends` (postcondition). The failed
+      clause: the statement of
+      `lemma_sl12_enter_accepts_the_selected_entry`, at
+      `spec_enter_step(EnterKey::Enter, Some(CompletionMenu { entries: 3, selected: Some(0) }))`;
+      and the contract of `enter_step`, at
+      `step is Accept <==> key is Enter && (menu matches Some(open) && (open.selected matches Some( ...`.
+  - SL-13:
+    - `secondary-enter` accepts a selected completion as `enter` does
+      (misreading, own): rejected at `enter_step` (postcondition),
+      `lemma_sl13_every_other_press_sends` (postcondition). The failed
+      clause: the statement of `lemma_sl13_every_other_press_sends`, at
+      `spec_enter_step(EnterKey::SecondaryEnter, menu) == EnterStep::Send`;
+      and the contract of `enter_step`, at
+      `step is Accept <==> key is Enter && (menu matches Some(open) && (open.selected matches Some( ...`.
+    - `enter` with a selection past the menu's end sends nothing: it
+      accepts (slip, own): rejected at `enter_step` (postcondition).
+    - `secondary-enter` accepts as `enter` does (slip, planned):
+      rejected at `enter_step` (postcondition).
+    - the two keys swapped (slip, planned): rejected at `enter_step`
+      (postcondition).
+  - TL-15:
+    - half a page is rounded up (misreading, own): rejected at
+      `lemma_tl15_a_page_is_the_rows_on_screen` (postcondition),
+      `lemma_tl16_paging_in_values` (postcondition), `page_stride`
+      (overflow). The failed clause: the statement of
+      `lemma_tl15_a_page_is_the_rows_on_screen`, at
+      `spec_page_rows(rows, Some(Screen { first, end })) == 4 || spec_page_rows( ...`.
+    - where the selection may rest on none of the rows on screen a page
+      is no row, and a paging key stays (misreading, own): rejected at
+      `lemma_tl15_a_page_is_the_rows_on_screen` (postcondition),
+      `lemma_tl16_only_rows_the_selection_may_rest_on_count`
+      (postcondition), `lemma_tl16_paging_in_values` (postcondition).
+      The failed clause: the statement of
+      `lemma_tl15_a_page_is_the_rows_on_screen`, at
+      `spec_page_rows(rows, Some(Screen { first, end })) >= 1`.
+    - half of a page of one row is no row (misreading, own): rejected at
+      `lemma_tl15_a_page_is_the_rows_on_screen` (postcondition),
+      `lemma_tl16_paging_in_values` (postcondition). The failed clause:
+      the statement of `lemma_tl15_a_page_is_the_rows_on_screen`, at
+      `spec_page_stride(rows, None, step) == 1`.
+    - with the rows on screen unknown a page is two rows (misreading,
+      own): rejected at `lemma_tl15_a_page_is_the_rows_on_screen`
+      (postcondition), `lemma_tl16_paging_in_values` (postcondition).
+      The failed clause: the statement of
+      `lemma_tl15_a_page_is_the_rows_on_screen`, at
+      `spec_page_rows(rows, None) == 1`.
+    - `ctrl-d` moves a whole page (slip, own): rejected at `page_stride`
+      (postcondition).
+    - a stride one too long (slip, planned): rejected at `page_stride`
+      (overflow and postcondition).
+    - a stride one too short (slip, planned): rejected at `page_stride`
+      (postcondition).
+    - half a page rounded up (slip, planned): rejected at `page_stride`
+      (postcondition).
+    - a page of an unknown screen taken as zero rows, so the key stays
+      (slip, planned): rejected at `page_stride` (postcondition).
+    - the mirror rows on screen counted, not those the selection may
+      rest on (slip, planned): rejected at `rests_between` (invariant).
+    - the range's `end` not clamped (slip, planned): rejected at
+      `rests_between` (invariant).
+    - a page is the mirror rows on screen (misreading, planned):
+      rejected at `lemma_tl15_a_page_is_the_rows_on_screen`
+      (postcondition),
+      `lemma_tl16_only_rows_the_selection_may_rest_on_count`
+      (postcondition). The failed clause: the statement of
+      `lemma_tl15_a_page_is_the_rows_on_screen`, at
+      `(forall|i: int| first <= i < end ==> !spec_rests(rows, i)) ==> spec_page_rows( ...`.
+  - TL-16:
+    - `Up` and `HalfUp` page down and `Down` and `HalfDown` up
+      (misreading, own): rejected at
+      `lemma_tl16_only_rows_the_selection_may_rest_on_count`
+      (postcondition), `lemma_tl16_paging_in_values` (postcondition),
+      `lemma_tl17_paging_beside_next_and_prev` (postcondition),
+      `lemma_tl18_from_no_selection_in_values` (postcondition),
+      `page_selection` (postcondition). The failed clause: the statement
+      of `lemma_tl18_from_no_selection_in_values`, at
+      `spec_page_move(rows, None, Some(Screen { first: 3, end: 7 }), PageMove::Down) == Some(3int)`;
+      and the contract of `page_selection`, at
+      `spec_selected_place(rows@, selected) matches Some(at) ==> (to matches Some(s) ==> ( ...`.
+    - every paging key goes up (slip, own): rejected at `page_selection`
+      (postcondition).
+    - a step down looks from the row itself, so the selection never
+      moves (slip, own): rejected at `rows_down` (invariant).
+    - `Up` walking down (slip, planned): rejected at `page_selection`
+      (postcondition).
+    - the walk stopping one row short of the newest row (slip, planned):
+      rejected at `rows_down` (assertion and overflow).
+    - a paging key wraps at the end (misreading, planned): rejected at
+      `lemma_tl16_only_rows_the_selection_may_rest_on_count`
+      (postcondition), `lemma_tl16_rows_down` (postcondition),
+      `lemma_tl16_rows_where_all_rest` (postcondition),
+      `lemma_tl17_paging_beside_next_and_prev` (postcondition),
+      `rows_down` (postcondition). The failed clause: the statement of
+      `lemma_tl16_only_rows_the_selection_may_rest_on_count`, at
+      `spec_page_move(rows, selected, Some(Screen { first: 0, end: 6 }), PageMove::Down) == Some( ...`.
+    - the stride counts places, not rows the selection may rest on
+      (misreading, planned): rejected at
+      `lemma_tl16_only_rows_the_selection_may_rest_on_count`
+      (postcondition), `lemma_tl16_rows_down` (postcondition),
+      `lemma_tl17_paging_beside_next_and_prev` (postcondition),
+      `rows_down` (invariant and postcondition). The failed clause: the
+      statement of
+      `lemma_tl16_only_rows_the_selection_may_rest_on_count`, at
+      `spec_page_move(rows, selected, Some(Screen { first: 0, end: 6 }), PageMove::Down) == Some( ...`.
+  - TL-17:
+    - with nothing selected a paging key selects nothing (misreading,
+      own): rejected at `lemma_tl17_paging_beside_next_and_prev`
+      (postcondition), `lemma_tl18_from_no_selection_in_values`
+      (postcondition), `page_selection` (postcondition). The failed
+      clause: the statement of `lemma_tl18_from_no_selection_in_values`,
+      at
+      `spec_page_move(rows, None, Some(Screen { first: 3, end: 7 }), PageMove::Down) == Some(3int)`;
+      and the contract of `page_selection`, at
+      `to is None <==> forall|i: int| 0 <= i < rows@.len() ==> !spec_rests(rows@, i)`.
+    - with nothing selected a key that pages down goes where `Prev` goes
+      (misreading, own): rejected at
+      `lemma_tl17_paging_beside_next_and_prev` (postcondition),
+      `lemma_tl18_from_no_selection_in_values` (postcondition),
+      `page_selection` (postcondition). The failed clause: the statement
+      of `lemma_tl18_from_no_selection_in_values`, at
+      `spec_page_move(rows, None, Some(Screen { first: 3, end: 7 }), PageMove::Down) == Some(3int)`;
+      and the contract of `page_selection`, at
+      `spec_selected_place(rows@, selected) is None ==> (to matches Some(s) ==> ((step is Down ...`.
+    - from no selection the rows on screen are not read (slip, own):
+      rejected at `page_selection` (postcondition).
+    - from no selection, a page walked from the newest row (slip,
+      planned): rejected at `page_selection` (postcondition).
+  - TL-18:
+    - a screen that holds no row to rest on: `Next` goes to the newest
+      row of the list, not to the nearest after the screen (misreading,
+      own): rejected at
+      `lemma_tl18_a_screen_of_rows_the_selection_may_not_rest_on`
+      (postcondition), `lemma_tl18_first_move` (postcondition),
+      `lemma_tl18_from_no_selection_in_values` (postcondition). The
+      failed clause: the statement of
+      `lemma_tl18_from_no_selection_in_values`, at
+      `spec_move(rows, None, Some(Screen { first: 0, end: 0 }), Move::Next) == Some(0int)`.
+    - with the rows on screen unknown both keys go to the oldest row
+      (misreading, own): rejected at `lemma_tl18_first_move`
+      (postcondition), `lemma_tl18_from_no_selection_in_values`
+      (postcondition), `lemma_tl5_a_move_goes_to_the_nearest_row`
+      (postcondition). The failed clause: the statement of
+      `lemma_tl5_a_move_goes_to_the_nearest_row`, at
+      `spec_selected_place(rows, selected) is None ==> spec_move(rows, selected, None, Move::Next)`.
+    - `Prev` with no row before the screen's end goes to the newest row
+      of the list, not the oldest (misreading, own): rejected at
+      `lemma_tl18_first_move` (postcondition),
+      `lemma_tl18_from_no_selection_in_values` (postcondition). The
+      failed clause: the statement of
+      `lemma_tl18_from_no_selection_in_values`, at
+      `spec_move(rows, None, Some(Screen { first: 0, end: 0 }), Move::Prev) == Some(0int)`.
+    - `Prev` goes to the oldest row on screen, as `Next` does
+      (misreading, own): rejected at
+      `lemma_tl18_a_screen_of_rows_the_selection_may_not_rest_on`
+      (postcondition), `lemma_tl18_first_move` (postcondition),
+      `lemma_tl18_from_no_selection_in_values` (postcondition). The
+      failed clause: the statement of
+      `lemma_tl18_from_no_selection_in_values`, at
+      `spec_move(rows, None, Some(Screen { first: 3, end: 7 }), Move::Prev) == Some(6int)`.
+    - `Next` looks from the screen's end, not its first row (slip, own):
+      rejected at `first_move` (postcondition).
+    - `Prev` searching before `first` (slip, planned): rejected at
+      `first_move` (postcondition).
+    - the range's `end` not clamped to the list (slip, planned):
+      rejected at `first_move` (postcondition).
+    - `Next` falling back to the oldest row and `Prev` to the newest
+      (slip, planned): rejected at `first_move` (postcondition).
+    - `j` selects the newest row on screen and `k` the oldest (the keys
+      swapped) (misreading, planned): rejected at
+      `lemma_tl18_a_screen_of_rows_the_selection_may_not_rest_on`
+      (postcondition), `lemma_tl18_first_move` (postcondition),
+      `lemma_tl18_from_no_selection_in_values` (postcondition). The
+      failed clause: the statement of
+      `lemma_tl18_from_no_selection_in_values`, at
+      `spec_move(rows, None, Some(Screen { first: 3, end: 7 }), Move::Next) == Some(3int)`.
+    - the oldest row on screen is its first mirror row, whether or not
+      the selection may rest on it (misreading, planned): rejected at
+      `lemma_tl18_a_screen_of_rows_the_selection_may_not_rest_on`
+      (postcondition), `lemma_tl18_first_move` (postcondition). The
+      failed clause: the statement of
+      `lemma_tl18_a_screen_of_rows_the_selection_may_not_rest_on`, at
+      `spec_move(rows, None, Some(Screen { first: 1, end: 2 }), Move::Next) == Some(2int)`.
+    - with no selection `j` still goes to the newest row of the list
+      (the rule of 2026-12-07) (misreading, planned): rejected at
+      `lemma_tl18_a_screen_of_rows_the_selection_may_not_rest_on`
+      (postcondition), `lemma_tl18_first_move` (postcondition),
+      `lemma_tl18_from_no_selection_in_values` (postcondition). The
+      failed clause: the statement of
+      `lemma_tl18_from_no_selection_in_values`, at
+      `spec_move(rows, None, Some(Screen { first: 3, end: 7 }), Move::Next) == Some(3int)`.
+  - TL-19:
+    - the shell steps again after a failed page too (misreading, own):
+      rejected at `answered` (postcondition),
+      `lemma_tl19_a_loaded_page_steps_again` (postcondition). The failed
+      clause: the statement of `lemma_tl19_a_loaded_page_steps_again`,
+      at
+      `spec_steps_again(watch, outcome) <==> watch.outstanding && !(outcome is Failed)`;
+      and the contract of `answered`, at
+      `again <==> old(self)@.outstanding && !(outcome is Failed)`.
+    - an answer to a request the list has since been replaced under is
+      one nobody waits for: no step (misreading, own): rejected at
+      `answered` (postcondition), `lemma_tl19_a_loaded_page_steps_again`
+      (postcondition). The failed clause: the statement of
+      `lemma_tl19_a_loaded_page_steps_again`, at
+      `spec_steps_again(watch, outcome) <==> watch.outstanding && !(outcome is Failed)`;
+      and the contract of `answered`, at
+      `again <==> old(self)@.outstanding && !(outcome is Failed)`.
+    - a loaded page that reached the start steps no more (misreading,
+      own): rejected at `answered` (postcondition),
+      `lemma_tl19_a_loaded_page_steps_again` (postcondition). The failed
+      clause: the statement of `lemma_tl19_a_loaded_page_steps_again`,
+      at
+      `spec_steps_again(watch, outcome) <==> watch.outstanding && !(outcome is Failed)`;
+      and the contract of `answered`, at
+      `again <==> old(self)@.outstanding && !(outcome is Failed)`.
+    - the answer is read after the request was cleared, so it never
+      steps (slip, own): rejected at `answered` (postcondition).
+    - `again` true after a failed page (slip, planned): rejected at
+      `answered` (postcondition).
+    - `again` true with nothing outstanding (slip, planned): rejected at
+      `answered` (postcondition).
+    - `again` false when the start was reached (slip, planned): rejected
+      at `answered` (postcondition).
+    - an answer nobody waits for steps too (misreading, planned):
+      rejected at `answered` (postcondition),
+      `lemma_tl19_a_loaded_page_steps_again` (postcondition). The failed
+      clause: the statement of `lemma_tl19_a_loaded_page_steps_again`,
+      at
+      `spec_steps_again(watch, outcome) <==> watch.outstanding && !(outcome is Failed)`;
+      and the contract of `answered`, at
+      `again <==> old(self)@.outstanding && !(outcome is Failed)`.
+  - KS-41:
+    - only the value `ask` asks: a failed read and an unread setting go
+      ahead (misreading, own): rejected at `asks_first` (postcondition),
+      `lemma_ks41_cases` (postcondition),
+      `lemma_ks41_the_setting_only_takes_asking_away` (postcondition).
+      The failed clause: the statement of
+      `lemma_ks41_the_setting_only_takes_asking_away`, at
+      `spec_asks_first(action, row, confirm) <==> spec_needs_confirmation(action, row) && confirm`;
+      and the contract of `asks_first`, at
+      `r <==> row is Pooled && (action is Reply || action is Quote || action is React ...`.
+    - a setting nothing has been read for does not ask (misreading,
+      own): rejected at `asks_first` (postcondition), `lemma_ks41_cases`
+      (postcondition), `lemma_ks41_the_setting_only_takes_asking_away`
+      (postcondition). The failed clause: the statement of
+      `lemma_ks41_the_setting_only_takes_asking_away`, at
+      `spec_asks_first(action, row, confirm) <==> spec_needs_confirmation(action, row) && confirm`;
+      and the contract of `asks_first`, at
+      `r <==> row is Pooled && (action is Reply || action is Quote || action is React ...`.
+    - under `allow` a report of a pooled row still asks (misreading,
+      own): rejected at `asks_first` (postcondition), `lemma_ks41_cases`
+      (postcondition), `lemma_ks41_the_setting_only_takes_asking_away`
+      (postcondition). The failed clause: the statement of
+      `lemma_ks41_the_setting_only_takes_asking_away`, at
+      `spec_asks_first(action, row, confirm) <==> spec_needs_confirmation(action, row) && confirm`;
+      and the contract of `asks_first`, at
+      `r <==> row is Pooled && (action is Reply || action is Quote || action is React ...`.
+    - the setting is read the wrong way round (slip, own): rejected at
+      `asks_first` (postcondition).
+    - it never asks (slip, planned): rejected at `asks_first`
+      (postcondition).
+    - it answers `needs_confirmation(action, row)` and does not read the
+      setting (slip, planned): rejected at `asks_first` (postcondition).
+    - a failed read does not ask (slip, planned): rejected at
+      `asks_first` (postcondition).
+    - an unread setting does not ask (slip, planned): rejected at
+      `asks_first` (postcondition).
+    - under `allow` an unpin or a report still asks (slip, planned):
+      rejected at `asks_first` (postcondition).
+    - under `allow` a row of the account's own asks (slip, planned):
+      rejected at `asks_first` (postcondition).
+    - `allow` and `ask` the other way round (misreading, planned):
+      rejected at `asks_first` (postcondition), `lemma_ks41_cases`
+      (postcondition), `lemma_ks41_the_setting_only_takes_asking_away`
+      (postcondition). The failed clause: the statement of
+      `lemma_ks41_the_setting_only_takes_asking_away`, at
+      `spec_asks_first(action, row, confirm) <==> spec_needs_confirmation(action, row) && confirm`;
+      and the contract of `asks_first`, at
+      `r <==> row is Pooled && (action is Reply || action is Quote || action is React ...`.
+    - `allow` covers the actions D46 and D56 name and not the unpin and
+      the report (misreading, planned): rejected at `asks_first`
+      (postcondition), `lemma_ks41_cases` (postcondition),
+      `lemma_ks41_the_setting_only_takes_asking_away` (postcondition).
+      The failed clause: the statement of
+      `lemma_ks41_the_setting_only_takes_asking_away`, at
+      `spec_asks_first(action, row, confirm) <==> spec_needs_confirmation(action, row) && confirm`;
+      and the contract of `asks_first`, at
+      `r <==> row is Pooled && (action is Reply || action is Quote || action is React ...`.
+    - `allow` makes an own row ask (misreading, planned): rejected at
+      `asks_first` (postcondition), `lemma_ks41_cases` (postcondition),
+      `lemma_ks41_the_setting_only_takes_asking_away` (postcondition).
+      The failed clause: the statement of
+      `lemma_ks41_the_setting_only_takes_asking_away`, at
+      `spec_asks_first(action, row, confirm) <==> spec_needs_confirmation(action, row) && confirm`;
+      and the contract of `asks_first`, at
+      `r <==> row is Pooled && (action is Reply || action is Quote || action is React ...`.
+    - it always asks (the frozen spec's stub) (slip, planned): rejected
+      at `asks_first` (postcondition).
+  - RL-21:
+    - the report need not be of the asked account (misreading, own):
+      rejected at `lemma_rl21_cases` (postcondition), `parent_offered`
+      (postcondition). The failed clause: the statement of
+      `lemma_rl21_cases`, at one of its cases in values; and the
+      contract of `parent_offered`, at
+      `offered <==> (in_child matches Some(facts) && facts.account == account && facts.joined && (( ...`.
+    - with no report of the child room the option is offered
+      (misreading, own): rejected at `lemma_rl21_cases` (postcondition),
+      `parent_offered` (postcondition). The failed clause: the statement
+      of `lemma_rl21_cases`, at one of its cases in values; and the
+      contract of `parent_offered`, at
+      `offered <==> (in_child matches Some(facts) && facts.account == account && facts.joined && (( ...`.
+    - the account's power in the child room is not asked (slip, own):
+      rejected at `parent_offered` (postcondition).
+    - `true` with no report (slip, planned): rejected at
+      `parent_offered` (postcondition).
+    - it does not compare the report's account (slip, planned): rejected
+      at `parent_offered` (postcondition).
+    - it compares the level strictly (slip, planned): rejected at
+      `parent_offered` (postcondition).
+    - it drops `joined` (slip, planned): rejected at `parent_offered`
+      (postcondition).
+  - RL-22:
+    - the parent's refusal comes before the space's (misreading, own):
+      rejected at `lemma_rl22_the_add_agrees_with_the_offers`
+      (postcondition), `space_add_permit` (postcondition). The failed
+      clause: the statement of
+      `lemma_rl22_the_add_agrees_with_the_offers`, at one of its cases
+      in values; and the contract of `space_add_permit`, at
+      `r matches Err(AddRefusal::Space) <==> !spec_edit_allowed(candidates@, account)`.
+    - where the parent is asked for and not offered the add goes ahead
+      without it (misreading, own): rejected at
+      `lemma_rl22_the_add_agrees_with_the_offers` (postcondition),
+      `space_add_permit` (postcondition). The failed clause: the
+      statement of `lemma_rl22_the_add_agrees_with_the_offers`, at one
+      of its cases in values; and the contract of `space_add_permit`, at
+      `r is Ok <==> spec_edit_allowed(candidates@, account) && (ask is ChildOnly ...`.
+    - the permit names the parent whenever it is offered, asked for or
+      not (misreading, own): rejected at
+      `lemma_rl22_the_add_agrees_with_the_offers` (postcondition),
+      `space_add_permit` (postcondition). The failed clause: the
+      statement of `lemma_rl22_the_add_agrees_with_the_offers`, at one
+      of its cases in values; and the contract of `space_add_permit`, at
+      `r matches Ok(permit) ==> { &&& permit@.account == account ...`.
+    - the permit names the space where the child room goes (slip, own):
+      rejected at `space_add_permit` (postcondition).
+    - it names the parent whenever it is allowed, asked or not (slip,
+      planned): rejected at `space_add_permit` (postcondition).
+    - it never names the parent (slip, planned): rejected at
+      `space_add_permit` (postcondition).
+    - it answers `Parent` before it checks the space (slip, planned):
+      rejected at `space_add_permit` (postcondition).
+    - with the option it checks the space alone (slip, planned):
+      rejected at `space_add_permit` (constructed value may fail to meet
+      its declared type invaria).
+    - the parent is decided from the account's level in the space
+      (misreading, planned): rejected at
+      `lemma_rl22_the_add_agrees_with_the_offers` (postcondition),
+      `space_add_permit` (constructed value may fail to meet its
+      declared type invaria). The failed clause: the statement of
+      `lemma_rl22_the_add_agrees_with_the_offers`, at one of its cases
+      in values.
+  - PL-26:
+    - sync running again after any stop is a return (misreading, own):
+      rejected at `lemma_pl26_a_return_gives_a_wait` (postcondition),
+      `sync_returned` (postcondition). The failed clause: the statement
+      of `lemma_pl26_a_return_gives_a_wait`, at
+      `!spec_sync_returned(SyncPhase::Error, SyncPhase::Syncing)`; and
+      the contract of `sync_returned`, at
+      `returned <==> now is Syncing && last is Offline`.
+    - a return gives a wait only to a poll whose back-fill stands failed
+      (misreading, own): rejected at `lemma_pl26_a_return_gives_a_wait`
+      (postcondition), `returned` (postcondition). The failed clause:
+      the statement of `lemma_pl26_a_return_gives_a_wait`, at
+      `spec_backfill_returned(watch, seed) is Some <==> watch.standing is Loading`;
+      and the contract of `returned`, at
+      `wait is Some <==> !(self@.standing is Complete)`.
+    - the wait is from one second to thirty, never none (misreading,
+      own): rejected at `lemma_pl26_a_return_gives_a_wait`
+      (postcondition), `returned` (postcondition). The failed clause:
+      the statement of `lemma_pl26_a_return_gives_a_wait`, at
+      `spec_backfill_returned(watch, seed) matches Some(w) ==> w.run == watch.run && w.secs`;
+      and the contract of `returned`, at
+      `wait matches Some(w) ==> w.run == self@.run && w.secs <= BACKFILL_FIRST_WAIT_SECS`.
+    - the wait carries no number (slip, own): rejected at `returned`
+      (postcondition).
+    - the two states are read the wrong way round (slip, own): rejected
+      at `sync_returned` (postcondition).
+    - also `true` after `Error` (slip, planned): rejected at
+      `sync_returned` (postcondition).
+    - `true` at a first start (slip, planned): rejected at
+      `sync_returned` (postcondition).
+    - a complete poll is given a wait (slip, planned): rejected at
+      `returned` (postcondition).
+    - a loading poll is given none (slip, planned): rejected at
+      `returned` (postcondition).
+    - the wait is between 30 and 60 seconds (slip, planned): rejected at
+      `returned` (postcondition).
+    - the wait carries the count of failures (slip, planned): rejected
+      at `returned` (postcondition).
+    - a return asks at once, with no wait (written as a wait of no
+      seconds) (misreading, planned): rejected at
+      `lemma_pl26_a_return_gives_a_wait` (postcondition), `returned`
+      (postcondition). The failed clause: the statement of
+      `lemma_pl26_a_return_gives_a_wait`, at
+      `spec_backfill_returned(watch, seed) matches Some(w) ==> w.run == watch.run && w.secs`;
+      and the contract of `returned`, at
+      `wait matches Some(w) ==> w.run == self@.run && w.secs <= BACKFILL_FIRST_WAIT_SECS`.
+    - any error counts as offline (misreading, planned): rejected at
+      `lemma_pl26_a_return_gives_a_wait` (postcondition),
+      `sync_returned` (postcondition). The failed clause: the statement
+      of `lemma_pl26_a_return_gives_a_wait`, at
+      `!spec_sync_returned(SyncPhase::Error, SyncPhase::Syncing)`; and
+      the contract of `sync_returned`, at
+      `returned <==> now is Syncing && last is Offline`.
+  - PL-27:
+    - a wait that is over asks whenever the poll is not complete, also
+      while a back-fill runs (misreading, own): rejected at `back_due`
+      (postcondition), `lemma_pl27_a_return_wait_asks_once`
+      (postcondition), `lemma_pl28_five_retries_and_one_a_return`
+      (postcondition). The failed clause: the statement of
+      `lemma_pl27_a_return_wait_asks_once`, at
+      `spec_backfill_back(watch, run, now) <==> watch.standing is Failed && watch.run == run`;
+      and the contract of `back_due`, at
+      `ask <==> old(self)@.standing is Failed && old(self)@.run == run && now is Syncing && run`.
+    - the wait asks whatever back-fill was asked for since it was given
+      (misreading, own): rejected at `back_due` (postcondition),
+      `lemma_pl27_a_return_wait_asks_once` (postcondition). The failed
+      clause: the statement of `lemma_pl27_a_return_wait_asks_once`, at
+      `spec_backfill_back(watch, run, now) <==> watch.standing is Failed && watch.run == run`;
+      and the contract of `back_due`, at
+      `ask <==> old(self)@.standing is Failed && old(self)@.run == run && now is Syncing && run`.
+    - the wait asks whether or not sync is running (misreading, own):
+      rejected at `back_due` (postcondition),
+      `lemma_pl27_a_return_wait_asks_once` (postcondition). The failed
+      clause: the statement of `lemma_pl27_a_return_wait_asks_once`, at
+      `spec_backfill_back(watch, run, now) <==> watch.standing is Failed && watch.run == run`;
+      and the contract of `back_due`, at
+      `ask <==> old(self)@.standing is Failed && old(self)@.run == run && now is Syncing && run`.
+    - an ask does not move the watch to the next number (slip, own):
+      rejected at `back_due` (postcondition).
+    - it does not compare the number (slip, planned): rejected at
+      `back_due` (postcondition).
+    - it asks while a back-fill is running (slip, planned): rejected at
+      `back_due` (postcondition).
+    - it asks while sync is not running (slip, planned): rejected at
+      `back_due` (postcondition).
+  - PL-28:
+    - in a run, a return's wait that asks leaves the watch as it was
+      (spec function only: PL-28 is lemmas over runs and has no exec
+      body of its own) (misreading, own): rejected at
+      `lemma_pl27_a_return_wait_asks_once` (postcondition),
+      `lemma_pl28_five_retries_and_one_a_return` (postcondition). The
+      failed clause: the statement of
+      `lemma_pl27_a_return_wait_asks_once`, at
+      `spec_backfill_back(watch, run, now) ==> spec_backfill_stepped( ...`.
+    - a return's ask clears the count of failures, so the failures'
+      waits start over (slip, own): rejected at `back_due`
+      (postcondition).
+    - a return resets the five retries (misreading, planned): rejected
+      at `back_due` (postcondition),
+      `lemma_pl27_a_return_wait_asks_once` (postcondition),
+      `lemma_walk_retries_follow_failures` (postcondition). The failed
+      clause: the statement of `lemma_pl27_a_return_wait_asks_once`, at
+      `spec_backfill_stepped(watch, step).failures >= watch.failures`;
+      and the contract of `back_due`, at
+      `final(self)@ == if ask { spec_backfill_asked(old(self)@) ...`.
+
+  Planned mutants that are one of the pass's own, change for change, and
+  were not run twice (the own mutant's line above is the result):
+
+  - CT-13: the state not read (the own slip on `login_kept`); "a removed
+    account still counts" and "found means that it syncs" (the two own
+    misreadings).
+  - CT-14: "the new account is the last one listed" and "the login is
+    made once the account is listed" (the two own misreadings).
+  - MB-8: "dropped means the first member is selected" and "nothing
+    selected selects the first member" (the two own misreadings).
+  - LT-47: the tab inserted at the active index, "a focused start panel
+    is replaced like any other" and "the profile is asked after the open
+    context is looked up" (own misreadings); the profile check left out
+    (LT-52's planned slip (1), the same change).
+  - LT-48 to LT-51: (1) (the own slip on `apply_layout`), (15) and (19)
+    (own misreadings).
+  - KV-13 to KV-16: no permit for the account's own user;
+    `permits(step, action)` whatever the party; "a list that could not
+    be read refuses everybody, the account's own user too".
+  - AT-20, AT-21, AT-23: "the short edge is rounded down", "a bound of 0
+    is no limit", "original quality still obeys the bound" and "an image
+    within the bound is enlarged to it".
+  - AT-32: (2), (5), (7) and (10).
+  - AT-24, AT-25: (4), (5), (10) and (13).
+  - AT-26 to AT-29: (11), (12), (14), (15), (16) and (19).
+  - DN-9 to DN-13: `Blank` answered before `TooLong`; "a confirmed name
+    is sent, empty or not"; "white space is the ASCII space"; "any
+    confirmation sends a flagged name".
+  - KT-20 to KT-22: "every chord with Command is reserved on macOS";
+    "only a binding's first keystroke counts" (KT-22 has no spec
+    function, so it is the own slip that tests the first keystroke
+    alone).
+  - EG-25 to EG-27: (11) and (12).
+  - NT-21 to NT-24: (1), (9), (10), (12) (the two own misreadings that
+    read the event's own context only, one for each setting) and (14)
+    (the two own misreadings of a default, one for each setting).
+  - LR-9: (7) and (10).
+  - SL-12, SL-13: the entry named is 0 whatever is selected; "`enter`
+    accepts the first entry when none is selected"; "`secondary-enter`
+    accepts too".
+  - TL-15 to TL-19: "half a page rounds up"; "a page of one halves to
+    nothing"; `Next` from no selection searching from the screen's
+    `end`; `again` computed after the state was updated; "a screen with
+    no row to rest on selects the newest row of the list"; "every answer
+    steps the watch"; "only a page that did not reach the start steps".
+    "An unknown screen pages by a fixed number of rows" was run with two
+    rows for the plan's ten.
+  - KS-41: (8). RL-21, RL-22: (9) and (10). PL-26 to PL-28: (10), (11)
+    and (14).
+
+  Planned mutants the pass did not run, each with its reason; they are
+  what the pass leaves, and [TODO.md](../TODO.md) keeps them:
+
+  - They need a second walk or a helper the module does not have, or
+    rewrite a spec function's recursion, and the pass ran a narrower
+    mutant of the same clause in their place or none: KT-19 (4) and (6)
+    (rows without the chain; rows as bands of a fixed height, which
+    needs a signed division in the body); AT-29 (17) (the cut keeps
+    everything from the first full stop); LT-48 (2) and (14); LT-49
+    (17); LT-50 (10), (11), (18) and (20); LR-9 (9) and (11); NT (5)
+    (the record's fixed flags); DN's "a name is trimmed before it is
+    judged and sent" and "the last entry that flags answered in place of
+    the first" (the walk is `check_typed`'s, DN-8's); TL-15's `newest`
+    answered as false at the last row (it is `rests_at`'s); TL-18's "the
+    screen read with a row selected".
+  - Of LT-47's sixteen, which the verus-prover ran on 2026-12-12 (all
+    rejected then): the slips "the start panel recorded as closed" and
+    "the focused panel's mark given to the new one", and the misreadings
+    "an open context is revealed, as LT-29 does", "the panel lands in
+    the centre's first group" and "the open clears the links of the
+    group it lands in". Each needs an operation the body does not call.
+  - The stubs of LT-49 (3) and LT-50 (8) were run for one of the four
+    functions each (`split_within`, `from_nested_within`), not for the
+    other three.
+  - Run in a narrower or a neighbouring form only: "from no selection a
+    page down pages from the newest row" as a misreading (its body was
+    run as a slip, and two own misreadings test the clause); "a bound
+    that could not be read is the default, 2048" (run as "is no limit");
+    `printscreen` beside `f11` in "a bare key can be reserved"; "the
+    wrong way round" beside "strictly" in RL-21 (3); "ASCII white space"
+    beside "the ASCII space" in DN-10.
+  - They cannot be written against the signatures as frozen, and are not
+    left: KS-41 (12) (the function is given no hidden or waiting row),
+    RL-21 (12) (the report carries no missing level), AT-25 (15) (it
+    changes AT-11's keep list, not a function of this component), MB-8's
+    "the neighbour by the old order is selected" (the list drawn before
+    is not an argument), and those the specifiers' plans already call
+    changes of the signature.
+
+- **Second check**: none of its own. The components' tests are in their
+  entries.
+
+- **Human help**: none.
+
+- **Unsupported features met**: `cargo verus verify` refuses a partial
+  selector, and Verus refuses `--verify-module` together with
+  `--no-cheating`. A focused run is therefore
+  `cargo verus focus -p kyubi-core -- --verify-module <module> ...`
+  without `--no-cheating`, over every module a run's mutants change.
+  That is enough to reject: an error of a function in a focused run is
+  an error of the same function in the gate. It is not enough to accept,
+  and no mutant had to be: none was accepted in a focused run.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the pass is a review of these specifications by
+  mutation, by an agent that wrote and proved none of them; no person
+  reviewed them here. It changed no spec and no proof.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: nothing. The planned mutants the pass did not run
+  are listed above with their reasons, and [TODO.md](../TODO.md) keeps
+  them.
+
+- **Notes**: how the runs were made, for the next pass.
+  - Several mutants share a run where they cannot be confused: at most
+    one misreading in a file, at most one slip in a function, no slip in
+    a file that a misreading of the run changes, and an error is
+    attributed by the file and function it falls in. No error fell
+    outside the files its run changed.
+  - What a rejection shows. A failed statement of a lemma shows that the
+    proof as written no longer proves it under the mutant, which is what
+    D77 asks of a mutant; it does not by itself show that the statement
+    is false of the mutant. Where the only failures were proof steps,
+    the pass therefore looked for an input (the 11 lines that name one).
+  - The first four runs were of the whole gate (four slips as a control,
+    then 27 misreadings). Every later run was focused, on all the
+    modules its mutants change at once, so the lemmas of each changed
+    module are checked in the same run.
+  - Two misreadings of modules whose statements read each other's spec
+    functions (`layout` and its submodules, `notify` and
+    `notify::report`) shared runs at first, so an error in one file
+    could have been the other file's misreading. The fourteen results
+    that this could touch (the four own misreadings of LT-47, whose file
+    reads the admission's spec functions, and ten own misreadings of
+    NT-21 to NT-24) were taken again in runs with one misreading of each
+    such group, and stood. The four misreadings of the admission and of
+    LT-50 and LT-51 that shared those first runs were not taken again:
+    their files read nothing of LT-47's. From then on the runs were
+    planned that way. Sixteen planned slips of the two groups had shared
+    a run with a misreading of a neighbouring file of their group; they
+    were taken again in runs without one, and stood.
+  - One focused run was stopped by the harness at its time limit while
+    Verus worked; the copy was reverted and its two mutants were run
+    again. Twenty mutants were first run with flags Verus refuses
+    (*Unsupported features met*) and run again. One planned misreading
+    of LT-47 did not build as the pass first wrote it (a type in the
+    spec function), and was corrected and run.
+  - Where the pass has not one misreading and one slip of its own for a
+    property. LT-48 and KT-22 have no spec function of their own, so the
+    pass's misreadings of them are changes to a body and are counted as
+    slips; LT-48's one planned misreading, (14), is among those left, so
+    LT-48 has no misreading in this pass. LT-51 has no exec body of its
+    own and no own slip (the planned one, on the pass over the panels,
+    was run). LT-49 and LT-52 have as own misreadings only the two of
+    the admission they share (listed under "LT-49 to LT-52") and, for
+    LT-52, the two of LT-47 that move the profile's refusal. The pass
+    wrote no further mutants of its own for these once it had read the
+    plans and the proofs: they would not have been independent.
+  - A misreading whose only failed statement is a clause of its own exec
+    contract is rejected by a literal clause, the second statement D77
+    asks for (the 4 above). The ones rejected only at a private helper,
+    a proof step or the body's assertion are the 11 whose lines give the
+    argument.
+  - The specifiers' plans were read only after the pass's own mutants
+    for all components were written, and its own were run first.
