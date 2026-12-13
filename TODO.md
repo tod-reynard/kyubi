@@ -1061,9 +1061,10 @@ What M6 built is under Done. What is left of the rules in
   - the gate's answer for the threads module in an event's room did not
     reach the notification task, which passed none to
     `thread_rules_apply`, so the account's answer stood in (NT-13).
-    Built 2026-12-13 (M6 task 8B; tests written, not yet run, CI runs
-    them): the threads module's hook sends each room resolution to the
-    actor (`ThreadCommand::RoomActive`), and its drop through the new
+    Built 2026-12-13 (M6 task 8B; both tests passed in CI run
+    49100167937, `ci/t8b-notify`, landed as `7ce852a1`): the threads
+    module's hook sends each room resolution to the actor
+    (`ThreadCommand::RoomActive`), and its drop through the new
     `AccountHooks::on_room_dropped`, which `FeatureState::keep_rooms`
     calls when no panel shows the room any more; `notify::ThreadsActive`
     keeps the answer per room, and the task passes it to
@@ -1078,8 +1079,8 @@ What M6 built is under Done. What is left of the rules in
     verus-specifier (inputs: the shown (account, room) pairs and each
     gate's watched, claimed and resolved rooms; wanted: exactly the
     rooms no shown panel holds are dropped, and the hook fires for
-    exactly those that had a resolution). Done once both tests pass in
-    CI and that rule is specified and proved.
+    exactly those that had a resolution). Done once that rule is
+    specified and proved.
 
   Moved on 2026-12-05 by run F7, each asked by its caller: where a space
   child's preview comes from
@@ -1415,13 +1416,13 @@ What M6 built is under Done. What is left of the rules in
     or `Failed`, and `gpui-pre`'s platform trait has
     `dismiss_system_notification` but reports no dismissal or expiry);
     nothing has been posted upstream;
-  - the timed do-not-disturb. Built 2026-12-13 (M6 task 8B; the test is
-    written, not yet run, CI runs it): an event after its end was
-    silenced until the timer's next tick (up to 10 s), because the
-    actors read the session toggle. Now the window's notifier passes the
-    core's `dnd_holds` as `do_not_disturb`, the loop serving the actors'
-    settings lookups (`kyubi/src/room_settings.rs`) ends a timed one
-    whose minutes are over before each lookup
+  - the timed do-not-disturb. Built 2026-12-13 (M6 task 8B; the test
+    passed in CI run 49100167937, landed as `7ce852a1`): an event after
+    its end was silenced until the timer's next tick (up to 10 s),
+    because the actors read the session toggle. Now the window's
+    notifier passes the core's `dnd_holds` as `do_not_disturb`, the loop
+    serving the actors' settings lookups (`kyubi/src/room_settings.rs`)
+    ends a timed one whose minutes are over before each lookup
     (`kyubi_ui::workspace::end_dnd_if_over`), and each window's status
     line says "Do not disturb: ended after N min". View test
     `a_timed_do_not_disturb_ends_before_a_lookup_and_says_so` (the serve
