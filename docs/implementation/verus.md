@@ -126,7 +126,10 @@ snippets are quoted from, so its examples apply as written.
 - An update follows [Updating Verus](../verification.md#updating-verus):
   its own pull request, one commit moving the toolchain, both `vstd`
   pins, both lockfiles, the CI release name and digests, and the pin
-  table.
+  table. A Rust bump also checks that cargo still honours the layout
+  opt-out `just verify-heavy` sets on Windows, or that the Verus release
+  reads the argument file
+  ([The rustc argument file on Windows](#the-rustc-argument-file-on-windows-2026-12-13)).
 - The development machine already has these tools
   ([AGENTS.md, The toolchain](../../AGENTS.md#the-toolchain)). Do not
   install other versions over them.
@@ -322,12 +325,14 @@ The island crates take the same gate form, `-p kyubi-settings` and
 or `kyubi-core` changed, D83), and `-p kyubi-matrix` and, with
 `--manifest-path tor/Cargo.toml`, `-p kyubi-tor` (in
 `just verify-heavy`, which only CI runs: those two check matrix-sdk's
-and arti's graphs under the Verus driver). To check an island's spec
-without its crate's graph, build a scratch crate outside the repository
-that depends on the libraries the island names and on `kyubi-core` or
-`kyubi-socks` by path, with the island's file and its trusted module
-copied in: the settings, media, timeline and Tor islands each ran that
-way in under three minutes cold (2026-12-07).
+and arti's graphs under the Verus driver; on Windows through cargo's
+layout opt-out, passing there since 2026-12-13:
+[The rustc argument file on Windows](#the-rustc-argument-file-on-windows-2026-12-13)).
+To check an island's spec without its crate's graph, build a scratch
+crate outside the repository that depends on the libraries the island
+names and on `kyubi-core` or `kyubi-socks` by path, with the island's
+file and its trusted module copied in: the settings, media, timeline and
+Tor islands each ran that way in under three minutes cold (2026-12-07).
 
 CI's `verus-verify` job runs the workspace form instead, quoted from the
 unchecked sketch in [verification.md, CI](../verification.md#ci):
@@ -1161,6 +1166,120 @@ DN-9 to DN-13 (M6 task 3A), at the pinned release and without
   apart, so the postcondition over `own_users` failed until the
   invariant said `own_users == Some(list)` (`key_verification::own`,
   `party`; the skill's gotcha on loop isolation).
+
+### The rustc argument file on Windows (2026-12-13)
+
+CI's first `just verify-heavy` on Windows (run 47910437402, job
+146946122807, 2026-12-07) stopped in `kyubi-matrix` with "Option
+'edition' given more than once" (TODO.md, "verify-heavy on Windows").
+Read on 2026-12-13 in the pinned sources, Verus at
+[`1ce6a59`](https://github.com/verus-lang/verus/tree/1ce6a59bd72713cf486a7660097fe5ac57519617/source/rust_verify/src),
+cargo at
+[`3acc79c0`](https://github.com/rust-lang/cargo/tree/3acc79c0c841844675bc53a605922dbfc441e750)
+(the submodule of Rust's `1.100.0` tag), and rustc at `1.100.0`, and
+reproduced on this machine:
+
+- **Cargo 1.100 passes one `-L dependency=` per dependency.** Its new
+  build-dir layout is always on since 1.100
+  (`src/workspace/features.rs`: "build.build-dir-new-layout is now
+  always enabled"). Each unit's output sits in
+  `target/<profile>/build/<crate>/<hash>/out`, with no
+  `target/<profile>/deps`, and `lib_search_paths` in
+  `src/compiler/mod.rs` adds a `-L dependency=` for each library reached
+  through the unit's dependencies (`dep_paths_for_args`). The command
+  cargo gave the driver for `kyubi-matrix` in that run was 39,171
+  characters, 33,057 of them in 403 such flags, past Windows' 32,767.
+- **Cargo then hands rustc an argument file.** When spawning fails with
+  `ERROR_FILENAME_EXCED_RANGE` (`E2BIG` on Unix), cargo runs the command
+  again as `<RUSTC_WRAPPER> <rustc> @<file>`, the file holding the
+  arguments one per line (`crates/cargo-util/src/process_builder.rs`,
+  `build_command_with_argfile`).
+- **The Verus driver looks at the arguments before rustc reads the
+  file.** `run` in `rust_verify/src/driver.rs` (line 263) appends
+  `--edition 2021` when no argument starts with `--edition`. The crate's
+  own `--edition=2024` is inside the file, which rustc expands
+  afterwards (`run_compiler` calls `args::arg_expand_all` in
+  `rustc_driver_impl`), so rustc sees two and stops. Upstream's `main`
+  had the same check on 2026-12-13 (line 280). Three other tests read
+  the raw arguments, the `-vV` query in `rust_verify/src/main.rs` and,
+  in `rust_verify/src/cargo_verus.rs`, cargo's `--crate-name ___` probe
+  and the `proc_macro2` cfgs; only a long command line goes into a file,
+  and those three are short. The other arguments the driver looks for
+  (`--VIA-CARGO` and its own options) come from cargo-verus's
+  environment variables and follow the file, so it sees them.
+- **Reproduced on a short command line.** Cargo's test switch
+  `__CARGO_TEST_FORCE_ARGFILE=1` sends every rustc command through a
+  file: `cargo verus verify -p kyubi-core` with it stopped at `vstd`
+  (edition 2021, a command of about 2,000 characters) with the same
+  error, after 37 s.
+- **Cargo's opt-out shortens the command line.**
+  `__CARGO_TEMPORARY_BUILD_DIR_NEW_LAYOUT_OPT_OUT=1` restores the old
+  layout: `target/<profile>/deps` and a single `-L dependency=` for it.
+  With it `kyubi-core`'s gate (`--no-cheating`, into a fresh target
+  directory) passed, 3987 verified and 0 errors in 8 min 1 s, and the
+  driver's command held one `-L dependency=`. `kyubi-settings`, which
+  imports `kyubi-core`'s `.vir`, passed the same way (0 verified and 0
+  errors, as its gate reads on the new layout, in 3 min 42 s): the
+  driver found the `.vir` beside its `.rmeta` in `deps/`. By the same
+  arithmetic `kyubi-matrix`'s would be about 6,200 characters (inferred;
+  not run). The variable is private and temporary (cargo's source calls
+  it a "Temporary opt out that is not part of the public interface"), so
+  it is known to hold for cargo 1.100 only, and a toolchain bump must
+  check it again.
+- **`just verify-heavy` uses the opt-out on Windows.** There it exports
+  the variable and builds `kyubi-matrix` into `target/verify-heavy` and
+  `kyubi-tor` into `tor/target/verify-heavy`, so the old layout never
+  shares a target directory with the new one, and CI's Windows verify
+  job runs it. Elsewhere the recipe is unchanged. CI's Windows verify
+  job first ran it on 2026-12-13 (run 49147685512, job 151187089699, on
+  `3de3174a`, a `ci/t15c-ci` push): `kyubi-matrix` and `kyubi-tor` each
+  read 0 verified and 0 errors, and the step passed in 7 min 13 s with
+  no argument-file error. The recipe does not trace its Windows branch;
+  the step checking `kyubi-core` and every other dependency again, as in
+  a new target directory, shows it ran.
+
+Not filed upstream: posting is the owner's decision. The report, ready
+to file at `verus-lang/verus`:
+
+```text
+Title: Driver adds a second --edition when cargo passes rustc arguments in an @argfile
+
+When a rustc command line is too long for the OS (32,767 characters on
+Windows), cargo retries it as `<RUSTC_WRAPPER> <rustc> @<argfile>`. The
+driver's `run` (source/rust_verify/src/driver.rs, line 263 at release
+0.2026.11.22.1ce6a59, line 280 on main) checks
+`rustc_args.iter().any(|a| a.starts_with("--edition"))` on the
+unexpanded arguments, finds none, and appends `--edition 2021`. rustc
+then expands the argfile, which holds the crate's own `--edition=...`,
+and stops with:
+
+    error: Option 'edition' given more than once
+
+Since cargo 1.100 such command lines are common: the stabilized
+build-dir layout passes one `-L dependency=...` per transitive
+dependency. Our crate with a few hundred dependencies (matrix-sdk) got a
+39,171-character command line, 403 `-L dependency=` flags among it.
+
+Reproduce, with any command line length, through cargo's test switch:
+
+    __CARGO_TEST_FORCE_ARGFILE=1 cargo verus verify
+
+With release 0.2026.11.22.1ce6a59 on x86_64-pc-windows-msvc (Rust
+1.100.0) this fails building vstd with the error above. Not tried on
+Linux, where cargo honours the same switch.
+
+Possible fix: expand @file arguments before inspecting them (rustc's
+`rustc_driver_impl::args::arg_expand_all` is public, and `run_compiler`
+applies it anyway), or add the default edition only after expansion.
+The `-vV` check in source/rust_verify/src/main.rs, and the
+`--crate-name ___` probe and the `proc_macro2` check in
+source/rust_verify/src/cargo_verus.rs, read the raw arguments the same
+way.
+
+Workaround: `__CARGO_TEMPORARY_BUILD_DIR_NEW_LAYOUT_OPT_OUT=1`, cargo
+1.100's private opt-out of the new layout, shortens the command line
+to one `-L dependency=`.
+```
 
 ## Limits and attributes
 

@@ -3542,19 +3542,21 @@ What M6 built is under Done. What is left of the rules in
       the same `<data>` refused, and `kyubi-ctl`'s liveness reads the
       lock.
 
-- [ ] verify-heavy on Windows. CI's first run of `just verify-heavy`
-      (2026-12-07, run 47910437402) checked kyubi-matrix's and
-      kyubi-tor's island crates under the Verus driver on Linux, and on
-      Windows stopped in kyubi-matrix with "Option 'edition' given more
-      than once". The rustc command cargo gave the driver there was
-      39,141 characters long, past Windows' 32,767-character limit, so
-      cargo would pass it through an `@` argument file; that the driver
-      then reads `--edition` twice is inferred, not read in its source.
-      CI's verify job runs `verify-heavy` on Linux only since then. Done
-      when the Windows job runs it too, through a Verus release that
-      handles the argument file or a shorter command line, or when the
-      limit is reported upstream and recorded in
-      docs/implementation/verus.md.
+- [ ] verify-heavy's Windows workaround rests on a private cargo
+      variable. `just verify-heavy` sets
+      `__CARGO_TEMPORARY_BUILD_DIR_NEW_LAYOUT_OPT_OUT=1` on Windows
+      (Done below, "verify-heavy on Windows"), which cargo's source
+      calls a "Temporary opt out that is not part of the public
+      interface"; it is known to hold for cargo 1.100 only, and a Rust
+      bump checks it again
+      ([verus.md, Pins](docs/implementation/verus.md#pins)). Verus's
+      driver on upstream `main` still adds a second `--edition` behind
+      an argument file (read 2026-12-13), and the report in
+      [verus.md](docs/implementation/verus.md#the-rustc-argument-file-on-windows-2026-12-13)
+      is not filed. The owner decides whether to file it, and whether
+      the recipe may keep depending on the variable, which would take a
+      D-record. Done when a pinned Verus release reads the argument file
+      and the recipe drops the variable, or when a D-record accepts it.
 
 - [ ] Find why `leak::direct_account_ignores_the_hostile_environment`
       failed once on Windows. Run 48982864250 (`ci/answers-d80`, a
@@ -8756,19 +8758,53 @@ choices as `D`-records.
   `a521fed3`, among others). Its Rust job scanned 333 of 333 files, and
   `a521fed3` holds 479 `.rs` files, 146 of them under the ignored paths.
   That is a check by count, since the tool status page's file list is
-  not served by the API; the SARIF of the three analyses names only
-  files under `src/`. The alerts in the ignored paths closed without the
-  deletion: each has one instance on master, under the workflow's
-  `analysis_key`, `fixed` at the workflow's first Rust analysis
-  (2026-12-07T12:25:50Z), and each was also dismissed as used in tests.
-  So deleting default setup's configuration, whose 45 analyses are still
-  listed on master, would close no alert; it is the owner's choice, made
-  in the web interface, and needs nothing from the repository. Alert 1
-  is closed: dismissed as a false positive by the owner on 2026-12-07
-  and fixed at 11:40:25Z that day, when `7d7d07c1` moved the read to
-  line 344, where alert 17 (the same rule) was dismissed as a false
-  positive too. Not part of this item: on 2026-12-13 alerts 18 to 20
-  (`rust/cleartext-logging` in `kyubi-ui`'s `src/contrast_tests.rs`,
-  open since 2026-12-07) and 21 (`rust/access-invalid-pointer` in
-  `kyubi-platform`'s `src/unix.rs`, open since 2026-12-13) were open on
-  master.
+  not served by the API; the latest analyses' SARIF names only files
+  under `src/`, though it names only files with results. The alerts in
+  the ignored paths closed without the deletion: each has one instance
+  on master, under the workflow's `analysis_key`, `fixed` at the
+  workflow's first Rust analysis (2026-12-07T12:25:50Z), and each was
+  also dismissed as used in tests. So deleting default setup's
+  configuration, whose 45 analyses are still listed on master, would
+  close no alert; it is the owner's choice, made in the web interface,
+  and needs nothing from the repository. Alert 1 is closed: dismissed as
+  a false positive by the owner on 2026-12-07 and fixed at 11:40:25Z
+  that day, when `7d7d07c1` moved the read to line 344, where alert 17
+  (the same rule) was dismissed as a false positive too. Not part of
+  this item: on 2026-12-13 alerts 18 to 20 (`rust/cleartext-logging` in
+  `kyubi-ui`'s `src/contrast_tests.rs`, open since 2026-12-07) and 21
+  (`rust/access-invalid-pointer` in `kyubi-platform`'s `src/unix.rs`,
+  open since 2026-12-13) were open on master.
+
+- [x] verify-heavy on Windows. CI's first run of `just verify-heavy`
+  (2026-12-07, run 47910437402) checked kyubi-matrix's and kyubi-tor's
+  island crates under the Verus driver on Linux, and on Windows stopped
+  in kyubi-matrix with "Option 'edition' given more than once". CI's
+  verify job ran `verify-heavy` on Linux only from then until
+  2026-12-13. The cause, read in the pinned sources and reproduced on
+  2026-12-13 (M6 task 15C;
+  [verus.md](docs/implementation/verus.md#the-rustc-argument-file-on-windows-2026-12-13)):
+  cargo 1.100's build-dir layout gives the driver one `-L dependency=`
+  per dependency, 39,171 characters for kyubi-matrix, past Windows'
+  32,767, so cargo passes the arguments in an `@` file; the driver adds
+  `--edition 2021` when no unexpanded argument starts with `--edition`,
+  and rustc then finds two. Cargo's private
+  `__CARGO_TEMPORARY_BUILD_DIR_NEW_LAYOUT_OPT_OUT=1` shortens the
+  command line (kyubi-core's gate passed with it locally). The upstream
+  report is written in verus.md and not filed: filing it is the owner's
+  decision. Done when the Windows job runs `verify-heavy` and passes,
+  through the shorter command line or a Verus release that reads the
+  argument file, or when the owner has filed the report and verus.md
+  records it. Built 2026-12-13 (M6 task 15C): `just verify-heavy` sets
+  the opt-out on Windows, building into target directories of its own,
+  and CI's Windows verify job runs it again.
+
+  Done 2026-12-13 (M6 task 15C): CI's Windows verify job first ran it on
+  2026-12-13 (run 49147685512, job 151187089699, on `3de3174a`, a
+  `ci/t15c-ci` push): `kyubi-matrix` and `kyubi-tor` each read 0
+  verified and 0 errors, and the step passed in 7 min 13 s with no
+  argument-file error. The recipe does not trace its Windows branch; the
+  step checking `kyubi-core` and every other dependency again, as in a
+  new target directory, shows it ran. The Linux job passed
+  `verify-heavy` in the same run. What stays open, the private variable
+  and the unfiled upstream report, is the item "verify-heavy's Windows
+  workaround rests on a private cargo variable" above.
