@@ -8,13 +8,19 @@
 
 #[path = "../attachment.rs"]
 mod attachment;
+#[path = "../cleaned.rs"]
+mod cleaned;
 #[path = "../corpus.rs"]
 mod corpus;
 #[path = "../ffmpeg.rs"]
 mod ffmpeg;
+#[path = "../found.rs"]
+mod found;
 #[path = "../pipeline.rs"]
 mod pipeline;
 #[path = "../processing.rs"]
 mod processing;
+#[path = "../reencode.rs"]
+mod reencode;
 #[path = "../saved.rs"]
 mod saved;

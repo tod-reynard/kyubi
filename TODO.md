@@ -1830,17 +1830,33 @@ What M6 built is under Done. What is left of the rules in
       and (2): the pixels judged are those written after the resize, so
       even a pixel of alpha 0 can be averaged away by the scaling.
 
-      Open, by neither Verus role
-      ([D77](docs/architecture.md#decision-records)): the independent
-      test in `kyubi-media`, its expected values written from
-      [privacy-and-security.md](docs/privacy-and-security.md#images) and
-      this item and not from the specification functions: every width
-      and height up to 40 under every bound up to 40, read and not, with
-      and without original quality, against the quotient worked out in
-      exact fractions, and the same for sides around 16,384 and around
-      the largest a side can be; the section's cases; both formats; and
-      through the real decoder and encoder, that the output has exactly
-      the size answered and the format answered. For D85 (2026-12-13),
+      Written by neither Verus role
+      ([D77](docs/architecture.md#decision-records)), 2026-12-13 (plan
+      task 5T2), in `kyubi-media`'s `tests/reencode.rs`, the expected
+      values from step 5 and step 6 of
+      [privacy-and-security.md](docs/privacy-and-security.md#images),
+      D85 and this item, not from the specification functions:
+      `at20_at21_at23_every_size_up_to_40_against_exact_fractions`
+      (every width and height from 0 to 40 under every bound from 0 to
+      40 and an unread one, with and without original quality, the short
+      edge worked out as the whole number nearest the quotient by
+      comparing the distances of the two either side),
+      `at20_at21_at23_sides_around_16384_and_the_largest`,
+      `at20_at21_at23_the_designs_cases` and
+      `at32_both_formats_and_what_they_are_sent_as` (JPEG, sent as
+      `image.jpg`, without a transparent pixel; WebP, sent as
+      `image.webp`, with one; never `image/png`). All four pass on the
+      proved bodies (`cargo nextest run -p kyubi-media`, 2026-12-13) and
+      fail on the frozen stubs, read in commits 23408d9b and 2398408d:
+      `scaled_size` answered `Err(Empty)`, `image_encoding` `Jpeg` and
+      `encoded_as` a file of no type. An image without pixels is only
+      checked to be refused, since the design does not say which refusal
+      it gets.
+
+      Open, by neither Verus role (D77), with `kyubi-media`'s call of
+      the three functions, which waits on Q305 and Q306: through the
+      real decoder and encoder, that the output has exactly the size
+      answered and the format answered. For D85 (2026-12-13),
       written from step 6 of the design and not from AT-32's functions:
       a PNG, a still GIF and a WebP stored with an alpha channel and no
       transparent pixel come out as JPEG and are sent as `image.jpg`;
@@ -2543,11 +2559,34 @@ What M6 built is under Done. What is left of the rules in
       of at most 16), while the seven extensions and that the name is
       cleaned at all rest on the owner's answer. `kyubi-media`'s
       `tests/saved.rs` holds the old rule's cases, none of which has a
-      character the cleaning changes. Open, by neither Verus role
-      (D77): the test that does not come from the specification, as the
-      row in
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
-      names it.
+      character the cleaning changes. Written by neither Verus role
+      (D77), 2026-12-13 (plan task 5T2), in `kyubi-media`'s
+      `tests/cleaned.rs`, from the design, the owner's answer to Q162
+      and Microsoft's page on naming files:
+      `at26_the_seven_added_extensions_are_interpreted` (each of the
+      seven in three spellings, behind dots and spaces, gets `.bin`
+      under a type without an entry),
+      `at27_separators_and_control_characters_are_replaced` (both
+      separators, every C0 control character, DEL, the C1 controls and
+      offered paths: none reaches the answer, nothing else is taken
+      away, and the answer is no shorter),
+      `at27_overrides_and_isolates_are_removed` (exact answers),
+      `at28_reserved_device_names_are_changed` (`CON`, `PRN`, `AUX`,
+      `NUL`, `COM1` to `COM9` and `LPT1` to `LPT9` in three spellings,
+      bare and with one extension; names that only look like one
+      unchanged), `at29_long_names_are_cut_keeping_their_extension`
+      (names of 239 to 300 bytes of one-, two- and four-byte characters:
+      at most 255 bytes, the extension kept, the stem cut from its end)
+      and, on Windows, `at27_at28_at29_each_answer_is_a_file_on_windows`
+      (every answer created as a file of exactly that name in a folder
+      of its own). All pass on the proved body (`cargo nextest run -p
+      kyubi-media`, 2026-12-13) and fail on the frozen spec's, read in
+      commit d380cbd8, which was the old rule with six extensions and no
+      cleaning. Left until Q296 is answered, so no case asks for them:
+      what a character is replaced by, the colon, the embeddings and the
+      marks, how a device name is changed, `COM0` and the superscript
+      digits, a device name before a second extension, and where a long
+      name is cut.
 
       Specified 2026-12-12 by the verus-specifier (plan task 4S2), for
       Q187: AT-24 and AT-25
@@ -2570,10 +2609,31 @@ What M6 built is under Done. What is left of the rules in
       that none passes after the end. Running the JPEG keep list over
       the re-encoder's JPEG rests on the owner's answer and on no
       reading; running a list over the re-encoder's other output (PNG,
-      or lossless WebP since D85) is not answered. Open, by neither Verus role (D77): the test that does
-      not come from the specification, as the row in
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
-      names it.
+      or lossless WebP since D85) is not answered. Written by neither
+      Verus role (D77), 2026-12-13 (plan task 5T2), in `kyubi-media`'s
+      `tests/found.rs`, from the design, the owner's answer to Q187 and
+      the JFIF header's layout:
+      `at24_at25_jfif_headers_as_real_encoders_write_them` (the header
+      `image`'s encoder writes is benign and its JPEG has no finding;
+      ffmpeg's corpus JPEG has its comment alone; the corpus's camera
+      and motion photos have their findings listed by hand, the video
+      after the end among them),
+      `at24_jfif_headers_and_other_segments_written_by_hand` (the JFIF
+      specification's header benign; one holding a thumbnail, JFXX,
+      EXIF, XMP, ICC, IPTC and a comment not),
+      `at25_every_list_of_up_to_five_parts` (every list of kept, dropped
+      and ending parts, with no part or one part before the end flagged
+      benign, against the rule written apart),
+      `at25_the_keep_lists_output_has_no_finding` (what `kept_places`
+      names of each such list has none) and
+      `at25_png_webp_and_gif_files_of_known_parts`. All pass on the
+      proved bodies (`cargo nextest run -p kyubi-media`, 2026-12-13) and
+      fail on the frozen stubs, read in commit d380cbd8: `jpeg_benign`
+      answered `false` and `found_places` nothing. Left until Q297 is
+      answered: a JFIF header of another version or density than those,
+      a second benign header in one file, and one after the end. A
+      camera's own JFIF header is not in the corpus (its camera photo
+      carries ffmpeg's).
 
 - [ ] The owner's answer to Q146 in the core and the shell
       ([D81](docs/architecture.md#decision-records)). Spec change for
