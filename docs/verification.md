@@ -6212,36 +6212,46 @@ five minutes behind this machine still has its new events held back, and
 the backlog of the last five minutes before a session's start notifies
 on login, which D69 accepts. For NT-11 and NT-12: that the actor reports
 the encryption state its client holds, a missing or malformed value as a
-failed read, and no settings route as nothing to read. For NT-13: the
-gate's answer for the room, which the actor does not have and so never
-passes. For NT-15: that the window gives the label of each named account
-in the order named, and posts the two strings unchanged. For NT-5 and
-NT-18: that the counts given are each room's unread highlights. The
-window passes the count the account's own client keeps from its read
-receipts (matrix-sdk's `num_unread_mentions`), which covers encrypted
-rooms, and not the server's `highlight_count`, which cannot see a
-mention inside an encrypted event. Which of the two the shell reads is
-where the number comes from, not a decision over it, and no function
-takes it; whether the room list sends a room again when only its count
-changes was inferred from matrix-sdk-ui, not tested. For NT-17 (no shell
-code calls it yet): that the shell keeps the time a "do not disturb" was
-set from a clock that never runs backwards, asks at the same clock, and
-passes the answer as `do_not_disturb`. For NT-19: that `kyubi` passes
-whether its automation endpoint started, that `kyubi-ui` keeps what was
-chosen and asks `delivery_of` before each post, and that nothing reaches
-GPUI's `show_system_notification` by another way. For NT-20: that the
-actor and the window pass what reading the setting gave. The actor
-reports a lookup that nothing serves, and a missing or malformed value,
-as a failed read, and no settings route as nothing to read; the window
-reads the setting at account scope with each account's marker and
-reports any failure as a failed read. For NT-21 to NT-24, none of which
-the shell does yet ([TODO.md](../TODO.md)): that the actor reads
-`notifications.show_encrypted_text` and `notifications.show_room` for
-the event's (account, room) and passes what each read gave, where today
-it passes both as nothing to read; that it passes the room's name as its
-client holds it, where the notifier passes an empty one today; that the
-shell keeps each returned record whole, the two new flags with it; and
-that the window posts the title as `posted_text` gives it.
+failed read, and no settings route as nothing to read. For NT-13: that
+the actor passes the gate's answer for the event's room as the threads
+module's hook last sent it (`ThreadCommand::RoomActive`), which the gate
+holds only while a panel shows the room, none once the gate dropped it
+(`on_room_dropped`), and the account's answer beside it. For NT-15: that
+the window gives the label of each named account in the order named, and
+posts the two strings unchanged. For NT-5 and NT-18: that the counts
+given are each room's unread highlights. The window passes the count the
+account's own client keeps from its read receipts (matrix-sdk's
+`num_unread_mentions`), which covers encrypted rooms, and not the
+server's `highlight_count`, which cannot see a mention inside an
+encrypted event. Which of the two the shell reads is where the number
+comes from, not a decision over it, and no function takes it; whether
+the room list sends a room again when only its count changes was read in
+the source, not tested: matrix-sdk-ui 0.20.0's room list sends a `Set`
+for every room a `RoomInfoNotableUpdate` names
+(`merge_stream_and_receiver`), and matrix-sdk 0.20.0's event cache sends
+one with `READ_RECEIPT` when the counts it computes change (read
+2026-12-13). For NT-17: that the shell keeps the time a "do not disturb"
+was set from a clock that never runs backwards (GPUI's executor clock),
+asks at the same clock, and passes the answer as `do_not_disturb` (the
+window's notifier, since 2026-12-13). The actor reads "do not disturb"
+as the session toggle of `notifications.enabled`, which the loop serving
+its settings lookups ends before each lookup once the answer is no. For
+NT-19: that `kyubi` passes whether its automation endpoint started, that
+`kyubi-ui` keeps what was chosen and asks `delivery_of` before each
+post, and that nothing reaches GPUI's `show_system_notification` by
+another way. For NT-20: that the actor and the window pass what reading
+the setting gave. The actor reports a lookup that nothing serves, and a
+missing or malformed value, as a failed read, and no settings route as
+nothing to read; the window reads the setting at account scope with each
+account's marker and reports any failure as a failed read. For NT-21 to
+NT-24, none of which the shell does yet ([TODO.md](../TODO.md)): that
+the actor reads `notifications.show_encrypted_text` and
+`notifications.show_room` for the event's (account, room) and passes
+what each read gave, where today it passes both as nothing to read; that
+it passes the room's name as its client holds it, where the notifier
+passes an empty one today; that the shell keeps each returned record
+whole, the two new flags with it; and that the window posts the title as
+`posted_text` gives it.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 

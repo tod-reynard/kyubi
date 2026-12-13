@@ -30,7 +30,7 @@ use kyubi_feature_api::gate::{
     DestinationClass, EgressNeed, Gate, Maturity, RoomPredicate, ServerRequirement, SpecVersion,
     TransportNeeds,
 };
-use kyubi_feature_api::hooks::{ServiceCtx, ServiceFuture, ServiceSpec};
+use kyubi_feature_api::hooks::{AccountHooks, ServiceCtx, ServiceFuture, ServiceSpec};
 use kyubi_feature_api::keys::KeyBindingSpec;
 use kyubi_feature_api::render::{RenderCx, Rendered, RendererKey, RendererRegistry};
 use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, feature_flag};
@@ -63,6 +63,24 @@ static PINGS: AtomicUsize = AtomicUsize::new(0);
 
 /// How many rows the renderer drew.
 static DRAWN: AtomicUsize = AtomicUsize::new(0);
+
+/// The rooms whose resolutions the module's `on_room_dropped` heard were
+/// dropped, in order.
+static DROPPED: Mutex<Vec<RoomKey>> = Mutex::new(Vec::new());
+
+/// The module's account hook, which notes each dropped room.
+struct TestHooks;
+
+impl AccountHooks for TestHooks {
+    fn on_room_dropped(&self, _acct: &dyn AccountHandle, room: RoomKey, _cx: &mut App) {
+        DROPPED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(room);
+    }
+}
+
+static TEST_HOOKS: TestHooks = TestHooks;
 
 static EVENT_TYPES: [EventTypeSpec; 3] = [
     EventTypeSpec {
@@ -202,6 +220,10 @@ impl FeatureModule for TestModule {
 
     fn services(&self) -> &'static [ServiceSpec] {
         &SERVICES
+    }
+
+    fn account_hooks(&self) -> Option<&dyn AccountHooks> {
+        Some(&TEST_HOOKS)
     }
 }
 
@@ -833,7 +855,8 @@ fn rows_draw_through_the_chosen_renderer(cx: &mut TestAppContext) {
 /// Opening a room's timeline asks for it with the claim set of the
 /// modules active there and watches its facts; the facts that make the
 /// module active open it again with a new claim set; facts that change
-/// nothing do not; and closing its last panel stops the watch.
+/// nothing do not; and closing its last panel stops the watch and tells
+/// the module's hook that the room's resolutions are gone, once.
 #[gpui::test]
 fn the_timeline_is_opened_again_when_the_gate_changes(cx: &mut TestAppContext) {
     let dir = config("reopen", "{}");
@@ -869,9 +892,21 @@ fn the_timeline_is_opened_again_when_the_gate_changes(cx: &mut TestAppContext) {
         // The panel opens again: the same claim set, no second watch.
         state.open_timeline(0, &handle, RoomKey(4), cx);
         assert_eq!(account.take(), vec!["open_timeline"]);
-        state.keep_rooms(&[], &|_| Some(Arc::clone(&handle)));
+        let dropped = || {
+            DROPPED
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .iter()
+                .filter(|room| **room == RoomKey(4))
+                .count()
+        };
+        let before = dropped();
+        state.keep_rooms(&[], &|_| Some(Arc::clone(&handle)), cx);
         assert_eq!(account.take(), vec!["unwatch_room_facts"]);
         assert_eq!(state.resolutions(0, Some(RoomKey(4))).len(), 0);
+        assert_eq!(dropped(), before + 1, "the hook heard the room dropped");
+        state.keep_rooms(&[], &|_| Some(Arc::clone(&handle)), cx);
+        assert_eq!(dropped(), before + 1, "and hears it once");
     });
 }
 

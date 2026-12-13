@@ -1058,9 +1058,28 @@ What M6 built is under Done. What is left of the rules in
   answer is stale, and nothing asks for it. Left:
   - whether the threaded read receipt of `threads::MarkRead` needs a
     permit is [Q135](docs/open-questions.md#for-the-user);
-  - the gate's answer for the threads module in an event's room does not
-    reach the notification task, which passes none to
-    `thread_rules_apply`, so the account's answer stands in (NT-13).
+  - the gate's answer for the threads module in an event's room did not
+    reach the notification task, which passed none to
+    `thread_rules_apply`, so the account's answer stood in (NT-13).
+    Built 2026-12-13 (M6 task 8B; tests written, not yet run, CI runs
+    them): the threads module's hook sends each room resolution to the
+    actor (`ThreadCommand::RoomActive`), and its drop through the new
+    `AccountHooks::on_room_dropped`, which `FeatureState::keep_rooms`
+    calls when no panel shows the room any more; `notify::ThreadsActive`
+    keeps the answer per room, and the task passes it to
+    `thread_rules_apply` beside the account's. Tests:
+    `facts::the_rooms_answer_decides_where_it_is_known`
+    (`kyubi-matrix/tests/notify.rs`) and
+    `the_timeline_is_opened_again_when_the_gate_changes` (`kyubi-ui`'s
+    features tests, the hook heard once). Which rooms `keep_rooms`
+    drops, and so when the hook fires (a room no open timeline panel
+    shows), is decided in the shell, where GT-11 decides
+    `on_gate_changed` in the core: a core rule for it is open for the
+    verus-specifier (inputs: the shown (account, room) pairs and each
+    gate's watched, claimed and resolved rooms; wanted: exactly the
+    rooms no shown panel holds are dropped, and the hook fires for
+    exactly those that had a resolution). Done once both tests pass in
+    CI and that rule is specified and proved.
 
   Moved on 2026-12-05 by run F7, each asked by its caller: where a space
   child's preview comes from
@@ -1389,19 +1408,49 @@ What M6 built is under Done. What is left of the rules in
     distribution's clock runs more than five minutes behind Windows',
     NT-16 holds a peer's fresh message back and the T1b step
     `notifications_withheld` fails, and the check would say why;
-  - dropping a record when its notification is dismissed or expires,
-    which GPUI 0.3.14 does not report (upstream);
-  - the timed do-not-disturb: an event in the last tick after its end
-    (up to 10 s) is still silenced, because the actors read the session
-    toggle, not `dnd_holds`; the status line says nothing when a timed
-    one ends; and a T1b step that turns do-not-disturb on, has a peer
+    - dropping a record when its notification is dismissed or expires.
+    Waits on upstream (read again 2026-12-13 in `gpui-pre-windows`
+    0.3.14, the version in `Cargo.lock`: `system_notifications.rs`
+    registers only an `Activated` handler on the toast, no `Dismissed`
+    or `Failed`, and `gpui-pre`'s platform trait has
+    `dismiss_system_notification` but reports no dismissal or expiry);
+    nothing has been posted upstream;
+  - the timed do-not-disturb. Built 2026-12-13 (M6 task 8B; the test is
+    written, not yet run, CI runs it): an event after its end was
+    silenced until the timer's next tick (up to 10 s), because the
+    actors read the session toggle. Now the window's notifier passes the
+    core's `dnd_holds` as `do_not_disturb`, the loop serving the actors'
+    settings lookups (`kyubi/src/room_settings.rs`) ends a timed one
+    whose minutes are over before each lookup
+    (`kyubi_ui::workspace::end_dnd_if_over`), and each window's status
+    line says "Do not disturb: ended after N min". View test
+    `a_timed_do_not_disturb_ends_before_a_lookup_and_says_so` (the serve
+    loop's call itself has no test: the `kyubi` crate has no GPUI test
+    support). Left: a T1b step that turns do-not-disturb on, has a peer
     send, and sees `notifications.withheld` stay where it was;
-  - the taskbar badge, for which GPUI 0.3.14 has no API (upstream); the
-    total broken down by account; and a test that the room list re-sends
-    a room when only its counts change (inferred from matrix-sdk-ui);
-  - `ToastNotification.ExpiresOnReboot` (D62's recorded gap), and a path
-    for `notifications.images` (`SystemNotification` has no image field;
-    upstream);
+  - the taskbar badge. Waits on upstream (read again 2026-12-13:
+    `gpui-pre` 0.3.14's platform trait has no badge, overlay icon or
+    dock-tile call, only `set_dock_menu`);
+  - the total broken down by account. The counts exist (the core's
+    `account_counts`, NT-18, per account in `notifier.rs`); the surface
+    does not. accounts-and-crypto.md puts it on the badge's hover, which
+    has no API, or in the account manager
+    (`workspace/account_manager.rs`, another task's file in M6 round 8),
+    and a snapshot field needs a protocol version. Left;
+  - a test that the room list re-sends a room when only its counts
+    change. Read in the source 2026-12-13, not tested: matrix-sdk-ui
+    0.20.0's `merge_stream_and_receiver` sends a `Set` for every room a
+    `RoomInfoNotableUpdate` names, and matrix-sdk 0.20.0's event cache
+    sends one with `READ_RECEIPT` when the counts it computes change.
+    Left: an actor test whose second sliding-sync response carries only
+    the account's own read receipt for a mention, and sees the room's
+    entry sent again with its count cleared;
+  - `ToastNotification.ExpiresOnReboot` (D62's recorded gap) and a path
+    for `notifications.images`. Both wait on upstream (read again
+    2026-12-13: `system_notifications.rs` sets no `ExpiresOnReboot`, and
+    `SystemNotification` in `gpui-pre` 0.3.14's `platform.rs` holds a
+    tag, a title, a body and actions, no image); nothing has been posted
+    upstream;
   - whether an invite should notify, which is the owner's to say (the
     core's NT-14 reports none);
   - T1b steps at the `sender` and `full` levels, and every notification

@@ -667,7 +667,10 @@ pub trait AccountHooks: Send + Sync {
     fn on_ready(&self, acct: &dyn AccountHandle, cx: &mut gpui::App) {}
     /// `room` is `None` for the account-level resolution.
     fn on_gate_changed(&self, acct: &dyn AccountHandle, room: Option<RoomKey>,
-                       now: Resolution, // kyubi-core's answer, see the gate
+                                              now: Resolution, // kyubi-core's answer, see the gate
+                       cx: &mut gpui::App) {}
+    /// The gate dropped the room's resolution: no panel shows it any more.
+    fn on_room_dropped(&self, acct: &dyn AccountHandle, room: RoomKey,
                        cx: &mut gpui::App) {}
     fn on_removed(&self, acct: AcctId, cx: &mut gpui::App) {}
 }
@@ -679,7 +682,13 @@ room ID, as everywhere the UI holds rooms.
 registered module, active for the account or not, when the account's
 removal run finishes (`kyubi-ui`'s `FeatureState::account_removed`); a
 run that stops at a failed step calls no hook, and the next run that
-finishes does.
+finishes does. *Built, 2026-12-13:* `on_room_dropped` runs for every
+registered module when the gate drops a room's resolutions because no
+panel shows the room any more (`FeatureState::keep_rooms`); until a
+panel shows it again the module has no answer for the room. The threads
+module sends each room resolution, and its drop, to the account's actor,
+whose notification task asks the core's `thread_rules_apply` with it
+(NT-13).
 
 The hooks run on the main thread. `on_ready` fires after session
 restore, the first gate resolution and the first sync response.

@@ -369,7 +369,9 @@ const fn bind(
 
 /// The module's account hook: it carries the module's account-level
 /// resolution to the actor, which hides thread replies in the room
-/// timelines it opens while the module is active for the account.
+/// timelines it opens while the module is active for the account, and each
+/// room resolution, which the actor's notification task asks the core with
+/// (NT-13), until the gate drops it.
 struct Hooks;
 
 impl AccountHooks for Hooks {
@@ -380,11 +382,21 @@ impl AccountHooks for Hooks {
         now: Resolution,
         _cx: &mut App,
     ) {
-        if room.is_none() {
-            let _sent = acct.command(Command::Threads(ThreadCommand::HideThreaded {
-                hide: now.active,
-            }));
-        }
+        let command = match room {
+            None => ThreadCommand::HideThreaded { hide: now.active },
+            Some(room) => ThreadCommand::RoomActive {
+                room,
+                active: Some(now.active),
+            },
+        };
+        let _sent = acct.command(Command::Threads(command));
+    }
+
+    fn on_room_dropped(&self, acct: &dyn AccountHandle, room: RoomKey, _cx: &mut App) {
+        let _sent = acct.command(Command::Threads(ThreadCommand::RoomActive {
+            room,
+            active: None,
+        }));
     }
 }
 

@@ -306,6 +306,16 @@ pub enum ThreadCommand {
         /// Hide them.
         hide: bool,
     },
+    /// The threads module's room resolution for `room`, which its hook
+    /// sends: whether the module is active there, or `None` once no panel
+    /// shows the room and the gate holds no answer for it. The
+    /// notification task reads it (`super::notify::ThreadsActive`, NT-13).
+    RoomActive {
+        /// The room.
+        room: RoomKey,
+        /// Whether the module is active there; `None` drops the answer.
+        active: Option<bool>,
+    },
     /// Open a thread's timeline and stream its rows, with its facts.
     Open {
         /// The room.
@@ -656,6 +666,7 @@ impl Threads {
                 self.hide = hide;
                 self.active.set(hide);
             }
+            ThreadCommand::RoomActive { room, active } => self.active.set_room(room, active),
             ThreadCommand::Open { room, thread } => self.open(room, thread).await,
             ThreadCommand::Close { room, thread } => {
                 if let Some(open) = self.timelines.remove(&(room, thread)) {

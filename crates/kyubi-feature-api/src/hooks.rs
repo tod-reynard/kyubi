@@ -35,6 +35,11 @@ pub trait AccountHooks: Send + Sync {
     ) {
     }
 
+    /// The gate dropped the module's resolution for `room`, which no panel
+    /// shows any more: until a panel shows it again the module has no
+    /// answer for the room, only the account's.
+    fn on_room_dropped(&self, _acct: &dyn AccountHandle, _room: RoomKey, _cx: &mut gpui::App) {}
+
     /// After logout or removal. A module deletes its own files under
     /// `accounts/<acct-id>/` here.
     fn on_removed(&self, _acct: AcctId, _cx: &mut gpui::App) {}
