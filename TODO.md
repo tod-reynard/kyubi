@@ -231,28 +231,21 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       until starts finish. Done when a test that shuts the runtime down
       during a start passes.
 
-- [ ] The tor tier in CI (from "CI as the gate before master", now under
-      Done). CI's `e2e` job skips the tor tier
-      (`SKIPPED tier=tor reason=no-tor-runtime`):
-      `e2e/harness/install-tor.sh` installs its pinned package on a
-      Debian 13 runtime only, so the runner has no tor runtime the tier
-      finds
-      ([testing-and-automation.md](docs/testing-and-automation.md#commands-ci-and-the-pre-commit-gate)),
-      and Tor changes run the tier locally on Windows. Install the
-      runtime in the job, or record in testing-and-automation.md why the
-      tier stays local. Done when the `e2e` job's log has
-      `RAN tier=tor`, or the reason it has not is recorded there. Built
-      2026-12-13 (M6 12C): `install-tor.sh` pins tor per distribution,
-      adding Ubuntu 26.04's own build (`0.4.9.11-0ubuntu0.26.04.1`,
-      `resolute-updates`) for CI's runners
-      ([dependencies.md](docs/dependencies.md#harness-programs)); the
-      `e2e` job caches `tor/`'s target, fails unless the mock, real,
-      leak and tor tiers each print `RAN`, and uploads the harness's
-      logs on a failure. Left: a CI run whose `e2e` log has
-      `RAN tier=tor` (not run locally: tor and chutney run natively on
-      the runner, as the runner's user, which no run has tried; the
-      helper's first uncached build from `tor/` adds to the job's time
-      and disk).
+- [ ] The space-child edit test fails when the child's state has not
+      synced (2026-12-13). Task 12C ran
+      `kyubi-e2e::it spaces::a_space_child_is_added_and_removed_through_the_permitted_account`
+      eight times against the harness homeserver on a development
+      machine and it failed twice at `spaces.rs:261` with
+      `Edit(UpdateRelationship(UnknownError("InsufficientData")))`. The
+      test makes its own rooms; matrix-sdk-ui 0.20.0's
+      `add_child_to_space` reads the child room's power levels from the
+      client's local state, and the test waits only for the space's
+      editor facts, not for kyubi-a's client to have synced the child
+      room it just joined. Intended outcome: decide whether the test
+      waits for the child's state or the actor makes sure of it before
+      the edit (a shell step, or a core rule if it decides over plain
+      data), and build that. Done when the test passes in a stress run
+      against the harness.
 
 - [ ] `just ctl-fetch` end to end (from "CI as the gate before master",
       now under Done). `scripts/ctl-fetch.sh` was tested from a local
@@ -5959,6 +5952,29 @@ choices as `D`-records.
       lock teardown, and opaque SQLite files on disk.
 
 ## Done
+
+- [x] The tor tier in CI (from "CI as the gate before master", now under
+      Done). CI's `e2e` job skips the tor tier
+      (`SKIPPED tier=tor reason=no-tor-runtime`):
+      `e2e/harness/install-tor.sh` installs its pinned package on a
+      Debian 13 runtime only, so the runner has no tor runtime the tier
+      finds
+      ([testing-and-automation.md](docs/testing-and-automation.md#commands-ci-and-the-pre-commit-gate)),
+      and Tor changes run the tier locally on Windows. Install the
+      runtime in the job, or record in testing-and-automation.md why the
+      tier stays local. Done when the `e2e` job's log has
+      `RAN tier=tor`, or the reason it has not is recorded there. Built
+      2026-12-13 (M6 12C): `install-tor.sh` pins tor per distribution,
+      adding Ubuntu 26.04's own build (`0.4.9.11-0ubuntu0.26.04.1`,
+      `resolute-updates`) for CI's runners
+      ([dependencies.md](docs/dependencies.md#harness-programs)); the
+      `e2e` job caches `tor/`'s target, fails unless the mock, real,
+      leak and tor tiers each print `RAN`, and uploads the harness's
+      logs on a failure. Done 2026-12-13: CI run 49123342927
+      (`ci/t8a12c`, the e2e job, tip 55caea12 carrying these commits)
+      printed `RAN tier=tor tests=2` with both tests passed
+      (`tor_account_logs_in_through_the_helper_via_an_exit`,
+      `tor_account_logs_in_to_an_onion_homeserver`).
 
 - [x] Continuous integration with the jobs and operating systems in
       [testing-and-automation.md](docs/testing-and-automation.md#commands-ci-and-the-pre-commit-gate)
