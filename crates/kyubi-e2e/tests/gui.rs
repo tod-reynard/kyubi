@@ -1001,12 +1001,14 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
     edit_settings(&ctl);
     key_pool(&ctl, &fixture);
     space_browser(&ctl);
+    space_left_elsewhere(&ctl);
     report_from_navigator(&ctl);
     matrix_link(&ctl);
     hint_mode(&ctl);
     announcer(&ctl, &fixture);
     pinned_mark(&ctl, &reply);
     poll_dialog(&ctl);
+    report_from_timeline_and_members(&ctl, &fixture);
 
     if let Some(dir) = std::env::var_os("KYUBI_E2E_ARTIFACTS") {
         let file = Path::new(&dir).join(format!("gui-{}.png", fixture.run_id));
@@ -1029,6 +1031,7 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
 /// typed into its field, and the homeserver takes the report.
 fn report_from_navigator(ctl: &Ctl) {
     select_in_navigator(ctl, 1, "general");
+    let seen = last_log_seq(ctl);
     ctl.run(&["keys", "space r r"]);
     let report = ctl.until(
         "the navigator's report dialog",
@@ -1050,28 +1053,208 @@ fn report_from_navigator(ctl: &Ctl) {
     ctl.until("the dialog closed", Duration::from_secs(10), |s| {
         model(s, "navigator")?["report"].is_null().then_some(())
     });
-    // The status line is not in the snapshot; the actor's log outline names
-    // what became of the report, by its event name alone (D22).
+    assert_eq!(
+        report_outcome_after(ctl, seen),
+        "account.report_sent",
+        "the homeserver took it"
+    );
+}
+
+/// The sequence number of the newest record in the app's log outline, or
+/// 0 for none.
+fn last_log_seq(ctl: &Ctl) -> u64 {
+    ctl.run(&["logs"])["records"]
+        .as_array()
+        .and_then(|records| records.iter().filter_map(|r| r["seq"].as_u64()).max())
+        .unwrap_or_default()
+}
+
+/// What became of a report sent after the log record `seen`: the status
+/// line is not in the snapshot, so the actor's log outline names it, by
+/// its event name alone (D22). Only records after `seen` count, so an
+/// earlier report's outcome never answers for a later one.
+fn report_outcome_after(ctl: &Ctl, seen: u64) -> String {
     let started = Instant::now();
-    let outcome = loop {
-        let logs = ctl.run(&["logs"]);
+    let since = seen.to_string();
+    loop {
+        let logs = ctl.run(&["logs", "--since", &since]);
         let names: Vec<String> = logs["records"].as_array().map_or_default(|records| {
             records
                 .iter()
+                .filter(|r| r["seq"].as_u64().is_some_and(|q| q > seen))
                 .filter_map(|r| r["name"].as_str().map(str::to_owned))
                 .filter(|n| n.starts_with("account.report_"))
                 .collect()
         });
-        if let Some(name) = names.last() {
-            break name.clone();
+        if let Some(name) = names.first() {
+            return name.clone();
         }
         assert!(
             started.elapsed() < Duration::from_secs(60),
             "no report outcome in the logs"
         );
         pause(Duration::from_millis(500));
+    }
+}
+
+/// Types `reason` into the open report dialog, waits until `model_of`'s
+/// report holds it, and sends it with `report_dialog::Send`; the dialog
+/// closes.
+fn send_report(ctl: &Ctl, reason: &str, model_of: impl Fn(&Value) -> Option<Value>) {
+    ctl.run(&["type", reason]);
+    let chars = reason.chars().count() as u64;
+    ctl.until("the reason typed", Duration::from_secs(10), |s| {
+        (model_of(s)?["report"]["reason_chars"].as_u64()? == chars).then_some(())
+    });
+    ctl.act("report_dialog::Send", None);
+    ctl.until("the dialog closed", Duration::from_secs(10), |s| {
+        model_of(s)?["report"].is_null().then_some(())
+    });
+}
+
+/// The focused panel's model.
+fn focused_model(snapshot: &Value) -> Option<&Value> {
+    let focus = snapshot["focus_panel"].as_u64()?;
+    panels(snapshot)
+        .into_iter()
+        .find(|p| p["id"].as_u64() == Some(focus))
+        .and_then(|p| p.get("model"))
+}
+
+/// The members view of `account` showing `room`.
+fn members_of<'a>(snapshot: &'a Value, account: &str, room: &str) -> Option<&'a Value> {
+    panels(snapshot)
+        .into_iter()
+        .filter_map(|p| p.get("model"))
+        .find(|m| m["kind"] == "members" && m["account"] == account && m["room_name"] == room)
+}
+
+/// Reporting from a timeline panel and from the members view (Reporting
+/// module, the T1b steps of TODO.md's "Reporting: the rest of the module").
+/// `peer-a` invites `kyubi-a` to the seeded `hall`, which joins through
+/// `kyubi-ctl peer kyubi-a join`, and sends a message there. In account
+/// 1's `hall` timeline, `space r e` on that row opens the timeline's report
+/// dialog for the event, and the homeserver takes the report. Then
+/// `timeline::OpenMembers` opens the room's members view through account
+/// 1, which lists `peer-a`, `peer-b` (a moderator at level 50, as seeded)
+/// and the account itself; `space r u` on a member other than the account
+/// opens the members view's report dialog for that member, and the
+/// homeserver takes that report too.
+#[expect(
+    clippy::panic,
+    reason = "a T1b step: a member that cannot be selected fails the test"
+)]
+fn report_from_timeline_and_members(ctl: &Ctl, fixture: &Fixture) {
+    ctl.run(&["peer", "peer-a", "invite", "hall", "kyubi-a"]);
+    ctl.run(&["peer", "kyubi-a", "join", "hall"]);
+    let text = format!("hall message {}", fixture.run_id);
+    ctl.run(&["peer", "peer-a", "send", "hall", &text]);
+    focus_room(ctl, 1, "hall");
+    let reference = ctl.until("the peer's row in the hall", Duration::from_secs(60), |s| {
+        let hall = focused_timeline(s, "acct:1", "hall")?;
+        row(hall, &text)?["ref"].as_str().map(str::to_owned)
+    });
+    select_row(ctl, "acct:1", "hall", &reference);
+
+    // The event, from the timeline panel.
+    let seen = last_log_seq(ctl);
+    ctl.run(&["keys", "space r e"]);
+    let report = ctl.until(
+        "the timeline's report dialog",
+        Duration::from_secs(30),
+        |s| {
+            let report = &focused_timeline(s, "acct:1", "hall")?["report"];
+            (!report.is_null()).then(|| report.clone())
+        },
+    );
+    assert_eq!(report["subject"], "event");
+    assert_eq!(report["row"], reference.as_str(), "the selected row");
+    send_report(ctl, "a T1b test report of an event", |s| {
+        focused_timeline(s, "acct:1", "hall").cloned()
+    });
+    assert_eq!(
+        report_outcome_after(ctl, seen),
+        "account.report_sent",
+        "the homeserver took the event's report"
+    );
+
+    // A member, from the members view.
+    ctl.act("timeline::OpenMembers", None);
+    let listed = ctl.until("the hall's members", Duration::from_secs(60), |s| {
+        let view = members_of(s, "acct:1", "hall")?;
+        let members = view["members"].as_array()?;
+        (view["state"] == "shown" && members.len() >= 3).then(|| view.clone())
+    });
+    assert_eq!(listed["membership"], "joined");
+    let members = listed["members"].as_array().expect("the members");
+    assert_eq!(
+        members.iter().filter(|m| m["own"] == true).count(),
+        1,
+        "the account itself, once: {listed}"
+    );
+    assert!(
+        members
+            .iter()
+            .any(|m| m["role"] == "moderator" && m["power"] == 50),
+        "peer-b, a moderator at level 50: {listed}"
+    );
+    // Focus the members view, should the open not have moved focus there.
+    let mut focused = false;
+    for step in 0..24 {
+        let snapshot = ctl.snapshot();
+        if focused_model(&snapshot).is_some_and(|m| m["kind"] == "members") {
+            focused = true;
+            break;
+        }
+        if step % 8 == 7 {
+            ctl.act("tab_group::ToggleDockFocus", None);
+        } else {
+            ctl.act("tab_group::FocusNext", None);
+        }
+    }
+    assert!(focused, "the members view could not be focused");
+    // Select a member other than the account.
+    let mut member = None;
+    for _ in 0..10 {
+        let snapshot = ctl.snapshot();
+        let view = members_of(&snapshot, "acct:1", "hall").unwrap_or(&Value::Null);
+        let selected = view["selected"].as_str().map(str::to_owned);
+        let own = view["members"]
+            .as_array()
+            .and_then(|m| m.iter().find(|m| m["ref"].as_str() == selected.as_deref()))
+            .map(|m| m["own"] == true);
+        if own == Some(false) {
+            member = selected;
+            break;
+        }
+        ctl.act("members::SelectNext", None);
+    }
+    let Some(member) = member else {
+        panic!("no member other than the account could be selected");
     };
-    assert_eq!(outcome, "account.report_sent", "the homeserver took it");
+    let seen = last_log_seq(ctl);
+    ctl.run(&["keys", "space r u"]);
+    let report = ctl.until(
+        "the members view's report dialog",
+        Duration::from_secs(30),
+        |s| {
+            let report = &members_of(s, "acct:1", "hall")?["report"];
+            (!report.is_null()).then(|| report.clone())
+        },
+    );
+    assert_eq!(report["subject"], "user", "{report}");
+    let view = members_of(&ctl.snapshot(), "acct:1", "hall")
+        .cloned()
+        .unwrap_or(Value::Null);
+    assert_eq!(view["selected"], member.as_str(), "the member selected");
+    send_report(ctl, "a T1b test report of a member", |s| {
+        members_of(s, "acct:1", "hall").cloned()
+    });
+    assert_eq!(
+        report_outcome_after(ctl, seen),
+        "account.report_sent",
+        "the homeserver took the member's report"
+    );
 }
 
 /// An automation session posts no desktop notification (`kyubi_ui::notify`,
@@ -1501,21 +1684,11 @@ fn space_browser(ctl: &Ctl) {
     assert_eq!(entry("lobby")["membership"], "none");
     assert_eq!(entry("lobby")["join_rule"], "public");
 
+    nested_row(ctl);
+    offer_and_picker(ctl);
+
     // Select the lobby.
-    let mut found = false;
-    for _ in 0..10 {
-        if selected_name(browser(&ctl.snapshot()).unwrap_or(&Value::Null)).as_deref()
-            == Some("lobby")
-        {
-            found = true;
-            break;
-        }
-        ctl.act("spaces::SelectNext", None);
-    }
-    assert!(
-        found,
-        "the lobby could not be selected in the space browser"
-    );
+    select_child(ctl, "lobby");
 
     // Its summary, through the panel's account.
     ctl.act("spaces::Preview", None);
@@ -1588,6 +1761,186 @@ fn space_browser(ctl: &Ctl) {
             (tabs.len() == 1
                 && names.iter().any(|n| n == "planning")
                 && !names.iter().any(|n| n == "lobby"))
+            .then_some(())
+        },
+    );
+}
+
+/// Selects the space browser's child `name`: the selection steps down to
+/// the last row, then up, wherever an earlier step left it.
+fn select_child(ctl: &Ctl, name: &str) {
+    let mut found = false;
+    let mut down = true;
+    let mut last = None;
+    for _ in 0..30 {
+        let selected = selected_name(browser(&ctl.snapshot()).unwrap_or(&Value::Null));
+        if selected.as_deref() == Some(name) {
+            found = true;
+            break;
+        }
+        // At the last row the selection stops moving: turn back up.
+        if down && selected.is_some() && selected == last {
+            down = false;
+        }
+        last = selected;
+        ctl.act(
+            if down {
+                "spaces::SelectNext"
+            } else {
+                "spaces::SelectPrev"
+            },
+            None,
+        );
+    }
+    assert!(found, "{name} could not be selected in the space browser");
+}
+
+/// The space browser's row of `name`, if it lists one.
+fn browser_entry(snapshot: &Value, name: &str) -> Option<Value> {
+    browser(snapshot)?["entries"]
+        .as_array()?
+        .iter()
+        .find(|e| e["name"] == name)
+        .cloned()
+}
+
+/// A subspace shown in place (`spaces::Expand`, `right`; the spaces item's
+/// T1b check of a nested row): `team` lists the seeded public subspace
+/// `projects`, which no kyubi user has joined. Expanding it pages it
+/// through the panel's account, and its room `roadmap` is listed under it,
+/// one level deeper, with `projects` marked expanded; `left`
+/// (`spaces::Collapse`) on `projects` hides `roadmap` again.
+fn nested_row(ctl: &Ctl) {
+    let projects = ctl.until("team lists projects", Duration::from_secs(60), |s| {
+        browser_entry(s, "projects")
+    });
+    assert_eq!(projects["kind"], "space");
+    assert_eq!(projects["membership"], "none");
+    assert_eq!(projects["depth"], 0);
+    assert_eq!(projects["expanded"], false);
+    select_child(ctl, "projects");
+    ctl.run(&["keys", "right"]);
+    let roadmap = ctl.until("roadmap under projects", Duration::from_secs(60), |s| {
+        let projects = browser_entry(s, "projects")?;
+        let roadmap = browser_entry(s, "roadmap")?;
+        (projects["expanded"] == true).then_some(roadmap)
+    });
+    assert_eq!(roadmap["depth"], 1, "{roadmap}");
+    assert_eq!(roadmap["kind"], "room");
+    assert_eq!(roadmap["membership"], "none");
+    // Listed right under its subspace.
+    let names: Vec<String> = browser(&ctl.snapshot())
+        .and_then(|b| b["entries"].as_array().cloned())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|e| e["name"].as_str().map(str::to_owned))
+        .collect();
+    let at = names.iter().position(|n| n == "projects");
+    assert_eq!(
+        at.and_then(|i| names.get(i + 1)).map(String::as_str),
+        Some("roadmap"),
+        "{names:?}"
+    );
+    select_child(ctl, "projects");
+    ctl.run(&["keys", "left"]);
+    ctl.until("projects collapsed", Duration::from_secs(30), |s| {
+        let projects = browser_entry(s, "projects")?;
+        (projects["expanded"] == false && browser_entry(s, "roadmap").is_none()).then_some(())
+    });
+}
+
+/// The browser's waiting edit (`spaces::AddChild`, `RemoveChild`), once
+/// the accounts have answered.
+fn edit_answered(snapshot: &Value) -> Option<Value> {
+    let edit = browser(snapshot)?.get("edit")?.clone();
+    (edit.is_object() && edit["loading"] == false).then_some(edit)
+}
+
+/// The offer and the room picker (`spaces::AddChild`, `c`, and
+/// `spaces::RemoveChild`, `shift-d`; D63): the browser browses `team` as
+/// account 1, but only `kyubi-b`, at level 50 there as seeded, may change
+/// its rooms, so the core offers account 2 alone. `enter` opens the room
+/// picker over account 2's joined rooms; typing `vault` and `enter` adds
+/// that room through account 2, and the browser, listing again from its
+/// first page, shows it. Removing it offers account 2 alone again, and `y`
+/// removes it, so the rest of the run sees `team` as seeded. Nothing here
+/// reads the child's `m.space.parent` (Q146), and the parent option of
+/// RL-21 and RL-22 is not asked (Q285).
+fn offer_and_picker(ctl: &Ctl) {
+    ctl.run(&["keys", "c"]);
+    let edit = ctl.until("the offer to add", Duration::from_secs(30), edit_answered);
+    assert_eq!(edit["kind"], "add");
+    assert_eq!(edit["offered"], json!(["acct:2"]), "{edit}");
+    assert_eq!(edit["account"], "acct:2");
+    assert_eq!(edit["picking"], false);
+    ctl.run(&["keys", "enter"]);
+    ctl.until("the room picker", Duration::from_secs(30), |s| {
+        (browser(s)?["edit"]["picking"] == true).then_some(())
+    });
+    ctl.run(&["type", "vault"]);
+    // The picker reorders as the query is typed; let it settle first.
+    ctl.run(&["wait", "idle"]);
+    ctl.run(&["keys", "enter"]);
+    let vault = ctl.until("vault added to team", Duration::from_secs(60), |s| {
+        let b = browser(s)?;
+        (b["edit"].is_null()).then_some(())?;
+        browser_entry(s, "vault")
+    });
+    assert_eq!(vault["depth"], 0);
+    assert_eq!(vault["membership"], "joined", "account 1 joined vault");
+
+    select_child(ctl, "vault");
+    ctl.run(&["keys", "shift-d"]);
+    let edit = ctl.until(
+        "the offer to remove",
+        Duration::from_secs(30),
+        edit_answered,
+    );
+    assert_eq!(edit["kind"], "remove");
+    assert_eq!(edit["offered"], json!(["acct:2"]), "{edit}");
+    assert_eq!(edit["account"], "acct:2");
+    ctl.run(&["keys", "y"]);
+    ctl.until("vault removed from team", Duration::from_secs(60), |s| {
+        let b = browser(s)?;
+        (b["edit"].is_null()
+            && browser_entry(s, "vault").is_none()
+            && browser_entry(s, "planning").is_some())
+        .then_some(())
+    });
+}
+
+/// A space left from another client moves the navigator to the pinned tab
+/// (TODO.md, "The navigator's lists from the core"; RL-16). With account 2
+/// browsed on its `team` tab, `kyubi-b` leaves `team` from another device
+/// (`kyubi-ctl peer kyubi-b leave team`); once account 2's sync brings the
+/// leave, the navigator browses the pinned tab, the only one left, which
+/// lists `planning`, still joined, outside any space.
+fn space_left_elsewhere(ctl: &Ctl) {
+    ctl.act("workspace::OpenNavigator", None);
+    ctl.act("navigator::BrowseAccount", Some(json!({ "account": 2 })));
+    ctl.until("account 2's team tab", Duration::from_secs(30), |s| {
+        let nav = model(s, "navigator")?;
+        let tabs = nav["tabs"].as_array()?;
+        (nav["account"] == "acct:2" && tabs.len() == 2 && tabs[1]["name"] == "team").then_some(())
+    });
+    ctl.act("navigator::NextTab", None);
+    ctl.until("account 2 on its team tab", Duration::from_secs(30), |s| {
+        let nav = model(s, "navigator")?;
+        (nav["account"] == "acct:2" && nav["tabs"][1]["selected"] == true).then_some(())
+    });
+    let left = ctl.run(&["peer", "kyubi-b", "leave", "team"]);
+    assert_eq!(left["left"], true, "{left}");
+    ctl.until(
+        "the pinned tab after team was left elsewhere",
+        Duration::from_secs(60),
+        |s| {
+            let nav = model(s, "navigator")?;
+            let tabs = nav["tabs"].as_array()?;
+            let names = entry_names(s, "acct:2")?;
+            (tabs.len() == 1
+                && tabs[0]["ref"] == "tab:outside"
+                && tabs[0]["selected"] == true
+                && names.iter().any(|n| n == "planning"))
             .then_some(())
         },
     );

@@ -1444,9 +1444,18 @@ fixture as above, with three differences from the plan:
   key pool's GUI scenario can invite each kyubi user at its own moment.
   Since M6 (2026-12-04) `team` has a second child, the public room
   `lobby`, which only `peer-a` has joined, so the space browser has a
-  room to preview and join. The users are registered in that order,
-  because tuwunel makes the first user a server admin and kyubi's
-  accounts should be ordinary users.
+  room to preview and join. Since 2026-12-13 (M6 R6-C) `team` also has
+  the public subspace `projects`, with its own public room `roadmap`,
+  both joined by `peer-a` alone, so the space browser shows a subspace
+  in place; `kyubi-b` has power level 50 in `team`, the level its
+  `m.space.child` events need, so it is the account the browser offers
+  for adding and removing a child; and the room `hall` has `peer-a`, its
+  creator, and `peer-b`, a moderator at level 50, for a members view of
+  several members (a test invites a kyubi user there, as with `vault`).
+  No kyubi user is in any of these at first, so the navigator's tabs and
+  lists are as before. The users are registered in that order, because
+  tuwunel makes the first user a server admin and kyubi's accounts
+  should be ordinary users.
 - **No fixture user has a device.** Every seeding session logs out
   afterwards.
 - **The kyubi users have an identity and recovery.** Since 2026-12-07
@@ -1576,14 +1585,32 @@ stack alone, for live automation sessions.
   through the settings editor, the row must turn `undecryptable` with no
   text. Then the space browser (M6, 2026-12-04): from the navigator's
   `team` tab through account 1, `spaces::OpenBrowser` must list
-  `planning`, joined, and `lobby`, not joined and public;
-  `spaces::Preview` on `lobby` must show the server's summary; the real
-  keymap's `shift-enter` and `y` must join it and the row turn `joined`;
-  and `spaces::Leave` must list `planning`, `lobby` and `team` last,
-  only `team` chosen, after which choosing `lobby` and
+  `planning`, joined, and `lobby`, not joined and public. Since
+  2026-12-13 (M6 R6-C) the browser also lists the subspace `projects`:
+  `right` (`spaces::Expand`) must list its room `roadmap` right under
+  it, one level deeper, with `projects` expanded, and `left` must hide
+  it again; `c` (`spaces::AddChild`) must offer account 2 alone, the one
+  at the level in `team`, and `enter` open the room picker, where typing
+  `vault` and `enter` must add that room through account 2 and the
+  browser list it; `shift-d` on it must offer account 2 alone again, and
+  `y` remove it. `spaces::Preview` on `lobby` must show the server's
+  summary; the real keymap's `shift-enter` and `y` must join it and the
+  row turn `joined`; and `spaces::Leave` must list `planning`, `lobby`
+  and `team` last, only `team` chosen, after which choosing `lobby` and
   `spaces::ConfirmLeave` must remove the `team` tab and leave `planning`
-  listed outside any space. It ends with a screenshot in
-  `target/e2e/artifacts/`. Without the runtime the tier is
+  listed outside any space. Then, with account 2 on its `team` tab,
+  `kyubi-ctl peer kyubi-b leave team` leaves the space from another
+  device, and the navigator must browse the pinned tab, the only one
+  left, listing `planning`. After the navigator's report, at the end of
+  the run, `peer-a` invites `kyubi-a` to `hall` and sends there;
+  `space r e` on that row in account 1's timeline must open the
+  timeline's report dialog for the event and the homeserver take the
+  report; `timeline::OpenMembers` must list `hall`'s members with the
+  account once and a moderator at level 50, and `space r u` on another
+  member must open the members view's report dialog for that member,
+  which the homeserver takes too. Each report's outcome is the first
+  `account.report_*` record after it in the log outline. It ends with a
+  screenshot in `target/e2e/artifacts/`. Without the runtime the tier is
   `SKIPPED reason=no-homeserver-runtime`, and on Linux without a display
   `SKIPPED reason=no-display`. The real tier excludes the GUI tier's
   tests (`not test(/^gui::/)`, the `gui` module of the crate's one test
@@ -2406,7 +2433,7 @@ absolute.
 | `screenshot` (D25) | `[<file.png>]`, `--window <ref>` | `Window::render_to_image()` ([below](#screenshots-per-os)) | The PNG does not cross the socket, where a 4K window's image would be one line of tens of megabytes: the app writes it into `<data root>/automation/screenshots/`, inside its own owner-only root, and returns the path, and `kyubi-ctl` moves it to the file given, or under `<target>/kyubi-ctl/screenshots/` when none is given, so the app writes no file outside its data root. Prints `{path, width, height, frame}`; the agent opens the file with its own image reader. Fixture automation sessions only |
 | `logs` (D25) | `--since <seq>`, `--level`, `--target`, `--event`, `--show <field>...` | the in-memory ring buffer, fed by the logging layer after the redactor ([privacy-and-security.md](privacy-and-security.md#logs-and-the-verified-redactor)) | Follows [D22](architecture.md#decision-records). By default it prints the outline that `kyubi logs` prints: per record its sequence number, time, level, target, event name, and the names and JSON types of its span fields and fields, with no values, not even redacted ones. `--show` adds the stored, redacted values of the named fields only. Every automation session is a fixture automation session ([Gating](#gating-dev-builds-only)), so the values are synthetic, and the core's reveal decision that allows `--unredacted` ([Redaction and the D16 review](#redaction-and-the-d16-review)) also allows `--show`. The session recording keeps every `--show` with its field names, like any other call |
 | `fixture` | `load <scenario>`, `login <user>`, `remove <account>`, `reset` | `kyubi-ctl` and the harness | [Test-account control](#test-account-control) |
-| `peer` (D25) | `<peer> send\|react\|invite\|join\|verify ...` | `kyubi-e2e-peer` in the `kyubi-ctl` process | [Test-account control](#test-account-control) |
+| `peer` (D25) | `<peer> send\|react\|invite\|join\|leave\|verify ...` | `kyubi-e2e-peer` in the `kyubi-ctl` process | [Test-account control](#test-account-control) |
 | `a11y` (D25) | `dump`; `find <selector>`, `press <selector>`, `focus <selector>`, `set-value <selector> <text>`, `increment <selector>`, `decrement <selector>` | `dump`: `Window::debug_a11y_tree_json()` through the app. The rest: xa11y in `kyubi-ctl`, scoped to kyubi's process ID | [The OS accessibility channel](#the-os-accessibility-channel). `dump` goes through the snapshot's redaction and returns a clear error while AccessKit is inactive; `kyubi-ctl` first attaches through xa11y, which activates it ([Q87](open-questions.md#settled-by-a-test-or-prototype), answered 2026-12-03). `find`, `press`, `focus`, `set-value`, `increment` and `decrement` read the OS tree, which bypasses that redaction, so they work in fixture automation sessions only. `increment` and `decrement` step a numeric control such as a split divider by its own step (UIA `RangeValue.SetValue` of its value plus or minus its small change; AT-SPI's `increment` action or its Value interface) |
 | `replay` | `<file>.jsonl`, `--stop-on-diff` | `kyubi-ctl` | Runs a recorded session's subcommands in order and prints, per step, whether the response matched the recording. Reliable while the recorded calls refer only to objects the scenario names, whose aliases are the same in every seed ([The semantic snapshot](#the-semantic-snapshot)) |
 
@@ -2683,16 +2710,17 @@ session:
   `fixture login` of the same user, as after a relaunch that restored
   the account, finds it by the snapshot's account `id` (protocol 17) and
   only waits until it syncs;
-- `kyubi-ctl peer <peer> send`, `react`, `invite`, `join` and `verify`
-  act as a scripted peer, by automation alias; built so far, with the
-  fixture role and room name as arguments: `send` and `wait`, and since
-  M5 (2026-12-02) `invite <room> <other role>`, which shares no history,
-  and `join <room>`, after which the peer's device logs out; since
-  2026-12-03 `react <room> <text> --key <key>`, and each peer keeps its
-  device in a peer store between calls (below), where before each call
-  logged in a new device; since 2026-12-07
-  `verify <room> [<other role>]`, the peer's whole side of an emoji
-  verification in one call
+- `kyubi-ctl peer <peer> send`, `react`, `invite`, `join`, `leave` and
+  `verify` act as a scripted peer, by automation alias; built so far,
+  with the fixture role and room name as arguments: `send` and `wait`,
+  and since M5 (2026-12-02) `invite <room> <other role>`, which shares
+  no history, and `join <room>`, after which the peer's device logs out;
+  since 2026-12-13 `leave <room>`, which leaves as another client of the
+  user would and then logs out the same way; since 2026-12-03
+  `react <room> <text> --key <key>`, and each peer keeps its device in a
+  peer store between calls (below), where before each call logged in a
+  new device; since 2026-12-07 `verify <room> [<other role>]`, the
+  peer's whole side of an emoji verification in one call
   ([kyubi-ctl.md](implementation/kyubi-ctl.md)), not yet run against a
   live instance;
 - `kyubi-ctl fixture reset` stops this instance's kyubi, deletes its

@@ -146,12 +146,12 @@ pub(crate) fn run(
     };
     if !matches!(
         call.verb,
-        "send" | "wait" | "react" | "pin" | "invite" | "join" | "link" | "verify"
+        "send" | "wait" | "react" | "pin" | "invite" | "join" | "leave" | "link" | "verify"
     ) {
         return Err(Failure::new(
             2,
             "Usage",
-            "peer takes `send`, `wait`, `react`, `pin`, `invite`, `join`, `link` or `verify`",
+            "peer takes `send`, `wait`, `react`, `pin`, `invite`, `join`, `leave`, `link` or `verify`",
         ));
     }
     let seeded = crate::load_fixture(fixture_file, fixture)?;
@@ -272,6 +272,13 @@ pub(crate) fn run(
                     .map_err(failed)?;
                 Ok(json!({ "peer": call.role, "room": room, "invited": true }))
             }
+            "leave" => {
+                // The user leaves from this other client, as from another
+                // device, which then logs out as after `join`.
+                peer.leave(&target.room_id).await.map_err(failed)?;
+                peer.logout().await.map_err(failed)?;
+                Ok(json!({ "peer": call.role, "room": room, "left": true, "logged_out": true }))
+            }
             _ => {
                 peer.join(&target.room_id).await.map_err(failed)?;
                 // The device this peer used goes, so the user keeps only
@@ -285,7 +292,7 @@ pub(crate) fn run(
     // The client and its SQLite handles close with the runtime, before
     // anything in the directory is removed.
     drop(runtime);
-    if call.verb == "join" && out.is_ok() {
+    if matches!(call.verb, "join" | "leave") && out.is_ok() {
         // The device is gone, so its session goes, under the lock: the next
         // call for this peer finds no session, clears whatever store is
         // left and logs in afresh.

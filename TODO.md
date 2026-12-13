@@ -1497,7 +1497,15 @@ What M6 built is under Done. What is left of the rules in
 
   - a check of the live navigator through `kyubi-ctl` (the item "A space
     left other than from a space browser" under "Spaces: the rest of the
-    module").
+    module"). Built 2026-12-13 (M6 R6-C): the T1b step
+    `space_left_elsewhere` in
+    `gui::two_accounts_send_read_and_pool_keys_in_their_own_panels`
+    browses account 2 on its `team` tab, has `kyubi-b` leave `team` from
+    another device (`kyubi-ctl peer kyubi-b leave team`, a verb added
+    for it, which logs that device out as `join` does), and waits until
+    the navigator browses the pinned tab, the only one left, listing
+    `planning`. Compiled under `just quick`; CI's GUI jobs are its first
+    run, so this stays open until one passes.
 
   Not planned until decided: the all-accounts rail item of
   [D38](docs/architecture.md#decision-records), proposed, with the
@@ -3377,7 +3385,19 @@ What is left:
     `workspace::space_browser::tests::a_subspace_pages_only_through_the_panels_own_listing`
     and `collapsing_drops_what_is_under_it`. Left: a view test that
     draws a nested row, and a T1b check through `kyubi-ctl` (the seeded
-    `team` space has no subspace yet).
+    `team` space has no subspace yet). Built 2026-12-13 (M6 R6-C): the
+    view test
+    `workspace::view_tests::spaces::a_subspace_shown_in_place_draws_its_rows_one_level_deeper`
+    (`HostRequest::ExpandSpaceChild` opens and pages the subspace on the
+    panel's account, its page's room is drawn under it at depth 1 with
+    the subspace expanded, and a collapse from that room selects the
+    subspace and closes its list; a room does not expand), and the T1b
+    step `nested_row` in
+    `gui::two_accounts_send_read_and_pool_keys_in_their_own_panels` over
+    a seeded public subspace `projects` of `team`, with its public room
+    `roadmap`, which no kyubi user joins (`right` lists `roadmap` right
+    under it at depth 1, `left` hides it). Both compiled under
+    `just quick`; CI is their first run.
   - Each row's "whether each local account has joined". Built
     2026-12-05: each local account's actor reports its joined rooms from
     its local room list (`Command::JoinedRooms`, no request, D11), asked
@@ -3427,7 +3447,22 @@ What is left:
     - a `kyubi-ui` view test of the offer and the picker, and a T1b
       check through `kyubi-ctl`. The harness of
       `kyubi-ui/src/workspace/view_tests.rs` builds the rows and
-      accounts such a test needs.
+      accounts such a test needs. Built 2026-12-13 (M6 R6-C): the view
+      test
+      `workspace::view_tests::spaces::the_offer_names_the_editor_and_the_picker_adds_through_it`
+      (the browser browses as account 1, only account 2 is at the level,
+      and only account 2 is offered; the picker over account 2's rooms
+      closes and opens again, the room chosen by keyboard is added
+      through account 2 under its own permit, a remove goes the same
+      way, a cancelled edit sends nothing and account 1 is sent no
+      edit), and the T1b step `offer_and_picker` (the seeder gives
+      `kyubi-b` level 50 in `team`; `c` offers account 2 alone, the
+      picker takes `vault` typed and `enter`, the browser lists it, and
+      `shift-d` and `y` remove it again). It reads nothing of
+      `m.space.parent` (Q146) and does not ask the parent option of
+      RL-21 and RL-22, which the shell still does not call
+      ([Q285](docs/open-questions.md#for-the-user)). Compiled under
+      `just quick`; CI is their first run.
   - The browser's context menu into the settings editor at the (account,
     space) scope: not in the M6 brief; the editor's space scope is not
     built either.
@@ -3442,7 +3477,9 @@ What is left:
     navigator at the leave because the tabs could not be trusted, is no
     longer needed for that and can go. Left: a T1b check through
     `kyubi-ctl` that a space left from another client moves the
-    navigator to the pinned tab. Done when that check passes.
+    navigator to the pinned tab. Done when that check passes. Built
+    2026-12-13 (M6 R6-C): the T1b step `space_left_elsewhere` (the item
+    "The navigator's lists from the core"), first run by CI.
   - The space list view and `FilterBy`, `ClearFilter`, `NextSpace`,
     `PrevSpace`: not planned. The owner accepted D59 on 2026-12-04
     ([Q132](docs/open-questions.md#for-the-user)): the navigator's space
@@ -4034,13 +4071,22 @@ What is left:
     `workspace::view_tests::the_members_view_lists_the_room_and_reports_a_member`
     and `kyubi-feature-reporting`'s module test (the binding); the
     members view itself is the item "The members view" below. Left: a
-    T1b step that reports a member through `kyubi-ctl`. Built 2026-12-06
-    (M6 S5c): `reporting::ReportRoom` in the navigator, which is the
-    room list in this build (`space r r` in `Navigator && !Input`),
-    reports the selected room through the browsed account, an invited
-    room included since the navigator lists invites (Q137); the dialog
-    is the navigator's (`kyubi.panel.navigator.<p>.report`, the
-    snapshot's `report`). Tests: `kyubi-ui`'s
+    T1b step that reports a member through `kyubi-ctl`. Built 2026-12-13
+    (M6 R6-C): the T1b step `report_from_timeline_and_members` in
+    `gui::two_accounts_send_read_and_pool_keys_in_their_own_panels`:
+    `peer-a` invites `kyubi-a` to the seeded `hall` (`peer-a` and
+    `peer-b`, a moderator at level 50), `timeline::OpenMembers` lists it
+    with the account once and the moderator, and `space r u` on another
+    member opens the members view's report dialog for that member; the
+    homeserver takes the report (the first `account.report_*` record
+    after it is `account.report_sent`). Compiled under `just quick`; CI
+    is its first run. Built 2026-12-06 (M6 S5c): `reporting::ReportRoom`
+    in the navigator, which is the room list in this build (`space r r`
+    in `Navigator && !Input`), reports the selected room through the
+    browsed account, an invited room included since the navigator lists
+    invites (Q137); the dialog is the navigator's
+    (`kyubi.panel.navigator.<p>.report`, the snapshot's `report`).
+    Tests: `kyubi-ui`'s
     `workspace::view_tests::the_navigator_reports_its_selected_room`,
     `kyubi-feature-reporting`'s module test (the binding), and the T1b
     step `report_from_navigator` in
@@ -4055,7 +4101,13 @@ What is left:
     (2026-12-06, M6 S5a):
     `workspace::view_tests::the_report_dialog_sends_through_the_panels_account`
     (the reason sent through the panel's account, the notice, the dialog
-    closed; a cancelled one sends nothing).
+    closed; a cancelled one sends nothing). Built 2026-12-13 (M6 R6-C):
+    in the same step `report_from_timeline_and_members`, `space r e` on
+    `peer-a`'s row in account 1's `hall` timeline opens the timeline's
+    report dialog for that row, and the homeserver takes the report.
+    `report_from_navigator` now also waits for the first report outcome
+    after its own report, so an earlier report's outcome answers for
+    none of them. Compiled under `just quick`; CI is its first run.
 
 - [ ] The polls module, what is left after 2026-12-06
   ([features-and-mscs.md](docs/features-and-mscs.md#limits-of-the-module-path),

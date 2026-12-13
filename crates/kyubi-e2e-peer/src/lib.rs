@@ -48,7 +48,9 @@ use matrix_sdk::ruma::events::{
 };
 use matrix_sdk::ruma::room::RoomType;
 use matrix_sdk::ruma::serde::Raw;
-use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UInt, UserId};
+use matrix_sdk::ruma::{
+    EventId, Int, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UInt, UserId,
+};
 use matrix_sdk::sliding_sync::{SlidingSyncList, SlidingSyncMode, VersionBuilder};
 use matrix_sdk::store::RoomLoadSettings;
 use matrix_sdk::{Client, Room};
@@ -577,6 +579,69 @@ impl Peer {
         Ok(room.room_id().to_owned())
     }
 
+    /// Creates a public space named `name`, which anyone may join and whose
+    /// children anyone may page, whose children are `children`. Each child
+    /// gets an `m.space.child` state event with this peer's server as its
+    /// `via`.
+    ///
+    /// # Errors
+    ///
+    /// When the peer has no session or the request fails.
+    pub async fn create_public_space(
+        &self,
+        name: &str,
+        children: &[OwnedRoomId],
+    ) -> Result<OwnedRoomId, PeerError> {
+        let via = self
+            .client
+            .user_id()
+            .map(|u| u.server_name().to_owned())
+            .ok_or(PeerError::NoSession)?;
+        let mut creation = CreationContent::new();
+        creation.room_type = Some(RoomType::Space);
+        let mut request = CreateRoomRequest::new();
+        request.name = Some(name.to_owned());
+        request.preset = Some(RoomPreset::PublicChat);
+        request.creation_content =
+            Some(Raw::new(&creation).map_err(|_json| PeerError::Encode("creation content"))?);
+        request.initial_state = children
+            .iter()
+            .map(|child| {
+                InitialStateEvent::new(
+                    child.clone(),
+                    SpaceChildEventContent::new(vec![via.clone()]),
+                )
+                .to_raw_any()
+            })
+            .collect();
+        let room = self
+            .client
+            .create_room(request)
+            .await
+            .map_err(PeerError::at("create-space"))?;
+        Ok(room.room_id().to_owned())
+    }
+
+    /// Sets `user`'s power level in a room this peer may change it in. It
+    /// syncs once first, so the room's power levels are known.
+    ///
+    /// # Errors
+    ///
+    /// When the sync fails, the room is unknown or the request fails.
+    pub async fn set_power(
+        &self,
+        room: &RoomId,
+        user: &UserId,
+        level: i32,
+    ) -> Result<(), PeerError> {
+        self.sync_once().await?;
+        self.room(room)?
+            .update_power_levels(vec![(user, Int::from(level))])
+            .await
+            .map_err(PeerError::at("power-levels"))?;
+        Ok(())
+    }
+
     /// Invites `user` to a room this peer is in.
     ///
     /// # Errors
@@ -600,6 +665,19 @@ impl Peer {
             .await
             .map_err(PeerError::at("join"))?;
         Ok(())
+    }
+
+    /// Leaves a room this peer has joined, as another client of the same
+    /// user would.
+    ///
+    /// # Errors
+    ///
+    /// When the room is unknown or the request fails.
+    pub async fn leave(&self, room: &RoomId) -> Result<(), PeerError> {
+        self.room(room)?
+            .leave()
+            .await
+            .map_err(PeerError::at("leave"))
     }
 
     /// Sends a plain-text message and returns its event ID.
