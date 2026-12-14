@@ -10,10 +10,12 @@
 //! and whose handler makes one core `resize` edit; the core clamps.
 //!
 //! UI Automation offers a `Splitter` only `RangeValue`, so on Windows xa11y's
-//! increment and decrement arrive as `SetValue` of the published value plus
-//! or minus the published step (xa11y-windows 0.16.2 `uia.rs`); AT-SPI
-//! sends Increment and Decrement as actions, or `SetValue` through its Value
-//! interface. `SetValue` converts the requested percentage to basis points
+//! increment and decrement would arrive as `SetValue` of the published value
+//! plus or minus the published step (xa11y-windows 0.16.2 `uia.rs`), but
+//! none arrives: AccessKit reports a `Splitter`'s `RangeValue` read-only, and
+//! UI Automation refuses `SetValue` before it reaches these handlers (Q314,
+//! AccessKit issue 866). AT-SPI sends Increment and Decrement as actions, or
+//! `SetValue` through its Value interface. `SetValue` converts the requested percentage to basis points
 //! and asks for the difference: a unit conversion of the input, as a
 //! mouse drag's pixel delta is (D15's geometry exception), with the
 //! clamping left to the core.

@@ -3634,19 +3634,22 @@ above, with the gaps listed below. The roles in use:
   clamps. The action has no default binding, as `ActivatePanel` has
   none; `ctrl-w <`, `>`, `-` and `+` resize the focused group's nearest
   split. UI Automation gives a `Splitter` only RangeValue, so on Windows
-  an increment arrives as SetValue of the value plus its step; AccessKit
+  an increment arrives as SetValue of the value plus its step. AccessKit
   reports the RangeValue read-only, because it allows writing only to a
-  fixed list of roles, but passes SetValue on (`accesskit_windows` 0.34,
-  `accesskit_consumer` 0.38 `is_read_only_supported`). The divider is a
-  line one pixel wide that the mouse cannot drag yet.
+  fixed list of roles (`accesskit_consumer` 0.38
+  `is_read_only_supported`), and UI Automation then refuses SetValue
+  before it reaches kyubi (CI run 49297622598,
+  [Q314](open-questions.md#waiting-on-upstream)), so on Windows a
+  divider moves only through the keyboard. The divider is a line one
+  pixel wide that the mouse cannot drag yet.
 - The start panel has an "Open accounts" `Button` (2026-12-07, M6 R11-C)
   that dispatches `workspace::OpenAccountManager`, as `space o a` does.
   It is the first control invocable in AccessKit's sense (clickable,
   with no selected, toggled or expanded state), so UIA gives it
   InvokePattern, and it has only an `on_click`, no accessibility Click
   handler, so Invoke reaches it through GPUI's synthesized click
-  ([Q88](open-questions.md#settled-by-a-test-or-prototype), not yet
-  run).
+  ([Q88](open-questions.md#settled-by-a-test-or-prototype), answered
+  2026-12-14).
 
 The selected entry, row or setting is the focused panel's active
 descendant (`aria_active_descendant`), because `j` and `k` move the

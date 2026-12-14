@@ -2663,7 +2663,7 @@ absolute.
 | `logs` (D25) | `--since <seq>`, `--level`, `--target`, `--event`, `--show <field>...` | the in-memory ring buffer, fed by the logging layer after the redactor ([privacy-and-security.md](privacy-and-security.md#logs-and-the-verified-redactor)) | Follows [D22](architecture.md#decision-records). By default it prints the outline that `kyubi logs` prints: per record its sequence number, time, level, target, event name, and the names and JSON types of its span fields and fields, with no values, not even redacted ones. `--show` adds the stored, redacted values of the named fields only. Every automation session is a fixture automation session ([Gating](#gating-dev-builds-only)), so the values are synthetic, and the core's reveal decision that allows `--unredacted` ([Redaction and the D16 review](#redaction-and-the-d16-review)) also allows `--show`. The session recording keeps every `--show` with its field names, like any other call |
 | `fixture` | `load <scenario>`, `login <user>`, `remove <account>`, `reset` | `kyubi-ctl` and the harness | [Test-account control](#test-account-control) |
 | `peer` (D25) | `<peer> send\|react\|invite\|join\|leave\|verify\|cross-sign ...` | `kyubi-e2e-peer` in the `kyubi-ctl` process | [Test-account control](#test-account-control) |
-| `a11y` (D25) | `dump`; `find <selector>`, `press <selector>`, `focus <selector>`, `set-value <selector> <text>`, `increment <selector>`, `decrement <selector>` | `dump`: `Window::debug_a11y_tree_json()` through the app. The rest: xa11y in `kyubi-ctl`, scoped to kyubi's process ID | [The OS accessibility channel](#the-os-accessibility-channel). `dump` goes through the snapshot's redaction and returns a clear error while AccessKit is inactive; `kyubi-ctl` first attaches through xa11y, which activates it ([Q87](open-questions.md#settled-by-a-test-or-prototype), answered 2026-12-03). `find`, `press`, `focus`, `set-value`, `increment` and `decrement` read the OS tree, which bypasses that redaction, so they work in fixture automation sessions only. `increment` and `decrement` step a numeric control such as a split divider by its own step (UIA `RangeValue.SetValue` of its value plus or minus its small change; AT-SPI's `increment` action or its Value interface) |
+| `a11y` (D25) | `dump`; `find <selector>`, `press <selector>`, `focus <selector>`, `set-value <selector> <text>`, `increment <selector>`, `decrement <selector>` | `dump`: `Window::debug_a11y_tree_json()` through the app. The rest: xa11y in `kyubi-ctl`, scoped to kyubi's process ID | [The OS accessibility channel](#the-os-accessibility-channel). `dump` goes through the snapshot's redaction and returns a clear error while AccessKit is inactive; `kyubi-ctl` first attaches through xa11y, which activates it ([Q87](open-questions.md#settled-by-a-test-or-prototype), answered 2026-12-03). `find`, `press`, `focus`, `set-value`, `increment` and `decrement` read the OS tree, which bypasses that redaction, so they work in fixture automation sessions only. `increment` and `decrement` step a numeric control such as a split divider by its own step (UIA `RangeValue.SetValue` of its value plus or minus its small change, which UIA refuses on a divider until [Q314](open-questions.md#waiting-on-upstream); AT-SPI's `increment` action or its Value interface) |
 | `replay` | `<file>.jsonl`, `--stop-on-diff` | `kyubi-ctl` | Runs a recorded session's subcommands in order and prints, per step, whether the response matched the recording. Reliable while the recorded calls refer only to objects the scenario names, whose aliases are the same in every seed ([The semantic snapshot](#the-semantic-snapshot)) |
 
 **How `launch` detaches** (proposed). A detached child that inherits its
@@ -3206,10 +3206,11 @@ root node and a driver must wait or poll
 Actions variant (Xvfb, `at-spi-bus-launcher`, the a11y bus enabled
 through `org.a11y.Status.IsEnabled`, no Orca) is inferred, not tested
 ([Q89](open-questions.md#settled-by-a-test-or-prototype)).
-Windows needs a desktop session, so its a11y smoke test runs on a
-self-hosted or interactive runner, or manually. macOS drives a signed
-`.app` bundle, not `cargo run`, and needs the Accessibility permission
-for the host terminal.
+Windows needs a desktop session. GitHub's hosted Windows runner has one,
+and since 2026-12-14 ci.yml's trial `gui-windows` job runs the `a11y`
+tier there after the gui tier. macOS drives a signed `.app` bundle, not
+`cargo run`, and needs the Accessibility permission for the host
+terminal.
 
 *Built, 2026-12-03 (M6).* There are two parts:
 
@@ -3234,25 +3235,31 @@ for the host terminal.
     checks that each palette entry has a shortcut exactly when
     `kyubi-ctl actions` reports a binding for it; and on Windows presses
     a setting that is not selected and waits for the editor to select
-    it. Since 2026-12-07 (M6 R11-C, not yet run) it checks that every
-    divider of a split the snapshot reports drawn is a labelled
-    `Splitter` in GPUI's tree, with the weight before it as its value
-    and Increment, Decrement and SetValue; and once the centre is split,
-    that `kyubi-ctl a11y increment` on its divider (by AutomationId on
+    it. Since 2026-12-07 (M6 R11-C) it checks that every divider of a
+    split the snapshot reports drawn is a labelled `Splitter` in GPUI's
+    tree, with the weight before it as its value and Increment,
+    Decrement and SetValue; and once the centre is split, that
+    `kyubi-ctl a11y increment` on its divider (by AutomationId on
     Windows, by name on Linux) raises the first weight by 500 basis
-    points and `decrement` lowers it back, read from the snapshot.
+    points and `decrement` lowers it back, read from the snapshot. It
+    passed on Linux (a11y-linux run 49219695859). On Windows UIA refuses
+    the increment, because AccessKit reports the divider read-only
+    ([Q314](open-questions.md#waiting-on-upstream), CI run 49297622598),
+    so there the test expects that refusal, `UIA_E_INVALIDOPERATION` for
+    both steps with the weights unchanged, and fails when a step goes
+    through, which an upstream fix would bring.
   - **The smoke test** checks a fresh minimized window. Its tree must
     fill, the structural IDs must be found, `SetValue` on the palette
     query must filter the palette, and pressing an entry must run its
     action.
-  - **The Invoke test** (2026-12-07, M6 R11-C, not yet run) answers
-    Q88's open half in a window of its own. It checks in GPUI's tree
-    that the start panel's accounts button is invocable (Click, no
-    selected, toggled or expanded state), prints its node and its `find`
-    output, presses it (UIA Invoke, AT-SPI `click`) in the minimized
-    window, and waits for the account manager it opens: the button has
-    only an `on_click`, so the press reaches it through GPUI's
-    synthesized click.
+  - **The Invoke test** (2026-12-07, M6 R11-C) answered Q88's open half
+    on 2026-12-14 (CI run 49297622598), in a window of its own. It
+    checks in GPUI's tree that the start panel's accounts button is
+    invocable (Click, no selected, toggled or expanded state), prints
+    its node and its `find` output, presses it (UIA Invoke, AT-SPI
+    `click`) in the minimized window, and waits for the account manager
+    it opens: the button has only an `on_click`, so the press reaches it
+    through GPUI's synthesized click.
 - **The GUI tier** adds the IDs that need accounts (composer, rows,
   navigator entries), and `SetValue` on the composer. Since 2026-12-07
   it runs the contract test's check over two timeline panels, their
@@ -3289,7 +3296,10 @@ back. Whether a fresh window exposes a populated UIA tree, and whether
 Invoke and `ValuePattern.SetValue` reach kyubi's handlers, is
 [Q88](open-questions.md#settled-by-a-test-or-prototype). It was answered
 on 2026-12-03: the tree fills in a minimized window, and `SetValue`
-reaches the inputs. Three findings shape `kyubi-ctl a11y`:
+reaches the inputs. Its Invoke half was answered on 2026-12-14: Invoke
+on a control with only an `on_click` reaches it through GPUI's
+synthesized click, in a minimized window too. Four findings shape
+`kyubi-ctl a11y`:
 
 - A minimized window updates its OS tree only when it draws, so the
   endpoint draws a frame before every read.
@@ -3297,6 +3307,9 @@ reaches the inputs. Three findings shape `kyubi-ctl a11y`:
   hidden, so `kyubi-ctl` acts on the resolved element.
 - AccessKit gives a selectable option SelectionItem, not Invoke, and
   `Select` on the option already selected does nothing.
+- AccessKit reports a `Splitter`'s RangeValue read-only, and UIA then
+  refuses its `SetValue`, so `increment` and `decrement` fail on a split
+  divider on Windows ([Q314](open-questions.md#waiting-on-upstream)).
 
 **Keyboard input through the OS channel.** UIA Invoke exists only where
 kyubi registered a Click or another a11y action. Synthesized keys
@@ -3444,7 +3457,7 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | CodeQL code scanning (Actions, Python, Rust; no build) | | yes | | every push to master and `ci/**`; weekly |
 | Kani (if adopted) | | yes | | nightly |
 | a11y smoke over AT-SPI | | NixOS VM; built as the GitHub Actions variant in `a11y-linux.yml` (2026-12-03) | | nightly |
-| a11y smoke over UIA | interactive or self-hosted; the `a11y` tier of `just e2e` by hand (2026-12-03) | | | manual until a runner exists |
+| a11y smoke over UIA (the `a11y` tier) | trial, every push: a step of `gui-windows` since 2026-12-14, expecting UIA's refusal at the divider move until [Q314](open-questions.md#waiting-on-upstream); by hand before (2026-12-03) | | | every push |
 | automation smoke, a shell script over `kyubi-ctl`: `launch`, `snapshot`, one `do`, `wait idle`, `screenshot`, `shutdown`, then `replay` of the recording | Windows desktop runner (unconfirmed) | Xvfb (possible: [Q100](open-questions.md#settled-by-a-test-or-prototype), answered 2026-12-07) | | nightly |
 | release artifact (`-p kyubi`) lacks `kyubi-automation`, `kyubi-automation-proto`, `kyubi-ctl`, the dev features and the sentinel | yes | yes | yes | every release build |
 
@@ -3461,9 +3474,10 @@ above marked for every PR are the plan; what `ci.yml` runs is the list
 in this paragraph. Since 2026-12-06 it also runs on every push to a
 `ci/*` branch, a `gui-linux` job tries the gui tier under Xvfb, a
 `gui-windows` job builds the Windows automation binaries and tries the
-gui tier in WSL2, and a `gate` job sums the run up. Its `e2e` job
-skipped the tor tier until 2026-12-13: `install-tor.sh` pinned only
-Debian 13's package, so the runner had no tor runtime the tier found
+gui tier in WSL2 and, since 2026-12-14, the `a11y` tier on the runner's
+desktop, and a `gate` job sums the run up. Its `e2e` job skipped the tor
+tier until 2026-12-13: `install-tor.sh` pinned only Debian 13's package,
+so the runner had no tor runtime the tier found
 (`SKIPPED tier=tor reason=no-tor-runtime` in every run read on
 2026-12-06), and Tor changes ran that tier locally
 ([CI as the gate](#ci-as-the-gate)). Since then the script pins Ubuntu
@@ -3914,7 +3928,7 @@ raised here.
   [Q87](open-questions.md#settled-by-a-test-or-prototype) (activating
   AccessKit; answered 2026-12-03 by an external client),
   [Q88](open-questions.md#settled-by-a-test-or-prototype) (the UIA tree
-  on Windows 11; partly answered 2026-12-03, Invoke still open),
+  on Windows 11; answered 2026-12-03, its Invoke half 2026-12-14),
   [Q89](open-questions.md#settled-by-a-test-or-prototype) (AT-SPI under
   Xvfb), [Q90](open-questions.md#settled-by-a-test-or-prototype)
   (`auditpol` on GitHub runners),

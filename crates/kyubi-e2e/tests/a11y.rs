@@ -18,7 +18,8 @@
 //!   descendant. Every divider of a drawn split must be a labelled
 //!   `Splitter` with the weight before it as its value, and once the
 //!   centre is split, `kyubi-ctl a11y increment` and `decrement` on its
-//!   divider must move the weights. The GUI tier runs the same
+//!   divider must move the weights, or on Windows be refused by UI
+//!   Automation and leave them (Q314). The GUI tier runs the same
 //!   [`contract`] over the views that need accounts: the timelines and the
 //!   navigator, and, each while it is open, the thread panel, the thread
 //!   list, the space browser and its leave question, the members view, a
@@ -676,10 +677,24 @@ fn divider_selector(split: &SplitSeen) -> String {
     }
 }
 
+/// `UIA_E_INVALIDOPERATION` (0x80131509) as the signed HRESULT xa11y-windows
+/// 0.16.2 puts in its platform error: what UI Automation answers to
+/// `RangeValue.SetValue` on a split divider, whose `RangeValue` AccessKit
+/// reports read-only (Q314).
+const UIA_INVALID_OPERATION: &str = "(-2146233079)";
+
 /// `kyubi-ctl a11y increment` and `decrement` on the centre's first divider
 /// move a weight through it, by one step (5 %) each way, through the
 /// divider's handlers and `tab_group::ResizeSplit`; the snapshot's weights
 /// show it. Needs a side-by-side split in the centre.
+///
+/// On Windows each is refused instead, and the weights stay: until
+/// AccessKit lists `Splitter` among the roles that can be written
+/// (AccessKit issue 866; Q314), it reports the divider's `RangeValue`
+/// read-only, and UI Automation refuses `SetValue` with
+/// `UIA_E_INVALIDOPERATION` before the divider's handler runs. A step that
+/// succeeds there fails this check, so an upstream fix turns it red: then
+/// drop the Windows branch and settle Q314.
 #[expect(
     clippy::print_stdout,
     reason = "a test helper: the tier's log reports what the OS tree offered"
@@ -702,6 +717,37 @@ fn a_divider_moves_a_weight(ctl: &Ctl) -> Vec<String> {
     let found = ctl.find_n(&selector, 1);
     println!("a11y-contract: the divider in the OS tree: {found:?}");
     let mut problems = Vec::new();
+    if cfg!(windows) {
+        for op in ["increment", "decrement"] {
+            match ctl.try_run(&["a11y", op, &selector]) {
+                Err((_, out))
+                    if out.pointer("/error/kind").and_then(Value::as_str) == Some("Failed")
+                        && out
+                            .pointer("/error/message")
+                            .and_then(Value::as_str)
+                            .is_some_and(|m| m.contains(UIA_INVALID_OPERATION)) =>
+                {
+                    println!(
+                        "a11y-contract: {op} on {selector} refused by UIA as Q314 expects: {out}"
+                    );
+                }
+                Err((code, out)) => problems.push(format!(
+                    "dividers: {op} on {selector} failed otherwise than Q314's refusal: exited {code}: {out}"
+                )),
+                Ok(out) => problems.push(format!(
+                    "dividers: UIA took {op} on {selector}, which Q314 expects it to refuse; \
+                     if AccessKit issue 866 is fixed, drop the Windows branch and settle Q314: {out}"
+                )),
+            }
+        }
+        let now = weights_of(&id);
+        if now != before {
+            problems.push(format!(
+                "dividers: a refused step moved the weights from {before:?} to {now:?}"
+            ));
+        }
+        return problems;
+    }
     for (op, step) in [("increment", 500_i64), ("decrement", 0)] {
         ctl.run(&["a11y", op, &selector]);
         let wanted = before

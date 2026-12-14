@@ -178,10 +178,10 @@ feature lands on `origin/master` (D76). Run these locally when relevant:
 - `just check` only to reproduce a CI failure whose log does not explain
   it.
 - `just e2e` and its tiers when working on the harness itself or on what
-  CI does not run: `--tier tor` (CI skips `tor`, as of 2026-12-06),
-  `--tier a11y` over UIA on Windows, and `--tier tor-live` (only with
-  the user's go-ahead, D44). The OS-level leak tier runs in CI's trial
-  jobs since 2026-12-14.
+  CI does not run: `--tier tor` (CI skips `tor`, as of 2026-12-06) and
+  `--tier tor-live` (only with the user's go-ahead, D44). The OS-level
+  leak tier runs in CI's trial jobs since 2026-12-14, and the `a11y`
+  tier over UIA in `gui-windows` since 2026-12-14.
 - A live `kyubi-ctl` session for a change visible in the UI, from the
   binaries CI built for a pushed `ci/<task>` commit.
 - `just leak-test` after a change to `kyubi-net`, `kyubi-matrix`'s
