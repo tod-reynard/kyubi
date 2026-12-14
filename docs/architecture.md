@@ -2512,3 +2512,32 @@ function, which aborts too.
 Reason: the narrowest setting that makes a CI-built Windows binary
 self-contained; the alternative, a CI cargo home at a path every fetch
 recreates, would tie each fetching machine to the runner's layout.
+
+### D87. The composer sends through key bindings over gpui-base's input (proposed)
+
+Proposed on 2026-12-14 (M6 task 18D) on Q44's test; the owner has not
+reviewed it. The composer's `enter`, `secondary-enter` and `escape` are
+key bindings under `Composer > Input`, bound after gpui-component's
+bindings so they win at equal depth, and their actions decide what the
+press does by asking the core (`enter_step`, `escape_step`). The
+composer leaves gpui-base's `submit_on_enter` unset and ignores
+`InputEvent::PressEnter`. This keeps the route the design proposed
+([The composer](ui-and-keyboard.md#the-composer)) and drops the event
+route it held in reserve for an IME that the binding would break.
+
+Q44's tests showed that the predicates parse and that the bindings win
+over gpui-base's `Input` bindings of the same keys; they also showed
+that GPUI runs a binding whether or not text is marked, and that kyubi's
+`escape` takes gpui-base's commit of an open composition. What keeps a
+composition safe is the platform giving a composing IME the key first:
+macOS and X11 with XIM do by gpui-pre 0.3.14's source; Windows does by
+Win32's input model (`VK_PROCESSKEY`), outside GPUI's source and not
+checked; GPUI's Wayland client was not read. No test has checked any of
+them with a real IME
+([Q44](open-questions.md#settled-by-a-test-or-prototype)).
+
+Reason: a binding is a named action the palette lists, the user can
+rebind and `kyubi-ctl do` dispatches (D25), and one handler can choose
+between sending and accepting a completion, which the event route
+cannot; the event route would not protect a composition either, since
+gpui-base emits `PressEnter` from the same `enter` binding.

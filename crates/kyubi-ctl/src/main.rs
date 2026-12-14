@@ -26,8 +26,8 @@ use kyubi_automation_proto::{
     DISCOVERY_DIR, Discovery, PROTOCOL_VERSION, Reply, Request, Response, Stamp,
 };
 use kyubi_core::ctl::{
-    AccountSeen, ActionSeen, DiscoveryFile, EnvRoot, FocusSeen, RootGiven, RootRefusal, RootSeen,
-    RootSource, ScanChoice,
+    AccountSeen, ActionSeen, DiscoveryFile, EnvRoot, FocusSeen, LoginSeen, RootGiven, RootRefusal,
+    RootSeen, RootSource, ScanChoice,
 };
 use serde_json::{Value, json};
 
@@ -1620,6 +1620,19 @@ fn record_login(root: &Path, localpart: &str, id: &str) -> Result<(), Failure> {
         .map_err(|e| Failure::new(1, "Failed", format!("the login record: {e}")))
 }
 
+/// A snapshot's accounts as the core's `login_known` and `login_made`
+/// read them (CT-13, CT-14): each one's `acct-id` and state, in the
+/// snapshot's order, so the place either answers is a place in `accounts`.
+fn login_seen(accounts: &[kyubi_automation_proto::AccountSnapshot]) -> Vec<LoginSeen<'_>> {
+    accounts
+        .iter()
+        .map(|a| LoginSeen {
+            id: a.id.as_bytes(),
+            state: a.state.as_bytes(),
+        })
+        .collect()
+}
+
 /// Waits until the snapshot shows `reference` syncing, as `wait account`
 /// does (CT-6), and answers it as `fixture login` does.
 fn wait_syncing(
@@ -1704,18 +1717,13 @@ fn fixture_login(
     }
     let snapshot = view::fetch_snapshot(root, false)?;
     // The account a login of this user made in this root before, if the app
-    // lists it (TODO.md: the match is the shell's until `kyubi_core::ctl`
-    // has one).
-    let known = read_logins(root)
-        .get(&user.localpart)
-        .and_then(Value::as_str)
-        .and_then(|id| {
-            snapshot
-                .accounts
-                .iter()
-                .find(|a| a.id == id && a.state != "removed")
-        })
-        .map(|a| a.reference.clone());
+    // lists it: the core's CT-13, asked once, of this settled snapshot.
+    let logins = read_logins(root);
+    let recorded = logins.get(&user.localpart).and_then(Value::as_str);
+    let known =
+        kyubi_core::ctl::login_known(&login_seen(&snapshot.accounts), recorded.map(str::as_bytes))
+            .and_then(|at| snapshot.accounts.get(at))
+            .map(|a| a.reference.clone());
     if let Some(reference) = known {
         return wait_syncing(root, &reference, role, timeout);
     }
@@ -1735,9 +1743,13 @@ fn fixture_login(
     )?)?;
     let started = Instant::now();
     let synced = loop {
+        // The account the request added, once it syncs: the core's CT-14,
+        // asked of every snapshot read after the request, with the number
+        // of accounts the snapshot `login_known` was asked of listed.
         if let Response::Snapshot(snapshot) = call(root, &Request::Snapshot { unredacted: false })?
-            && let Some(account) = snapshot.accounts.get(before)
-            && account.state == "syncing"
+            && let Some(account) =
+                kyubi_core::ctl::login_made(&login_seen(&snapshot.accounts), before)
+                    .and_then(|at| snapshot.accounts.get(at))
         {
             record_login(root, &user.localpart, &account.id)?;
             break json!({

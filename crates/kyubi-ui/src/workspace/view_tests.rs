@@ -1741,6 +1741,11 @@ mod selects;
 /// panel's alphabet (`view_tests/rebuild.rs`).
 mod rebuild;
 
+/// The composer's key bindings over gpui-base's input, and what GPUI does
+/// with an unmatched pending sequence in a text input, Q44 and Q109
+/// (`view_tests/composer.rs`).
+mod composer;
+
 /// A feature module the slash-command test registers, which no build
 /// links: `/probe <n>` dispatches `kyubi_probe::Probe`, whose handler
 /// records where it ran and what the view host says of the panel's place.
@@ -2291,7 +2296,7 @@ fn type_and_send(
         window.focus(&focus, cx);
     });
     cx.run_until_parked();
-    cx.dispatch_action(crate::accounts::composer::Send);
+    cx.dispatch_action(crate::accounts::composer::Send::default());
     cx.run_until_parked();
 }
 
