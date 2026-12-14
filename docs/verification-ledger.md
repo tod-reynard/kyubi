@@ -25712,3 +25712,235 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   are as they were. The text of a question for the owner about a lost
   Tor connection is in the specifier's report, not in open-questions.md:
   the task added no Q-number.
+
+### 2026-12-14, Gate evaluation (the rooms no panel shows), verified
+
+- **Component and properties**:
+  [8. Gate evaluation](verification.md#8-gate-evaluation), in
+  `kyubi-core::gate`, the submodule `gate::rooms`. This entry continues
+  ["Gate evaluation (the rooms no panel shows), not verified"](#2026-12-14-gate-evaluation-the-rooms-no-panel-shows-not-verified)
+  of the same day. Proved, on the frozen spec and without changing it:
+  GT-14, the body of `rooms_dropped` and the three lemmas
+  `lemma_gt14_cases`, `lemma_gt14_shown_rooms_are_kept_and_no_other` and
+  `lemma_gt14_a_second_call_drops_nothing`. Not proved: none. The same
+  session proved the specifications of task 18B's other two components;
+  their entries follow this one and refer to it for what they share.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**:
+  - Specification: `claude-fable-5-2`, as the verus-specifier (D71), as
+    the entry "Gate evaluation (the rooms no panel shows), not verified"
+    says.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in a T3 Code
+    child task (Claude Code harness) in a git worktree of its own, for
+    the three components of batch S1 at once. The task was delegated, so
+    the agent definition's `xhigh` did not apply: the harness's
+    reasoning-effort setting was 15. No switch of model and no
+    escalation to the specifier during the work; what is for the
+    specifier is in *Notes*. The harness's advisor tool, a reviewer
+    model whose ID the session does not show, was called twice. The
+    first call, after the bodies were written and three runs had failed,
+    asked for trigger logging and the three-approach rule, for the run
+    that ended in a solver crash not to count as evidence, for the
+    clippy and erasure concerns to be met early, for the frozen spec to
+    be checked by a diff after formatting, and for `origin/master` to be
+    fetched and not rebased onto. The second, after the offline
+    diagnosis below, proposed the flat AN-10 lemma that closed that
+    component and the last GT-14 change, which closed this one.
+- **Size**: by `git diff --numstat` against the frozen spec, blank lines
+  and comments included: 640 lines added and 5 removed in
+  `gate/rooms.rs`. Exec: the body (three passes that gather the rooms
+  held and not shown, then a loop that takes them out in ascending
+  order, the least room above the last one taken) and four private
+  helpers, `holds`, `is_shown`, `collect_dropped` and `least_above`.
+  Proof: the loop invariants, the three lemma bodies, and the private
+  `spec_above`, `spec_rooms_left`, `lemma_drops_answer` and one
+  `lemma_<list>_one` per list (a room of the list is shown, or its drop
+  is in the answer with the list's flag set).
+- **Effort**: one agent session for the three components. The first
+  recorded action was the fast-forward onto the frozen spec at 15:18Z on
+  2026-12-14 by the shell's clock; the gate passed at 18:13Z. Focused
+  runs, each its own log, ending: r01 15:30Z and r02 15:35Z on
+  `gate::rooms` (13 verified, 3 errors each); r03 on the three modules,
+  15:37Z to 15:50Z, which ended in a Z3 out-of-memory error and a panic
+  with no result line; r04 (16:14Z) and r05 (16:26Z) on `gate::rooms`
+  and `announce::failed`, both stopped by hand after Z3 had run for more
+  than 20 minutes at up to 2.4 GB (their z3, `rust_verify` and
+  `cargo-verus` processes, by process id); r06 (16:28Z), r07 (16:30Z)
+  and r10 (16:56Z), single GT-14 functions with trigger or SMT logs; r08
+  (16:41Z), the AN-10 echo lemma with an SMT log; r09 (16:43Z), r11
+  (17:02Z) and r12 (17:14Z) on `gate::rooms`, 15, 18 and 19 verified
+  with 2, 1 and 1 errors; r13 (17:15Z), `rooms_dropped` alone with an
+  SMT log; r14 on `announce::failed` with an SMT log, stopped by hand at
+  about 17:31Z (z3 and `rust_verify`, by process id) once the log showed
+  it in `newly_failed`; r15 on `gate::rooms` and `announce::failed`,
+  18:04Z to 18:06Z, 42 verified and 0 errors; r16 on `pins`, 18:06Z to
+  18:08Z, 16 verified and 0 errors. Between the runs, the logged queries
+  were replayed offline with the same Z3 (4.16.0) one goal at a time, in
+  seconds per try. A `python -` the session started by mistake waited on
+  its input and was stopped by process id. The gate
+  (`cargo verus verify -p kyubi-core` with `--no-cheating`, as
+  `just verus`), 18:08Z to 18:13Z: 4056 verified, 0 errors;
+  `just api-check`: 354 files, 0 findings. A first `just quick`, 18:19Z
+  to 18:23Z, failed in clippy: two `proof` blocks that end a unit branch
+  or function met `semicolon_if_nothing_returned`, which both modules
+  now expect with the reason `ids.rs` gives. `just fmt` and `just quick`
+  then ran on the committed bytes; the commit message names its stages
+  and results.
+- **Exec bugs a failed proof exposed**: none. Every failure was a
+  proof's.
+- **Second statements**: as the specifier's entry lists them; all are
+  now proved.
+- **Mutants**: planned, not run by the prover (D84). The specifier's
+  plan in the entry "Gate evaluation (the rooms no panel shows), not
+  verified" stands as it is.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none. No `assume`, `admit` or
+  `external_body`, and nothing in `trusted.rs`.
+- **Spec review**: no specification function, `requires` or `ensures` of
+  the frozen spec changed; `git diff` against it removes only the stub's
+  lines. Besides bodies and private items, `gate/rooms.rs` and
+  `announce/failed.rs` gained the module-level
+  `#![expect(clippy::semicolon_if_nothing_returned)]` of `ids.rs`. Not
+  reviewed by a person.
+- **Upgrade breakage**: none.
+- **Second check**: none yet; the row "Gate evaluation" of
+  verification.md's *Property tests in the shell* and the item of
+  [TODO.md](../TODO.md) say what is open.
+- **Left unverified**: as in the specifier's entry. `FeatureState` does
+  not call `rooms_dropped` yet; that is the shell's paragraph of the
+  TODO item.
+- **Notes**: for the specifier, a trigger hazard in the three per-list
+  clauses of `rooms_dropped`'s contract
+  (`forall|w| 0 <= w < watched@.len() ==> (exists|s| ..) || (exists|i| ..)`,
+  and the same for `claimed` and `resolved`). Their bound place appears
+  only inside the two `exists`. Denied at the exit, the goal holds no
+  ground `watched@[w0]` for the place the solver picks, until it tries
+  the first `exists` on a row of `shown` whose bounds and account it
+  already holds. Replayed alone, each of the three goals came back
+  `unknown` in under a second, all their facts already proved in the
+  body. The same goals with one added axiom, which names `watched@[c]`
+  and `claimed@[c]` for every integer `c`, came back `unsat`. What
+  closed them in the end is one more case per list on its row 0: a shown
+  row of the account naming it, or the drop that names it. That leaves
+  the proof dependent on the order the solver tries things in: it passed
+  in r15 and in the gate, and a future change to the module may tip it.
+  Stating each clause with a term for the place outside the `exists`, or
+  over the rooms `watched@.contains(room)` names, would remove the
+  dependence; that is the specifier's call.
+
+### 2026-12-14, Pinned events, verified
+
+- **Component and properties**:
+  [40. Pinned events](verification.md#40-pinned-events), in
+  `kyubi-core::pins`. This entry continues
+  ["Pinned events, not verified"](#2026-12-14-pinned-events-not-verified)
+  of the same day. Proved, on the frozen spec and without changing it:
+  PN-1 to PN-4, the body of `pin_edit` and the four lemmas
+  `lemma_pn_cases`, `lemma_pn_the_others_keep_their_order`,
+  `lemma_pn_one_entry_more_or_fewer` and
+  `lemma_pn_an_edit_made_twice_sends_once`. Not proved: none.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: as in the entry
+  ["Gate evaluation (the rooms no panel shows), verified"](#2026-12-14-gate-evaluation-the-rooms-no-panel-shows-verified).
+- **Model and effort**: as in that entry: the specification by
+  `claude-fable-5-2`, the proof by `claude-opus-5-5` as the
+  verus-prover, effort setting 15, in the same session.
+- **Size**: by `git diff --numstat` against the frozen spec: 295 lines
+  added and 6 removed in `pins.rs`. Exec: the body (the first place the
+  event is listed; a pin appends it when absent, an unpin removes that
+  place) and three private helpers, `first_at`, `copy_of` and `without`.
+  Proof: the four lemma bodies and `lemma_first_at_found`,
+  `lemma_first_at_is` and `lemma_pn_sent_in_pieces` (the list sent, as
+  the list read cut at the first place).
+- **Effort**: in the session of the GT-14 entry; the bodies passed in
+  r03 by its log, a run that did not finish, and were confirmed by r16
+  and the gate.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: as the specifier's entry lists them; all are
+  now proved.
+- **Mutants**: planned, not run by the prover (D84). The specifier's
+  plan in the entry "Pinned events, not verified" stands as it is.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: no statement of the frozen spec changed; `git diff`
+  against it removes only the stub's lines. Not reviewed by a person.
+- **Upgrade breakage**: none.
+- **Second check**: none yet; the item of [TODO.md](../TODO.md) says
+  what is open.
+- **Left unverified**: as in the specifier's entry. `Pins::change` does
+  not call `pin_edit` yet.
+- **Notes**: none.
+
+### 2026-12-14, Announcements (failed sends), verified
+
+- **Component and properties**:
+  [34. Announcements](verification.md#34-announcements), in
+  `kyubi-core::announce`, the submodule `announce::failed`. This entry
+  continues
+  ["Announcements (failed sends), not verified"](#2026-12-14-announcements-failed-sends-not-verified)
+  of the same day. Proved, on the frozen spec and without changing it:
+  AN-10, the body of `newly_failed` and the three lemmas
+  `lemma_an10_cases`, `lemma_an10_later_rows_change_nothing_earlier` and
+  `lemma_an10_no_failure_no_announcement`. Not proved: none.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: as in the entry
+  ["Gate evaluation (the rooms no panel shows), verified"](#2026-12-14-gate-evaluation-the-rooms-no-panel-shows-verified).
+- **Model and effort**: as in that entry, in the same session.
+- **Size**: by `git diff --numstat` against the frozen spec: 630 lines
+  added and 6 removed in `announce/failed.rs`. Exec: the body (each
+  place in order; a failed row whose key was last seen unfailed, before
+  it in the batch or among the rows held, is heard unless its key was
+  heard already) and four private helpers, `is_failed`, `held_unfailed`,
+  `was_unfailed` (a backward loop) and `heard_key`. Proof: the loop
+  invariants, the three lemma bodies, and private lemmas over
+  `spec_was_unfailed` (`lemma_unfailed_seen`, `lemma_unfailed_when`,
+  `lemma_unfailed_prefix`) and over the answer (`lemma_heard_exact`,
+  `lemma_heard_failed_once`, `lemma_heard_was_seen`,
+  `lemma_heard_held_fails`, `lemma_heard_echo_flat`).
+- **Effort**: in the session of the GT-14 entry. One lemma for the whole
+  contract exceeded the resource limit (r03); split in five, the one for
+  the echo clause still did (r04, r05, r08), and the exit of
+  `newly_failed` hung Z3 (r04, r05, r14; see *Notes*). r15 passed.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: as the specifier's entry lists them; all are
+  now proved.
+- **Mutants**: planned, not run by the prover (D84). The specifier's
+  plan in the entry "Announcements (failed sends), not verified" stands
+  as it is.
+- **Human help**: none.
+- **Unsupported features met**: none. `hide` of a spec function of the
+  same module works in an exec function's body as in a proof's:
+  `newly_failed` and the lemmas over its answer read `spec_was_unfailed`
+  only through the lemmas about it, since opened on a symbolic place it
+  names the row before, whose place triggers `spec_newly_failed`'s
+  quantifier again.
+- **Trusted assumptions added**: none.
+- **Spec review**: no statement of the frozen spec changed; `git diff`
+  against it removes only the stub's lines. Not reviewed by a person.
+- **Upgrade breakage**: none.
+- **Second check**: none yet; the item of [TODO.md](../TODO.md) says
+  what is open.
+- **Left unverified**: as in the specifier's entry. The announcer does
+  not call `newly_failed` yet.
+- **Notes**: for the specifier, the contract's echo clause (a row the
+  batch carries as something else is heard at the first place after it
+  that carries it as failed) is a matching loop wherever it stands as a
+  fact. It triggers on `heard@.contains(i)` and `carried@[j]` together
+  and has two `forall|k|` over `carried@[k]` in its hypothesis. An
+  instance whose hypothesis the solver denies gives a new `carried@[k]`,
+  which pairs with the same `heard@.contains(i)` and fires the clause
+  again. The prover's first lemma stated it as a fact in the same form,
+  and the exit of `newly_failed`, holding that fact, hung Z3: replayed
+  alone, the two goals over a failed row never ran out (more than 2 GB
+  in 30 seconds). Without that fact they were `unsat` at once. With
+  E-matching off they were `unknown` at once. The fix states the fact
+  over `heard.contains(i)` alone, with one `exists|j|` and one
+  `forall|j|` over the earlier rows of the key, and the contract's
+  clause follows from it at the exit. A verified caller of
+  `newly_failed` would hold the contract's clause as a fact in its own
+  context and meet the same loop; stating it on `heard@.contains(i)`
+  alone would remove it. That is the specifier's call.

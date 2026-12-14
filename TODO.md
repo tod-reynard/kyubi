@@ -1302,12 +1302,13 @@ What M6 built is under Done. What is left of the rules in
     [Pinned events](docs/features-and-mscs.md#pinned-events)) and rests
     on no open question. Done once it is proved, asked and tested.
 
-    Open for the verus-prover: `rooms_dropped`'s body, which is a stub
-    that names no room and fails the gate on its postcondition, and the
-    proofs of `lemma_gt14_cases`,
-    `lemma_gt14_shown_rooms_are_kept_and_no_other` and
-    `lemma_gt14_a_second_call_drops_nothing` where Verus wants more than
-    their statements.
+    Proved 2026-12-14 by the verus-prover, without a change to a
+    statement (ledger entry "Gate evaluation (the rooms no panel shows),
+    verified"): `rooms_dropped`'s body and the three lemmas; the gate on
+    `kyubi-core` gave 4056 verified and 0 errors. Open for the
+    specifier: the contract's three per-list clauses name their place
+    only inside `exists`, so their proof depends on the order the solver
+    tries things in (the entry's *Notes*).
 
     Open for the shell, after that proof: `FeatureState::keep_rooms`
     asks `rooms_dropped` once for each account, with its `shown` pairs
@@ -2237,11 +2238,13 @@ What M6 built is under Done. What is left of the rules in
       once for a key. It reads no diff kinds: the row's key does what
       they were wanted for.
 
-      Open for the verus-prover: `newly_failed`'s body, a stub that
-      hears nothing and fails the gate on its postcondition, and the
-      proofs of `lemma_an10_cases`,
-      `lemma_an10_later_rows_change_nothing_earlier` and
-      `lemma_an10_no_failure_no_announcement`.
+      Proved 2026-12-14 by the verus-prover, without a change to a
+      statement (ledger entry "Announcements (failed sends), verified"):
+      `newly_failed`'s body and the three lemmas; the gate on
+      `kyubi-core` gave 4056 verified and 0 errors. Open for the
+      specifier: the contract's echo clause is a matching loop wherever
+      it stands as a fact, a verified caller's context included (the
+      entry's *Notes*).
 
       Open for the shell, after that proof: `kyubi-ui`'s announcer asks
       `newly_failed` for each batch of a room timeline, before the
@@ -4909,11 +4912,10 @@ What is left:
     entry where it was, and an unpin removes the event's first entry and
     keeps the others' order. Done once it is proved, asked and tested.
 
-    Open for the verus-prover: `pin_edit`'s body, a stub that sends
-    nothing and fails the gate on its postcondition, and the proofs of
-    `lemma_pn_cases`, `lemma_pn_the_others_keep_their_order`,
-    `lemma_pn_one_entry_more_or_fewer` and
-    `lemma_pn_an_edit_made_twice_sends_once`.
+    Proved 2026-12-14 by the verus-prover, without a change to a
+    statement (ledger entry "Pinned events, verified"): `pin_edit`'s
+    body and the four lemmas; the gate on `kyubi-core` gave 4056
+    verified and 0 errors.
 
     Open for the shell, after that proof: `Pins::change` numbers the
     event IDs of the list it read and the event (equal IDs, equal
@@ -4955,9 +4957,9 @@ What is left:
     after `OpenTimeline` subscribe to the room with its
     `m.room.pinned_events`, and after `CloseTimeline` every request from
     the first without the room stay without it. Left: which rooms
-    `keep_rooms` drops is the core's GT-14, specified 2026-12-14 and open
-    for its proof and its call under "Shell-side decisions of the M6
-    wiring", and what the UI keeps of a closed timeline's rows (its
+    `keep_rooms` drops is the core's GT-14, specified and proved
+    2026-12-14 and open for its call under "Shell-side decisions of the
+    M6 wiring", and what the UI keeps of a closed timeline's rows (its
     mirror stays until the next opening resets it) waits for that call.
 
 - [ ] The members view
