@@ -247,48 +247,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       data), and build that. Done when the test passes in a stress run
       against the harness.
 
-- [ ] `just ctl-fetch` end to end (from "CI as the gate before master",
-      now under Done). `scripts/ctl-fetch.sh` was tested from a local
-      directory only (`--from <dir>`, 2026-12-06); the download of
-      `gui-windows`'s artifact `automation-windows-<sha>` from a CI run
-      has not run
-      ([CI-built binaries for live sessions](docs/testing-and-automation.md#ci-built-binaries-for-live-sessions)).
-      Done when `just ctl-fetch <commit>` has downloaded a CI run's
-      artifact, checked it against its sidecar and installed it, and
-      `just e2e-up --fetched` and a launch ran from it, recorded in that
-      section.
-
-      Ran 2026-12-14 (M6 task 17B), on Windows: `just ctl-fetch
-      f92a3642` downloaded `automation-windows-<sha>` from ci.yml run
-      49199613632 (master `f92a3642`, a push, success) in about a
-      minute, the binary's SHA-256 matched its `kyubi.build-id` sidecar,
-      and the four files and `fetched` were installed in
-      `target/kyubi-ctl/bin/dev/`. `just e2e-up --fetched` then started
-      and seeded the harness with the fetched seeder (`default`, 4
-      users, 10 rooms). The script and recipe need no change. The launch
-      failed: `kyubi-ctl --fixture default launch`, with
-      `--window minimized` and `background`, and the fetched `kyubi.exe`
-      run directly on an empty root, each exit at once with "could not
-      open the window: Creating DirectX renderer". The cause:
-      gpui-pre-windows 0.3.14, built with `debug_assertions`, compiles
-      its HLSL shaders at run time from
-      `env!("CARGO_MANIFEST_DIR")/src/shaders.hlsl`
-      (`src/directx_renderer.rs`, `build_shader_blob`), so the CI binary
-      looks for the shader source under the runner's cargo registry
-      path, which no other machine has. A diagnostic copy with that path
-      rewritten byte for byte to the local cargo home ran until it was
-      stopped after 15 seconds, where the unpatched binary exits at
-      once. Every automation build has `debug_assertions` (the
-      `kyubi-automation` compile guard; `automation-opt` too), so no CI
-      automation build of Windows can open a window elsewhere, and the
-      2026-12-06 `--from` test passed only because it installed a build
-      made on the same machine. What remains is a change to ci.yml or
-      the Cargo profiles, outside the script: for instance shaders
-      compiled at build time for `gpui-pre-windows` alone (a per-package
-      profile override, unchecked whether it reaches the build script,
-      which compiles them only without `debug_assertions`), or a CI
-      cargo home at a path the fetch can recreate. Neither is decided.
-
 - [ ] GitHub's Dependabot security update for `rsa` fails on every push
       to `master` (runs 47499688773, 47544222174 and 47627560085, from
       2026-12-05). Alert 1 (GHSA-c38w-74pg-36hr, RUSTSEC-2023-0071) is
@@ -3756,7 +3714,8 @@ What M6 built is under Done. What is left of the rules in
       a background command stopped it. The release target reached
       3.7 GB without a binary and was deleted, so the binary scan has
       still not run locally. A rerun can take
-      its positive control from `just ctl-fetch` (the item above)
+      its positive control from `just ctl-fetch` ("`just ctl-fetch`
+      end to end", under Done since 2026-12-14)
       instead of a local automation build, as long as the sentinel is
       unchanged since the fetched commit. It needs the machine to
       itself, or at least no other build beside it.
@@ -6577,6 +6536,73 @@ choices as `D`-records.
       lock teardown, and opaque SQLite files on disk.
 
 ## Done
+
+- [x] `just ctl-fetch` end to end (from "CI as the gate before master",
+      now under Done). `scripts/ctl-fetch.sh` was tested from a local
+      directory only (`--from <dir>`, 2026-12-06); the download of
+      `gui-windows`'s artifact `automation-windows-<sha>` from a CI run
+      has not run
+      ([CI-built binaries for live sessions](docs/testing-and-automation.md#ci-built-binaries-for-live-sessions)).
+      Done when `just ctl-fetch <commit>` has downloaded a CI run's
+      artifact, checked it against its sidecar and installed it, and
+      `just e2e-up --fetched` and a launch ran from it, recorded in that
+      section.
+
+      Ran 2026-12-14 (M6 task 17B), on Windows: `just ctl-fetch
+      f92a3642` downloaded `automation-windows-<sha>` from ci.yml run
+      49199613632 (master `f92a3642`, a push, success) in about a
+      minute, the binary's SHA-256 matched its `kyubi.build-id` sidecar,
+      and the four files and `fetched` were installed in
+      `target/kyubi-ctl/bin/dev/`. `just e2e-up --fetched` then started
+      and seeded the harness with the fetched seeder (`default`, 4
+      users, 10 rooms). The script and recipe need no change. The launch
+      failed: `kyubi-ctl --fixture default launch`, with
+      `--window minimized` and `background`, and the fetched `kyubi.exe`
+      run directly on an empty root, each exit at once with "could not
+      open the window: Creating DirectX renderer". The cause:
+      gpui-pre-windows 0.3.14, built with `debug_assertions`, compiles
+      its HLSL shaders at run time from
+      `env!("CARGO_MANIFEST_DIR")/src/shaders.hlsl`
+      (`src/directx_renderer.rs`, `build_shader_blob`), so the CI binary
+      looks for the shader source under the runner's cargo registry
+      path, which no other machine has. A diagnostic copy with that path
+      rewritten byte for byte to the local cargo home ran until it was
+      stopped after 15 seconds, where the unpatched binary exits at
+      once. Every automation build has `debug_assertions` (the
+      `kyubi-automation` compile guard; `automation-opt` too), so no CI
+      automation build of Windows can open a window elsewhere, and the
+      2026-12-06 `--from` test passed only because it installed a build
+      made on the same machine. What remains is a change to ci.yml or
+      the Cargo profiles, outside the script: for instance shaders
+      compiled at build time for `gpui-pre-windows` alone (a per-package
+      profile override, unchecked whether it reaches the build script,
+      which compiles them only without `debug_assertions`), or a CI
+      cargo home at a path the fetch can recreate. Neither is decided.
+
+      Fixed in the profiles on 2026-12-14 (M6 task 17D,
+      [D86](docs/architecture.md#decision-records), proposed): the root
+      `Cargo.toml` builds `gpui-pre-windows` without debug assertions
+      under `dev` and `automation-opt`. Cargo 1.100 applies a
+      named-package override to the package's build script as well
+      (`src/workspace/profiles.rs`, `merge_toml_overrides`), so the
+      shaders are compiled with `fxc.exe` at build time and embedded.
+      What remains is the done condition, from a CI run of that commit.
+
+      Done 2026-12-14 (M6 17D), with D86's profile setting: commit
+      9815c946, pushed to `ci/t17d-shaders`, passed every job of ci.yml
+      run 49238794224, `gui-windows` included. `just ctl-fetch 9815c946`
+      downloaded `automation-windows-<sha>` from that run, matched the
+      binary's SHA-256 to its sidecar and installed the files and
+      `fetched` in `target/kyubi-ctl/bin/dev/`. The fetched `kyubi.exe`
+      holds neither the string `shaders.hlsl` nor an import of
+      `D3DCompileFromFile`, where run 49199613632's binary holds both.
+      `just e2e-up --fetched` seeded the harness (`default`, 4 users, 10
+      rooms), and the fetched `kyubi-ctl.exe --instance t17d --fixture
+      default launch` started the app, which stayed up, answered
+      `snapshot` and wrote a 1200x780 screenshot of its rendered window
+      before `shutdown`. A local dev automation build of the same commit
+      showed the same in its binary, opened its window on the `empty`
+      fixture, and was deleted.
 
 - [x] A live run of `kyubi-ctl peer verify` (from "The automation
       endpoint and `kyubi-ctl`", now under Done).

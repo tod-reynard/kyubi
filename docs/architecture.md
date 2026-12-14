@@ -2467,3 +2467,48 @@ The owner answered on 2026-12-13 (open-questions.md has the answer):
   its transparency at a smaller size than PNG gives, with no new
   dependency; the numbers are settings because the trade between size
   and quality is the user's.
+
+### D86. gpui-pre-windows is built without debug assertions in every profile that has them (proposed)
+
+Proposed on 2026-12-14 (M6 task 17D); the owner has not reviewed it. The
+root `Cargo.toml` sets `debug-assertions = false` for the package
+`gpui-pre-windows` alone under `[profile.dev.package]` and
+`[profile.automation-opt.package.gpui-pre-windows]`; every other crate
+keeps its profile's setting, and the automation compile guard, which
+reads `debug_assertions` in kyubi's own crates, is unchanged.
+
+gpui-pre-windows 0.3.14 compiles its HLSL shaders with `fxc.exe` in its
+build script and embeds them only when the build script and the library
+are compiled without `debug_assertions` (`build.rs`, `compile_shaders`;
+`src/directx_renderer.rs`, `RawShaderBytes::new` and the `include!` of
+`shaders_bytes.rs`). With them, the library compiles
+`env!("CARGO_MANIFEST_DIR")/src/shaders.hlsl` at run time with
+`D3DCompileFromFile`, so a binary run on a machine without the build
+machine's cargo registry at the same path fails with "Creating DirectX
+renderer". That is every CI-built Windows automation binary
+`just ctl-fetch` installs (found by M6 task 17B on 2026-12-14). A
+named-package override applies to every unit of the package, its build
+script included (Cargo 1.100, `src/workspace/profiles.rs`,
+`merge_toml_overrides`; the Cargo book's profile precedence ranks a
+named package above `build-override`), so no `build-override`, which
+would rebuild every build script and proc macro, is needed.
+
+It holds for `dev` as a whole, not only for automation builds: the
+automation build is a `dev` build sharing every dependency with
+`cargo build --workspace`, so a setting scoped to it would build the
+graph twice. A dev binary copied between machines gains the same fix.
+The costs: every Windows build of the root workspace, `cargo clippy`
+included, runs `fxc.exe` from the Windows SDK (the build script finds it
+through `GPUI_FXC_PATH`, `PATH` or the SDK's registry key; the hosted
+`windows-2025` runner has it, as the release-check job's release builds
+show); gpui-pre-windows in a dev build no longer asks for the DXGI debug
+layer or reports live D3D objects, its shaders are optimised instead of
+compiled with debug information, and editing `shaders.hlsl` in the
+registry no longer takes effect at the next launch. A panic in its
+window procedure still ends the process: with debug assertions it is
+caught and aborts, without them it unwinds into an `extern "system"`
+function, which aborts too.
+
+Reason: the narrowest setting that makes a CI-built Windows binary
+self-contained; the alternative, a CI cargo home at a path every fetch
+recreates, would tie each fetching machine to the runner's layout.
