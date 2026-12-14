@@ -506,6 +506,26 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       gate passes with the five proved and those five proofs pass in a run
       that changes `describe.rs` elsewhere.
 
+      Proved 2026-12-14 by the verus-prover, without a change to a
+      statement (ledger entry "Workspace and layout tree (what a save
+      keeps, said again), verified"): the five lemmas of
+      `describe_props.rs`, with four private helpers there (a node's
+      region holds a panel, a kept panel keeps its region, no close
+      before the centre's highest preview makes a start panel, and the
+      closes after it leave the centre alone); `describe.rs` opens
+      `kept_upto`, `lemma_kept_trace` and `lemma_centre_root_holds` to
+      its sibling modules. The five fragile proofs now read `renumber`
+      through one small lemma each and hide it otherwise, which cut
+      their resource use four to seven times for the four `lemma_ex_*`
+      and by a third for `lemma_renumber_acyclic`. The gate on
+      `kyubi-core` passed in three consecutive runs, each with another
+      unrelated function added to `describe.rs` (a lemma at its top,
+      clones of the five proofs, a spec function and a lemma at its
+      end), and on the committed bytes in `just quick`. The pass's
+      failures themselves were not reproduced: clones beside the
+      original bodies passed too, so that the five no longer tip is
+      tested against these three changes, not shown in general.
+
       Open for the shell: `kyubi-ui`'s session save and
       `workspace::SaveLayout` call `describe` (after `shape_only` for
       the shape-only form), write the tables as the nested file form and

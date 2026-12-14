@@ -973,7 +973,7 @@ pub proof fn lemma_lt55_a_shape_only_description_names_no_room(
 /// panel made when every panel of the centre was left out; a region that
 /// holds no preview keeps every node; at most one start panel was made, and
 /// one that was made is still there.
-spec fn kept_upto(
+pub(super) open spec fn kept_upto(
     m: LayoutModel,
     c: LayoutModel,
     victims: Seq<PanelId>,
@@ -1000,7 +1000,7 @@ spec fn kept_upto(
 }
 
 /// A panel of a centre whose root is the tab group `g` is one of `g`'s.
-proof fn lemma_centre_root_holds(c: LayoutModel, g: NodeId, x: PanelId)
+pub(super) proof fn lemma_centre_root_holds(c: LayoutModel, g: NodeId, x: PanelId)
     requires
         c.wf(),
         c.is_group(g),
@@ -1134,7 +1134,7 @@ proof fn lemma_kept_step(
 }
 
 /// The first `k` steps of a save's trace keep [`kept_upto`].
-proof fn lemma_kept_trace(
+pub(super) proof fn lemma_kept_trace(
     t: CloseTrace,
     m: LayoutModel,
     m2: LayoutModel,
@@ -1825,8 +1825,11 @@ proof fn lemma_renumber_acyclic(e: LayoutModel, k: Renumbering)
     ensures
         filter_acyclic(renumber(e, k).links),
 {
+    // `renumber` is read through `lemma_renumbered_filter` alone, which
+    // keeps this proof's context small (the second mutation pass found it
+    // over the resource limit in runs that changed this file).
+    hide(renumber);
     let m2 = renumber(e, k);
-    let tk = turned(k);
     assert(filter_acyclic(m2.links)) by {
         reveal(filter_acyclic);
         assert forall|path: Seq<PanelId>| #[trigger]
@@ -1837,21 +1840,27 @@ proof fn lemma_renumber_acyclic(e: LayoutModel, k: Renumbering)
                 0 <= i < back.len() - 1 implies e.links.contains(
                 Link::Filter { from: back[i], to: back[i + 1] },
             ) by {
-                let x = Link::Filter { from: path[i], to: path[i + 1] };
-                assert(m2.links.contains(x));
-                assert(renumber_link(x, tk) == Link::Filter { from: back[i], to: back[i + 1] });
+                assert(m2.links.contains(Link::Filter { from: path[i], to: path[i + 1] }));
+                lemma_renumbered_filter(e, k, path[i], path[i + 1]);
             }
             assert(filter_path(e.links, back));
-            let last = path.len() - 1;
-            let x0 = Link::Filter { from: path[0], to: path[1] };
-            assert(m2.links.contains(x0));
-            let xl = Link::Filter { from: path[last - 1], to: path[last] };
-            assert(m2.links.contains(xl));
-            assert(renumber_link(renumber_link(x0, tk), k) == x0);
-            assert(renumber_link(renumber_link(xl, tk), k) == xl);
             assert(back.first() != back.last());
         }
     }
+}
+
+/// A filter link of a renumbered arrangement is a filter link of the
+/// arrangement, its ends named the way back.
+proof fn lemma_renumbered_filter(e: LayoutModel, k: Renumbering, a: PanelId, b: PanelId)
+    requires
+        renumber(e, k).links.contains(Link::Filter { from: a, to: b }),
+    ensures
+        e.links.contains(Link::Filter { from: (k.panel_back)(a), to: (k.panel_back)(b) }),
+{
+    assert(renumber_link(Link::Filter { from: a, to: b }, turned(k)) == Link::Filter {
+        from: (k.panel_back)(a),
+        to: (k.panel_back)(b),
+    });
 }
 
 /// A renumbering keeps WF-8, WF-13 and WF-15: focus, zoom, the focus
@@ -4499,7 +4508,11 @@ proof fn lemma_ex_facts(
 }
 
 /// A renumbering of the example that keeps it whole sends each of its
-/// nodes and panels to one whose way back is where it came from.
+/// nodes and panels to one whose way back is where it came from, and its
+/// roots, focus and focus history to the new names of theirs. The
+/// variants' proofs hide `renumber` and read it through this lemma alone,
+/// which keeps their contexts small (the second mutation pass found them
+/// over the resource limit in 23 of 29 runs that changed this file).
 proof fn lemma_ex_back(e1: LayoutModel, k: Renumbering)
     requires
         renumbers(e1, k),
@@ -4510,6 +4523,12 @@ proof fn lemma_ex_back(e1: LayoutModel, k: Renumbering)
         forall|q: PanelId| #[trigger]
             e1.info.contains_key(q) ==> (k.panel_back)((k.panel)(q)) == q && renumber(e1, k).info[(
             k.panel)(q)].facts == e1.info[q].facts,
+        e1.roots.contains_key(Region::Centre) ==> renumber(e1, k).roots[Region::Centre] == (k.node)(
+            e1.roots[Region::Centre],
+        ),
+        renumber(e1, k).focus == (k.node)(e1.focus),
+        forall|i: int|
+            0 <= i < e1.mru.len() ==> #[trigger] renumber(e1, k).mru[i] == (k.node)(e1.mru[i]),
 {
 }
 
@@ -4522,6 +4541,7 @@ proof fn lemma_ex_weights(x: PanelFacts, y: PanelFacts, z: PanelFacts, n: PanelF
             ex_model(x, y, z, n, 7000, 3000, false, true, false),
         ),
 {
+    hide(renumber);
     let e1 = ex_model(x, y, z, n, 3000, 7000, false, true, false);
     let ew = ex_model(x, y, z, n, 7000, 3000, false, true, false);
     if same_up_to_renumbering(e1, ew) {
@@ -4550,6 +4570,7 @@ proof fn lemma_ex_tabs(x: PanelFacts, y: PanelFacts, z: PanelFacts, n: PanelFact
             ex_model(x, y, z, n, 3000, 7000, true, true, false),
         ),
 {
+    hide(renumber);
     let e1 = ex_model(x, y, z, n, 3000, 7000, false, true, false);
     let es = ex_model(x, y, z, n, 3000, 7000, true, true, false);
     if same_up_to_renumbering(e1, es) {
@@ -4603,6 +4624,7 @@ proof fn lemma_ex_history(x: PanelFacts, y: PanelFacts, z: PanelFacts, n: PanelF
             ex_model(x, y, z, n, 3000, 7000, false, true, true),
         ),
 {
+    hide(renumber);
     let e1 = ex_model(x, y, z, n, 3000, 7000, false, true, false);
     let eh = ex_model(x, y, z, n, 3000, 7000, false, true, true);
     if same_up_to_renumbering(e1, eh) {
@@ -4631,6 +4653,7 @@ proof fn lemma_ex_swapped_facts(x: PanelFacts, y: PanelFacts, z: PanelFacts, n: 
             ex_model(y, x, z, n, 3000, 7000, false, true, false),
         ),
 {
+    hide(renumber);
     let e1 = ex_model(x, y, z, n, 3000, 7000, false, true, false);
     let ef = ex_model(y, x, z, n, 3000, 7000, false, true, false);
     if same_up_to_renumbering(e1, ef) {

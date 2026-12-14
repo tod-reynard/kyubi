@@ -24776,3 +24776,165 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   nothing else. The survivor and the three refused misreadings are
   answered by an argument, not by a run: the next independent pass runs
   them against the proved lemmas.
+
+### 2026-12-14, Workspace and layout tree (what a save keeps, said again), verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  in `kyubi-core::layout` (`layout/describe_props.rs` and
+  `layout/describe.rs`). This entry continues the one of the same day,
+  ["Workspace and layout tree (what a save keeps, said again), not verified"](#2026-12-14-workspace-and-layout-tree-what-a-save-keeps-said-again-not-verified).
+  Proved, on top of the frozen spec and without changing it: the five
+  lemmas of LT-53 that had empty bodies,
+  `lemma_lt53_previews_leave_and_start_panels_stay`,
+  `lemma_lt53_every_kept_panel_is_described`,
+  `lemma_lt53_the_docks_a_save_keeps`,
+  `lemma_lt53_an_emptied_dock_is_described_hidden` and
+  `lemma_lt53_the_start_panel_stands_where_the_highest_preview_stood`.
+  Not proved: none. Also done: the second mutation pass's finding 6, the
+  five private proofs of `describe.rs` that exceeded the resource limit
+  when that file changed (*Notes*).
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**:
+  - Specification: `claude-fable-5-2`, as the verus-specifier (D71), as
+    the entry "Workspace and layout tree (what a save keeps, said
+    again), not verified" says.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in a T3 Code
+    child task (Claude Code harness) in a git worktree of its own. The
+    task was delegated, so the agent definition's `xhigh` did not apply:
+    the harness's reasoning-effort setting was 15. No switch of model
+    and no escalation to the specifier. The harness's advisor tool, a
+    reviewer model whose ID the session does not show, was called twice.
+    Neither call changed a proof. The first, before any proof was
+    written, asked for the baseline's resource figures to be read first,
+    for the failure to be reproduced before a fix was trusted, for the
+    three robustness runs to differ from one another and to be taken on
+    the final bytes, for the fix to lower the cost and not only move the
+    proofs, and for the start-panel lemma to be planned as a second
+    induction over the trace. The second, after the first commit, found
+    that no probe had told the old bodies from the new ones, and asked
+    for one run with the perturbation the pass itself used (a run of
+    exec clones), on the old bodies and on the new; for this entry's
+    count of advisor calls, its *Spec review* and its wording on the
+    first build to be corrected in a second commit; and for the parent
+    to be told that `origin/master` had moved.
+- **Size**: by `git diff --numstat` against the frozen spec, blank lines
+  and comments included: 376 lines added in `describe_props.rs`; 38
+  added and 15 removed in `describe.rs`. In `describe_props.rs`: the
+  five bodies and four private lemmas, `lemma_node_holds_a_panel` (a
+  node's region holds a panel: the subtree reaches a tab group, which is
+  never empty), `lemma_saved_regions` (a panel a save keeps is in the
+  region it was in, from `kept_upto`), `lemma_no_start_before` (no close
+  before the one of the centre's highest preview makes a start panel,
+  since that panel is still in the centre's root group) and
+  `lemma_centre_frozen` (every later close is of a dock's panel, so the
+  start panel's group and the centre's root stay). In `describe.rs`:
+  `kept_upto`, `lemma_kept_trace` and `lemma_centre_root_holds` made
+  `pub(super)`; `lemma_ex_back` gives the root, focus and focus history
+  under a renumbering too, and the four `lemma_ex_*` that prove the
+  negative cases of `lemma_lt54_renumbering_in_values` hide `renumber`
+  and read it through that lemma alone; `lemma_renumber_acyclic` hides
+  `renumber` and reads a link through the new `lemma_renumbered_filter`.
+  No exec line changed.
+- **Effort**: one agent session, from 08:41Z on 2026-12-14 (the brief's
+  time) by the shell's clock. Reading and the merge of the frozen spec
+  until about 08:45Z. Seven focused runs of `layout::describe` or
+  `layout::describe_props` with `--time-expanded`, each its own log: the
+  baseline, ending 08:49Z (113 verified, 5 errors, the five empty
+  bodies); a trivial lemma at the end of `describe.rs`, ending 09:03Z
+  (no tip, every function's rlimit units as in the baseline); a lemma at
+  its top that calls `lemma_lt53_what_a_save_leaves_out`, ending 09:05Z
+  (no tip; units moved, `lemma_renumber_acyclic` from 3.35 to 4.96
+  million); the new proofs, ending 09:09Z (10 verified, 0 errors, at the
+  first attempt); `describe.rs` with its three helpers opened, ending
+  09:11Z, after a first attempt that cargo took as fresh and that
+  verified nothing; clones of the five proofs beside the originals,
+  ending 09:13Z (117 verified, 0 errors); and the hardened proofs,
+  ending 09:21Z (113 verified, 0 errors). Before the second run a script
+  fed to Python through a here-document hung and was stopped; the edit
+  was made with the editor. `target/quick` had no seed in the main
+  checkout and was built from nothing. Four gate runs
+  (`cargo verus verify -p kyubi-core` with `--no-cheating`, as
+  `just verus`), each its own log: the clones beside the original
+  bodies, 09:14Z to 09:19Z, 4002 verified and 0 errors; then, on the
+  hardened and formatted bytes (`just fmt` 09:22Z to 09:23Z), three runs
+  each with another unrelated addition to `describe.rs`, taken out again
+  before the next and checked by `git diff` against the tree before
+  them: a lemma at its top, 09:23Z to 09:27Z, 3999 verified and 0
+  errors; clones of the five hardened proofs beside them, 09:27Z to
+  09:31Z, 4003 and 0; a spec function and a lemma over `renumber` at its
+  end, 09:31Z to 09:35Z, 3999 and 0. `just fmt` and `just quick` on the
+  committed bytes, 09:37Z to 09:58Z by its log, the stages it chose
+  being every stage a change to `kyubi-core` reaches: `just fast`
+  passed; clippy on the root workspace with warnings denied passed with
+  no warning, 9 minutes 39 seconds, building the root workspace's
+  dependencies in this worktree's directory for the first time (the gate
+  runs above had built only `vstd` and `kyubi-core` there); the gate on
+  `kyubi-core` gave 3998 verified and 0 errors; the gates on
+  `kyubi-settings` and `kyubi-media` 0 verified and 0 errors each; and
+  the erased build of `kyubi-core` passed. After the commit, an eighth
+  focused run, ending 10:05Z, on `describe.rs` and `describe_props.rs`
+  as the frozen spec had them (the old bodies), each of the 22 top-level
+  exec functions of `describe.rs` with two renamed clones after it, as
+  the pass ran its slips: 186 verified and 0 errors in
+  `layout::describe`, the five proofs at their baseline figures to the
+  unit. The files were then written back from the commit and
+  `git status` was clean.
+- **Exec bugs a failed proof exposed**: none. No exec code changed.
+- **Second statements**: as the specifier's entry lists them; all are
+  now proved.
+- **Mutants**: planned, not run by the prover (D84). The specifier's
+  plan in the entry "Workspace and layout tree (what a save keeps, said
+  again), not verified" stands as it is.
+- **Human help**: none.
+- **Unsupported features met**: none. `hide` of an open spec function of
+  the same module works in a proof body, and a `closed` spec function of
+  `layout.rs` (`PanelId::spec_raw`, `NodeId::spec_loaded`) unfolds in
+  its child modules, so two `PanelId`s with one raw value are one.
+- **Trusted assumptions added**: none. No `assume`, `admit` or
+  `external_body`, and nothing in `trusted.rs`.
+- **Spec review**: no specification function, `requires` or `ensures` of
+  the frozen spec changed, and no contract of an existing public
+  function. Private helpers changed: the spec function `kept_upto` is
+  now `pub(super) open` (it was private), so that the new lemmas can
+  read it, its body unchanged; `lemma_kept_trace` and
+  `lemma_centre_root_holds` are `pub(super)`, their statements
+  unchanged; and `lemma_ex_back` gained three clauses. Not reviewed by a
+  person.
+- **Upgrade breakage**: none.
+- **Second check**: none yet; the independent test of the item of
+  [TODO.md](../TODO.md) is still open.
+- **Left unverified**: as in the specifier's entry: no statement of "it
+  lists no link twice" apart from `describes`, and of the order only the
+  one consequence the start-panel lemma states. `kyubi-ui` does not call
+  `describe` yet, and the readings a call would build in wait on
+  [Q307](open-questions.md#for-the-user).
+- **Notes**: finding 6 of the second mutation pass. The pass saw five
+  private proofs of `describe.rs` exceed the resource limit in 23 of 29
+  runs that changed the file. No run of this session reproduced that, so
+  the premise that a change to the file tips them is not confirmed in
+  this worktree: the original bodies passed with a lemma added at the
+  file's end or top, with clones of the five beside them, focused and in
+  the gate, and with two clones of every exec function, the pass's own
+  kind of run; and their figures were far below the limit (the largest
+  of the five, `lemma_renumber_acyclic`, 3.35 million rlimit units). The
+  pass's tips were sudden, then, and not a slow climb, and the fix aims
+  at the context each proof works in: the four `lemma_ex_*` and
+  `lemma_renumber_acyclic` no longer unfold `renumber`, whose maps and
+  link set bring quantifiers over every node, panel and link. Focused,
+  before and after: `lemma_ex_weights` 823,147 to 126,146 units,
+  `lemma_ex_tabs` 533,282 to 115,110, `lemma_ex_history` 540,519 to
+  125,910, `lemma_ex_swapped_facts` 470,953 to 99,965,
+  `lemma_renumber_acyclic` 3,349,457 to 2,101,631. The three gate runs
+  with an unrelated change show the five passing under those changes;
+  since the old bodies passed every such change too, they do not tell
+  the old from the new, and that no change can tip them is not shown. In
+  every focused run a function's figure was the same to the unit
+  whatever else the module held, except under the lemma added at the
+  top, which moved several (`lemma_renumber_acyclic` up by half,
+  `lemma_saved_from_wf` down by two fifths). Where a query falls is not
+  in the proof's hands; how much it reads is, and the hardening narrows
+  that. The most expensive function of the module is now
+  `lemma_saved_from_wf`, 3.94 million units, unchanged by this work.

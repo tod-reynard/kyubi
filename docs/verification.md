@@ -2636,12 +2636,13 @@ answer's cases are `r is Ok <==> next_panel < u64::MAX` beside
 
 **Three rules said again, and a reader for a fourth** (added 2026-12-14;
 ledger entry "Workspace and layout tree (what a save keeps, said
-again)"; specified and frozen, not proved). The second independent
-mutation pass ([D84](architecture.md#decision-records)) found four rules
-of LT-53 and LT-54 that one spec function alone stated, so that a wrong
-reading of that function was false of no frozen statement, and one such
-reading passed the whole gate. No property changes and none is
-superseded: the rules are the ones above. Each now has a lemma in
+again)"; verified 2026-12-14, the ledger's entry of that name marked
+verified). The second independent mutation pass
+([D84](architecture.md#decision-records)) found four rules of LT-53 and
+LT-54 that one spec function alone stated, so that a wrong reading of
+that function was false of no frozen statement, and one such reading
+passed the whole gate. No property changes and none is superseded: the
+rules are the ones above. Each now has a lemma in
 `layout/describe_props.rs` whose conclusion is written in the panels'
 own marks and roles, the docks' own panels or the description's own
 entries, and names none of `left_out`, `leaves_out`, `saved_visibility`
