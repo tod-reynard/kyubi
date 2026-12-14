@@ -1430,7 +1430,10 @@ into kyubi's client closes the gap: a test shows a client built by
 `build_client` with the restored `TOKEN_<n>` takes part in the mocks
 ([Q99](open-questions.md#settled-by-a-test-or-prototype), answered
 2026-11-30). The T0 E2EE scenarios can therefore move to kyubi's own
-constructor; they are not written yet.
+constructor. Key rotation is the first written there (2026-12-13,
+`kyubi-e2e`'s `e2ee_mock` module, [E2EE scenarios](#e2ee-scenarios)):
+kyubi's account actor runs on such a client, and the other members are
+`MockClientBuilder` clients.
 
 What T0 covers:
 
@@ -1929,8 +1932,20 @@ The test names are:
   actor that records the commands: the verification panel accepts a
   request, starts SAS, shows the seven emoji in its snapshot and
   confirms, each through its named action, and an action the core does
-  not allow at the step sends nothing. The T1b run in the window is not
-  built.
+  not allow at the step sends nothing.
+  *Built, 2026-12-13 (M6 14C), at T1b on Linux:* the gui-tier test
+  `verification_with_a_peer_user_runs_through_the_panels_named_actions`
+  seeds its own copy of the `rooms` scenario, and
+  `kyubi-ctl peer peer-a verify chat` answers in the background. The
+  peer gives itself an identity and waits. Once the members view of
+  `chat` shows the peer's identity as `unverified`,
+  `members::RequestVerification` asks the selected member, and the panel
+  takes the flow through `verification::StartSas` and
+  `verification::Confirm`. The seven emoji in the snapshot must be the
+  ones the peer printed, and the SAS must end `sas_done` on both sides.
+  It passed in CI run 49183117027 (`gui-linux`). On Windows it returns
+  at once: there `kyubi-ctl peer verify` overflowed its main thread's
+  stack (TODO.md, "A live run of `kyubi-ctl peer verify`").
 - `a_peer_user_asks_kyubi_to_verify_in_the_room_they_share` (written
   2026-12-07). A peer user asks a kyubi account to verify in the direct
   room they share and starts SAS, through `kyubi_e2e_peer::verify`, the
@@ -2026,9 +2041,36 @@ receipt are not tested (the quote is the confirmation's same path; no
 receipts are sent yet), nor that a pooled attempt sends nothing from A,
 which needs a recorder in front of A's homeserver.
 
-Not built: the T0 level of these scenarios, the encryption steps through
-named actions and the semantic snapshot other than the key pool's (no
-verification UI exists yet), key rotation and device names.
+Key rotation is built at T0 and written at T1a (2026-12-13, M6 14C). At
+T0, `e2ee_mock::a_member_who_leaves_ends_the_rooms_megolm_session` and
+`e2ee_mock::a_member_who_is_banned_ends_the_rooms_megolm_session` run
+kyubi's actor on its own constructor (Q99) in an encrypted room with two
+`MockClientBuilder` members, each with its own cross-signing identity.
+Kyubi sends twice, and the server's recorded `/send` bodies share one
+`session_id`. The third member's leave or ban then arrives by
+`/v3/sync`, and kyubi's next send carries a new `session_id`. No
+to-device message after the change is addressed to the member who went.
+They passed locally on Windows on 2026-12-13 and in CI run 49177029602
+on Linux and Windows. With the member left joined, the leave test fails
+at the new-session assertion, so the test is not vacuous. At T1a,
+`e2ee::a_member_who_leaves_starts_a_new_session_for_the_next_message`
+and
+`e2ee::a_member_who_is_banned_starts_a_new_session_for_the_next_message`
+do the same against tuwunel; they passed in the same run's Linux `e2e`
+job. The member who stays is a peer with an identity, and it reads each
+message's session from its decryption. Kyubi sends the third message
+only once it shows a message the staying peer sent after the change.
+
+Device names: the password steps are built at T1a and T1b (above, and
+the gui tier's account-manager test). The OAuth steps wait for an OAuth
+login ([Q12](open-questions.md#settled-by-a-test-or-prototype)).
+
+Not built: the T0 level of the verification, backup, MSC4268 and key
+pool scenarios. The key pool's check that a pooled attempt sends nothing
+from A is also not built: an ask that A answers with "not held" has no
+observable, and the backup fetch it must not make needs an active backup
+on A and a recorder in front of its homeserver. The quote and the read
+receipt of the key pool's row are untested.
 
 ### An agent as another Matrix user
 

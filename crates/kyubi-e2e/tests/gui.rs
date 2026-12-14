@@ -3572,3 +3572,353 @@ fn with_the_threads_module_threads_open_as_tabs_and_next_unread_moves() {
         "the thread stays in its timeline's group: {group:?}"
     );
 }
+
+/// How long one in-room verification step may take in the window: up to
+/// 150 seconds against tuwunel v2.1.0 (Q125), with room for the snapshot
+/// polls.
+const VERIFY_STEP: Duration = Duration::from_secs(180);
+
+/// The verification panel of `account`.
+fn verification_of<'a>(snapshot: &'a Value, account: &str) -> Option<&'a Value> {
+    panels(snapshot)
+        .into_iter()
+        .filter_map(|p| p.get("model"))
+        .find(|m| m["kind"] == "verification" && m["account"] == account)
+}
+
+/// The latest verification of account 1's panel.
+fn latest_flow(snapshot: &Value) -> Option<&Value> {
+    verification_of(snapshot, "acct:1")?["flows"]
+        .as_array()?
+        .last()
+}
+
+/// Whether `flow` offers `action` at its step.
+fn offers(flow: &Value, action: &str) -> bool {
+    flow["actions"]
+        .as_array()
+        .is_some_and(|a| a.iter().any(|x| x == action))
+}
+
+/// Moves the focus through the tab groups until the focused panel's model
+/// is `kind`, as the reporting steps do for the members view.
+#[expect(
+    clippy::panic,
+    reason = "a T1b step: a panel that cannot be focused fails the test"
+)]
+fn focus_kind(ctl: &Ctl, kind: &str) {
+    for step in 0..24 {
+        let snapshot = ctl.snapshot();
+        if focused_model(&snapshot).is_some_and(|m| m["kind"] == kind) {
+            return;
+        }
+        if step % 8 == 7 {
+            ctl.act("tab_group::ToggleDockFocus", None);
+        } else {
+            ctl.act("tab_group::FocusNext", None);
+        }
+    }
+    panic!("the {kind} panel could not be focused");
+}
+
+/// Seeds the `rooms` scenario into a copy of the run's fixture file, in a
+/// directory of the test's own, and returns the directory and the copy.
+fn seed_rooms_copy(running: &Fixture, ctl: &Ctl, test: &str) -> (PathBuf, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("kyubi-e2e-{test}-{}", running.run_id));
+    let _gone = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("the test's directory");
+    let copy = dir.join("fixture.json");
+    std::fs::copy(&ctl.fixture_file, &copy).expect("the fixture copies");
+    let out = Command::new(&ctl.exe)
+        .arg("--fixture-file")
+        .arg(&copy)
+        .args(["fixture", "load", "rooms", "--seed"])
+        .output()
+        .expect("kyubi-ctl starts");
+    assert!(
+        out.status.success(),
+        "fixture load rooms --seed: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    (dir, copy)
+}
+
+/// A `kyubi-ctl peer` call running in the background, killed if the test
+/// fails before it ends, so it does not outlive the test.
+struct PeerCall(Option<std::process::Child>);
+
+impl Drop for PeerCall {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.0.take() {
+            let _killed = child.kill();
+            let _reaped = child.wait();
+        }
+    }
+}
+
+impl PeerCall {
+    /// Ends the call, giving it up to 20 seconds to end by itself (a
+    /// cancelled flow ends it), and returns what it printed: its answer
+    /// and the stderr lines `lines` still holds. For a failure message.
+    fn finish(&mut self, lines: &std::sync::mpsc::Receiver<String>) -> String {
+        let Some(mut child) = self.0.take() else {
+            return String::from("(the call had ended)");
+        };
+        let started = Instant::now();
+        while matches!(child.try_wait(), Ok(None)) && started.elapsed() < Duration::from_secs(20) {
+            pause(Duration::from_millis(250));
+        }
+        let _killed = child.kill();
+        let out = child.wait_with_output().map_or_else(
+            |e| format!("(unreadable: {e})"),
+            |o| String::from_utf8_lossy(&o.stdout).into_owned(),
+        );
+        let stderr: Vec<String> = lines.try_iter().collect();
+        format!("answer {out}; stderr {stderr:?}")
+    }
+}
+
+/// Polls the snapshot, as `Ctl::until` does, for a step of the
+/// verification flow. When the flow is cancelled, or the step does not
+/// come within [`VERIFY_STEP`], it fails with what the peer's call printed:
+/// the snapshot does not say which side cancelled, and the peer's answer
+/// does.
+#[expect(
+    clippy::panic,
+    reason = "a T1b step: a step that does not come fails the test, with the peer's side"
+)]
+fn until_flow<T>(
+    ctl: &Ctl,
+    what: &str,
+    peer: &mut PeerCall,
+    lines: &std::sync::mpsc::Receiver<String>,
+    check: impl Fn(&Value) -> Option<T>,
+) -> T {
+    let started = Instant::now();
+    loop {
+        let snapshot = ctl.snapshot();
+        if let Some(found) = check(&snapshot) {
+            return found;
+        }
+        let flow = latest_flow(&snapshot).cloned().unwrap_or(Value::Null);
+        let cancelled = flow["step"] == "cancelled";
+        if cancelled || started.elapsed() >= VERIFY_STEP {
+            let why = if cancelled {
+                "the flow was cancelled"
+            } else {
+                "timed out"
+            };
+            let said = peer.finish(lines);
+            panic!("{why} waiting for {what}; the flow: {flow}; the peer's call: {said}");
+        }
+        pause(Duration::from_millis(250));
+    }
+}
+
+/// Selects a member of `chat`'s focused members view other than the
+/// account itself.
+#[expect(
+    clippy::panic,
+    reason = "a T1b step: a member that cannot be selected fails the test"
+)]
+fn select_other_member(ctl: &Ctl, room: &str) {
+    for _ in 0..10 {
+        let snapshot = ctl.snapshot();
+        let view = members_of(&snapshot, "acct:1", room).unwrap_or(&Value::Null);
+        let current = view["selected"].as_str();
+        let own = view["members"]
+            .as_array()
+            .and_then(|m| m.iter().find(|m| m["ref"].as_str() == current))
+            .map(|m| m["own"] == true);
+        if own == Some(false) {
+            return;
+        }
+        ctl.act("members::SelectNext", None);
+    }
+    panic!("no member of {room} other than the account could be selected");
+}
+
+/// Verification with another user through the verification panel's named
+/// actions (testing-and-automation.md, E2EE scenarios, the T1b steps), the
+/// peer's side played by `kyubi-ctl peer peer-a verify chat`, the call
+/// TODO.md's "A live run of `kyubi-ctl peer verify`" asks for. The test
+/// seeds its own copy of the `rooms` scenario, so `kyubi-a` is a user no
+/// other test logs in, with the identity and recovery key the seeder gave
+/// it, and `chat` is the direct room it shares with `peer-a`.
+///
+/// The peer runs in the background and answers: it gives itself a
+/// cross-signing identity and waits for a request in `chat`. Once the
+/// members view shows that kyubi holds that identity, so that kyubi's room
+/// key for `chat` goes to the peer's signed device
+/// (`IdentityBasedStrategy`), `members::RequestVerification` asks the
+/// selected member, and the verification panel takes the flow through
+/// `verification::StartSas` and `verification::Confirm`. The seven emoji
+/// in the snapshot are the ones the peer printed before it confirmed, and
+/// the SAS ends `sas_done` on both sides. Its name sorts it before the
+/// account-manager test, which must stay last in the tier.
+#[test]
+#[ignore = "needs the T1b homeserver and the automation build; run it through `just e2e`"]
+fn verification_with_a_peer_user_runs_through_the_panels_named_actions() {
+    if cfg!(windows) {
+        // CI run 49183117027: on Windows the `kyubi-ctl peer ... verify`
+        // process died with "thread 'main' has overflowed its stack" once
+        // kyubi started SAS (TODO.md, "A live run of `kyubi-ctl peer
+        // verify`"). Until kyubi-ctl is fixed the steps run on Linux only.
+        println!("not run on Windows: kyubi-ctl peer verify overflows its main thread's stack");
+        return;
+    }
+    let running = fixture();
+    let mut ctl = Ctl::new(&running);
+    let (dir, copy) = seed_rooms_copy(&running, &ctl, "gui-verify");
+    let seeded = Fixture::load(&copy).expect("the seeded fixture file loads");
+    ctl.fixture = "rooms";
+    ctl.fixture_file = copy;
+    ctl.instance = format!("gui-verify-{}", seeded.run_id);
+    let window = window_mode();
+    let launched = ctl.run(&["launch", "--window", &window, "--timeout", "120"]);
+    ctl.root = launched["data_root"].as_str().map(PathBuf::from);
+    let login = ctl.run(&["fixture", "login", "kyubi-a", "--timeout", "90s"]);
+    assert_eq!(login["account"], "acct:1", "{login}");
+    ctl.run(&["wait", "account", "acct:1", "syncing", "--timeout", "60s"]);
+
+    // The peer's side, in the background; its emoji come on stderr.
+    let mut peer = PeerCall(Some(
+        Command::new(&ctl.exe)
+            .args(["--fixture", ctl.fixture, "--instance", &ctl.instance])
+            .arg("--fixture-file")
+            .arg(&ctl.fixture_file)
+            .args(["peer", "peer-a", "verify", "chat", "--timeout", "600s"])
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .expect("kyubi-ctl peer starts"),
+    ));
+    let stderr = peer
+        .0
+        .as_mut()
+        .and_then(|c| c.stderr.take())
+        .expect("the peer's stderr");
+    let (lines_tx, lines) = std::sync::mpsc::channel::<String>();
+    let reader = std::thread::spawn(move || {
+        use std::io::BufRead as _;
+        for line in std::io::BufReader::new(stderr)
+            .lines()
+            .map_while(Result::ok)
+        {
+            if lines_tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+
+    // The members view of `chat`, with the peer selected.
+    open_room(&ctl, 1, "chat", "navigator::Open");
+    ctl.until("account 1's chat", Duration::from_secs(60), |s| {
+        timeline_in(s, "acct:1", "chat").map(|_| ())
+    });
+    ctl.act("timeline::OpenMembers", None);
+    ctl.until("chat's members", Duration::from_secs(60), |s| {
+        let view = members_of(s, "acct:1", "chat")?;
+        (view["state"] == "shown" && view["members"].as_array()?.len() >= 2).then_some(())
+    });
+    focus_kind(&ctl, "members");
+    select_other_member(&ctl, "chat");
+    // Kyubi holds the peer's new identity once its sync has brought the
+    // device-list change and the key query has run.
+    let started = Instant::now();
+    loop {
+        let snapshot = ctl.snapshot();
+        let identity = members_of(&snapshot, "acct:1", "chat")
+            .and_then(|v| v["identity"].as_str())
+            .map(str::to_owned);
+        if identity.as_deref() == Some("unverified") {
+            break;
+        }
+        assert!(
+            started.elapsed() < VERIFY_STEP,
+            "kyubi never held the peer's identity; last: {identity:?}"
+        );
+        ctl.act("members::Refresh", None);
+        pause(Duration::from_secs(1));
+    }
+
+    // Kyubi asks; the request goes into `chat`, and the panel opens.
+    ctl.act("members::RequestVerification", None);
+    let flow = ctl.until("the outgoing verification", Duration::from_secs(60), |s| {
+        latest_flow(s)
+            .filter(|f| f["outgoing"] == true)
+            .and_then(|f| f["ref"].as_str())
+            .map(str::to_owned)
+    });
+    focus_kind(&ctl, "verification");
+    for _ in 0..10 {
+        let snapshot = ctl.snapshot();
+        if verification_of(&snapshot, "acct:1").is_some_and(|v| v["selected"] == flow.as_str()) {
+            break;
+        }
+        ctl.act("verification::SelectNext", None);
+    }
+
+    // The peer accepts; kyubi starts SAS, which the peer accepts.
+    until_flow(&ctl, "the request accepted", &mut peer, &lines, |s| {
+        latest_flow(s)
+            .filter(|f| offers(f, "start_sas"))
+            .map(|_| ())
+    });
+    ctl.act("verification::StartSas", None);
+    let shown = until_flow(&ctl, "the emoji in the panel", &mut peer, &lines, |s| {
+        latest_flow(s)
+            .filter(|f| offers(f, "confirm"))
+            .and_then(|f| f["emoji"].as_array())
+            .filter(|e| e.len() == 7)
+            .cloned()
+    });
+    let printed: Value = loop {
+        let line = match lines.recv_timeout(VERIFY_STEP) {
+            Ok(line) => line,
+            Err(e) => {
+                let said = peer.finish(&lines);
+                panic!("the peer printed no emoji ({e}); the peer's call: {said}");
+            }
+        };
+        if let Ok(value) = serde_json::from_str::<Value>(&line)
+            && value.get("emoji").is_some()
+        {
+            break value;
+        }
+    };
+    let symbols = |emoji: &[Value]| -> Vec<String> {
+        emoji
+            .iter()
+            .filter_map(|e| e["symbol"].as_str().map(str::to_owned))
+            .collect()
+    };
+    let theirs = printed["emoji"].as_array().cloned().unwrap_or_default();
+    assert_eq!(symbols(&shown).len(), 7, "{shown:?}");
+    assert_eq!(
+        symbols(&shown),
+        symbols(&theirs),
+        "the panel shows the emoji the peer saw"
+    );
+
+    // The SAS ends `sas_done` once both sides confirmed and each has the
+    // other's MAC, which is where the T1a tests stop too; the request's own
+    // `done` may follow.
+    ctl.act("verification::Confirm", None);
+    until_flow(&ctl, "the verification done", &mut peer, &lines, |s| {
+        latest_flow(s)
+            .filter(|f| f["step"] == "sas_done" || f["step"] == "done")
+            .map(|_| ())
+    });
+    let out = peer
+        .0
+        .take()
+        .expect("the peer's call")
+        .wait_with_output()
+        .expect("the peer's call ends");
+    let _joined = reader.join();
+    let answer: Value = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
+    assert!(out.status.success(), "the peer's call: {answer}");
+    assert_eq!(answer["verified"], true, "{answer}");
+    let _removed = std::fs::remove_dir_all(dir);
+}
