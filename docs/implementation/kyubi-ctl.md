@@ -53,7 +53,11 @@ target/debug/kyubi-ctl --instance <yours> launch --fixture default
   harness with that seeder, and the fetched binary runs as
   `target/kyubi-ctl/bin/dev/kyubi-ctl.exe`
   ([testing-and-automation.md, CI-built binaries for live sessions](../testing-and-automation.md#ci-built-binaries-for-live-sessions)).
-  A fetched binary finds the worktree it sits in at run time.
+  A fetched binary finds the worktree it sits in at run time. As of
+  2026-12-14 the fetched app cannot open its window (gpui-pre's shaders
+  are compiled at run time from the CI runner's path; open in
+  [TODO.md](../../TODO.md), "`just ctl-fetch` end to end"), so a live
+  session still needs `just automation-build`.
 - `--fixture <scenario>` names the seeded scenario (`default` today;
   `empty` needs no homeserver), `--instance <name>` keeps your instance
   apart from other agents' in the same worktree. Every other subcommand

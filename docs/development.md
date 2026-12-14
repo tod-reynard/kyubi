@@ -38,7 +38,7 @@ Milestones M0–M5 are implemented and M6 is in progress (see
 | `scripts/sweep.py` | Deletes build output cargo no longer uses (`just sweep`) |
 | `scripts/quick-target.sh`, `scripts/quick-seed.py` | Name the worktree's own target directory for `just quick`, and seed a new one from the main checkout's registry-crate units; `scripts/quick-target-test.sh` tests both (`just quick-target-test`) |
 | `scripts/quick-plan.py` | Chooses the cargo stages of `just quick` and the files of `just fast`'s format check from the changes since the merge base with `origin/master` (D83); `scripts/quick-plan-test.py` tests it (`just quick-plan-test`) |
-| `scripts/ctl-fetch.sh` | Installs CI's Windows automation build of a pushed commit for a live session (`just ctl-fetch`; its download untested as of 2026-12-06) |
+| `scripts/ctl-fetch.sh` | Installs CI's Windows automation build of a pushed commit for a live session (`just ctl-fetch`; the download works, but the fetched app cannot open its window, 2026-12-14) |
 | `REUSE.toml`, [LICENSES/](../LICENSES/) | REUSE licence metadata and texts |
 | `.github/workflows/ci.yml` | CI for Windows and Linux (macOS nightly, in `ci-macos.yml`), run by GitHub Actions on every push to `master` and to a `ci/*` branch; its `gate` job decides whether a commit may reach `origin/master` (D76) |
 | `justfile` | The build, check and harness recipes below |
@@ -141,9 +141,11 @@ checks (D25), are in
   with `kyubi-ctl.exe` and the seeder beside it; `just e2e-up --fetched`
   starts the harness with that seeder, so a live session needs no local
   build ([implementation/kyubi-ctl.md](implementation/kyubi-ctl.md)).
-  Status, 2026-12-06: installing from a local directory
-  (`scripts/ctl-fetch.sh --from <dir>`) was tested end to end; the
-  download has not run yet.
+  Status, 2026-12-14: the download, the sidecar check and
+  `just e2e-up --fetched` ran against CI run 49199613632, but the
+  fetched app cannot open its window on another machine (gpui-pre's
+  run-time shader compile in a build with `debug_assertions`; open in
+  [TODO.md](../TODO.md), "`just ctl-fetch` end to end").
 - `just leak-test` runs the network-leak harness in a child process
   under hostile proxy variables, watched by a fake SOCKS recorder and
   listeners that must see nothing; exits 0 only when clean runs pass and
