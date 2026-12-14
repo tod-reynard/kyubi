@@ -1034,17 +1034,74 @@ non-default port, and a redirect from the allowlisted `redirect.test` to
 the plain listener, whose hop the verdict requires at the proxy), a
 fresh account with the SOCKS server stopped, which must fail its login,
 and the same `tor-external` run with one deliberately injected direct
-request, which must FAIL. Not built: the downgrade-redirect refusal,
-which waits on the core's hop rule (property 7, proposed); the `proxy`
-policy, whose route is not wired; and the OS-level tier, which
-`just leak-test --os` reports as
-`SKIPPED tier=leak-os reason=not-elevated` without administrator or root
-rights and `reason=not-built-yet` with them
-([Q90](open-questions.md#settled-by-a-test-or-prototype)).
+request, which must FAIL.
+
+*Built, 2026-12-14 (M6, T6), the downgrade run and the OS-level tier.*
+
+- **The downgrade run**
+  (`an_https_to_http_redirect_is_refused_under_the_hostile_environment`,
+  Linux only). `scripts/leak-tls-front.py` makes a throwaway CA and a
+  certificate for `127.0.0.1` with `openssl`, listens for `https` on
+  loopback, and answers every request with a `302` to the plain listener
+  over `http`. A `direct` account logs in to it under the hostile
+  environment. Its client has the core's revocation permit (EG-9), so it
+  uses the platform verifier. On Linux that verifier reads
+  `SSL_CERT_FILE` (rustls-native-certs 0.8.5, `CertPaths`), which the
+  harness sets on the child to the throwaway CA. The verdict requires
+  four things: the front answered at least one request, no login
+  completed, a login error's chain holds the core's refused hop
+  (`kyubi_net::HopRefused` with `downgrade`, EG-16), and neither
+  listener saw anything. Two halves stay open, for a reason the harness
+  cannot remove without a test hook in `kyubi-net`'s constructor (D19
+  did not take the test-CA design). A Tor client verifies against the
+  bundled roots alone, so no Tor run can complete the handshake.
+  Windows's platform verifier reads the system store, not
+  `SSL_CERT_FILE`.
+- **The OS-level tier.** It runs the same runs with `KYUBI_LEAK_OS=1`,
+  and leak.rs then adds an OS sensor around the probe's whole process.
+  Every connection the sensor records must go to the one loopback
+  address the run allows: the recorder for Tor runs, the mock server for
+  `direct`, the front for the downgrade run. An `AF_UNIX` connection
+  fails the run, and so does an empty record. Two canaries, ignored
+  outside the tier, must each FAIL that verdict: a connection to
+  TEST-NET-1 (`192.0.2.10:80`), and a system lookup of
+  `kyubi-leak-canary.invalid` (Linux only).
+  - **Linux** (`e2e/harness/leak-os.sh`, as root or through `sudo -n`).
+    A network namespace has only `lo` and a `dummy0` interface that
+    carries the IPv4 and IPv6 default routes. Its `resolv.conf`
+    (`/etc/netns/<ns>/resolv.conf`) names `192.0.2.53`, reached through
+    `dummy0`. The tests run inside as the invoking user, each probe
+    under `strace -f` (`connect`, `sendto`, `sendmsg`, `sendmmsg`). The
+    leak tier and the canaries share the namespace: the backend is the
+    in-process mock server, so the `socat` bridge to a host homeserver
+    described above is not needed. `tcpdump` on `dummy0` must capture
+    nothing during the leak tier, the kernel's own IPv6 multicast
+    housekeeping aside. It must capture the canary's packets.
+  - **Windows** (`e2e/harness/leak-os-windows.ps1`, elevated). Auditing
+    of the "Filtering Platform Connection" subcategory is turned on, and
+    an outbound block rule is added for the probe binary. After each
+    probe exits, leak.rs reads the outbound 5156 and 5157 events for its
+    process (`wevtutil`). The external canary runs only while every
+    firewall profile is on, so the rule keeps it on the machine. The
+    script restores the subcategory's previous setting and removes the
+    rule afterwards.
+
+CI runs the tier in the trial jobs `leak-os-linux` and
+`leak-os-windows`, which `gate` does not need yet. Their first run
+(49186311671, 2026-12-14) passed on both systems: every clean run
+passed, the injected run and every canary failed the verdict, and
+tcpdump captured nothing during the clean runs (TODO.md has the detail).
+Not built: the `proxy` policy, whose route is not wired, and the two
+whole-process runs above, which need a seeded data root with a
+`tor-external` account pointed at a recorder, a display inside the
+namespace, and allowlisted `AF_UNIX` paths for the display server and
+D-Bus (TODO.md, "The network-leak harness beyond its in-process tier").
 
 **Command:** `just leak-test` runs the in-process tier;
 `just leak-test --os` adds the OS-level tier and prints
-`SKIPPED tier=leak-os reason=not-elevated` when it lacks rights.
+`SKIPPED tier=leak-os reason=not-elevated` when it lacks rights. The
+tier changes system state while it runs, so it runs in CI, or on a
+development machine only with the owner's go-ahead.
 
 ### 12. What kyubi presents on the wire
 
@@ -3314,7 +3371,7 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | e2e T1b (tuwunel, live window; under Xvfb on Linux, in WSL2 on Windows) | trial, every push | yes | | every push |
 | e2e T1a (continuwuity), T2 (tuwunel's OAuth server; MAS with Synapse) | | yes | | nightly |
 | leak in-process | yes | yes | yes | every PR |
-| leak OS-level | admin runner (unconfirmed) | sudo netns | | every PR touching `kyubi-net`, `kyubi-matrix` or `kyubi`; nightly |
+| leak OS-level (built 2026-12-14; trial jobs `leak-os-windows` and `leak-os-linux`, outside `gate`) | trial, every push: Filtering Platform auditing and a block rule | trial, every push: sudo netns, tcpdump, strace | | every push |
 | fuzz smoke, then long runs | | yes | | PRs touching a parser; nightly |
 | CodeQL code scanning (Actions, Python, Rust; no build) | | yes | | every push to master and `ci/**`; weekly |
 | Kani (if adopted) | | yes | | nightly |

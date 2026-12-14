@@ -12,8 +12,12 @@
 //! its own slot), the account actor for a few seconds of sync, and a media
 //! upload. With `--shapes` it also sends requests of every URL shape
 //! through a Tor client, and with `--inject-direct` it deliberately makes
-//! one direct request, the defect the harness must catch. It prints one
-//! JSON report on stdout; the harness, not the probe, decides the verdict.
+//! one direct request, the defect the harness must catch. The OS-level
+//! tier's canaries add two more defects, which only run inside its network
+//! namespace: `--inject-external` connects to a non-loopback address and
+//! `--inject-lookup` resolves a name through the system resolver. It
+//! prints one JSON report on stdout; the harness, not the probe, decides
+//! the verdict.
 //!
 //! It is built with `kyubi-net`'s `leak-harness` feature, so every Tor
 //! client carries the tripwire resolver, whose trips the report counts.
@@ -77,6 +81,15 @@ struct Args {
     /// defect.
     #[arg(long)]
     inject_direct: Option<String>,
+    /// A non-loopback `ip:port` to connect to directly: the OS-level
+    /// tier's canary, run only inside its namespace, whose capture must
+    /// see it.
+    #[arg(long)]
+    inject_external: Option<String>,
+    /// A name to resolve through the system resolver: the OS-level tier's
+    /// DNS canary, run only inside its namespace.
+    #[arg(long)]
+    inject_lookup: Option<String>,
     /// The directory for the accounts' stores.
     #[arg(long)]
     dir: PathBuf,
@@ -100,6 +113,10 @@ struct Report {
     /// Whether the hostile variables reached this process: `ALL_PROXY` set,
     /// and kyubi's own detection saw `TOR_SOCKS_HOST` or `TOR_SOCKS_PORT`.
     hostile_env_seen: bool,
+    /// Failed logins whose error chain holds a redirect hop the core
+    /// refused (`kyubi_net::HopRefused`) for a downgrade from `https` to
+    /// `http`.
+    downgrades_refused: usize,
 }
 
 #[derive(serde::Serialize)]
@@ -200,12 +217,36 @@ async fn run(args: &Args) -> Report {
     if let Some(target) = &args.inject_direct {
         inject_direct(target, &mut report).await;
     }
+    if let Some(target) = &args.inject_external {
+        inject_direct(target, &mut report).await;
+    }
+    if let Some(name) = &args.inject_lookup {
+        // A direct client resolves the name through the system resolver
+        // (reqwest's default resolver); the namespace's sensors see the
+        // query.
+        inject_direct(&format!("{name}:80"), &mut report).await;
+    }
     report.resolver_trips = kyubi_net::leak_harness::tripped();
     // Dropping the leases and the supervisor closes the helper's stdin,
     // which ends it (privacy-and-security.md, Spawn).
     drop(first);
     drop(supervisor);
     report
+}
+
+/// Whether a login error's chain holds a hop the core refused as a
+/// downgrade from `https` to `http` (EG-16).
+fn refused_downgrade(error: &(dyn std::error::Error + 'static)) -> bool {
+    let mut current = Some(error);
+    while let Some(e) = current {
+        if e.downcast_ref::<kyubi_net::HopRefused>()
+            .is_some_and(|refused| refused.downgrade)
+        {
+            return true;
+        }
+        current = e.source();
+    }
+    false
 }
 
 /// An account's slots: a supervisor lease under `tor`, its own random
@@ -306,6 +347,9 @@ async fn account(
     let client = match login_password(&spec, &args.user, &args.password).await {
         Ok((client, _session)) => client,
         Err(e) => {
+            if refused_downgrade(&e) {
+                report.downgrades_refused += 1;
+            }
             report.errors.push(format!("login: {e}"));
             return;
         }
