@@ -3252,6 +3252,24 @@ document in brackets at the end of an entry is the one that raised it.
   manager in the snapshot. Its first run on Windows answers the open
   half; until then it stays open.
 
+  *Answered by a test, 2026-12-14 (M6 task 18C):* yes. UIA Invoke on the
+  start panel's accounts button, in a window `kyubi-ctl launch` started
+  minimized, took GPUI's synthesized click and reached the button's
+  `on_click`: the account manager opened. The Invoke test passed in the
+  `a11y` tier that ci.yml's `gui-windows` job now runs on a hosted
+  `windows-2025` runner, CI run 49297622598. That its window was still
+  minimized at the press is *[inferred]*: nextest prints no output for a
+  passing test, and in the same job the contract test's window, launched
+  the same way, was reported minimized (`window_minimized`, at y =
+  -32000). A local run of the tier's tests on Windows 11 passed it too,
+  but there the contract test's window was reported visible, so that run
+  says nothing of a minimized window. On Linux the same test (AT-SPI
+  `click`, the window shown under Xvfb) passed in a11y-linux run
+  49219695859. A control with only an `on_click` needs no accessibility
+  Click handler of its own for Invoke. The same run found that UIA
+  refuses `RangeValue.SetValue` on a split divider,
+  [Q314](#waiting-on-upstream).
+
 - **Q89.** Does Xvfb with `at-spi-bus-launcher` and `IsEnabled = true`
   activate `accesskit_unix` without Orca, so the AT-SPI smoke test can
   run on a stock GitHub runner? [testing-and-automation.md]
@@ -3781,3 +3799,33 @@ document in brackets at the end of an entry is the one that raised it.
   member reload after a `limited` response rotates the key. Adding
   kyubi's trace to #7490 would be an outward post and waits for the
   owner. [accounts-and-crypto.md, Verification]
+
+- **Q314. Split dividers through UI Automation.** AccessKit reports a
+  `Splitter`'s RangeValue as read-only, so on Windows no UIA client can
+  move a kyubi split divider. `accesskit_consumer` 0.38 (locked through
+  `gpui-pre`; still so in 0.39.2) lists `Slider` but not `Splitter` in
+  `is_read_only_supported`, so `is_read_only` is true and
+  `RangeValue.IsReadOnly` with it, and UI Automation refuses
+  `RangeValue.SetValue` with `UIA_E_INVALIDOPERATION` (0x80131509)
+  before kyubi's SetValue handler runs. AccessKit's provider never
+  returns that error from SetValue itself, so the refusal comes from
+  UIA's side *[inferred from `accesskit_windows` 0.34 `node.rs` and the
+  issue below]*. Found 2026-12-14 (M6 task 18C): in CI run 49297622598,
+  the `a11y` tier of `gui-windows`,
+  `kyubi-ctl a11y increment kyubi.split.3.0.divider.0` failed with
+  "Platform error (-2146233079): Increment failed", and the contract
+  test failed there. A local run on Windows 11 failed the same way with
+  the window reported visible, so a minimized window is not the cause.
+  AT-SPI is not affected: a11y-linux run 49219695859 moved the divider
+  both ways. Upstream has it as
+  [AccessKit #866](https://github.com/AccessKit/accesskit/issues/866)
+  (open, filed 2026-11-18, a one-line fix proposed with tests, no pull
+  request as of 2026-12-14). Until it is fixed and reaches `gpui-pre`,
+  the keyboard (`ctrl-w <`, `>`, `-`, `+`) and AT-SPI move a divider,
+  and a UIA automation client cannot (Narrator, which goes through the
+  same pattern, presumably neither *[inferred, untested]*); the `a11y`
+  tier's contract test expects the refusal on Windows
+  (`UIA_E_INVALIDOPERATION`, weights unchanged) and fails once a step
+  goes through. Wait for the release, patch `accesskit_consumer`
+  meanwhile (a `[patch.crates-io]` entry, which needs a D-record), or
+  something else? [ui-and-keyboard.md, testing-and-automation.md]

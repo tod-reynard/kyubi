@@ -384,10 +384,12 @@ jobs:
   # The Windows automation build, uploaded per commit for `just ctl-fetch`
   # (docs/testing-and-automation.md, CI-built binaries for live sessions),
   # then the gui tier on the hosted runner's desktop against tuwunel in a
-  # WSL2 distribution that setup-wsl installs. A trial: `gate` does not need
-  # this job until it has passed, so a failure here shows but blocks no
-  # commit. The artifact is uploaded before the gui tier runs, so a failing
-  # tier still leaves it.
+  # WSL2 distribution that setup-wsl installs, then the a11y tier, which
+  # reads and drives the window through UI Automation (Q88). A trial: `gate`
+  # does not need this job until it has passed, so a failure here shows but
+  # blocks no commit. The artifact is uploaded before the gui tier runs, so
+  # a failing tier still leaves it, and the a11y tier runs after a failed
+  # gui tier too, so one tier's flake does not hide the other's result.
   gui-windows:
     runs-on: windows-2025
     env:
@@ -405,6 +407,7 @@ jobs:
         with:
           tool: just@1.59.0,cargo-nextest@0.9.152
       - name: Build the automation binaries and the seeder
+        id: build
         shell: bash
         run: |
           sh e2e/harness/automation-build.sh dev
@@ -434,6 +437,17 @@ jobs:
         run: |
           just e2e --tier gui | tee e2e.log
           grep -q '^RAN tier=gui' e2e.log
+      # It needs no homeserver, only the desktop and the build above. It
+      # fails if the tier fails or did not run (a skipped tier exits 0).
+      # Its contract test expects UIA to refuse a split divider's
+      # SetValue, which AccessKit reports read-only (Q314), and fails
+      # once UIA takes it.
+      - name: The a11y tier on the runner's desktop
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: |
+          just e2e --tier a11y | tee e2e-a11y.log
+          grep -q '^RAN tier=a11y ' e2e-a11y.log
       - name: The app's stderr, when a launch failed
         if: failure()
         shell: bash

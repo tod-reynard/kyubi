@@ -661,14 +661,20 @@ summarises them for tests. In code:
   - **Click.** An AccessKit Click with no handler of its own becomes a
     synthesized mouse click at the node's centre
     (`Window::handle_a11y_action`), despite the guide's claim that
-    `on_click` registers a Click handler. Whether that fallback reaches
-    `on_click` in a minimized window is untested (Q88). Palette entries
-    register `on_a11y_action(Click)` themselves, so they do not depend
-    on hit-testing.
+    `on_click` registers a Click handler. That fallback reaches
+    `on_click` in a minimized window too (Q88, answered 2026-12-14 by
+    the `a11y` tier's Invoke test in CI run 49297622598). Palette
+    entries register `on_a11y_action(Click)` themselves, so they do not
+    depend on hit-testing.
   - **Invoke.** UIA Invoke exists only on clickable nodes with no
     selected, toggled or expanded state. A selectable option gets
     SelectionItem, whose `Select` sends Click only when the option is
     not already selected.
+  - **RangeValue.** A `Splitter`'s RangeValue is read-only to UIA,
+    because `accesskit_consumer` 0.38's `is_read_only_supported` does
+    not list `Splitter`, and UIA refuses its `SetValue`
+    ([Q314](../open-questions.md#waiting-on-upstream), AccessKit issue
+    866). A divider's SetValue handler is reached through AT-SPI only.
   - **Minimized windows.** A minimized window updates its tree only when
     it draws.
   - **The debug dump.** `debug_a11y_tree_json` records no author ID, so

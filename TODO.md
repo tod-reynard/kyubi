@@ -680,9 +680,24 @@ What M6 built is under Done. What is left of the rules in
       `resize_split_moves_the_divider_it_names` (`select_tests.rs`), and
       the `a11y` tier's contract test, which checks every drawn divider in
       GPUI's tree and moves the centre's divider through the OS tree (on
-      Linux by name, through AT-SPI). Left: green runs of `just test-ui`,
-      of the `a11y` tier on Windows (UIA, `just e2e --tier a11y`) and of
-      a11y-linux.yml. Not built: dragging a divider with the mouse
+      Linux by name, through AT-SPI). Tested 2026-12-14 (M6 task 18C):
+      the view test passed in `just test` and the 50-seed
+      `just test-ui` on Linux and Windows in CI run 49297622598, and the
+      contract test, the divider move included, passed on Linux in
+      a11y-linux run 49219695859 (master 4da0cdab). On Windows UIA
+      refused `kyubi-ctl a11y increment` on the centre's divider
+      (`UIA_E_INVALIDOPERATION`, CI run 49297622598), because AccessKit
+      reports a `Splitter`'s RangeValue read-only (AccessKit issue 866,
+      [Q314](docs/open-questions.md#waiting-on-upstream)). Since
+      2026-12-14 the contract test expects that refusal on Windows (both
+      steps refused with that HRESULT, the weights unchanged) and fails
+      once a step goes through; Linux still asserts the move. In CI run
+      49316517539 the whole contract test passed in `gui-windows`'s
+      `a11y` tier (`RAN tier=a11y`), dividers in GPUI's tree included,
+      and on Linux in a11y-linux run 49316517518. Left: changing a weight
+      through UIA on Windows, which waits on Q314 (drop the test's
+      Windows branch when it is settled), and dragging a divider with the
+      mouse, not built
       ([ui-and-keyboard.md](docs/ui-and-keyboard.md#reconcile-into-gpui-entities)).
 
 - [ ] Labels that need data the models lack: the time in a timeline
@@ -6583,6 +6598,27 @@ choices as `D`-records.
       lock teardown, and opaque SQLite files on disk.
 
 ## Done
+
+- [x] Q88's open half (from Accessibility): whether UIA Invoke reaches
+      an `on_click` through GPUI's fallback (a synthesized mouse click
+      at the node's centre) in a minimized window. Done when a control
+      is invocable in AccessKit's sense (clickable, with no selected,
+      toggled or expanded state), and the `a11y` tier presses it. Built
+      2026-12-07 (M6 R11-C): the start panel's "Open accounts" button
+      (`kyubi.panel.start.<p>.accounts`, an `on_click` that dispatches
+      `workspace::OpenAccountManager` and no accessibility Click
+      handler), which the Invoke test (`kyubi-e2e/tests/a11y.rs`,
+      `invoke_reaches_an_on_click_in_a_minimized_window`) presses
+      through the OS tree and then waits for an account manager in the
+      snapshot. Done 2026-12-14 (M6 task 18C): ci.yml's `gui-windows`
+      job runs the `a11y` tier after the gui tier, and in CI run
+      49297622598 the Invoke test passed there: Invoke reached the
+      `on_click` in the minimized window, so the button needs no
+      accessibility Click handler (the window's being minimized at the
+      press is inferred from the contract test's window in the same job,
+      which was reported minimized). A local run of the tier's tests on
+      Windows 11 passed it too, with the window not minimized there.
+      Q88's answer is recorded.
 
 - [x] Masked inputs: the verification panel's recovery-key field. The
       verification panel's recovery-key field (2026-12-07) is masked and

@@ -63,7 +63,9 @@ pub(crate) enum Op {
     },
     /// Step the one numeric control a selector matches up by its own step,
     /// such as a split divider (UIA `RangeValue.SetValue` of its value
-    /// plus its small change, AT-SPI's `increment` action).
+    /// plus its small change, AT-SPI's `increment` action). UIA refuses
+    /// it on a split divider, whose `RangeValue` AccessKit reports read-only
+    /// (Q314).
     Increment {
         /// As for `find`.
         selector: String,
