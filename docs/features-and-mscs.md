@@ -401,10 +401,14 @@ yet run locally). The first batch of a rebuilt timeline may lack them,
 and then the selection moves to a neighbour and the list to its end
 (TODO.md, "A timeline rebuilt for a new claim set keeps its place").
 Status: built (2026-12-03); what a rebuild costs is
-[Q47](open-questions.md#settled-by-a-test-or-prototype), not measured
-yet. A room's timeline opens before its room facts arrive, with no
-module active. Whether it is built again when they arrive is
-`kyubi-core`'s answer since 2026-12-05
+[Q47](open-questions.md#settled-by-a-test-or-prototype), measured
+2026-12-14: no request to the homeserver, and the rebuilt rows come from
+the event cache, in every local run starting from the room's last chunk,
+older ones read back from its store as pages reach them (the shrink to
+that chunk is a background task's, so a rebuild can also start with
+every row the cache held). A room's timeline opens before its room facts
+arrive, with no module active. Whether it is built again when they
+arrive is `kyubi-core`'s answer since 2026-12-05
 (`kyubi_core::timeline::rebuild_due`, EF-11 in
 [verification.md](verification.md#30-timeline-filter)): only when terms
 2 and 3 would answer differently for some event under the new gates.
@@ -412,8 +416,8 @@ That is narrower than "the active list changed", which the shell used
 until then, and than "the claim set changed": a module whose item types
 the fallback admits anyway, such as `polls`, becomes active without a
 rebuild. What a rebuild costs, and whether the anchor survives it, is
-[Q47](open-questions.md#settled-by-a-test-or-prototype). A test in
-`kyubi-matrix` (`tests/filter.rs`) pins the deny table against
+[Q47](open-questions.md#settled-by-a-test-or-prototype), answered above.
+A test in `kyubi-matrix` (`tests/filter.rs`) pins the deny table against
 ruma-events 0.36.0's message-like types and the locked version.
 
 ### Renderer registry
@@ -1485,9 +1489,11 @@ A module cannot add a kind. Consequences:
 - **Reactions on custom items.** The SDK aggregates `m.reaction` by
   target event ID. Whether that fills the reaction list of a
   `MsgLikeKind::Other` item is
-  [Q49](open-questions.md#settled-by-a-test-or-prototype). Until a test
-  shows it does, the reaction row of module items is drawn from the
-  module's own aggregation. How such a row is grouped and ordered is
+  [Q49](open-questions.md#settled-by-a-test-or-prototype), answered by a
+  test on 2026-12-14: it does, for remote reactions and their
+  redactions. Where the reaction row of module items is drawn from, the
+  SDK item or the module's own aggregation, is not decided by that
+  answer; nothing draws it yet. How such a row is grouped and ordered is
   `kyubi-core::custom_event`'s `reaction_row` since 2026-12-07 (CE-7 to
   CE-12 of
   [verification.md](verification.md#39-custom-event-edits-and-reaction-rows);
@@ -1495,9 +1501,9 @@ A module cannot add a kind. Consequences:
   2026-12-07 in matrix-sdk-ui 0.20.0 (`timeline/event_item/mod.rs`,
   `timeline/controller/aggregations.rs`): an item's reactions are a
   field of `EventTimelineItem` itself, and the reaction aggregation
-  writes it without reading the item's content, which suggests that
-  `Other` items are filled too (an inference from the source, not a
-  test: Q49 stays open).
+  writes it without reading the item's content, which suggested that
+  `Other` items are filled too; the test of 2026-12-14 (`kyubi-matrix`'s
+  `custom_reactions::a_custom_item_carries_its_reactions`) confirms it.
 
 **Module-side aggregation.** Status: **proposed**. When a module needs
 an aggregation the SDK lacks, it runs a background service with three

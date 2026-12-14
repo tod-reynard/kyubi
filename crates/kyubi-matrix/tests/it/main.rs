@@ -13,10 +13,14 @@ mod account;
 mod account_edges;
 #[path = "../account_state.rs"]
 mod account_state;
+#[path = "../actor_timelines.rs"]
+mod actor_timelines;
 #[path = "../attachments.rs"]
 mod attachments;
 #[path = "../cross_verify.rs"]
 mod cross_verify;
+#[path = "../custom_reactions.rs"]
+mod custom_reactions;
 #[path = "../device_name.rs"]
 mod device_name;
 #[path = "../device_rename.rs"]

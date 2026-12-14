@@ -2889,7 +2889,31 @@ document in brackets at the end of an entry is the one that raised it.
   alters a timeline's composed event filter, what does reopening it cost
   (re-pagination, event-cache reads), and can the scroll position be
   restored by event ID? Measure with a large room.
-  [features-and-mscs.md]
+  [features-and-mscs.md] *Answered by a test, 2026-12-14:* a rebuild
+  asks the homeserver for nothing it held before, and its rows come from
+  the event cache. Where they start depends on whether the room's event
+  cache shrank in between, so an anchor's row may arrive only once pages
+  reach it again. In `kyubi-matrix`'s T0 test
+  `actor_timelines::a_rebuilt_timeline_reads_the_store_and_asks_the_homeserver_nothing`
+  (a started actor over `MatrixMockServer`, matrix-sdk 0.20.0 with its
+  SQLite event-cache store; a room of 400 messages, the last 20 synced,
+  paged back to 339 or 359 rows), the actor's rebuild (`OpenTimeline`
+  with another claim set) sent, in every local run, a first batch
+  holding the last chunk alone, the 20 synced messages; its fill
+  (`FIRST_SCREEN`, 30) added 30 more from the store with no `/messages`
+  request; and paging back to the old timeline's depth, 15 or 16 pages
+  of `PAGE`, read the store as well, with one `/messages` request for
+  the page that crosses below that depth. Read in the source, not
+  measured: the shrink to the last chunk is asked of a background task
+  when the old timeline's event-cache subscriber is dropped, and that
+  task shrinks only if no subscriber is there when it runs
+  (`event_cache/caches/subscriber.rs`, `Drop for Subscriber`;
+  `caches/room/state.rs`, `auto_shrink_if_no_subscribers`). When the new
+  timeline subscribes first, or another subscriber of the room's cache
+  is alive (a thread timeline, say), the first batch holds every event
+  the cache held; the test accepts that outcome too. Not measured: a
+  room whose last sync left a gap, an encrypted room, a real homeserver,
+  and a client built again (Threads, case (2) in TODO.md).
 
 - **Q48. Raw JSON of encrypted items.** For an item that arrived
   encrypted, does `original_json()` / `latest_json()` return the
@@ -2910,6 +2934,19 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q49. Reactions on custom-type items.** Does matrix-sdk-ui 0.20
   aggregate `m.reaction` onto `MsgLikeKind::Other` items, or must
   modules aggregate reactions themselves? [features-and-mscs.md]
+  *Answered by a test, 2026-12-14:* it aggregates them. In
+  `kyubi-matrix`'s T0 test
+  `custom_reactions::a_custom_item_carries_its_reactions` (matrix-sdk-ui
+  0.20.0 over `MatrixMockServer`, the timeline built with the actor's
+  options and its filter with no module active), an event of a custom
+  message-like type becomes a `MsgLikeKind::Other` item whose reactions
+  hold a remote `m.reaction` to it, grouped by key and then by sender,
+  whether the reaction arrives in the sync that brings the event or in a
+  later one; a redaction of a reaction takes it out, and the item stays
+  `Other` throughout. Not covered: the account's own reactions sent
+  through the timeline (local echoes), an encrypted custom event, and
+  reactions that arrive by back-pagination before their event. The order
+  of a row is not part of this answer ([Q224](#for-the-user)).
 
 - **Q50. Verifying through the whole graph.** Does `cargo verus verify`
   (and `cargo verus build`) work through the root workspace graph, GPUI
