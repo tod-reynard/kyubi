@@ -2456,13 +2456,17 @@ document in brackets at the end of an entry is the one that raised it.
     document), so there is no virtual cursor to run past them. Reading
     history therefore works through kyubi's own `j`/`k`, which move real
     focus, as the design intends, and not through NVDA's navigation.
-  - **Orca: not tried**, now [Q131](#settled-by-a-test-or-prototype).
-    The WSL2 distribution `kyubi-harness` has a WSLg session
-    (`DISPLAY=:0`, `WAYLAND_DISPLAY=wayland-0`) but no Orca. Running
-    kyubi there needs a Linux build in a second target directory of
-    about 10 GB. The distribution's disk image lives on the Windows
-    drive, which had about 10 GB free, so the build was not attempted.
+  - **Orca: answered by a CI run, 2026-12-14**, in
+    [Q131](#settled-by-a-test-or-prototype). Orca 50.3 announced every
+    newly selected row as `k` and `j` moved it, as NVDA does, and its
+    flat review reached nothing below the window. Not tried on
+    2026-12-03: the WSL2 distribution `kyubi-harness` has a WSLg session
+    but no Orca, and a Linux build there needs about 10 GB more than the
+    drive had free.
   - **VoiceOver** needs a Mac: [Q127](#settled-by-a-test-or-prototype).
+  - *Still not settled, 2026-12-14:* VoiceOver is the part left. Q11
+    settles with Q127, or with the owner's word that NVDA and Orca are
+    enough.
 
 - **Q12. Device names under OAuth.** Does `rename_device` after an OAuth
   login stick on MAS-backed homeservers, or does MAS keep the name it
@@ -3371,6 +3375,51 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q108. Shared drafts across panels.** When two panels show the same
   context, how is one composer draft shared between two GPUI inputs
   without losing IME state? [ui-and-keyboard.md]
+  *Answered by a prototype, 2026-12-14 (M6 15B):* each panel keeps its
+  own input over a draft of committed text, and a composition is kept if
+  it is committed before focus moves and nothing writes into an input
+  while it composes. Undo is per input and is lost once the other input
+  changes the draft. The prototype is
+  `crates/kyubi-ui/tests/shared_draft.rs`, six GPUI tests against
+  gpui-base 0.11.0, passing on Linux and Windows in CI run 49196868310
+  (both `just test` and the 50-seed `just test-ui`).
+  - **One input per panel.** One `TextareaState` cannot be drawn by two
+    panels: it keeps one layout, one set of bounds, one scroll offset
+    and one IME anchor (`InputBaseState`), which two elements would
+    overwrite. So each panel keeps its own, and the draft is the shared
+    state: a `Change` writes the input's text into the draft and, with
+    `set_value`, into the other input; gaining focus loads the draft
+    when it differs. That load never ran with a differing draft in the
+    tests, since the mirror on `Change` keeps the inputs equal; the
+    inputs differ only when an input regains focus still holding a
+    preedit (without the commit on `Blur`), and then the load is a
+    `set_value` on a composing input, which drops the preedit.
+  - **Composition.** The tests drive the inputs through
+    `EntityInputHandler`, as a platform IME does. Marked text emits no
+    `Change`, so a preedit stays in its own input and never reaches the
+    draft or the other input; the commit does, at once. gpui-base does
+    not end a composition on `Blur`: unless the glue commits it then
+    (`unmark_text`), the input that lost focus keeps its preedit marked
+    while the other loads a draft without it, and its later commit would
+    write over what the other typed (inferred from the glue, not
+    tested). `set_value` on a composing input replaces the preedit and
+    unmarks it, dropping the composition, so the glue must never write
+    into an input that composes: within one window only the focused
+    input composes, but two windows each have a focused input.
+  - **Undo.** `set_value` clears an input's history and puts its caret
+    at 0. Undo survives a round trip through the other panel that
+    changed nothing (the draft is not loaded when it is the same), and
+    is lost once the other panel changed the draft. Undo in the input
+    that made the change still works and reaches the other input.
+  - **Not tested.** A headless test window has no platform IME, so what
+    the Text Services Framework, IBus or macOS does when focus moves
+    between two inputs, or after its preedit was dropped, is untested. A
+    test window also sends `Focus` and `Blur` only once it is active and
+    drawn (gpui-pre 0.3.14, `Window::draw`).
+  - **Not built.** kyubi's composers are still one per panel with no
+    shared draft; building the shared draft model on this answer is in
+    [TODO.md](../TODO.md#workspace). No code depends on it yet, so it
+    has no D-record.
 
 - **Q109. Unmatched pending sequences.** When a multi-stroke sequence
   matches nothing, does GPUI type the pending keystrokes into a focused
@@ -3457,15 +3506,64 @@ document in brackets at the end of an entry is the one that raised it.
   2026-12-03 because there is no Mac to test on. It needs a signed
   `.app` bundle and a Mac with VoiceOver. [ui-and-keyboard.md]
 
-## Waiting on upstream
-
 - **Q131. Orca and the virtualized timeline.** Q11's question for Orca
   on Linux: does Orca announce the selected timeline row as `j` and `k`
   move focus, as NVDA does, and what does its flat review reach of a
   feed whose rows outside the overdraw are not in the tree? Split from
   Q11 on 2026-12-03, when NVDA was answered and Orca was not tried: it
   needs a Linux build of kyubi with a desktop session and Orca, in the
-  harness's WSLg session or a CI job that runs Orca.
+  harness's WSLg session or a CI job that runs Orca. (Listed under
+  "Waiting on upstream" until 2026-12-14, though every link named this
+  section.) *Answered by a CI run, 2026-12-14 (M6 15B):* Orca announces
+  the selected row at every step; its flat review reaches nothing below
+  the window.
+  - **The run.** `orca-linux` run 49193519406 on `ci/t15b-spikes`
+    (`.github/workflows/orca-linux.yml`,
+    `.github/scripts/orca-linux.sh`): a `ubuntu-26.04` runner, Orca 50.3
+    from Ubuntu's archive, AT-SPI2 2.60.4, Xvfb with openbox as the
+    window manager, the automation build logged in as `kyubi-a` on the
+    `rooms` scenario's `history` room (500 synthetic messages). Orca
+    wrote its debug log, which records every utterance as
+    `SPEECH OUTPUT: '...'` whether or not a synthesizer speaks (orca
+    50.3, `src/orca/speech.py`). A control message sent through Orca's
+    D-Bus `PresentMessage` reached the log first.
+  - **`k` and `j`.** Twelve `k` and three `j` through `kyubi-ctl keys`:
+    after each step Orca spoke the newly selected row as sender, time
+    and text ("*sender*, *time*, history message 492."), 15 steps of 15,
+    and on the first step the feed's name ("Messages in history"). The
+    script judged each step by matching the selected row's text from the
+    snapshot against the speech logged after it; no person was needed.
+    Orca ignores focus events from a window that lacks the `active`
+    state (`AXUtilities.can_be_active_window`), so the run starts
+    openbox, which activates kyubi's window; a run without a window
+    manager was not tried.
+  - **Flat review.** Driven through Orca's D-Bus remote controller
+    (`FlatReviewPresenter`: `ToggleFlatReviewMode`, `GoHome`, then 200
+    `GoNextLine`), it spoke only the window's name. Orca's debug log
+    shows why: the window's frame reports extents of (-1, -1, -1, -1),
+    and Orca 50.3's `_get_on_screen_objects` clips every child against
+    its root's rectangle, so it treats the whole tree below the frame as
+    off screen and finds one object, the frame. The frame is GPUI's root
+    `Window` node. Read from the sources, it has no extents for two
+    reasons: GPUI gives the root node no bounds (gpui-pre 0.3.14,
+    `window/a11y.rs`; only elements' nodes get them, `element.rs`), and
+    AccessKit's fallback for such a root, the window bounds
+    (`accesskit_atspi_common` 0.19.1, `node.rs`, `extents`), stays empty
+    because nothing calls GPUI's `a11y_update_window_bounds`, which
+    would pass them to `set_root_window_bounds` (defined for X11 and
+    Wayland in gpui-pre-linux 0.3.14, called nowhere in the gpui-pre
+    crates). So whether flat review would stop at the overdraw cannot be
+    seen: it reaches no row at all. Seen only under Xvfb with openbox.
+    With 31 rows loaded the OS tree held 27 `Article` nodes. As with
+    NVDA, reading history works through kyubi's own `j` and `k`, which
+    move real focus.
+  - **What is left.** Flat review needs extents on the root: GPUI
+    calling `a11y_update_window_bounds` (or bounding its root node), or
+    an Orca that does not clip by an unhelpful rectangle. That is an
+    upstream report in [TODO.md](../TODO.md#accessibility). No code
+    depends on this answer, so it has no D-record.
+
+## Waiting on upstream
 
 - **Q6. arti in process.** arti main widened its `rusqlite` range on
   2026-11-26. Once that is released, kyubi *could* embed arti in the GUI

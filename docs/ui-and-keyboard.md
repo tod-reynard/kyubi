@@ -3140,10 +3140,15 @@ handling, and stable accessibility IDs.
   and both show the same text, reply target and mention ranges, as two
   vim windows show one buffer. An edit in one appears in the other, so
   neither can silently overwrite the other's draft when it is stored.
-  Each composer's `TextareaState` loads the shared draft when it gains
-  focus and writes every change back to it. Whether that keeps IME
-  composition and undo intact in gpui-base's textarea is
-  [Q108](open-questions.md#settled-by-a-test-or-prototype).
+  Each composer keeps its own `TextareaState`, since one state cannot be
+  drawn by two panels (it holds one layout and one IME anchor). It loads
+  the shared draft when it gains focus and writes every change back to
+  it. What that keeps of IME composition and undo in gpui-base's
+  textarea is [Q108](open-questions.md#settled-by-a-test-or-prototype),
+  answered by a prototype on 2026-12-14: a composition stays in its own
+  composer, but a composer's undo history is cleared once another
+  composer has changed the draft, and a write into a composing input
+  drops its composition.
 
 ## Themes and appearance
 
@@ -3411,8 +3416,9 @@ Duplicate IDs in one frame silently drop nodes in release builds
   `kyubi-ui` forbids `gpui::text!` through clippy's `disallowed_macros`
   and provides a `label(id, text)` helper whose ID argument is required.
 
-**Roles** (**proposed**; screen-reader behaviour is unknown until
-[Q11](open-questions.md#settled-by-a-test-or-prototype) is tested):
+**Roles** (**proposed**; screen-reader behaviour is
+[Q11](open-questions.md#settled-by-a-test-or-prototype)'s, tested with
+NVDA and Orca and not yet with VoiceOver):
 
 | Element | Role and properties |
 |---|---|
@@ -3792,8 +3798,9 @@ the test boundary in
   `gpui-pre` is [Q75](open-questions.md#settled-by-a-test-or-prototype).
   The out-of-process smoke test over the live OS tree is the second half
   of the CI gate and catches what the helpers miss. Screen-reader
-  behaviour is tested by hand
-  ([Q11](open-questions.md#settled-by-a-test-or-prototype)).
+  behaviour is tested outside the gate
+  ([Q11](open-questions.md#settled-by-a-test-or-prototype)): NVDA in a
+  local session, Orca in the `orca-linux` workflow (2026-12-14).
   *Built differently, 2026-12-03 (M6):* the contract test runs on the
   live window, not `test_support`. It is the `a11y` tier of `just e2e`.
   It opens each view, reads GPUI's own AccessKit tree through

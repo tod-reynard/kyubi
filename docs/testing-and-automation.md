@@ -3211,6 +3211,14 @@ above. Its probe script prints the Q89 answer, then it runs the `a11y`
 tier. The test runs on a schedule, by hand, and on a push that touches
 the accessibility code, not on NixOS.
 
+`.github/workflows/orca-linux.yml` is the Orca spike (2026-12-14,
+[Q131](open-questions.md#settled-by-a-test-or-prototype)): Orca 50.3
+under Xvfb with openbox over the automation build on the `rooms`
+scenario, judged from Orca's speech log by
+`.github/scripts/orca-linux.sh`, whose last line is `Q131-RESULT`. It
+runs by hand and on a push to a `ci/*` branch that changes the workflow
+or its script. It is not a gate: a run that reaches a result passes.
+
 **Known gaps** at the pinned commit (issue statuses after that commit
 were not checked): cached views (`.cached(..)`) drop their nodes on
 frames where they are reused (zed #66690); elements clipped out of a
