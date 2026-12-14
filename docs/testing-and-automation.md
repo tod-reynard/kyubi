@@ -2358,7 +2358,10 @@ mechanics below are this document's and proposed.
   that binary is missing. On 2026-12-03 the graph checks and every graph
   control passed locally (`--no-build`); the release build did not
   finish, because the disk filled while other builds ran beside it, so
-  the binary scan has not run yet.
+  the binary scan has not run yet. On 2026-12-14 the graph checks passed
+  again, and the build did not finish: it ran out of memory beside two
+  other builds, and a slower retry ran out of time
+  ([TODO.md](../TODO.md), "The release-artifact check's local run").
 - **Runtime opt-in, harness only.** Even in a dev build, the endpoint
   starts only when all of these hold: kyubi was started with
   `--automation` (D25); a data-root override is in effect, so the
@@ -3683,23 +3686,31 @@ then the gate is the agents' discipline alone.
 
 ### CI-built binaries for live sessions
 
-*Built, 2026-12-06; the upload runs in CI, the download has not run.*
-`gui-windows` uploads the artifact (the upload step passed on master
-`2e75c6e`'s run 47752327392, 2026-12-07). Installing from a local
-directory (`scripts/ctl-fetch.sh --from <dir>`) into a throwaway
-worktree, then `just e2e-up --fetched` and a launch, was tested on
-2026-12-06 with no cargo on the path; the download from a run has not
-run. ci.yml's `gui-windows` job builds what `just automation-build`
-builds on Windows (`kyubi` with the automation feature under the dev
-profile, its build-ID sidecar, and `kyubi-ctl`) and the seeder
-`kyubi-e2e-seed`, and uploads them as the artifact
-`automation-windows-<sha>`, kept 14 days, before it tries the gui tier.
-`just ctl-fetch [<commit>]` (`scripts/ctl-fetch.sh`) finds a completed
-ci.yml run of that commit from a push (never a pull request's),
-downloads the artifact with `gh run download`, checks the binary against
-its sidecar, and installs the files in `target/kyubi-ctl/bin/dev/`, with
-a file `fetched` naming the commit. `just automation-build` removes that
-file when it replaces the binary. Then:
+*Built, 2026-12-06; the download and the harness work, but a fetched app
+cannot open its window (2026-12-14).* `gui-windows` uploads the artifact
+(the upload step passed on master `2e75c6e`'s run 47752327392,
+2026-12-07). Installing from a local directory
+(`scripts/ctl-fetch.sh --from <dir>`) into a throwaway worktree, then
+`just e2e-up --fetched` and a launch, was tested on 2026-12-06 with no
+cargo on the path, from a build made on the same machine. On 2026-12-14
+`just ctl-fetch` downloaded the artifact of run 49199613632, checked it
+against its sidecar and installed it, and `just e2e-up --fetched` seeded
+the harness, but the fetched `kyubi.exe` exits with "could not open the
+window: Creating DirectX renderer": gpui-pre-windows compiles its
+shaders at run time from the build machine's cargo registry path when
+`debug_assertions` is on, as it is in every automation build. The open
+item is in [TODO.md](../TODO.md) ("`just ctl-fetch` end to end").
+ci.yml's `gui-windows` job builds what `just automation-build` builds on
+Windows (`kyubi` with the automation feature under the dev profile, its
+build-ID sidecar, and `kyubi-ctl`) and the seeder `kyubi-e2e-seed`, and
+uploads them as the artifact `automation-windows-<sha>`, kept 14 days,
+before it tries the gui tier. `just ctl-fetch [<commit>]`
+(`scripts/ctl-fetch.sh`) finds a completed ci.yml run of that commit
+from a push (never a pull request's), downloads the artifact with
+`gh run download`, checks the binary against its sidecar, and installs
+the files in `target/kyubi-ctl/bin/dev/`, with a file `fetched` naming
+the commit. `just automation-build` removes that file when it replaces
+the binary. Then:
 
 ```sh
 just ctl-fetch                   # the build of HEAD, once CI has run on it

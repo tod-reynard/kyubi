@@ -258,6 +258,37 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       `just e2e-up --fetched` and a launch ran from it, recorded in that
       section.
 
+      Ran 2026-12-14 (M6 task 17B), on Windows: `just ctl-fetch
+      f92a3642` downloaded `automation-windows-<sha>` from ci.yml run
+      49199613632 (master `f92a3642`, a push, success) in about a
+      minute, the binary's SHA-256 matched its `kyubi.build-id` sidecar,
+      and the four files and `fetched` were installed in
+      `target/kyubi-ctl/bin/dev/`. `just e2e-up --fetched` then started
+      and seeded the harness with the fetched seeder (`default`, 4
+      users, 10 rooms). The script and recipe need no change. The launch
+      failed: `kyubi-ctl --fixture default launch`, with
+      `--window minimized` and `background`, and the fetched `kyubi.exe`
+      run directly on an empty root, each exit at once with "could not
+      open the window: Creating DirectX renderer". The cause:
+      gpui-pre-windows 0.3.14, built with `debug_assertions`, compiles
+      its HLSL shaders at run time from
+      `env!("CARGO_MANIFEST_DIR")/src/shaders.hlsl`
+      (`src/directx_renderer.rs`, `build_shader_blob`), so the CI binary
+      looks for the shader source under the runner's cargo registry
+      path, which no other machine has. A diagnostic copy with that path
+      rewritten byte for byte to the local cargo home ran until it was
+      stopped after 15 seconds, where the unpatched binary exits at
+      once. Every automation build has `debug_assertions` (the
+      `kyubi-automation` compile guard; `automation-opt` too), so no CI
+      automation build of Windows can open a window elsewhere, and the
+      2026-12-06 `--from` test passed only because it installed a build
+      made on the same machine. What remains is a change to ci.yml or
+      the Cargo profiles, outside the script: for instance shaders
+      compiled at build time for `gpui-pre-windows` alone (a per-package
+      profile override, unchecked whether it reaches the build script,
+      which compiles them only without `debug_assertions`), or a CI
+      cargo home at a path the fetch can recreate. Neither is decided.
+
 - [ ] GitHub's Dependabot security update for `rsa` fails on every push
       to `master` (runs 47499688773, 47544222174 and 47627560085, from
       2026-12-05). Alert 1 (GHSA-c38w-74pg-36hr, RUSTSEC-2023-0071) is
@@ -3691,6 +3722,24 @@ What M6 built is under Done. What is left of the rules in
       ([testing-and-automation.md](docs/testing-and-automation.md#gating-dev-builds-only)).
       Done when it has run locally once with its result recorded, or
       testing-and-automation.md says the CI run stands for it.
+
+      Tried 2026-12-14 (M6 task 17B) on Windows, from an empty target
+      with 20 GB free, while two other agents built beside it. The
+      graph check and its nine controls passed twice. The release build
+      did not finish either time, and neither stop was in the code. The
+      first run (all jobs, 03:13 to 03:41 UTC) failed for want of
+      memory: rustc and cl.exe died with 0xC000012D (the commit limit)
+      and 0xC0000409, and cl.exe reported a header that exists on disk
+      as missing, while aws-lc-sys was compiling. The second
+      (`CARGO_BUILD_JOBS=2`, resuming on the first's output, 03:43 to
+      05:43 UTC) was still compiling when the agent's two-hour limit on
+      a background command stopped it. The release target reached
+      3.7 GB without a binary and was deleted, so the binary scan has
+      still not run locally. A rerun can take
+      its positive control from `just ctl-fetch` (the item above)
+      instead of a local automation build, as long as the sentinel is
+      unchanged since the fetched commit. It needs the machine to
+      itself, or at least no other build beside it.
 
 - [ ] kyubi's single-instance lock on `<data>` (from "The automation
       endpoint and `kyubi-ctl`", now under Done).
