@@ -2615,6 +2615,17 @@ What M6 built is under Done. What is left of the rules in
       menus above once [Q271](docs/open-questions.md#for-the-user) is
       answered.
 
+- [ ] The composer's send key setting. `composer.send_key` (room scope,
+      `enter` or `ctrl-enter`,
+      [configuration.md](docs/configuration.md)) is registered, has a
+      schema and settings-editor row, and is read by nothing: the
+      composer's keys are the keymap's whatever its value (found
+      2026-12-14 by plan task 18D). What `ctrl-enter` makes `enter` do,
+      and which key then sends, is
+      [Q318](docs/open-questions.md#for-the-user). Done when Q318 is
+      answered and the composer follows the setting in a view test, or
+      the setting is removed.
+
 - [ ] Custom-event edits and reaction rows, for the verus-prover and
       then a shell task. Specified 2026-12-07 by the verus-specifier as
       the new `kyubi_core::custom_event`
@@ -4180,6 +4191,25 @@ What is left:
       while the module's account-level resolution is active is a choice
       over plain data, for the verus-specifier beside GT-11 before the
       shell filters it. Done when each has its view test.
+
+- [ ] Which rows take `timeline::ToggleSpoilers`, for the
+      verus-specifier (plan spec batch S3) and then a shell task. Since
+      2026-12-14 (M6 task 19D) `kyubi-ui`'s `Workspace::find_spoilers`
+      decides it in the shell: a row takes the toggle when its message's
+      HTML body holds a spoiler, or when the core's choice for the room
+      is the fallback's `m.text` row (`Choice::Fallback` with
+      `FallbackRow::Text`) and the representation it names is not
+      `text/plain` (`rich_rows::fallback_html`); a row a module's
+      renderer draws takes none, even when the fallback stands in after
+      a failed parse. That is a choice over plain data (the row's kind,
+      whether its body holds a spoiler, the core's choice and the
+      representation's plainness), so per D15 it belongs in `kyubi-core`
+      beside the renderer choice. The protocol's `RichSnapshot` doc
+      comment still says "What a timeline row draws of its HTML body",
+      while a fallback row now carries `rich.spoilers` too; fix it with
+      the shell call. Done when the rule is a proved core function, the
+      shell asks it, and a view test checks a refused and an accepted
+      row of each kind.
 
 - [ ] Module key contexts and key groups in the startup check, for the
       verus-specifier and then a shell task. Since 2026-12-13 (M6 task

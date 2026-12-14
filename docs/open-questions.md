@@ -2375,6 +2375,20 @@ document in brackets at the end of an entry is the one that raised it.
 
   [TODO.md, the failed-sends item; verification.md §34]
 
+- **Q318. What `composer.send_key` changes.** configuration.md lists the
+  room-scoped setting with the values `enter` (default) and
+  `ctrl-enter`, but no document says what `ctrl-enter` does, and nothing
+  reads the setting (2026-12-14, found by plan task 18D). The composer
+  binds `enter` to send (accepting a completion while the menu is open),
+  `secondary-enter` to send and `shift-enter` to a new line
+  (ui-and-keyboard.md, Composer). Choose, for `ctrl-enter`:
+  1. Does `enter` then insert a new line, or do nothing?
+  2. Is the sending key `ctrl-enter` on every platform, or
+     `secondary-enter` (`cmd-enter` on macOS), as the bindings name it?
+  3. Or is the setting dropped until something needs it?
+
+  [TODO.md, the composer's send key; configuration.md, composer]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
