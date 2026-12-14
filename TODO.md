@@ -800,20 +800,18 @@ What M6 built is under Done. What is left of the rules in
       core its account and room, as a timeline panel of the room does
       (view test `thread_rows_and_entries_are_selected_by_key`, not yet
       run). Left: send failures and a lost Tor connection are not fed to
-      it. Which rows of a timeline batch are newly failed sends is a
-      decision over plain data of the kind AN-9 made the core's, so it
-      waits on its core function (Verified core, "Which timeline rows
-      are newly failed sends"); a lost Tor connection is not told apart
-      from an account that restores or resumes into `WaitingForTor` by
-      `AccountEvent::State` alone, so it waits on that core function's
-      Tor half or a new `AccountEvent` from the actor (`actor.rs`, task
-      8C's this round). The text names a sender without a display name
-      by what the row shows, the user ID, which the owner should
-      confirm; the test runs in the T1b tier, which has a peer, not the
-      `a11y` tier; and the owner's word on the readings section 34 lists
-      (messages that waited for a room the focus left are dropped;
-      assertive announcements are not rate-limited; typing is never
-      announced).
+      it. Which rows of a timeline batch are newly failed sends is the
+      core's AN-10, specified 2026-12-14 and not proved, so the window's
+      call waits on that proof (Verified core, "Which timeline rows are
+      newly failed sends"); when a Tor connection is lost has no rule,
+      because the design does not say what a loss is, and waits on the
+      owner (the same item, which says what `AccountEvent::State`
+      carries). The text names a sender without a display name by what
+      the row shows, the user ID, which the owner should confirm; the
+      test runs in the T1b tier, which has a peer, not the `a11y` tier;
+      and the owner's word on the readings section 34 lists (messages
+      that waited for a room the focus left are dropped; assertive
+      announcements are not rate-limited; typing is never announced).
 
 - [ ] The in-process contract layer over gpui-base's `test_support`
   ([Q75](docs/open-questions.md#settled-by-a-test-or-prototype)): the
@@ -1289,12 +1287,52 @@ What M6 built is under Done. What is left of the rules in
     features tests, the hook heard once). Which rooms `keep_rooms`
     drops, and so when the hook fires (a room no open timeline panel
     shows), is decided in the shell, where GT-11 decides
-    `on_gate_changed` in the core: a core rule for it is open for the
-    verus-specifier (inputs: the shown (account, room) pairs and each
-    gate's watched, claimed and resolved rooms; wanted: exactly the
-    rooms no shown panel holds are dropped, and the hook fires for
-    exactly those that had a resolution). Done once that rule is
-    specified and proved.
+    `on_gate_changed` in the core. Specified 2026-12-14 by the
+    verus-specifier and frozen, not proved (M6 task 18B):
+    `kyubi_core::gate::rooms_dropped`
+    ([verification.md §8](docs/verification.md#8-gate-evaluation),
+    GT-14; ledger entry "Gate evaluation (the rooms no panel shows)").
+    Asked for one account with the shown (account, room) pairs and the
+    account's watched, opened and resolved rooms, it names exactly the
+    rooms one of the three lists names and no shown pair of the account
+    names, each once in ascending order, and says of each whether its
+    watch ends, whether the hooks hear and whether its timeline is
+    closed. The rule is the design's
+    ([Account lifecycle hooks](docs/features-and-mscs.md#account-lifecycle-hooks),
+    [Pinned events](docs/features-and-mscs.md#pinned-events)) and rests
+    on no open question. Done once it is proved, asked and tested.
+
+    Open for the verus-prover: `rooms_dropped`'s body, which is a stub
+    that names no room and fails the gate on its postcondition, and the
+    proofs of `lemma_gt14_cases`,
+    `lemma_gt14_shown_rooms_are_kept_and_no_other` and
+    `lemma_gt14_a_second_call_drops_nothing` where Verus wants more than
+    their statements.
+
+    Open for the shell, after that proof: `FeatureState::keep_rooms`
+    asks `rooms_dropped` once for each account, with its `shown` pairs
+    and the keys of `watched`, `claims` and `room`, and carries the
+    answer out: `UnwatchRoomFacts` where `unwatch`, every module's
+    `on_room_dropped` where `tell_hooks`, `CloseTimeline` where `close`,
+    and the room's facts, room-scope settings, resolutions and claim set
+    forgotten. A call builds in no unconfirmed reading. One thing
+    changes: `keep_rooms` walks the watched and the opened rooms only,
+    and GT-14 also drops a room that has resolutions alone, which an
+    answer of the actor that arrives after the room's drop makes. The
+    shell should also keep no facts, settings or resolution for a room
+    it does not watch (`FeatureState::before_event` takes `RoomFacts`
+    and `RoomSettings` for any room today), since nothing asks
+    `rooms_dropped` between two changes of the open panels.
+
+    Open, by neither Verus role
+    ([D77](docs/architecture.md#decision-records)): the independent test
+    in `kyubi-ui`, its expected values written from the two design
+    passages and this item, not from the specification functions: every
+    choice of shown pairs over two accounts and three rooms against
+    every choice of the three lists over those rooms, lists out of order
+    and with a room twice included, compared with a rule written with
+    sets; a room shown by the other account alone; and the answer
+    carried out and asked again, which names nothing.
 
   Moved on 2026-12-05 by run F7, each asked by its caller: where a space
   child's preview comes from
@@ -2187,6 +2225,72 @@ What M6 built is under Done. What is left of the rules in
       announcer neither. Done when both are specified and verified with
       their ledger entries, and the window feeds the announcer from them
       alone.
+
+      Failed sends, specified 2026-12-14 by the verus-specifier and
+      frozen, not proved (M6 task 18B):
+      `kyubi_core::announce::newly_failed`
+      ([verification.md §34](docs/verification.md#34-announcements),
+      AN-10; ledger entry "Announcements (failed sends)"). Given the
+      rows held of a timeline before a batch and the rows the batch
+      carries, each as its key and send state, it names the carried rows
+      heard: a failed send whose row was last seen as something else,
+      once for a key. It reads no diff kinds: the row's key does what
+      they were wanted for.
+
+      Open for the verus-prover: `newly_failed`'s body, a stub that
+      hears nothing and fails the gate on its postcondition, and the
+      proofs of `lemma_an10_cases`,
+      `lemma_an10_later_rows_change_nothing_earlier` and
+      `lemma_an10_no_failure_no_announcement`.
+
+      Open for the shell, after that proof: `kyubi-ui`'s announcer asks
+      `newly_failed` for each batch of a room timeline, before the
+      mirror applies it, and steps the announcer with
+      `Heard::SendFailed` once for each place heard. What a call would
+      build into behaviour without the owner's word, none of it with a
+      Q-number: that a row which fails, is sent again and fails again
+      within one batch is heard once; that a row held as failed which
+      one batch carries as sending and then as failed is heard; and
+      section 34's reading that assertive announcements are not limited
+      in rate, which is the announcer's (AN-4) and not this rule's. That
+      a send which fails is heard once, and that a row failed already or
+      never seen is not, is this item's and rests on none of them. The
+      shell asks for one timeline where a send is drawn in two (a
+      room's and a thread's).
+
+      Open, by neither Verus role
+      ([D77](docs/architecture.md#decision-records)): the independent
+      test in `kyubi-ui`, its expected values written from this item and
+      the design's sentence, not from the specification functions: for
+      every list of up to two held rows and up to three carried rows
+      over two keys and the four send states, the answer against a rule
+      written as a walk that keeps each key's last state in a map and a
+      set of the keys heard; and the runs named above one by one (a
+      send that fails, a failed row redrawn, a first load with a failed
+      echo, a rebuilt timeline's new keys, an echo that arrives and
+      fails in one batch).
+
+      A lost Tor connection: not specified. The verus-specifier stopped
+      on it on 2026-12-14 (M6 task 18B) because no design document says
+      what a loss is, and every way to say it is a choice a user would
+      hear; it waits on the owner, with no Q-number yet. What was found
+      is in
+      [verification.md §34](docs/verification.md#34-announcements) ("A
+      lost Tor connection has no rule"). In short: `AccountEvent::State`
+      carries the new state alone, but the actor publishes every step in
+      order and the window keeps the state it heard last, so a rule over
+      the account's policy and its state before and after needs no new
+      event, and tells a restored or resumed account (`Starting` to
+      `WaitingForTor`) from a syncing one. Not decided: whether a change
+      from `Offline` or `Error` is a loss (the sync service may report
+      its network error before the bridge reports, and a waiting account can read
+      `Offline`, Q192); what a `tor-external` account's loss is, since
+      it never waits for Tor (AS-11) and kyubi does not supervise the
+      user's Tor, which is the one case that may need a new source in
+      the actor; and whether a loss is said once for an outage. Nothing
+      reports a bridge down at run time today: the restore is the one
+      caller of `after_bridge`, and the app does not start the
+      `kyubi-tor` helper.
 
 - [ ] The size and format of a re-encoded image, for the verus-specifier
       (from "The privacy-and-security batch", now under Done). Two
@@ -4733,6 +4837,7 @@ What is left:
     account's own row and a list entry go out without it); the actor's
     refusal of an unconfirmed one is in the T1a key-pool test. Compiled
     under `just quick`; CI's test job is its first run.
+
   - A pinned mark on the timeline's rows, and jumping from a list entry
     to its event. Built 2026-12-06 (M6 S5a): a live row carries
     `TimelineRow::pinned` from the room's pinned events (the actor's
@@ -4754,8 +4859,10 @@ What is left:
     protocol's row carries `pinned`, and the T1b step `pinned_mark` sees
     the mark on a row a peer pinned
     (`kyubi-ctl peer <role> pin <room> <text>`).
+
   - Not planned for the first release (the owner, 2026-12-06): the
     MSC4238 pinned read marker, once it is accepted.
+
   - A T1b test that pins through `kyubi-ctl`. The view test of the pin
     actions is built (2026-12-07, M6 R1-C):
     `workspace::view_tests::pin_unpin_and_report_on_a_pooled_row_ask_first`
@@ -4776,6 +4883,7 @@ What is left:
     which the `gui-linux` and `gui-windows` jobs passed in run
     49109140818 (recorded with the event panel's half in the item above)
     and in master's run 49284749689 (c685aa7f, 2026-12-14).
+
   - A pin made just after the account starts, before the room
     subscription's first response, could read a pinned list the store
     kept from an earlier session and overwrite a newer one. Built
@@ -4790,13 +4898,45 @@ What is left:
     the homeserver's, and an unpin it makes needless sends nothing) and
     `a_failed_read_sends_no_list`. Compiled under `just quick`; CI's
     test job is their first run. Adding or removing the event is a
-    decision over the list, made in the shell as the SDK made it: a core
-    rule for it is open for the verus-specifier (inputs: the
-    homeserver's list as interned event numbers, the event, pin or
-    unpin; wanted: a pin of a listed event and an unpin of an unlisted
-    one change nothing and send nothing, a pin appends the event once
-    and keeps the others' order, an unpin removes it and keeps the
-    others' order). Done once that rule is specified, proved and asked.
+    decision over the list, made in the shell as the SDK made it.
+    Specified 2026-12-14 by the verus-specifier and frozen, not proved
+    (M6 task 18B): `kyubi_core::pins::pin_edit`
+    ([verification.md §40](docs/verification.md#40-pinned-events), PN-1
+    to PN-4; ledger entry "Pinned events"). Given the homeserver's list
+    as numbers, the event and pin or unpin, it answers the list to send
+    or nothing: a pin of a listed event and an unpin of an unlisted one
+    send nothing, a pin appends the event once and keeps every other
+    entry where it was, and an unpin removes the event's first entry and
+    keeps the others' order. Done once it is proved, asked and tested.
+
+    Open for the verus-prover: `pin_edit`'s body, a stub that sends
+    nothing and fails the gate on its postcondition, and the proofs of
+    `lemma_pn_cases`, `lemma_pn_the_others_keep_their_order`,
+    `lemma_pn_one_entry_more_or_fewer` and
+    `lemma_pn_an_edit_made_twice_sends_once`.
+
+    Open for the shell, after that proof: `Pins::change` numbers the
+    event IDs of the list it read and the event (equal IDs, equal
+    numbers), asks `pin_edit` in place of `changed_list`, and sends the
+    IDs of the answer in its order. A call builds in no unconfirmed
+    reading and changes nothing kyubi does today. One consequence for
+    the owner, with no Q-number: a list that holds the event twice
+    (another client's doing) keeps it once after an unpin, as
+    `Room::unpin_event` leaves it, so the UI says "Unpinned" while the
+    event stays pinned until a second unpin.
+
+    Open, by neither Verus role
+    ([D77](docs/architecture.md#decision-records)): the independent test
+    in `kyubi-matrix`, its expected values written from
+    [Pinned events](docs/features-and-mscs.md#pinned-events), the
+    specification's `m.room.pinned_events` and matrix-sdk 0.20.0's
+    `Room::pin_event` and `unpin_event`, not from the specification
+    functions: every list of up to four entries over three events, with
+    repeats, under a pin and an unpin of each event, against a rule
+    written with the standard library (`contains`, `push`, `position`,
+    `remove`); and the same lists through the SDK's own two functions
+    against a mock homeserver, compared with what `pin_edit` sends.
+
   - The actor never closed a live timeline, so the room subscriptions it
     holds for open timelines grew over a session. Built 2026-12-13 (M6
     task 10B): `Command::CloseTimeline` ends the room's forwarder, drops
@@ -4815,10 +4955,10 @@ What is left:
     after `OpenTimeline` subscribe to the room with its
     `m.room.pinned_events`, and after `CloseTimeline` every request from
     the first without the room stay without it. Left: which rooms
-    `keep_rooms` drops is the shell decision already open for the
-    verus-specifier under "Shell-side decisions of the M6 wiring", and
-    what the UI keeps of a closed timeline's rows (its mirror stays
-    until the next opening resets it) waits for the same rule.
+    `keep_rooms` drops is the core's GT-14, specified 2026-12-14 and open
+    for its proof and its call under "Shell-side decisions of the M6
+    wiring", and what the UI keeps of a closed timeline's rows (its
+    mirror stays until the next opening resets it) waits for that call.
 
 - [ ] The members view
   ([ui-and-keyboard.md, Views](docs/ui-and-keyboard.md#views); the owner

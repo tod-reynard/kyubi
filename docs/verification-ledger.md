@@ -25220,3 +25220,495 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - A background command of the harness stops after 30 minutes unless it
     is given a longer limit; a chain of gate runs wants one, or a
     command for each run.
+
+### 2026-12-14, Gate evaluation (the rooms no panel shows), not verified
+
+- **Component and properties**:
+  [8. Gate evaluation](verification.md#8-gate-evaluation), in
+  `kyubi-core::gate`, the new submodule `gate::rooms`. Attempted: GT-14
+  (which rooms of an account are dropped once no panel shows them, and
+  what each drop does: the watch ended, the hooks told, the live
+  timeline closed). Specified and frozen; not proved. The change is
+  additive: `ShownRoom`, `RoomDrop`, `rooms_dropped`, four specification
+  functions (`spec_shown`, `spec_held`, `spec_room_dropped`,
+  `spec_drop_of`) and three lemmas are new, and GT-1 to GT-13 keep their
+  statements and their proofs.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2`, as the verus-specifier (D71)
+  in a T3 Code child task (Claude Code harness) in a git worktree of its
+  own: milestone M6, task 18B, the first of three specifications of one
+  session. The session was a delegated task told to read the agent
+  definition and act as it, so the definition's effort (xhigh) did not
+  apply: the harness ran it with a reasoning-effort setting of 10. No
+  switch of model. The harness's advisor tool was called once before
+  this entry was written: before the first edit, with the design, the
+  three TODO.md items, `kyubi-ui`'s `keep_rooms`, `kyubi-matrix`'s
+  `changed_list`, the announcer's `added_rows` and the SDK's two pin
+  functions read. For this specification it said: to specify over the
+  three lists and not the two the shell walks, and to list the
+  difference; to make the contract fix all three answers for each
+  dropped room, each room once and in a stated order, so that a stub
+  that drops nothing fails; to trace facts or a resolution that arrive
+  after a drop, and to write the rule for when the shell asks into "Not
+  proved" and TODO.md; and to leave which panels show a room to the
+  shell. All of it was taken up.
+
+- **Size**: 35 spec lines, 147 proof lines and 26 exec lines in
+  `gate/rooms.rs`, and 20 exec lines added to `fmt.rs` and `gate.rs`
+  (two `Debug` impls, the module and its re-export), counted by a script
+  over the formatted source as the lines that are neither blank nor
+  comments: a line is spec inside a `spec fn`, proof inside a `proof fn`
+  or in the contract of an exec function, and exec otherwise (the script
+  is not committed). The proof lines are the clauses of `rooms_dropped`
+  and the three lemmas' statements, whose bodies are empty.
+
+- **Effort**: one session for the three specifications of task 18B; this
+  file was the first edit of the tree, at 13:22 UTC, after the reading
+  and the advisor's first call (when the session began was not read from
+  a clock). Runs:
+  - a focused run of `gate::rooms` (`cargo verus focus`,
+    `--verify-only-module gate::rooms`), 13:24 to 13:39, most of it the
+    seeding of a new target directory and the build of Verus's own
+    crates: 4 verified and 2 errors, on the stub's postconditions and on
+    `lemma_gt14_cases`; the other two lemmas were accepted with empty
+    bodies;
+  - the erasure build of `kyubi-core` with warnings denied, 13:39 to
+    13:40, refused for the stub's five unused arguments, which it now
+    reads; again 13:51 to 13:52, passed;
+  - `just fmt`, 13:40 to 13:48;
+  - `just quick`, 13:53 to 14:03: `just fast` and clippy on the root
+    workspace with warnings denied passed, and the gate on `kyubi-core`
+    reported the same errors and then lost its solver, which ran out of
+    memory twice on a machine other builds were using, so it printed no
+    result;
+  - the gate on `kyubi-core` alone, 14:04 to 14:11 (Notes);
+  - the stages `just quick` chose and did not reach, apiece in the same
+    target directory, 14:11 to 14:15 (Notes).
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: GT-14 is defined by `spec_room_dropped` (over
+  `spec_shown` and `spec_held`) and `spec_drop_of`, which the first two
+  clauses of `rooms_dropped`'s contract name. It is stated again in that
+  contract in literal terms: the rooms named ascend, so each is named
+  once; no shown pair of the account names a dropped room; `unwatch`,
+  `close` and `tell_hooks` each hold exactly when their list names the
+  room, and one of them holds; and every watched room is shown by a
+  panel of the account or dropped with its watch ended, every opened
+  room is shown or dropped with its timeline closed, every resolved room
+  is shown or dropped with the hooks told. And by three lemmas:
+  `lemma_gt14_cases`, eight answers in values over two accounts and four
+  rooms; `lemma_gt14_shown_rooms_are_kept_and_no_other`, relational (a
+  shown pair keeps its room whatever is held, no panel at all drops
+  every held room, a room held by no list is never dropped); and
+  `lemma_gt14_a_second_call_drops_nothing`, over the lists the shell has
+  left once it forgot the named rooms.
+
+- **Mutants**: planned by the specifier, for the independent mutation
+  pass (D84); the specifier ran none but the first, which is the stub.
+  Slips, each a change to `rooms_dropped`'s body once it is written: (1)
+  it names no room, which is the body as it stands; (2) it names every
+  held room, shown or not; (3) it reads `shown` without the account, so
+  a pair of another account keeps the room; (4) it compares the account
+  alone, so one shown room keeps every room of the account; (5) it walks
+  the watched and the opened rooms and not the resolved ones, as
+  `kyubi-ui`'s loop did; (6) it names a room twice when two lists hold
+  it; (7) it answers in the lists' order; (8) it sets `close` from the
+  watched rooms and `unwatch` from the opened ones; (9) it sets
+  `tell_hooks` for every drop; (10) it sets `tell_hooks` from the
+  watched rooms; (11) it drops a shown room that has resolutions alone.
+  Misreadings, each applied to the specification functions and the body
+  together: (12) a room is shown when a panel of any account shows it,
+  which the fifth and sixth cases of `lemma_gt14_cases` and the
+  contract's clause over the shown pairs of the account must reject;
+  (13) only a watched or an opened room is held, so one with resolutions
+  alone is never dropped, which the third case (room 7) and the clause
+  "every resolved room is shown or told to the hooks" must reject; (14)
+  the hooks hear when the room was watched, not when it had resolutions,
+  which the two `spec_drop_of` cases and the literal clause for
+  `tell_hooks` must reject; (15) every drop closes the timeline, which
+  the case of room 7 and the literal clause for `close` must reject;
+  (16) a room is dropped only when all three lists name it, which the
+  cases of rooms 6 and 7 and the three clauses over the lists must
+  reject; (17) a panel keeps a room only when the room is watched, so a
+  shown room with an opened timeline alone is dropped, which
+  `lemma_gt14_shown_rooms_are_kept_and_no_other` and the clause that no
+  shown pair names a dropped room must reject; (18) a room dropped once
+  is named again at the next call although nothing is held for it, which
+  `lemma_gt14_a_second_call_drops_nothing` and the third clause of the
+  relational lemma must reject.
+
+- **Second check**: none yet for GT-14. The row "Gate evaluation" of
+  verification.md's *Property tests in the shell* says so, and the test
+  that does not come from this specification is an open paragraph of
+  [TODO.md](../TODO.md)'s "Shell-side decisions of the M6 wiring", for
+  neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. Component 8 is not on the
+  high-stakes list. Checked against features-and-mscs.md's "Account
+  lifecycle hooks" (`on_room_dropped` "runs for every registered module
+  when the gate drops a room's resolutions because no panel shows the
+  room any more") and "Pinned events" ("When no timeline, thread or
+  thread-list panel shows the room any more, the UI has the actor close
+  its live timeline"), against TODO.md's item (the inputs and the wanted
+  property), and, after the property was written, against the caller,
+  `kyubi-ui`'s `FeatureState::keep_rooms` and
+  `Workspace::reconcile_composers`, which hold the shown pairs and the
+  three maps in one step. One difference from that code is in
+  verification.md: it walks the watched and the opened rooms and not the
+  resolved ones. The design decides the rule; the order of the answer
+  and a room listed twice counting once are the specification's and no
+  user can see either. No Q-number. The caller is planned for M6's round
+  20 (task 20A), after the proof.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body of `rooms_dropped`, the verus-prover's;
+  and the shell's part: the call, the commands and hooks it carries out,
+  which panels show a room, and that it keeps nothing for a room it does
+  not watch. All open in [TODO.md](../TODO.md).
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose. The
+  gate on `kyubi-core` gives 4,002 verified and 2 errors, three reported
+  postconditions: two clauses of `rooms_dropped`'s stub and
+  `lemma_gt14_cases`, which wants hints about its literal sequences.
+  After it, apiece, the gates of `kyubi-settings` and `kyubi-media`
+  (each prints 0 verified, 0 errors) and the erasure build of
+  `kyubi-core` with warnings denied passed; `tor/` and `kyubi-socks`
+  were skipped, as nothing changed reads them. features-and-mscs.md is
+  unchanged: it changes with the shell's call. The entries "Pinned
+  events" and "Announcements (failed sends)" below are the same
+  session's.
+
+### 2026-12-14, Pinned events, not verified
+
+- **Component and properties**:
+  [40. Pinned events](verification.md#40-pinned-events), in
+  `kyubi-core::pins`, a new module and a new component. Attempted: PN-1
+  (nothing is sent when the list already says what was asked), PN-2 (a
+  pin appends the event once and moves nothing), PN-3 (an unpin removes
+  the event's first entry and keeps the others' order) and PN-4
+  (determinism and totality). Specified and frozen; not proved:
+  `PinEdit`, `pin_edit`, two specification functions (`spec_first_at`,
+  `spec_pin_edit`) and four lemmas.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2`, as the verus-specifier (D71)
+  in a T3 Code child task (Claude Code harness) in a git worktree of its
+  own: milestone M6, task 18B, the second of three specifications of one
+  session. The session was a delegated task told to read the agent
+  definition and act as it, so the definition's effort (xhigh) did not
+  apply: the harness ran it with a reasoning-effort setting of 10. No
+  switch of model. The harness's advisor tool was called once before
+  this entry was written, before the first edit (the entry above says
+  with what read). For this specification it said that the case which
+  tells the readings apart is an event listed twice: the design says "as
+  `Room::pin_event` would", the SDK's source removes the first entry
+  alone, and TODO.md says "removes it"; to freeze the first entry if the
+  design's sentence is taken as the rule, to say the consequence in the
+  property and put a question's text in the report, and never to choose
+  "remove every entry" quietly; to plan mutants for removing every
+  entry, removing the last, dropping the others' repeats and putting a
+  pin first; and to put "equal number exactly for equal ID" under "Not
+  proved", since the homeserver's list holds IDs the actor never
+  interned. All of it was taken up.
+
+- **Size**: 25 spec lines, 80 proof lines and 13 exec lines in
+  `pins.rs`, and 2 exec lines added to `fmt.rs` and `lib.rs` (the enum's
+  `Debug` and the module), counted as in the entry above. The proof
+  lines are the clauses of `pin_edit` and the four lemmas' statements,
+  whose bodies are empty.
+
+- **Effort**: the session of the entry "Gate evaluation (the rooms no
+  panel shows)" above. Runs:
+  - a focused run of the module `pins` (`cargo verus focus`) and the
+    erasure build of `kyubi-core` with warnings denied, 14:17 to 14:21:
+    2 verified and 5 errors, on the stub's postconditions and on each of
+    the four lemmas (of `lemma_pn_cases`, two cases, both unpins from a
+    list of three); the erasure build passed;
+  - `just fmt`, 14:21 to 14:28;
+  - `just quick`, 14:28 to 14:39, up to the gate on the frozen spec
+    (Notes);
+  - the stages it chose and did not reach, apiece in the same target
+    directory, 14:39 to 14:46 (Notes).
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: PN-1 to PN-3 are defined by `spec_pin_edit`
+  (over `spec_first_at`), which the first clause of `pin_edit`'s
+  contract names. They are stated again in that contract in literal
+  terms: for a pin, nothing is sent exactly when some entry is the
+  event, and a list sent is one longer, ends in the event and has every
+  earlier entry where it was; for an unpin, nothing is sent exactly when
+  no entry is the event, and a list sent is one shorter, with a place
+  that held the event, no entry of the event before it, the entries
+  before it where they were and the entries after it moved up by one.
+  And by four lemmas: `lemma_pn_cases`, thirteen answers in values (an
+  empty list, a listed event at either end, an event listed twice,
+  another event listed twice); `lemma_pn_the_others_keep_their_order`,
+  relational, over the two lists with the event's entries filtered out;
+  `lemma_pn_one_entry_more_or_fewer`, a conservation law over the lists
+  as multisets; and `lemma_pn_an_edit_made_twice_sends_once`. PN-4 is
+  the signature: no `requires`, and one answer for the three arguments.
+
+- **Mutants**: planned by the specifier, for the independent mutation
+  pass (D84); the specifier ran none but the first, which is the stub.
+  Slips, each a change to `pin_edit`'s body once it is written: (1) it
+  sends nothing, which is the body as it stands; (2) a pin always
+  appends, listed or not; (3) a pin of a listed event sends the list as
+  it was; (4) a pin puts the event first; (5) an unpin of an unlisted
+  event sends the list as it was; (6) an unpin removes the last entry of
+  the event; (7) an unpin removes the entry after the event's; (8) an
+  unpin removes the list's last entry; (9) the two edits are swapped;
+  (10) an edit sorts the list it sends. Misreadings, each applied to the
+  specification functions and the body together: (11) an unpin removes
+  every entry of the event, which the case of `[2, 1, 2]` in
+  `lemma_pn_cases`, the literal clause's length and the multiset lemma
+  must reject; (12) an unpin removes the event's last entry, which the
+  same case and the literal clause's "no entry of the event before it"
+  must reject; (13) a pin puts the event at the front, as the newest
+  first, which the first case and the literal clause's last entry must
+  reject; (14) an edit sends the list without repeats of the other
+  events, which the last two cases, the filter lemma and the multiset
+  lemma must reject; (15) a pin of a listed event moves it to the end,
+  which the cases of a listed event and the literal clause for `None`
+  must reject; (16) an unpin of an unlisted event sends the list read,
+  so that the server has it again, which the literal clause for `None`
+  and the two cases must reject; (17) "listed" is read against the last
+  entry alone, which the case of a pin of the first of two entries must
+  reject.
+
+- **Second check**: none yet. The row "Pinned events" of
+  verification.md's *Property tests in the shell* says so, and the test
+  that does not come from this specification is an open paragraph of
+  [TODO.md](../TODO.md)'s "Pinned events: the rest of the module", for
+  neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. The component is not on the
+  high-stakes list: the list sent is a state event of row 1 of the
+  egress inventory, and whether it may be sent is GT-6's. Checked
+  against features-and-mscs.md's "Pinned events" ("adds or removes the
+  event as `Room::pin_event` would", "send the new state event only when
+  the list changed"), against matrix-sdk 0.20.0's `Room::pin_event` and
+  `Room::unpin_event` in the cargo registry (`contains` and `push`; the
+  first `position` and `remove`), against the specification's schema for
+  `m.room.pinned_events` on `main` ("An ordered list of event IDs to
+  pin"; nothing on an ID listed twice), against TODO.md's item, and,
+  after the properties were written, against the caller,
+  `kyubi-matrix`'s `Pins::change` and its `changed_list`, which does
+  what PN-1 to PN-3 say. No reading was chosen and no Q-number added.
+  One consequence is reported for the owner: an event the list holds
+  twice stays pinned after one unpin. The caller is planned for M6's
+  round 20 (task 20A), after the proof.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body of `pin_edit` and the proofs of the four
+  lemmas, the verus-prover's; and the actor's part: reading the list,
+  numbering the event IDs, sending the answer. All open in
+  [TODO.md](../TODO.md).
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose. The
+  gate on `kyubi-core` gives 4,004 verified and 7 errors: the stub and
+  the four lemmas of `pins.rs`, and the two of `gate/rooms.rs` that the
+  commit before left (GT-14's stub and `lemma_gt14_cases`). Before it in
+  that run of `just quick`, `just fast` and clippy on the root workspace
+  with warnings denied passed (no warning in its log); after it, apiece,
+  the gates of `kyubi-settings` and `kyubi-media` (each prints 0
+  verified, 0 errors) and the erasure build of `kyubi-core` with
+  warnings denied passed; `tor/` and `kyubi-socks` were skipped, as
+  nothing changed reads them. The new prefix `PN-` is in
+  docs/implementation/verus.md's list. features-and-mscs.md is
+  unchanged: it changes with the actor's call.
+
+### 2026-12-14, Announcements (failed sends), not verified
+
+- **Component and properties**:
+  [34. Announcements](verification.md#34-announcements), in
+  `kyubi-core::announce`, the new submodule `announce::failed`.
+  Attempted: AN-10 (which rows of a batch of timeline changes are sends
+  that failed in it). Specified and frozen; not proved. The change is
+  additive: `SendRow`, `newly_failed`, five specification functions
+  (`spec_held_row`, `spec_held_failed`, `spec_was_unfailed`,
+  `spec_fails_at`, `spec_newly_failed`) and three lemmas are new, and
+  AN-1 to AN-9 keep their statements and their proofs. Not attempted:
+  when a Tor connection is lost, the other half of the same TODO.md
+  item. The specifier stopped on it because the design does not say what
+  a loss is; verification.md's section 34 records what was found.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2`, as the verus-specifier (D71)
+  in a T3 Code child task (Claude Code harness) in a git worktree of its
+  own: milestone M6, task 18B, the third of three specifications of one
+  session. The session was a delegated task told to read the agent
+  definition and act as it, so the definition's effort (xhigh) did not
+  apply: the harness ran it with a reasoning-effort setting of 10. No
+  switch of model. The harness's advisor tool was called once before
+  this entry was written, before the first edit (the entry "Gate
+  evaluation (the rooms no panel shows)" says with what read). For
+  failed sends it said that AN-9's `CarriedRow` has no identity and
+  "became failed" needs each row's earlier send state by its key, to be
+  confirmed in `TimelineRow` and the UI's mirror; to walk seven runs by
+  hand before fixing the rule; and not to take over AN-9's reading of
+  history, which is one of section 34's owner readings, but to stop on
+  this half if TODO.md's wording did not settle a reset and a first
+  load. It does settle them, through the key. For Tor it expected a
+  stop: a rule over the state before and after that counts `Syncing`
+  alone as connected misses `Syncing`, `Offline`, `WaitingForTor`; one
+  that counts `Offline` fires twice and for an account that never
+  synced; and a `tor-external` account never waits for Tor. It asked for
+  three more things to be read (privacy-and-security.md's restart
+  section, how `kyubi-ui` keeps the state it hears, and every caller of
+  the bridge report) and for the finding on `AccountEvent::State` to be
+  recorded either way. All of it was taken up.
+
+- **Size**: 36 spec lines, 139 proof lines and 14 exec lines in
+  `announce/failed.rs`, and 10 exec lines added to `fmt.rs` and
+  `announce.rs` (the struct's `Debug`, the module and its re-export),
+  counted as in the entry "Gate evaluation (the rooms no panel shows)".
+  The proof lines are the clauses of `newly_failed` and the three
+  lemmas' statements, whose bodies are empty.
+
+- **Effort**: the session of the entry "Gate evaluation (the rooms no
+  panel shows)" above. Runs:
+  - a focused run of the module `announce::failed` (`cargo verus focus`)
+    and the erasure build of `kyubi-core` with warnings denied, 14:50 to
+    14:55: 2 verified and 4 errors, on the stub's postconditions and on
+    each of the three lemmas; the erasure build passed;
+  - `just fmt`, 14:56 to 14:59;
+  - `just quick`, 14:59 to 15:07, up to the gate on the frozen spec
+    (Notes);
+  - the stages it chose and did not reach, apiece in the same target
+    directory, 15:07 to 15:09 (Notes).
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: AN-10 is defined by `spec_newly_failed` (over
+  `spec_fails_at`, `spec_was_unfailed`, `spec_held_row` and
+  `spec_held_failed`), which the first clause of `newly_failed`'s
+  contract names. It is stated again in that contract in literal terms:
+  every row heard is a failed send; no two rows heard have one key; a
+  row heard was held, or carried earlier in the batch, as something
+  else; a row held, and not as failed, is heard at the first place the
+  batch carries it as failed; a row the batch carries as something else
+  is heard at the next place that carries it as failed, when it had not
+  failed earlier in the batch; and no row is heard that the batch
+  carries as failed at every place while it was held as failed or not
+  held. And by three lemmas: `lemma_an10_cases`, sixteen answers in
+  values over the runs the property names;
+  `lemma_an10_later_rows_change_nothing_earlier`, relational (rows added
+  to a batch's end change no earlier answer); and
+  `lemma_an10_no_failure_no_announcement`.
+
+- **Mutants**: planned by the specifier, for the independent mutation
+  pass (D84); the specifier ran none but the first, which is the stub.
+  Slips, each a change to `newly_failed`'s body once it is written: (1)
+  it hears nothing, which is the body as it stands; (2) it hears every
+  failed row; (3) it hears a failed row whose key was not held; (4) it
+  reads the rows held and never an earlier row of the batch; (5) it
+  reads the earliest row of the key in the batch where the latest is
+  meant; (6) it hears a key at every place it fails in the batch; (7) it
+  hears the last such place of a key where the first is meant; (8) it
+  compares the origin and not the key; (9) it takes a key held twice,
+  once as failed, as not failed; (10) it answers the places out of
+  order. Misreadings, each applied to the specification functions and
+  the body together: (11) a row is newly failed when the batch leaves it
+  failed and it was held as something else, the batch's net change,
+  which `lemma_an10_later_rows_change_nothing_earlier`, the cases of an
+  echo that arrives and fails and of a row that fails and is sent again,
+  and the literal clause over an earlier carried row must reject; (12) a
+  row never seen that arrives failed is a failure, which the fourth and
+  fifth cases and the last literal clause must reject; (13) every failed
+  row a batch carries is heard unless it was held as failed, which the
+  case of a row drawn twice and the clause "no two rows heard have one
+  key" must reject; (14) a row heard once in a batch may be heard again
+  there after a resend, which the same clause and the case of failing,
+  sending and failing must reject; (15) only the rows held say what a
+  row was, so an echo the batch itself brings is never heard, which the
+  literal clause over an earlier carried row and the ninth case must
+  reject; (16) a row that was sent (`Sent`) cannot fail, only one that
+  is sending, which the second case must reject; (17) the rule reads a
+  batch that replaces the list as history and hears nothing of it,
+  AN-9's reading, which the literal clause for a held row must reject,
+  since the contract has no diff kinds to read.
+
+- **Second check**: none yet for AN-10. The row "Announcements" of
+  verification.md's *Property tests in the shell* says so, and the test
+  that does not come from this specification is an open paragraph of
+  [TODO.md](../TODO.md)'s "Which timeline rows are newly failed sends",
+  for neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. Component 34 is not on the
+  high-stakes list. Checked against ui-and-keyboard.md's announcement
+  policy ("Send failures and Tor connection loss for the focused panel's
+  account are assertive"), against TODO.md's item (the inputs and the
+  wanted property, "each row whose send state became failed in this
+  batch, once, and no row that was failed already or that a reply to a
+  confirmation ... only redraws"), against matrix-sdk-ui 0.20.0 in the
+  cargo registry (a local echo is added as `NotSentYet` in
+  `timeline/event_handler.rs` and set to `SendingFailed` in
+  `timeline/controller/mod.rs`; read, not tested), and against the
+  planned caller's neighbour, `kyubi-ui`'s `announcer::added_rows`,
+  which has the batch's rows with their keys and send states and the
+  mirror's rows before the batch in one step. Seven runs were walked
+  through the rule before it was frozen: a send that fails; a failed row
+  drawn again; failing, sending and failing; one key carried twice; a
+  row removed and put back; a reset or a rebuilt timeline that brings a
+  failed row under a new key; and a first load with an echo that failed
+  in an earlier run. Two corners are the specification's and are listed
+  in verification.md for the owner, without a Q-number. The caller is
+  planned for M6's round 20 (task 20A), after the proof.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body of `newly_failed` and the proofs of the
+  three lemmas, the verus-prover's; the shell's part (the call for each
+  batch, the rows it passes, the step of the announcer); and the whole
+  of a lost Tor connection, which has no rule. All open in
+  [TODO.md](../TODO.md).
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose. The
+  gate on `kyubi-core` gives 4,006 verified and 11 errors: the stub and
+  the three lemmas of `announce/failed.rs`, and the seven the two
+  commits before left in `gate/rooms.rs` and `pins.rs`. Before it in
+  that run of `just quick`, `just fast` and clippy on the root workspace
+  with warnings denied passed (no warning in its log); after it, apiece,
+  the gates of `kyubi-settings` and `kyubi-media` (each prints 0
+  verified, 0 errors) and the erasure build of `kyubi-core` with
+  warnings denied passed; `tor/` and `kyubi-socks` were skipped, as
+  nothing changed reads them. ui-and-keyboard.md is unchanged: it
+  changes with the window's call. Section 34's readings of 2026-12-05
+  are as they were. The text of a question for the owner about a lost
+  Tor connection is in the specifier's report, not in open-questions.md:
+  the task added no Q-number.
