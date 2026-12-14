@@ -330,7 +330,7 @@ room ID or `acct-id`. Two kyubi rules shape every binding:
 The reasons, and the four rules for multi-stroke sequences under GPUI's
 fixed 1 s timeout, are in
 [Multi-stroke sequences and the 1 s timeout](../ui-and-keyboard.md#multi-stroke-sequences-and-the-1-s-timeout).
-Q43 and Q109 are still open there.
+Q43 is still open there; Q109 was answered by a test on 2026-12-14.
 
 **Feature-module gating.** Fragments are installed for every compiled-in
 module whose flag is on. A view registers a module's action listeners
@@ -572,15 +572,20 @@ its bindings in the
   the `Input` key context, so the `Composer > Input` overrides apply.
 - **Send route.** The key binding, never the event route: `enter` and
   `secondary-enter` under `Composer > Input` dispatch `composer::Send`,
-  bound after the snapshot of gpui-component's bindings with
-  `KeyBinding::load`, because `KeyBinding::new` rejects `secondary-`
-  (the skill's gotcha "`KeyBinding::new` panics"). The composer leaves
-  `submit_on_enter` unset and ignores `PressEnter`. While the context
-  carries `completing`, `enter` accepts the completion instead, which
-  the core decides. Switching to the event route happens only if the
-  test for [Q44](../open-questions.md#settled-by-a-test-or-prototype)
-  shows that the override breaks IME composition, and never both routes
-  at once.
+  the second with `secondary: true` so the handler can pass the core the
+  key that was pressed, bound after the snapshot of gpui-component's
+  bindings with `KeyBinding::load`, because `KeyBinding::new` rejects
+  `secondary-` (the skill's gotcha "`KeyBinding::new` panics"). The
+  composer leaves `submit_on_enter` unset and ignores `PressEnter`.
+  While the context carries `completing`, `enter` accepts the completion
+  instead, which the core decides. The test for
+  [Q44](../open-questions.md#settled-by-a-test-or-prototype) kept this
+  route ([D87](../architecture.md#decision-records), proposed); never
+  both routes at once. Its view tests, in
+  `kyubi-ui/src/workspace/view_tests/composer.rs`, build a field of
+  their own with test-only actions for keys the keymap does not bind yet
+  (`up`, `tab`, sequences), since the real composer has no `empty` or
+  `completing` context.
 - **Sending.** The `composer::Send` handler reads the draft, asks the
   core's send-as check for a `SendPermit`, and sends through the panel's
   `AccountHandle`

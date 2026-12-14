@@ -1429,8 +1429,11 @@ Consequences for kyubi (**proposed** rules):
    and Linux are
    [Q43](open-questions.md#settled-by-a-test-or-prototype). Whether GPUI
    types the keystrokes of an unmatched pending sequence into the input
-   is [Q109](open-questions.md#settled-by-a-test-or-prototype). The
-   conflict checker reports every such user binding
+   was [Q109](open-questions.md#settled-by-a-test-or-prototype),
+   answered by a test on 2026-12-14: it does, once the sequence fails or
+   times out, unless a held keystroke is bound on its own (then its
+   binding runs) or focus moved (then it is dropped). The conflict
+   checker reports every such user binding
    ([Conflict detection](#conflict-detection)).
 4. **The which-key overlay pauses an armed timeout while it is shown**,
    using `Window::set_pending_input_timeout_paused`, so reading the
@@ -2006,9 +2009,12 @@ so the `Input` predicates below match it. The composer adds `empty` to
 its context when the draft is empty and `completing` while a completion
 menu is open. With `completing`, whether `enter` accepts or sends is the
 core's answer ([What kyubi-core decides](#what-kyubi-core-decides)), so
-one binding serves both. Whether the predicate grammar accepts the
-parenthesized forms below is
-[Q44](open-questions.md#settled-by-a-test-or-prototype).
+one binding serves both. The predicate grammar accepts the parenthesized
+forms below, and the `Composer > Input` rows win over gpui-base's
+`Input` bindings of the same keys
+([Q44](open-questions.md#settled-by-a-test-or-prototype), partly
+answered by a test on 2026-12-14;
+[D87](architecture.md#decision-records)).
 
 | Keys | Predicate | Action |
 |---|---|---|
@@ -3069,7 +3075,13 @@ handling, and stable accessibility IDs.
   mention pills turn out to need an element the textarea cannot host.
   Whether kyubi's `Composer > Input` overrides of `enter`, `escape`,
   `up` and `tab` interfere with an active IME composition or the input's
-  own menus is [Q44](open-questions.md#settled-by-a-test-or-prototype).
+  own menus is [Q44](open-questions.md#settled-by-a-test-or-prototype),
+  partly answered on 2026-12-14: the textarea has no menu that keys
+  reach, and GPUI runs the overrides whether or not text is marked, so a
+  composition is safe only because the platform gives a composing IME
+  the key first, which gpui-pre 0.3.14's source does on macOS and X11,
+  which Windows is expected to do by Win32's input model, and which no
+  test has checked with a real IME.
 - **Sending.** `gpui-base` 0.11.0's `InputBaseState::enter` always emits
   `InputEvent::PressEnter`, and in multi-line mode it also inserts a
   newline unless `submit_on_enter(true)` is set
@@ -3088,11 +3100,13 @@ handling, and stable accessibility IDs.
   2026-12-12 as SL-12 and SL-13 of
   [verification.md](verification.md#32-the-composers-draft); what
   `enter` does on a menu with no selected entry is
-  [Q271](open-questions.md#for-the-user). If the test for
-  [Q44](open-questions.md#settled-by-a-test-or-prototype) shows that the
-  override breaks IME composition, the design switches to the event
-  route (`submit_on_enter(true)` and a `PressEnter` subscription) and
-  drops the `enter` binding, never using both. The code-level form is in
+  [Q271](open-questions.md#for-the-user). The test for
+  [Q44](open-questions.md#settled-by-a-test-or-prototype) found nothing
+  that moves the composer to the event route (`submit_on_enter(true)`
+  and a `PressEnter` subscription), which would not protect a
+  composition either, so the binding route stands
+  ([D87](architecture.md#decision-records), proposed). The code-level
+  form is in
   [implementation/gpui.md, The composer](implementation/gpui.md#the-composer).
 - **Markdown.** The draft is Markdown. On send, kyubi renders it to
   `formatted_body` restricted to the same allowlist the sanitizer
@@ -3842,7 +3856,8 @@ Questions this document depends on, all held in
   pending sequence.
 - [Q44](open-questions.md#settled-by-a-test-or-prototype): the
   composer's `Composer > Input` overrides, parenthesized predicates and
-  IME composition.
+  IME composition (partly answered 2026-12-14: they parse and win; a
+  real IME is untested).
 - [Q45](open-questions.md#settled-by-a-test-or-prototype):
   layout-dependent keys and `alt-digit` on macOS.
 - [Q48](open-questions.md#settled-by-a-test-or-prototype): raw JSON of
@@ -3863,7 +3878,8 @@ Questions this document depends on, all held in
 - [Q108](open-questions.md#settled-by-a-test-or-prototype): one draft
   shared between two composers without losing IME state.
 - [Q109](open-questions.md#settled-by-a-test-or-prototype): whether an
-  unmatched pending sequence is typed into a focused text input.
+  unmatched pending sequence is typed into a focused text input
+  (answered 2026-12-14: yes, unless bound on its own or focus moved).
 
 ## Sources
 

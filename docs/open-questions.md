@@ -2805,6 +2805,60 @@ document in brackets at the end of an entry is the one that raised it.
   `Input`'s enter, escape, up and tab, and parenthesized predicates such
   as `(Composer && empty) > Input`, parse and work without breaking IME
   composition or the input's own menus? [ui-and-keyboard.md]
+  *Partly answered by a test, 2026-12-14 (M6 18D):* the bindings parse
+  and win, and GPUI hands a key to them whether or not text is marked;
+  whether a platform hands GPUI a key while its IME composes was read
+  from gpui-pre 0.3.14's platform code (and, for Windows, inferred from
+  Win32's input model) and is not tested. The tests are the four `q44_`
+  GPUI tests in `crates/kyubi-ui/src/workspace/view_tests/composer.rs`,
+  against gpui-base 0.11.0, passing on Windows 11 locally; their Linux
+  run is CI's. No reading breaks the design, so the composer keeps the
+  binding route ([D87](architecture.md#decision-records), proposed).
+  - **Parsing and matching.** `(Composer && empty) > Input`,
+    `(Composer && completing) > Input` and `Composer > Input` parse.
+    `up` bound under the first runs in an empty field, and with text in
+    the field gpui-base's own `up` moves the caret.
+  - **Precedence.** Bound after `gpui_component::init`, kyubi's
+    `Composer > Input` bindings of `enter`, `tab` and `escape` win over
+    gpui-base's `Input` bindings of the same keys, and take their effect
+    from the input: no newline from `enter`, no indent from `tab`. In
+    the real composer `enter` sends the draft as typed and
+    `shift-enter`, which kyubi does not bind, still breaks the line.
+  - **The input's own menus.** A `TextareaState` has none that keys
+    reach: `TextareaMode` keeps `InputModeKind`'s default
+    `is_context_menu_open` (always false) and
+    `handle_context_menu_action` (never consumes), and its right-click
+    menu is the platform's (source, `src/input/base/kind.rs`).
+  - **What the override takes from the input.** gpui-base's `escape`
+    collapses extra cursors and commits an open composition
+    (`unmark_text`, `src/input/base/state.rs`). kyubi's `escape` runs in
+    its place: in the test, with text marked, `enter` and `escape` ran
+    kyubi's actions and the composition stayed open with its preedit in
+    the text, so a send then would carry the preedit. A test window
+    gives every key to the bindings first
+    (`Window::dispatch_keystroke`), so that is what GPUI does when the
+    platform hands it the key.
+  - **Whether the platform hands it the key** (source readings, not
+    tested; *[inferred]*). macOS gives the key to the input context
+    first while text is marked (`gpui-pre-macos`, `window.rs`,
+    `is_composing`). X11 forwards every key press to the XIM server and
+    handles only what it gives back (`gpui-pre-linux`, `x11/client.rs`,
+    `filter_event` and `forward_event`). Windows rests on Win32's input
+    model, outside GPUI's source and not checked here: an IME takes a
+    key in the message loop before the window sees it, and the window
+    gets `WM_KEYDOWN` with `VK_PROCESSKEY` in its place. GPUI's parsing
+    (`gpui-pre-windows`, `events.rs`, `parse_normal_key`) names no
+    keystroke for a virtual key outside its table unless
+    `MapVirtualKeyW` gives it a character (`keyboard.rs`,
+    `get_key_from_vkey`); what that gives for `VK_PROCESSKEY` was not
+    checked. With no keystroke `handle_keydown_msg` returns without
+    dispatching anything. GPUI's Wayland client was not read for it;
+    under text-input-v3 the compositor's input method is expected to
+    take the keys while it composes.
+  - **Not tested.** A real IME on any platform (Microsoft IME, IBus,
+    fcitx, macOS's input methods), and `escape` with extra cursors in
+    the composer, which kyubi's binding now takes before gpui-base can
+    collapse them.
 
 - **Q45. Layout-dependent keys.** Do bindings written as `?`, `<`, `>`,
   `+`, `:` and `alt-1..9` match as intended on non-US keyboard layouts
@@ -3480,6 +3534,30 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q109. Unmatched pending sequences.** When a multi-stroke sequence
   matches nothing, does GPUI type the pending keystrokes into a focused
   text input? [ui-and-keyboard.md]
+  *Answered by a test, 2026-12-14 (M6 18D):* yes, unless a pending
+  keystroke is bound on its own or focus moved. The tests are the three
+  `q109_` GPUI tests in
+  `crates/kyubi-ui/src/workspace/view_tests/composer.rs`, with sequences
+  bound under `Composer > Input` in the tests alone (kyubi's default
+  keymap binds none there), passing on Windows 11 locally; their Linux
+  run is CI's. The code is platform-independent (gpui-pre 0.3.14,
+  `Window::dispatch_key_event`, `replay_pending_input`;
+  `DispatchTree::dispatch_key`, `replay_prefix`).
+  - A printable keystroke that starts a sequence is held and not typed
+    while it waits. A keystroke that ends no sequence gives it back:
+    `j x` against `j k` types `jx`, in order. The one-second timeout
+    does the same: `j` alone is typed after a second, not before.
+  - A given-back keystroke that is bound on its own runs that binding
+    and is not typed: `g x` against `g` and `g g` runs `g`'s action and
+    types `x`.
+  - A chord prefix with no character types nothing when given back:
+    `ctrl-w x` against `ctrl-w q` types `x`.
+  - A held keystroke belongs to the focus it was typed in: after focus
+    moves, the next keystroke and the timeout both drop it, and it is
+    typed into neither input.
+  - No code depends on the answer, so it has no D-record: rule 3 of
+    Multi-stroke sequences keeps sequences out of text contexts, and the
+    conflict checker reports a user binding that puts one there.
 
 - **Q113. `kyubi logs` against a running release build.** How does the
   log outline reach a release build's in-memory ring buffer without a

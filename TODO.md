@@ -2383,6 +2383,20 @@ What M6 built is under Done. What is left of the rules in
       Done when the gate passes with these functions in it and the
       composer calls both.
 
+      `escape_step` asked since 2026-12-14 (plan task 18D): the handler
+      of `composer::Leave` (`Workspace::escape_from`) asks it on every
+      press with `completing` and `editing` false, since the composer
+      has no completion menu and no edit mode, and `replying` from the
+      panel's reply target, and carries out the one step answered (clear
+      the reply target, or leave), in place of its own "reply first,
+      then leave". View test:
+      `view_tests::composer::escape_clears_the_reply_target_first_and_then_leaves`.
+      Left: the menu and edit-mode steps once the composer has them, the
+      `edit_mentions` call once it has mentions (both halves of
+      [Q176](docs/open-questions.md#for-the-user): the order of an edit
+      and a reply, and text typed inside a mention), and the textarea
+      view test above.
+
 - [ ] The timeline's paging keys, for the verus-prover, then a shell
       task, and a test by neither Verus role. Specified 2026-12-12 by
       the verus-specifier in `kyubi_core::timeline_list`
@@ -2478,6 +2492,21 @@ What M6 built is under Done. What is left of the rules in
       whose selection is past its end (twelve menus). Done when the gate
       passes with the function in it, the composer calls it and the test
       runs.
+
+      Shell built 2026-12-14 (plan task 18D): `composer::Send` takes an
+      argument, `secondary` (none is `enter`, so `kyubi-ctl do
+      composer::Send` keeps its meaning), and `secondary-enter` is bound
+      under `Composer > Input` to it with `secondary: true`, in both
+      presets; the palette and `kyubi-ctl do` list the one action. The
+      handler (`Workspace::enter_from`) asks `enter_step` on every press
+      of either key with no menu, since the composer has none, and sends
+      on `Send`; nothing calls it with a menu, so nothing rests on Q271.
+      View test: `view_tests::composer::enter_and_secondary_enter_send_from_either_composer`,
+      both keys and the argless action from a timeline panel's composer
+      and from a thread panel's. Left: passing the menu and carrying out
+      `Accept` once the composer has a completion menu, and the twelve
+      menus above once [Q271](docs/open-questions.md#for-the-user) is
+      answered.
 
 - [ ] Custom-event edits and reaction rows, for the verus-prover and
       then a shell task. Specified 2026-12-07 by the verus-specifier as
@@ -3537,56 +3566,6 @@ What M6 built is under Done. What is left of the rules in
       `just fmt all` and the same fall-backs to it. Done when `just fmt`
       after a one-file change takes seconds, `just quick-plan-test`
       covers its selection, and D83's table has the measurement.
-
-- [ ] `kyubi-ctl fixture login`'s matches, for the verus-specifier (M6
-      R7-A, 2026-12-07). `fixture_login` decides in the shell which
-      listed account is the user's from an earlier login (the snapshot's
-      account whose `id` is the recorded `acct-id` and whose state is
-      not `removed`), and whether the new account syncs
-      (`state == "syncing"`), over plain data (D15). Inputs: the
-      snapshot's accounts (ref, `id`, state) and the recorded `acct-id`;
-      wanted property: the answer is an account of that `id` in a state
-      other than `removed`, or none, beside CT-6's `account_in_state`.
-      Done when `kyubi_core::ctl` decides both and `fixture_login` asks
-      it.
-
-      Specified on 2026-12-12 by the verus-specifier (M6 task 1B),
-      proved the same day by the verus-prover (M6 task 2A), and not yet
-      asked: CT-13, `login_known`, and CT-14, `login_made`
-      ([verification.md](docs/verification.md#35-kyubi-ctls-decisions)),
-      in the frozen-spec commit "Freeze the spec of fixture login's
-      matches (CT-13, CT-14)". Both take the snapshot's accounts as
-      `LoginSeen` (`id` and state) and answer a place in the list; the
-      ref is read from the snapshot at that place.
-
-      Done by the verus-prover (plan task 2A, 2026-12-12): the bodies of
-      `login_known` and `login_made` and the proofs of their four
-      lemmas, against the frozen spec; the gate on `kyubi-core` has no
-      error in `ctl`, and Verus rejected every planned mutant (ledger
-      entry "kyubi-ctl's decisions (fixture login's matches)").
-
-      Open for the shell (plan task 3C): `fixture_login` asks
-      `login_known` once, of a snapshot read after the app settled, and
-      `login_made` of every snapshot it polls after the request, with
-      the number of accounts of the snapshot `login_known` was asked of,
-      as "When `fixture login` asks" says there; its own comparisons go.
-
-      Done by plan task 5T3 (2026-12-13), by neither Verus role
-      ([D77](docs/architecture.md#decision-records)): the independent
-      test in `kyubi-ctl`'s `tests/decisions.rs`, its expected values
-      written from
-      [testing-and-automation.md](docs/testing-and-automation.md#test-account-control),
-      this item and the comparisons `fixture_login` makes today, and not
-      from the specification functions:
-      `ct13_a_second_login_finds_the_users_account_unless_removed`,
-      every list of up to three accounts of two `acct-id`s and the
-      states `removed`, `starting` and `syncing`, against the recorded
-      id, the other id and no record, by a search of the standard
-      library; and `ct14_the_login_is_made_when_the_new_account_syncs`,
-      the same lists against every count from 0 to 4; each with cases by
-      hand. Checked 2026-12-13 against the proved body and against the
-      frozen spec's stub, in a scratch crate on `kyubi-core` alone: it
-      passes on the one and fails on the other.
 
 - [ ] What the test layers still lack, after each runs from one command
   (Done below, 2026-12-06;
@@ -6112,6 +6091,46 @@ What is left:
       Left: ask upstream, or design an invitee-side fetch. Done when
       Q123 is answered and a T1a test invites with no shared room.
 
+- [ ] The composer's overrides of gpui-base `Input`
+      ([Q44](docs/open-questions.md#settled-by-a-test-or-prototype)): do
+      the `Composer > Input` bindings of `enter`, `escape`, `up` and
+      `tab`, and parenthesized predicates such as
+      `(Composer && empty) > Input`, parse and win over gpui-base's own
+      bindings, and what do they take from the input (a newline, the end
+      of a composition, its own menus)? M6 settles it with GPUI view
+      tests in `kyubi-ui` (plan task 18D, 2026-12-14).
+      *Intended outcome:* a dated answer in Q44 that says which half a
+      headless test window settles and which half needs a platform IME.
+      Done when the view tests run in the gate and Q44 records what they
+      show.
+
+      Built 2026-12-14 (18D): the four `q44_` tests in
+      `crates/kyubi-ui/src/workspace/view_tests/composer.rs`, passing on
+      Windows 11 locally (`cargo test -p kyubi-ui --lib`); Q44 records
+      them as a partial answer and D87 (proposed) keeps the binding
+      route. Left: their run in CI (Linux and Windows), and the half a
+      headless window cannot test, a real IME composing under the
+      bindings on each platform, which stays open in Q44.
+
+- [ ] Unmatched pending sequences
+      ([Q109](docs/open-questions.md#settled-by-a-test-or-prototype)):
+      when a multi-stroke sequence matches nothing, does GPUI type the
+      pending keystrokes into a focused text input? M6 settles it with
+      GPUI view tests in `kyubi-ui` (plan task 18D, 2026-12-14), with
+      sequences bound in the tests alone, since kyubi's default keymap
+      binds none in a context that holds a text input (rule 3 of
+      [Multi-stroke sequences](docs/ui-and-keyboard.md#multi-stroke-sequences-and-the-1-s-timeout)).
+      *Intended outcome:* a dated answer in Q109 for a key that ends the
+      sequence, the one-second timeout, a prefix bound on its own, a
+      chord prefix and a change of focus. Done when the view tests run
+      in the gate and Q109 records what they show.
+
+      Built 2026-12-14 (18D): the three `q109_` tests in
+      `crates/kyubi-ui/src/workspace/view_tests/composer.rs`, passing on
+      Windows 11 locally (`cargo test -p kyubi-ui --lib`), and the answer
+      in Q109. Left: their run in CI, after which this item moves to
+      Done.
+
 ## Planned features and exploratory plans
 
 Research-backed proposals written between 2026-12-08 and 2026-12-10
@@ -6749,6 +6768,68 @@ choices as `D`-records.
       (c685aa7f) passed
       `features::tests::a_custom_event_reaches_its_renderer_and_then_the_fallback`
       in both `test` jobs (ubuntu-26.04 and windows-2025).
+
+- [x] `kyubi-ctl fixture login`'s matches, for the verus-specifier (M6
+      R7-A, 2026-12-07). `fixture_login` decides in the shell which
+      listed account is the user's from an earlier login (the snapshot's
+      account whose `id` is the recorded `acct-id` and whose state is
+      not `removed`), and whether the new account syncs
+      (`state == "syncing"`), over plain data (D15). Inputs: the
+      snapshot's accounts (ref, `id`, state) and the recorded `acct-id`;
+      wanted property: the answer is an account of that `id` in a state
+      other than `removed`, or none, beside CT-6's `account_in_state`.
+      Done when `kyubi_core::ctl` decides both and `fixture_login` asks
+      it.
+
+      Specified on 2026-12-12 by the verus-specifier (M6 task 1B),
+      proved the same day by the verus-prover (M6 task 2A), and not yet
+      asked: CT-13, `login_known`, and CT-14, `login_made`
+      ([verification.md](docs/verification.md#35-kyubi-ctls-decisions)),
+      in the frozen-spec commit "Freeze the spec of fixture login's
+      matches (CT-13, CT-14)". Both take the snapshot's accounts as
+      `LoginSeen` (`id` and state) and answer a place in the list; the
+      ref is read from the snapshot at that place.
+
+      Done by the verus-prover (plan task 2A, 2026-12-12): the bodies of
+      `login_known` and `login_made` and the proofs of their four
+      lemmas, against the frozen spec; the gate on `kyubi-core` has no
+      error in `ctl`, and Verus rejected every planned mutant (ledger
+      entry "kyubi-ctl's decisions (fixture login's matches)").
+
+      Open for the shell (plan task 3C): `fixture_login` asks
+      `login_known` once, of a snapshot read after the app settled, and
+      `login_made` of every snapshot it polls after the request, with
+      the number of accounts of the snapshot `login_known` was asked of,
+      as "When `fixture login` asks" says there; its own comparisons go.
+
+      Done by plan task 5T3 (2026-12-13), by neither Verus role
+      ([D77](docs/architecture.md#decision-records)): the independent
+      test in `kyubi-ctl`'s `tests/decisions.rs`, its expected values
+      written from
+      [testing-and-automation.md](docs/testing-and-automation.md#test-account-control),
+      this item and the comparisons `fixture_login` makes today, and not
+      from the specification functions:
+      `ct13_a_second_login_finds_the_users_account_unless_removed`,
+      every list of up to three accounts of two `acct-id`s and the
+      states `removed`, `starting` and `syncing`, against the recorded
+      id, the other id and no record, by a search of the standard
+      library; and `ct14_the_login_is_made_when_the_new_account_syncs`,
+      the same lists against every count from 0 to 4; each with cases by
+      hand. Checked 2026-12-13 against the proved body and against the
+      frozen spec's stub, in a scratch crate on `kyubi-core` alone: it
+      passes on the one and fails on the other.
+
+      Asked since 2026-12-14 (plan task 18D): `fixture_login` in
+      `kyubi-ctl`'s `main.rs` asks `login_known` once, of the snapshot
+      read after the app settled, with the `acct-id` recorded for the
+      user in this root, and `login_made` of every snapshot it polls
+      after the request, with that snapshot's number of accounts; each
+      is given the snapshot's accounts in its order (`login_seen`), and
+      the ref is read at the place answered. Its own comparisons are
+      gone. Checked: `just quick` (clippy-root) and `cargo test -p
+      kyubi-ctl` (39 passed, Windows 11 locally, `ct13_` and `ct14_`
+      among them). Only the e2e tier and `just dev-run` run
+      `fixture login` against an app: no in-process test reaches it.
 
 - [x] The release-artifact check's local run (from "The automation
       endpoint and `kyubi-ctl`", now under Done). `just release-check`

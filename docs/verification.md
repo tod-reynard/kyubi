@@ -136,7 +136,7 @@ attempt, successful or not, is recorded in
 | 32 | The composer's draft | `kyubi-core::composer` | SL-1 to SL-13 | A draft is a message, an escaped message or a slash command, exactly one of them, and a command's name and arguments are found at fixed offsets ([features-and-mscs.md](features-and-mscs.md#composer-slash-commands)); no edit cuts a mention, a mention an edit does not take keeps its text, and `escape` closes the menu, cancels the edit and the reply and leaves the composer in that order, within four presses; `enter` accepts the selected completion and every other press of `enter` or `secondary-enter` sends (SL-12 and SL-13, specified and proved 2026-12-12) ([ui-and-keyboard.md](ui-and-keyboard.md#the-composer)) |
 | 33 | The idle settle rule | `kyubi-core::settle` | IS-1 to IS-6 | `kyubi-ctl` takes the app as settled only when nothing was busy and neither revision moved between two observations at least the quiet period apart, and with a clock that never goes back whenever that holds ([D25](architecture.md#decision-records)) |
 | 34 | Announcements | `kyubi-core::announce` | AN-1 to AN-9 | The live region announces new messages for the focused panel's room alone, as one announcement and at most once every two seconds; a failed send and a lost Tor connection of the focused panel's account are said at once, assertively; typing is never announced ([ui-and-keyboard.md](ui-and-keyboard.md#accessibility)) |
-| 35 | kyubi-ctl's decisions | `kyubi-core::ctl` | CT-1 to CT-14 | A `kyubi-ctl` call takes its data root from a flag before the environment and from the environment before the scan, uses the newest instance of a root (of `--pid`'s process when one is given), and uses a scanned root only when it is the one whose instance answered, never one of several; a `wait` condition holds exactly when the app's answer says so; a snapshot blocks exactly when a panel holds a dialog open; a panel's ref finds the panel of its number, and only when the view it names is that panel's; `fixture login` finds the account an earlier login recorded exactly when the snapshot lists one of that `acct-id` that is not removed, and takes a new login as made exactly when the account at the first new place syncs (CT-13 and CT-14, specified and proved on 2026-12-12; `fixture login` does not ask them yet) ([D25](architecture.md#decision-records), [D26](architecture.md#decision-records)) |
+| 35 | kyubi-ctl's decisions | `kyubi-core::ctl` | CT-1 to CT-14 | A `kyubi-ctl` call takes its data root from a flag before the environment and from the environment before the scan, uses the newest instance of a root (of `--pid`'s process when one is given), and uses a scanned root only when it is the one whose instance answered, never one of several; a `wait` condition holds exactly when the app's answer says so; a snapshot blocks exactly when a panel holds a dialog open; a panel's ref finds the panel of its number, and only when the view it names is that panel's; `fixture login` finds the account an earlier login recorded exactly when the snapshot lists one of that `acct-id` that is not removed, and takes a new login as made exactly when the account at the first new place syncs (CT-13 and CT-14, specified and proved on 2026-12-12; `fixture login` asks them since 2026-12-14) ([D25](architecture.md#decision-records), [D26](architecture.md#decision-records)) |
 | 36 | Timeline list | `kyubi-core::timeline_list` | TL-1 to TL-19 | After every diff of a timeline's rows the panel's list holds the rows eyeball-im leaves in the mirror, and only the rows the diff names are measured again; the selection rests only on a row KS-35 allows, moves to the nearest such row without wrapping, stays on its row wherever a batch moves it, and gives way to the nearest row that is left when its own is gone, never to a row that is new; a paging key moves it half a page or a page of the rows on screen that it may rest on, and stops at the ends (TL-15 to TL-17, specified and proved 2026-12-12); from no selection `j` and `k` select the oldest and the newest row on screen, and a loaded page steps the watch again (TL-18 and TL-19, D82, specified and proved 2026-12-12); older rows are asked for only near the start of the list, one request at a time, and never once the start of the timeline is reached ([ui-and-keyboard.md](ui-and-keyboard.md#the-timeline)) |
 | 37 | Theme contrast | `kyubi-core::theme` | BC-1 to BC-5 | A theme's findings are exactly the pairs the design names whose colours lack their contrast: each text token on each surface below 4.5:1, the focus ring, the border, the accent and each account colour beside each surface below 3:1, by WCAG's ratio over the sanitizer's luminance table; each once, in one order ([ui-and-keyboard.md](ui-and-keyboard.md#theme-files-and-tokens)) |
 | 38 | Member order and filter | `kyubi-core::members` | MB-1 to MB-8 | The members view lists exactly the members its filter matches, each once; creators first, then by power level and by name, members the rule does not tell apart in the order given; the rule orders every two members, the list is the only one it allows, and a filter never reorders; the selection stays on its member when the list changes, and is dropped when the member is no longer listed (MB-8, specified and proved on 2026-12-12; the view does not ask it yet) ([ui-and-keyboard.md](ui-and-keyboard.md#views), MSC4289) |
@@ -12962,10 +12962,12 @@ ranges is a `kyubi-core` function over the edit and the range list", and
 `escape` acts "in order: close the completion menu, cancel the pending
 reply or edit, leave the composer"
 ([The composer](ui-and-keyboard.md#the-composer),
-[Composer](ui-and-keyboard.md#composer)). No shell code calls either
-yet: the composer has no mentions and no completion menu, and
-`kyubi-ui`'s handler of `composer::Leave` decides the order of `escape`
-itself.
+[Composer](ui-and-keyboard.md#composer)). No shell code calls
+`edit_mentions` yet: the composer has no mentions and no completion
+menu. Since 2026-12-14 (M6 task 18D) `kyubi-ui`'s handler of
+`composer::Leave` asks `escape_step` on every press, with no menu and no
+edit open, since the composer has neither, and carries out the step
+answered.
 
 *Sketch (as frozen):*
 
@@ -13069,9 +13071,10 @@ composer: accept the selected completion while a completion menu is open
 "the key pressed, whether a completion menu is open and which entry is
 selected"
 ([What kyubi-core decides](ui-and-keyboard.md#what-kyubi-core-decides),
-[Composer](ui-and-keyboard.md#composer)). No shell code calls it yet:
-the composer has no completion menu, `enter` is bound to
-`composer::Send`, and `secondary-enter` has no binding.
+[Composer](ui-and-keyboard.md#composer)). Since 2026-12-14 (M6 task 18D)
+the composer's `composer::Send` handler asks it on every press, with
+`secondary` telling `secondary-enter` from `enter`, and passes no menu,
+since the composer has no completion menu yet.
 
 *Sketch (as frozen):*
 
@@ -13434,8 +13437,9 @@ specified on 2026-12-12 by the verus-specifier in the frozen-spec commit
 "Freeze the spec of fixture login's matches (CT-13, CT-14)" (ledger
 entry "kyubi-ctl's decisions (fixture login's matches)"). The
 verus-prover wrote their bodies and proved them the same day (verified),
-against the frozen spec; until `fixture_login` asks them its own code
-decides ([TODO.md](../TODO.md)).
+against the frozen spec. `fixture_login` asks them since 2026-12-14 (M6
+task 18D), as "When `fixture login` asks" below gives, and its own
+comparisons are gone.
 
 *Sketch (as verified):*
 
@@ -13798,16 +13802,16 @@ the order the snapshot lists its regions and their trees, each with the
 number and view the snapshot gives; the parse of the ref (EX-5); and
 that `do --panel` and `snapshot --panel` act on the panel at the place
 answered and on no other. For CT-13 and CT-14: that `fixture login`
-asks, which it does not yet, and at the moments "When `fixture login`
-asks" gives; that it passes every account of the snapshot, in the
-snapshot's order, each with the `id` and `state` the snapshot gives;
-that the record it passes is the one written for this user in this root
-and for no other; that the app lists accounts in the order they were
-added and keeps a removed account listed in the state `removed` (as
-built on 2026-12-12 `kyubi-ui` numbers them by their place and does
-both); that one login runs at a time in an instance; that the snapshot
-read before the request is the newest one; and the record's file, its
-reading and its writing, which are I/O.
+asks, which it does since 2026-12-14, and at the moments "When
+`fixture login` asks" gives; that it passes every account of the
+snapshot, in the snapshot's order, each with the `id` and `state` the
+snapshot gives; that the record it passes is the one written for this
+user in this root and for no other; that the app lists accounts in the
+order they were added and keeps a removed account listed in the state
+`removed` (as built on 2026-12-12 `kyubi-ui` numbers them by their place
+and does both); that one login runs at a time in an instance; that the
+snapshot read before the request is the newest one; and the record's
+file, its reading and its writing, which are I/O.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 

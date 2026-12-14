@@ -19,6 +19,9 @@ use gpui::{
 use gpui_base::input::{InputAccessibility, InputState, Textarea, TextareaState};
 use kyubi_core::appearance::{self, AppearanceMode, OsAppearance, ThemeMode};
 use kyubi_core::capture::CaptureRead;
+use kyubi_core::composer::{
+    ComposerState, EnterKey, EnterStep, EscapeStep, enter_step, escape_step,
+};
 use kyubi_core::key_pool::EnabledRead;
 use kyubi_core::layout::{
     AcctRef, Axis, ContextKey, Dest, Direction, Drawn, EditError, Layout, NodeId, NodeView,
@@ -1004,6 +1007,63 @@ impl Workspace {
         if let Some(composer) = self.composers.get(&panel.raw()) {
             let handle = composer.read(cx).focus_handle(cx);
             window.focus(&handle, cx);
+        }
+    }
+
+    /// Carries out a press of `enter` in `panel`'s composer, or of
+    /// `secondary-enter` when `secondary`, as the core answers it (SL-12,
+    /// SL-13). The composer has no completion menu yet, so none is passed,
+    /// and without one both keys send; with one, `enter` on a menu with no
+    /// selected entry is Q271's.
+    fn enter_from(
+        &mut self,
+        panel: PanelId,
+        secondary: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let key = if secondary {
+            EnterKey::SecondaryEnter
+        } else {
+            EnterKey::Enter
+        };
+        match enter_step(key, None) {
+            EnterStep::Send => self.send_from(panel, window, cx),
+            // TODO (TODO.md, "The composer's `enter`"): accepting an entry
+            // waits for a completion menu; with no menu passed the core
+            // never answers it, and there is nothing to accept.
+            EnterStep::Accept { .. } => {}
+        }
+    }
+
+    /// Carries out a press of `escape` in `panel`'s composer, as the core
+    /// answers it from what is open there (SL-10): clear the reply target,
+    /// or leave the composer. The composer has no completion menu and no
+    /// edit mode yet, so neither is open.
+    fn escape_from(&mut self, panel: PanelId, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let replying = self
+            .timeline_ui
+            .get(&panel.raw())
+            .is_some_and(|u| u.reply_to.is_some());
+        let state = ComposerState {
+            completing: false,
+            editing: false,
+            replying,
+        };
+        match escape_step(state) {
+            EscapeStep::CancelReply => {
+                if let Some(ui) = self.timeline_ui.get_mut(&panel.raw()) {
+                    ui.reply_to = None;
+                }
+                self.data_revision += 1;
+                cx.notify();
+            }
+            EscapeStep::Leave => self.sync_focus(window, cx),
+            // TODO (TODO.md, "The draft's mentions and the order of
+            // `escape`"; Q176): closing a menu and cancelling an edit wait
+            // for the completion menu and edit mode; with neither open the
+            // core never answers them.
+            EscapeStep::CloseMenu | EscapeStep::CancelEdit => {}
         }
     }
 
@@ -2036,20 +2096,11 @@ impl Workspace {
                 .flex_grow(1.)
                 .min_h_0()
                 .text_color(t.fg)
-                .on_action(cx.listener(move |this, _: &composer::Send, w, cx| {
-                    this.send_from(panel, w, cx);
+                .on_action(cx.listener(move |this, a: &composer::Send, w, cx| {
+                    this.enter_from(panel, a.secondary, w, cx);
                 }))
                 .on_action(cx.listener(move |this, _: &composer::Leave, w, cx| {
-                    // A pending reply is cancelled first; then the
-                    // composer is left.
-                    if let Some(ui) = this.timeline_ui.get_mut(&panel.raw())
-                        && ui.reply_to.take().is_some()
-                    {
-                        this.data_revision += 1;
-                        cx.notify();
-                        return;
-                    }
-                    this.sync_focus(w, cx);
+                    this.escape_from(panel, w, cx);
                 }))
                 .on_action(cx.listener(move |this, a: &composer::Attach, w, cx| {
                     this.attach(panel, a.path.clone(), w, cx);

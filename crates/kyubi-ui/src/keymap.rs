@@ -383,7 +383,16 @@ fn rows() -> Vec<Row> {
         vim("s", navigator::OpenBelow, NAV),
         vim("i", accounts::FocusComposer, TL),
         vim("a", accounts::FocusComposer, TL),
-        both("enter", accounts::composer::Send, "Composer > Input"),
+        both(
+            "enter",
+            accounts::composer::Send::default(),
+            "Composer > Input",
+        ),
+        both(
+            "secondary-enter",
+            accounts::composer::Send { secondary: true },
+            "Composer > Input",
+        ),
         both("escape", accounts::composer::Leave, "Composer > Input"),
     ]);
     // The timeline's rows (ui-and-keyboard.md, Default keymap: Timeline and

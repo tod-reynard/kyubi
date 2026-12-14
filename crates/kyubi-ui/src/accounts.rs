@@ -183,12 +183,25 @@ pub mod composer {
     gpui::actions!(
         composer,
         [
-            /// Send the draft through the panel's account.
-            Send,
-            /// Leave the composer and focus the timeline.
+            /// `escape` in the composer: the core answers the one step a
+            /// press does (`kyubi_core::composer::escape_step`, SL-10), which
+            /// today is to clear the reply target, or else to leave the
+            /// composer and focus the timeline.
             Leave,
         ]
     );
+
+    /// `enter` in the composer, or `secondary-enter` with `secondary`: the
+    /// core answers whether the press sends the draft through the panel's
+    /// account or accepts a completion (`kyubi_core::composer::enter_step`,
+    /// SL-12 and SL-13). With no arguments it is `enter`.
+    #[derive(Clone, PartialEq, Debug, Default, Deserialize, JsonSchema, Action)]
+    #[action(namespace = composer)]
+    pub struct Send {
+        /// Whether the key is `secondary-enter`, which always sends.
+        #[serde(default)]
+        pub secondary: bool,
+    }
 
     /// Attach a file in a timeline panel: the platform's file dialog asks
     /// for it, or `path` names it (how `kyubi-ctl` attaches one). The file
