@@ -1714,6 +1714,10 @@ mod rich;
 /// (`view_tests/source.rs`).
 mod source;
 
+/// The source panel's scrolling, a fallback row's spoilers, and a thread
+/// panel's parse of a fallback row (`view_tests/module_ui.rs`).
+mod module_ui;
+
 /// The label data: a row's time and a room entry's badge
 /// (`view_tests/labels.rs`).
 mod labels;

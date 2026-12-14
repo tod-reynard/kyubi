@@ -4093,10 +4093,12 @@ What is left:
       view test `view_tests::features`; which-key group names and key
       contexts in fragments
       ([Feature-module bindings](docs/ui-and-keyboard.md#feature-module-bindings);
-      their startup check is the item below). Not yet confirmed: a live
-      `kyubi-ctl` session over the Features view and the editor's group,
-      and the a11y tier's contract check of the Features view (the a11y
-      test opens the other views by action). *Built, 2026-12-13 (M6 task
+      their startup check is the item below). Not yet confirmed: the
+      a11y tier's contract check of the Features view (the a11y test
+      opens the other views by action), and the editor's "Experimental"
+      group in a live session, since no module this build links is
+      `Experimental` (threads, pins, reporting and spaces are `Spec`,
+      polls `Accepted`). *Built, 2026-12-13 (M6 task
       12A), tested by tests CI runs and not yet run locally:* view
       source as a panel of its own (`source.rs`, view `source`, key
       context `EventSource`, protocol 22's `source` model), with
@@ -4121,16 +4123,56 @@ What is left:
       opened once the timeline no longer holds the row, and forgets it
       when the account is removed; `g c` on a timeline copies the
       selected row's source without opening the panel. The three choices
-      behind the first three are the verus-specifier's item below. Left:
-      scrolling a source longer than its panel by key (it is cut at the
-      edge); the fallback's formatting, links and spoiler reveal (it
-      draws the sanitizer's text with spoilers masked; following a link
-      from an unknown event is excluded by design); a thread panel asks
-      for no parse of a fallback row's formatted text, so it shows the
-      placeholder until the room's timeline panel has drawn the row; a
-      live `kyubi-ctl` session over the source panel. Renderers and the
-      fallback read the event's JSON from `original_json()`, so in an
-      encrypted room what they see is
+      behind the first three are the verus-specifier's item below.
+      *Built, 2026-12-14 (M6 task 19D):* a source longer than its panel
+      scrolls by key, `source::ScrollDown` and `ScrollUp` (`j`/`down`,
+      `k`/`up`) a line and `source::ScrollToTop` and `ScrollToBottom`
+      (`g g`/`home`, `shift-g`/`end`) to its start and end, each panel
+      with a scroll position of its own, refused off a source panel,
+      with `view_tests::module_ui`'s `a_long_source_scrolls_by_key`; the
+      paging keys are not bound there, since what a page is waits on
+      [Q272](docs/open-questions.md#for-the-user) on the timeline;
+      `timeline::ToggleSpoilers` (`g h`) on a timeline panel reveals a
+      fallback row's spoilers, as the sanitizer's text in the clear,
+      where the core's choice for the room shows a non-plain `m.text`
+      representation, and masks them again, the snapshot's
+      `rich.spoilers` saying which, with
+      `a_fallback_row_s_spoilers_are_revealed_and_masked_again`; and a
+      thread panel has a fallback row's formatted text parsed when it
+      draws the row, and the parse measures the row again in every
+      thread panel that holds it as well as in the timeline panels, with
+      `a_thread_panel_has_a_fallback_row_parsed`. The reveal rests on
+      the first reading above, which it does not widen: it shows what
+      the masking already parsed. Left: the fallback's formatting and
+      links (it draws the sanitizer's text; following a link from an
+      unknown event is excluded by design); a thread panel reveals no
+      spoiler, as it reveals none of a message's; a row a module's
+      renderer draws, which the fallback stands in for after a failed
+      parse, offers no reveal, since only drawing it finds the failure.
+      *Live `kyubi-ctl` session, 2026-12-14 (M6 task 19D)*, on a local
+      `just automation-build` of this change, against `just e2e-up`'s
+      `default` scenario on Windows, with `kyubi-a` logged in:
+      `features::Open` showed the `features` model with five rows for
+      `acct:1` (pins, reporting, spaces and threads active by `spec`,
+      polls by `unstable`), no status words yet, and a grid of five rows
+      in the panel's tree; `workspace::OpenSettings` showed the
+      `settings` model with `next_start` set on `features.threads` and
+      `threads.subscriptions` alone; after `peer-a` sent a message to
+      `general`, `timeline::SelectNewestRow` and `timeline::ViewSource`
+      opened `panel:source`, whose `source` model named the row and said
+      `held`, `loaded`, not encrypted, shield `none`; `actions
+      --available` listed the four `source::` actions with their
+      bindings there, and the keys `j`, `down`, `shift-g`, `k`, `g g`,
+      `end`, `home` and `g c` and the four actions by `do` each answered
+      without an error and left the focus on the source panel. The
+      scroll offset is not in the snapshot, so only the view test reads
+      it (the message's source was shorter than the panel). The log
+      outline (D22, names only) held the account events of a login and
+      open, warnings from matrix-sdk's crypto, room-info and timeline
+      targets, one error from `matrix_sdk::http_client` at startup and
+      one `log`-bridge error record whose values were not read. Renderers and
+      the fallback read the event's JSON from `original_json()`, so in
+      an encrypted room what they see is
       [Q48](docs/open-questions.md#settled-by-a-test-or-prototype). The
       Features view keeps every `ServiceStatus` word it is given, so a
       word a service sends after its module's services were told to stop
@@ -4192,13 +4234,15 @@ What is left:
     choice of representation). Inputs: whether the chosen representation
     is plain (`FallbackText`'s flag), and for a non-plain one the parse
     cache's state (not asked or pending, done with nothing to show, done
-    with text) and the spoiler mask. Answer now: a plain representation
-    as it is; a non-plain one as the sanitizer's text with spoilers
-    masked, "Formatted text with nothing to show" when the sanitizer
-    keeps nothing, and "Formatted text" while the parse is not in.
-    Readings built in, not confirmed: every non-plain representation is
-    read as HTML whatever its `mimetype`; the placeholder, not `body`,
-    stands in while the parse is pending.
+    with text), the spoiler mask, and since 2026-12-14 (M6 task 19D)
+    whether the timeline panel reveals the row's spoilers
+    (`timeline::ToggleSpoilers`). Answer now: a plain representation as
+    it is; a non-plain one as the sanitizer's text with spoilers masked,
+    or in the clear when revealed, "Formatted text with nothing to show"
+    when the sanitizer keeps nothing, and "Formatted text" while the
+    parse is not in. Readings built in, not confirmed: every non-plain
+    representation is read as HTML whatever its `mimetype`; the
+    placeholder, not `body`, stands in while the parse is pending.
 
 - [ ] Spaces: the rest of the module
   ([Spaces](docs/features-and-mscs.md#spaces)). Built 2026-12-03:

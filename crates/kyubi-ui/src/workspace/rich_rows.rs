@@ -21,7 +21,9 @@
 //! parses it on the spot, on the user's request.
 //!
 //! A spoiler is drawn masked until `timeline::ToggleSpoilers` (or a click
-//! on it) reveals the row's spoilers, which the panel keeps for the row;
+//! on it) reveals the row's spoilers, which the panel keeps for the row
+//! (the action also reveals those of a generic fallback row's formatted
+//! `m.text`, drawn as text);
 //! the masking is applied as the row is drawn, never in the cache. A body
 //! the sanitizer cut short ends with a "Message shortened" control that
 //! selects the row and shows its source, as `g s` does.
@@ -40,13 +42,15 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, Context, FontStyle, FontWeight, HighlightStyle, Hsla, InteractiveText, IntoElement,
-    ParentElement, Rgba, Role, SharedString, StrikethroughStyle, StyledText, UnderlineStyle,
-    Window, div, prelude::*, px,
+    AnyElement, App, Context, FontStyle, FontWeight, HighlightStyle, Hsla, InteractiveText,
+    IntoElement, ParentElement, Rgba, Role, SharedString, StrikethroughStyle, StyledText,
+    UnderlineStyle, Window, div, prelude::*, px,
 };
 use kyubi_core::egress::{LinkAction, link_action_for};
 use kyubi_core::layout::OpenKind;
+use kyubi_core::renderer::FallbackRow;
 use kyubi_core::rich_text::{HtmlToken, Kind, Limits, Rgb, RichToken, Theme, sanitize};
+use kyubi_feature_api::dispatch::{Choice, Fallback};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::focused::FocusTarget;
 use kyubi_matrix::account::links::{LinkCommand, LinkTarget, LinkedEvent, link_reply};
@@ -208,6 +212,19 @@ fn masked_text(rich: &Prepared) -> String {
     out
 }
 
+/// A parsed body's text with its spoilers in the clear, block by block, as
+/// [`masked_text`] lays it out.
+fn clear_text(rich: &Prepared) -> String {
+    let mut out = String::new();
+    for block in rich.blocks.iter().filter(|b| b.kind != BlockKind::Rule) {
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(&block.text);
+    }
+    out
+}
+
 /// A message's `body` for a place that cannot mask a spoiler (a desktop
 /// notification): [`SPOILER_PENDING_TEXT`] when `html`, its formatted
 /// body, may hold a spoiler, and `body` otherwise.
@@ -312,12 +329,53 @@ impl Workspace {
     /// window's parse cache holds it: the text the sanitizer keeps with
     /// each spoiler masked, [`FORMATTED_EMPTY_TEXT`] when it keeps
     /// nothing, and [`FORMATTED_PENDING_TEXT`] until it is parsed. Never
-    /// the markup, nor text read from it any other way. The fallback's
-    /// spoilers stay masked: `timeline::ToggleSpoilers` reads a message's
-    /// `formatted_body` alone, and its links are not followed, since the
-    /// fallback never follows a URL from an unknown event.
-    pub(super) fn fallback_formatted(&self, html: &Arc<str>) -> String {
-        formatted_text(cached(html, background(&self.tokens)))
+    /// the markup, nor text read from it any other way. With `revealed`
+    /// (`timeline::ToggleSpoilers` on the row, in a timeline panel) the
+    /// spoilers are the sanitizer's text in the clear. Its links are not
+    /// followed, since the fallback never follows a URL from an unknown
+    /// event.
+    pub(super) fn fallback_formatted(&self, html: &Arc<str>, revealed: bool) -> String {
+        formatted_text(cached(html, background(&self.tokens)), revealed)
+    }
+
+    /// Whether timeline panel `p` reveals row `key`'s spoilers.
+    pub(super) fn spoilers_revealed(&self, p: u64, key: RowKey) -> bool {
+        self.timeline_ui
+            .get(&p)
+            .is_some_and(|ui| ui.spoilers.contains(&key))
+    }
+
+    /// The representation of fallback row `row` of (`account`, `room`)'s
+    /// `m.text` that the fallback shows, when the core's choice for the
+    /// room is the fallback's `m.text` row and that representation is not
+    /// `text/plain`: the one whose spoilers `timeline::ToggleSpoilers`
+    /// reveals. A row a module's renderer draws has none, even when its
+    /// renderer reports that it could not parse the row and the fallback
+    /// stands in, which only drawing the row finds out.
+    fn fallback_html(
+        &self,
+        (account, room): (usize, RoomKey),
+        row: &TimelineRow,
+        cx: &App,
+    ) -> Option<Arc<str>> {
+        if !row.content.is_dispatched() {
+            return None;
+        }
+        let model = self.accounts.get(account)?;
+        let modules = super::row_actions::modules_or_none(cx);
+        let setting = self
+            .features
+            .unsupported_events(account, room, &model.acct.to_string(), cx);
+        let resolutions = self.features.resolutions(account, Some(room));
+        let Some(Choice::Fallback(Fallback {
+            row: FallbackRow::Text(at),
+            ..
+        })) = modules.choose(row, resolutions, setting)
+        else {
+            return None;
+        };
+        let (plain, html) = row.fallback.as_deref()?.text.get(at)?;
+        (!plain).then(|| Arc::clone(html))
     }
 
     /// Asks for the parse of each representation of fallback row `row`'s
@@ -343,9 +401,11 @@ impl Workspace {
 }
 
 /// What the generic fallback shows of a formatted representation whose
-/// parse cache slot is `slot` ([`Workspace::fallback_formatted`]).
-fn formatted_text(slot: Option<Slot>) -> String {
+/// parse cache slot is `slot` ([`Workspace::fallback_formatted`]), its
+/// spoilers in the clear when `revealed`.
+fn formatted_text(slot: Option<Slot>, revealed: bool) -> String {
     match slot {
+        Some(Slot::Done(Some(rich))) if revealed => clear_text(&rich),
         Some(Slot::Done(Some(rich))) => masked_text(&rich),
         Some(Slot::Done(None)) => FORMATTED_EMPTY_TEXT.to_owned(),
         Some(Slot::Pending) | None => FORMATTED_PENDING_TEXT.to_owned(),
@@ -842,7 +902,7 @@ impl Workspace {
         if rich.shortened {
             // The keyboard's way is `g s` on the selected row; the control
             // selects this row and shows its source the same way.
-            let show = move |window: &mut Window, cx: &mut gpui::App| {
+            let show = move |window: &mut Window, cx: &mut App| {
                 let mut select = crate::a11y::select_handler(
                     Some(p),
                     Box::new(crate::accounts::SelectRow { row: key.0 }),
@@ -871,48 +931,64 @@ impl Workspace {
 
     /// What a timeline row's snapshot says of its rich text, from the
     /// cache: whether its body was cut short and whether its spoilers are
-    /// revealed in panel `p`. Both are false for a body not parsed yet.
-    pub(super) fn rich_snap(&self, p: u64, row: &TimelineRow) -> RichSnap {
+    /// revealed in panel `p`. Both are false for a body not parsed yet. A
+    /// fallback row's spoilers are those of the representation of its
+    /// `m.text` the fallback shows; it has no "Message shortened" control.
+    pub(super) fn rich_snap(
+        &self,
+        p: u64,
+        (account, room): (usize, RoomKey),
+        row: &TimelineRow,
+        cx: &App,
+    ) -> RichSnap {
+        let parsed = |html: &Arc<str>| match cached(html, background(&self.tokens)) {
+            Some(Slot::Done(done)) => done,
+            Some(Slot::Pending) | None => None,
+        };
         let rich = row
             .source
             .as_ref()
             .and_then(|s| s.html.as_ref())
-            .and_then(|html| match cached(html, background(&self.tokens)) {
-                Some(Slot::Done(done)) => done,
-                Some(Slot::Pending) | None => None,
-            });
-        let revealed = self
-            .timeline_ui
-            .get(&p)
-            .is_some_and(|ui| ui.spoilers.contains(&row.key));
+            .and_then(parsed);
+        let fallback = if row.source.as_ref().is_some_and(|s| s.html.is_some()) {
+            None
+        } else {
+            self.fallback_html((account, room), row, cx)
+                .as_ref()
+                .and_then(parsed)
+        };
+        let revealed = self.spoilers_revealed(p, row.key);
         RichSnap {
             shortened: rich.as_ref().is_some_and(|r| r.shortened),
             spoilers: rich
                 .as_ref()
+                .or(fallback.as_ref())
                 .filter(|r| r.has_spoilers())
                 .map(|_| if revealed { "revealed" } else { "masked" }),
         }
     }
 
     /// A body parsed in the background is in the cache: each timeline
-    /// panel that shows (`account`, `room`) measures the row `key` again,
-    /// whose height its rich text changes.
+    /// panel that shows (`account`, `room`), and each thread panel of the
+    /// room whose thread holds a row `key`, measures that row again, whose
+    /// height its rich text changes. A parse is asked for once whichever
+    /// panel asks first, so every panel that may draw the row is told.
     fn rich_text_ready(&mut self, account: usize, room: RoomKey, key: RowKey) {
         let place = self
             .accounts
             .get(account)
             .and_then(|m| m.timelines.get(&room))
             .and_then(|rows| rows.iter().position(|r| r.key == key));
-        let Some(place) = place else {
-            return;
-        };
-        for panel in self.layout.panels() {
-            if self.panel_kind(panel) == PanelKind::Timeline(account, room)
-                && let Some(list) = self.lists.list(panel.raw())
-            {
-                list.remeasure_items(place..place + 1);
+        if let Some(place) = place {
+            for panel in self.layout.panels() {
+                if self.panel_kind(panel) == PanelKind::Timeline(account, room)
+                    && let Some(list) = self.lists.list(panel.raw())
+                {
+                    list.remeasure_items(place..place + 1);
+                }
             }
         }
+        self.threads.remeasure_row(account, room, key);
         self.data_revision += 1;
     }
 
@@ -923,11 +999,16 @@ impl Workspace {
         action: &actions::ToggleSpoilers,
         cx: &mut Context<'_, Self>,
     ) {
-        match self.find_spoilers(action) {
-            Ok((panel, row)) => {
+        match self.find_spoilers(action, cx) {
+            Ok((panel, row, place)) => {
                 let shown = &mut self.timeline_ui.entry(panel).or_default().spoilers;
                 if !shown.remove(&row) {
                     shown.insert(row);
+                }
+                // A fallback row's spoilers are text, whose length the
+                // reveal changes, so its height may change too.
+                if let Some(list) = self.lists.list(panel) {
+                    list.remeasure_items(place..place + 1);
                 }
                 self.status = None;
             }
@@ -937,20 +1018,37 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The timeline panel and row `action` names, where the row's message
-    /// holds a spoiler.
+    /// The timeline panel and row `action` names, with the row's place in
+    /// the room's timeline, where the row's message holds a spoiler, or
+    /// the representation of its `m.text` the fallback shows does
+    /// ([`Self::fallback_html`]).
     fn find_spoilers(
         &self,
         action: &actions::ToggleSpoilers,
-    ) -> Result<(u64, RowKey), &'static str> {
+        cx: &App,
+    ) -> Result<(u64, RowKey, usize), &'static str> {
+        const NONE: &str = "Refused: the message has no spoilers";
         let (panel, account, room) = self.find_panel(action.panel)?;
         let row = self.find_row(panel, action.row)?;
-        let html = self
-            .row_html(account, room, row)?
-            .ok_or("Refused: the message has no spoilers")?;
+        let html = match self.row_html(account, room, row)? {
+            Some(html) => html,
+            None => self
+                .accounts
+                .get(account)
+                .and_then(|m| m.timelines.get(&room))
+                .and_then(|rows| rows.iter().find(|r| r.key == row))
+                .and_then(|r| self.fallback_html((account, room), r, cx))
+                .ok_or(NONE)?,
+        };
+        let place = self
+            .accounts
+            .get(account)
+            .and_then(|m| m.timelines.get(&room))
+            .and_then(|rows| rows.iter().position(|r| r.key == row))
+            .ok_or("Refused: no such message")?;
         match prepared_now(&html, background(&self.tokens)) {
-            Some(rich) if rich.has_spoilers() => Ok((panel, row)),
-            _ => Err("Refused: the message has no spoilers"),
+            Some(rich) if rich.has_spoilers() => Ok((panel, row, place)),
+            _ => Err(NONE),
         }
     }
 
@@ -1242,9 +1340,9 @@ mod tests {
     }
 
     /// What the generic fallback shows of a formatted `m.text`: the text
-    /// the sanitizer keeps, with each spoiler masked and what it drops
-    /// left out; a placeholder until the parse is in and when it keeps
-    /// nothing; never the markup.
+    /// the sanitizer keeps, with each spoiler masked, or in the clear once
+    /// revealed, and what it drops left out; a placeholder until the parse
+    /// is in and when it keeps nothing, revealed or not; never the markup.
     #[test]
     fn the_fallback_shows_what_the_sanitizer_keeps() {
         use std::sync::Arc;
@@ -1253,19 +1351,23 @@ mod tests {
 
         let parsed = |html: &str| Some(Slot::Done(prepare(html, WHITE).map(Arc::new)));
         assert_eq!(
-            formatted_text(parsed("<b>a &amp; b</b> &lt;c&gt;")),
+            formatted_text(parsed("<b>a &amp; b</b> &lt;c&gt;"), false),
             "a & b <c>"
         );
-        let spoiler = formatted_text(parsed(
-            "<p>it was <span data-mx-spoiler>the butler</span></p><script>x()</script>",
-        ));
-        assert_eq!(spoiler, "it was (spoiler)");
-        assert_eq!(
-            formatted_text(parsed("<script>x()</script>")),
-            FORMATTED_EMPTY_TEXT
-        );
-        assert_eq!(formatted_text(Some(Slot::Pending)), FORMATTED_PENDING_TEXT);
-        assert_eq!(formatted_text(None), FORMATTED_PENDING_TEXT);
+        let html = "<p>it was <span data-mx-spoiler>the butler</span></p><script>x()</script>";
+        assert_eq!(formatted_text(parsed(html), false), "it was (spoiler)");
+        assert_eq!(formatted_text(parsed(html), true), "it was the butler");
+        for revealed in [false, true] {
+            assert_eq!(
+                formatted_text(parsed("<script>x()</script>"), revealed),
+                FORMATTED_EMPTY_TEXT
+            );
+            assert_eq!(
+                formatted_text(Some(Slot::Pending), revealed),
+                FORMATTED_PENDING_TEXT
+            );
+            assert_eq!(formatted_text(None, revealed), FORMATTED_PENDING_TEXT);
+        }
     }
 
     /// A spoiler's text is one stretch, beside the text around it, and a

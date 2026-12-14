@@ -1379,12 +1379,18 @@ first time its row is drawn, and the row shows the text the sanitizer
 keeps, with each spoiler masked: "Formatted text" until the parse is in,
 and "Formatted text with nothing to show" when it keeps nothing. Every
 representation that is not `text/plain` is read as HTML, whatever its
-`mimetype`. The formatting itself is not drawn, its links are not
-followed, and `timeline::ToggleSpoilers` does not reveal its spoilers. A
-thread panel shows what the window's parse cache holds and asks for no
-parse of its own. What a fallback row shows, and a module renderer's
-label, is its row's `text` in the panel's snapshot (automation protocol
-22).
+`mimetype`. The formatting itself is not drawn and its links are not
+followed. *Built (2026-12-14, M6 task 19D):* on a timeline panel,
+`timeline::ToggleSpoilers` (`g h`) reveals the spoilers of the
+representation the fallback shows, as the sanitizer's text in the clear,
+and masks them again, with the snapshot's `rich.spoilers` as for a
+message; a row the fallback shows by `body`, or a module's renderer
+draws, has none to reveal, and a thread panel reveals none. A thread
+panel has a representation parsed when it draws the row, as a timeline
+panel does, so it shows the sanitizer's text without the room's timeline
+panel drawing the row first. What a fallback row shows, and a module
+renderer's label, is its row's `text` in the panel's snapshot
+(automation protocol 22).
 
 **View source** is the core action `timeline::ViewSource`, bound in the
 `Timeline` key context and available on every event row, including

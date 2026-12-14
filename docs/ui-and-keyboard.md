@@ -1916,8 +1916,13 @@ panel, and the selected row's on a timeline panel. The snapshot's
 `source` model names the row (`msg:<k>`), whether the panel holds a
 source and whether the timeline still holds the row, whether it is a
 local echo or edited, and its encryption and shield, never the JSON
-(automation protocol 22). A source longer than the panel is cut at its
-edge; scrolling it by key is not built
+(automation protocol 22). *Built (2026-12-14, M6 task 19D):* a source
+longer than the panel scrolls, in the `EventSource` context: `j` or
+`down` and `k` or `up` a line (`source::ScrollDown`,
+`source::ScrollUp`), `g g` or `home` to its start and `shift-g` or `end`
+to its end (`source::ScrollToTop`, `source::ScrollToBottom`). Each panel
+keeps its own scroll position. The paging keys are not bound there, as
+on a timeline ([Q272](open-questions.md#for-the-user))
 ([features-and-mscs.md](features-and-mscs.md#the-generic-fallback-and-view-source)).
 Rows a feature module's renderer or the generic fallback draws are
 `Article`s of the feed too, and the widget kit names a module's controls
@@ -3010,7 +3015,10 @@ handling, and stable accessibility IDs.
   masked text reveals that message's; a link inside a masked spoiler
   takes no click until it is revealed. The panel keeps which rows are
   revealed, and the snapshot's row says `rich.spoilers` (`masked` or
-  `revealed`). The spoiler's reason is not shown yet.
+  `revealed`). The spoiler's reason is not shown yet. Since 2026-12-14
+  (M6 task 19D) `g h` also reveals the spoilers of a row the generic
+  fallback draws from a formatted `m.text`
+  ([features-and-mscs.md](features-and-mscs.md#the-generic-fallback-and-view-source)).
 
   A message's plain `body` holds a spoiler's text in the clear, so a
   message whose formatted body names `data-mx-spoiler` (in any ASCII

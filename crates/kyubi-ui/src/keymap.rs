@@ -29,6 +29,7 @@ use crate::accounts::{self, navigator};
 use crate::actions::{self, RegionArg, Side};
 use crate::settings_editor;
 use crate::workspace::event_panel_actions as event;
+use crate::workspace::source_actions as source;
 
 /// One binding of the default keymap, as the table writes it.
 pub struct DefaultBinding {
@@ -186,6 +187,7 @@ fn rows() -> Vec<Row> {
     const CONFIRM: &str = "Timeline && confirming && !Input";
     const SEND_AS: &str = "Timeline && send_confirming && !Input";
     const SEND_AS_THREAD: &str = "ThreadPanel && send_confirming && !Input";
+    const SOURCE: &str = "EventSource && !Input";
     let mut rows = Vec::new();
     rows.extend([
         both("ctrl-shift-p", actions::palette::Open, "Workspace"),
@@ -421,8 +423,17 @@ fn rows() -> Vec<Row> {
         vim(">", accounts::Quote, TL),
         vim("g s", accounts::ViewSource, TL),
         vim("g c", accounts::CopySource, TL),
-        // The source panel's copy (`source.rs`).
-        vim("g c", accounts::CopySource, "EventSource && !Input"),
+        // The source panel's copy and its scrolling (`source.rs`); its
+        // paging keys wait on Q272, as the timeline's do.
+        vim("g c", accounts::CopySource, SOURCE),
+        vim("j", source::ScrollDown, SOURCE),
+        both("down", source::ScrollDown, SOURCE),
+        vim("k", source::ScrollUp, SOURCE),
+        both("up", source::ScrollUp, SOURCE),
+        vim("g g", source::ScrollToTop, SOURCE),
+        both("home", source::ScrollToTop, SOURCE),
+        vim("shift-g", source::ScrollToBottom, SOURCE),
+        both("end", source::ScrollToBottom, SOURCE),
         vim("g r", accounts::SelectThreadRoot::default(), TL),
         vim(
             "+",
