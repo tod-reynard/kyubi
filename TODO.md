@@ -3375,41 +3375,61 @@ What M6 built is under Done. What is left of the rules in
       runs of the watch in which a step follows each loaded answer and
       no failed one.
 
-- [ ] Run the planned mutants that the first independent mutation pass
-      (D84) left, and the pass over what had not landed. The pass ran on
-      2026-12-13, by an agent that is neither role, over CT-13, CT-14,
-      MB-8, LT-47 to LT-52, KV-13 to KV-16, AT-20, AT-21, AT-23 to
-      AT-29, AT-32, DN-9 to DN-13, KT-19 to KT-22, EG-25 to EG-27, NT-21
-      to NT-24, LR-9, SL-12, SL-13, TL-15 to TL-19, KS-41, RL-21, RL-22
-      and PL-26 to PL-28: 411 mutants (203 of its own from the design,
-      208 of the specifiers' planned ones that are not among them), none
-      of which verified; 11 of the misreadings count as rejected by an
-      argument from a frozen statement, not by a run, because their
-      errors fell in proof steps only. No survivor, so nothing went to
-      the verus-specifier. The runs, each mutant and where it was
-      rejected are in the entry "The first independent mutation pass
-      (D84)" of [verification-ledger.md](docs/verification-ledger.md).
-      Left, each a planned mutant of a specifier's ledger entry that the
-      pass did not run because it needs a second walk, a helper or an
-      operation the body does not have, or a rewritten recursion: KT-19
-      (4) and (6); AT-29 (17); LT-48 (2) and (14); LT-49 (17); LT-50
-      (10), (11), (18) and (20); LR-9 (9) and (11); NT (5); DN's "a name
-      is trimmed before it is judged and sent" and "the last entry that
-      flags answered in place of the first"; TL-15's `newest` answered
-      as false at the last row; TL-18's "the screen read with a row
-      selected"; of LT-47, the slips "the start panel recorded as
-      closed" and "the focused panel's mark given to the new one" and
-      the misreadings "an open context is revealed", "the panel lands in
-      the centre's first group" and "the open clears the links of the
-      group it lands in"; the stubs of LT-49 (3) and LT-50 (8) for the
-      three functions each that the pass did not write them for; and
-      five planned mutants run only in a narrower or a neighbouring form
-      (the entry names them). Not in the pass at all, because they had
-      not landed: LT-53 to LT-55, AT-30 and AT-31. Done when each of
-      these is run and recorded in a ledger entry, or shown there to be
-      impossible against the frozen signature, by an agent that is
-      neither role for the component, and every survivor has gone to the
-      verus-specifier as a `TODO.md` item or a fixed spec.
+- [ ] Take the second independent mutation pass's findings to the
+  verus-specifier, and run the pass over AT-30 and AT-31 when they land
+  (D84). The first pass ran on 2026-12-13, by an agent that is neither
+  role, over CT-13, CT-14, MB-8, LT-47 to LT-52, KV-13 to KV-16, AT-20,
+  AT-21, AT-23 to AT-29, AT-32, DN-9 to DN-13, KT-19 to KT-22, EG-25 to
+  EG-27, NT-21 to NT-24, LR-9, SL-12, SL-13, TL-15 to TL-19, KS-41,
+  RL-21, RL-22 and PL-26 to PL-28: 411 mutants, none of which verified,
+  no survivor (the entry "The first independent mutation pass (D84)" of
+  [verification-ledger.md](docs/verification-ledger.md)). The second ran
+  on 2026-12-14, by an agent that is neither role, over LT-53 to LT-55
+  and KS-42 and over every planned mutant the first left: 151 mutants
+  (80 of its own from the design, 71 of the specifiers' planned ones
+  that are not among them; 32 of them the first pass's leftovers), of
+  which 146 are rejected, 22 of those by an argument from a frozen
+  statement and not by a run. Each mutant and where it was rejected are
+  in the entry "The second independent mutation pass (D84)". One
+  leftover, LT-48 (14), is shown there to be impossible against the
+  frozen signatures. What the second pass found, none of it fixed (the
+  pass changes no spec and no proof):
+  - LT-53, a survivor: the misreading "a dock the previews emptied keeps
+    its visibility" passes the whole gate (3987 verified, 0 errors).
+    That an emptied dock is saved hidden is stated in `saved_visibility`
+    and nowhere else.
+  - LT-53, refused by Verus only in proof steps, with no frozen
+    statement false: "a start panel that carries a preview mark is left
+    out too" ("which is not a start panel" is stated in `left_out`
+    alone, and every second statement reads `left_out`), and "the
+    previews leave highest `PanelId` first" (the order is stated in
+    `leaves_out` alone).
+  - LT-54, the same and weaker: "a description may list a link twice"
+    (the clause of `describes` that no lemma and no other contract
+    reads).
+  - LT-53, planned (16) ("`left_out` reads the opener's role and not the
+    `Preview` mark") is by argument the rule itself under WF-12, so the
+    plan's expectation that two statements reject it cannot be met; the
+    plan wants another misreading of `left_out`. Verus gave no verdict
+    on it: in two runs, the second with `--rlimit 40`, the proof of
+    `lemma_lt53_what_a_save_leaves_out` exceeded the resource limit and
+    no clause failed.
+  - Five private proofs of `layout/describe.rs` (`lemma_ex_history`,
+    `lemma_ex_swapped_facts`, `lemma_ex_tabs`, `lemma_ex_weights`,
+    `lemma_renumber_acyclic`) exceed the resource limit when the file is
+    changed elsewhere, even by an added function; the first four prove
+    the negative cases of `lemma_lt54_renumbering_in_values`. The proof
+    of `lemma_lt53_what_a_save_leaves_out` does the same under planned
+    (16). For the verus-prover, if the specifier's changes touch the
+    file.
+
+  Not in either pass, because they have not landed: AT-30 and AT-31.
+  Done when the verus-specifier has answered each finding with a
+  strengthened spec or a recorded reason to leave it (and the survivor
+  no longer passes the gate, or is recorded as accepted), AT-30 and
+  AT-31 are run and recorded in a ledger entry by an agent that is
+  neither role for them, and every survivor of that run has gone to the
+  verus-specifier the same way.
 
 ## Testing and automation
 
