@@ -11,13 +11,16 @@
 //! `m.room.pinned_events` content and the senders never leave the actor.
 //!
 //! This file is SDK glue and conversion (D18). Pinning and unpinning read
-//! the room's pinned list from the homeserver (`Room::load_pinned_events`),
-//! add or remove the event as `Room::pin_event` and `Room::unpin_event`
-//! would, and send the new `m.room.pinned_events` state event when it
-//! changed; the room's info is not read, since its list may be older than
-//! the homeserver's. Whether the user may send that state event is the
-//! core's GT-6, asked through the pins module's room predicate before the
-//! UI offers the actions; the homeserver checks it again. The list is a
+//! the room's pinned list from the homeserver (`Room::load_pinned_events`)
+//! and send the new `m.room.pinned_events` state event when it changed;
+//! the room's info is not read, since its list may be older than the
+//! homeserver's. The list a pin sends is the core's `pin_edit` (PN-1,
+//! PN-2), over the list's entries and the event numbered for the call. An
+//! unpin removes the event's first entry as `Room::unpin_event` would, in
+//! the shell until the owner answers Q316. Whether the user may send that
+//! state event is the core's GT-6, asked through the pins module's room
+//! predicate before the UI offers the actions; the homeserver checks it
+//! again. The list is a
 //! matrix-sdk-ui timeline with `TimelineFocus::PinnedEvents`, which loads
 //! the pinned events and follows the state event.
 
@@ -27,6 +30,7 @@ use std::sync::Arc;
 use eyeball_im::{Vector, VectorDiff};
 use futures_util::StreamExt as _;
 use kyubi_core::key_pool::{Provenance, RowAction, needs_confirmation};
+use kyubi_core::pins::{PinEdit, pin_edit};
 use matrix_sdk::Client;
 use matrix_sdk::ruma::OwnedEventId;
 use matrix_sdk::ruma::events::room::pinned_events::RoomPinnedEventsEventContent;
@@ -147,6 +151,10 @@ pub enum PinError {
     /// The homeserver refused, or the request failed.
     #[error("the homeserver refused the change")]
     Request(#[source] Box<matrix_sdk::Error>),
+    /// The core's answer named an entry the call did not number, which
+    /// PN-2 rules out: nothing was sent.
+    #[error("the pinned list could not be built")]
+    Unnumbered,
 }
 
 impl PinError {
@@ -158,6 +166,7 @@ impl PinError {
             Self::NotSent => "not_sent",
             Self::NeedsConfirmation => "needs_confirmation",
             Self::Request(_) => "request",
+            Self::Unnumbered => "unnumbered",
         }
     }
 }
@@ -381,7 +390,12 @@ impl Pins {
             .await
             .map_err(|e| PinError::Request(Box::new(e)))?
             .unwrap_or_default();
-        let Some(pinned) = changed_list(pinned, event, pin) else {
+        let sent = if pin {
+            pinned_list(&pinned, &event)?
+        } else {
+            unpinned_list(pinned, &event)
+        };
+        let Some(pinned) = sent else {
             return Ok(PinChange::Unchanged);
         };
         sdk_room
@@ -444,25 +458,53 @@ pub fn locate_reply() -> (
     oneshot::channel()
 }
 
-/// The pinned list after pinning (`pin`) or unpinning `event` in
-/// `pinned`, the list read from the homeserver; `None` when nothing
-/// changes, which sends nothing. As `Room::pin_event` and `unpin_event`
-/// change it (matrix-sdk 0.20.0): a pin appends an event not listed, an
-/// unpin removes the first entry of a listed one. A decision over the
-/// list kept in the shell until the core has a rule for it (TODO.md,
-/// "Pinned events: the rest of the module").
-fn changed_list(
-    mut pinned: Vec<OwnedEventId>,
-    event: OwnedEventId,
-    pin: bool,
-) -> Option<Vec<OwnedEventId>> {
-    match (pin, pinned.iter().position(|e| *e == event)) {
-        (true, None) => pinned.push(event),
-        (false, Some(at)) => {
-            pinned.remove(at);
+/// The list a pin of `event` sends, as the core's `pin_edit` decides it
+/// (PN-1, PN-2), or `None` when nothing is sent. `pinned` is the list read
+/// from the homeserver. Its entries and the event are numbered for the one
+/// call, two of them the same number exactly when they are the same event
+/// ID, and the answer's numbers are turned back into their event IDs in
+/// the answer's order. The answer holds only numbers given here (PN-2); a
+/// number that names no event ID is refused with
+/// [`PinError::Unnumbered`] and sends nothing.
+fn pinned_list(
+    pinned: &[OwnedEventId],
+    event: &OwnedEventId,
+) -> Result<Option<Vec<OwnedEventId>>, PinError> {
+    // `ids[n]` is the event ID numbered `n`.
+    let mut ids: Vec<OwnedEventId> = Vec::new();
+    let mut numbers: HashMap<OwnedEventId, u64> = HashMap::new();
+    let mut number = |id: &OwnedEventId| -> u64 {
+        if let Some(n) = numbers.get(id) {
+            return *n;
         }
-        (true, Some(_)) | (false, None) => return None,
-    }
+        let n = u64::try_from(ids.len()).unwrap_or(u64::MAX);
+        numbers.insert(id.clone(), n);
+        ids.push(id.clone());
+        n
+    };
+    let listed: Vec<u64> = pinned.iter().map(&mut number).collect();
+    let event = number(event);
+    let Some(sent) = pin_edit(&listed, event, PinEdit::Pin) else {
+        return Ok(None);
+    };
+    sent.iter()
+        .map(|n| usize::try_from(*n).ok().and_then(|n| ids.get(n)).cloned())
+        .collect::<Option<Vec<_>>>()
+        .map(Some)
+        .ok_or(PinError::Unnumbered)
+}
+
+/// The list an unpin of `event` sends, or `None` when the list read from
+/// the homeserver, `pinned`, does not hold it, which sends nothing. As
+/// `Room::unpin_event` changes it (matrix-sdk 0.20.0): the event's first
+/// entry is removed. The core's `pin_edit` has the same rule (PN-3), but
+/// its call for an unpin waits on the owner's answer to Q316 (whether an
+/// unpin of an event listed twice removes every entry), so the shell keeps
+/// this rule until then (TODO.md, "Pinned events: the rest of the
+/// module").
+fn unpinned_list(mut pinned: Vec<OwnedEventId>, event: &OwnedEventId) -> Option<Vec<OwnedEventId>> {
+    let at = pinned.iter().position(|e| e == event)?;
+    pinned.remove(at);
     Some(pinned)
 }
 

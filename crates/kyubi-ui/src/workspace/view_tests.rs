@@ -1968,11 +1968,13 @@ fn a_slash_command_runs_from_either_composer(cx: &mut TestAppContext) {
         });
         cx.run_until_parked();
     };
-    resolve(cx, true);
+    // The room's resolutions are set once a panel shows it: the gate drops
+    // those of a room no panel shows (GT-14).
     workspace.update_in(cx, |ws, window, cx| {
         ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
     });
     cx.run_until_parked();
+    resolve(cx, true);
     let timeline = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
     workspace.update(cx, |ws, _| {
         ws.timeline_ui.entry(timeline.raw()).or_default().selected = Some(RowKey(5));

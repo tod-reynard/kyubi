@@ -65,18 +65,18 @@ static PINGS: AtomicUsize = AtomicUsize::new(0);
 static DRAWN: AtomicUsize = AtomicUsize::new(0);
 
 /// The rooms whose resolutions the module's `on_room_dropped` heard were
-/// dropped, in order.
-static DROPPED: Mutex<Vec<RoomKey>> = Mutex::new(Vec::new());
+/// dropped, in order, each with the account whose handle it was given.
+static DROPPED: Mutex<Vec<(AcctId, RoomKey)>> = Mutex::new(Vec::new());
 
 /// The module's account hook, which notes each dropped room.
 struct TestHooks;
 
 impl AccountHooks for TestHooks {
-    fn on_room_dropped(&self, _acct: &dyn AccountHandle, room: RoomKey, _cx: &mut App) {
+    fn on_room_dropped(&self, acct: &dyn AccountHandle, room: RoomKey, _cx: &mut App) {
         DROPPED
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(room);
+            .push((acct.acct(), room));
     }
 }
 
@@ -1188,7 +1188,7 @@ fn the_timeline_is_opened_again_when_the_gate_changes(cx: &mut TestAppContext) {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .iter()
-                .filter(|room| **room == RoomKey(4))
+                .filter(|(_, room)| *room == RoomKey(4))
                 .count()
         };
         let before = dropped();
@@ -1204,6 +1204,268 @@ fn the_timeline_is_opened_again_when_the_gate_changes(cx: &mut TestAppContext) {
         state.keep_rooms(&[], &|_| Some(Arc::clone(&handle)), cx);
         assert_eq!(dropped(), before + 1, "and hears it once");
         assert_eq!(account.take(), Vec::<&str>::new(), "closed once");
+    });
+}
+
+/// The rooms of [`the_rooms_no_panel_shows_are_dropped`], apart from every
+/// other test's rooms, since the hooks' record is shared.
+const GT_ROOMS: [RoomKey; 3] = [RoomKey(201), RoomKey(202), RoomKey(203)];
+
+/// An account that notes the room commands it is sent, with their rooms,
+/// and gives the hooks a fixed `acct-id`, so that what each account heard
+/// can be told apart.
+struct RoomAccount {
+    acct: AcctId,
+    sent: Mutex<Vec<(&'static str, RoomKey)>>,
+}
+
+impl RoomAccount {
+    fn new() -> Self {
+        Self {
+            acct: AcctId::new_random(),
+            sent: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// The commands sent since the last call, sorted.
+    fn take(&self) -> Vec<(&'static str, RoomKey)> {
+        let mut sent = std::mem::take(
+            &mut *self
+                .sent
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        sent.sort_unstable();
+        sent
+    }
+
+    /// The rooms this account's hooks heard dropped since `mark`, an
+    /// earlier length of the shared record, sorted.
+    fn heard_since(&self, mark: usize) -> Vec<RoomKey> {
+        let mut heard: Vec<RoomKey> = DROPPED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .skip(mark)
+            .filter(|(acct, _)| *acct == self.acct)
+            .map(|(_, room)| *room)
+            .collect();
+        heard.sort_unstable();
+        heard
+    }
+}
+
+impl AccountHandle for RoomAccount {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        let noted = match command {
+            Command::UnwatchRoomFacts { room } => ("unwatch_room_facts", room),
+            Command::CloseTimeline { room } => ("close_timeline", room),
+            _ => ("other", RoomKey(u64::MAX)),
+        };
+        self.sent
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(noted);
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// The length of the hooks' shared record now.
+fn dropped_mark() -> usize {
+    DROPPED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .len()
+}
+
+/// What an account's feature state holds of [`GT_ROOMS`], as sets: the
+/// rooms whose facts its actor watches, the rooms whose live timeline it
+/// opened, and the rooms that have resolutions. Bit `r` of `bits` is room
+/// `r` watched, bit `3 + r` opened and bit `6 + r` resolved.
+struct Held {
+    watched: BTreeSet<RoomKey>,
+    opened: BTreeSet<RoomKey>,
+    resolved: BTreeSet<RoomKey>,
+}
+
+impl Held {
+    fn of(bits: u32) -> Self {
+        let pick = |shift: u32| -> BTreeSet<RoomKey> {
+            GT_ROOMS
+                .iter()
+                .zip(0u32..)
+                .filter(|(_, r)| (bits >> (shift + r)) & 1 == 1)
+                .map(|(room, _)| *room)
+                .collect()
+        };
+        Self {
+            watched: pick(0),
+            opened: pick(3),
+            resolved: pick(6),
+        }
+    }
+
+    /// Every room held at all.
+    fn any(&self) -> BTreeSet<RoomKey> {
+        let mut any = self.watched.clone();
+        any.extend(&self.opened);
+        any.extend(&self.resolved);
+        any
+    }
+
+    /// Puts what is held into account `index`'s gate, with facts and
+    /// room-scope settings for every room held.
+    fn put(&self, state: &mut FeatureState, index: usize) {
+        let gate = state.gate(index);
+        gate.watched.extend(&self.watched);
+        for room in &self.opened {
+            gate.claims
+                .insert(*room, (Vec::new(), TimelineClaims::none()));
+        }
+        for room in &self.resolved {
+            gate.room.insert(*room, Vec::new());
+        }
+        for room in self.any() {
+            gate.rooms.insert(room, RoomFactsData::default());
+            gate.room_settings
+                .insert(room, RoomSettingValues(Vec::new()));
+        }
+    }
+}
+
+/// The rooms a gate still holds anything for, by kind: watched, opened,
+/// resolved, with facts, with settings.
+fn kept(gate: &AccountGate) -> [BTreeSet<RoomKey>; 5] {
+    [
+        gate.watched.clone(),
+        gate.claims.keys().copied().collect(),
+        gate.room.keys().copied().collect(),
+        gate.rooms.keys().copied().collect(),
+        gate.room_settings.keys().copied().collect(),
+    ]
+}
+
+/// Which rooms `keep_rooms` drops and what each drop does (GT-14), checked
+/// apart from the core's specification (D77): the expected values come
+/// from features-and-mscs.md ("`on_room_dropped` runs for every registered
+/// module when the gate drops a room's resolutions because no panel shows
+/// the room any more"; "When no timeline, thread or thread-list panel
+/// shows the room any more, the UI has the actor close its live timeline")
+/// and TODO.md's item, as a rule over sets. For every choice of shown
+/// (account, room) pairs over two accounts and three rooms, given out of
+/// order and with a pair twice, against every choice of the three things
+/// the first account holds for those rooms (the second holding another
+/// choice each time): a room of an account that no panel of that account
+/// shows, and that the account holds anything for, is dropped, and no
+/// other; its watch ends exactly where it was watched, the hooks hear
+/// exactly where it had resolutions (a room with resolutions alone
+/// included) and its live timeline closes exactly where it was opened;
+/// everything held for it is forgotten, and a room the other account
+/// alone shows keeps nothing. The answer carried out, the same panels
+/// drop nothing more. The shell's own lists are sets, so a room twice in
+/// them cannot be given; a shown pair twice can.
+#[gpui::test]
+fn the_rooms_no_panel_shows_are_dropped(cx: &mut TestAppContext) {
+    let accounts = [Arc::new(RoomAccount::new()), Arc::new(RoomAccount::new())];
+    let handles: Vec<Arc<dyn AccountHandle>> = accounts
+        .iter()
+        .map(|a| Arc::clone(a) as Arc<dyn AccountHandle>)
+        .collect();
+    let handle = |index: usize| handles.get(index).cloned();
+    let pairs: Vec<(usize, RoomKey)> = (0..2)
+        .flat_map(|a| GT_ROOMS.iter().map(move |room| (a, *room)))
+        .collect();
+    cx.update(|cx| {
+        install(Modules::collect(), cx);
+        for shown_bits in 0u32..64 {
+            let shown: Vec<(usize, RoomKey)> = pairs
+                .iter()
+                .zip(0u32..)
+                .filter(|(_, i)| (shown_bits >> i) & 1 == 1)
+                .map(|(pair, _)| *pair)
+                .collect();
+            let mut given: Vec<(usize, RoomKey)> = shown.iter().rev().copied().collect();
+            given.extend(shown.first().copied());
+            for bits in 0u32..512 {
+                // The second account's choice runs through all 512 as the
+                // first's does, in another order.
+                let held = [Held::of(bits), Held::of((bits * 37 + 101) % 512)];
+                let mut state = FeatureState::default();
+                for (index, h) in held.iter().enumerate() {
+                    h.put(&mut state, index);
+                }
+                let mark = dropped_mark();
+                state.keep_rooms(&given, &handle, cx);
+                for (index, (account, h)) in accounts.iter().zip(&held).enumerate() {
+                    let here: BTreeSet<RoomKey> = shown
+                        .iter()
+                        .filter(|(a, _)| *a == index)
+                        .map(|(_, room)| *room)
+                        .collect();
+                    let mut want: Vec<(&'static str, RoomKey)> = h
+                        .watched
+                        .difference(&here)
+                        .map(|room| ("unwatch_room_facts", *room))
+                        .chain(
+                            h.opened
+                                .difference(&here)
+                                .map(|room| ("close_timeline", *room)),
+                        )
+                        .collect();
+                    want.sort_unstable();
+                    assert_eq!(
+                        account.take(),
+                        want,
+                        "the commands of account {index}, shown {shown_bits:06b}, held {bits:09b}"
+                    );
+                    let heard: Vec<RoomKey> = h.resolved.difference(&here).copied().collect();
+                    assert_eq!(
+                        account.heard_since(mark),
+                        heard,
+                        "the hooks of account {index}, shown {shown_bits:06b}, held {bits:09b}"
+                    );
+                    let any = h.any();
+                    let left = [&h.watched, &h.opened, &h.resolved, &any, &any]
+                        .map(|set| set.intersection(&here).copied().collect::<BTreeSet<_>>());
+                    assert_eq!(
+                        kept(&state.accounts[index]),
+                        left,
+                        "what account {index} keeps, shown {shown_bits:06b}, held {bits:09b}"
+                    );
+                }
+                let mark = dropped_mark();
+                state.keep_rooms(&given, &handle, cx);
+                for account in &accounts {
+                    assert_eq!(
+                        account.take(),
+                        Vec::new(),
+                        "asked again, shown {shown_bits:06b}, held {bits:09b}"
+                    );
+                    assert_eq!(account.heard_since(mark), Vec::new());
+                }
+            }
+        }
+
+        // An account whose handle is gone has every room forgotten all the
+        // same; nothing is sent and no hook hears.
+        let mut state = FeatureState::default();
+        Held::of(511).put(&mut state, 0);
+        let mark = dropped_mark();
+        state.keep_rooms(&[], &|_| None, cx);
+        assert_eq!(
+            kept(&state.accounts[0]),
+            std::array::from_fn(|_| BTreeSet::new())
+        );
+        assert_eq!(accounts[0].take(), Vec::new());
+        assert_eq!(accounts[0].heard_since(mark), Vec::new());
     });
 }
 
