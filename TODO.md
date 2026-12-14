@@ -1616,7 +1616,15 @@ What M6 built is under Done. What is left of the rules in
   - a check of the two clocks before the gui tier: where the WSL
     distribution's clock runs more than five minutes behind Windows',
     NT-16 holds a peer's fresh message back and the T1b step
-    `notifications_withheld` fails, and the check would say why;
+    `notifications_withheld` fails, and the check would say why. Built
+    2026-12-14 (M6 task 16C): `clock_behind` in `e2e/harness/e2e.sh`
+    reads `START_ALLOWANCE_MS` from `kyubi-core`'s `notify/report.rs`,
+    compares `date +%s` on Windows with the distribution's, read second,
+    and before the `gui` and `gui-order` tiers records the tier failed
+    with the reason `wsl-clock-behind` and says by how much; natively it
+    checks nothing. Run by hand 2026-12-14: the allowance read as
+    300000, and the distribution read 6 s after Windows (no lag). Left:
+    a run in CI's Windows gui job;
     - dropping a record when its notification is dismissed or expires.
     Waits on upstream (read again 2026-12-13 in `gpui-pre-windows`
     0.3.14, the version in `Cargo.lock`: `system_notifications.rs`
