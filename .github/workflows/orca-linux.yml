@@ -1,0 +1,68 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The Orca spike (Q131, Q11's Orca part; docs/open-questions.md): the
+# automation build in a window under Xvfb with a window manager, the AT-SPI
+# bus, and Orca 50 from Ubuntu's archive with its debug log, which records
+# every utterance as "SPEECH OUTPUT: '...'" whether or not a synthesizer
+# runs. The timeline of the `rooms` scenario's `history` room is stepped
+# with `k` and `j` through kyubi-ctl, then read with Orca's flat review
+# through Orca's D-Bus remote controller. The log's lines that begin "Q131:"
+# and the final "Q131-RESULT" are the answer (.github/scripts/orca-linux.sh).
+# It runs by hand and on a push to a `ci/*` branch that changes the spike
+# itself; it is not a gate, and a run that reaches a result exits 0.
+# Actions are pinned by commit SHA; each comment names the tag the SHA was
+# read from.
+name: orca-linux
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["ci/**"]
+    paths:
+      - .github/workflows/orca-linux.yml
+      - .github/scripts/orca-linux.sh
+
+permissions:
+  contents: read
+
+concurrency:
+  group: orca-linux-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  orca:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: .github/scripts/linux-deps.sh
+      - name: Install Xvfb, Mesa lavapipe, D-Bus, AT-SPI, openbox and Orca
+        run: |
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-vulkan-drivers dbus-x11 at-spi2-core libglib2.0-bin \
+            fonts-dejavu-core openbox orca python3-dasbus jq
+          dpkg-query -W orca at-spi2-core openbox python3-dasbus
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: just@1.59.0,cargo-nextest@0.9.152
+      - run: just e2e-setup --no-tor
+      - name: Build the automation binaries
+        run: sh e2e/harness/automation-build.sh dev
+      - name: Seed the rooms scenario
+        run: just e2e-up --scenario rooms
+      - name: Orca over the timeline (Q131)
+        run: bash .github/scripts/orca-linux.sh
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: orca-linux-${{ github.sha }}
+          path: target/orca/
+          if-no-files-found: ignore
+          retention-days: 14
