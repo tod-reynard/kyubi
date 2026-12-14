@@ -102,6 +102,39 @@ have_tor_runtime() {
     fi
 }
 
+# Whether the WSL distribution's clock runs further behind Windows' than
+# NT-16 allows. The homeserver stamps each event with the distribution's
+# time and the app starts its session on Windows' time, and the core holds
+# back an event more than START_ALLOWANCE_MS older than the session's
+# start (kyubi-core's notify/report.rs, read from the source so the two
+# never differ), so a peer's fresh message would never notify and the T1b
+# notification steps would fail without saying why. Natively both sides
+# read one clock. The distribution is read second, so the time `wsl.exe`
+# takes to start only shrinks the measured lag. Prints the lag when it is
+# too large.
+clock_behind() {
+    [ "$RUNTIME_KIND" = wsl ] || return 1
+    allowance_ms=$(sed -n 's/^pub const START_ALLOWANCE_MS: u64 = \([0-9_]*\);$/\1/p' \
+        "$ROOT/crates/kyubi-core/src/notify/report.rs" | tr -d _)
+    case "$allowance_ms" in
+    '' | *[!0-9]*) die "START_ALLOWANCE_MS was not found in kyubi-core's notify/report.rs" ;;
+    esac
+    host=$(date +%s)
+    rt=$(MSYS_NO_PATHCONV=1 wsl.exe -d "$DISTRO" -u root -- date +%s | tr -d '\r')
+    case "$rt" in
+    '' | *[!0-9]*)
+        echo "e2e: could not read the clock of $DISTRO; the clock check is skipped" >&2
+        return 1
+        ;;
+    esac
+    behind=$((host - rt))
+    if [ "$behind" -gt $((allowance_ms / 1000)) ]; then
+        echo "e2e: $DISTRO's clock is ${behind}s behind Windows', more than the $((allowance_ms / 1000))s NT-16 allows; sync it (wsl.exe -d $DISTRO -u root -- hwclock -s)" >&2
+        return 0
+    fi
+    return 1
+}
+
 # Prints a file inside the runtime.
 rt_cat() {
     if [ "$RUNTIME_KIND" = wsl ]; then
@@ -382,6 +415,10 @@ tier_gui() {
         record gui skipped reason no-display
         return 0
     fi
+    if clock_behind; then
+        record gui failed reason wsl-clock-behind
+        return 0
+    fi
     # What `just automation-build` builds: kyubi with the endpoint under
     # the dev profile, copied to where kyubi-ctl starts it, and kyubi-ctl.
     if ! sh "$ROOT/e2e/harness/automation-build.sh" dev; then
@@ -431,6 +468,10 @@ tier_gui_order() {
     fi
     if [ "$RUNTIME_KIND" = native ] && [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
         record gui-order skipped reason no-display
+        return 0
+    fi
+    if clock_behind; then
+        record gui-order failed reason wsl-clock-behind
         return 0
     fi
     if ! sh "$ROOT/e2e/harness/automation-build.sh" dev; then
