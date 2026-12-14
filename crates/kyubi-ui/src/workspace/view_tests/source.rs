@@ -26,12 +26,12 @@ use crate::accounts::{CopySource, ViewSource};
 use crate::snapshot::ModelSnap;
 
 /// An event of an unknown type whose `m.text` is HTML holding a spoiler.
-const FALLBACK_JSON: &str = r#"{"type":"org.example.note","content":{"m.text":[
+pub(super) const FALLBACK_JSON: &str = r#"{"type":"org.example.note","content":{"m.text":[
     {"mimetype":"text/html","body":"<p>it was <span data-mx-spoiler>the butler</span></p>"}
 ]}}"#;
 
 /// A message row, encrypted, with a grey shield and an edit.
-fn message(key: u64) -> TimelineRow {
+pub(super) fn message(key: u64) -> TimelineRow {
     TimelineRow {
         time: None,
         key: RowKey(key),
@@ -59,7 +59,7 @@ fn message(key: u64) -> TimelineRow {
 }
 
 /// A row the generic fallback draws: an unknown message-like event.
-fn unknown(key: u64) -> TimelineRow {
+pub(super) fn unknown(key: u64) -> TimelineRow {
     TimelineRow {
         content: RowContent::OtherMessageLike {
             event_type: "org.example.note".to_owned(),
@@ -78,7 +78,7 @@ fn unknown(key: u64) -> TimelineRow {
 }
 
 /// Room 1 open in a timeline panel holding `rows`, with nothing selected.
-fn shown(
+pub(super) fn shown(
     cx: &mut TestAppContext,
     rows: Vec<TimelineRow>,
 ) -> (Entity<Workspace>, &mut VisualTestContext, u64) {
@@ -100,7 +100,11 @@ fn shown(
 }
 
 /// Hands room 1's timeline `rows` as a reset.
-fn reset(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, rows: Vec<TimelineRow>) {
+pub(super) fn reset(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    rows: Vec<TimelineRow>,
+) {
     let diffs = vec![VectorDiff::Reset {
         values: rows.into_iter().collect(),
     }];
@@ -115,12 +119,12 @@ fn reset(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, rows: Vec<Ti
     });
 }
 
-fn status(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<String> {
+pub(super) fn status(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<String> {
     cx.update(|_, cx| workspace.read(cx).status.as_ref().map(ToString::to_string))
 }
 
 /// The focused panel's kind and model.
-fn focused(
+pub(super) fn focused(
     workspace: &Entity<Workspace>,
     cx: &mut VisualTestContext,
 ) -> (PanelKind, Option<ModelSnap>) {
@@ -187,7 +191,7 @@ fn the_source_opens_in_a_panel_of_its_own(cx: &mut TestAppContext) {
 }
 
 /// What a timeline panel's snapshot says of row `key`.
-fn row_text(
+pub(super) fn row_text(
     workspace: &Entity<Workspace>,
     cx: &mut VisualTestContext,
     panel: u64,

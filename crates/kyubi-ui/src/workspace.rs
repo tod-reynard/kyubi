@@ -127,6 +127,7 @@ pub use removal::removal_actions as account_removal_actions;
 pub use reporting::actions as report_dialog_actions;
 pub use rich_rows::actions as rich_text_actions;
 use row_actions::{Act, TimelineUi};
+pub use source::actions as source_actions;
 use space_browser::BrowserUi;
 pub use space_browser::actions as space_browser_actions;
 pub use threads::actions as thread_select_actions;
@@ -1663,7 +1664,6 @@ impl Workspace {
                     self.features
                         .unsupported_events(account, room, &model.acct.to_string(), cx);
                 let resolutions = self.features.resolutions(account, Some(room));
-                let formatted = |html: &Arc<str>| self.fallback_formatted(html);
                 let rows = model.timelines.get(&room).map_or_else(Vec::new, |rows| {
                     rows.iter()
                         .filter(|r| !matches!(r.content, RowContent::Virtual))
@@ -1687,16 +1687,21 @@ impl Workspace {
                                 }
                                 // The renderer's label, or what the
                                 // fallback shows; none for a hidden row.
-                                content if content.is_dispatched() => modules
-                                    .choose(r, resolutions, setting)
-                                    .and_then(|c| module_rows::row_text(r, c, &formatted)),
+                                content if content.is_dispatched() => {
+                                    let revealed = self.spoilers_revealed(panel.raw(), r.key);
+                                    let formatted =
+                                        |html: &Arc<str>| self.fallback_formatted(html, revealed);
+                                    modules
+                                        .choose(r, resolutions, setting)
+                                        .and_then(|c| module_rows::row_text(r, c, &formatted))
+                                }
                                 _ => None,
                             },
                             undecryptable: r.content == RowContent::Undecryptable,
                             pinned: r.pinned,
                             pool: r.pool.map(|pool| self.pool_snap(pool)),
                             thread: r.thread.as_ref().map(thread_rows::snap),
-                            rich: Some(self.rich_snap(panel.raw(), r)),
+                            rich: Some(self.rich_snap(panel.raw(), (account, room), r, cx)),
                             time: r.time,
                         })
                         .collect()
@@ -2850,7 +2855,8 @@ impl Workspace {
             // A formatted `m.text` the fallback may draw is parsed off the
             // UI thread, as a message's body is.
             self.parse_fallback((account, room), r, cx);
-            let formatted = |html: &Arc<str>| self.fallback_formatted(html);
+            let revealed = self.spoilers_revealed(p, r.key);
+            let formatted = |html: &Arc<str>| self.fallback_formatted(html, revealed);
             let Some(drawn) = module_rows::prepare(r, choice, setting, (&t, &formatted), p) else {
                 return empty();
             };
@@ -3094,6 +3100,7 @@ impl Render for Workspace {
         self.reconcile_members(window, cx);
         self.reconcile_verification();
         self.reconcile_browsers();
+        self.reconcile_source();
         self.update_receipts(window, cx);
         self.update_title(window);
         self.hints.begin_frame();
@@ -3404,6 +3411,22 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &accounts::CopySource, _, cx| {
                 this.copy_source(cx);
             }))
+            .on_action(cx.listener(|this, _: &source::actions::ScrollDown, w, cx| {
+                this.scroll_source(source::Scroll::Down, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &source::actions::ScrollUp, w, cx| {
+                this.scroll_source(source::Scroll::Up, w, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &source::actions::ScrollToTop, w, cx| {
+                    this.scroll_source(source::Scroll::Top, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &source::actions::ScrollToBottom, w, cx| {
+                    this.scroll_source(source::Scroll::Bottom, w, cx);
+                }),
+            )
             .on_action(cx.listener(|this, a: &accounts::SelectThreadRoot, w, cx| {
                 this.select_thread_root(a.row, w, cx);
             }))

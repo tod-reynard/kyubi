@@ -63,7 +63,8 @@ fn type_name(row: &TimelineRow) -> String {
 
 /// What a fallback row shows of a representation that is not `text/plain`,
 /// given the representation: the text the rich-text sanitizer keeps of it
-/// with each spoiler masked, or a placeholder while it is being parsed
+/// with each spoiler masked unless the panel reveals the row's spoilers
+/// (`timeline::ToggleSpoilers`), or a placeholder while it is being parsed
 /// (`workspace::rich_rows`). It is never the representation itself, whose
 /// markup may hold a spoiler's text in the clear.
 pub(crate) type Formatted<'a> = &'a dyn Fn(&Arc<str>) -> String;

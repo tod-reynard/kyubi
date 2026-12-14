@@ -21,8 +21,13 @@
 //! The JSON holds Matrix identifiers, so it is drawn as text with no role
 //! or label: the accessibility tree, the snapshot and the logs never hold
 //! it. The snapshot says which row it is, by its interned key, and how it
-//! was encrypted. A source longer than the panel is cut at its edge;
-//! scrolling it by key is not built (TODO.md, the rest of the module UI).
+//! was encrypted. A source longer than the panel scrolls: by a line with
+//! `source::ScrollDown` and `source::ScrollUp` (`j` and `k`, `down` and
+//! `up`), and to its start or end with `source::ScrollToTop` and
+//! `source::ScrollToBottom` (`g g` and `home`, `shift-g` and `end`). Each
+//! panel keeps its own scroll position; the step is pixel arithmetic
+//! clamped to what the panel drew (EX-1). The paging keys are not bound
+//! here, as on a timeline ([Q272](../../../../docs/open-questions.md#for-the-user)).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -30,8 +35,8 @@ use std::sync::Arc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, ClipboardItem, Context, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    div,
+    ParentElement as _, Role, ScrollHandle, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div, point, px,
 };
 use kyubi_core::layout::{AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelRole};
 use kyubi_matrix::account::rows::{RoomKey, RowKey, RowSource, Shield, TimelineRow};
@@ -44,6 +49,36 @@ pub(super) const SOURCE_VIEW: &str = "source";
 
 /// The source panel's key context.
 pub(super) const SOURCE_CONTEXT: &str = "EventSource";
+
+/// The source panel's scrolling actions (D25).
+pub mod actions {
+    gpui::actions!(
+        source,
+        [
+            /// Scroll the focused source panel down by a line.
+            ScrollDown,
+            /// Scroll the focused source panel up by a line.
+            ScrollUp,
+            /// Scroll the focused source panel to its start.
+            ScrollToTop,
+            /// Scroll the focused source panel to its end.
+            ScrollToBottom,
+        ]
+    );
+}
+
+/// How a source panel is scrolled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Scroll {
+    /// A line down.
+    Down,
+    /// A line up.
+    Up,
+    /// To the start.
+    Top,
+    /// To the end.
+    Bottom,
+}
 
 /// What a source panel shows: a row of (account, room).
 struct Shown {
@@ -59,6 +94,10 @@ struct Shown {
 #[derive(Default)]
 pub(super) struct SourceUi {
     contexts: HashMap<u64, Shown>,
+    /// Each open source panel's scroll position, by (panel, context key):
+    /// a panel number a loaded workspace gives another source starts at
+    /// the top.
+    scrolls: HashMap<(u64, u64), ScrollHandle>,
 }
 
 impl SourceUi {
@@ -82,6 +121,12 @@ impl SourceUi {
                 shown.row = RowKey(*to);
             }
         }
+    }
+
+    /// The scroll position of source panel `panel` of context `context`,
+    /// once the panel was reconciled.
+    pub(super) fn scroll_of(&self, panel: u64, context: u64) -> Option<&ScrollHandle> {
+        self.scrolls.get(&(panel, context))
     }
 
     /// Drops what the source panels of a removed account took: they then
@@ -194,6 +239,56 @@ impl Workspace {
         }
     }
 
+    /// Gives each open source panel a scroll position and drops those of
+    /// the panels that closed.
+    pub(super) fn reconcile_source(&mut self) {
+        let open: Vec<(u64, u64)> = self
+            .layout
+            .panels()
+            .into_iter()
+            .filter_map(|p| match self.panel_kind(p) {
+                PanelKind::Source(_, _, context) => Some((p.raw(), context)),
+                _ => None,
+            })
+            .collect();
+        self.source.scrolls.retain(|key, _| open.contains(key));
+        for key in open {
+            self.source.scrolls.entry(key).or_default();
+        }
+    }
+
+    /// `source::ScrollDown`, `ScrollUp`, `ScrollToTop` and
+    /// `ScrollToBottom`: scrolls the focused source panel by a line of the
+    /// window's text, or to its start or end, within what it drew last.
+    pub(super) fn scroll_source(
+        &mut self,
+        by: Scroll,
+        window: &Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let panel = self.layout.focused_panel();
+        let PanelKind::Source(_, _, context) = self.panel_kind(panel) else {
+            self.refuse("Refused: the focused panel shows no source", cx);
+            return;
+        };
+        let Some(handle) = self.source.scroll_of(panel.raw(), context) else {
+            return;
+        };
+        // The offset is how far the text is moved up, as a negative
+        // number, down to the negative of the furthest it can move.
+        let end = -handle.max_offset().y;
+        let now = handle.offset();
+        let y = match by {
+            Scroll::Down => now.y - window.line_height(),
+            Scroll::Up => now.y + window.line_height(),
+            Scroll::Top => px(0.),
+            Scroll::Bottom => end,
+        };
+        handle.set_offset(point(now.x, y.clamp(end.min(px(0.)), px(0.))));
+        self.status = None;
+        cx.notify();
+    }
+
     /// `timeline::ViewSource`: opens the source panel of the focused
     /// timeline panel's selected row where the layout core's open rules
     /// place it, or focuses the one that is open.
@@ -297,6 +392,7 @@ impl Workspace {
         div()
             .flex()
             .flex_col()
+            .flex_1()
             .gap_1()
             .min_h_0()
             .overflow_hidden()
@@ -330,8 +426,22 @@ impl Workspace {
                     .child("g c: copy source"),
             )
             // The JSON itself: text with no role or label, so neither the
-            // accessibility tree nor a snapshot holds it.
-            .when(!text.is_empty(), |d| d.child(div().text_sm().child(text)))
+            // accessibility tree nor a snapshot holds it, in a column that
+            // scrolls by key.
+            .when(!text.is_empty(), |d| {
+                d.child(
+                    div()
+                        .id(SharedString::from(format!("source-json-{p}")))
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .when_some(self.source.scroll_of(p, context), |d, handle| {
+                            d.track_scroll(handle)
+                        })
+                        .text_sm()
+                        .child(text),
+                )
+            })
             .into_any_element()
     }
 }

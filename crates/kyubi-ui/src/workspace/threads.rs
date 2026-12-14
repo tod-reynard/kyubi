@@ -288,6 +288,24 @@ impl ThreadsUi {
         self.shown.get(&panel).map(|shown| &shown.list)
     }
 
+    /// Measures row `key` again in each thread panel of (`account`,
+    /// `room`) whose thread's mirror holds it: a fallback row's formatted
+    /// text, parsed off the UI thread, changes its height.
+    pub(super) fn remeasure_row(&self, account: usize, room: RoomKey, key: RowKey) {
+        for shown in self.shown.values() {
+            let (a, r, thread) = shown.thread;
+            if (a, r) != (account, room) {
+                continue;
+            }
+            if let Some(place) = self
+                .rows(account, room, thread)
+                .and_then(|rows| rows.iter().position(|row| row.key == key))
+            {
+                shown.list.remeasure_items(place..place + 1);
+            }
+        }
+    }
+
     /// What a context key names, if it is a thread's or a thread list's.
     pub(super) fn kind(&self, context: u64) -> Option<PanelKind> {
         if let Some((account, room, thread)) = self.threads.get(&context) {
@@ -1238,8 +1256,10 @@ impl Workspace {
     fn thread_module_row(
         &self,
         row: &TimelineRow,
+        (account, room): (usize, RoomKey),
         dispatched: super::row_actions::Dispatched<'_>,
         p: u64,
+        cx: &mut Context<'_, Self>,
     ) -> Option<crate::module_rows::DrawnRow> {
         let super::row_actions::Dispatched::Chosen {
             modules,
@@ -1253,9 +1273,13 @@ impl Workspace {
             return None;
         }
         let choice = modules.choose(row, resolutions, setting)?;
-        // A formatted `m.text` shows what the window's parse cache holds
-        // of it; the room's timeline panel asks for the parse.
-        let formatted = |html: &std::sync::Arc<str>| self.fallback_formatted(html);
+        // A formatted `m.text` the fallback may draw is parsed off the UI
+        // thread, as the room's timeline panel has it parsed, whether or
+        // not that panel has drawn the row.
+        self.parse_fallback((account, room), row, cx);
+        // A thread panel reveals no spoiler, as it reveals none of a
+        // message's.
+        let formatted = |html: &std::sync::Arc<str>| self.fallback_formatted(html, false);
         crate::module_rows::prepare_in(
             THREAD_VIEW,
             row,
@@ -2192,7 +2216,7 @@ impl Workspace {
         ix: usize,
         modules: &kyubi_feature_api::registry::Modules,
         (places, loaded): &(Vec<Option<usize>>, usize),
-        cx: &App,
+        cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let empty = || div().into_any_element();
         let Some(r) = self
@@ -2213,7 +2237,7 @@ impl Workspace {
         // A module's rows, such as a poll in the thread, are drawn by the
         // renderer the core chooses, as in the room's timeline.
         let dispatched = self.thread_dispatched(modules, account, room, cx);
-        if let Some(drawn) = self.thread_module_row(r, dispatched, p) {
+        if let Some(drawn) = self.thread_module_row(r, (account, room), dispatched, p, cx) {
             return div()
                 .id(SharedString::from(format!("thread-row-{p}-{}", r.key.0)))
                 .role(Role::Article)
@@ -2466,7 +2490,7 @@ impl Workspace {
                                         },
                                     ) if content.is_dispatched() => {
                                         let formatted = |html: &std::sync::Arc<str>| {
-                                            self.fallback_formatted(html)
+                                            self.fallback_formatted(html, false)
                                         };
                                         modules.choose(r, resolutions, setting).and_then(|c| {
                                             crate::module_rows::row_text(r, c, &formatted)
