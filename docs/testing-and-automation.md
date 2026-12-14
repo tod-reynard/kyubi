@@ -3686,31 +3686,35 @@ then the gate is the agents' discipline alone.
 
 ### CI-built binaries for live sessions
 
-*Built, 2026-12-06; the download and the harness work, but a fetched app
-cannot open its window (2026-12-14).* `gui-windows` uploads the artifact
-(the upload step passed on master `d6af243`'s run 47752327392,
-2026-12-07). Installing from a local directory
+*Built, 2026-12-06; tested end to end on 2026-12-14.* `gui-windows`
+uploads the artifact (the upload step passed on master `d6af243`'s run
+47752327392, 2026-12-07). Installing from a local directory
 (`scripts/ctl-fetch.sh --from <dir>`) into a throwaway worktree, then
 `just e2e-up --fetched` and a launch, was tested on 2026-12-06 with no
 cargo on the path, from a build made on the same machine. On 2026-12-14
 `just ctl-fetch` downloaded the artifact of run 49199613632, checked it
 against its sidecar and installed it, and `just e2e-up --fetched` seeded
-the harness, but the fetched `kyubi.exe` exits with "could not open the
+the harness, but the fetched `kyubi.exe` exited with "could not open the
 window: Creating DirectX renderer": gpui-pre-windows compiles its
 shaders at run time from the build machine's cargo registry path when
-`debug_assertions` is on, as it is in every automation build. The open
-item is in [TODO.md](../TODO.md) ("`just ctl-fetch` end to end").
-ci.yml's `gui-windows` job builds what `just automation-build` builds on
-Windows (`kyubi` with the automation feature under the dev profile, its
-build-ID sidecar, and `kyubi-ctl`) and the seeder `kyubi-e2e-seed`, and
-uploads them as the artifact `automation-windows-<sha>`, kept 14 days,
-before it tries the gui tier. `just ctl-fetch [<commit>]`
-(`scripts/ctl-fetch.sh`) finds a completed ci.yml run of that commit
-from a push (never a pull request's), downloads the artifact with
-`gh run download`, checks the binary against its sidecar, and installs
-the files in `target/kyubi-ctl/bin/dev/`, with a file `fetched` naming
-the commit. `just automation-build` removes that file when it replaces
-the binary. Then:
+`debug_assertions` is on, as it is in every automation build. Since
+[D86](architecture.md#decision-records) (proposed) the root `Cargo.toml`
+builds that one crate without debug assertions, so its build script
+compiles the shaders into the binary. With it, the same day,
+`just ctl-fetch` installed the artifact of run 49238794224, and the
+fetched app launched against the harness, answered `snapshot` and
+rendered its window ([TODO.md](../TODO.md), "`just ctl-fetch` end to
+end", under Done). ci.yml's `gui-windows` job builds what
+`just automation-build` builds on Windows (`kyubi` with the automation
+feature under the dev profile, its build-ID sidecar, and `kyubi-ctl`)
+and the seeder `kyubi-e2e-seed`, and uploads them as the artifact
+`automation-windows-<sha>`, kept 14 days, before it tries the gui tier.
+`just ctl-fetch [<commit>]` (`scripts/ctl-fetch.sh`) finds a completed
+ci.yml run of that commit from a push (never a pull request's),
+downloads the artifact with `gh run download`, checks the binary against
+its sidecar, and installs the files in `target/kyubi-ctl/bin/dev/`, with
+a file `fetched` naming the commit. `just automation-build` removes that
+file when it replaces the binary. Then:
 
 ```sh
 just ctl-fetch                   # the build of HEAD, once CI has run on it

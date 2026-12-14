@@ -888,7 +888,19 @@ overflow-checks = true       # a missed checked_* stops one supervised task inst
 [profile.dev.package]
 taffy = { opt-level = 3 }    # GPUI layout (a gpui-pre 0.3.14 dependency); Zed does the same
 resvg = { opt-level = 3 }
+gpui-pre-windows = { debug-assertions = false }   # D86: shaders compiled in, not read at run time
+
+[profile.automation-opt.package.gpui-pre-windows]
+debug-assertions = false
 ```
+
+`gpui-pre-windows` is built without debug assertions in both profiles
+that have them ([D86](../architecture.md#decision-records), proposed):
+with them it compiles its HLSL shaders at run time from the build
+machine's cargo registry path, so a binary built elsewhere, such as the
+CI automation build `just ctl-fetch` installs, cannot open its window.
+Keep the override on the package's name: a named-package override
+reaches its build script, which decides whether to compile the shaders.
 
 The development profile takes the Cargo book's advice that the skill's
 `tooling.md` quotes: `debug = "line-tables-only"` for kyubi's crates and

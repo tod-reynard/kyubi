@@ -245,6 +245,10 @@ str_to_string = "warn"               # "x".to_owned(), not "x".to_string()
 inherits = "release"
 debug-assertions = true
 
+# Compiled shaders in the binary, as under `dev` below (D86).
+[profile.automation-opt.package.gpui-pre-windows]
+debug-assertions = false
+
 [profile.release]
 debug = "line-tables-only"   # symbolized crash backtraces for the local crash report
 lto = "thin"
@@ -268,3 +272,14 @@ debug = false
 [profile.dev.package]
 taffy = { opt-level = 3 }    # GPUI layout (a gpui-pre 0.3.14 dependency); Zed does the same
 resvg = { opt-level = 3 }
+# D86: gpui-pre-windows 0.3.14 compiles its HLSL shaders with fxc.exe at
+# build time and embeds them only without debug assertions; with them, the
+# binary compiles `src/shaders.hlsl` at run time from the build machine's
+# cargo registry path, so a binary copied to another machine (CI's
+# automation build, which `just ctl-fetch` installs) cannot open a window.
+# A named-package override reaches the package's build script as well as
+# its library (Cargo 1.100, src/workspace/profiles.rs,
+# merge_toml_overrides), so no build-override is needed. Every Windows
+# build of the root workspace needs fxc.exe from the Windows SDK; the
+# crate loses its DXGI debug layer and live-object reports.
+gpui-pre-windows = { debug-assertions = false }

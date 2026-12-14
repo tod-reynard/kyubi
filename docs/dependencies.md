@@ -193,6 +193,7 @@ from the same install:
 | SQLite | `libsqlite3-sys` with `bundled`, in both workspaces ([SQLite](#sqlite-bundled)) | C compiler | inferred from the `bundled` feature compiling SQLite's amalgamation |
 | arti's `compression` | `tor-dirmgr/compression` | C compiler | [research/tor-privacy.md](research/tor-privacy.md#27-storage-windows-size) (R) |
 | Windows application manifest | `gpui-pre`'s default `windows-manifest` feature, which pulls `embed-resource` | resource compiler from the Windows SDK (inferred) | API for the feature; the requirement is inferred |
+| HLSL shaders | `gpui-pre-windows` 0.3.14's build script, in every profile since [D86](architecture.md#decision-records) (2026-12-14) | `fxc.exe` from the Windows SDK, found through `GPUI_FXC_PATH`, `PATH` or the SDK's registry key | API (`build.rs`, `find_fxc_compiler`); the hosted `windows-2025` runner has it (release-check's release builds) |
 
 **NASM** (**decided** by the user,
 [Q29](open-questions.md#for-the-user), 2026-11-29: NASM is installed and
@@ -203,6 +204,17 @@ that upstream checks into its repository, if
 enabled. That feature exists on both `aws-lc-sys` 0.47.0 and `aws-lc-rs`
 1.19.0 (API). Upstream's CI checks that the checked-in objects match
 objects rebuilt from source.
+
+**Shaders built in, not read at run time**
+([D86](architecture.md#decision-records), proposed, 2026-12-14). The
+root `Cargo.toml` sets `debug-assertions = false` for `gpui-pre-windows`
+alone, under `dev` and `automation-opt`. With debug assertions, that
+crate skips its build-time shader compile and reads `src/shaders.hlsl`
+at run time from the build machine's cargo registry path, so a dev or
+automation binary built by CI could not open a window anywhere else. A
+named-package profile override reaches the package's build script too,
+so `build-override` is left alone. The price is that every Windows build
+runs `fxc.exe` and that crate loses its DXGI debug layer in dev builds.
 
 **Linker shadowing.** Git for Windows puts a GNU coreutils `link` on
 `PATH`. If it comes before MSVC's, `link.exe` resolves to the wrong
