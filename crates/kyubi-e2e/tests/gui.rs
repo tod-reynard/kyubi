@@ -233,8 +233,7 @@ fn open_general(ctl: &Ctl, n: usize, others: &[&str], open: &str) {
             .then_some(())
         },
     );
-    select_in_navigator(ctl, n, "general");
-    ctl.act(open, None);
+    open_room(ctl, n, "general", open);
 }
 
 /// Types `text` into the focused timeline's composer, through the real
@@ -259,13 +258,23 @@ fn timeline_panel(snapshot: &Value, account: &str) -> Option<u64> {
 
 /// How many elements of the OS accessibility tree a selector matches,
 /// polled until `ok` accepts the count; on a timeout, fails with every
-/// `accessibility_id` the tree held.
+/// `accessibility_id` the tree held, each poll's count and how long it
+/// took, and the selector's count asked once more after that listing.
+///
+/// The extra figures are for the TODO item on this file's two-account
+/// test failing on Windows ("vault removed from team"): twice the
+/// 15 s wait for a composer timed out while the listing taken right after
+/// held the composer's ID, and the message could not say whether every
+/// poll answered 0 or one poll took the whole wait.
 fn a11y_count(ctl: &Ctl, selector: &str, ok: impl Fn(u64) -> bool) -> u64 {
     let started = Instant::now();
+    let mut polls: Vec<(u64, u128)> = Vec::new();
     loop {
+        let asked = Instant::now();
         let n = ctl.run(&["a11y", "find", selector])["count"]
             .as_u64()
             .unwrap_or(0);
+        polls.push((n, asked.elapsed().as_millis()));
         if ok(n) {
             return n;
         }
@@ -277,7 +286,14 @@ fn a11y_count(ctl: &Ctl, selector: &str, ok: impl Fn(u64) -> bool) -> u64 {
                 .flatten()
                 .filter_map(|e| e["accessibility_id"].as_str())
                 .collect();
-            assert!(ok(n), "{selector} matched {n}; the tree's IDs: {ids:?}");
+            let again = ctl.run(&["a11y", "find", selector])["count"]
+                .as_u64()
+                .unwrap_or(0);
+            assert!(
+                ok(n),
+                "{selector} matched {n}; polls (count, ms): {polls:?}; asked again after \
+                 the listing: {again}; the tree's IDs: {ids:?}"
+            );
             return n;
         }
         pause(Duration::from_millis(250));
@@ -755,15 +771,93 @@ fn editor_of<'a>(snapshot: &'a Value, account: &str) -> Option<&'a Value> {
         .find(|m| m["kind"] == "settings" && m["account"] == account)
 }
 
+/// The panel number of every timeline panel of `account`, with its room
+/// name where it is known.
+fn timelines_of(snapshot: &Value, account: &str) -> Vec<(u64, Option<String>)> {
+    panels(snapshot)
+        .into_iter()
+        .filter_map(|p| {
+            let m = p.get("model")?;
+            (m["kind"] == "timeline" && m["account"] == account).then_some(())?;
+            let room = m["room_name"].as_str().filter(|r| !r.is_empty());
+            Some((p["id"].as_u64()?, room.map(str::to_owned)))
+        })
+        .collect()
+}
+
+/// The timeline panels of `account` with a known room that `before` did not
+/// hold: a new panel, or one whose room changed. A panel that only gained
+/// its room's name since is not among them.
+fn added_timelines(
+    snapshot: &Value,
+    account: &str,
+    before: &[(u64, Option<String>)],
+) -> Vec<(u64, String)> {
+    timelines_of(snapshot, account)
+        .into_iter()
+        .filter_map(|(id, room)| {
+            let room = room?;
+            let was = before.iter().find(|(b, _)| *b == id);
+            match was {
+                None => Some((id, room)),
+                Some((_, Some(old))) if *old != room => Some((id, room)),
+                Some(_) => None,
+            }
+        })
+        .collect()
+}
+
 /// Browses `n` on the navigator's rail, waits until its pinned tab lists
 /// `name`, moves the selection onto it and opens it with `open`.
+///
+/// The navigator's selection is a place in its list, not a room, so a
+/// room list that reorders between the selection and the open opens
+/// another room (gui-windows, run 49392378059, 2026-12-14; TODO.md, the
+/// item on the navigator's selection when its list reorders). A timeline
+/// panel of another room that the open adds is closed, and the room is
+/// selected and opened again.
+#[expect(
+    clippy::panic,
+    reason = "a test helper that fails the test with the rooms it opened instead"
+)]
 fn open_room(ctl: &Ctl, n: usize, name: &str, open: &str) {
-    select_in_navigator(ctl, n, name);
-    ctl.act(open, None);
+    let account = format!("acct:{n}");
+    let mut instead = Vec::new();
+    for _ in 0..5 {
+        let before = timelines_of(&ctl.snapshot(), &account);
+        select_in_navigator(ctl, n, name);
+        ctl.act(open, None);
+        let wrong = ctl.until(
+            &format!("a timeline panel the open of {name} added"),
+            Duration::from_secs(60),
+            |s| {
+                let added = added_timelines(s, &account, &before);
+                if added.iter().any(|(_, room)| room == name) {
+                    return Some(None);
+                }
+                if let Some(other) = added.into_iter().next() {
+                    return Some(Some(other));
+                }
+                // An open of a room a panel shows already adds none.
+                before
+                    .iter()
+                    .any(|(_, room)| room.as_deref() == Some(name))
+                    .then_some(None)
+            },
+        );
+        let Some((panel, room)) = wrong else {
+            return;
+        };
+        instead.push(room);
+        ctl.act("tab_group::ActivatePanel", Some(json!({ "panel": panel })));
+        ctl.act("tab_group::Close", None);
+    }
+    panic!("each open of {name} opened another room: {instead:?}");
 }
 
 /// Browses account `n` in the navigator and selects `name` in its pinned
-/// tab.
+/// tab, moving up or down from the selection, since a move stops at the
+/// list's ends (NV-2, NV-3) and the list may reorder while it moves.
 #[expect(
     clippy::panic,
     reason = "a test helper that fails the test with what it could not select"
@@ -782,17 +876,21 @@ fn select_in_navigator(ctl: &Ctl, n: usize, name: &str) {
                 .then_some(())
         },
     );
-    for _ in 0..20 {
+    for _ in 0..40 {
         let snapshot = ctl.snapshot();
-        let selected = model(&snapshot, "navigator")
+        let entries = model(&snapshot, "navigator")
             .and_then(|nav| nav["entries"].as_array())
-            .and_then(|entries| entries.iter().find(|e| e["selected"] == true))
-            .and_then(|e| e["name"].as_str())
-            .map(str::to_owned);
-        if selected.as_deref() == Some(name) {
-            return;
+            .cloned()
+            .unwrap_or_default();
+        let at = entries.iter().position(|e| e["name"] == name);
+        let selected = entries.iter().position(|e| e["selected"] == true);
+        match (at, selected) {
+            (Some(at), Some(selected)) if at == selected => return,
+            (Some(at), Some(selected)) if at < selected => {
+                ctl.act("navigator::SelectPrev", None);
+            }
+            _ => ctl.act("navigator::SelectNext", None),
         }
-        ctl.act("navigator::SelectNext", None);
     }
     panic!("{name} could not be selected in the navigator");
 }
@@ -2223,14 +2321,49 @@ fn offer_and_picker(ctl: &Ctl) {
     assert_eq!(edit["kind"], "remove");
     assert_eq!(edit["offered"], json!(["acct:2"]), "{edit}");
     assert_eq!(edit["account"], "acct:2");
+    let seen = last_log_seq(ctl);
     ctl.run(&["keys", "y"]);
-    ctl.until("vault removed from team", Duration::from_secs(60), |s| {
-        let b = browser(s)?;
-        (b["edit"].is_null()
-            && browser_entry(s, "vault").is_none()
-            && browser_entry(s, "planning").is_some())
-        .then_some(())
-    });
+    // On a timeout the snapshot cannot say whether the removal failed or
+    // the reload after it listed `vault` again (TODO.md, the item on the
+    // two-account test failing on Windows at this step); the log
+    // outline's names since the press can: a reload follows only a
+    // removal that succeeded.
+    let started = Instant::now();
+    loop {
+        let snapshot = ctl.snapshot();
+        let removed = browser(&snapshot).is_some_and(|b| {
+            b["edit"].is_null()
+                && browser_entry(&snapshot, "vault").is_none()
+                && browser_entry(&snapshot, "planning").is_some()
+        });
+        if removed {
+            break;
+        }
+        // The message, and the log read in it, only on a failure.
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "timed out waiting for vault removed from team; the log's space and hierarchy \
+             events since the press: {:?}; last snapshot: {snapshot}",
+            log_names_since(ctl, seen, &["account.space_", "account.hierarchy_"])
+        );
+        pause(Duration::from_millis(250));
+    }
+}
+
+/// The names of the log outline's records after record `seen` whose names
+/// start with one of `prefixes`, in order; names alone (D22).
+fn log_names_since(ctl: &Ctl, seen: u64, prefixes: &[&str]) -> Vec<String> {
+    let since = seen.to_string();
+    let logs = ctl.run(&["logs", "--since", &since]);
+    logs["records"].as_array().map_or_default(|records| {
+        records
+            .iter()
+            .filter(|r| r["seq"].as_u64().is_some_and(|q| q > seen))
+            .filter_map(|r| r["name"].as_str())
+            .filter(|n| prefixes.iter().any(|p| n.starts_with(p)))
+            .map(str::to_owned)
+            .collect()
+    })
 }
 
 /// A space left from another client moves the navigator to the pinned tab
@@ -3557,9 +3690,8 @@ fn with_the_threads_module_threads_open_as_tabs_and_next_unread_moves() {
     let seen = last_log_seq(&ctl);
     let status_before = status_line(&ctl);
     ctl.run(&["keys", "n"]);
-    // The panel the move fills is told apart by its thread's key: there
-    // its root is not loaded (`root_text` stays empty; TODO.md, "Threads:
-    // the rest of the module", NextUnread).
+    // The panel the move fills is told apart by its thread's key, which
+    // it has at once; its root comes with the thread's history.
     let moved = unread_move(&ctl, &root["thread"], seen, &status_before);
     assert!(
         moved["rows"]
@@ -3567,6 +3699,31 @@ fn with_the_threads_module_threads_open_as_tabs_and_next_unread_moves() {
             .is_some_and(|rows| rows.iter().any(|r| r["text"] == theirs.as_str())),
         "the first thread's rows, with the peer's reply: {moved}"
     );
+    // The thread had been open before: a reopen pages its history through
+    // the thread's event cache until its start, so it names its root and
+    // shows the root's row as a thread opened with `t` does (TODO.md,
+    // "Threads: the rest of the module", NextUnread).
+    let started = Instant::now();
+    loop {
+        let snapshot = ctl.snapshot();
+        let shown = focused_model(&snapshot)
+            .filter(|m| m["kind"] == "thread" && m["thread"] == root["thread"]);
+        let named = shown.is_some_and(|m| {
+            m["root_text"] == first.as_str()
+                && m["root_sender"].as_str().is_some_and(|s| !s.is_empty())
+                && m["rows"]
+                    .as_array()
+                    .is_some_and(|rows| rows.iter().any(|r| r["text"] == first.as_str()))
+        });
+        if named {
+            break;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "the panel the move filled names its root and shows its row: {shown:?}"
+        );
+        pause(Duration::from_millis(500));
+    }
     let snapshot = ctl.snapshot();
     let panel = snapshot["focus_panel"].as_u64().expect("a focused panel");
     let group = group_holding(&snapshot, panel).expect("the thread panel's group");

@@ -3703,6 +3703,17 @@ What M6 built is under Done. What is left of the rules in
       attempt 1, tip 010d1a91), a change that touched the other poll
       tests' `round` and the T1a harness's client handle, not this test;
       its rerun (attempt 2) passed, and the change landed as `9515d031`.
+      A third time at the same step (real.rs:311, after 30 s) on
+      2026-12-14: CI's `e2e` job on `ci/t19a-s1` (run 49365760708
+      attempt 1, job 151924862831, tip 12f859f1, a `kyubi-core`-only
+      change); the rerun of the failed job passed. The run's `e2e-logs`
+      artifact holds nextest's output and tuwunel's start lines only, no
+      outline of the actor's log. Read in the test (M6 task 20C): it
+      waits for the thread's root in the main timeline, not for the poll
+      start, before it resolves and opens the thread, so the poll can
+      reach the account's sync before or after the thread timeline takes
+      its first items from the event cache. Which order the failing runs
+      had is not known.
 
 - [ ] `just fmt` formats every file
       ([D83](docs/architecture.md#decision-records), 2026-12-12). The
@@ -3987,6 +3998,94 @@ What M6 built is under Done. What is left of the rules in
       it took that long is not known. Done when the cause is found and
       fixed, or the step has passed 20 Windows runs in a row with the
       failure explained.
+
+      Two more sightings on 2026-12-14 (M6 task 20C), one at each step.
+      Run 49373059800 (`ci/t19d`, tip 78650712), first attempt, job
+      151950833986: gui.rs:280 again after 34 s, the 15 s wait for
+      `kyubi.panel.timeline.2.composer` matched 0 while the listing
+      (`a11y find *`) taken right after held that ID and
+      `kyubi.panel.timeline.3.composer` both. So the composer was in the
+      OS tree at the end of the wait, and the selector's find and the
+      listing disagreed about it; whether every poll answered 0 or one
+      poll took most of the wait the message did not say. Master's push
+      run 49370416528 (e5efa0e4, a `kyubi-core`-only change no shell code
+      calls), job 151941394868: "vault removed from team" after 162 s,
+      the snapshot as in the first sighting (edit closed, paged to the
+      end, `vault` a child and selected). Neither job uploads the app's
+      log outline, and no dump was kept. What is known, read 2026-12-14:
+
+      - *The composer step.* `kyubi-ctl a11y find` (`a11y.rs`, `os_tree`)
+        waits until xa11y counts `MIN_FILLED` (5) elements. The filled
+        tree's listing shows five native frame elements with IDs
+        (`TitleBar`, `SystemMenuBar`, `Minimize-Restore`,
+        `Maximize-Restore`, `Close`); that a tree holding GPUI's root
+        alone (Q87) shows them too, and so passes the gate, is
+        inferred, not seen. It would explain a first poll that answers
+        0, not fifteen seconds of them: gpui-pre-windows 0.3.14 never
+        calls GPUI's deactivation callback (`window.rs`, `a11y_init`),
+        so once the first `kyubi-ctl` process has activated the tree it
+        stays built for the later ones. As read in xa11y 0.16.2
+        (`query_plan.rs`, `plan_query`; `uia.rs`, `uia_query_plan`),
+        the gate's count takes the projected walk, while both the
+        selector's `find` and the `*` listing ask for elements and take
+        the full walk, which reads every element's patterns and drops an
+        element and its subtree that UIA reports unavailable mid-walk
+        (`live_snapshot`). So the two finds walked alike, and why the
+        selector's polls missed what the listing then found is not
+        known.
+      - *The removal step.* Two readings fit the snapshot. The removal
+        goes through account 2, and `space_edits::edit` refuses it
+        (`NotAChild`, no request) while account 2's own state lacks the
+        `m.space.child` event its addition a few seconds earlier made;
+        a refused edit closes the dialog and does not reload the
+        browser. Or the removal succeeded and the reload read a stale
+        hierarchy: tuwunel v2.1.0 caches each space's summary
+        (`service/rooms/spaces/local.rs`, `cache_put` after reading the
+        children), evicting it when a state event is appended
+        (`rooms/state/mod.rs`), so a summary computed across the
+        removal can be put back after the eviction and outlive it.
+
+      Since this change the test says more on a failure: the composer
+      wait gives each poll's count and duration and asks the selector
+      once more after the listing, and the removal step gives the log
+      outline's `account.space_*` and `account.hierarchy_*` names since
+      the press (a reload, `account.hierarchy_paged`, follows only a
+      removal that succeeded). Seen again at the removal step on
+      2026-12-14: master's push run 49385907652 (931bd04f, documentation
+      only), "vault removed from team" after 167 s, without these
+      diagnostics. With them, `gui-windows` passed in runs 49391250747
+      (`ci/t20c-1`, tip ed058182, both attempts), 49392957721
+      (`ci/t20c-2`, tip 53e7e55e), 49399083282 (`ci/t20c-3`) and
+      49409797557 (`ci/t20c-4`). Left: the next sighting's figures, the
+      cause, and its fix.
+
+- [ ] The navigator's selection when its list reorders.
+      `gui::verification_with_a_peer_user_runs_through_the_panels_named_actions`
+      failed on `gui-windows` in run 49392378059 (`ci/t20a`, tip
+      b3ac4f68, first attempt, 2026-12-14) at "account 1's chat": the
+      last snapshot holds one timeline panel, on `secrets`, and the
+      navigator lists `invitation`, `history`, `secrets` and `chat`,
+      with `secrets` selected. The test had seen `chat` selected and
+      then acted `navigator::Open` in a second call. The navigator's
+      selection is a place in its list (`Workspace::nav.selection`), not
+      a room, and `navigator::Open` opens the room at that place
+      (`open_selected_room`), so a room list that reorders between the
+      two calls opens another room. A user can meet the same: `j` onto a
+      room, a message in another room reorders the list, and `enter`
+      opens that other room. Since 2026-12-14 (M6 task 20C) the GUI
+      tier's `open_room` closes a timeline panel of another room that an
+      open adds and selects and opens again, `open_general` goes through
+      it, and `select_in_navigator` moves up as well as down, since a
+      move stops at the list's ends; that fixes the tests, not the app.
+      The design does not say whether the selection follows its room
+      when the list reorders
+      ([ui-and-keyboard.md](docs/ui-and-keyboard.md), Navigator; NV-1 to
+      NV-5 cover moves only), where the members view's selection stays
+      on its member (MB-8). A rule that keeps the selection on its room,
+      and says where it goes when the room leaves the list, decides over
+      plain data and belongs in `kyubi-core` (D15): it needs a Q for the
+      owner (not filed here) and then a specifier. Done when the design
+      says which, and the navigator does it.
 
 ## Feature modules
 
@@ -4563,11 +4662,46 @@ What is left:
     loaded by the press, not from the row's mark. The step now fails at
     once on a notice that ends the move and names the status line and
     the thread log events since the press. Left: the cause of that
-    failure; the root in a panel the unread move fills (app behaviour,
-    not built here); only the list's loaded pages count, so a thread on
-    a later page is not found until `threads::LoadMore`; and a draft in
-    the old thread's composer is dropped with its panel, as
-    `threads::Close` drops it.
+    failure. The root in a panel the unread move fills: found and fixed
+    on 2026-12-14 (M6 task 20C). The panel's root is the actor's
+    `ThreadEvent::Info` root, which `threads.rs` (`read_items`) takes
+    from the thread timeline's items, and the thread the move found had
+    been open before. A thread opened, closed and opened again names its
+    root (`threads::a_reopened_thread_names_its_root_again`, passed on
+    both `test` jobs of CI run 49392957721), and so does one reopened
+    after a reply came by sync, plainly or with a previous-batch token
+    (`a_thread_reopened_after_a_synced_reply_names_its_root_again`,
+    `a_thread_reopened_after_a_sync_with_a_token_names_its_root_again`).
+    One reopened after a sync that reports a gap (a limited timeline)
+    did not (`a_thread_reopened_after_a_sync_gap_names_its_root_again`,
+    failed on both `test` jobs of CI run 49399083282 and locally: one
+    root fetch, two `/relations` pages). As read in matrix-sdk 0.20.0,
+    the limited sync leaves the thread's event cache holding only its
+    last chunk, the later reply, behind a gap (`thread/state.rs`,
+    `handle_sync`, `shrink_to_last_reloaded_chunk`); the thread
+    timeline's `paginate_backwards` runs one round of the cache's
+    pagination (matrix-sdk-ui `timeline/pagination.rs`), which fills the
+    gap from `/relations` with events the store holds already, drops
+    them all as duplicates and the gap with them
+    (`thread/pagination.rs`,
+    `conclude_backwards_pagination_from_network`), and adds nothing; the
+    actor paged once, so the root, in the stored chunk before, never
+    came. The actor's open now pages up to 30 events through the
+    thread's event cache, `ThreadPagination::run_backwards_until`, which
+    runs rounds until the thread's start or 30 events; with it the four
+    tests pass, the gap variant in 10 of 10 local stress runs. The GUI
+    test checks again that the panel the move fills names its root and
+    shows its row (`root_text`, `root_sender`, the root's row), and
+    passed on `gui-linux` and `gui-windows` in CI run 49409797557
+    (`ci/t20c-4`, tip 6349e2b1), where before the fix it failed on both
+    (49186555229); the four reopen tests passed on both `test` jobs
+    there. The UI also holds the root's sender and text in the room's
+    thread list; taking the header from there over the actor's root
+    would be a rule over plain data for the core (D15), and is not
+    needed. Only the list's loaded pages count, so a thread on a later
+    page is not found until `threads::LoadMore`; and a draft in the old
+    thread's composer is dropped with its panel, as `threads::Close`
+    drops it.
   - Automatic receipts and typing notices. Built 2026-12-05, through the
     core's `kyubi_core::send::receipt_permit(focus, asked, kind)`
     ([verification.md §9](docs/verification.md#9-sending-account-checks),
@@ -6895,6 +7029,38 @@ choices as `D`-records.
       lock teardown, and opaque SQLite files on disk.
 
 ## Done
+
+- [x] `kyubi-matrix`'s
+      `actor_timelines::a_rebuilt_timeline_reads_the_store_and_asks_the_homeserver_nothing`
+      (19C's Q47 test, landed 0ce82d7b) timed out in CI (2026-12-14):
+      run 49373059800 (`ci/t19d`, tip 78650712), first attempt, job
+      151950833965, `test (ubuntu-26.04)`, panicked at
+      `actor_timelines.rs:265` after 60 s, "the room is listed:
+      Elapsed", the actor never having listed the room. Cause, found
+      2026-12-14 (M6 task 20C): `Account::start` answered the first
+      sliding-sync request with the room once (`mock_once`) and every
+      later one with nothing new, but matrix-sdk-ui 0.20.0's
+      `SyncService` runs two connections against that endpoint, the room
+      list's (`conn_id` `room-list`) and the encryption sync's
+      (`encryption`), started together. When the encryption sync's
+      request came first it took the room, and a connection with no
+      lists or room subscriptions drops the rooms it is given
+      (matrix-sdk 0.20.0, `SlidingSync::must_process_rooms_response`),
+      so the room list never saw it. Fixed in the test: one responder
+      (`Syncs`) gives the room to the first request whose body names the
+      room list's connection, and nothing new to every other. Checked
+      locally on Windows: both `actor_timelines` tests passed 30 stress
+      iterations of 30 (`cargo nextest run --stress-count 30`, 375 s);
+      with the responder changed to give the room to the encryption sync
+      alone, the test failed as in CI, at "the room is listed: Elapsed"
+      after 60 s (a negative control, not committed). The other test
+      that shares this setup,
+      `actor_timelines::a_closed_timeline_leaves_the_room_subscriptions`,
+      failed the same way in run 49399327588 (`ci/q319`, tip 94be3632, a
+      documentation-only change based before this fix), job
+      152044493715, at the same wait after 60 s: the race is in
+      `Account::start`, which both tests call, and the fix and the
+      stress run above cover both.
 
 - [x] Q88's open half (from Accessibility): whether UIA Invoke reaches
       an `on_click` through GPUI's fallback (a synthesized mouse click
