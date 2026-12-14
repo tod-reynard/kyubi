@@ -712,47 +712,6 @@ What M6 built is under Done. What is left of the rules in
       Left: the time in a module row's label (a poll's), which the
       module builds (`module_rows::prepare`).
 
-- [ ] Accessibility Click handlers on the other elements with a selected
-      state: member list items, pinned-list entries, the space browser's
-      rows and leave list, thread panel rows, thread list entries and
-      event panel rows; and a send-state `Status` on thread panel rows.
-      Each needs an absolute select action like `timeline::SelectRow`.
-      None of these views is open when the contract test runs, so its
-      selected-state rule does not reach them yet. Done when each has a
-      handler and the GUI tier runs the contract check with each view
-      open.
-
-      Built 2026-12-13 (M6 task 8A), not yet run: every one has its
-      handler (`a11y::select_handler`) and an absolute select with no
-      default binding, `members::Select`, `timeline::SelectPinned`,
-      `space_browser::Select` and `SelectLeaveRoom`, `thread::SelectRow`,
-      `thread_list::Select` and `event::SelectRow`, each with its line in
-      the drift test's exceptions (`workspace/drift_tests.rs`). Only
-      the members view's and the pinned list's lines name the relative
-      moves it checks; the space browser's and thread views' moves are
-      the modules' actions, which its test binary does not link, and
-      `event::SelectRow` has none; thread
-      panel rows carry the send-state `Status` (`.row.<k>.send`). View
-      tests: `a_listed_member_is_selected_by_key`
-      (`view_tests/members.rs`),
-      `thread_rows_and_entries_are_selected_by_key`
-      (`view_tests/threads.rs`),
-      `pinned_entries_and_event_rows_are_selected_by_key`
-      (`view_tests/selects.rs`) and the space browser's expansion test
-      (`view_tests/spaces.rs`). The GUI tier (`kyubi-e2e/tests/gui.rs`,
-      `contract_with_view`) runs the contract with the thread panel, the
-      thread list, the space browser, its leave question, the members
-      view, the pinned-events list and the event panel open
-      (`pins_and_the_event_panel` opens it), and on Windows presses a
-      member row through the OS tree (`kyubi-ctl a11y press`). Left:
-      green runs of the view tests, the drift test and the T1b tier
-      (CI). Built 2026-12-13 (M6 task 11B), not yet run: the event
-      panel's `selected` in the automation protocol (20), and its
-      relative moves `event::SelectNextRow`, `SelectPrevRow`,
-      `SelectOldestRow` and `SelectNewestRow`, which its exception line
-      now names
-      (`view_tests::focused::the_keys_move_the_selection_and_page_through_the_watch`).
-
 - [ ] Q88's open half: whether UIA Invoke reaches an `on_click` through
       GPUI's fallback (a synthesized mouse click at the node's centre)
       in a minimized window. Done when a control is invocable in
@@ -782,23 +741,20 @@ What M6 built is under Done. What is left of the rules in
       has built it), a view test shows both values, and the
       description's "not applied yet" sentence is gone.
 
-- [ ] Masked inputs. The verification panel's recovery-key field
-      (2026-12-07) is masked and sets
-      `InputAccessibility::with_value_exposed(false)`, and the contract
-      test (`kyubi-e2e/tests/a11y.rs`) checks that a node labelled
-      "Recovery key" has no value and no text runs; no tier opens the
-      field in a live window yet. Login still takes its password as
-      action arguments, so no password field exists. Done when each such
-      field is masked and unexposed and the contract test has read each
-      one in a live window. Built 2026-12-13 (M6 task 8A), not yet run:
-      the T1b tier's `recovery_key_field` (`kyubi-e2e/tests/gui.rs`)
-      opens account 1's field with `verification::EnterRecoveryKey`,
-      types placeholder text into it, finds one node labelled "Recovery
-      key" in GPUI's tree and holds the tree to the contract (no value,
-      no text runs), on Windows reads no value from the OS tree's
-      `.recovery_entry`, and cancels without submitting. Left: its run
-      in CI, and the login and account-manager fields when they exist
-      (`account_manager::AddPassword` and `Recover` cite this item).
+- [ ] Masked inputs for login and the account manager. Password,
+      passphrase and recovery-key fields are masked and publish no value
+      ([ui-and-keyboard.md, Accessibility](docs/ui-and-keyboard.md#accessibility),
+      "Masked inputs publish no value"). The one such field that exists,
+      the verification panel's recovery-key field, is masked and read in
+      a live window (under Done, "Masked inputs: the verification
+      panel's recovery-key field"). Login still takes its password as
+      action arguments, so no password field exists, and the account
+      manager has no masked field yet; `account_manager::AddPassword`
+      and `Recover` cite this item in the drift test's exceptions
+      (`workspace/drift_tests.rs`). Intended outcome: each such field,
+      once built, masked and unexposed as the recovery-key field is.
+      Done when each is masked and unexposed and the contract test has
+      read each one in a live window.
 
 - [ ] The live-region announcer: a `Status` element with `live` written
       from `write_a11y_info`. Which events are announced, how they are
@@ -1301,8 +1257,6 @@ What M6 built is under Done. What is left of the rules in
   the lookup is the input `typing_step` reads. That is a cost. Keeping
   the last answer would be a decision, with its own rule for when the
   answer is stale, and nothing asks for it. Left:
-  - whether the threaded read receipt of `threads::MarkRead` needs a
-    permit is [Q135](docs/open-questions.md#for-the-user);
   - the gate's answer for the threads module in an event's room did not
     reach the notification task, which passed none to
     `thread_rules_apply`, so the account's answer stood in (NT-13).
@@ -2118,23 +2072,6 @@ What M6 built is under Done. What is left of the rules in
     `kyubi-ui/src/accounts.rs` (the orders 0 and 8 get two colours), run
     by CI. Left: the owner's answer to Q191.
 
-- [ ] Write property sections for the decisions listed in
-      [verification.md](docs/verification.md#decisions-without-a-section-yet),
-      roughly 30 of them. Each needs its owning design document read
-      first, then numbered properties written in its component's
-      section. Written 2026-12-07 and off the list: timeline selection,
-      the `VectorDiff` splices and the back-pagination trigger
-      ([§36](docs/verification.md#36-timeline-list), TL-1 to TL-14;
-      specified, with the selection's proofs open). Written 2026-12-07
-      by the round-3 specifier run and off the list, each specified with
-      proofs open (the three items after this one): mention ranges and
-      the order of `escape` (SL-6 to SL-11), theme contrast (component
-      37, where "account badge shapes" was closed without a
-      specification, since the design has none), and the keymap conflict
-      findings (KT-12 to KT-18); with them nothing of
-      ui-and-keyboard.md's table is left on the list. Done when the list
-      is empty.
-
 - [ ] The Unix startup check of file modes (from "The
       privacy-and-security batch", now under Done).
       `kyubi_core::storage::mode_acceptable` and `mode_refusals` are
@@ -2255,6 +2192,15 @@ What M6 built is under Done. What is left of the rules in
       ("Attachments: what is left"). Done when both are specified and
       verified in `kyubi-core` with their ledger entries, and
       `kyubi-media`'s re-encode takes size and format from them alone.
+
+      Where it stands (2026-12-14, M6 task 18A): both decisions are
+      specified (AT-20 to AT-23, and AT-32 for the format since D85),
+      proved, and tested by neither Verus role (`kyubi-media`'s
+      `tests/reencode.rs`, whose four tests passed in both `test` jobs of
+      master's CI run 49284749689, c685aa7f). Only `kyubi-media`'s call
+      of the three functions is left, held on
+      [Q305](docs/open-questions.md#for-the-user) and
+      [Q306](docs/open-questions.md#for-the-user), as below.
 
       Specified on 2026-12-12 by the verus-specifier (M6 task 2B) and
       proved the same day by the verus-prover (M6 task 3A), not yet
@@ -4029,25 +3975,6 @@ What is left:
       event a later batch brings back. Done when a core function answers
       both, with meaningful `ensures`, and `timeline_list.rs` calls it.
 
-- [ ] A custom event end to end: a T0 test that sends an unknown
-      message-like type through `MatrixMockServer`, sees it admitted by
-      the actor's filter and drawn by a test module's renderer, then
-      with the module's flag off drawn by the fallback. The pieces are
-      tested apart (`kyubi-matrix` `tests/filter.rs`, `kyubi-ui`
-      `features::tests`). *Written, 2026-12-13 (M6 task 12A), not yet
-      run locally (CI runs it):* `features::tests`'
-      `a_custom_event_reaches_its_renderer_and_then_the_fallback` syncs
-      a note of the test module's type (`org.example.kyubi_test.note`,
-      compiled into `kyubi-ui`'s test binary only, so no default names a
-      kyubi type on the wire, D23) through `MatrixMockServer` into a
-      live timeline built under `filter::compose` with the claim set of
-      the modules the gate resolves, flag on and off, converts the items
-      with `rows::row`, and draws the rows in a window: the module's
-      renderer with the flag on, the fallback from `body` with it off.
-      The timeline is built in the test as the actor builds one, not
-      through `Command::OpenTimeline`, since no actor-over-mock-server
-      harness exists. Done when the T0 test passes.
-
 - [ ] The rest of the module UI. *Built, 2026-12-13 (M6 task 11A),
       tested by tests CI runs and not yet run locally:* the settings
       editor's "Experimental" group and its "takes effect at the
@@ -4494,8 +4421,6 @@ What is left:
       none for a new row while the window is inactive and one on its
       activation; and the other account's own permit when its panel is
       focused. Run by CI only. Typing notices are not driven by it.
-    - `threads::MarkRead` stays as it is, without a permit, until
-      [Q135](docs/open-questions.md#for-the-user) is answered.
   - Not planned for the first release (the owner, 2026-12-06): the room
     list's badge with thread counts (TH-6, TH-7). Since 2026-12-13
     `RoomEntry` carries the room's own counts, and a room entry's label
@@ -4836,9 +4761,12 @@ What is left:
     `archive`, where the seeder gave it power level 50, and sends a
     message; in account 1's timeline `space p p` on that row pins it
     through the module's binding, the row says `pinned`, and the list
-    `space o p` shows lists it beside the seeded pinned message. Not run
-    here; CI's `gui-linux` and `gui-windows` jobs are its first run.
-    Done when a CI run passes it.
+    `space o p` shows holds it beside the seeded pinned message. Tested
+    in CI: the step runs in
+    `gui::two_accounts_send_read_and_pool_keys_in_their_own_panels`,
+    which the `gui-linux` and `gui-windows` jobs passed in run
+    49109140818 (recorded with the event panel's half in the item above)
+    and in master's run 49284749689 (c685aa7f, 2026-12-14).
   - A pin made just after the account starts, before the room
     subscription's first response, could read a pinned list the store
     kept from an earlier session and overwrite a newer one. Built
@@ -5239,10 +5167,13 @@ What is left:
         run by both rounds: a room event handler on the account's client
         (`OwnEchoes`, the aggregator's own channel) waits for the
         account's five responses to come back by its sync and checks
-        that each carries its transaction. Not run here; CI's `real`
-        tier is its first run. Done when a CI run passes it. A server
-        that does not send it still leaves a note whose report was
-        missed until the room's polls are dropped;
+        that each carries its transaction. Tested in CI: run 49284749689
+        (master at c685aa7f, 2026-12-14), the `e2e` job's `real` tier
+        passed `polls::a_poll_is_tallied_voted_on_and_ended` and
+        `polls::an_encrypted_poll_is_tallied_voted_on_and_ended`, whose
+        round ends with that wait. A server that does not send it still
+        leaves a note whose report was missed until the room's polls are
+        dropped;
 
     - a T1a check of two toggles in quick succession against tuwunel:
       built 2026-12-07 (M6 R9-B) in `kyubi-e2e`'s `polls::round`, run by
@@ -6652,6 +6583,136 @@ choices as `D`-records.
       lock teardown, and opaque SQLite files on disk.
 
 ## Done
+
+- [x] Masked inputs: the verification panel's recovery-key field. The
+      verification panel's recovery-key field (2026-12-07) is masked and
+      sets `InputAccessibility::with_value_exposed(false)`, and the
+      contract test (`kyubi-e2e/tests/a11y.rs`) checks that a node
+      labelled "Recovery key" has no value and no text runs; no tier
+      opens the field in a live window yet. Done when each such field is
+      masked and unexposed and the contract test has read each one in a
+      live window. Built 2026-12-13 (M6 task 8A), not yet run: the T1b
+      tier's `recovery_key_field` (`kyubi-e2e/tests/gui.rs`) opens
+      account 1's field with `verification::EnterRecoveryKey`, types
+      placeholder text into it, finds one node labelled "Recovery key"
+      in GPUI's tree and holds the tree to the contract (no value, no
+      text runs), on Windows reads no value from the OS tree's
+      `.recovery_entry`, and cancels without submitting.
+
+      Done 2026-12-14 (M6 task 18A), for the one masked field that
+      exists: in master's CI run 49284749689 (c685aa7f) the `gui-linux`
+      and `gui-windows` jobs passed
+      `gui::two_accounts_send_read_and_pool_keys_in_their_own_panels`,
+      which runs `recovery_key_field` on every run. The invite dialog's
+      user ID field (`workspace/invites.rs`) publishes no value too, but
+      is not masked: an identifier is not a secret. The login and
+      account-manager fields, which do not exist yet, are the open item
+      "Masked inputs for login and the account manager".
+
+- [x] Accessibility Click handlers on the other elements with a selected
+      state: member list items, pinned-list entries, the space browser's
+      rows and leave list, thread panel rows, thread list entries and
+      event panel rows; and a send-state `Status` on thread panel rows.
+      Each needs an absolute select action like `timeline::SelectRow`.
+      None of these views is open when the contract test runs, so its
+      selected-state rule does not reach them yet. Done when each has a
+      handler and the GUI tier runs the contract check with each view
+      open.
+
+      Built 2026-12-13 (M6 task 8A), not yet run: every one has its
+      handler (`a11y::select_handler`) and an absolute select with no
+      default binding, `members::Select`, `timeline::SelectPinned`,
+      `space_browser::Select` and `SelectLeaveRoom`, `thread::SelectRow`,
+      `thread_list::Select` and `event::SelectRow`, each with its line in
+      the drift test's exceptions (`workspace/drift_tests.rs`). Only
+      the members view's and the pinned list's lines name the relative
+      moves it checks; the space browser's and thread views' moves are
+      the modules' actions, which its test binary does not link, and
+      `event::SelectRow` has none; thread
+      panel rows carry the send-state `Status` (`.row.<k>.send`). View
+      tests: `a_listed_member_is_selected_by_key`
+      (`view_tests/members.rs`),
+      `thread_rows_and_entries_are_selected_by_key`
+      (`view_tests/threads.rs`),
+      `pinned_entries_and_event_rows_are_selected_by_key`
+      (`view_tests/selects.rs`) and the space browser's expansion test
+      (`view_tests/spaces.rs`). The GUI tier (`kyubi-e2e/tests/gui.rs`,
+      `contract_with_view`) runs the contract with the thread panel, the
+      thread list, the space browser, its leave question, the members
+      view, the pinned-events list and the event panel open
+      (`pins_and_the_event_panel` opens it), and on Windows presses a
+      member row through the OS tree (`kyubi-ctl a11y press`). Built
+      2026-12-13 (M6 task 11B), not yet run: the event panel's `selected` in the automation protocol (20), and its
+      relative moves `event::SelectNextRow`, `SelectPrevRow`,
+      `SelectOldestRow` and `SelectNewestRow`, which its exception line
+      now names
+      (`view_tests::focused::the_keys_move_the_selection_and_page_through_the_watch`).
+
+      Done 2026-12-14 (M6 task 18A): in master's CI run 49284749689
+      (c685aa7f), both `test` jobs (ubuntu-26.04 and windows-2025)
+      passed `kyubi-ui`'s view tests `a_listed_member_is_selected_by_key`,
+      `thread_rows_and_entries_are_selected_by_key`,
+      `pinned_entries_and_event_rows_are_selected_by_key`,
+      `a_subspace_shown_in_place_draws_its_rows_one_level_deeper` (the
+      space browser's, which dispatches `space_browser::Select` and
+      `SelectLeaveRoom`) and
+      `focused::the_keys_move_the_selection_and_page_through_the_watch`,
+      and the drift test
+      `every_kyubi_action_is_documented_buildable_and_reachable`; the
+      `gui-linux` and `gui-windows` jobs passed
+      `gui::two_accounts_send_read_and_pool_keys_in_their_own_panels`,
+      which runs `contract_with_view` with each of the seven views open
+      on every run, and on Windows `pressing_a_member_selects_it`. No
+      test reads the thread rows' send-state `Status` (`.row.<k>.send`)
+      by name; the done condition does not ask for one.
+
+- [x] Write property sections for the decisions listed in
+      [verification.md](docs/verification.md#decisions-without-a-section-yet),
+      roughly 30 of them. Each needs its owning design document read
+      first, then numbered properties written in its component's
+      section. Written 2026-12-07 and off the list: timeline selection,
+      the `VectorDiff` splices and the back-pagination trigger
+      ([§36](docs/verification.md#36-timeline-list), TL-1 to TL-14;
+      specified, with the selection's proofs open). Written 2026-12-07
+      by the round-3 specifier run and off the list, each specified with
+      proofs open: mention ranges and the order of `escape` (SL-6 to
+      SL-11), theme contrast (component 37, where "account badge shapes"
+      was closed without a specification, since the design has none),
+      and the keymap conflict findings (KT-12 to KT-18); with them
+      nothing of ui-and-keyboard.md's table is left on the list. Done
+      when the list is empty.
+
+      Done 2026-12-14 (M6 task 18A), read at c685aa7f: the list gives
+      "none" for each of its three source documents
+      (accounts-and-crypto.md, privacy-and-security.md and
+      features-and-mscs.md, each since 2026-12-07), and its closing
+      paragraph says nothing of ui-and-keyboard.md's table is on it since
+      2026-12-07. The latest decisions to land, AT-20 to AT-23 and AT-32,
+      went into component 17 on 2026-12-12 and 2026-12-13.
+
+- [x] A custom event end to end: a T0 test that sends an unknown
+      message-like type through `MatrixMockServer`, sees it admitted by
+      the actor's filter and drawn by a test module's renderer, then
+      with the module's flag off drawn by the fallback. The pieces are
+      tested apart (`kyubi-matrix` `tests/filter.rs`, `kyubi-ui`
+      `features::tests`). *Written, 2026-12-13 (M6 task 12A), not yet
+      run locally (CI runs it):* `features::tests`'
+      `a_custom_event_reaches_its_renderer_and_then_the_fallback` syncs
+      a note of the test module's type (`org.example.kyubi_test.note`,
+      compiled into `kyubi-ui`'s test binary only, so no default names a
+      kyubi type on the wire, D23) through `MatrixMockServer` into a
+      live timeline built under `filter::compose` with the claim set of
+      the modules the gate resolves, flag on and off, converts the items
+      with `rows::row`, and draws the rows in a window: the module's
+      renderer with the flag on, the fallback from `body` with it off.
+      The timeline is built in the test as the actor builds one, not
+      through `Command::OpenTimeline`, since no actor-over-mock-server
+      harness exists. Done when the T0 test passes.
+
+      Done 2026-12-14 (M6 task 18A): master's CI run 49284749689
+      (c685aa7f) passed
+      `features::tests::a_custom_event_reaches_its_renderer_and_then_the_fallback`
+      in both `test` jobs (ubuntu-26.04 and windows-2025).
 
 - [x] The release-artifact check's local run (from "The automation
       endpoint and `kyubi-ctl`", now under Done). `just release-check`
