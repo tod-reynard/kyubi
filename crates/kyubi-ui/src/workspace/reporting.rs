@@ -33,7 +33,7 @@ use gpui_base::input::{Input, InputAccessibility, InputState};
 use kyubi_feature_api::host::{HostError, HostRequest};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::reporting::{ReportCommand, ReportError, Subject, report_reply};
-use kyubi_matrix::account::rows::RoomKey;
+use kyubi_matrix::account::rows::{RoomKey, RowKey};
 
 use super::Workspace;
 use super::row_actions::Act;
@@ -72,6 +72,25 @@ pub(super) struct ReportDialog {
 #[derive(Default)]
 pub(super) struct ReportsUi {
     dialogs: HashMap<u64, ReportDialog>,
+}
+
+impl ReportsUi {
+    /// Moves the dialogs that report a row of (`account`, `room`), or its
+    /// sender, to the row that now stands for its event, where `carried`
+    /// names one (by the old key, the new): a timeline built again gives
+    /// its rows new keys.
+    pub(super) fn carry(&mut self, account: usize, room: RoomKey, carried: &HashMap<u64, u64>) {
+        for dialog in self.dialogs.values_mut() {
+            if dialog.account != account || dialog.room != room {
+                continue;
+            }
+            if let Subject::Event(row) | Subject::Sender(row) = &mut dialog.subject
+                && let Some(to) = carried.get(&row.0)
+            {
+                *row = RowKey(*to);
+            }
+        }
+    }
 }
 
 /// What the dialog says it reports, and to whom.

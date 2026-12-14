@@ -241,7 +241,7 @@ pub(super) fn added_rows(
     event: &AccountEvent,
     held: impl Fn(RoomKey) -> Option<usize>,
 ) -> Option<(RoomKey, Vec<TimelineRow>)> {
-    let AccountEvent::Timeline { room, diffs } = event else {
+    let AccountEvent::Timeline { room, diffs, .. } = event else {
         return None;
     };
     let kinds: Vec<DiffKind> = diffs.iter().map(diff_kind).collect();

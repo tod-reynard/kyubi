@@ -12,8 +12,9 @@
 //! is open. The panel's context is its own, interned for (account, room,
 //! row). It shows the row as the account's mirror of the room's timeline
 //! holds it, and once the mirror no longer holds the row (the room's last
-//! timeline panel closed, or a rebuild gave its rows new keys) the source
-//! it took when it opened. `timeline::CopySource` (`g c`, or the panel's
+//! timeline panel closed, or a rebuilt timeline has no row for its event)
+//! the source it took when it opened. A rebuild gives the rows new keys,
+//! and the panel moves to the row that stands for its event (`carry`). `timeline::CopySource` (`g c`, or the panel's
 //! button) copies it, from the source panel or, on a timeline panel, the
 //! selected row's.
 //!
@@ -66,6 +67,21 @@ impl SourceUi {
         self.contexts
             .get(&context)
             .map(|s| PanelKind::Source(s.account, s.room, context))
+    }
+
+    /// Moves the source panels that show a row of (`account`, `room`) to
+    /// the row that now stands for its event, where `carried` names one
+    /// (by the old key, the new): a timeline built again gives its rows new
+    /// keys. A panel whose row has none keeps the source it took.
+    pub(super) fn carry(&mut self, account: usize, room: RoomKey, carried: &HashMap<u64, u64>) {
+        for shown in self.contexts.values_mut() {
+            if shown.account == account
+                && shown.room == room
+                && let Some(to) = carried.get(&shown.row.0)
+            {
+                shown.row = RowKey(*to);
+            }
+        }
     }
 
     /// Drops what the source panels of a removed account took: they then

@@ -232,7 +232,7 @@ impl Account {
                     diff.apply(&mut self.rooms);
                 }
             }
-            AccountEvent::Timeline { room, diffs } => {
+            AccountEvent::Timeline { room, diffs, .. } => {
                 let rows = self.rows.entry(room).or_default();
                 for diff in diffs {
                     diff.apply(rows);

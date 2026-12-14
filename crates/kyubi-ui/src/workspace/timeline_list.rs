@@ -30,6 +30,20 @@
 //! - after a scroll event: its `visible_range.start` becomes the panel's
 //!   first row on screen, and the watch is stepped once.
 //!
+//! A timeline built again (for a new claim set, D55) gives its rows new
+//! keys, and the actor sends with each batch the pairs of keys whose rows
+//! stand for one event (`Keys::carry`). Before the core is asked about such
+//! a batch, what the panels hold by a key (the selection, the reply target,
+//! a waiting confirmation or send, the revealed spoilers and the source
+//! panels' rows) moves to the new key, and the keys the list held before
+//! are read through the same pairs, so the core compares the selection in
+//! one set of keys. A batch that replaces the list (EF-10) drops its scroll
+//! position; a list that did not follow its tail is put back at the row that
+//! stood at the top of its view, by key, and as far into it. When the new
+//! rows hold no row for that event the list is left at its end: where it
+//! should stand then is not decided yet (TODO.md, "A timeline rebuilt for a
+//! new claim set keeps its place").
+//!
 //! Never after an answer to a request for older rows, which would ask
 //! again at once after a failure, and never on a frame. One watch serves
 //! all the panels of a timeline, so one request is outstanding for it at a
@@ -41,7 +55,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
-use gpui::{Context, FollowMode, ListAlignment, ListState, px};
+use gpui::{Context, FollowMode, ListAlignment, ListOffset, ListState, Pixels, px};
 use kyubi_core::timeline_list::{
     ListCall, ListRow, Move, PageOutcome, PageSeen, PageWatch, Selected, move_selection,
     selection_after, selection_place,
@@ -50,6 +64,7 @@ use kyubi_matrix::account::actor::{Command, PageAnswer, page_reply};
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 
 use super::row_actions::{Dispatched, modules_or_none, row_kind};
+use super::send_as::PendingSend;
 use super::{PanelId, PanelKind, Workspace};
 use crate::accounts::TimelineBatch;
 
@@ -95,6 +110,44 @@ impl TimelineLists {
     /// The list of `panel`, if it is a timeline panel that was drawn.
     pub(super) fn list(&self, panel: u64) -> Option<&ListState> {
         self.panels.get(&panel).map(|p| &p.list)
+    }
+
+    /// Where `panel`'s list stands, for a batch that replaces its rows: the
+    /// key of the row at the top of its view, read from `before` (the keys
+    /// the list held), and how far into that row. None when the list
+    /// follows its tail or stands at its end, which the batch keeps.
+    fn anchor(&self, panel: u64, before: &[u64]) -> Option<(u64, Pixels)> {
+        let list = self.list(panel)?;
+        if list.is_following_tail() {
+            return None;
+        }
+        let top = list.logical_scroll_top();
+        before
+            .get(top.item_ix)
+            .map(|key| (*key, top.offset_in_item))
+    }
+
+    /// Puts `panel`'s list back where `anchor` says it stood, at the row of
+    /// `rows` with its key (as `carried` moved it), which pauses following
+    /// the tail. A key no row holds leaves the list where it is.
+    fn restore(
+        &self,
+        panel: u64,
+        anchor: (u64, Pixels),
+        rows: &[ListRow],
+        carried: &HashMap<u64, u64>,
+    ) {
+        let (key, offset_in_item) = anchor;
+        let key = carried.get(&key).copied().unwrap_or(key);
+        let (Some(list), Some(item_ix)) =
+            (self.list(panel), rows.iter().position(|r| r.key == key))
+        else {
+            return;
+        };
+        list.scroll_to(ListOffset {
+            item_ix,
+            offset_in_item,
+        });
     }
 
     /// Whether `panel` draws its newest row, read from its list: it follows
@@ -231,6 +284,16 @@ impl Workspace {
         }
         let changed = batch.calls.iter().any(|c| *c != ListCall::Nothing);
         let panels = self.panels_of(account, room);
+        // A batch that replaces the list drops each list's scroll position:
+        // where each stood is read first.
+        let anchors: Vec<(u64, (u64, Pixels))> = if batch.replaced {
+            panels
+                .iter()
+                .filter_map(|p| Some((*p, self.lists.anchor(*p, &batch.before)?)))
+                .collect()
+        } else {
+            Vec::new()
+        };
         for panel in &panels {
             if let Some(shown) = self.lists.panels.get_mut(panel) {
                 for call in &batch.calls {
@@ -246,19 +309,74 @@ impl Workspace {
         {
             watch.borrow_mut().replaced();
         }
+        self.carry_keys(account, room, &batch.carried);
+        let before: Vec<u64> = batch
+            .before
+            .iter()
+            .map(|k| batch.carried.get(k).copied().unwrap_or(*k))
+            .collect();
         let rows = self.list_rows(account, room, cx);
+        for (panel, anchor) in anchors {
+            self.lists.restore(panel, anchor, &rows, &batch.carried);
+        }
         for panel in panels {
             let selected = self
                 .timeline_ui
                 .get(&panel)
                 .and_then(|u| u.selected)
                 .map(|k| k.0);
-            let to = selection_after(&batch.before, &rows, selected);
+            let to = selection_after(&before, &rows, selected);
             self.settle_selection(panel, &rows, to, false);
             if changed {
                 self.step_paging(panel, account, room, to.map(|s| s.place), cx);
             }
         }
+    }
+
+    /// Moves what the panels that show (`account`, `room`) hold by a row's
+    /// key to the key `carried` names for it (by the old key, the new), and
+    /// the source panels' rows with them. A key `carried` does not name is
+    /// kept, as a removed row's key is after any batch.
+    fn carry_keys(&mut self, account: usize, room: RoomKey, carried: &HashMap<u64, u64>) {
+        if carried.is_empty() {
+            return;
+        }
+        let moved = |key: &mut RowKey| {
+            if let Some(to) = carried.get(&key.0) {
+                *key = RowKey(*to);
+            }
+        };
+        for panel in self.panels_of(account, room) {
+            let Some(ui) = self.timeline_ui.get_mut(&panel) else {
+                continue;
+            };
+            if let Some(key) = ui.selected.as_mut() {
+                moved(key);
+            }
+            if let Some((key, ..)) = ui.reply_to.as_mut() {
+                moved(key);
+            }
+            if let Some(pending) = ui.confirm.as_mut() {
+                moved(&mut pending.row);
+            }
+            if let Some(
+                PendingSend::Text {
+                    reply: Some((key, ..)),
+                    ..
+                }
+                | PendingSend::React { row: key, .. },
+            ) = ui.send_confirm.as_mut()
+            {
+                moved(key);
+            }
+            ui.spoilers = ui
+                .spoilers
+                .drain()
+                .map(|key| carried.get(&key.0).map_or(key, |to| RowKey(*to)))
+                .collect();
+        }
+        self.source.carry(account, room, carried);
+        self.reports.carry(account, room, carried);
     }
 
     /// A gate or a setting may have changed what the rows of `account`'s

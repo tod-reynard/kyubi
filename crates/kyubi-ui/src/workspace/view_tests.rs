@@ -1737,6 +1737,10 @@ mod features;
 /// (`view_tests/selects.rs`).
 mod selects;
 
+/// A timeline built again keeps its place, and hint mode reads the focused
+/// panel's alphabet (`view_tests/rebuild.rs`).
+mod rebuild;
+
 /// A feature module the slash-command test registers, which no build
 /// links: `/probe <n>` dispatches `kyubi_probe::Probe`, whose handler
 /// records where it ran and what the view host says of the panel's place.
@@ -2445,7 +2449,7 @@ fn feed(
         let batch = ws
             .accounts
             .get_mut(0)
-            .map(|m| m.apply_timeline(RoomKey(1), diffs));
+            .map(|m| m.apply_timeline(RoomKey(1), diffs, &[]));
         if let Some(batch) = batch {
             ws.timeline_batch(0, RoomKey(1), &batch, cx);
         }

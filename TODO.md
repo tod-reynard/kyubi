@@ -1072,14 +1072,31 @@ What M6 built is under Done. What is left of the rules in
     message (their bounds are inside one text element), navigator
     entries, reactions, link chips, buttons and the composer;
   - an "open in a split" variant for `hint::StartSplit`, which now runs
-    the plain action, since no target has one yet;
-  - which view pairs support a filter link: `link::ToggleFilter` asks
-    the core with `FilterPair::Unsupported`, so it only removes a link;
-  - hint mode reads the window's profile, not the focused panel's, for
-    `keyboard.hint_alphabet`.
+    the plain action, since neither a tab group nor a row has one. It
+    comes with the targets above that open (navigator entries, links),
+    which wait on the reading order of hint rows
+    ([Q263](docs/open-questions.md#for-the-user); M6 plan, 2026-12-13);
+  - which view pairs support a filter link: no pair of the views built
+    yet. Read 2026-12-13 (M6 task 14B): the design's pairs have an
+    account list drive a room list, a thread list or the notifications
+    ([ui-and-keyboard.md](docs/ui-and-keyboard.md#navigation-panels-and-links)).
+    No account list, room list or notifications view is built (the
+    navigator took the room list's place and needs no filter link, D38,
+    D59), the thread list is bound to one account, which the core
+    refuses under `ByAccount`, and no view reads a filter link. So
+    `link::ToggleFilter` still asks with `FilterPair::Unsupported` and
+    only removes a link, until such a pair exists.
 
-  Done when the T1b test has run green and the targets above are
-  labelled.
+  *Built, 2026-12-13 (M6 task 14B), tested by a view test CI runs and
+  not yet run locally:* `keyboard.hint_alphabet` is read in the profile
+  of the account the focused panel is bound to (D37), or in the window's
+  for a panel bound to none (`view_tests/rebuild.rs`,
+  `hint_labels_use_the_focused_panel_s_profile`). The T1b test
+  `hint_mode` ran green in CI on 2026-12-13: master 2d93ece5, run
+  49169513615, jobs gui-linux and gui-windows, inside
+  `two_accounts_send_read_and_pool_keys_in_their_own_panels`.
+
+  Done when the targets above are labelled, with their split variants.
 
 - [ ] Review what the M6 F5a run wrote where the design was silent
       (2026-12-05). Each is in the code and proposed in its document:
@@ -3597,6 +3614,41 @@ What M6 built is under Done. What is left of the rules in
       green on Windows at least 20 times in a row with the failure
       explained.
 
+- [ ] The MSC4268 history tests wait 60 s for a decryption a to-device
+      message can hold up (2026-12-13). CI run 49177882196
+      (`ci/t14b-rebuild`, commit f6e831f1), first attempt: the `e2e` job
+      (151283526662) failed
+      `e2ee::msc4268_failed_share_offers_retry_and_invite_without_history`
+      at "the retried invite's history to decrypt", after its whole
+      `STEP` (60 s); the rerun of the failed jobs (attempt 2, job
+      151290045605) passed it in 24.1 s. The change under test carries
+      rows' keys across a rebuilt timeline and leaves the rows and diffs
+      the test reads unchanged. Likely cause, read from matrix-sdk
+      0.20.0's source and not traced: the invitee imports the history's
+      keys on joining only if the inviter's `m.room_key_bundle`
+      to-device message has already come (`Client::finish_join_room`);
+      otherwise `BundleReceiverTask` imports them when it comes
+      (`encryption/tasks.rs`), and to-device events come with sliding
+      sync's long poll, the delay `TO_DEVICE_STEP` (150 s) allows for
+      elsewhere. Both MSC4268 tests in `kyubi-e2e/tests/e2ee.rs` wait
+      only `STEP` for the history after the join. Done when those waits
+      take `TO_DEVICE_STEP` with that reason (or a traced run shows
+      another cause, fixed), and the test has passed repeated `e2e`
+      jobs.
+
+- [ ] `gui::two_accounts_send_read_and_pool_keys_in_their_own_panels`
+      failed once on Windows at "vault removed from team" (2026-12-13).
+      In the same run 49177882196, first attempt, the `gui-windows` job
+      (151283526926) timed out after the step's 60 s; its last snapshot
+      shows the space browser's edit closed and its list paged to the
+      end with `vault` still a child. The rerun of the failed job
+      (151290045863) passed. Whether the remove failed or the browser's
+      reload read a hierarchy from before the removal is not known: the
+      snapshot does not carry the status line. The change under test
+      touches no space path. Done when the cause is found and fixed, or
+      the step has passed 20 Windows runs in a row with the failure
+      explained.
+
 ## Feature modules
 
 The module path is built (2026-12-03): `kyubi-feature-api` (trait, gate,
@@ -3650,6 +3702,85 @@ What is left:
       kept by key may then stand off screen. Done when the selected
       event is still selected after such a rebuild and the panel's other
       row references follow it, with tests.
+
+      *Built, 2026-12-13 (M6 task 14B), tested by tests CI runs and not
+      yet run locally:* for each live-timeline row of an event, the
+      actor's forwarding task asks the account's key interner which key
+      the event's row had before (`Keys::carry`), and sends the pairs
+      with the batch (`AccountEvent::Timeline`'s `carried`). The interner
+      pairs by event, whatever made the key change: a rebuild, an SDK
+      reset within one timeline, or a closed timeline opened again.
+      Before the core is asked about the batch, each panel of the
+      timeline moves its selection, reply target, waiting confirmation
+      and send and revealed spoilers to the new keys, and so do a source
+      panel's row (which then reads the live row again rather than the
+      source it took) and an open report dialog's row (`timeline_list.rs`,
+      `source.rs`, `reporting.rs`). `selection_after` reads the old
+      list's keys through the same pairs. A batch that replaces the list
+      (EF-10) on a panel scrolled away from its tail puts the list back
+      at the row of the event that stood at the top of its view, as far
+      into it; a list that followed its tail keeps following. Tests:
+      `view_tests/rebuild.rs` and `Keys::carry`'s unit test in `rows.rs`.
+      They model a rebuild whose first batch holds every row of the old
+      timeline, and a reset that sends a timeline's rows again under the
+      same keys; what the actor's first batch after a rebuild holds is
+      not known (Q47, below).
+
+      As built, when that first batch lacks an event (the rebuilt
+      timeline may start with fewer rows, and its first-screen fill adds
+      more in later batches): a selected event moves by TL-9 to the
+      nearest row of the old list that the new rows hold, another event,
+      and does not come back when its own row arrives; a list whose top
+      event is missing is left at its end; the reply target, a waiting
+      confirmation or send, the spoilers, a source panel's row and a
+      report dialog's row keep their old keys and move when their
+      event's row arrives with its pair. Before this change the
+      selection lapsed (TL-10). What is left:
+      - Q47's measurement, not run, and no test build was attempted:
+        `just quick` builds no test, and the task's brief kept builds to
+        it while the disk the M6 agents share was short. To measure:
+        over `MatrixMockServer`, a room of some hundreds of events
+        paginated back in a live timeline, then that timeline dropped
+        and one built with another filter, as the actor does; count the
+        rows the new timeline starts with and the `/messages` requests
+        its first-screen fill makes. Read from the source, not measured:
+        matrix-sdk 0.20.0 shrinks a room's event cache to its last chunk
+        once the cache has no subscriber
+        (`event_cache/caches/room/state.rs`,
+        `auto_shrink_if_no_subscribers`, read 2026-12-13), and the actor
+        drops the old timeline before it builds the new one, so the
+        rebuilt timeline may start with the last chunk only.
+      - a feature module's send held for its confirmation
+        (`PendingSend::Module`) keeps its row inside the module's
+        closure, which the shell cannot move; after a rebuild it names
+        the old row.
+      - where the list stands and what is selected when an event is
+        missing from the rebuilt rows: the item for the verus-specifier
+        below.
+
+- [ ] Where a timeline panel's list stands, and what it selects, after a
+      batch that replaces its rows, for the verus-specifier (found
+      2026-12-13, M6 task 14B). A batch that replaces the list (EF-10)
+      drops its scroll position, and after a rebuild the first batch may
+      lack events the old rows held, which later batches bring (the
+      first-screen fill). Today the shell decides the placement itself
+      over plain data: it reads whether the list followed its tail and
+      the key at the top of its view, and puts the list back at the row
+      with that key (through the actor's pairs) when the new rows hold
+      one, and otherwise leaves it at its end. The selection is the
+      core's `selection_after` over the old keys read through the pairs,
+      so a selected event not yet arrived moves to a neighbour for good.
+      Wanted: one core function that owns the whole placement, the case
+      found by key and the tail test included. Inputs: the keys the list
+      held, read through the pairs; the rows after the batch
+      (`ListRow`); the key at the top of the view and the offset into
+      it; whether the list followed its tail; the selected key. Readings
+      to choose between for an event not yet arrived (none built): wait
+      for it (and until when: the fill's end, a user move), the nearest
+      row that stood after it and is left, else before, as TL-9 does,
+      the selected row, or the end; and the same for a selection whose
+      event a later batch brings back. Done when a core function answers
+      both, with meaningful `ensures`, and `timeline_list.rs` calls it.
 
 - [ ] A custom event end to end: a T0 test that sends an unknown
       message-like type through `MatrixMockServer`, sees it admitted by

@@ -26,7 +26,7 @@ use kyubi_core::key_pool::{PoolResult, RowStanding, row_standing};
 use matrix_sdk::QueueWedgeError;
 use matrix_sdk::ruma::events::room::message::{MessageFormat, MessageType};
 use matrix_sdk::ruma::serde::Raw;
-use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId, RoomId, UserId};
+use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId};
 use matrix_sdk_ui::room_list_service::RoomListItem;
 use matrix_sdk_ui::spaces::SpaceRoom;
 use matrix_sdk_ui::timeline::{
@@ -592,6 +592,9 @@ struct KeysInner {
     /// Per room: a timeline item's unique ID is unique within its
     /// timeline only (matrix-sdk-ui numbers each timeline's items from 0).
     rows: HashMap<(RoomKey, u64, String), RowKey>,
+    /// Per room: the key of the row that last stood for an event in the
+    /// room's live timeline ([`Keys::carry`]).
+    live: HashMap<(RoomKey, OwnedEventId), RowKey>,
     next: u64,
 }
 
@@ -650,6 +653,22 @@ impl Keys {
         let key = RowKey(inner.fresh());
         inner.rows.insert(id, key);
         key
+    }
+
+    /// Records that `key` is the row of `event` in `room`'s live timeline,
+    /// and returns the key of the row that stood for the event there
+    /// before, when that was another: a timeline built again numbers its
+    /// items anew, so its rows get new keys, and the UI moves what it held
+    /// by the old ones to the new. Only the live timeline's forwarding task calls
+    /// it, so a thread's, an event panel's or the pinned list's rows,
+    /// whose keys are of their own generations, never stand for one. A
+    /// lookup, not a decision.
+    pub(crate) fn carry(&self, room: RoomKey, event: &EventId, key: RowKey) -> Option<RowKey> {
+        let mut inner = self.inner.lock().unwrap();
+        inner
+            .live
+            .insert((room, event.to_owned()), key)
+            .filter(|earlier| *earlier != key)
     }
 }
 
@@ -879,5 +898,35 @@ pub fn row(
         thread: None,
         pinned: false,
         time: Some(u64::from(event.timestamp().0)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use matrix_sdk::ruma::owned_event_id;
+
+    use super::{Keys, RoomKey};
+
+    /// A rebuilt timeline's row of an event gets a new key, and `carry`
+    /// names the key the event's row had before, once; the same key again,
+    /// another room's row and another event name none.
+    #[test]
+    fn carry_names_the_key_an_event_s_row_had_before() {
+        let keys = Keys::default();
+        let event = owned_event_id!("$one:example.org");
+        let other = owned_event_id!("$two:example.org");
+        let (room, elsewhere) = (RoomKey(1), RoomKey(2));
+        let first = keys.row(room, 0, "item-0");
+        let rebuilt = keys.row(room, 1, "item-0");
+        assert_ne!(
+            first, rebuilt,
+            "a new generation's item has a key of its own"
+        );
+        assert_eq!(keys.carry(room, &event, first), None, "first sight");
+        assert_eq!(keys.carry(room, &event, first), None, "the same row again");
+        assert_eq!(keys.carry(room, &event, rebuilt), Some(first), "rebuilt");
+        assert_eq!(keys.carry(room, &event, rebuilt), None, "once");
+        assert_eq!(keys.carry(elsewhere, &event, first), None, "another room");
+        assert_eq!(keys.carry(room, &other, first), None, "another event");
     }
 }

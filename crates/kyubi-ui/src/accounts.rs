@@ -25,7 +25,7 @@ use gpui::{Action, actions};
 use kyubi_core::timeline_list::{ListCall, ListDiff, list_call};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, Tab, diff_kind};
 use kyubi_matrix::account::manager::Manager;
-use kyubi_matrix::account::rows::{RoomEntry, RoomKey, SpaceTab, TimelineRow};
+use kyubi_matrix::account::rows::{RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow};
 use kyubi_matrix::storage::AcctId;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -342,8 +342,12 @@ impl AccountModel {
                 }
                 self.tab_rooms_for = Some(tab);
             }
-            AccountEvent::Timeline { room, diffs } => {
-                let _batch = self.apply_timeline(room, diffs);
+            AccountEvent::Timeline {
+                room,
+                diffs,
+                carried,
+            } => {
+                let _batch = self.apply_timeline(room, diffs, &carried);
             }
             // The workspace hands the verifications and the device, recovery
             // and backup states to the account's verification panel before
@@ -385,11 +389,14 @@ impl AccountModel {
     /// nothing: the mirror is then out of step with the actor's list, which
     /// the caller reports and mends by opening the timeline again. The
     /// answer carries the calls for the lists of the panels that show the
-    /// timeline (`workspace/timeline_list.rs`).
+    /// timeline (`workspace/timeline_list.rs`), and the pairs of keys the
+    /// actor sent with the batch: (an earlier row's key, the key of the row
+    /// that now stands for its event).
     pub fn apply_timeline(
         &mut self,
         room: RoomKey,
         diffs: Vec<VectorDiff<TimelineRow>>,
+        carried: &[(RowKey, RowKey)],
     ) -> TimelineBatch {
         let rows = self.timelines.entry(room).or_default();
         let before = rows.iter().map(|r| r.key.0).collect();
@@ -415,6 +422,7 @@ impl AccountModel {
             // Whether the applied diffs replaced the list is the core's
             // (EF-10).
             replaced: kyubi_core::timeline::refills_first_screen(&kinds),
+            carried: carried.iter().map(|(from, to)| (from.0, to.0)).collect(),
         }
     }
 
@@ -441,6 +449,10 @@ pub struct TimelineBatch {
     /// Whether the applied diffs replaced the whole list
     /// (`refills_first_screen`, EF-10).
     pub replaced: bool,
+    /// The keys the batch's rows took over, by the keys the rows that stood
+    /// for the same events had before: a timeline built again gives its
+    /// rows new keys.
+    pub carried: HashMap<u64, u64>,
 }
 
 /// A diff of a timeline's rows as the core reads it: its variant, with the

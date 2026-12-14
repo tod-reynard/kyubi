@@ -14001,8 +14001,12 @@ panel now follows each reading.
    until `j` or `k` is pressed. Whether a panel that loses its selection
    takes the newest row by itself is
    [Q157](open-questions.md#for-the-user). Keeping the place across a
-   list that is cleared or built again needs the rows' events, not their
-   keys, and is TODO.md's item on a rebuilt timeline.
+   list built again needs the rows' events, not their keys: since
+   2026-12-13 the shell passes as `before` the old keys read through the
+   actor's pairs of keys of one event, so a selected event the new rows
+   hold stays selected and one they lack moves by TL-9 (TODO.md's item
+   on a rebuilt timeline). A cleared list, and a reset without pairs,
+   still leave no selection.
 7. Two rows of one key: the first on which the selection may rest is the
    selected one. The actor interns a key for each of the SDK's unique
    ids, so a mirror holds no key twice.
