@@ -23548,3 +23548,959 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     argument.
   - The specifiers' plans were read only after the pass's own mutants
     for all components were written, and its own were run first.
+
+### 2026-12-14, The second independent mutation pass (D84), not verified
+
+- **Component and properties**: no component of its own and no proof.
+  This is the second pass that [D84](architecture.md#decision-records)
+  asks for, over the properties specified or changed since the first
+  pass and now on `master`, LT-53 to LT-55 (component 1) and KS-42
+  (component 3), and over the planned mutants that the first pass left
+  (its entry of 2026-12-13, and the item in [TODO.md](../TODO.md)): of
+  KT-19, AT-29, LT-47 to LT-50, LR-9, NT-21 to NT-24, DN-9 to DN-13,
+  TL-15 and TL-18, and the five it ran in a narrower form. Between the
+  first pass's tree (`e709191e`) and this one's (`4c642926`) no other
+  file of `kyubi-core` changed but `fmt.rs`, `layout.rs` and
+  `layout/arena.rs`, for LT-53 to LT-55; in the other crates that hold
+  verified code only tests and one function outside `verus!`
+  (`kyubi-settings`' `store.rs`) changed, and nothing under `tor/`. Not
+  AT-30 and AT-31, which are not on `master`. Nothing was attempted to
+  prove, so the outcome word is "not verified"; what the pass found is
+  under *Mutants*: of 151 mutants, 146 are rejected, one survived the
+  whole gate, three more are refused by Verus without any frozen
+  statement being false of them, and one planned mutant is, by an
+  argument, the rule itself in every well-formed arrangement (Verus gave
+  no verdict on it in two runs).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2` at the effort the harness set
+  for the session (10; the brief names none), in Claude Code, as a
+  delegated T3 Code child task. It is neither the specifier nor the
+  prover of any of these components. For LT-53 to LT-55 and KS-42 it
+  read the design documents, the property sections of verification.md,
+  the spec functions, the contracts and the exec bodies, through a
+  filter that leaves out the bodies of proof functions and `proof`
+  blocks, and wrote its own mutants before it read their *Mutants*
+  fields. Two things it saw before that, against the rule: a `git diff`
+  it searched printed the proof body of `lemma_live_count` in
+  `layout/arena.rs`, a helper on slot counts and no statement of these
+  properties; and its first search of this ledger for the components'
+  names printed the first words of four lines of the plan for LT-53 to
+  LT-55 (planned (7), (15), (16) on `left_out`, and (21) on
+  `renumber_node`), so its own misreadings "a start panel that carries a
+  preview mark is left out too" and "a mark's panel is not renumbered"
+  may not be independent of the plan. From then on, while it wrote the
+  planned mutants and judged the results, it read the files whole,
+  proofs included. The harness's advisor tool (a stronger reviewer model
+  that reads the transcript) was consulted on the plan, on how a
+  rejection is counted and on the findings. No other model worked on it.
+
+- **Size**: no exec line and no proof line changed. 151 mutants have a
+  result: 27 misreadings and 53 slips of the pass's own, and 31
+  misreadings and 40 slips from the specifiers' plans that are not among
+  its own. Of them 32 are the first pass's leftovers (16 misreadings, 16
+  slips).
+
+- **Effort**: one agent session, continued after its context was
+  summarized, from 03:38 to 07:45 UTC on 2026-12-14 by the shell's
+  clock. The mutants ran on three copies of the tree at `4c642926`
+  (`git archive`), each with its own `target`; the commit that holds
+  this entry stands on a later `master`, between which and `4c642926` no
+  file of `kyubi-core` differs. A copy's gate without a mutant: 3987
+  verified, 0 errors, 10.7 minutes with the build of `vstd`. 36 runs of
+  the whole gate with `--no-cheating` (526 minutes together, 6.0 to 23.8
+  minutes each) and 3 focused runs (32 minutes together), from the runs'
+  own start and end times; two or three ran at once for most of the
+  session, which is why a gate run took up to 23.8 minutes against the
+  6.4 of the first. Runs that count for nothing: two gate runs that the
+  harness stopped with their chains at its two-hour limit (their copies
+  were restored from the pristine copy and both were run again), and a
+  focused run that was the first build in a fresh `target` and did not
+  build (`E0462`, 9.6 minutes; run again after a gate run had built
+  there). One result was taken a second time in a run of its own (the
+  survivor), and one a second time with a higher resource limit
+  (*Mutants*, planned (16)).
+
+- **Exec bugs a failed proof exposed**: none. The pass runs no proof of
+  the code as committed but the gate above.
+
+- **Second statements**: not this entry's to give. What the pass shows
+  about them is under *Mutants*: for each misreading, the statement that
+  rejected it. Of the 58 misreadings, 28 failed the statement of a
+  public lemma, 3 more failed a clause of an exec contract that does not
+  name the changed spec function, and 22 failed only in proof steps or
+  private helpers and are rejected by an argument: the line names an
+  input on which a frozen statement is false under the mutant. Verus did
+  not report that statement itself, because it checks each function
+  against the others' statements and the error falls in the helper. That
+  is an argument, not a run. The other 5 are the findings below.
+
+- **Mutants**: 151 run. 146 rejected. Findings, which go to the
+  verus-specifier (the pass changed no spec and no proof):
+
+  1. LT-53, a survivor: "a dock the previews emptied keeps its
+     visibility". The whole gate accepts it. That an emptied dock is
+     saved hidden is stated in `saved_visibility` and nowhere else.
+  2. LT-53, refused by Verus with no frozen statement false: "a start
+     panel that carries a preview mark is left out too". "Which is not a
+     start panel" is stated in `left_out` and nowhere else; every second
+     statement reads `left_out`.
+  3. LT-53, refused by Verus with no frozen statement false: "the
+     previews leave highest `PanelId` first". The order is stated in
+     `leaves_out` and nowhere else.
+  4. LT-54, refused by Verus with no frozen statement false, and the
+     weakest of the three: "a description may list a link twice". "It
+     lists no link twice" is a clause of `describes` that no lemma and
+     no other contract reads.
+  5. LT-53, planned (16), is no mutant, by an argument and not by a run:
+     under WF-12 it is the rule. Verus gave no verdict in two runs, the
+     second with `--rlimit 40`: the proof of the public
+     `lemma_lt53_what_a_save_leaves_out` exceeds the resource limit
+     under it, and no clause fails. The plan's expectation that
+     `kept_facts` and `no_previews ==> unzoomed` reject it cannot be
+     met; the plan needs another misreading of `left_out`, not the
+     specification another statement.
+  6. Not a finding about a statement, for the prover's side: five
+     private proofs of `layout/describe.rs` (`lemma_ex_history`,
+     `lemma_ex_swapped_facts`, `lemma_ex_tabs`, `lemma_ex_weights`,
+     `lemma_renumber_acyclic`) exceed the resource limit in 23 of the 29
+     runs that change that file, the run of body clones among them (the
+     first four), where no spec function and no statement differs. They
+     pass in the gate as committed. So does
+     `lemma_lt53_what_a_save_leaves_out`, which exceeds the limit under
+     the definition of finding 5, one argued to be the same in every
+     well-formed arrangement. The first four are the helpers of the
+     negative cases of `lemma_lt54_renumbering_in_values`, so in this
+     pass that lemma rejected nothing by a run: its statement is never
+     what fails.
+
+  A slip is a change to an exec body alone. A misreading is one wrong
+  idea applied to the exec body and to the spec function it names, with
+  every lemma statement and every other `ensures` left alone; "the spec
+  function alone" marks one that has no body of its own to change. "Own"
+  is the pass's, written from the design before the plans were read;
+  "planned" is the specifier's, from its entry's *Mutants* field,
+  numbered as there. After each result stand the functions in which
+  Verus reported an error and the kind of each (Verus reports at most a
+  few errors in a function, so a clause not named may fail too);
+  resource-limit errors are left out of the lists, for the reason in
+  finding 6, and so are errors inside a helper that was written for a
+  mutant. A slip counts as rejected on an error inside the function it
+  changes. A misreading counts as rejected only on a failed statement of
+  a public lemma or a failed clause of an exec contract that does not
+  name the changed spec function; where neither failed, the line gives
+  the argument or says that there is none.
+
+  - KS-42:
+    - a fetch that found nothing closes the session for the run
+      (misreading, own, and planned (17)): rejected at
+      `lemma_ks42_cases` (postcondition),
+      `lemma_ks42_one_fetch_at_a_time_and_again_only_at_a_new_row`
+      (postcondition), `row_seen` (postcondition). The failed statement:
+      that of `lemma_ks42_cases`,
+      `lemma_ks42_one_fetch_at_a_time_and_again_only_at_a_new_row`; and
+      the contract of `row_seen`, at
+      `self is NotInBackup || self is NoBackup || self is Failed || self is Unasked ==> ( ...`.
+    - a failed fetch is tried again at a later sight of the same row
+      (misreading, own): rejected at
+      `lemma_ks42_a_row_fetches_at_most_once` (postcondition),
+      `lemma_ks42_cases` (postcondition),
+      `lemma_ks42_one_fetch_at_a_time_and_again_only_at_a_new_row`
+      (postcondition), `row_seen` (postcondition). The failed statement:
+      that of `lemma_ks42_a_row_fetches_at_most_once`,
+      `lemma_ks42_cases`,
+      `lemma_ks42_one_fetch_at_a_time_and_again_only_at_a_new_row`; and
+      the contract of `row_seen`, at `!first_sight ==> !step.fetch`.
+    - a key returned leaves the session open (misreading, own, and
+      planned (18)): rejected at `lemma_ks42_cases` (postcondition),
+      `lemma_ks42_one_fetch_at_a_time_and_again_only_at_a_new_row`
+      (postcondition), `row_seen` (postcondition). The failed statement:
+      that of `lemma_ks42_cases`,
+      `lemma_ks42_one_fetch_at_a_time_and_again_only_at_a_new_row`; and
+      the contract of `row_seen`, at
+      `self is InFlight || self is KeyReturned ==> !step.fetch`.
+    - every undecryptable row fetches, whatever the reason (misreading,
+      own, and planned (22)): rejected at `lemma_ks42_cases`
+      (postcondition), `row_seen` (postcondition). The failed statement:
+      that of `lemma_ks42_cases`; and the contract of `row_seen`, at
+      `reason is SenderNotTrusted || reason is Other ==> !step.fetch`.
+    - a fetch that sent nothing (`NoBackup`) closes the session
+      (misreading, own): rejected at `lemma_ks42_cases` (postcondition),
+      `lemma_ks42_one_fetch_at_a_time_and_again_only_at_a_new_row`
+      (postcondition), `row_seen` (postcondition). The failed statement:
+      that of `lemma_ks42_cases`,
+      `lemma_ks42_one_fetch_at_a_time_and_again_only_at_a_new_row`; and
+      the contract of `row_seen`, at
+      `self is NotInBackup || self is NoBackup || self is Failed || self is Unasked ==> ( ...`.
+    - an answer is recorded whatever the record was (misreading, own):
+      rejected at `answered` (postcondition), `lemma_ks42_cases`
+      (postcondition),
+      `lemma_ks42_one_fetch_at_a_time_and_again_only_at_a_new_row`
+      (postcondition). The failed statement: that of `lemma_ks42_cases`,
+      `lemma_ks42_one_fetch_at_a_time_and_again_only_at_a_new_row`; and
+      the contract of `answered`, at
+      `!(self is InFlight) ==> after == self`.
+    - a failed fetch leaves the session `Unasked` (misreading, own):
+      rejected at `answered` (postcondition), `lemma_ks42_cases`
+      (postcondition). The failed statement: that of `lemma_ks42_cases`;
+      and the contract of `answered`, at
+      `self is InFlight && outcome is Failed ==> after is Failed`.
+    - only a missing session fetches, not an unknown index (misreading,
+      own): rejected at `lemma_ks42_cases` (postcondition), `row_seen`
+      (postcondition). The failed statement: that of `lemma_ks42_cases`.
+    - the account's own row fetches whatever the plan (misreading, own):
+      rejected at `lemma_ks42_cases` (postcondition),
+      `lemma_ks42_one_fetch_at_a_time_and_again_only_at_a_new_row`
+      (postcondition), `row_seen` (postcondition). The failed statement:
+      that of `lemma_ks42_cases`,
+      `lemma_ks42_one_fetch_at_a_time_and_again_only_at_a_new_row`.
+    - the record is not marked in flight when a fetch goes out
+      (misreading, own): rejected at `lemma_ks42_cases` (postcondition),
+      `lemma_ks42_one_fetch_at_a_time_and_again_only_at_a_new_row`
+      (postcondition), `row_seen` (postcondition). The failed statement:
+      that of `lemma_ks42_cases`,
+      `lemma_ks42_one_fetch_at_a_time_and_again_only_at_a_new_row`.
+    - the rule is by row alone and the record is not read (misreading,
+      planned (19)): rejected at `lemma_ks42_cases` (postcondition),
+      `lemma_ks42_one_fetch_at_a_time_and_again_only_at_a_new_row`
+      (postcondition), `row_seen` (postcondition). The failed statement:
+      that of `lemma_ks42_cases`,
+      `lemma_ks42_one_fetch_at_a_time_and_again_only_at_a_new_row`.
+    - the rule is by session alone and a row may fetch at every sight
+      (misreading, planned (20)): rejected at
+      `lemma_ks42_a_row_fetches_at_most_once` (postcondition),
+      `lemma_ks42_cases` (postcondition), `row_seen` (postcondition).
+      The failed statement: that of
+      `lemma_ks42_a_row_fetches_at_most_once`, `lemma_ks42_cases`.
+    - a pooled attempt may fetch after the account's own fetch found
+      nothing (misreading, planned (21)): rejected at `lemma_ks42_cases`
+      (postcondition),
+      `lemma_ks42_one_fetch_at_a_time_and_again_only_at_a_new_row`
+      (postcondition), `row_seen` (postcondition). The failed statement:
+      that of `lemma_ks42_cases`,
+      `lemma_ks42_one_fetch_at_a_time_and_again_only_at_a_new_row`.
+    - an outcome told to a record not in flight starts it over
+      (misreading, planned (23)): rejected at `answered`
+      (postcondition), `lemma_ks42_cases` (postcondition),
+      `lemma_ks42_one_fetch_at_a_time_and_again_only_at_a_new_row`
+      (postcondition). The failed statement: that of `lemma_ks42_cases`,
+      `lemma_ks42_one_fetch_at_a_time_and_again_only_at_a_new_row`; and
+      the contract of `answered`, at
+      `!(self is InFlight) ==> after == self`.
+    - the plan of `once` fetches again once a fetch has gone out
+      (misreading, planned (24)): rejected at `lemma_ks42_cases`
+      (postcondition),
+      `lemma_ks42_one_fetch_at_a_time_and_again_only_at_a_new_row`
+      (postcondition), `row_seen` (postcondition). The failed statement:
+      that of `lemma_ks42_cases`,
+      `lemma_ks42_one_fetch_at_a_time_and_again_only_at_a_new_row`; and
+      the contract of `row_seen`, at
+      `step.fetch ==> spec_fetch_allowed(plan, cause)`.
+    - `row_seen` takes the session as open after `KeyReturned` (slip,
+      own, and planned (6)): rejected at `row_seen` (postcondition).
+    - `row_seen` takes the session as closed after `Failed` (slip, own):
+      rejected at `row_seen` (postcondition).
+    - `row_seen` answers a fetch and leaves the record as it was (slip,
+      own, and planned (10)): rejected at `row_seen` (postcondition).
+    - `row_seen` does not read `first_sight` (slip, own, and planned
+      (4)): rejected at `row_seen` (postcondition).
+    - `row_seen` has `||` for `&&` between the reason and the first
+      sight (slip, own): rejected at `row_seen` (postcondition).
+    - `answered` exchanges `NotInBackup` and `NoBackup` (slip, own):
+      rejected at `answered` (postcondition).
+    - `answered` overwrites a `KeyReturned` record with the outcome
+      (slip, own): rejected at `answered` (postcondition).
+    - `unasked` answers `NotInBackup` (slip, own): rejected at `unasked`
+      (postcondition).
+    - `row_seen` without a fetch answers the record `Unasked` (slip,
+      own): rejected at `row_seen` (postcondition).
+    - `answered` leaves the record `InFlight` after a failed fetch
+      (slip, own): rejected at `answered` (postcondition).
+    - `row_seen` never fetches (slip, planned (1)): rejected at
+      `row_seen` (postcondition).
+    - `row_seen` always fetches (slip, planned (2)): rejected at
+      `row_seen` (postcondition).
+    - `row_seen` answers `backup_fetch_allowed(plan, cause)` and reads
+      nothing else (slip, planned (3)): rejected at `row_seen`
+      (postcondition).
+    - `row_seen` fetches while a fetch is in flight (slip, planned (5)):
+      rejected at `row_seen` (postcondition).
+    - `row_seen` does not fetch after `NotInBackup` (slip, planned (7)):
+      rejected at `row_seen` (postcondition).
+    - `row_seen` does not fetch after `Failed` or `NoBackup` (slip,
+      planned (8)): rejected at `row_seen` (postcondition).
+    - `row_seen` fetches for `SenderNotTrusted` (slip, planned (9)):
+      rejected at `row_seen` (postcondition).
+    - `row_seen` marks the record `InFlight` without a fetch (slip,
+      planned (11)): rejected at `row_seen` (postcondition).
+    - `row_seen` refuses a pooled attempt and resets the record to
+      `Unasked` (slip, planned (12)): rejected at `row_seen`
+      (postcondition).
+    - `answered` leaves the record as it was (slip, planned (13)):
+      rejected at `answered` (postcondition).
+    - `answered` records the outcome whatever the record (slip, planned
+      (14)): rejected at `answered` (postcondition).
+    - `answered` records `Failed` as `NotInBackup` (slip, planned (15)):
+      rejected at `answered` (postcondition).
+    - `answered` records `NotInBackup` as `Failed` (slip, planned (15),
+      the reverse): rejected at `answered` (postcondition).
+    - `answered` records `NoBackup` as `Unasked` (slip, planned (16)):
+      rejected at `answered` (postcondition).
+  - LT-53:
+    - a start panel that carries a preview mark is left out too
+      (misreading, own): **not accepted by Verus, and no frozen
+      statement is false of it: a finding**. Errors at
+      `lemma_close_cannot_fail` (postcondition) only. The helper states
+      that the close of a victim cannot fail, and under the mutant its
+      proof no longer goes through, because `close_err` lets `close`
+      refuse the centre's last start panel. But no frozen statement
+      tells the mutant from the rule. `mark_ok` (WF-12) lets a start
+      panel carry a preview mark (it is what `shape_only` leaves of a
+      blanked preview). For a workspace whose centre holds such a start
+      panel beside another panel, the mutant closes it and the rule
+      keeps it, and every statement that could tell reads `left_out`:
+      `leaves_out`, `kept_facts`, `centre_left_out`, `region_kept` and
+      `lemma_lt53_what_a_save_leaves_out`. The one statement that does
+      not, `no_previews(w.now) ==> ...unzoomed...`, is silent as soon as
+      a panel carries a preview mark. So "which is not a start panel"
+      (LT-53) is stated once, in `left_out`. For the verus-specifier.
+    - a thread mark is kept whether or not its timeline is saved
+      (misreading, own): errors at `lemma_saved_from_wf` (assertion),
+      none of them the statement of a public lemma or a literal clause.
+      Rejected by an argument, not by a run: a thread panel that is no
+      preview, whose timeline is a preview: the timeline is left out and
+      the thread panel is saved with a mark that names no panel, so the
+      saved arrangement breaks `mark_ok` and `s.wf()`, the first clause
+      of `lemma_lt53_what_a_save_leaves_out`, is false.
+    - a start panel's preview mark is saved (misreading, the spec
+      function alone, own): errors at
+      `lemma_lt53_what_a_save_leaves_out` (assertion),
+      `lemma_saved_from_wf` (assertion), `save_marks` (assertion), none
+      of them the statement of a public lemma or a literal clause.
+      Rejected by an argument, not by a run: the assertion that failed
+      in `lemma_lt53_what_a_save_leaves_out` is the proof of its clause
+      `s.info.contains_key(q) ==> !is_preview_mark(s.info[q].opened_by)`,
+      which is false of a start panel that carries a preview mark: the
+      mutant saves it with the mark. `save_marks` fails because the
+      body, which the mutant leaves alone, still drops the mark.
+    - a dock the previews emptied keeps its visibility (misreading,
+      own): **survived**. The whole gate accepted it in a run of its
+      own: 3987 verified, 0 errors, with `--no-cheating`; in its first
+      run, shared with a misreading of `key_pool.rs`, no error fell
+      outside `key_pool.rs`. No frozen statement says that a dock the
+      previews emptied is saved hidden but `saved_visibility` itself:
+      `lemma_lt53_what_a_save_leaves_out` says nothing of
+      `dock_visibility`, `describe`'s clauses read the saved arrangement
+      only through `saved`, and well-formedness lets a dock without a
+      tree be shown. The planned slip (5), the same change to the body
+      alone, is rejected at `saved_vis`, so the body is held to the spec
+      function and the spec function to nothing. For the
+      verus-specifier.
+    - a hidden dock that focus fell into stays hidden (misreading, own):
+      errors at `lemma_saved_from_wf` (assertion), none of them the
+      statement of a public lemma or a literal clause. Rejected by an
+      argument, not by a run: a hidden dock that holds a panel, and
+      focus in a preview of the centre whose close lands focus in that
+      dock: the mutant saves focus in a hidden dock, which `focus_wf`
+      forbids, so `s.wf()`, the first clause of
+      `lemma_lt53_what_a_save_leaves_out`, is false.
+    - the zoom is saved (misreading, own, and planned (19)): rejected at
+      `describe` (assertion), `lemma_lt53_what_a_save_leaves_out`
+      (postcondition), `lemma_saved_from_agree` (postcondition),
+      `save_docks` (postcondition). The failed statement: that of
+      `lemma_lt53_what_a_save_leaves_out`.
+    - the previews leave highest `PanelId` first (misreading, own;
+      planned (3) as a misreading): **not accepted by Verus, and no
+      frozen statement is false of it: a finding**. Errors at
+      `lemma_lt53_the_saved_arrangement_is_one` (precondition),
+      `previews` (postcondition) only: the mutant's own body against its
+      own reading, and a proof step of the lemma (the precondition of a
+      private helper on ascending lists), not its statement. With the
+      order turned in `leaves_out` there is still one list of victims,
+      so `s1 == s2` in `lemma_lt53_the_saved_arrangement_is_one` still
+      holds, and no other statement names the order: "lowest `PanelId`
+      first" (LT-53) is stated once, in `leaves_out`. The order shows:
+      in a centre of two tab groups that hold one preview each, the
+      second close replaces the centre's last panel by a start panel in
+      that panel's group (`close_post`), so lowest first keeps the group
+      of the higher preview and highest first the group of the lower
+      one, with its collapsed flag and the links that name it. The
+      planned slip (3), the same change to the body alone, is rejected
+      at `previews`. For the verus-specifier.
+    - every marked panel that is no start panel is left out, thread
+      panels too (misreading, own): errors at
+      `lemma_lt53_what_a_save_leaves_out` (assertion), none of them the
+      statement of a public lemma or a literal clause. Rejected by an
+      argument, not by a run: a workspace with a thread panel and no
+      preview: `no_previews(w.now)` holds, the mutant leaves the thread
+      panel out, and `no_previews(w.now) ==> s == unzoomed(w.now)`, the
+      last clause of `lemma_lt53_what_a_save_leaves_out`, is false; so
+      is `describe`'s literal clause on `no_previews`. The assertion
+      that failed is a proof step of that lemma.
+    - the focus history after a preview leaves is as `close` leaves it,
+      the focused group not put first (misreading, own): errors at
+      `close_victims` (precondition), `lemma_traces_agree` (assertion),
+      none of them the statement of a public lemma or a literal clause.
+      Rejected by an argument, not by a run: the mutant takes the clause
+      on `history_step` out of `saves_in_order`, and `close`'s own
+      statement is silent on the history when a group goes: for a
+      preview alone in a tab group beside two others, arrangements with
+      different focus histories are both `saved`, and `s1 == s2` in
+      `lemma_lt53_the_saved_arrangement_is_one` is false. The helper
+      that failed is that lemma's.
+    - `left_out` reads "a panel whose opener is a navigation panel" and
+      not the `Preview` mark (misreading, planned (16)): **not rejected
+      by any statement, and no input can tell it from the rule**. The
+      one error of its run is a resource limit in the proof of
+      `lemma_lt53_what_a_save_leaves_out`, and of a second run of its
+      own with `--rlimit 40` too (3986 verified, 1 error, both times);
+      no clause failed, so Verus neither accepted it nor named a
+      statement it breaks, and what follows is an argument, not a run.
+      `mark_ok` (WF-12) gives a `Preview` mark a navigation panel as its
+      opener and a `Thread` mark a timeline, so in a well-formed
+      arrangement "the opener is a navigation panel" and "the mark is
+      `Preview`" are the same panels, and the mutant's `left_out` is the
+      rule's. The plan expected `kept_facts` and
+      `no_previews ==> unzoomed` to reject it; they cannot. Not a
+      weakness of the specification: the planned mutant is equivalent
+      under WF-12. Reported to the verus-specifier with the survivor.
+    - a removed group's split is re-normalized as `prune` does
+      (misreading, planned (17)): errors at `close_victims`
+      (postcondition, precondition), `lemma_lt53_what_a_save_leaves_out`
+      (precondition), `lemma_traces_agree` (assertion), none of them the
+      statement of a public lemma or a literal clause. Rejected by an
+      argument, not by a run: a split of four groups with weights 1000,
+      1000, 1000 and 7000 whose last group holds one preview: the three
+      weights left have equal remainders, `normalized` lets the one unit
+      over go to any of them, so three arrangements are `saved` and
+      `s1 == s2` in `lemma_lt53_the_saved_arrangement_is_one` is false.
+      The errors in `close_victims` are the mutant's own body against
+      its own reading.
+    - `saved_from` keeps the marks of the arrangement the closes left
+      (misreading, planned (18)): rejected at
+      `lemma_lt53_what_a_save_leaves_out` (postcondition, assertion),
+      `lemma_saved_from_agree` (assertion), `lemma_saved_from_wf`
+      (assertion). The failed statement: that of
+      `lemma_lt53_what_a_save_leaves_out`.
+    - the victims are in any order (misreading, planned (20)): errors at
+      `lemma_lt53_the_saved_arrangement_is_one` (precondition),
+      `previews` (invariant), none of them the statement of a public
+      lemma or a literal clause. Rejected by an argument, not by a run:
+      a centre of two tab groups that hold one preview each: closed in
+      either order, the start panel that replaces the centre's last
+      panel stands in the group of the preview closed last
+      (`close_post`), so two arrangements are `saved` and `s1 == s2` in
+      `lemma_lt53_the_saved_arrangement_is_one` is false. The step that
+      failed in the lemma is the one that makes the two lists of victims
+      one.
+    - `describe` writes the arrangement as it is and leaves no preview
+      out (slip, own, and planned (1)): rejected at `describe`
+      (precondition, assertion).
+    - `describe` does not call `save_marks` (slip, own): rejected at
+      `describe` (assertion).
+    - `describe` does not call `save_docks` (slip, own): rejected at
+      `describe` (assertion).
+    - `describe` drops a preview's mark and keeps the panel as a tab
+      (slip, planned (2)): rejected at `describe` (precondition,
+      assertion).
+    - `previews` does not read the start role (slip, own, and planned
+      (6)): rejected at `previews` (invariant).
+    - `previews` answers highest `PanelId` first (slip, planned (3)):
+      rejected at `previews` (postcondition).
+    - `insert_ascending` has `>` for `<` (slip, own): rejected at
+      `insert_ascending` (invariant, precondition).
+    - `close_victims` starts at the second victim (slip, own): rejected
+      at `close_victims` (invariant).
+    - `close_victims` advances the panel counter at every close (slip,
+      own): rejected at `close_victims` (overflow, invariant).
+    - `close_victims` does not put the focus history back (slip, own):
+      rejected at `close_victims` (precondition).
+    - `save_marks` keeps a mark that is not a thread mark as it is
+      (slip, own): rejected at `save_marks` (assertion).
+    - `save_marks` keeps the thread mark of a panel whose timeline was a
+      preview (slip, planned (4)): rejected at `save_marks` (assertion).
+    - `saved_vis` exchanges `Hidden` and `Shown` for an emptied dock
+      (slip, own): rejected at `saved_vis` (postcondition).
+    - `saved_vis` does not read the region focus is in (slip, own):
+      rejected at `saved_vis` (postcondition).
+    - `saved_vis` leaves a dock that the previews emptied shown (slip,
+      planned (5)): rejected at `saved_vis` (postcondition).
+    - `save_docks` exchanges the visibility of the left and the right
+      dock (slip, own): rejected at `save_docks` (assertion).
+    - `save_docks` does not clear the zoom (slip, own): rejected at
+      `save_docks` (postcondition).
+  - LT-54:
+    - the focus history is not written, the loader's default will do
+      (misreading, own): rejected at `describe` (assertion),
+      `lemma_lt54_a_description_loads_to_what_was_saved`
+      (postcondition). The failed statement: that of
+      `lemma_lt54_a_description_loads_to_what_was_saved`.
+    - a description may list a link twice (misreading, own): **not
+      accepted by Verus, and no frozen statement is false of it: a
+      finding**. Errors at `write_links` (precondition) only: the
+      precondition of a private lemma inside the mutant's own body,
+      which serves the prover's own contract of that helper
+      (`out@.no_duplicates()`), no frozen one. "It lists no link twice"
+      (LT-54) is stated once, as a clause of `describes`, and no lemma
+      and no other contract reads it: the loader and
+      `lemma_lt54_a_description_loads_to_what_was_saved` take the links
+      as a set. `desc_wf` asks nothing of it either: `described` reads
+      the links of a description as a set. A weaker finding than the two
+      of LT-53, and how far it shows in a file is not established here:
+      a body that never looks for a duplicate writes one only if the own
+      list of the arena repeats a link (`Arena::links` promises the set,
+      not a list without repeats) or two links share a description
+      (table indices are one per node and per panel, by the private
+      lemmas of the prover; an inference, not a statement). For the
+      verus-specifier.
+    - the active tab is not part of sameness (misreading, own): errors
+      at `lemma_ex_reordered` (assertion), `lemma_node_model`
+      (postcondition), `lemma_renumber_back` (assertion), `write_node`
+      (postcondition), none of them the statement of a public lemma or a
+      literal clause. Rejected by an argument, not by a run: an
+      arrangement with a group whose active tab is its second: the
+      mutant's `renumber` gives active tab 0, so the arrangement
+      renumbered and renumbered back is not the one it came from, and
+      `renumber(renumber(e, k), turned(k)) == e` in
+      `lemma_lt54_a_renumbering_goes_back` is false. `write_node` is the
+      mutant's own body.
+    - whether a group is collapsed is not part of sameness (misreading,
+      own): errors at `lemma_node_model` (postcondition),
+      `lemma_renumber_node` (postcondition), `write_node`
+      (postcondition), none of them the statement of a public lemma or a
+      literal clause. Rejected by an argument, not by a run: an
+      arrangement with a collapsed group: the mutant's `renumber` gives
+      it as not collapsed, and
+      `renumber(renumber(e, k), turned(k)) == e` in
+      `lemma_lt54_a_renumbering_goes_back` is false. `write_node` is the
+      mutant's own body.
+    - the focus history's order is turned (misreading, own; half of
+      planned (22)): errors at `lemma_ex_reordered` (assertion),
+      `lemma_renumber_focus` (postcondition), `lemma_written_rest`
+      (assertion), `write_mru` (invariant), none of them the statement
+      of a public lemma or a literal clause. Rejected by an argument,
+      not by a run: an arrangement whose focus history holds two groups:
+      the mutant's `renumber` puts the focused group last, `focus_wf`
+      asks `mru[0] == focus`, so `renumber(e, k).wf()`, the first clause
+      of `lemma_lt54_a_renumbering_goes_back`, is false.
+    - only target links are kept (misreading, own): errors at
+      `lemma_renumber_back` (assertion), `lemma_written_links`
+      (assertion), `write_links` (assertion), none of them the statement
+      of a public lemma or a literal clause. Rejected by an argument,
+      not by a run: an arrangement with one filter link: the mutant's
+      `renumber` drops it, so the arrangement renumbered and renumbered
+      back is not the one it came from, and the second clause of
+      `lemma_lt54_a_renumbering_goes_back` is false.
+    - a mark's panel is not renumbered (misreading, the spec function
+      alone, own): errors at `lemma_panel_model` (postcondition),
+      `lemma_renumber_panels` (assertion), none of them the statement of
+      a public lemma or a literal clause. Rejected by an argument, not
+      by a run: a thread panel whose timeline the renumbering sends to
+      another `PanelId`: the mutant's mark still names the old ID, which
+      no panel of the renumbered arrangement has, so `mark_ok` fails and
+      `renumber(e, k).wf()` in `lemma_lt54_a_renumbering_goes_back` is
+      false.
+    - `renumbers` asks only the nodes to stay apart (misreading, the
+      spec function alone, own): errors at `lemma_ex_back`
+      (postcondition), `lemma_renumber_back` (assertion),
+      `lemma_renumber_panel` (postcondition), `lemma_renumber_panels`
+      (assertion), `lemma_renumber_tree` (assertion), none of them the
+      statement of a public lemma or a literal clause. Rejected by an
+      argument, not by a run: a renumbering that sends two panels to one
+      `PanelId`, which the mutant's `renumbers` allows: the renumbered
+      arrangement holds one of them, so renumbering back cannot give the
+      arrangement it came from and the second clause of
+      `lemma_lt54_a_renumbering_goes_back` is false.
+    - `renumber_node` leaves the tabs' panels unrenumbered (misreading,
+      the spec function alone, planned (21)): errors at
+      `lemma_ex_reordered` (assertion), `lemma_node_model`
+      (postcondition), `lemma_renumber_panels` (assertion),
+      `lemma_renumber_tree` (assertion), none of them the statement of a
+      public lemma or a literal clause. Rejected by an argument, not by
+      a run: a renumbering that moves a panel: the group's tabs still
+      name the old `PanelId`, which no panel of the renumbered
+      arrangement has, so `renumber(e, k).wf()` in
+      `lemma_lt54_a_renumbering_goes_back` is false. The values lemma
+      the plan names did not fail in its statement: its cases are proved
+      by private helpers, one of which failed.
+    - `renumber` drops the links (misreading, planned (22)): errors at
+      `lemma_ex_reordered` (assertion), `lemma_renumber_back`
+      (assertion), `lemma_written_links` (assertion), `write_links`
+      (assertion), none of them the statement of a public lemma or a
+      literal clause. Rejected by an argument, not by a run: an
+      arrangement with one link: the mutant's `renumber` drops it, so
+      the arrangement renumbered and renumbered back is not the one it
+      came from, and `renumber(renumber(e, k), turned(k)) == e` in
+      `lemma_lt54_a_renumbering_goes_back` is false. `write_links` is
+      the mutant's own body; the lemmas that failed are private.
+    - `renumber` lets facts move between panels (misreading, the spec
+      function alone, planned (23)): errors at
+      `lemma_described_facts_kept` (assertion), `lemma_ex_link`
+      (postcondition, precondition), `lemma_ex_swapped_facts`
+      (precondition, assertion), `lemma_ex_tabs` (precondition,
+      assertion), none of them the statement of a public lemma or a
+      literal clause. Rejected by an argument, not by a run: the example
+      of `lemma_lt54_renumbering_in_values` and the same with the facts
+      of two panels exchanged: with the facts forgotten the two are the
+      same up to a renumbering, so the lemma's last clause,
+      `!same_up_to_renumbering(described(example(x, y, ..)), described(example(y, x, ..)))`,
+      is false, as the plan says. Verus reported the private helpers
+      that prove the lemma's cases, not its statement.
+    - `renumbers` asks nothing (misreading, the spec function alone,
+      planned (24)): errors at `lemma_ex_back` (postcondition),
+      `lemma_renumber_back` (assertion), `lemma_renumber_focus`
+      (assertion), `lemma_renumber_link_ok` (assertion),
+      `lemma_renumber_node` (postcondition), `lemma_renumber_panel`
+      (postcondition), `lemma_renumber_panels` (assertion),
+      `lemma_renumber_tree` (assertion), none of them the statement of a
+      public lemma or a literal clause. Rejected by an argument, not by
+      a run: a renumbering that sends two nodes to one `NodeId`:
+      `renumber(renumber(e, k), turned(k)) == e` in
+      `lemma_lt54_a_renumbering_goes_back` is false, as the plan says.
+      The lemma's proof is in private helpers, which failed.
+    - `describes` takes the description's side renumbered by any
+      function (misreading, the spec function alone, planned (25)):
+      rejected at `describe` (assertion), `lemma_described_facts_kept`
+      (precondition, assertion),
+      `lemma_lt54_a_description_loads_to_what_was_saved`
+      (postcondition). The failed statement: that of
+      `lemma_lt54_a_description_loads_to_what_was_saved`.
+    - `describe` answers `Exhausted` one panel early (slip, own):
+      rejected at `describe` (postcondition).
+    - `describe` answers `Exhausted` only when there is a preview (LT-54
+      has no spec function for the refusal, so this misreading is a
+      change to the body) (slip, own): rejected at `describe`
+      (precondition).
+    - `describe` exchanges the left and the right dock (slip, own):
+      rejected at `describe` (assertion).
+    - `describe` writes the centre's root as the focus (slip, own):
+      rejected at `describe` (assertion).
+    - `describe` writes `mru: None` (slip, own, and planned (8)):
+      rejected at `describe` (assertion).
+    - `describe` refuses everything (slip, planned (7)): rejected at
+      `describe` (postcondition).
+    - `describe` answers `Ok` with the counter spent (slip, planned
+      (14)): rejected at `describe` (precondition).
+    - `region_nodes` compares with the centre whatever the region (slip,
+      own): rejected at `region_nodes` (invariant).
+    - `region_panels` leaves the last panel out (slip, own): rejected at
+      `region_panels` (postcondition, overflow).
+    - `build_tables` exchanges the nodes of the left and the right dock
+      (slip, own): rejected at `build_tables` (postcondition).
+    - `find_node` answers 0 on a match (slip, own): rejected at
+      `find_node` (postcondition).
+    - `find_panel` starts its walk at 1 (slip, own): rejected at
+      `find_panel` (invariant).
+    - `node_ref_at` names the centre whatever the region (slip, own):
+      rejected at `node_ref_at` (postcondition).
+    - `panel_ref_at` answers index 0 (slip, own): rejected at
+      `panel_ref_at` (postcondition).
+    - `write_node` writes no parent (slip, own): rejected at
+      `write_node` (postcondition).
+    - `write_node` writes the active tab as 0 (slip, own): rejected at
+      `write_node` (postcondition).
+    - `write_node` writes every group as not collapsed (slip, own):
+      rejected at `write_node` (postcondition).
+    - `write_node` writes depth 0 (slip, own): rejected at `write_node`
+      (postcondition).
+    - `write_node` writes the children from the second (slip, own):
+      rejected at `write_node` (invariant).
+    - `write_node` writes the tabs in reverse (slip, own): rejected at
+      `write_node` (invariant).
+    - `write_node` writes a group's tabs in `PanelId` order (with a sort
+      written for the mutant) (slip, planned (9)): rejected at
+      `write_node` (invariant). The sort written for the mutant has no
+      contract, so the error shows only that nothing is known of what it
+      returns; with a contract (a permutation in `PanelId` order) the
+      clause `out@ == node_spec(*t, a@, n)` is what would fail, on a
+      group whose tab order is not its `PanelId` order.
+    - `write_node` writes each split's weights in the order of the
+      children's IDs (with a sort written for the mutant) (slip, planned
+      (10)): rejected at `write_node` (postcondition).
+    - `write_panel` writes no thread mark (slip, own): rejected at
+      `write_panel` (postcondition).
+    - `write_panel` writes group 0 (slip, own): rejected at
+      `write_panel` (postcondition).
+    - `write_panel` numbers a thread mark's timeline by its index among
+      all panels (slip, planned (12)): rejected at `write_panel`
+      (postcondition).
+    - `write_region` writes no root (slip, own): rejected at
+      `write_region` (postcondition).
+    - `write_region` writes size 0 for a dock (slip, own): rejected at
+      `write_region` (postcondition).
+    - `write_region` writes every dock as shown (slip, own): rejected at
+      `write_region` (postcondition).
+    - `write_region` writes the panels from the second (slip, own):
+      rejected at `write_region` (invariant).
+    - `write_link` exchanges the ends of a filter link (slip, own):
+      rejected at `write_link` (postcondition).
+    - `panel_ref_same` does not compare the region (slip, own): rejected
+      at `panel_ref_same` (postcondition).
+    - `link_desc_same` does not compare a target link's `to` (slip,
+      own): rejected at `link_desc_same` (postcondition).
+    - `has_link` always answers false (slip, own): rejected at
+      `has_link` (postcondition).
+    - `write_links` skips the first link (slip, own): rejected at
+      `write_links` (invariant).
+    - `write_links` lists a link once for every time the arena's list
+      holds it (slip, planned (11)): rejected at `write_links`
+      (precondition).
+    - `write_mru` skips the first entry, the focused group (slip, own,
+      and planned (13)): rejected at `write_mru` (invariant).
+  - LT-55:
+    - `shaped_out` is read as `per_room` alone, start panels included
+      (misreading, planned (26)): rejected at
+      `lemma_lt37_shape_only_removes_exactly_the_rooms` (postcondition),
+      `shape_only_op` (assertion). The failed statement: that of
+      `lemma_lt37_shape_only_removes_exactly_the_rooms`.
+  - KT-19 (left by the first pass):
+    - no chain: a row is the targets that overlap the row's topmost
+      target (a row's leader is the topmost target that overlaps it; a
+      helper walk written for the mutant) (misreading, planned (4)):
+      rejected at `lemma_kt19_no_row_above` (postcondition),
+      `lemma_kt19_overlapping_targets_share_a_row` (postcondition),
+      `lemma_kt19_row_above_at` (postcondition). The failed statement:
+      that of `lemma_kt19_overlapping_targets_share_a_row`.
+    - rows are bands of a fixed height by the top edge (20 pixels; the
+      band computed without a signed division) (misreading, planned
+      (6)): rejected at `lemma_kt19_no_row_above` (postcondition),
+      `lemma_kt19_overlapping_targets_share_a_row` (postcondition),
+      `lemma_kt19_row_above_at` (postcondition). The failed statement:
+      that of `lemma_kt19_overlapping_targets_share_a_row`.
+  - KT-20, KT-21 (left by the first pass in a narrower form):
+    - a bare key can be reserved: `printscreen`, which the frozen
+      `ChordKey` holds as `Other`, on Windows (misreading, planned):
+      rejected at `lemma_kt20_the_table_by_key` (postcondition),
+      `lemma_kt21_the_rules_of_the_table` (postcondition),
+      `reserved_chord` (postcondition). The failed statement: that of
+      `lemma_kt20_the_table_by_key`,
+      `lemma_kt21_the_rules_of_the_table`; and the contract of
+      `reserved_chord`, at
+      `chord.key is Other && !chord.platform ==> !reserved`.
+  - AT-20 to AT-29 (left by the first pass):
+    - the cut keeps everything from the first full stop (misreading,
+      planned (17)): errors at `kept_extension` (postcondition),
+      `lemma_at29_the_extension_kept` (assertion), `lemma_last_dot`
+      (postcondition), none of them the statement of a public lemma or a
+      literal clause. Rejected by an argument, not by a run: `a.tar.gz`:
+      the mutant keeps `.tar.gz`, and the lemma's value
+      `spec_kept_extension("a.tar.gz") == ".gz"` in
+      `lemma_at29_the_extension_kept` is false, as is its clause that
+      the extension holds no second full stop. The assertion that failed
+      is the proof step of that value.
+    - a bound that could not be read is the default, 2048 (misreading,
+      planned): rejected at
+      `lemma_at20_never_larger_never_above_the_bound` (postcondition),
+      `lemma_at21_cases` (postcondition), `lemma_at21_turned`
+      (postcondition), `scaled_size` (postcondition). The failed
+      statement: that of
+      `lemma_at20_never_larger_never_above_the_bound`,
+      `lemma_at21_cases`, `lemma_at21_turned`; and the contract of
+      `scaled_size`, at
+      `size == Err::<Pixels, ScaleRefusal>(ScaleRefusal::Unread) <==> width > 0 && height > 0 ...`.
+  - LR-9 (left by the first pass):
+    - a room ID with a domain ends at a space too (misreading, planned
+      (9)): errors at `lemma_lr9_a_room_id_with_a_domain_is_a_match`
+      (assertion), `lemma_no_delimited` (assertion), none of them the
+      statement of a public lemma or a literal clause. Rejected by an
+      argument, not by a run: `!a b:example.org`: it is a room ID with a
+      domain (a localpart may hold a space) and no span of an opaque ID,
+      the mutant does not match it, and
+      `free_at(s, i, e, Kind::Room) <==> room_id_has_domain(s.subrange(i, e)) || ...`
+      in `lemma_lr9_a_room_id_with_a_domain_is_a_match` is false.
+    - the residue keeps LR-4's opaque form while the span is cut
+      (misreading, the spec function alone, planned (11)): errors at
+      `lemma_laid_out_no_residue` (assertion), none of them the
+      statement of a public lemma or a literal clause. Rejected by an
+      argument, not by a run: `! x`: nothing in it is a match, so
+      `apply` returns it unchanged; LR-4's `opaque_ok` accepts `! x` (a
+      space is no NUL), so under the mutant it is a residue and
+      `apply`'s clause `residue_free(out@, found.known())` is false of
+      the body, which the mutant leaves alone. The clause reads the
+      changed `is_residue`: it is the check the plan names, the frozen
+      spec's own, and not a statement independent of the function.
+  - NT-21 to NT-24 (left by the first pass):
+    - the record `decide_notification` returns holds fixed flags (slip,
+      planned (5)): rejected at `decide_notification` (postcondition).
+  - DN-9 to DN-13 (left by the first pass):
+    - a name is trimmed before it is judged and sent (a trim written for
+      the mutant) (misreading, planned): rejected at
+      `lemma_dn12_what_a_confirmation_changes` (postcondition),
+      `lemma_dn13_cases` (postcondition), `typed_permit`
+      (postcondition). The failed statement: that of
+      `lemma_dn12_what_a_confirmation_changes`, `lemma_dn13_cases`; and
+      the contract of `typed_permit`, at
+      `(answer matches Err(NameRefusal::TooLong)) <==> vstd::utf8::encode_utf8(name@).len() > 64`.
+    - white space is ASCII white space (misreading, planned): rejected
+      at `blank` (assertion), `lemma_dn10_white_space` (postcondition),
+      `lemma_dn13_cases` (postcondition). The failed statement: that of
+      `lemma_dn10_white_space`, `lemma_dn13_cases`.
+    - the last entry that flags is answered in place of the first (the
+      walk is `check_typed`'s, DN-8's) (slip, planned): rejected at
+      `check_typed` (postcondition, invariant).
+  - TL-15 to TL-19 (left by the first pass):
+    - from no selection a page down pages from the newest row
+      (misreading, planned): rejected at
+      `lemma_tl17_paging_beside_next_and_prev` (postcondition),
+      `lemma_tl18_from_no_selection_in_values` (postcondition),
+      `page_selection` (postcondition). The failed statement: that of
+      `lemma_tl17_paging_beside_next_and_prev`,
+      `lemma_tl18_from_no_selection_in_values`; and the contract of
+      `page_selection`, at
+      `to matches Some(s) ==> spec_rests(rows@, s.place as int)`.
+    - `page_selection` answers `newest` as false at the last row (slip,
+      planned): rejected at `page_selection` (postcondition, overflow).
+    - `move_selection` reads the screen with a row selected (slip,
+      planned): rejected at `move_selection` (postcondition).
+  - RL-21 (left by the first pass in a narrower form):
+    - `parent_offered` compares the level the wrong way round (slip,
+      planned (3)): rejected at `parent_offered` (postcondition).
+  - LT-47 (left by the first pass):
+    - an open context is revealed, as LT-29 does (misreading, planned):
+      rejected at
+      `lemma_lt47_a_background_open_keeps_a_window_to_its_profile`
+      (postcondition),
+      `lemma_lt47_a_repeated_background_open_makes_nothing`
+      (postcondition), `open_background` (precondition, overflow). The
+      failed statement: that of
+      `lemma_lt47_a_background_open_keeps_a_window_to_its_profile`,
+      `lemma_lt47_a_repeated_background_open_makes_nothing`.
+    - the panel lands in the centre's first group (misreading, planned):
+      errors at `lemma_background_records` (postcondition),
+      `open_background` (precondition, assertion), none of them the
+      statement of a public lemma or a literal clause. Rejected by an
+      argument, not by a run: a centre of two tab groups with focus in
+      the second: the mutant puts the panel in the first, and
+      `open_background`'s literal clause
+      `m.nodes[m.focus].region is Centre ==> g == m.focus` is false.
+      Verus did not report the clause because the body's assertion
+      before it failed.
+    - the open clears the links of the group it lands in (misreading,
+      planned): errors at `lemma_background_made_post` (postcondition),
+      `open_background` (overflow, precondition), none of them the
+      statement of a public lemma or a literal clause. Rejected by an
+      argument, not by a run: a centre group that a target link names
+      and that holds no start panel: the mutant drops the link, and
+      `open_background`'s literal clause
+      `!replaces_start(m, g) ==> m2.links == m.links` is false.
+    - the start panel is recorded as closed (slip, planned): rejected at
+      `open_background` (precondition, postcondition).
+    - the focused panel's mark is given to the new one (slip, planned):
+      rejected at `open_background` (precondition, postcondition).
+  - LT-48 to LT-50 (left by the first pass):
+    - an edit that only focuses a panel is not asked (`open_within` asks
+      only when the context is not open) (misreading, planned (17)):
+      rejected at `open_within` (postcondition). The failed clause: the
+      contract of `open_within`, at
+      `is_other_profile(r) <==> !spec_admits(homes@, old(self)@.profile, facts.accounts)`.
+    - the loader prunes the panels that are not admitted (misreading,
+      planned (18)): rejected at `from_nested_within` (postcondition).
+      The failed clause: the contract of `from_nested_within`, at
+      `r is Ok <==> desc_wf(d@) && desc_admitted(d@, homes@, profile)`.
+    - the fallback's panels refuse even when the fallback is not used
+      (misreading, planned (20)): rejected at `restore_session_within`
+      (postcondition). The failed clause: the contract of
+      `restore_session_within`, at
+      `desc_admitted(d@, homes@, profile) && desc_admitted(fallback@, homes@, profile) ...`.
+    - `restore_session` makes the workspace of one start panel with a
+      fixed profile (slip, planned (2)): rejected at `restore_session`
+      (postcondition).
+    - LT-49 (3), the stub, for `insert_within` (slip, planned (3)):
+      rejected at `insert_within` (postcondition).
+    - LT-49 (3), the stub, for `replace_context_within` (slip, planned
+      (3)): rejected at `replace_context_within` (postcondition).
+    - LT-49 (3), the stub, for `open_thread_tab_within` (slip, planned
+      (3)): rejected at `open_thread_tab_within` (postcondition).
+    - LT-50 (8), the stub, for `prune_within` (slip, planned (8)):
+      rejected at `prune_within` (postcondition).
+    - LT-50 (8), the stub, for `apply_layout_within` (slip, planned
+      (8)): rejected at `apply_layout_within` (postcondition).
+    - LT-50 (8), the stub, for `restore_session_within` (slip, planned
+      (8)): rejected at `restore_session_within` (postcondition).
+    - `apply_layout_within` does not ask about the carried panel (slip,
+      planned (10)): rejected at `apply_layout_within` (postcondition).
+    - `restore_session_within` asks about the session's tables and not
+      about the workspace made (slip, planned (11)): rejected at
+      `restore_session_within` (postcondition).
+
+  Planned mutants of LT-53 to LT-55 and KS-42 that are among the pass's
+  own and were not run twice: KS-42 (4), (6), (10), (17), (18) and (22);
+  LT-53 to LT-55 (1), (6), (8), (13) and (19). LT-55 (15) is no mutant
+  of the core, as its plan says, and LT-55 has no spec function and no
+  body of its own: its misreading is the first of LT-53's above, a
+  blanked preview being a start panel that carries a preview mark.
+
+  Of what the first pass left, one cannot be written against the
+  signatures as frozen, and is not left: LT-48 (14), "the profile
+  follows the account of the panel last opened". The unchecked `open`
+  takes no `homes`, so it cannot know an account's profile; and in a
+  checked edit a panel that is admitted has its accounts at home in the
+  workspace's own profile, so following it changes nothing. Three were
+  run in a form of the pass's choosing, each said in its line: KT-19 (4)
+  with a row's leader as the topmost target that overlaps a target,
+  KT-19 (6) with bands of 20 pixels, and `printscreen` as the key
+  `Other`, since the frozen `ChordKey` has no such key.
+
+- **Second check**: none of its own. The components' tests are in their
+  entries.
+
+- **Human help**: none.
+
+- **Unsupported features met**: as in the first pass,
+  `cargo verus verify` refuses a partial selector and Verus refuses
+  `--verify-module` together with `--no-cheating`, so a focused run is
+  `cargo verus focus -p kyubi-core -- --verify-module <module> ...`. New
+  here: `cargo verus focus` as the first build in a fresh `target` fails
+  with `E0462` ("found staticlib `std` instead of rlib or dylib"); after
+  one `cargo verus verify` in that `target` it runs.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the pass is a review of these specifications by
+  mutation, by an agent that wrote and proved none of them; no person
+  reviewed them here. It changed no spec and no proof.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: nothing of its own. Left for a later pass: AT-30
+  and AT-31, when they land. The findings above are the
+  verus-specifier's; [TODO.md](../TODO.md) keeps both.
+
+- **Notes**: how the runs were made, for the next pass.
+  - Every misreading ran against the whole gate with `--no-cheating`, as
+    verus.md asks, and every slip in a focused run. A gate run held at
+    most one misreading of `layout` and its submodules, and beside it
+    misreadings of files whose statements read nothing of it (one of
+    `key_pool.rs`; for the leftovers one each of `keys/hints.rs` or
+    `keys/chords.rs`, `attachment/saved.rs` or `attachment/encode.rs`,
+    `redact`, `device_name/typed.rs` and `timeline_list.rs`). An error
+    is attributed by the file it falls in, or by the module when it
+    falls in a file no mutant of the run changed (two did:
+    `redact/residue.rs` for LR-9, `layout/props.rs` for LT-55 (26),
+    which ran alone).
+  - A slip was run as a clone: the runner writes a renamed copy of the
+    function, with its contract and the changed body, after the
+    original. So several slips of one function share one focused run, no
+    slip stands in the way of another, and an error is the clone's by
+    its name. The 53 slips of `layout/describe.rs` were one run, the 24
+    of `key_pool.rs` another, the 16 leftover slips a third. No
+    misreading was in a run of clones.
+  - What a rejection shows is as the first pass's *Notes* say. In
+    `layout/describe.rs` the public lemmas are proved through private
+    helpers, so a misreading of LT-53 or LT-54 seldom fails a public
+    statement by a run: 11 of the pass's 17 misreadings of that file are
+    rejected by an argument.
+  - The harness stops a background command after two hours. Two chains
+    of gate runs were stopped in the middle of a run, with a mutant
+    still applied to their copies; the copies were restored from the
+    pristine copy, compared with it, and the two runs made again. The
+    later chains were kept under two hours. Every run that counts ends
+    with its copy compared against the pristine copy and found the same.
+  - The specifiers' plans for LT-53 to LT-55 and KS-42 were read after
+    the pass's own mutants were written (but for the leak under
+    *Model and effort*), and the leftovers are planned mutants only: the
+    pass wrote none of its own for the first pass's components.
