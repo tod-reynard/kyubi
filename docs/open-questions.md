@@ -2337,6 +2337,44 @@ document in brackets at the end of an entry is the one that raised it.
 
   [TODO.md; accounts-and-crypto.md, Verification; verification.md §25]
 
+- **Q315. When a Tor connection is lost, for the announcer.** The
+  announcer is to say when a Tor account loses its connection, but no
+  document says what counts as lost (2026-12-14, plan task 18B, which
+  froze the failed-sends rule AN-10 and stopped here). For a `tor`
+  account the actor publishes every state in order, so a rule over the
+  policy and the states before and after can decide it without a new
+  event; a `tor-external` account never enters `WaitingForTor`, so it
+  may need a new source, and nothing reports a bridge down at run time
+  today. Choose:
+  1. For a `tor` account: is it the change into `WaitingForTor` from
+     `Syncing` alone, or also from `Offline` or `Error`; only for an
+     account that has synced since it started; and once per outage?
+  2. Is a `tor-external` account's loss announced at all?
+  3. Is a restored or resumed account that starts into `WaitingForTor`
+     silent?
+  4. Is anything said when the connection returns?
+
+  [TODO.md, the announcer item; verification.md §34]
+
+- **Q316. An unpin of an event pinned twice.** The homeserver's
+  `m.room.pinned_events` list can hold an event twice. PN-1 to PN-4
+  (frozen 2026-12-14, plan task 18B) remove only the first entry, as
+  matrix-sdk 0.20.0's `Room::unpin_event` does, so after "Unpinned" the
+  event stays pinned until a second unpin. Should an unpin remove every
+  entry of the event instead? Until answered, the shell's unpin call is
+  held.
+
+  [TODO.md, Pinned events; verification.md, component 40]
+
+- **Q317. Two corners of the failed-sends announcement.** AN-10 (frozen
+  2026-12-14, plan task 18B) hears a send that fails, is resent and
+  fails again within one batch of updates once, and hears a row held as
+  failed that one batch carries as sending and then failed. Both are the
+  specifier's readings of the announcement policy. Keep both, or say
+  what the announcer should do instead.
+
+  [TODO.md, the failed-sends item; verification.md §34]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
