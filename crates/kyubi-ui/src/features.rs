@@ -48,7 +48,8 @@ use std::sync::Arc;
 use gpui::{App, Div, Global, KeyBinding, Stateful, Window};
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::gate::{
-    Arrivals, FlagRead, GateScope, Resolution, flag_value, gate_change, ready_step, room_ready,
+    Arrivals, FlagRead, GateScope, Resolution, ShownRoom, flag_value, gate_change, ready_step,
+    room_ready, rooms_dropped,
 };
 use kyubi_core::renderer::{UnsupportedEvents, UnsupportedRead};
 use kyubi_feature_api::ModuleId;
@@ -291,6 +292,13 @@ fn flags_for(acct: &str, modules: &Modules, cx: &App) -> HashMap<ModuleId, bool>
         .collect()
 }
 
+/// An account's index in the workspace's account list, as the number the
+/// core's `rooms_dropped` takes for it: one number per index, the same in
+/// the shown pairs and in the call. An index past `u64` cannot occur.
+fn account_number(index: usize) -> u64 {
+    u64::try_from(index).unwrap_or(u64::MAX)
+}
+
 /// A module's resolution in an earlier answer, if it had one.
 fn previous(before: &[(ModuleId, Resolution)], id: ModuleId) -> Option<Resolution> {
     before.iter().find(|(m, _)| *m == id).map(|(_, r)| *r)
@@ -399,13 +407,18 @@ impl FeatureState {
         std::mem::take(&mut self.rebuilt)
     }
 
-    /// Stops watching the rooms no timeline panel shows any more: `shown`
-    /// lists the (account index, room) of every open timeline panel, and
-    /// `handle` gives an account's handle by index. A stopped room's facts,
-    /// resolutions and claim set are dropped, so nothing evaluates it
-    /// again, and its account's actor closes its live timeline; opening it
-    /// again starts over. Where the room had resolutions, every module's
-    /// `on_room_dropped` hook hears that they are gone.
+    /// Drops the rooms no panel shows any more: `shown` lists the (account
+    /// index, room) of every open panel that shows a room (timeline, thread
+    /// and thread-list panels), and `handle` gives an account's handle by
+    /// index. Which rooms are dropped, and what each drop does, is the
+    /// core's `rooms_dropped` (GT-14), asked once for each account with the
+    /// rooms it watches, the rooms whose live timeline it opened and the
+    /// rooms that have resolutions: a watched room's watch ends, the
+    /// modules' `on_room_dropped` hooks hear of a room that had
+    /// resolutions, and the actor closes the live timeline of a room it
+    /// opened. A dropped room's facts, room-scope settings, resolutions and
+    /// claim set are forgotten, also for an account whose handle is gone,
+    /// so nothing evaluates it again; opening it again starts over.
     pub fn keep_rooms(
         &mut self,
         shown: &[(usize, RoomKey)],
@@ -413,26 +426,33 @@ impl FeatureState {
         cx: &mut App,
     ) {
         let modules = modules(cx);
+        let shown: Vec<ShownRoom> = shown
+            .iter()
+            .map(|(index, room)| ShownRoom {
+                account: account_number(*index),
+                room: room.0,
+            })
+            .collect();
         for (index, gate) in self.accounts.iter_mut().enumerate() {
-            let open: BTreeSet<RoomKey> = gate
-                .watched
-                .iter()
-                .chain(gate.claims.keys())
-                .copied()
-                .collect();
-            for room in open {
-                if shown.contains(&(index, room)) {
-                    continue;
-                }
-                if gate.watched.remove(&room)
-                    && let Some(handle) = handle(index)
-                {
-                    let _sent = handle.command(Command::UnwatchRoomFacts { room });
-                }
+            let watched: Vec<u64> = gate.watched.iter().map(|r| r.0).collect();
+            let claimed: Vec<u64> = gate.claims.keys().map(|r| r.0).collect();
+            let resolved: Vec<u64> = gate.room.keys().map(|r| r.0).collect();
+            let drops = rooms_dropped(account_number(index), &shown, &watched, &claimed, &resolved);
+            for drop in drops {
+                let room = RoomKey(drop.room);
+                gate.watched.remove(&room);
                 gate.rooms.remove(&room);
                 gate.room_settings.remove(&room);
-                if gate.room.remove(&room).is_some()
-                    && let (Some(modules), Some(handle)) = (&modules, handle(index))
+                gate.room.remove(&room);
+                gate.claims.remove(&room);
+                let Some(handle) = handle(index) else {
+                    continue;
+                };
+                if drop.unwatch {
+                    let _sent = handle.command(Command::UnwatchRoomFacts { room });
+                }
+                if drop.tell_hooks
+                    && let Some(modules) = &modules
                 {
                     for entry in modules.modules() {
                         if let Some(hooks) = entry.module.account_hooks() {
@@ -443,9 +463,7 @@ impl FeatureState {
                 // A room with a claim set had its live timeline opened
                 // through `open_timeline`: the actor closes it, and the
                 // room's subscription with it.
-                if gate.claims.remove(&room).is_some()
-                    && let Some(handle) = handle(index)
-                {
+                if drop.close {
                     let _sent = handle.command(Command::CloseTimeline { room });
                 }
             }

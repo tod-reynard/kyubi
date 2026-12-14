@@ -6,8 +6,10 @@
 //! pinned and unpinned through `m.room.pinned_events` over the list read
 //! from the homeserver, a pin that changes nothing sends nothing, a failed
 //! read sends no list, a row the timeline does not hold is refused without
-//! a request, and the pinned-events list arrives as kyubi-owned rows. Every
-//! identifier is synthetic.
+//! a request, and the pinned-events list arrives as kyubi-owned rows. The
+//! list a pin sends is checked apart from the core's specification (D77)
+//! against a rule written here and against matrix-sdk's own
+//! `Room::pin_event`. Every identifier is synthetic.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -20,10 +22,10 @@ use kyubi_matrix::account::rows::{self, Keys, RoomKey, RowContent, RowKey, Timel
 use matrix_sdk::Room;
 use matrix_sdk::ruma::events::{AnySyncStateEvent, AnySyncTimelineEvent};
 use matrix_sdk::ruma::serde::Raw;
-use matrix_sdk::ruma::{owned_event_id, room_id};
+use matrix_sdk::ruma::{OwnedEventId, owned_event_id, room_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex};
-use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
+use matrix_sdk::test_utils::wiremock::{Mock, MockGuard, ResponseTemplate};
 use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_ui::timeline::{Timeline, TimelineBuilder};
 use serde_json::json;
@@ -32,12 +34,18 @@ use tokio::sync::mpsc;
 const EVENT: &str = "$hello:hs.test";
 
 fn message() -> Raw<AnySyncTimelineEvent> {
+    message_of(EVENT, "hello", 0)
+}
+
+/// A text message with event ID `id` and body `body`, `n` milliseconds
+/// after the first.
+fn message_of(id: &str, body: &str, n: u64) -> Raw<AnySyncTimelineEvent> {
     serde_json::from_value(json!({
         "type": "m.room.message",
-        "event_id": EVENT,
+        "event_id": id,
         "sender": "@other:hs.test",
-        "origin_server_ts": 1_700_000_000_000_u64,
-        "content": { "msgtype": "m.text", "body": "hello" },
+        "origin_server_ts": 1_700_000_000_000_u64 + n,
+        "content": { "msgtype": "m.text", "body": body },
     }))
     .expect("raw event")
 }
@@ -60,6 +68,7 @@ struct Account {
     events: mpsc::UnboundedReceiver<AccountEvent>,
     keys: Keys,
     room: RoomKey,
+    sdk_room: Room,
     timeline: Arc<Timeline>,
 }
 
@@ -73,6 +82,14 @@ async fn account(pinned_ids: &[&str]) -> Account {
 /// `pinned_ids` is given: without it the room's info holds none, as for a
 /// room the account's sliding sync has not subscribed to.
 async fn account_with(pinned_ids: Option<&[&str]>) -> Account {
+    account_of(pinned_ids, &[message()]).await
+}
+
+/// As [`account_with`], with `messages` in the room's timeline.
+async fn account_of(
+    pinned_ids: Option<&[&str]>,
+    messages: &[Raw<AnySyncTimelineEvent>],
+) -> Account {
     let server = MatrixMockServer::new().await;
     let client = server.client_builder().build().await;
     let room_id = room_id!("!room:hs.test");
@@ -80,9 +97,10 @@ async fn account_with(pinned_ids: Option<&[&str]>) -> Account {
     if let Some(ids) = pinned_ids {
         joined = joined.add_state_event(pinned(ids));
     }
-    let sdk_room: Room = server
-        .sync_room(&client, joined.add_timeline_event(message()))
-        .await;
+    for message in messages {
+        joined = joined.add_timeline_event(message.clone());
+    }
+    let sdk_room: Room = server.sync_room(&client, joined).await;
     let timeline = Arc::new(
         TimelineBuilder::new(&sdk_room)
             .build()
@@ -99,17 +117,24 @@ async fn account_with(pinned_ids: Option<&[&str]>) -> Account {
         events,
         keys,
         room,
+        sdk_room,
         timeline,
     }
 }
 
 impl Account {
-    /// The live timeline's rows, once the message is in it.
+    /// The live timeline's row of the message, once it is in it.
+    async fn message_row(&self) -> RowKey {
+        self.row_of("hello").await
+    }
+
+    /// The live timeline's row of the message whose body is `text`, once
+    /// it is in it.
     #[expect(
         clippy::panic,
         reason = "a test helper that fails the test with what it waited for"
     )]
-    async fn message_row(&self) -> RowKey {
+    async fn row_of(&self, text: &str) -> RowKey {
         for _ in 0..200 {
             let found = self
                 .timeline
@@ -117,7 +142,7 @@ impl Account {
                 .await
                 .iter()
                 .map(|i| rows::row(&self.keys, self.room, 0, i, None))
-                .find(|r| matches!(&r.content, RowContent::Message { body } if body == "hello"));
+                .find(|r| matches!(&r.content, RowContent::Message { body } if body == text));
             if let Some(row) = found {
                 return row.key;
             }
@@ -166,6 +191,16 @@ impl Account {
             .respond_with(response)
             .mount(self.server.server())
             .await;
+    }
+
+    /// Has the homeserver answer a read of the room's pinned list with
+    /// `ids` for as long as the guard lives.
+    async fn serve_list_while(&self, ids: &[&str]) -> MockGuard {
+        Mock::given(method("GET"))
+            .and(path_regex(r"/state/m\.room\.pinned_events"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "pinned": ids })))
+            .mount_as_scoped(self.server.server())
+            .await
     }
 
     /// The bodies of the `m.room.pinned_events` state events sent.
@@ -282,6 +317,97 @@ async fn a_change_reads_the_homeservers_list_over_the_stores() {
         Ok(PinChange::Unchanged)
     ));
     assert_eq!(b.sent_lists().await, [] as [serde_json::Value; 0]);
+}
+
+/// The three events of [`a_pin_sends_what_the_rule_and_the_sdk_send`],
+/// each with its message's body.
+const THREE: [(&str, &str); 3] = [(EVENT, "hello"), ("$a:hs.test", "a"), ("$b:hs.test", "b")];
+
+/// Every list of up to four entries over [`THREE`]'s events, repeats
+/// included: 121 lists.
+fn lists_up_to_four() -> Vec<Vec<&'static str>> {
+    let mut lists: Vec<Vec<&'static str>> = vec![Vec::new()];
+    let mut longest: Vec<Vec<&'static str>> = vec![Vec::new()];
+    for _ in 0..4 {
+        longest = longest
+            .iter()
+            .flat_map(|list| {
+                THREE.iter().map(move |(id, _)| {
+                    let mut list = list.clone();
+                    list.push(*id);
+                    list
+                })
+            })
+            .collect();
+        lists.extend(longest.iter().cloned());
+    }
+    lists
+}
+
+/// A pin sends the list the core's `pin_edit` gives (PN-1, PN-2), checked
+/// apart from the core's specification (D77). For every list of up to
+/// four entries over three events, repeats included, as the homeserver's,
+/// and a pin of each of the three, what the actor sends is compared with
+/// two things. First, a rule written with the standard library from
+/// features-and-mscs.md's Pinned events and the specification's
+/// `m.room.pinned_events` ("An ordered list of event IDs to pin"): a
+/// listed event sends nothing, and any other is sent with the list read,
+/// every entry where it was and repeats kept, and the event after its last
+/// entry. Second, what matrix-sdk 0.20.0's own `Room::pin_event` sends for
+/// the same list from the same homeserver (the room's info holds no list,
+/// so the SDK reads the homeserver's too). An unpin is not checked here:
+/// its call waits on Q316.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pin_sends_what_the_rule_and_the_sdk_send() {
+    let messages: Vec<Raw<AnySyncTimelineEvent>> = THREE
+        .iter()
+        .zip(0u64..)
+        .map(|((id, body), n)| message_of(id, body, n))
+        .collect();
+    let mut a = account_of(None, &messages).await;
+    a.server
+        .mock_set_room_pinned_events()
+        .ok(owned_event_id!("$set:hs.test"))
+        .mount()
+        .await;
+    let mut rows = Vec::new();
+    for (_, body) in THREE {
+        rows.push(a.row_of(body).await);
+    }
+    let lists = lists_up_to_four();
+    assert_eq!(lists.len(), 121);
+    for list in &lists {
+        for ((id, _), row) in THREE.iter().zip(&rows) {
+            let want: Option<Vec<&str>> = if list.contains(id) {
+                None
+            } else {
+                let mut sent = list.clone();
+                sent.push(*id);
+                Some(sent)
+            };
+            let want_sent: Vec<serde_json::Value> =
+                want.iter().map(|l| json!({ "pinned": l })).collect();
+            let _served = a.serve_list_while(list).await;
+
+            let before = a.sent_lists().await.len();
+            let event = OwnedEventId::try_from(*id).expect("an event ID");
+            let sdk_changed = a.sdk_room.pin_event(&event).await.expect("the SDK's pin");
+            let sdk_sent = a.sent_lists().await.split_off(before);
+
+            let before = before + sdk_sent.len();
+            let changed = a.change(true, *row).await.expect("kyubi's pin");
+            let sent = a.sent_lists().await.split_off(before);
+
+            assert_eq!(sent, want_sent, "the rule, list {list:?}, pin {id}");
+            assert_eq!(
+                changed == PinChange::Changed,
+                want.is_some(),
+                "the answer, list {list:?}, pin {id}"
+            );
+            assert_eq!(sent, sdk_sent, "the SDK, list {list:?}, pin {id}");
+            assert_eq!(sdk_changed, want.is_some(), "the SDK's answer");
+        }
+    }
 }
 
 /// A failed read of the homeserver's list changes nothing: the pin is

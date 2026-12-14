@@ -1200,7 +1200,8 @@ impl Workspace {
         let live: Vec<u64> = panels.iter().map(PanelId::raw).collect();
         self.composers.retain(|raw, _| live.contains(raw));
         self.timeline_ui.retain(|raw, _| live.contains(raw));
-        // A room no timeline panel shows any more is no longer watched.
+        // A room no timeline, thread or thread-list panel shows any more is
+        // dropped, as the core's `rooms_dropped` says (GT-14).
         let shown: Vec<(usize, RoomKey)> = panels
             .iter()
             .filter_map(|panel| match self.panel_kind(*panel) {
