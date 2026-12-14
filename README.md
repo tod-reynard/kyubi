@@ -196,7 +196,10 @@ Work remaining for M6 and beyond is tracked in [TODO.md](TODO.md) and
 - User keymap file loading, named/saved layouts, and palette entries for
   actions that take arguments.
 - Remaining accessibility click handlers, splitters, masked password
-  login inputs, and Orca/VoiceOver passes.
+  login inputs, and a VoiceOver pass. Orca reads the timeline as `j` and
+  `k` move, but its flat review reaches nothing in the window
+  ([Q131](docs/open-questions.md#settled-by-a-test-or-prototype); the
+  flat-review gap is in [TODO.md](TODO.md#accessibility)).
 - User-configured HTTP/SOCKS proxy route wiring (currently refused
   rather than falling back), passphrase fallback when no OS keyring is
   available, HEIC/AVIF conversion via `ffmpeg`, and concealed clipboard

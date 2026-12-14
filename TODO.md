@@ -543,6 +543,26 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       M0 ran them by hand on 2026-11-29 (Q52). Done when `just audit`
       fails on an unexpected answer for each check in that table.
 
+- [ ] One draft per context, shared by every composer of that context
+      ([ui-and-keyboard.md, The composer](docs/ui-and-keyboard.md#the-composer),
+      proposed). Today each timeline panel has its own `TextareaState`
+      and its own draft (`Workspace::composers`, by `PanelId`), so `ctrl-w
+      v` on a room gives two drafts that do not share text.
+      [Q108](docs/open-questions.md#settled-by-a-test-or-prototype)'s
+      prototype (`crates/kyubi-ui/tests/shared_draft.rs`, 2026-12-14)
+      fixes what the model must do: keep one input per panel; write
+      committed text into the draft and the context's other composers on
+      every change; commit an open composition on `Blur`; and never
+      write into an input that is composing, which across two windows
+      needs a rule the prototype does not give. Its load of the draft on
+      focus never ran with a differing draft, so whether a composer needs
+      one is for the build to show. The draft also carries the reply
+      target and mention ranges, and is stored encrypted with the
+      account; mention ranges go through `kyubi_core::composer::edit_mentions`. Done when two
+      panels, and two windows, of one room show one draft in a view test
+      and a live session, with what a platform IME does on a focus move
+      checked by hand or recorded as untested.
+
 ## Design language
 
 - [ ] Choose a design language among the competing proposals in
@@ -796,12 +816,20 @@ What M6 built is under Done. What is left of the rules in
   `debug_a11y_tree_json` stays `None` in view tests, and AccessKit's own
   tree is no alternative.
 
-- [ ] Q11 with Orca, now
-      [Q131](docs/open-questions.md#settled-by-a-test-or-prototype): a
-      Linux build of kyubi in a desktop session with Orca (the harness's
-      WSLg session or a CI job), stepping the timeline with `j` and `k`
-      and with Orca's flat review. VoiceOver is
-      [Q127](docs/open-questions.md#settled-by-a-test-or-prototype).
+- [ ] Orca's flat review reaches nothing in kyubi's window
+      ([Q131](docs/open-questions.md#settled-by-a-test-or-prototype),
+      2026-12-14, seen under Xvfb with openbox). The window's frame,
+      GPUI's root `Window` node, reports extents of (-1, -1, -1, -1),
+      and Orca 50.3 clips every child against that rectangle and finds
+      nothing below the frame. From the sources: GPUI gives the root
+      node no bounds (gpui-pre 0.3.14, `window/a11y.rs`), and
+      AccessKit's fallback, the root window bounds, stays empty because
+      nothing in the gpui-pre crates calls `a11y_update_window_bounds`,
+      which would call `set_root_window_bounds`. Proposed: report it
+      upstream (the uncalled bounds update in GPUI, and Orca's clipping
+      by an unhelpful rectangle); an upstream report is the owner's to
+      send. Done when the `orca-linux` workflow's flat review speaks
+      timeline rows, with a pin that carries the fix.
 
 ## Verified core
 
@@ -6449,6 +6477,36 @@ choices as `D`-records.
       lock teardown, and opaque SQLite files on disk.
 
 ## Done
+
+- [x] Q108's prototype: one composer draft shared between two panels'
+      GPUI inputs without losing IME state
+      ([Q108](docs/open-questions.md#settled-by-a-test-or-prototype)).
+      There was no item for it until M6 15B, which built it on
+      2026-12-14: `crates/kyubi-ui/tests/shared_draft.rs`, six GPUI
+      tests of two gpui-base 0.11.0 textareas over one draft, driven
+      through `EntityInputHandler` as an IME drives them. They passed on
+      Linux and Windows in CI run 49196868310 (`just test` and the
+      50-seed `just test-ui`). The answer is recorded in Q108 and
+      ui-and-keyboard.md; building the shared draft is the open item
+      under Workspace.
+
+- [x] Q11 with Orca, now
+      [Q131](docs/open-questions.md#settled-by-a-test-or-prototype): a
+      Linux build of kyubi in a desktop session with Orca (the harness's
+      WSLg session or a CI job), stepping the timeline with `j` and `k`
+      and with Orca's flat review. VoiceOver is
+      [Q127](docs/open-questions.md#settled-by-a-test-or-prototype).
+      Done 2026-12-14 (M6 15B) in CI, nothing installed locally: the
+      `orca-linux` workflow (`.github/scripts/orca-linux.sh`) runs Orca
+      50.3 with its debug log over the automation build on the `rooms`
+      scenario's `history` room, under Xvfb with openbox. Run
+      49193519406: Orca spoke the newly selected row after each of 15
+      `k`/`j` steps, judged by the script against the snapshot's
+      selected row, and its flat review, driven through Orca's D-Bus
+      remote controller, reached nothing below the window frame (the
+      open item under Accessibility). Recorded in Q131 and Q11. The
+      first run, 49192278924, ended `control-silent` because Orca does
+      not flush its debug file; the script now opens it line-buffered.
 
 - [x] A T1b instance of a seeded user after the first cannot send
       encrypted (2026-12-06). The first instance that logs a seeded user

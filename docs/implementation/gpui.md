@@ -773,7 +773,12 @@ The kyubi-specific parts:
   with `features = ["test-support"]` as a dev-dependency). Whether it
   suits kyubi's assertions is
   [Q75](../open-questions.md#settled-by-a-test-or-prototype).
-  Screen-reader behaviour is tested by hand (Q11).
+  Screen-reader behaviour (Q11) is checked outside the gate. Orca's is
+  automated by the `orca-linux` workflow, which judges Orca's speech log
+  for `j`/`k` over the timeline and drives its flat review
+  ([Q131](../open-questions.md#settled-by-a-test-or-prototype)). NVDA's
+  was a local session and VoiceOver's needs a Mac and a person
+  ([Q127](../open-questions.md#settled-by-a-test-or-prototype)).
 - **Automation hooks**
   ([The semantic snapshot](../testing-and-automation.md#the-semantic-snapshot)).
   The `Snapshot` trait lives in `kyubi-feature-api`, because feature
