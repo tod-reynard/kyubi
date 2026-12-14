@@ -622,10 +622,18 @@ What M6 built is under Done. What is left of the rules in
       `count` and `mentions` on room entries. Tested by `labels::tests`
       (the wording, two zones, times past the calendar) and
       `view_tests::labels` (the snapshot's times and badges, and each
-      entry's label from its own counts); not yet run. Left: the GUI
-      tier reading both labels (M6 task 16C), and the time in a module
-      row's label (a poll's), which the module builds
-      (`module_rows::prepare`).
+      entry's label from its own counts); not yet run. Built 2026-12-14
+      (M6 task 16C): the GUI tier reads both labels from GPUI's tree
+      (`kyubi-e2e/tests/gui.rs`, `entry_and_row_labels`, in
+      `with_the_notifier_the_content_levels_and_do_not_disturb_hold_and_labels_read`):
+      once account 1's `archive` entry counts something unread, its
+      label is "archive, N unread, M mentions, as ..." with the
+      snapshot's badge, and the row of the last message reads "sender,
+      time, text", the time's minute agreeing with the snapshot's `time`
+      up to a quarter-hour zone offset (the test reads no zone). Passed
+      in CI run 49186555229 (2026-12-14), gui-linux and gui-windows.
+      Left: the time in a module row's label (a poll's), which the
+      module builds (`module_rows::prepare`).
 
 - [ ] Accessibility Click handlers on the other elements with a selected
       state: member list items, pinned-list entries, the space browser's
@@ -1623,8 +1631,8 @@ What M6 built is under Done. What is left of the rules in
     and before the `gui` and `gui-order` tiers records the tier failed
     with the reason `wsl-clock-behind` and says by how much; natively it
     checks nothing. Run by hand 2026-12-14: the allowance read as
-    300000, and the distribution read 6 s after Windows (no lag). Left:
-    a run in CI's Windows gui job;
+    300000, and the distribution read 6 s after Windows (no lag). CI's
+    Windows gui job passed with it (run 49183682214, 2026-12-14);
     - dropping a record when its notification is dismissed or expires.
     Waits on upstream (read again 2026-12-13 in `gpui-pre-windows`
     0.3.14, the version in `Cargo.lock`: `system_notifications.rs`
@@ -1644,7 +1652,17 @@ What M6 built is under Done. What is left of the rules in
     `a_timed_do_not_disturb_ends_before_a_lookup_and_says_so` (the serve
     loop's call itself has no test: the `kyubi` crate has no GPUI test
     support). Left: a T1b step that turns do-not-disturb on, has a peer
-    send, and sees `notifications.withheld` stay where it was;
+    send, and sees `notifications.withheld` stay where it was. Built
+    2026-12-14 (M6 task 16C): `kyubi-e2e/tests/gui.rs`'s
+    `with_the_notifier_the_content_levels_and_do_not_disturb_hold_and_labels_read`
+    turns on a one-minute do-not-disturb, has `peer-a` send in `archive`
+    (where account 1 alone of the kyubi accounts is, so a message is one
+    notification), waits for the row, waits for the timer to end it, has
+    the peer send again, and sees `withheld` grow by that one message
+    alone. The minute is the margin for the first message's facts, which
+    reach the window on their own path, not the timeline's: no log event
+    says a notification was silenced. Passed in CI run 49186555229
+    (2026-12-14), gui-linux and gui-windows;
   - the taskbar badge. Waits on upstream (read again 2026-12-13:
     `gpui-pre` 0.3.14's platform trait has no badge, overlay icon or
     dock-tile call, only `set_dock_menu`);
@@ -1670,8 +1688,16 @@ What M6 built is under Done. What is left of the rules in
     upstream;
   - whether an invite should notify, which is the owner's to say (the
     core's NT-14 reports none);
-  - T1b steps at the `sender` and `full` levels, and every notification
-    rather than the latest.
+  - T1b steps at the `sender` and `full` levels. Built 2026-12-14 (M6
+    task 16C), passed in the same run, in the same test:
+    `notifications.content` set through the settings editor (application
+    file), then a peer's message in `archive`: at `sender` the body is
+    "sender: New message" and holds no text, the title names Account 1;
+    at `full` it is "sender: text", one notification for one message.
+    The title's room part is not read
+    ([Q265](docs/open-questions.md#for-the-user)). Left: every
+    notification rather than the latest, which needs a snapshot field
+    and so a protocol version.
 
   Done when each is built and tested, or recorded as waiting on upstream
   or declined by the owner.
@@ -4196,10 +4222,33 @@ What is left:
     while its panel has focus, shows the thread it was asked from and
     holds no draft, and only from a list whose page has ended; and it
     waits no longer than the first page. Loading the list when a thread
-    opens stays out, as a request the user did not ask for. Left: a T1b
-    check through `kyubi-ctl`; only the list's loaded pages count, so a
-    thread on a later page is not found until `threads::LoadMore`; and a
-    draft in the old thread's composer is dropped with its panel, as
+    opens stays out, as a request the user did not ask for. The T1b
+    check: built 2026-12-14 (M6 task 16C), `kyubi-e2e/tests/gui.rs`'s
+    `with_the_threads_module_threads_open_as_tabs_and_next_unread_moves`:
+    account 1 replies in a thread (and subscribes where the server
+    offers it, so the thread counts for it, TH-5), opens a second thread
+    in its place, `peer-a` replies in the first (the new
+    `kyubi-ctl peer <role> thread <room> <text> --root <root text>`),
+    the first root's row shows the thread unread, and `n` in the second
+    thread's panel shows the first there. The first CI run (49186555229,
+    2026-12-14, on Linux and Windows alike) showed every step but the
+    last passing, and found that the panel the move fills shows the
+    found thread's replies but not its root: the model's `root_sender`
+    and `root_text` stayed empty and no row was the root for the minute
+    the test waited, where a thread opened with `t` has them. The test
+    now tells that panel apart by its thread's key, and passed in CI run
+    49189565835 (2026-12-14), gui-linux and gui-windows. It failed once,
+    on gui-windows in run 49192090054 (2026-12-14): after `n` the second
+    thread kept focus for the whole minute while the first root's row
+    showed its thread unread, and the snapshot cannot tell which way the
+    move went, since the move decides from the room's thread list,
+    loaded by the press, not from the row's mark. The step now fails at
+    once on a notice that ends the move and names the status line and
+    the thread log events since the press. Left: the cause of that
+    failure; the root in a panel the unread move fills (app behaviour,
+    not built here); only the list's loaded pages count, so a thread on
+    a later page is not found until `threads::LoadMore`; and a draft in
+    the old thread's composer is dropped with its panel, as
     `threads::Close` drops it.
   - Automatic receipts and typing notices. Built 2026-12-05, through the
     core's `kyubi_core::send::receipt_permit(focus, asked, kind)`
@@ -4309,8 +4358,15 @@ What is left:
     out of docks without a link; the item's earlier text had every
     thread tab land in the timeline's own group. With the setting off,
     the shell's `insert` still puts a docked timeline's thread tab in
-    the dock, which LT-16 does not cover (`insert` is not an open).
-    Left: a T1b check of the tab mode through `kyubi-ctl`.
+    the dock, which LT-16 does not cover (`insert` is not an open). The
+    T1b check of the tab mode: built 2026-12-14 (M6 task 16C), not yet
+    run, in the same test: with `threads.open_in = "tab"` set in the
+    application file, `t` opens a thread as a tab in its timeline's
+    group, and `t` on another message opens that thread in the first's
+    place, one thread tab left, the first gone (`tab_replaces`,
+    default). Passed in CI run 49186555229 (2026-12-14), gui-linux and
+    gui-windows, before the test's later NextUnread step failed there,
+    and with the whole test in CI run 49189565835 (2026-12-14).
   - Pooled decryption in thread timelines (D46). Built 2026-12-06 (M6
     S5c): a thread timeline's forwarder holds the account's seat in the
     key pool, as the room timeline's does: it tells the pool's asker
@@ -4803,8 +4859,31 @@ What is left:
     roles; `/` and a typed filter narrow it and `escape` clears it; `]`
     shows the invited; a peer who joins while the view is open is listed
     without `r`; `j` and `space r u` report a member; `enter` on the
-    member with the direct room opens that room's timeline. Untested
-    live: none of the R7-C behaviour has run in the live app yet.
+    member with the direct room opens that room's timeline. Built
+    2026-12-14 (M6 task 16C), passed in CI run 49186555229 (2026-12-14),
+    gui-linux and gui-windows: `kyubi-e2e/tests/gui.rs`'s
+    `with_the_members_view_members_are_ordered_filtered_followed_and_chatted_with`,
+    in its own instance with account 1 alone: `space o m` from `hall`'s
+    timeline; the joined members in §38's order (checked over the
+    snapshot's own role, power and name, so either room version's
+    creator passes) with peer-b a moderator at 50 and the account a
+    user; `/`, `peer-b` typed and `escape`; `peer-a` invites `kyubi-b`,
+    `]` lists it as invited, `[` goes back, and `kyubi-b`'s join from
+    another client is listed without `r`, still in order; `enter` on
+    `peer-a` asks (`AskChat`, the snapshot's `chat` naming the member),
+    `enter` (`room::StartDm`) creates the direct room and focuses its
+    timeline, and `enter` on `peer-a` again opens that room, once,
+    asking nothing (asked again while the account's `m.direct` has not
+    come back through sync, the question is dropped and the open
+    retried, for a minute at most). The direct room is the one the step
+    makes, not a seeded one: a seeded direct room of `kyubi-a` would
+    list in its navigator's pinned tab, which the two-account test polls
+    to hold `general` alone. Reporting a member (`j`, `space r u`) stays
+    the two-account test's `report_from_timeline_and_members`. Not
+    tested: `v` and `s`, which are not bound in the members view
+    (above); binding them is app behaviour, outside this test task.
+    Untested live by hand: none of the R7-C behaviour has run in the
+    live app yet.
 
 - [ ] The members view's selection when its list changes, for the
       verus-specifier (the item "The members view" above;
