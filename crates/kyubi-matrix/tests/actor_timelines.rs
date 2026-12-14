@@ -1,0 +1,593 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! T0 tests of a started actor's live timelines against matrix-sdk's
+//! `MatrixMockServer`: a client built through `build_client`, with its
+//! SQLite stores and a restored session, as an account's actor holds it,
+//! and the actor's own `SyncService` over simplified sliding sync. The
+//! tests send the actor the UI's commands and read what reaches the
+//! homeserver. Every identifier is synthetic.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+use std::time::Duration;
+
+use eyeball_im::Vector;
+use kyubi_core::egress::Stage;
+use kyubi_core::network::Environment;
+use kyubi_matrix::account::actor::{
+    self, AccountEvent, AccountHandle as _, ActorHandle, Command, Events, Options, PageAnswer,
+    SessionWriter, page_reply, resets_list,
+};
+use kyubi_matrix::account::filter::TimelineClaims;
+use kyubi_matrix::account::rows::{RoomKey, RowContent, TimelineRow};
+use kyubi_matrix::account::{
+    AccountDirs, BackupDownload, ClientSpec, ReceiveFrom, Threading, Versions, build_client,
+    url_parts,
+};
+use kyubi_matrix::storage::{AcctId, FileStore, NetworkPolicy, SecretStore, StoreKey};
+use matrix_sdk::authentication::matrix::MatrixSession;
+use matrix_sdk::ruma::{owned_device_id, user_id};
+use matrix_sdk::test_utils::mocks::MatrixMockServer;
+use matrix_sdk::test_utils::wiremock::{Request, Respond, ResponseTemplate};
+use matrix_sdk::{Client, SessionMeta, SessionTokens};
+use serde_json::{Value, json};
+use tokio::sync::oneshot;
+
+const ROOM: &str = "!history:hs.test";
+const SENDER: &str = "@carol:hs.test";
+
+/// How long one awaited step may take before the test fails.
+const STEP: Duration = Duration::from_secs(60);
+
+/// How long the actor's events must stay quiet for a step to count as
+/// settled.
+const QUIET: Duration = Duration::from_millis(750);
+
+/// The room's `m.room.create`.
+fn create() -> Value {
+    json!({
+        "type": "m.room.create",
+        "state_key": "",
+        "event_id": "$create:hs.test",
+        "room_id": ROOM,
+        "sender": SENDER,
+        "origin_server_ts": 0,
+        "content": { "room_version": "11", "creator": SENDER },
+    })
+}
+
+/// The room's `n`th message, counted from 1, the oldest.
+fn message(n: u64) -> Value {
+    json!({
+        "type": "m.room.message",
+        "event_id": format!("$m{n}:hs.test"),
+        "room_id": ROOM,
+        "sender": SENDER,
+        "origin_server_ts": 1_000 + n,
+        "content": { "msgtype": "m.text", "body": format!("message {n}") },
+    })
+}
+
+/// The number of the message a row shows, if it shows one of [`message`]'s.
+fn number(row: &TimelineRow) -> Option<u64> {
+    match &row.content {
+        RowContent::Message { body } => body.strip_prefix("message ")?.parse().ok(),
+        _ => None,
+    }
+}
+
+/// The message numbers among `rows`.
+fn numbers<'r>(rows: impl IntoIterator<Item = &'r TimelineRow>) -> BTreeSet<u64> {
+    rows.into_iter().filter_map(number).collect()
+}
+
+/// The room's `/messages`: the page below the token `t<k>` holds messages
+/// `k`, `k - 1`, … as many as `limit` asks for, newest first, with the
+/// token of the next page while older messages are left. Messages 1 to `k`
+/// of the token the sync gave are the history the sync left out.
+struct History;
+
+impl Respond for History {
+    fn respond(&self, request: &Request) -> ResponseTemplate {
+        let mut top = 0_u64;
+        let mut limit = 10_u64;
+        for (name, value) in request.url.query_pairs() {
+            match &*name {
+                "from" => {
+                    top = value
+                        .strip_prefix('t')
+                        .and_then(|n| n.parse().ok())
+                        .unwrap_or(0);
+                }
+                "limit" => limit = value.parse().unwrap_or(10),
+                _ => {}
+            }
+        }
+        let bottom = top.saturating_sub(limit);
+        let chunk: Vec<Value> = (bottom + 1..=top).rev().map(message).collect();
+        let mut body = json!({ "start": format!("t{top}"), "chunk": chunk });
+        if bottom > 0 {
+            body["end"] = json!(format!("t{bottom}"));
+        }
+        ResponseTemplate::new(200).set_body_json(body)
+    }
+}
+
+/// The first sliding-sync answer: the room, with its `m.room.create` and
+/// its last `synced` messages of `history`, limited, and the token of the
+/// rest.
+fn first_sync(history: u64, synced: u64) -> Value {
+    let timeline: Vec<Value> = (history - synced + 1..=history).map(message).collect();
+    json!({
+        "pos": "1",
+        "lists": { "all_rooms": { "count": 1 } },
+        "rooms": {
+            ROOM: {
+                "name": "History",
+                "initial": true,
+                "limited": true,
+                "prev_batch": format!("t{}", history - synced),
+                "required_state": [create()],
+                "timeline": timeline,
+            }
+        },
+    })
+}
+
+/// A restored client of `@alice:hs.test` on `server`, built through
+/// `build_client` with its stores in a temporary directory, and the session
+/// writer its actor is started with.
+async fn client_and_writer(
+    server: &MatrixMockServer,
+    name: &str,
+) -> (Client, std::path::PathBuf, SessionWriter) {
+    let mut raw = [0u8; 8];
+    getrandom::fill(&mut raw).expect("randomness");
+    let dir =
+        std::env::temp_dir().join(format!("kyubi-t0-{name}-{:016x}", u64::from_le_bytes(raw)));
+    let acct = AcctId::new_random();
+    let store = FileStore::new(&dir.join("secrets")).expect("fixture store");
+    let key = StoreKey::create(&store, acct).expect("store key");
+    let dirs = AccountDirs::new(&dir.join("data"), &dir.join("cache"), acct);
+    let uri = server.uri();
+    let harness = [url_parts(&uri, "harness").expect("harness URL")];
+    let spec = ClientSpec {
+        homeserver: &uri,
+        network: &NetworkPolicy::Direct,
+        stage: Stage::Account,
+        env: Environment::Plain,
+        harness: &harness,
+        dirs: &dirs,
+        store_key: &key,
+        socks: None,
+        tor: None,
+        ipv4_only: false,
+        detect_environment: true,
+        backup_download: BackupDownload::Once,
+        receive_from: ReceiveFrom::CrossSignedOrLegacy,
+        threading: Threading::Off,
+        versions: Versions::Discover,
+    };
+    let client = build_client(&spec).await.expect("build");
+    client
+        .restore_session(MatrixSession {
+            meta: SessionMeta {
+                user_id: user_id!("@alice:hs.test").to_owned(),
+                device_id: owned_device_id!("ALICEDEV"),
+            },
+            tokens: SessionTokens {
+                access_token: "TOKEN".to_owned(),
+                refresh_token: None,
+            },
+        })
+        .await
+        .expect("restore");
+    let writer = SessionWriter {
+        store: Arc::new(store) as Arc<dyn SecretStore>,
+        data: dir.join("data"),
+        acct,
+        key: Arc::new(key),
+    };
+    (client, dir, writer)
+}
+
+/// A started actor whose account has joined [`ROOM`], and what the test
+/// has seen of the room's live timeline.
+struct Account {
+    server: MatrixMockServer,
+    handle: ActorHandle,
+    events: Events,
+    dir: std::path::PathBuf,
+    room: RoomKey,
+    /// The room's rows, as the actor's diffs built them.
+    rows: Vector<TimelineRow>,
+    /// For each batch that replaced the list, the messages it held.
+    resets: Vec<BTreeSet<u64>>,
+}
+
+impl Account {
+    /// Starts an actor against a server whose room holds `history`
+    /// messages, the last `synced` of them in the first sliding-sync
+    /// answer, and waits until the room is listed.
+    async fn start(name: &str, history: u64, synced: u64) -> Self {
+        let server = MatrixMockServer::new().await;
+        server
+            .mock_versions()
+            .with_simplified_sliding_sync()
+            .ok()
+            .mount()
+            .await;
+        // The room once; then answers that hold nothing new, each after a
+        // short wait, as a long poll would.
+        server
+            .mock_sliding_sync()
+            .ok_json(first_sync(history, synced))
+            .mock_once()
+            .mount()
+            .await;
+        server
+            .mock_sliding_sync()
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({ "pos": "2" }))
+                    .set_delay(Duration::from_millis(50)),
+            )
+            .mount()
+            .await;
+        // The prebuilt mock expects the mock server's default access token,
+        // and this client was restored with its own.
+        server
+            .mock_room_messages()
+            .ignore_access_token()
+            .respond_with(History)
+            .mount()
+            .await;
+        let (client, dir, writer) = client_and_writer(&server, name).await;
+        let (handle, mut events) =
+            actor::start_with(writer.acct, client, writer, Options::default())
+                .await
+                .expect("the actor starts");
+        let room = tokio::time::timeout(STEP, async {
+            loop {
+                if let AccountEvent::Rooms(diffs) = events.recv().await.expect("the actor runs") {
+                    let mut listed = Vector::new();
+                    for diff in diffs {
+                        diff.apply(&mut listed);
+                    }
+                    if let Some(entry) = listed.iter().next() {
+                        return entry.room;
+                    }
+                }
+            }
+        })
+        .await
+        .expect("the room is listed");
+        Self {
+            server,
+            handle,
+            events,
+            dir,
+            room,
+            rows: Vector::new(),
+            resets: Vec::new(),
+        }
+    }
+
+    /// Takes one of the actor's events into the rows.
+    fn take(&mut self, event: AccountEvent) {
+        let AccountEvent::Timeline { room, diffs, .. } = event else {
+            return;
+        };
+        if room != self.room {
+            return;
+        }
+        if resets_list(&diffs) {
+            let mut fresh = Vector::new();
+            for diff in diffs.iter().cloned() {
+                diff.apply(&mut fresh);
+            }
+            self.resets.push(numbers(&fresh));
+        }
+        for diff in diffs {
+            diff.apply(&mut self.rows);
+        }
+    }
+
+    /// Takes the actor's events until none came for [`QUIET`].
+    async fn settle(&mut self) {
+        tokio::time::timeout(STEP, async {
+            while let Ok(event) = tokio::time::timeout(QUIET, self.events.recv()).await {
+                self.take(event.expect("the actor runs"));
+            }
+        })
+        .await
+        .expect("the events settle");
+    }
+
+    /// Takes the actor's events until `answer` comes.
+    async fn answer<T>(&mut self, mut answer: oneshot::Receiver<T>) -> T {
+        tokio::time::timeout(STEP, async {
+            loop {
+                tokio::select! {
+                    biased;
+                    answered = &mut answer => return answered.expect("answered"),
+                    event = self.events.recv() => self.take(event.expect("the actor runs")),
+                }
+            }
+        })
+        .await
+        .expect("the answer comes")
+    }
+
+    fn command(&self, command: Command) {
+        self.handle.command(command).expect("the actor runs");
+    }
+
+    /// Waits until the actor has served every command sent before: it
+    /// serves commands in order, and answers a page request for a room
+    /// whose timeline is not open at once.
+    async fn served(&mut self) {
+        let (done, answer) = page_reply();
+        self.command(Command::Paginate {
+            room: RoomKey(u64::MAX),
+            done,
+        });
+        assert_eq!(self.answer(answer).await, PageAnswer::Failed);
+    }
+
+    /// Opens the room's live timeline with `claims`, as the UI does, and
+    /// waits until the actor has built it and filled its first screen.
+    async fn open(&mut self, claims: TimelineClaims) {
+        self.command(Command::OpenTimeline {
+            room: self.room,
+            claims,
+        });
+        self.served().await;
+    }
+
+    /// Loads one page of older rows, as the UI does.
+    async fn page(&mut self) -> PageAnswer {
+        let (done, answer) = page_reply();
+        self.command(Command::Paginate {
+            room: self.room,
+            done,
+        });
+        self.answer(answer).await
+    }
+
+    /// The sliding-sync requests the server received, in order, as JSON.
+    async fn sync_requests(&self) -> Vec<Value> {
+        self.server
+            .server()
+            .received_requests()
+            .await
+            .unwrap_or_default()
+            .iter()
+            .filter(|r| r.url.path().ends_with("simplified_msc3575/sync"))
+            .filter_map(|r| serde_json::from_slice(&r.body).ok())
+            .collect()
+    }
+
+    /// How many `/messages` requests the server received.
+    async fn messages_requests(&self) -> usize {
+        self.server
+            .server()
+            .received_requests()
+            .await
+            .unwrap_or_default()
+            .iter()
+            .filter(|r| r.url.path().ends_with("/messages"))
+            .count()
+    }
+
+    /// The messages the room's rows show.
+    fn shown(&self) -> BTreeSet<u64> {
+        numbers(&self.rows)
+    }
+
+    /// Stops the actor and removes the temporary directory.
+    async fn stop(self) {
+        let (done, stopped) = oneshot::channel();
+        self.command(Command::Stop { done });
+        tokio::time::timeout(STEP, stopped)
+            .await
+            .expect("the actor stops in time")
+            .expect("the actor stopped");
+        drop(self.events);
+        let _removed = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// The room subscription a sliding-sync request carries for [`ROOM`].
+fn subscription(request: &Value) -> Option<&Value> {
+    request.get("room_subscriptions")?.get(ROOM)
+}
+
+/// Whether a room subscription asks for the room's `m.room.pinned_events`.
+fn asks_pinned(subscription: &Value) -> bool {
+    subscription
+        .get("required_state")
+        .and_then(Value::as_array)
+        .is_some_and(|state| {
+            state
+                .iter()
+                .any(|pair| pair.get(0).and_then(Value::as_str) == Some("m.room.pinned_events"))
+        })
+}
+
+/// The pinned events item (TODO.md, "The actor never closed a live
+/// timeline"): an open timeline's room is in the account's room
+/// subscriptions, which ask for its `m.room.pinned_events`; once the UI
+/// closes the timeline (`Command::CloseTimeline`) the room leaves them,
+/// and every request after the first without it stays without it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_closed_timeline_leaves_the_room_subscriptions() {
+    let mut account = Account::start("close", 30, 20).await;
+    assert!(
+        account
+            .sync_requests()
+            .await
+            .iter()
+            .all(|r| subscription(r).is_none()),
+        "no room is subscribed before a timeline opens"
+    );
+
+    account.open(TimelineClaims::none()).await;
+    tokio::time::timeout(STEP, async {
+        while !account
+            .sync_requests()
+            .await
+            .iter()
+            .any(|r| subscription(r).is_some_and(asks_pinned))
+        {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("a request subscribes to the open room, with its pinned events");
+
+    account.command(Command::CloseTimeline { room: account.room });
+    account.served().await;
+    let closed = account.sync_requests().await.len();
+    // The first request without the room after the close, and five more.
+    let requests = tokio::time::timeout(STEP, async {
+        loop {
+            let requests = account.sync_requests().await;
+            if let Some(first) = requests
+                .iter()
+                .skip(closed)
+                .position(|r| subscription(r).is_none())
+                && requests.len() > closed + first + 5
+            {
+                return requests
+                    .into_iter()
+                    .skip(closed + first)
+                    .collect::<Vec<_>>();
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("requests come after the close");
+    assert!(
+        requests.iter().all(|r| subscription(r).is_none()),
+        "the closed room stays out of the room subscriptions"
+    );
+    account.stop().await;
+}
+
+/// [Q47](../../../docs/open-questions.md#settled-by-a-test-or-prototype):
+/// what reopening a timeline after a gate change costs. The actor rebuilds
+/// a room's live timeline when `Command::OpenTimeline` brings another claim
+/// set: it drops the old timeline, builds the new one and fills its first
+/// screen (`FIRST_SCREEN`). Here a room of 400 messages, the last 20 of
+/// them synced, is paged back as the UI pages until the rows hold 300,
+/// then rebuilt with a claim set the actor takes as another (a new
+/// `TimelineClaims` value; whether the filter answers differently does not
+/// change what the rebuild loads).
+///
+/// What the rebuilt timeline starts with depends on the room's event cache
+/// (matrix-sdk 0.20.0): once its last subscriber is dropped, a message to
+/// a background task shrinks it to its last chunk, but only if no
+/// subscriber is there when that task runs (`caches/subscriber.rs`,
+/// `Drop for Subscriber`; `caches/room/state.rs`,
+/// `auto_shrink_if_no_subscribers`). So the first batch is either the last
+/// chunk alone or every event the cache held. In every local run it was
+/// the last chunk, and the test accepts both. After a shrink the fill
+/// reads the SQLite event-cache store and asks the homeserver nothing;
+/// without one the rows are all there already. Either way, reaching the
+/// old timeline's depth asks the homeserver at most once, for the page
+/// that crosses below it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rebuilt_timeline_reads_the_store_and_asks_the_homeserver_nothing() {
+    const HISTORY: u64 = 400;
+    const SYNCED: u64 = 20;
+    const DEPTH: usize = 300;
+    let mut account = Account::start("reopen", HISTORY, SYNCED).await;
+
+    account.open(TimelineClaims::none()).await;
+    account.settle().await;
+    let opened_requests = account.messages_requests().await;
+    assert!(
+        opened_requests > 0,
+        "the first open fills from the homeserver"
+    );
+
+    while account.shown().len() < DEPTH {
+        let answer = account.page().await;
+        assert_ne!(answer, PageAnswer::Failed, "a page loads");
+    }
+    account.settle().await;
+    let before = account.shown();
+    let deepest = before.first().copied().expect("rows");
+    let paged_requests = account.messages_requests().await;
+
+    // The rebuild.
+    account.resets.clear();
+    account.open(TimelineClaims::none()).await;
+    let built_requests = account.messages_requests().await;
+    account.settle().await;
+    let filled_requests = account.messages_requests().await;
+    let rebuilt = account.resets.clone();
+    let after_fill = account.shown();
+
+    // Back to where the old timeline stood.
+    let mut pages = 0_u32;
+    while account.shown().first().is_none_or(|&n| n > deepest) {
+        let answer = account.page().await;
+        assert_ne!(answer, PageAnswer::Failed, "a page loads");
+        pages += 1;
+    }
+    account.settle().await;
+    let back_requests = account.messages_requests().await;
+
+    let last_chunk: BTreeSet<u64> = (HISTORY - SYNCED + 1..=HISTORY).collect();
+    let shrunk = rebuilt.first() == Some(&last_chunk);
+    eprintln!(
+        "q47: paged to {} rows ({} /messages); rebuilt first batch {:?} \
+         (shrunk: {shrunk}), {} /messages to its fill, {} rows after it; \
+         back to the old depth in {pages} pages, {} /messages",
+        before.len(),
+        paged_requests - opened_requests,
+        rebuilt.iter().map(BTreeSet::len).collect::<Vec<_>>(),
+        filled_requests - paged_requests,
+        after_fill.len(),
+        back_requests - filled_requests,
+    );
+    assert_eq!(rebuilt.len(), 1, "the rebuilt timeline's one reset");
+    assert!(
+        shrunk
+            || rebuilt
+                .first()
+                .is_some_and(|first| first.is_superset(&before)),
+        "the first batch is the last chunk, or every row the cache held"
+    );
+    assert_eq!(
+        built_requests, filled_requests,
+        "nothing after the fill asks the homeserver"
+    );
+    if shrunk {
+        assert_eq!(
+            filled_requests, paged_requests,
+            "the rebuild and its fill ask the homeserver nothing"
+        );
+        let filled: BTreeSet<u64> =
+            (HISTORY - SYNCED - u64::from(actor::FIRST_SCREEN) + 1..=HISTORY).collect();
+        assert_eq!(
+            after_fill, filled,
+            "the fill reads FIRST_SCREEN rows from the store"
+        );
+    } else {
+        // The cache kept every row, so the fill pages below the old depth.
+        assert!(
+            filled_requests - paged_requests <= 1,
+            "the rebuild asks the homeserver only for the page below the old depth"
+        );
+    }
+    assert!(
+        back_requests - filled_requests <= 1,
+        "the old depth is read back from the store, all but the page below it"
+    );
+    account.stop().await;
+}

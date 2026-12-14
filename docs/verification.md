@@ -14780,18 +14780,20 @@ at the place answered and steps from it with `move_selection`.
 closed set of kinds, and a feature module cannot add one
 ([features-and-mscs.md](features-and-mscs.md#limits-of-the-module-path)):
 an edit of a custom event is not applied, and whether the reactions of a
-custom item are filled is
-[Q49](open-questions.md#settled-by-a-test-or-prototype). A module that
-needs either aggregates itself: a service keeps the events that relate
-to an item, and "the aggregation itself is a `kyubi-core` function over
-plain data (D15): which responses count in a poll tally, which edit of a
-custom event applies, how a reaction row is grouped". The tally is
-component 26; the other two are here, in `kyubi-core::custom_event`.
-Specified 2026-12-07 by the verus-specifier and proved by the
-verus-prover the same day, without a change to the specification (ledger
-entry "Custom-event edits and reaction rows"). No shell code calls it:
-no module edits a custom event or draws a reaction row of its own yet,
-and the service is not built ([TODO.md](../TODO.md)).
+custom item are filled was
+[Q49](open-questions.md#settled-by-a-test-or-prototype), answered by a
+test on 2026-12-14: they are, for remote reactions and their redactions.
+A module that needs either aggregates itself: a service keeps the events
+that relate to an item, and "the aggregation itself is a `kyubi-core`
+function over plain data (D15): which responses count in a poll tally,
+which edit of a custom event applies, how a reaction row is grouped".
+The tally is component 26; the other two are here, in
+`kyubi-core::custom_event`. Specified 2026-12-07 by the verus-specifier
+and proved by the verus-prover the same day, without a change to the
+specification (ledger entry "Custom-event edits and reaction rows"). No
+shell code calls it: no module edits a custom event or draws a reaction
+row of its own yet, and the service is not built
+([TODO.md](../TODO.md)).
 
 The rules are the Matrix specification's, read on 2026-12-07 at v1.19
 ([Event replacements](https://spec.matrix.org/v1.19/client-server-api/#event-replacements),

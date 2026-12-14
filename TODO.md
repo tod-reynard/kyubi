@@ -2555,8 +2555,12 @@ What M6 built is under Done. What is left of the rules in
       order `/relations` and sync deliver, and that a row counts a user
       once;
       [Q49](docs/open-questions.md#settled-by-a-test-or-prototype)'s
-      test, which says whether matrix-sdk fills a custom item's
-      reactions and so whether the service keeps reactions at all; and
+      test, answered 2026-12-14: matrix-sdk-ui 0.20.0 fills a custom
+      item's reactions with remote reactions and their redactions
+      (`custom_reactions::a_custom_item_carries_its_reactions`), so the
+      service need not collect reactions itself; whether it still does,
+      for the cases the test left out (own local echoes, encrypted
+      custom events) or for the core's order, is not decided; and
       the owner's answers to [Q223](docs/open-questions.md#for-the-user)
       and [Q224](docs/open-questions.md#for-the-user), which may change
       the order of edits and of a row. What `1` … `9` do with a row's
@@ -3910,8 +3914,20 @@ What is left:
       `view_tests/rebuild.rs` and `Keys::carry`'s unit test in `rows.rs`.
       They model a rebuild whose first batch holds every row of the old
       timeline, and a reset that sends a timeline's rows again under the
-      same keys; what the actor's first batch after a rebuild holds is
-      not known (Q47, below).
+      same keys. What the actor's first batch after a rebuild holds is
+      measured since 2026-12-14 (M6 task 19C,
+      [Q47](docs/open-questions.md#settled-by-a-test-or-prototype),
+      `kyubi-matrix`'s
+      `actor_timelines::a_rebuilt_timeline_reads_the_store_and_asks_the_homeserver_nothing`):
+      in every local run the room's last chunk alone (the 20 synced
+      events), then 30 more rows from the event-cache store by the fill,
+      with no `/messages` request; as read in the source, the shrink
+      that leaves the last chunk is a background task's and can lose
+      the race, and then the first batch holds every event the cache
+      held. So the case below, an event missing from the first batch, is
+      the common one for any panel scrolled further back: the event
+      arrives only when later pages reach it, read from the store, and
+      nothing pages back to it by itself.
 
       As built, when that first batch lacks an event (the rebuilt
       timeline may start with fewer rows, and its first-screen fill adds
@@ -3923,20 +3939,6 @@ What is left:
       report dialog's row keep their old keys and move when their
       event's row arrives with its pair. Before this change the
       selection lapsed (TL-10). What is left:
-      - Q47's measurement, not run, and no test build was attempted:
-        `just quick` builds no test, and the task's brief kept builds to
-        it while the disk the M6 agents share was short. To measure:
-        over `MatrixMockServer`, a room of some hundreds of events
-        paginated back in a live timeline, then that timeline dropped
-        and one built with another filter, as the actor does; count the
-        rows the new timeline starts with and the `/messages` requests
-        its first-screen fill makes. Read from the source, not measured:
-        matrix-sdk 0.20.0 shrinks a room's event cache to its last chunk
-        once the cache has no subscriber
-        (`event_cache/caches/room/state.rs`,
-        `auto_shrink_if_no_subscribers`, read 2026-12-13), and the actor
-        drops the old timeline before it builds the new one, so the
-        rebuilt timeline may start with the last chunk only.
       - a feature module's send held for its confirmation
         (`PendingSend::Module`) keeps its row inside the module's
         closure, which the shell cannot move; after a rebuild it names
@@ -4445,7 +4447,16 @@ What is left:
     return calls stay out ([Q286](docs/open-questions.md#for-the-user)).
   - Room timelines open before the module's account-level resolution
     changes keep their focus; a change re-focuses only timelines opened
-    after it (the reopen is Q47's).
+    after it. Q47 is answered (2026-12-14): rebuilding a room's timeline
+    within one client asks the homeserver nothing in the measured case,
+    and the rebuilt rows come from the event cache: in every local run
+    from the room's last chunk, older rows coming back from the store as
+    pages reach them (or every row the cache held, when its shrink loses
+    the race the source allows). The cost is no longer what stands in
+    the way; whether a change should rebuild the timelines already open,
+    and the panel's place after it (the verus-specifier's item "Where a
+    timeline panel's list stands"), are not decided by that answer, and
+    nothing is built for them.
   - `threads.open_in = "tab"` with `threads.tab_replaces`
     ([D60](docs/architecture.md#decision-records)). Built 2026-12-04:
     the setting is registered in `kyubi-feature-threads` (default
@@ -4542,11 +4553,12 @@ What is left:
     yet registered with the settings store (`Settings::set_account` runs
     in the window once the actor has started); and (2) when either
     setting changes at account scope after the client is built, which
-    needs the client rebuilt (Q47's reopen). Since 2026-12-07 (M6 R7-A)
-    the restore path passes the account's own resolution: `kyubi`'s
-    `restore_inputs` resolves `encryption.backup_download`,
-    `features.threads` and `threads.subscriptions` in each registry
-    account's `Context::Account`, after `set_account` registered it, and
+    needs the client rebuilt (not Q47's timeline reopen, see below).
+    Since 2026-12-07 (M6 R7-A) the restore path passes the account's own
+    resolution: `kyubi`'s `restore_inputs` resolves
+    `encryption.backup_download`, `features.threads` and
+    `threads.subscriptions` in each registry account's
+    `Context::Account`, after `set_account` registered it, and
     `Manager::restore` builds each client with them. Tested since
     2026-12-07 (M6 R10-B), by CI only (`just quick` runs no test):
     `kyubi`'s
@@ -4557,8 +4569,11 @@ What is left:
     `restore::a_restored_account_builds_its_client_with_its_own_threading`
     (an account added with the manager's threading off syncs without the
     MSC4308 extension, and restored with its own resolution,
-    subscriptions on, asks for it). Case (2) stays: it waits on Q47's
-    reopen.
+    subscriptions on, asks for it). Case (2) stays open. It needs the
+    account's client built again, which Q47's answer (2026-12-14) does
+    not cover: that measured a timeline rebuilt within one client. What
+    a client rebuild costs, and what the account's panels and actor do
+    while it runs, are not settled.
   - MSC4308: tested since 2026-12-06 (M6 S5a). `kyubi-matrix`'s
     `threads::the_sync_asks_for_thread_subscriptions_exactly_where_they_are_on`
     (mock server) runs the room list's sliding sync, the SDK path the
@@ -4793,13 +4808,17 @@ What is left:
     no timeline, thread or thread-list panel shows any more. Test:
     `kyubi-ui`'s `the_timeline_is_opened_again_when_the_gate_changes`
     (no close while a panel shows the room, one close once none does).
-    Left: an actor-level test that the room leaves the subscription set
-    (a T0 test of a started actor against `MatrixMockServer`, or a T1a
-    step); which rooms `keep_rooms` drops is the shell decision already
-    open for the verus-specifier under "Shell-side decisions of the M6
-    wiring", and what the UI keeps of a closed timeline's rows (its
-    mirror stays until the next opening resets it) waits for the same
-    rule.
+    The actor-level test is built and passed locally (2026-12-14, M6
+    task 19C): `kyubi-matrix`'s
+    `actor_timelines::a_closed_timeline_leaves_the_room_subscriptions`,
+    a started actor over `MatrixMockServer`, sees a sliding-sync request
+    after `OpenTimeline` subscribe to the room with its
+    `m.room.pinned_events`, and after `CloseTimeline` every request from
+    the first without the room stay without it. Left: which rooms
+    `keep_rooms` drops is the shell decision already open for the
+    verus-specifier under "Shell-side decisions of the M6 wiring", and
+    what the UI keeps of a closed timeline's rows (its mirror stays
+    until the next opening resets it) waits for the same rule.
 
 - [ ] The members view
   ([ui-and-keyboard.md, Views](docs/ui-and-keyboard.md#views); the owner

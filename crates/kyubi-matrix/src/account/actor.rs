@@ -2570,8 +2570,11 @@ impl Actor {
     /// task to send its rows again as a reset, so every diff for the room
     /// comes from one writer. An open with another claim set stops the
     /// task, drops the timeline and builds it again with the new filter;
-    /// the new task's first diff is a reset (Q47: what a rebuild costs, and
-    /// keeping the scroll anchor, are open).
+    /// the new task's first diff is a reset of what the room's event cache
+    /// holds: its last chunk once the cache has shrunk, which the SDK does
+    /// on a background task and only with no subscriber left, else every
+    /// event it held. The fill reads the event-cache store and asks the
+    /// homeserver nothing (Q47, measured in `tests/actor_timelines.rs`).
     async fn open_timeline(&mut self, room: RoomKey, claims: TimelineClaims) {
         // A timeline closed before continues its generations.
         let mut generation = self.closed.get(&room).copied().unwrap_or(0);

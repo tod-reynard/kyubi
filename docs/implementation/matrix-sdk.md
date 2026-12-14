@@ -386,7 +386,17 @@ make kyubi stand out among SDK clients; privacy wins there
   forwarding task asks `Keys::carry` which key each event's row had
   before and sends the pairs with the batch, by which `kyubi-ui` keeps a
   panel's selection, row references and scroll position (2026-12-13).
-  The cost is [Q47][qt], not measured yet.
+  The cost is [Q47][qt], measured 2026-12-14
+  (`tests/actor_timelines.rs`): in every local run the rebuilt timeline
+  started with the room's last chunk alone, and its fill and later pages
+  read the SQLite event-cache store without a `/messages` request. The
+  shrink to that chunk is not guaranteed: dropping the old timeline's
+  event-cache subscriber only sends a message to a background task,
+  which shrinks if no subscriber is there when it runs
+  (`event_cache/caches/subscriber.rs`, `Drop for Subscriber`). The new
+  timeline, or any other live subscriber of the room's cache such as a
+  thread timeline, keeps every row in memory, and the rebuild then
+  starts with all of them.
 - **Focus.** Main timeline:
   `TimelineFocus::Live { hide_threaded_events }`, `true` when the
   threads module is active for the context. Thread panel:
@@ -520,9 +530,10 @@ checklist to follow for a new module.
   Never use to-device between two local accounts.
 - **Receiving.** Renderers see rows, never SDK items. matrix-sdk-ui
   aggregates only unstable polls, so the polls module sends unstable
-  identifiers and aggregates stable responses itself ([Q63][qw]);
-  reactions on `Other` items are [Q49][qt]; custom-type edits are hidden
-  at the renderer stage
+  identifiers and aggregates stable responses itself ([Q63][qw]); it
+  fills the reactions of `Other` items too, remote ones and their
+  redactions ([Q49][qt], tested 2026-12-14); custom-type edits are
+  hidden at the renderer stage
   ([Limits of the module path](../features-and-mscs.md#limits-of-the-module-path)).
   MatrixRTC types missing from ruma are [Q65][qw].
 - **Gate.** The actor gathers `/versions`, `unstable_features` and
