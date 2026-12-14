@@ -257,6 +257,72 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # The network-leak harness's OS-level tier (docs/testing-and-automation.md,
+  # 11; TODO.md, "The network-leak harness beyond its in-process tier"): the
+  # leak tier's runs again inside a network namespace whose only route is a
+  # dummy interface under tcpdump, each probe under strace, then the two
+  # canaries the sensors must catch (e2e/harness/leak-os.sh). The runner's
+  # passwordless sudo makes the namespace (Q90). A trial: `gate` does not
+  # need this job or leak-os-windows yet, so a failure shows but blocks no
+  # commit. The captures and strace logs are uploaded either way.
+  leak-os-linux:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: .github/scripts/linux-deps.sh
+      - run: sudo apt-get install -y --no-install-recommends tcpdump strace
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: just@1.59.0,cargo-nextest@0.9.152
+      - name: The OS-level leak tier in a network namespace
+        # `shell: bash` runs with pipefail, so the tee keeps the script's status.
+        shell: bash
+        run: |
+          sh e2e/harness/leak-os.sh | tee leak-os.log
+          grep -q '^RAN tier=leak-os ' leak-os.log
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: leak-os-linux-${{ github.sha }}
+          path: target/leak/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # The same tier on Windows (e2e/harness/leak-os-windows.ps1): Filtering
+  # Platform connection auditing, read back per probe from events 5156 and
+  # 5157, and an outbound block rule for the probe. The hosted runner's
+  # shell is elevated, and both changes are allowed there (Q90). A trial,
+  # as leak-os-linux.
+  leak-os-windows:
+    runs-on: windows-2025
+    env:
+      # As in the Windows test job (D83).
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: choco install nasm --no-progress
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: just@1.59.0,cargo-nextest@0.9.152
+      - name: The OS-level leak tier with Filtering Platform auditing
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File e2e/harness/leak-os-windows.ps1 | Tee-Object leak-os.log
+          if (-not (Select-String -Path leak-os.log -Pattern '^RAN tier=leak-os ' -Quiet)) { exit 1 }
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: leak-os-windows-${{ github.sha }}
+          path: target/leak/
+          if-no-files-found: ignore
+          retention-days: 14
+
   # T1b, the gui tier: the automation build in a live window, driven by
   # kyubi-ctl, under Xvfb with Mesa lavapipe (docs/testing-and-automation.md,
   # Tiers), started as a11y-linux.yml starts its window. It fails if the tier

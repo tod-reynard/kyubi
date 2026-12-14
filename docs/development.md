@@ -149,6 +149,11 @@ checks (D25), are in
   listeners that must see nothing; exits 0 only when clean runs pass and
   an injected direct request is caught
   ([testing-and-automation.md](testing-and-automation.md#11-the-network-leak-harness)).
+  `just leak-test --os` adds the OS-level tier (a network namespace with
+  tcpdump and strace on Linux, Filtering Platform auditing on Windows).
+  It needs root or an elevated shell and changes system state while it
+  runs, so it runs in CI (`leak-os-linux`, `leak-os-windows`), or
+  locally only with the owner's go-ahead.
 - `just test-ui` runs the tests of `kyubi-ui` and the feature crates
   (`#[gpui::test]` view tests); `SEED` and `ITERATIONS` pass through.
 - `just snapshots` lists pending insta snapshots. Read each diff and
@@ -170,8 +175,9 @@ feature lands on `origin/master` (D76). Run these locally when relevant:
   it.
 - `just e2e` and its tiers when working on the harness itself or on what
   CI does not run: `--tier tor` (CI skips `tor`, as of 2026-12-06),
-  `--tier a11y` over UIA on Windows, the OS-level leak tier, and
-  `--tier tor-live` (only with the user's go-ahead, D44).
+  `--tier a11y` over UIA on Windows, and `--tier tor-live` (only with
+  the user's go-ahead, D44). The OS-level leak tier runs in CI's trial
+  jobs since 2026-12-14.
 - A live `kyubi-ctl` session for a change visible in the UI, from the
   binaries CI built for a pushed `ci/<task>` commit.
 - `just leak-test` after a change to `kyubi-net`, `kyubi-matrix`'s

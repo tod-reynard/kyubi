@@ -3536,18 +3536,47 @@ What M6 built is under Done. What is left of the rules in
       upload and the Linux run of the new tests wait on the next CI run.
 
 - [ ] The network-leak harness beyond its in-process tier
-      ([testing-and-automation.md](docs/testing-and-automation.md#11-the-network-leak-harness)):
-      the OS-level tier (`just leak-test --os`: a network namespace with
-      tcpdump and strace on Linux, Filtering Platform auditing and a
-      block rule on Windows; Q90, answered 2026-12-02: runners allow
-      both, and 5156 records loopback); the `proxy` policy once its
-      route is wired; the refused `https` to `http` redirect under the
-      hostile environment (every client asks the core's hop rule since
-      2026-12-02; the run needs a TLS listener that redirects to the
-      plain one); and the two whole-process runs (a dev build idling on
-      a seeded data root, and an automation build driven through every
-      inventoried path). Done when each runs from `just leak-test` and
-      `just e2e`.
+      ([testing-and-automation.md](docs/testing-and-automation.md#11-the-network-leak-harness)).
+      Built 2026-12-14 (M6 T6), with the design in
+      testing-and-automation.md: the OS-level tier (`just leak-test
+      --os`; `e2e/harness/leak-os.sh` on Linux, `leak-os-windows.ps1`
+      on Windows; Q90, answered 2026-12-02), in which leak.rs judges
+      each probe's `strace` record or Filtering Platform events and two
+      canaries must fail that verdict, run in CI's trial jobs
+      `leak-os-linux` and `leak-os-windows`, which `gate` does not need
+      yet (the owner decides when they join it); and the refused
+      `https` to `http` redirect under the hostile environment, for
+      `direct` on Linux, in `just leak-test` and the `leak` tier of
+      `just e2e`, through `scripts/leak-tls-front.py`.
+
+      First CI run, 49186311671 (`ci/t13c-leak`, 2026-12-14). In
+      `leak-os-linux` all 6 clean runs passed and the injected run
+      failed; strace caught it too (a loopback port the run does not
+      allow). tcpdump on `dummy0` captured 0 packets during the clean
+      runs and 9 during the canaries. Both canaries failed the verdict:
+      the external one on a non-loopback connection to port 80, the
+      lookup one on port 53 and on glibc's `AF_UNIX` connection to
+      `/var/run/nscd/socket`, which it tries first. In `leak-os-windows`
+      all 5 clean runs passed. The Filtering Platform events caught the
+      injected run's loopback connection and the external canary. The
+      downgrade run passed in `leak-os-linux` and in the `leak` tier of
+      `e2e`. No leak was found. The `real` tier of that run picked up
+      the canaries, which refuse to run outside the tier, so it failed;
+      it no longer selects `leak::` tests.
+
+      Left: the downgrade run under Tor and on Windows (a Tor client
+      trusts only the bundled roots, and Windows's platform verifier
+      reads only the system store, so the harness's throwaway CA
+      reaches neither without a test hook in `kyubi-net`'s constructor,
+      the test-CA design D19 did not take); the `proxy` policy once its
+      route is wired; and the two whole-process runs (a dev build
+      idling on a seeded data root, and an automation build driven
+      through every inventoried path), which need a seeded root with a
+      `tor-external` account pointed at a recorder running as its own
+      process, a display and a D-Bus session inside the namespace, and
+      an `AF_UNIX` allowlist for them. Neither the seeder nor
+      `kyubi-ctl` can seed a `tor-external` account yet (2026-12-14). Done when each runs from
+      `just leak-test` and `just e2e`.
 
 - [ ] A live run of `kyubi-ctl peer verify` (from "The automation
       endpoint and `kyubi-ctl`", now under Done).

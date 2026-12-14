@@ -343,8 +343,10 @@ tier_real() {
     fi
     exe=""
     case "$RUNTIME_KIND" in wsl) exe=.exe ;; esac
+    # Not leak::, whose ignored tests are the OS-level tier's canaries
+    # (leak.sh --canaries), which run only inside its namespace.
     KYUBI_E2E_CTL="$TARGET/debug/kyubi-ctl$exe" with_server real --workspace --run-ignored only \
-        -E 'package(kyubi-e2e) & not test(/^gui::/) & not test(/^a11y::/) & not test(/^tor::/) & not test(real_keyring_q37)'
+        -E 'package(kyubi-e2e) & not test(/^gui::/) & not test(/^a11y::/) & not test(/^tor::/) & not test(/^leak::/) & not test(real_keyring_q37)'
 }
 
 # The accessibility tier: the automation build in a live window on the
