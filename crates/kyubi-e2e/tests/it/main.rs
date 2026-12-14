@@ -11,6 +11,8 @@
 mod a11y;
 #[path = "../e2ee.rs"]
 mod e2ee;
+#[path = "../e2ee_mock.rs"]
+mod e2ee_mock;
 #[path = "../gui.rs"]
 mod gui;
 #[path = "../inventory.rs"]

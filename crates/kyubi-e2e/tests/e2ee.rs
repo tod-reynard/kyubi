@@ -1301,10 +1301,17 @@ async fn msc4268_invite_shares_history_with_the_invitee() {
     let at_invitee = invitee.room("history-room").await;
     invitee.join(at_invitee).await;
     invitee.open(at_invitee);
+    // The join imports the history keys only if the inviter's to-device
+    // bundle has already arrived. Otherwise matrix-sdk 0.20.0's
+    // `BundleReceiverTask` imports them when the bundle comes down sync
+    // (`Client::finish_join_room`, `encryption/tasks.rs`), so the wait is
+    // a to-device one.
     invitee
-        .until("the history to decrypt for the invitee", |k| {
-            bodies.iter().all(|b| k.shows(b))
-        })
+        .until_within(
+            "the history to decrypt for the invitee",
+            TO_DEVICE_STEP,
+            |k| bodies.iter().all(|b| k.shows(b)),
+        )
         .await;
 }
 
@@ -1373,10 +1380,15 @@ async fn msc4268_failed_share_offers_retry_and_invite_without_history() {
     let at_invitee = invitee.room("failure-room").await;
     invitee.join(at_invitee).await;
     invitee.open(at_invitee);
+    // A to-device wait, as in `msc4268_invite_shares_history_with_the_invitee`:
+    // the bundle may come down sync after the join. CI run 49177882196 timed
+    // out here after STEP once; its rerun passed.
     invitee
-        .until("the retried invite's history to decrypt", |k| {
-            k.shows(&body)
-        })
+        .until_within(
+            "the retried invite's history to decrypt",
+            TO_DEVICE_STEP,
+            |k| k.shows(&body),
+        )
         .await;
     let done_again: CryptoOutcome = inviter
         .ask(|done| Command::RetryInvite { invite, done })
@@ -2258,4 +2270,125 @@ async fn key_pool_decrypts_a_thread_for_another_account() {
             })
         })
         .await;
+}
+
+/// How a member leaves the room in a key-rotation test.
+#[derive(Clone, Copy)]
+enum Departure {
+    /// The member leaves.
+    Leave,
+    /// The room's creator bans the member.
+    Ban,
+}
+
+/// A peer user with a cross-signing identity of its own, so kyubi's
+/// `IdentityBasedStrategy` (MSC4153) shares room keys with its device.
+async fn signed_peer(fixture: &Fixture, role: &str) -> (User, Peer) {
+    let user = new_user(fixture, role).await;
+    let peer = Peer::login(&fixture.homeserver, &user.localpart, &user.password, None)
+        .await
+        .expect("the peer logs in");
+    peer.bootstrap_cross_signing(&user.password)
+        .await
+        .expect("the peer sets up cross-signing");
+    (user, peer)
+}
+
+/// The Megolm session the kyubi message `body` was sent under, as `peer`,
+/// who decrypts it, reads it.
+async fn session_of(peer: &Peer, room: &OwnedRoomId, body: &str) -> String {
+    let (event, _sender) = peer
+        .wait_for_text(room, body, STEP)
+        .await
+        .expect("the peer decrypts kyubi's message");
+    let event = peer
+        .client()
+        .get_room(room)
+        .expect("the peer knows the room")
+        .event(&event, None)
+        .await
+        .expect("the peer fetches the event");
+    event
+        .encryption_info()
+        .and_then(|info| info.session_id())
+        .map(ToOwned::to_owned)
+        .expect("the message was decrypted from a Megolm session")
+}
+
+/// The key-rotation scenario: a kyubi account sends twice in an encrypted
+/// room it shares with two peer users, one of them then leaves or is
+/// banned, and the account sends again once it has seen that. The two
+/// first messages share a session, the third has a new one, and the
+/// remaining peer decrypts all three.
+async fn key_rotation(departure: Departure, role: &str) {
+    let fixture = fixture();
+    let user = new_user(&fixture, role).await;
+    let mut kyubi = Account::login(&fixture.homeserver, &user, role, BackupDownload::Once).await;
+    let (_bob_user, bob) = signed_peer(&fixture, "rotate-stays").await;
+    let (carl_user, carl) = signed_peer(&fixture, "rotate-goes").await;
+    let name = format!("{role}-{}", random_tag());
+    let room_id = bob
+        .create_encrypted_room(&name, &[user.user_id.clone(), carl_user.user_id.clone()])
+        .await
+        .expect("the peer makes the encrypted room");
+    carl.join(&room_id).await.expect("the second peer joins");
+    let room = kyubi.room(&name).await;
+    kyubi.join(room).await;
+    kyubi.open(room);
+
+    let tag = random_tag();
+    let bodies = [
+        format!("before one {tag}"),
+        format!("before two {tag}"),
+        format!("after {tag}"),
+    ];
+    kyubi.send(room, &bodies[0]).await;
+    kyubi.send(room, &bodies[1]).await;
+    let first = session_of(&bob, &room_id, &bodies[0]).await;
+    let second = session_of(&bob, &room_id, &bodies[1]).await;
+    assert_eq!(first, second, "the sends before the change share a session");
+
+    match departure {
+        Departure::Leave => carl.leave(&room_id).await.expect("the second peer leaves"),
+        Departure::Ban => bob
+            .client()
+            .get_room(&room_id)
+            .expect("the creator knows the room")
+            .ban_user(&carl_user.user_id, None)
+            .await
+            .expect("the creator bans the second peer"),
+    }
+    // A message after the change, which kyubi's sync brings after the
+    // membership event: once kyubi shows it, it has seen the change.
+    let marker = format!("marker {tag}");
+    bob.send_text(&room_id, &marker)
+        .await
+        .expect("the peer sends after the change");
+    kyubi
+        .until("the message after the change", |a| a.shows(&marker))
+        .await;
+
+    kyubi.send(room, &bodies[2]).await;
+    let third = session_of(&bob, &room_id, &bodies[2]).await;
+    assert_ne!(
+        third, first,
+        "the send after the member went uses a new session"
+    );
+}
+
+/// Key rotation, a member leaves: the kyubi account's next message in the
+/// room is sent under a new Megolm session (testing-and-automation.md,
+/// E2EE scenarios).
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn a_member_who_leaves_starts_a_new_session_for_the_next_message() {
+    key_rotation(Departure::Leave, "rotate-leave").await;
+}
+
+/// Key rotation, a member is banned: as for a leave, the kyubi account's
+/// next message is sent under a new Megolm session.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn a_member_who_is_banned_starts_a_new_session_for_the_next_message() {
+    key_rotation(Departure::Ban, "rotate-ban").await;
 }
