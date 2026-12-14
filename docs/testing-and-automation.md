@@ -1933,7 +1933,8 @@ The test names are:
   request, starts SAS, shows the seven emoji in its snapshot and
   confirms, each through its named action, and an action the core does
   not allow at the step sends nothing.
-  *Built, 2026-12-13 (M6 14C), at T1b on Linux:* the gui-tier test
+  *Built, 2026-12-13 (M6 14C), at T1b (on Linux only until 2026-12-14):*
+  the gui-tier test
   `verification_with_a_peer_user_runs_through_the_panels_named_actions`
   seeds its own copy of the `rooms` scenario, and
   `kyubi-ctl peer peer-a verify chat` answers in the background. The
@@ -1943,9 +1944,20 @@ The test names are:
   takes the flow through `verification::StartSas` and
   `verification::Confirm`. The seven emoji in the snapshot must be the
   ones the peer printed, and the SAS must end `sas_done` on both sides.
-  It passed in CI run 49183117027 (`gui-linux`). On Windows it returns
-  at once: there `kyubi-ctl peer verify` overflowed its main thread's
-  stack (TODO.md, "A live run of `kyubi-ctl peer verify`").
+  It passed in CI run 49183117027 (`gui-linux`). On Windows
+  `kyubi-ctl peer verify` overflowed its main thread's 1 MiB stack, so
+  the test returned at once there until `kyubi-ctl` began running each
+  peer call on an 8 MiB thread (2026-12-14, M6 17A); it passed both gui
+  jobs of CI run 49207666917.
+  *Built, 2026-12-14 (M6 17A), at T1b, the other direction:*
+  `with_the_verification_panel_a_peers_request_is_accepted_and_its_emoji_compared`
+  has `kyubi-ctl peer peer-b verify cellar kyubi-b` ask in the
+  background, after `peer cross-sign` and a message each way in `cellar`
+  (Q247). The panel, opened by `verification::Open` before the request
+  comes (Q251), takes the request through `verification::Accept`,
+  `verification::AcceptSas` and `verification::Confirm`, each sent once
+  the flow offers it, the seven emoji equal to the ones the peer
+  printed. It passed both gui jobs of CI run 49207666917.
 - `a_peer_user_asks_kyubi_to_verify_in_the_room_they_share` (written
   2026-12-07). A peer user asks a kyubi account to verify in the direct
   room they share and starts SAS, through `kyubi_e2e_peer::verify`, the
@@ -2647,7 +2659,7 @@ absolute.
 | `screenshot` (D25) | `[<file.png>]`, `--window <ref>` | `Window::render_to_image()` ([below](#screenshots-per-os)) | The PNG does not cross the socket, where a 4K window's image would be one line of tens of megabytes: the app writes it into `<data root>/automation/screenshots/`, inside its own owner-only root, and returns the path, and `kyubi-ctl` moves it to the file given, or under `<target>/kyubi-ctl/screenshots/` when none is given, so the app writes no file outside its data root. Prints `{path, width, height, frame}`; the agent opens the file with its own image reader. Fixture automation sessions only |
 | `logs` (D25) | `--since <seq>`, `--level`, `--target`, `--event`, `--show <field>...` | the in-memory ring buffer, fed by the logging layer after the redactor ([privacy-and-security.md](privacy-and-security.md#logs-and-the-verified-redactor)) | Follows [D22](architecture.md#decision-records). By default it prints the outline that `kyubi logs` prints: per record its sequence number, time, level, target, event name, and the names and JSON types of its span fields and fields, with no values, not even redacted ones. `--show` adds the stored, redacted values of the named fields only. Every automation session is a fixture automation session ([Gating](#gating-dev-builds-only)), so the values are synthetic, and the core's reveal decision that allows `--unredacted` ([Redaction and the D16 review](#redaction-and-the-d16-review)) also allows `--show`. The session recording keeps every `--show` with its field names, like any other call |
 | `fixture` | `load <scenario>`, `login <user>`, `remove <account>`, `reset` | `kyubi-ctl` and the harness | [Test-account control](#test-account-control) |
-| `peer` (D25) | `<peer> send\|react\|invite\|join\|leave\|verify ...` | `kyubi-e2e-peer` in the `kyubi-ctl` process | [Test-account control](#test-account-control) |
+| `peer` (D25) | `<peer> send\|react\|invite\|join\|leave\|verify\|cross-sign ...` | `kyubi-e2e-peer` in the `kyubi-ctl` process | [Test-account control](#test-account-control) |
 | `a11y` (D25) | `dump`; `find <selector>`, `press <selector>`, `focus <selector>`, `set-value <selector> <text>`, `increment <selector>`, `decrement <selector>` | `dump`: `Window::debug_a11y_tree_json()` through the app. The rest: xa11y in `kyubi-ctl`, scoped to kyubi's process ID | [The OS accessibility channel](#the-os-accessibility-channel). `dump` goes through the snapshot's redaction and returns a clear error while AccessKit is inactive; `kyubi-ctl` first attaches through xa11y, which activates it ([Q87](open-questions.md#settled-by-a-test-or-prototype), answered 2026-12-03). `find`, `press`, `focus`, `set-value`, `increment` and `decrement` read the OS tree, which bypasses that redaction, so they work in fixture automation sessions only. `increment` and `decrement` step a numeric control such as a split divider by its own step (UIA `RangeValue.SetValue` of its value plus or minus its small change; AT-SPI's `increment` action or its Value interface) |
 | `replay` | `<file>.jsonl`, `--stop-on-diff` | `kyubi-ctl` | Runs a recorded session's subcommands in order and prints, per step, whether the response matched the recording. Reliable while the recorded calls refer only to objects the scenario names, whose aliases are the same in every seed ([The semantic snapshot](#the-semantic-snapshot)) |
 
@@ -3008,12 +3020,15 @@ invocation that plays the peer's whole side
 (`kyubi-ctl peer peer-a verify <room> kyubi-a --timeout 300s`, built
 2026-12-07 with that shape); the agent starts it in the background,
 drives kyubi's side with `do` and `snapshot`, and reads the peer's
-result when it exits. Whether matrix-sdk's in-memory verification state
-would survive across separate peer processes is not relied on. The T1a
-test `scenarios::the_peer_store_keeps_one_device_between_calls`
-(2026-12-13, M6 12C) runs the store: two `peer send` calls and a
-`peer wait` leave the user one device, and a call made while the lock is
-held elsewhere fails with `Busy` and sends nothing.
+result when it exits. `kyubi-ctl peer <peer> cross-sign` (2026-12-14, M6
+17A) gives the peer its cross-signing identity beforehand, before kyubi
+first fetches the peer's keys, as the T1a test's setup does through the
+library. Whether matrix-sdk's in-memory verification state would survive
+across separate peer processes is not relied on. The T1a test
+`scenarios::the_peer_store_keeps_one_device_between_calls` (2026-12-13,
+M6 12C) runs the store: two `peer send` calls and a `peer wait` leave
+the user one device, and a call made while the lock is held elsewhere
+fails with `Busy` and sends nothing.
 
 Each `peer` invocation holds a lock file in the peer's directory for its
 whole run. Without it, a background `verify` and a foreground `send` for

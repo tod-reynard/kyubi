@@ -3619,11 +3619,14 @@ What M6 built is under Done. What is left of the rules in
       side. The test now ends at `sas_done`, as the T1a tests do. A
       cancelled flow fails it at once, with the peer call's answer. In
       the third run (49183117027) it passed on Linux. On Windows the
-      peer call's process overflowed its stack, and the test now
-      returns at once there (the item "A live run of `kyubi-ctl peer
-      verify`" below).
-      Device names need nothing more here: the password steps passed at
-      T1a and T1b in M6 11C, and the OAuth steps wait on an OAuth login
+      peer call's process overflowed its stack, and the test returned at
+      once there until 2026-12-14 (M6 17A), when `kyubi-ctl` began
+      running each peer call on an 8 MiB thread and the gate went; it
+      then passed in both gui jobs of CI run 49207666917 (`gui-linux`
+      job 151379741204, `gui-windows` job 151379741140 and its rerun
+      151385646503). Device names need nothing more here: the password
+      steps passed at T1a and T1b in M6 11C, and the OAuth steps wait on
+      an OAuth login
       ([Q12](docs/open-questions.md#settled-by-a-test-or-prototype)).
       Still left of the E2EE scenarios: the T0 level of verification,
       backup and recovery, MSC4268 and the key pool. Also left is the
@@ -3678,33 +3681,6 @@ What M6 built is under Done. What is left of the rules in
       an `AF_UNIX` allowlist for them. Neither the seeder nor
       `kyubi-ctl` can seed a `tor-external` account yet (2026-12-14). Done when each runs from
       `just leak-test` and `just e2e`.
-
-- [ ] A live run of `kyubi-ctl peer verify` (from "The automation
-      endpoint and `kyubi-ctl`", now under Done).
-      `peer <role> verify <room> [<other role>]` (built 2026-12-07,
-      through `kyubi_e2e_peer::verify`) has run only as library code
-      inside the T1a test
-      `e2ee::a_peer_user_asks_kyubi_to_verify_in_the_room_they_share`,
-      never as `kyubi-ctl` against kyubi's verification panel
-      ([kyubi-ctl.md](docs/implementation/kyubi-ctl.md)). Done when a
-      live session or a gui-tier test has the peer verify with kyubi
-      through the panel, and kyubi-ctl.md's row no longer says "untested
-      live". Built 2026-12-13 (M6 14C): the gui-tier test
-      `gui::verification_with_a_peer_user_runs_through_the_panels_named_actions`
-      runs `kyubi-ctl peer peer-a verify chat` in the background against
-      the panel. It passed on Linux in CI run 49183117027 (`gui-linux`,
-      44 s). On Windows in the same run, the `kyubi-ctl` process died
-      with "thread 'main' has overflowed its stack" once kyubi started
-      SAS, and kyubi's flow went to `cancelled`. `peer` runs its call
-      under `block_on` of a current-thread runtime on the main thread
-      (`crates/kyubi-ctl/src/peer.rs`), whose stack is 1 MiB on Windows,
-      and the verify path's future is the only one that overflows it
-      (the other `peer` verbs pass in the Windows gui job). The test
-      returns at once on Windows until that is fixed. Left: the overflow
-      (for instance run the call on a thread with a larger stack, or box
-      the verify future), the test's Windows gate, and kyubi-ctl.md's
-      row. Done when the test passes in both gui jobs and the row no
-      longer says "untested live".
 
 - [ ] The release-artifact check's local run (from "The automation
       endpoint and `kyubi-ctl`", now under Done). `just release-check`
@@ -3768,9 +3744,13 @@ What M6 built is under Done. What is left of the rules in
       (151290045863) passed. Whether the remove failed or the browser's
       reload read a hierarchy from before the removal is not known: the
       snapshot does not carry the status line. The change under test
-      touches no space path. Done when the cause is found and fixed, or
-      the step has passed 20 Windows runs in a row with the failure
-      explained.
+      touches no space path. Seen again on 2026-12-14: CI run
+      49207666917 (`ci/t17a-t1b`), first attempt, `gui-windows` job
+      151379741140 failed the test at the same step (the test ran 155 s,
+      as long as its passing runs); that change touches no space path
+      either, and the rerun of the job (151385646503) passed. Done when
+      the cause is found and fixed, or the step has passed 20 Windows
+      runs in a row with the failure explained.
 
 ## Feature modules
 
@@ -5369,13 +5349,21 @@ What is left:
       restart, its stores opened under its key, without its server) and
       `restore::as9_entries_start_paused_locked_or_starting_and_only_starting_ones_wait`,
       and `kyubi-ctl`'s
-      `a_second_fixture_login_of_the_same_user_finds_its_account`. Not
-      checked in the live app: a relaunched instance listing its
-      accounts on the rail and syncing them, and a `just dev-run` on a
-      root that holds them (a T1b test of a relaunch is not written).
-      Left: that live check and its T1b test; `session/windows.enc`; the
-      passphrase fallback with `keys.enc`; and the size of an
-      `OAuthSession` (Q37). Done when those are.
+      `a_second_fixture_login_of_the_same_user_finds_its_account`. A
+      relaunched instance lists its accounts on the rail and syncs them:
+      the T1b test
+      `gui::with_the_window_relaunched_its_accounts_return_to_the_rail_and_sync`
+      (2026-12-14, M6 17A) logs two accounts in, relaunches the
+      automation build on the same root with nothing logged in after it,
+      and finds the same `acct-id`s, labels, rail order and marker
+      colours, both accounts `syncing` after their start delays, and in
+      each account's `general` a message sent after the relaunch. It
+      passed in both gui jobs of CI runs 49202663666 and 49207666917.
+      Not checked: a `just dev-run` on a root that holds accounts, where
+      the OS keyring holds the secrets instead of the fixture store.
+      Left: that check; `session/windows.enc`; the passphrase fallback
+      with `keys.enc`; and the size of an `OAuthSession` (Q37). Done
+      when those are.
 
 - [ ] The `kyubi-tor` helper and its supervisor, what is left after M4
       (Done, below;
@@ -5573,8 +5561,19 @@ What is left:
       only, and the list it reads waits on
       [Q258](docs/open-questions.md#for-the-user); whether the dialog
       then asks before sending is the owner's
-      ([Q312](docs/open-questions.md#for-the-user)). The space browser's and
-      thread panels' markers; and R18-A.
+      ([Q312](docs/open-questions.md#for-the-user)). The space browser's
+      and thread panels' markers. R18-A is done (2026-12-14, M6 14C and
+      17A): in the window, with `kyubi-ctl peer verify` as the other
+      user, the panel accepts a peer's request and compares the emoji
+      through `verification::Accept`, `AcceptSas` and `Confirm`
+      (`gui::with_the_verification_panel_a_peers_request_is_accepted_and_its_emoji_compared`),
+      and the app's own request goes from the members view through
+      `StartSas` and `Confirm`
+      (`gui::verification_with_a_peer_user_runs_through_the_panels_named_actions`);
+      both passed in both gui jobs of CI run 49207666917 (`gui-windows`
+      in job 151379741140 and its rerun 151385646503). The panel is
+      opened by `verification::Open`, never by the arriving request
+      (Q251).
 
 - [ ] An open that leaves focus where it is, for a panel the app opens
       without the user's action
@@ -6509,6 +6508,50 @@ choices as `D`-records.
       lock teardown, and opaque SQLite files on disk.
 
 ## Done
+
+- [x] A live run of `kyubi-ctl peer verify` (from "The automation
+      endpoint and `kyubi-ctl`", now under Done).
+      `peer <role> verify <room> [<other role>]` (built 2026-12-07,
+      through `kyubi_e2e_peer::verify`) has run only as library code
+      inside the T1a test
+      `e2ee::a_peer_user_asks_kyubi_to_verify_in_the_room_they_share`,
+      never as `kyubi-ctl` against kyubi's verification panel
+      ([kyubi-ctl.md](docs/implementation/kyubi-ctl.md)). Done when a
+      live session or a gui-tier test has the peer verify with kyubi
+      through the panel, and kyubi-ctl.md's row no longer says "untested
+      live". Built 2026-12-13 (M6 14C): the gui-tier test
+      `gui::verification_with_a_peer_user_runs_through_the_panels_named_actions`
+      runs `kyubi-ctl peer peer-a verify chat` in the background against
+      the panel. It passed on Linux in CI run 49183117027 (`gui-linux`,
+      44 s). On Windows in the same run, the `kyubi-ctl` process died
+      with "thread 'main' has overflowed its stack" once kyubi started
+      SAS, and kyubi's flow went to `cancelled`. `peer` runs its call
+      under `block_on` of a current-thread runtime on the main thread
+      (`crates/kyubi-ctl/src/peer.rs`), whose stack is 1 MiB on Windows,
+      and the verify path's future is the only one that overflows it
+      (the other `peer` verbs pass in the Windows gui job). The test
+      returns at once on Windows until that is fixed. Left: the overflow
+      (for instance run the call on a thread with a larger stack, or box
+      the verify future), the test's Windows gate, and kyubi-ctl.md's
+      row. Done when the test passes in both gui jobs and the row no
+      longer says "untested live". Done 2026-12-14 (M6 17A): `kyubi-ctl`
+      runs each peer call's work on a thread of its own with an 8 MiB
+      stack (`on_peer_thread` in `crates/kyubi-ctl/src/peer.rs`). What
+      was seen: on Windows' 1 MiB main thread the debug build's
+      `peer verify` died with a stack overflow once SAS started, and
+      `peer send` into an encrypted room did too, right after the new
+      `peer cross-sign` (CI run 49202663666, exit 0xC00000FD); on the 8
+      MiB thread both passed. That matrix-sdk's futures on those paths
+      are the deep part is inferred, not traced. 14C's Windows gate is
+      gone. Two gui tests run `kyubi-ctl peer verify` against the panel:
+      14C's, where the app asks, and
+      `gui::with_the_verification_panel_a_peers_request_is_accepted_and_its_emoji_compared`,
+      where the peer asks and the panel accepts. Both passed in CI run
+      49207666917 on `gui-linux` (job 151379741204) and `gui-windows`
+      (job 151379741140, and again on the job's rerun, 151385646503,
+      which was needed for an unrelated known flake); the second also
+      passed `gui-linux` in run 49202663666. kyubi-ctl.md's row no
+      longer says "untested live".
 
 - [x] The MSC4268 history tests wait 60 s for a decryption a to-device
       message can hold up (2026-12-13). CI run 49177882196
