@@ -3786,34 +3786,22 @@ What M6 built is under Done. What is left of the rules in
       `kyubi-ctl` can seed a `tor-external` account yet (2026-12-14). Done when each runs from
       `just leak-test` and `just e2e`.
 
-- [ ] The release-artifact check's local run (from "The automation
-      endpoint and `kyubi-ctl`", now under Done). `just release-check`
-      passes in CI on Linux and Windows (release-check.yml runs
-      47748442497 and 48941235629) but has never run locally: it needs
-      `cargo build --release -p kyubi`, which M6 did not build for want
-      of disk
-      ([testing-and-automation.md](docs/testing-and-automation.md#gating-dev-builds-only)).
-      Done when it has run locally once with its result recorded, or
-      testing-and-automation.md says the CI run stands for it.
-
-      Tried 2026-12-14 (M6 task 17B) on Windows, from an empty target
-      with 20 GB free, while two other agents built beside it. The
-      graph check and its nine controls passed twice. The release build
-      did not finish either time, and neither stop was in the code. The
-      first run (all jobs, 03:13 to 03:41 UTC) failed for want of
-      memory: rustc and cl.exe died with 0xC000012D (the commit limit)
-      and 0xC0000409, and cl.exe reported a header that exists on disk
-      as missing, while aws-lc-sys was compiling. The second
-      (`CARGO_BUILD_JOBS=2`, resuming on the first's output, 03:43 to
-      05:43 UTC) was still compiling when the agent's two-hour limit on
-      a background command stopped it. The release target reached
-      3.7 GB without a binary and was deleted, so the binary scan has
-      still not run locally. A rerun can take
-      its positive control from `just ctl-fetch` ("`just ctl-fetch`
-      end to end", under Done since 2026-12-14)
-      instead of a local automation build, as long as the sentinel is
-      unchanged since the fetched commit. It needs the machine to
-      itself, or at least no other build beside it.
+- [ ] Build paths in a release binary. A release build embeds the
+      absolute paths of its sources (panic locations and line tables):
+      the cargo registry under the building user's cargo home and the
+      checkout. Found 2026-12-14 in the local `just release-check` run:
+      the local `kyubi.exe` holds the local user's home path about a
+      thousand times, and the CI-built automation binary
+      `just ctl-fetch` installed holds the runner's (`runneradmin`,
+      `D:\a\kyubi\kyubi`). Release artifacts are built in CI, so a
+      shipped binary names no person, but a binary a user builds and
+      shares names them, and the paths make builds differ by machine.
+      Proposed, not decided: pass `--remap-path-prefix` for the cargo
+      home and the checkout in the release build (stable rustc;
+      `-Z trim-paths` is unstable), and have `release-check` scan for
+      the builder's home path. Done when a decision is recorded and, if
+      taken, the release check fails on a binary holding the builder's
+      home path.
 
 - [ ] kyubi's single-instance lock on `<data>` (from "The automation
       endpoint and `kyubi-ctl`", now under Done).
@@ -3871,9 +3859,17 @@ What M6 built is under Done. What is left of the rules in
       49207666917 (`ci/t17a-t1b`), first attempt, `gui-windows` job
       151379741140 failed the test at the same step (the test ran 155 s,
       as long as its passing runs); that change touches no space path
-      either, and the rerun of the job (151385646503) passed. Done when
-      the cause is found and fixed, or the step has passed 20 Windows
-      runs in a row with the failure explained.
+      either, and the rerun of the job (151385646503) passed. A third
+      failure, at another step, on 2026-12-14: master's push run
+      49254966064 (c08a4849, 17D's gpui-pre-windows profile change)
+      failed the test in `gui-windows` at gui.rs:280, the 15 s wait for
+      `kyubi.panel.timeline.2.composer`, which the dump taken right
+      after the timeout lists. 17D's own CI run (49250167915) and the
+      next master run (49267692111, e45d51b7, the same app code) passed
+      `gui-windows`. So the composer appeared at or just past 15 s; why
+      it took that long is not known. Done when the cause is found and
+      fixed, or the step has passed 20 Windows runs in a row with the
+      failure explained.
 
 ## Feature modules
 
@@ -6631,6 +6627,47 @@ choices as `D`-records.
       lock teardown, and opaque SQLite files on disk.
 
 ## Done
+
+- [x] The release-artifact check's local run (from "The automation
+      endpoint and `kyubi-ctl`", now under Done). `just release-check`
+      passes in CI on Linux and Windows (release-check.yml runs
+      47748442497 and 48941235629) but has never run locally: it needs
+      `cargo build --release -p kyubi`, which M6 did not build for want
+      of disk
+      ([testing-and-automation.md](docs/testing-and-automation.md#gating-dev-builds-only)).
+      Done when it has run locally once with its result recorded, or
+      testing-and-automation.md says the CI run stands for it.
+
+      Tried 2026-12-14 (M6 task 17B) on Windows, from an empty target
+      with 20 GB free, while two other agents built beside it. The
+      graph check and its nine controls passed twice. The release build
+      did not finish either time, and neither stop was in the code. The
+      first run (all jobs, 03:13 to 03:41 UTC) failed for want of
+      memory: rustc and cl.exe died with 0xC000012D (the commit limit)
+      and 0xC0000409, and cl.exe reported a header that exists on disk
+      as missing, while aws-lc-sys was compiling. The second
+      (`CARGO_BUILD_JOBS=2`, resuming on the first's output, 03:43 to
+      05:43 UTC) was still compiling when the agent's two-hour limit on
+      a background command stopped it. The release target reached
+      3.7 GB without a binary and was deleted, so the binary scan has
+      still not run locally. A rerun can take
+      its positive control from `just ctl-fetch` ("`just ctl-fetch`
+      end to end", under Done since 2026-12-14)
+      instead of a local automation build, as long as the sentinel is
+      unchanged since the fetched commit. It needs the machine to
+      itself, or at least no other build beside it.
+
+      Ran 2026-12-14 on Windows (M6), from master e45d51b7 with no other
+      build on the machine, 10:43 to 11:35 UTC, all jobs: `just
+      release-check` exited 0. The graph check and its nine controls
+      passed; `cargo build --release -p kyubi` finished (736 crates
+      compiled, release target 4.4 GB, `kyubi.exe` 119 MB); "release
+      binary lacks the sentinel" passed, and its positive control passed
+      against the automation build `just ctl-fetch c08a4849` installed
+      (ci.yml run 49254966064; the sentinel is unchanged since). The
+      local release binary holds the building user's cargo home and
+      checkout paths as panic locations: see "Build paths in a release
+      binary" under Testing and automation.
 
 - [x] `just ctl-fetch` end to end (from "CI as the gate before master",
       now under Done). `scripts/ctl-fetch.sh` was tested from a local
