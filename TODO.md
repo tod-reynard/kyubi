@@ -3476,6 +3476,31 @@ What M6 built is under Done. What is left of the rules in
   three refused misreadings run again against the proved lemmas, by the
   next pass.
 
+  Run again on 2026-12-14, after the proofs landed, by an agent that is
+  neither role (ledger entry "The second mutation pass's open mutants
+  run again (D84)"): the survivor, the three refused misreadings and the
+  specifier's planned (16a), (16b) and (27) to (32), which are eight
+  mutants, and planned (20), each alone against the whole gate with
+  `--no-cheating` (3998 verified, 0 errors without a mutant). No
+  survivor. Six are rejected by a run: the survivor, which is (27), and
+  (28) and (29) at three clauses of `lemma_lt53_the_docks_a_save_keeps`;
+  (16b) at the second clause of
+  `lemma_lt53_previews_leave_and_start_panels_stay`; the twice-listed
+  link, (31), at `lemma_lt54_no_link_is_described_twice`; and the slip
+  (32) at `saved_vis`. Three are rejected by an argument on the plan's
+  input, Verus's errors being proof steps inside the public lemmas the
+  plan names and not their statements: the start panel's misreading,
+  (16a), in `lemma_lt53_previews_leave_and_start_panels_stay` and
+  `lemma_lt53_every_kept_panel_is_described`; and the order's, (30) and
+  (20), in
+  `lemma_lt53_the_start_panel_stands_where_the_highest_preview_stood`.
+  `lemma_lt53_an_emptied_dock_is_described_hidden` had no error under
+  (27): its proof reads the statement of the docks' lemma, where the
+  error falls. Nothing goes back to the verus-specifier as a survivor.
+  In the ten runs, each of which changed `describe.rs`, none of the five
+  fragile proofs exceeded the resource limit; `lemma_saved_from_wf` did
+  once, under (28).
+
   Not in either pass, because they have not landed: AT-30 and AT-31.
   Done when the verus-specifier has answered each finding with a
   strengthened spec or a recorded reason to leave it (and the survivor
