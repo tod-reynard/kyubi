@@ -12,9 +12,15 @@
 //! (KT-8). A completed label runs its target's action, and a cancel puts
 //! focus back where it was. No shell code assigns or narrows a label.
 //!
+//! The labels are drawn from `keyboard.hint_alphabet` as the focused
+//! panel's scope resolves it: the profile of the account the panel is
+//! bound to (D37), or the window's for a panel bound to none.
+//!
 //! Targets so far: tab groups (focus) and timeline rows (select). Links
 //! and mentions inside a message, navigator entries, reactions and the
-//! composer are left (TODO.md, "Hint mode in the shell").
+//! composer are left (TODO.md, "Hint mode in the shell"), and with them
+//! `hint::StartSplit`'s "open in a split" variant, which neither a group
+//! nor a row has: it runs the plain action.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -183,17 +189,25 @@ impl Workspace {
         .size_full()
     }
 
-    /// `keyboard.hint_alphabet`, as code points; the default when the
-    /// setting cannot be read.
-    fn hint_alphabet(cx: &gpui::App) -> Vec<u32> {
+    /// `keyboard.hint_alphabet` of the focused panel's scope, as code
+    /// points: the setting is a profile's (configuration.md), so it is read
+    /// in the profile of the account the panel is bound to (D37), or in the
+    /// window's for a panel bound to none. The default when the setting
+    /// cannot be read.
+    fn hint_alphabet(&self, cx: &gpui::App) -> Vec<u32> {
+        let profile = self
+            .panel_account(self.layout.focused_panel())
+            .and_then(|account| self.accounts.get(account))
+            .filter(|model| !model.removed)
+            .map_or(kyubi_core::settings::DEFAULT_PROFILE, |model| {
+                model.profile.as_str()
+            });
         let read = cx
             .try_global::<crate::settings::SettingsGlobal>()
             .and_then(|settings| {
                 settings
                     .0
-                    .stack(&kyubi_settings::store::Context::Window {
-                        profile: kyubi_core::settings::DEFAULT_PROFILE,
-                    })
+                    .stack(&kyubi_settings::store::Context::Window { profile })
                     .and_then(|stack| stack.group::<kyubi_settings::groups::Keyboard>())
                     .ok()
             })
@@ -230,7 +244,7 @@ impl Workspace {
                 bottom: whole(bounds.origin.y + bounds.size.height),
             })
             .collect();
-        let alphabet = Self::hint_alphabet(cx);
+        let alphabet = self.hint_alphabet(cx);
         let Ok(labels) = hint_labels(&places, &alphabet) else {
             self.status =
                 Some("Refused: keyboard.hint_alphabet needs two different letters".into());
@@ -342,9 +356,12 @@ impl Workspace {
                 if self.layout.links().contains(&link) {
                     self.edit(window, cx, |l| l.unlink(link));
                 } else {
-                    // Which view pairs support a filter link is not written
-                    // down for the shell yet (TODO.md, "Hint mode in the
-                    // shell"); the core refuses an unsupported pair.
+                    // No pair of the views built supports a filter link:
+                    // the design's pairs have an account list drive a room
+                    // list, a thread list or the notifications, and of
+                    // those only the thread list is built, bound to one
+                    // account, and reads no filter link (TODO.md, "Hint
+                    // mode in the shell"). The core refuses the pair.
                     self.edit(window, cx, |l| l.link(link, FilterPair::Unsupported));
                 }
             }

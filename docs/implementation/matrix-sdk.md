@@ -382,9 +382,11 @@ make kyubi stand out among SDK clients; privacy wins there
   `default_event_filter` OR the core's `admits` over the event's kind
   and type string. The filter is fixed at build, so when the active
   modules change, `kyubi-ui` sends `OpenTimeline` with a new claim set
-  and the actor builds the timeline again, its rows under new keys;
-  restoring the scroll anchor by event ID is not built, and the cost is
-  [Q47][qt].
+  and the actor builds the timeline again, its rows under new keys. Its
+  forwarding task asks `Keys::carry` which key each event's row had
+  before and sends the pairs with the batch, by which `kyubi-ui` keeps a
+  panel's selection, row references and scroll position (2026-12-13).
+  The cost is [Q47][qt], not measured yet.
 - **Focus.** Main timeline:
   `TimelineFocus::Live { hide_threaded_events }`, `true` when the
   threads module is active for the context. Thread panel:

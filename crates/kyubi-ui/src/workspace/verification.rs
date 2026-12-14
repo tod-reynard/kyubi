@@ -548,7 +548,7 @@ impl Workspace {
 
     /// The account panel `panel` is bound to, if it is bound to one: a
     /// view of one account's, or the navigator's browsed account.
-    fn panel_account(&self, panel: PanelId) -> Option<usize> {
+    pub(super) fn panel_account(&self, panel: PanelId) -> Option<usize> {
         match self.panel_kind(panel) {
             PanelKind::Timeline(account, _)
             | PanelKind::Settings(Some(account))

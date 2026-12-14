@@ -70,7 +70,7 @@ fn a_rows_snapshot_carries_its_time(cx: &mut TestAppContext) {
         let batch = ws
             .accounts
             .get_mut(0)
-            .map(|m| m.apply_timeline(RoomKey(1), diffs));
+            .map(|m| m.apply_timeline(RoomKey(1), diffs, &[]));
         if let Some(batch) = batch {
             ws.timeline_batch(0, RoomKey(1), &batch, cx);
         }

@@ -3937,9 +3937,11 @@ async fn drain_events(
                 // A timeline's batch goes to the mirror through the
                 // core's calls, and then to the panels' lists.
                 let timeline = match event {
-                    kyubi_matrix::account::actor::AccountEvent::Timeline { room, diffs } => {
-                        Some((room, account.apply_timeline(room, diffs)))
-                    }
+                    kyubi_matrix::account::actor::AccountEvent::Timeline {
+                        room,
+                        diffs,
+                        carried,
+                    } => Some((room, account.apply_timeline(room, diffs, &carried))),
                     event => {
                         account.apply(event);
                         None

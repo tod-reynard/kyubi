@@ -392,11 +392,19 @@ sees the SDK's event types. When a gate change alters which modules are
 active for a room whose timeline is open, `kyubi-ui` sends
 `OpenTimeline` again with a new claim set, and the actor drops the
 timeline and builds it with the new filter. The rebuilt timeline's rows
-get new keys, so a selection or reply target on the old rows lapses.
-Status: built (2026-12-03), except restoring the scroll anchor by event
-ID, which waits on the timeline's `ListState`. A room's timeline opens
-before its room facts arrive, with no module active. Whether it is built
-again when they arrive is `kyubi-core`'s answer since 2026-12-05
+get new keys. The actor sends with its batches the pairs of keys whose
+rows stand for one event, and the timeline panel moves its selection,
+reply target and its other references to rows onto the new keys, and
+puts its list back at the event that stood at the top of its view, when
+the rebuilt rows hold those events (built 2026-12-13, its view tests not
+yet run locally). The first batch of a rebuilt timeline may lack them,
+and then the selection moves to a neighbour and the list to its end
+(TODO.md, "A timeline rebuilt for a new claim set keeps its place").
+Status: built (2026-12-03); what a rebuild costs is
+[Q47](open-questions.md#settled-by-a-test-or-prototype), not measured
+yet. A room's timeline opens before its room facts arrive, with no
+module active. Whether it is built again when they arrive is
+`kyubi-core`'s answer since 2026-12-05
 (`kyubi_core::timeline::rebuild_due`, EF-11 in
 [verification.md](verification.md#30-timeline-filter)): only when terms
 2 and 3 would answer differently for some event under the new gates.

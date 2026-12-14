@@ -643,6 +643,11 @@ pub enum AccountEvent {
         room: RoomKey,
         /// The changes, in order.
         diffs: Vec<VectorDiff<TimelineRow>>,
+        /// The rows of these changes that stand for an event another row
+        /// of the room's live timeline stood for, as (that row's key, the
+        /// new row's key): a timeline built again gives its rows new keys
+        /// (`Keys::carry`), so the UI moves what it held by the old keys.
+        carried: Vec<(RowKey, RowKey)>,
     },
     /// A verification flow moved on.
     Verification {
@@ -2622,6 +2627,7 @@ impl Actor {
             pinned: std::sync::Mutex::new(sdk_room.pinned_event_ids().unwrap_or_default()),
             sdk_room: sdk_room.clone(),
             timeline: Arc::downgrade(&timeline),
+            carried: std::sync::Mutex::default(),
         };
         let task = tokio::spawn(forward.run(items, stream, resends).in_current_span());
         let forward = task.abort_handle();
@@ -2863,6 +2869,9 @@ struct Forward {
     /// The timeline, to fill its first screen again after the SDK resets
     /// it. Weak, so a closed timeline is not kept alive by its own task.
     timeline: std::sync::Weak<Timeline>,
+    /// The rows converted since the last send that stand for an event an
+    /// earlier row stood for, sent with the next batch.
+    carried: std::sync::Mutex<Vec<(RowKey, RowKey)>>,
 }
 
 /// How many events opening a timeline paginates back, to fill the first
@@ -2928,6 +2937,12 @@ impl Forward {
         self.polls.attach(&self.room_id, item, &mut row);
         self.roots.attach(&self.room_id, item, &mut row);
         if let Some(id) = item.as_event().and_then(|e| e.event_id()) {
+            if let Some(earlier) = self.keys.carry(self.room, id, row.key) {
+                self.carried
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push((earlier, row.key));
+            }
             row.pinned = self
                 .pinned
                 .lock()
@@ -3010,6 +3025,12 @@ impl Forward {
                 .send(AccountEvent::Timeline {
                     room: self.room,
                     diffs,
+                    carried: std::mem::take(
+                        &mut *self
+                            .carried
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner),
+                    ),
                 })
                 .is_ok()
     }
