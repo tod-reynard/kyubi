@@ -2762,6 +2762,26 @@ impl fmt::Debug for crate::gate::GateChange {
     }
 }
 
+impl fmt::Debug for crate::gate::ShownRoom {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ShownRoom")
+            .field("account", &self.account)
+            .field("room", &self.room)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::gate::RoomDrop {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RoomDrop")
+            .field("room", &self.room)
+            .field("unwatch", &self.unwatch)
+            .field("tell_hooks", &self.tell_hooks)
+            .field("close", &self.close)
+            .finish()
+    }
+}
+
 impl fmt::Debug for crate::gate::ReadyStep {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ReadyStep")
@@ -4542,6 +4562,17 @@ impl fmt::Debug for crate::announce::CarriedRow {
             .finish()
     }
 }
+
+impl fmt::Debug for crate::announce::SendRow {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SendRow")
+            .field("key", &self.key)
+            .field("origin", &self.origin)
+            .finish()
+    }
+}
+
+debug_variants!(crate::pins::PinEdit { Pin, Unpin });
 
 impl fmt::Debug for crate::announce::Announcer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

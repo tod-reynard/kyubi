@@ -32,7 +32,8 @@
 //! which of a theme's colours lack the contrast the design asks of them
 //! ([`theme`]). For the service that aggregates for a feature module:
 //! which edit of a custom event applies, and how a reaction row is grouped
-//! ([`custom_event`]).
+//! ([`custom_event`]). For the pins module's actor: the list of pinned
+//! events a pin or an unpin sends ([`pins`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -106,6 +107,8 @@ pub mod navigator;
 pub mod network;
 
 pub mod notify;
+
+pub mod pins;
 
 pub mod poll;
 

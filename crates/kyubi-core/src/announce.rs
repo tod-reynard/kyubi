@@ -3,7 +3,7 @@
 //! Announcements: what the live region says to a screen reader, and when.
 //!
 //! Component 34 of [verification.md](../../../docs/verification.md),
-//! properties AN-1 to AN-8. `kyubi-ui` carries one announcer element, a
+//! properties AN-1 to AN-10. `kyubi-ui` carries one announcer element, a
 //! `Status` node whose `live` property is polite or assertive
 //! ([ui-and-keyboard.md](../../../docs/ui-and-keyboard.md#accessibility)).
 //! Which events are announced, how they are put together, how often and at
@@ -28,10 +28,14 @@
 //!
 //! The submodule `rows` holds AN-9: [`new_messages`] says which rows of a
 //! batch of timeline changes are new messages to step the announcer with.
+//! The submodule `failed` holds AN-10: [`newly_failed`] says which rows of a
+//! batch are sends that failed in it.
 use vstd::prelude::*;
 
+mod failed;
 mod rows;
 
+pub use failed::{SendRow, newly_failed};
 pub use rows::{CarriedRow, RowOrigin, RowShows, new_messages};
 
 verus! {
