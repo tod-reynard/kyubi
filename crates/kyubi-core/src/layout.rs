@@ -27,6 +27,7 @@ mod background;
 mod check;
 mod desc;
 mod describe;
+mod describe_props;
 mod edit;
 mod extents;
 mod focus;

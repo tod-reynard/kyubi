@@ -20818,7 +20818,15 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the same lemma and the round trip in the test must reject. For LT-55:
   (26) `shaped_out` is read as `per_room` alone, start panels included,
   which LT-37's own lemmas reject before this one. Run so far: (7), the
-  frozen spec's failing body.
+  frozen spec's failing body. Corrected on 2026-12-14, after the second
+  independent mutation pass: (16) is no mutant. WF-12 gives a `Preview`
+  mark a navigation panel as its opener and a `Thread` mark a timeline,
+  so in a well-formed arrangement the panels "whose opener is a
+  navigation panel" are the panels with a `Preview` mark, and the two
+  statements named for it cannot reject it. Its place in the plan is
+  taken by (16a) and (16b) of the entry "Workspace and layout tree (what
+  a save keeps, said again)" of 2026-12-14, misreadings of `left_out`
+  that well-formedness does not make the rule.
 - **Second check**: none yet. The row "A workspace as its description
   (LT-53 to LT-55)" of verification.md's *Property tests in the shell*
   names a test in `kyubi-ui` that is not built; it is an open paragraph
@@ -24504,3 +24512,267 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     the pass's own mutants were written (but for the leak under
     *Model and effort*), and the leftovers are planned mutants only: the
     pass wrote none of its own for the first pass's components.
+
+### 2026-12-14, Workspace and layout tree (what a save keeps, said again), not verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  in `kyubi-core::layout` (the new `layout/describe_props.rs`). This is
+  the verus-specifier's answer to the findings of the entry "The second
+  independent mutation pass (D84)" of the same day. Attempted: second
+  statements of three rules of LT-53, and a lemma that reads a clause of
+  LT-54 which nothing read. Specified and frozen; not proved. No
+  property is new, changed or superseded, and no spec function, contract
+  or earlier lemma is changed. The findings, each with its answer:
+  1. The survivor, "a dock the previews emptied keeps its visibility".
+     LT-53 holds the rule ("a dock left empty has no tree and is
+     hidden", and the reading on a dock's visibility that Q307 puts to
+     the owner). It was stated in `saved_visibility` alone. Answer: two
+     lemmas, `lemma_lt53_the_docks_a_save_keeps` and
+     `lemma_lt53_an_emptied_dock_is_described_hidden`.
+  2. "A start panel that carries a preview mark is left out too". LT-53
+     holds the rule ("a preview, which is a panel with a `Preview` mark
+     that is not a start panel"). It was stated in `left_out` alone,
+     which every second statement read. Answer: two lemmas,
+     `lemma_lt53_previews_leave_and_start_panels_stay` and
+     `lemma_lt53_every_kept_panel_is_described`.
+  3. "The previews leave highest `PanelId` first". LT-53 holds the rule
+     ("the previews taken lowest `PanelId` first"). It was stated in
+     `leaves_out` alone. Answer: one lemma,
+     `lemma_lt53_the_start_panel_stands_where_the_highest_preview_stood`,
+     which states one thing the order decides and not the whole of it
+     (*Left unverified*).
+  4. "A description may list a link twice". LT-54 holds the rule ("it
+     lists no link twice"). It was a clause of `describes` that nothing
+     read. Answer: one lemma, `lemma_lt54_no_link_is_described_twice`,
+     which reads the clause and is no statement apart from it: Verus
+     proves it from `describes` with an empty body (*Spec review*). So
+     this finding is answered in part. The misreading is now false of a
+     public lemma; the rule is still held against the body by
+     `describes` alone. Whether a duplicate could reach a file needs no
+     inference from the prover's helpers: `describe` ensures
+     `describes`, whose clause forbids it. A duplicate would also change
+     nothing a loader makes, since the loaders take the links as a set.
+  5. Planned (16) of the entry of 2026-12-13 is no mutant: under WF-12
+     it is the rule. No statement is added for it. The plan line has a
+     dated correction, and (16a) and (16b) below take its place.
+  6. The five private proofs of `layout/describe.rs` that exceed the
+     resource limit when that file changes are the prover's; the item "A
+     workspace as its description, for saving" of [TODO.md](../TODO.md)
+     says so. This change leaves `describe.rs` byte for byte as it was,
+     and the five passed in its gate run.
+
+  No finding needed a rule the design does not state, so none is
+  reported with a question.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2`, as the verus-specifier (D71)
+  in a T3 Code child task (Claude Code harness) in a git worktree of its
+  own. The task was delegated, so the definition's `xhigh` did not
+  apply: the reasoning effort was 10, the setting the session's system
+  turns carry. The advisor tool (a stronger reviewer model whose ID the
+  session does not show) was called once before anything was written and
+  once after the commit. The first call asked for the statements to be
+  new lemmas in a file of their own and not new clauses on `describe`,
+  for the dock's cases to be told apart by its panels and not by
+  `roots`, for the conclusions to avoid `left_out`, `region_kept`,
+  `centre_left_out` and `kept_facts`, for the links' statement to be
+  over `link_of` so that it would not merely unfold, and for three tests
+  of each statement (*Spec review*). The `link_of` form was that
+  review's suggestion and it bought nothing: the lemma verifies with an
+  empty body. The second call changed no statement. It asked for
+  `node_wf` to be read before the docks' lemmas were relied on (a tab
+  group is never empty and every node reaches its region's root, so they
+  stand), and for corrections to this entry and to the documents, made
+  in a second commit: this field's effort, the count of rules stated
+  again (three, with a reader for the fourth), and the test's paragraph
+  in TODO.md, whose expected outcomes are Q307's readings. No switch of
+  model. This agent wrote the specification of LT-53 to LT-55 in an
+  earlier session of the same model; it is not their prover and did not
+  run the pass. No verus-prover has worked on this yet.
+
+- **Size**: `layout/describe_props.rs`, 166 lines, of which 115 are
+  neither blank nor comment (`grep -vc` of blank and `//` lines): two
+  `spec fn` items, six lemmas' statements with empty bodies, and the
+  imports. No exec line. One line in `layout.rs` names the module.
+
+- **Effort**: one agent session, from 07:49Z on 2026-12-14 by the
+  shell's clock; its last run ended at 08:29Z and the commit followed.
+  Reading (the pass's entry, LT-53 to LT-55 in verification.md,
+  `describe.rs`'s specification, `close_post`, `close_frame`, the trace,
+  well-formedness and `described`) until about 07:57Z, when the lemmas
+  were written. `just fmt` from 07:57Z to 08:01Z. One run of
+  `just quick`, from 08:01Z to 08:23Z by its log: `just fast` passed;
+  clippy on the root workspace with warnings denied passed, 15 minutes
+  as the first build in this worktree's directory; and the gate on
+  `kyubi-core`, about 7 minutes, gave 3988 verified and 5 errors, where
+  the tree before the change gave 3987 and 0 in the pass's runs. The
+  five are the five lemmas of LT-53, with ten postconditions reported,
+  every one in `describe_props.rs`;
+  `lemma_lt54_no_link_is_described_twice` verified. No resource-limit
+  error: `describe.rs` is unchanged and its five proofs passed. The
+  specification type-checked at this first run, so there was none before
+  it. `just quick` stops at a failed gate, so the stages after it were
+  run apiece in the same directory, from 08:24Z to 08:29Z: the plain
+  build of `kyubi-core` with warnings denied passed, and the gates on
+  `kyubi-settings` and `kyubi-media` passed, each with 0 verified and 0
+  errors, as in the first pass's entry. `just fast` again on the
+  documents before the commit.
+
+- **Exec bugs a failed proof exposed**: none. No exec code is added or
+  changed, and no proof was attempted.
+
+- **Second statements**: these lemmas are second statements and nothing
+  else. For each rule, the function that states it first and the lemma
+  that states it again:
+  - "which is not a start panel" (`left_out`):
+    `lemma_lt53_previews_leave_and_start_panels_stay`, over the saved
+    arrangement, in `role is Start` and `is_preview_mark` written out;
+    and `lemma_lt53_every_kept_panel_is_described`, over the
+    description's panel tables. Neither conclusion names `left_out`,
+    `region_kept`, `centre_left_out` or `kept_facts`.
+  - "a dock left empty is hidden" (`saved_visibility`):
+    `lemma_lt53_the_docks_a_save_keeps`, whose cases are told apart by
+    which panels the dock holds in the workspace (`holds_a_panel`,
+    `holds_a_panel_without_preview_mark`, both new and named by no
+    contract) and not by the roots of the trace's last arrangement; and
+    `lemma_lt53_an_emptied_dock_is_described_hidden`, over the
+    description's `root` and `visibility`.
+  - "lowest `PanelId` first" (`leaves_out`):
+    `lemma_lt53_the_start_panel_stands_where_the_highest_preview_stood`,
+    over the saved arrangement: the group of the start panel a save
+    makes.
+  - "it lists no link twice" (the clause of `describes`): none apart
+    from the clause. `lemma_lt54_no_link_is_described_twice`, over
+    `link_of` of two entries, follows from it by unfolding and is not
+    counted, as the entry of 2026-12-13 does not count
+    `lemma_lt54_a_description_loads_to_what_was_saved`.
+
+- **Mutants**: planned by the specifier; not run (D84 leaves them to an
+  independent pass). They continue the numbers of the entry of
+  2026-12-13. Misreadings, each applied to the spec function and the
+  body together, with every lemma statement left alone:
+  - (16a) `left_out` is the preview mark alone, a start panel too (the
+    pass's finding 2). Input: a centre of two tab groups, one holding a
+    start panel that carries a preview mark, the other a timeline. The
+    mutant saves one group. The first clause of
+    `lemma_lt53_previews_leave_and_start_panels_stay` must reject it
+    (the start panel is not in the saved arrangement), and
+    `lemma_lt53_every_kept_panel_is_described` (no entry of the centre
+    has the start panel's facts).
+  - (16b) `left_out` is never true and `saved_mark` drops the mark: a
+    preview is kept as an ordinary tab, the other reading Q307 names.
+    Input: a centre group of a timeline and a preview of another room.
+    Before this change no frozen statement was false of it, by the
+    argument the pass makes for finding 2. The second clause of
+    `lemma_lt53_previews_leave_and_start_panels_stay` must reject it,
+    and with a dock whose only panel is a preview, the first clause of
+    `lemma_lt53_the_docks_a_save_keeps`.
+  - (27) `saved_visibility` leaves a dock the previews emptied as it was
+    (the survivor). Input: a shown left dock whose one group holds one
+    preview. The second clause of `lemma_lt53_the_docks_a_save_keeps`
+    must reject it, and
+    `lemma_lt53_an_emptied_dock_is_described_hidden`.
+  - (28) `saved_visibility` hides every dock a preview left, also one
+    that keeps a panel. Input: a shown left dock with a navigation panel
+    and a preview. The fourth clause of
+    `lemma_lt53_the_docks_a_save_keeps` must reject it.
+  - (29) `saved_visibility` hides every dock without a tree. Input: a
+    shown, empty right dock and a preview in the centre beside a
+    timeline. The third clause of `lemma_lt53_the_docks_a_save_keeps`
+    must reject it; without the preview `no_previews ==> unzoomed`
+    already does.
+  - (30) `leaves_out` asks highest `PanelId` first (the pass's finding
+    3). Input: a centre of two tab groups with one preview each.
+    `lemma_lt53_the_start_panel_stands_where_the_highest_preview_stood`
+    must reject it: the start panel stands in the group of the lower
+    preview. The same lemma must now reject planned (20), "the victims
+    are in any order", by its statement and not only by a proof step of
+    `lemma_lt53_the_saved_arrangement_is_one`.
+  - (31) `describes` does not ask that no link is listed twice (the
+    pass's finding 4). Input: any description with one link written
+    twice. `lemma_lt54_no_link_is_described_twice` must reject it at
+    `i = 0`, `j = 1`; that shows the clause is read, not that the rule
+    is stated twice.
+
+  Slips, each a change to an exec body alone. The lemmas add no exec
+  code, so the slips of these rules are those of the entry of 2026-12-13
+  that the second pass ran and Verus rejected: (3) the previews highest
+  first, (5) an emptied dock left shown, (6) a start panel left out for
+  its mark, (11) a link listed once for every time the arena's list
+  holds it. One more: (32) `saved_vis` decides "the previews emptied it"
+  from the saved arena alone and hides a dock that never had a tree,
+  which `saved_vis`'s own contract must reject. Run so far: none of
+  these; five of the six frozen lemmas fail with their empty bodies
+  (*Effort*).
+
+- **Second check**: none yet. The row "A workspace as its description
+  (LT-53 to LT-55)" of verification.md's *Property tests in the shell*
+  names a test that is not built; its paragraph in the item "A workspace
+  as its description, for saving" of [TODO.md](../TODO.md) now asks for
+  the pass's inputs too (a dock of previews alone, a centre of two
+  groups with a preview each, a start panel with a preview mark, no link
+  twice), by neither Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person; component 1 is not on the
+  high-stakes list. The specifier put three tests to each statement. It
+  is true under the rule on the pass's input, by hand: for the docks,
+  `close_post` hides a dock whose root goes, takes no dock's tree away
+  while a panel of it stays, and nothing gives a dock a panel, so
+  `saved_visibility`'s three cases are the lemma's four once "the dock
+  has no tree in the workspace" is split from "the previews emptied it";
+  for the start panel, `close_post` puts it in the closed panel's group
+  (`m2.info[s].group == g`) and makes one only for the centre's last
+  panel, which, the previews going lowest first and every panel of the
+  centre being one, is the centre's panel with the highest `PanelId`; a
+  dock holds no start panel (`panel_core`), so in a dock "carries a
+  preview mark" is "is left out"; and two link entries of a description
+  whose indices are in range (`refs_ok`) mean one link only if they are
+  the same entry. It is false under the misreading on that input
+  (*Mutants*). And it does not hold of itself: the gate fails the empty
+  bodies of the five lemmas of LT-53. The sixth, the links', passes with
+  an empty body, against what the specifier expected of the `link_of`
+  form, which needs that two references in range name two panels or two
+  nodes; Verus finds that from `refs_ok` unaided. It is kept as the
+  reader the clause lacked and is counted as no more. A statement apart
+  from `describes` would be a clause on `describe` itself, in the
+  entries of the list; it is not added here, because it changes
+  `describe.rs` (finding 6) for the weakest of the findings. The
+  statements were read against `close_post`, `close_frame`,
+  `saved_from`, `described` and `panel_core`, and not against the bodies
+  or the proofs of `describe.rs`. Not checked by a run: that each is
+  provable from what `close` ensures. If one is not, it comes back to
+  the specifier.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the five lemmas of LT-53. "It lists no link
+  twice" has no statement apart from `describes` (finding 4): a literal
+  clause on `describe` is for the specifier once `describe.rs` can be
+  changed without tipping its proofs. And of the order (finding 3) the
+  second statement holds one consequence: an order that differs from the
+  rule only among previews that are not the centre's last to leave is
+  false of `leaves_out` and of no other statement, though it may show in
+  a weight or in where focus lands when two groups of one split go. A
+  second statement of that needs the weights of a worked example through
+  `nodes_after_removal`, which is opaque; it is not written here, and
+  the test of the *Second check* is where it is held until it is.
+
+- **Notes**: the lemmas are in a file of their own because a change to
+  `describe.rs` tips five of its private proofs over the resource limit
+  (the pass's finding 6). Their proofs will want private lemmas of
+  `describe.rs`, so the prover meets that limit first. Until the proofs
+  land the gate on `kyubi-core` fails on the five lemmas of LT-53 and on
+  nothing else. The survivor and the three refused misreadings are
+  answered by an argument, not by a run: the next independent pass runs
+  them against the proved lemmas.

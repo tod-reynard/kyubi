@@ -469,6 +469,43 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       (`--no-cheating`, in `just quick`) passes with 3978 verified and 0
       errors, and `just fast`'s Verus API scan passes.
 
+      Specified again 2026-12-14 by the verus-specifier, for the second
+      independent mutation pass's findings (the item "Take the second
+      independent mutation pass's findings" below): six lemmas in
+      `layout/describe_props.rs` say three rules of LT-53 a second
+      time and read a clause of LT-54 that nothing read
+      (verification.md, "Three rules said again, and a reader for a
+      fourth"; ledger
+      entry "Workspace and layout tree (what a save keeps, said
+      again)"). It is a frozen spec: the lemmas have empty bodies, and
+      no spec function, contract or earlier lemma changed. Open for the
+      verus-prover: the bodies of
+      `lemma_lt53_previews_leave_and_start_panels_stay`,
+      `lemma_lt53_every_kept_panel_is_described`,
+      `lemma_lt53_the_docks_a_save_keeps`,
+      `lemma_lt53_an_emptied_dock_is_described_hidden` and
+      `lemma_lt53_the_start_panel_stands_where_the_highest_preview_stood`,
+      without a change to a statement; one that proves false of `close`
+      or of the loaders goes back to the specifier. The sixth,
+      `lemma_lt54_no_link_is_described_twice`, verifies with its empty
+      body. Until then the gate on `kyubi-core` fails on exactly these
+      five (3988 verified, 5 errors, 2026-12-14). Also
+      for the prover, from the pass: five private proofs of
+      `layout/describe.rs` (`lemma_ex_history`,
+      `lemma_ex_swapped_facts`, `lemma_ex_tabs`, `lemma_ex_weights`,
+      `lemma_renumber_acyclic`) exceed the resource limit in 23 of the
+      29 runs of the pass that change that file, even when only a
+      function is added, and the first four prove the negative cases of
+      `lemma_lt54_renumbering_in_values`. The new lemmas are in a file
+      of their own so that `describe.rs` is as it was, but their proofs
+      will want its private lemmas (`lemma_kept_trace` and `kept_upto`,
+      `lemma_saved_from_wf`, `lemma_written` and the tables'), and
+      opening those changes the file: make the five proofs hold under a
+      change first (smaller steps, an opaque definition, or a file of
+      their own), and say in the ledger what was done. Done when the
+      gate passes with the five proved and those five proofs pass in a run
+      that changes `describe.rs` elsewhere.
+
       Open for the shell: `kyubi-ui`'s session save and
       `workspace::SaveLayout` call `describe` (after `shape_only` for
       the shape-only form), write the tables as the nested file form and
@@ -503,7 +540,18 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       dock's only panel and as the centre's only panel; random edit
       sequences followed by describe, load and describe again, whose two
       descriptions load to the same walk; and the shape-only form of
-      each, in which no entry shows a room, thread or space.
+      each, in which no entry shows a room, thread or space. Added
+      2026-12-14, inputs for the rules the second mutation pass found
+      stated once: a shown dock whose every panel is a preview, and a
+      hidden dock without one; a centre of two tab groups with one
+      preview each; a start panel that carries a preview mark (what
+      `shape_only` leaves of a preview) beside another centre group;
+      and a workspace with several links. What each is saved as is for
+      the test's author to write from Persistence and from the readings
+      of [Q307](docs/open-questions.md#for-the-user) as the owner
+      confirms them, not from this item or the lemmas: whether the
+      dock is hidden, which group the start panel stands in, and
+      whether the marked start panel stays are those readings.
 
 - [ ] The palette's preset entries for actions with arguments
       ([Command palette](docs/ui-and-keyboard.md#command-palette)). The
@@ -3380,6 +3428,33 @@ What M6 built is under Done. What is left of the rules in
     of `lemma_lt53_what_a_save_leaves_out` does the same under planned
     (16). For the verus-prover, if the specifier's changes touch the
     file.
+
+  Answered by the verus-specifier on 2026-12-14 (ledger entry "Workspace
+  and layout tree (what a save keeps, said again)"; a frozen spec, not
+  proved). The design holds all four rules (LT-53 and LT-54 say them),
+  so no spec function changed and no question is asked: each rule got a
+  lemma in `layout/describe_props.rs` that does not read the function
+  the pass misread, a second statement for three of them. The survivor
+  is false of `lemma_lt53_the_docks_a_save_keeps` and
+  `lemma_lt53_an_emptied_dock_is_described_hidden`; the start panel's
+  misreading of `lemma_lt53_previews_leave_and_start_panels_stay` and
+  `lemma_lt53_every_kept_panel_is_described`; the order's of
+  `lemma_lt53_the_start_panel_stands_where_the_highest_preview_stood`;
+  and the twice-listed link of `lemma_lt54_no_link_is_described_twice`.
+  Each is so by an argument on the pass's own input until the lemmas are
+  proved and a pass runs the mutants again. Planned (16) is withdrawn as
+  equivalent and replaced in the plan by two misreadings of `left_out`
+  that WF-12 does not make the rule. The links' lemma is the weakest
+  answer: Verus proves it from `describes` with an empty body, so it
+  reads the clause that nothing read and is no statement apart from it;
+  a literal clause on `describe` would be, and waits on the five proofs
+  below, since it changes `describe.rs`. And the order's lemma states
+  one thing the order decides, the start panel's group, not a weight or
+  where focus lands. What is left open: the lemmas' proofs and the five
+  proofs' resource limit, in the item "A workspace as its description,
+  for saving" above, for the verus-prover; and the survivor and the
+  three refused misreadings run again against the proved lemmas, by the
+  next pass.
 
   Not in either pass, because they have not landed: AT-30 and AT-31.
   Done when the verus-specifier has answered each finding with a
