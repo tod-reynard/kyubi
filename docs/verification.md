@@ -2634,6 +2634,64 @@ well-formedness and is undone by the one that goes the other way). The
 answer's cases are `r is Ok <==> next_panel < u64::MAX` beside
 `describes`. LT-55 is the lemma over `shape_only`'s own contract.
 
+**Three rules said again, and a reader for a fourth** (added 2026-12-14;
+ledger entry "Workspace and layout tree (what a save keeps, said
+again)"; specified and frozen, not proved). The second independent
+mutation pass ([D84](architecture.md#decision-records)) found four rules
+of LT-53 and LT-54 that one spec function alone stated, so that a wrong
+reading of that function was false of no frozen statement, and one such
+reading passed the whole gate. No property changes and none is
+superseded: the rules are the ones above. Each now has a lemma in
+`layout/describe_props.rs` whose conclusion is written in the panels'
+own marks and roles, the docks' own panels or the description's own
+entries, and names none of `left_out`, `leaves_out`, `saved_visibility`
+and the clause of `describes` on the links. For three of the rules that
+lemma is a second statement. For the fourth, the links', it is not: it
+follows from `describes` by unfolding, and the rule is still stated
+once.
+
+- **A start panel is never left out** (LT-53, "which is not a start
+  panel"). `lemma_lt53_previews_leave_and_start_panels_stay`: every
+  panel whose role is `Start` is saved, with its facts and its group,
+  and without its preview mark when it carried one; a panel that carries
+  a preview mark and is not a start panel is not saved; a panel that
+  carries no preview mark is saved. For the description,
+  `lemma_lt53_every_kept_panel_is_described`: every panel that carries
+  no preview mark, and every start panel, has an entry with its facts in
+  the table of the region that holds it. This is the other direction of
+  `kept_facts`, which says that every entry comes from a kept panel.
+- **A dock the previews emptied is saved hidden** (LT-53, "a dock left
+  empty has no tree and is hidden", and the reading on a dock's
+  visibility below). `lemma_lt53_the_docks_a_save_keeps`, dock by dock:
+  the dock is saved with a tree exactly when it holds a panel that
+  carries no preview mark; a dock that holds panels, every one with a
+  preview mark, is saved hidden; a dock that holds no panel keeps its
+  visibility; a dock that keeps a panel keeps its visibility, except
+  that a hidden one that holds the saved focus is saved shown. For the
+  description, `lemma_lt53_an_emptied_dock_is_described_hidden`: such a
+  dock is written without a root and hidden.
+- **The previews leave lowest `PanelId` first** (LT-53).
+  `lemma_lt53_the_start_panel_stands_where_the_highest_preview_stood`:
+  when a save puts a start panel in the centre, it stands alone in the
+  group that the centre's panel with the highest `PanelId` stood in, and
+  that group is the centre's root. In a centre of two tab groups with
+  one preview each, lowest first keeps the group of the higher preview,
+  and any other order the group of another. This states one thing the
+  order decides. What else it decides (a weight, or where focus lands,
+  when the previews of one split leave) is still held by `leaves_out`
+  and `lemma_lt53_the_saved_arrangement_is_one` alone: an order that
+  differs from the rule only among panels that are not the centre's last
+  is false of no other statement.
+- **A description lists no link twice** (LT-54).
+  `lemma_lt54_no_link_is_described_twice`: no two entries of the link
+  list mean the same link of the arrangement (`link_of`), so each link
+  of the saved arrangement is written once. It is stated of what the
+  entries mean and not of the entries. Verus proves it from `describes`
+  with an empty body, so it is a reader of the clause, which had none,
+  and not a statement apart from it: a reading of `describes` without
+  the clause is false of it, and the rule is still held against the body
+  by `describes` alone.
+
 **When the shell asks** (LT-53 to LT-55; the shell does not yet). For
 the session, after an edit and at exit, on the workspace as it is in
 that turn of the main thread; a description read before a later edit is
