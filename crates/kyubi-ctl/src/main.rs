@@ -266,16 +266,20 @@ enum Command {
     /// the other fixture room by its ID, as a `matrix.to` link, with the
     /// plain body `see <other-room>`; or `<role> thread <room> <text> --root
     /// <root text>` to reply with the text in the thread of the message
-    /// with the root text. A peer keeps one device and its keys across
-    /// calls, in the instance root.
+    /// with the root text; or `<role> verify <room> [<other-role>]` to play
+    /// the peer's side of an emoji verification; or `<role> cross-sign`,
+    /// with no room, to give the peer's user a cross-signing identity
+    /// before another client first fetches the peer's keys. A peer keeps
+    /// one device and its keys across calls, in the instance root.
     Peer {
         /// The peer's role in the fixture, such as `peer-a`.
         role: String,
         /// `send`, `wait`, `react`, `pin`, `invite`, `join`, `leave`, `link`,
-        /// `thread` or `verify`.
+        /// `thread`, `verify` or `cross-sign`.
         verb: String,
-        /// The room's name in the fixture, such as `general`.
-        room: String,
+        /// The room's name in the fixture, such as `general`; every verb
+        /// but `cross-sign` takes one.
+        room: Option<String>,
         /// The text for `send`, `wait` and `thread`; the text of the message
         /// to react to, for `react`, or to pin, for `pin`; the invited role for
         /// `invite`; the linked room's name for `link`; for `verify`, the
@@ -704,7 +708,7 @@ fn run(cli: &Cli) -> Result<Value, Failure> {
                 &peer::Call {
                     role,
                     verb,
-                    room,
+                    room: room.as_deref(),
                     text: text.as_deref(),
                     key,
                     root: thread_root.as_deref(),

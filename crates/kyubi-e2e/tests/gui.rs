@@ -21,8 +21,11 @@
 //! call returned.
 
 use std::collections::BTreeMap;
+use std::io::{BufRead as _, BufReader, Read as _};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc;
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use kyubi_e2e_peer::{Fixture, Peer};
@@ -3578,6 +3581,129 @@ fn with_the_threads_module_threads_open_as_tabs_and_next_unread_moves() {
 /// polls.
 const VERIFY_STEP: Duration = Duration::from_secs(180);
 
+/// A `kyubi-ctl` call left running in the background, such as `peer
+/// verify`: its standard error is read line by line as it comes, and its
+/// answer once it ends. A call still running when the test ends, on success
+/// or failure, is killed.
+struct Background {
+    child: Child,
+    lines: mpsc::Receiver<String>,
+    /// The standard-error lines read so far, for a failure's message.
+    seen: Vec<String>,
+    stdout: Option<JoinHandle<String>>,
+}
+
+impl Ctl {
+    /// Starts one subcommand in the background.
+    fn spawn(&self, args: &[&str]) -> Background {
+        let mut child = Command::new(&self.exe)
+            .args(["--fixture", self.fixture, "--instance", &self.instance])
+            .arg("--fixture-file")
+            .arg(&self.fixture_file)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("kyubi-ctl starts in the background");
+        let stderr = child.stderr.take().expect("the call's standard error");
+        let stdout = child.stdout.take().expect("the call's standard output");
+        let (tx, lines) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        let stdout = std::thread::spawn(move || {
+            let mut out = String::new();
+            let _read = BufReader::new(stdout).read_to_string(&mut out);
+            out
+        });
+        Background {
+            child,
+            lines,
+            seen: Vec::new(),
+            stdout: Some(stdout),
+        }
+    }
+}
+
+impl Background {
+    /// The first standard-error line, read as JSON, that `pick` takes,
+    /// within `within`.
+    #[expect(
+        clippy::panic,
+        reason = "a test helper: a line that does not come fails the test, with what came"
+    )]
+    fn line<T>(&mut self, what: &str, within: Duration, pick: impl Fn(&Value) -> Option<T>) -> T {
+        let deadline = Instant::now() + within;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.lines.recv_timeout(left) {
+                Ok(line) => {
+                    let value = serde_json::from_str(&line).unwrap_or(Value::Null);
+                    self.seen.push(line);
+                    if let Some(found) = pick(&value) {
+                        return found;
+                    }
+                }
+                Err(e) => {
+                    let ended = self.child.try_wait();
+                    panic!(
+                        "no line with {what} ({e}); the call {ended:?}, its standard error: {:?}",
+                        self.seen
+                    );
+                }
+            }
+        }
+    }
+
+    /// Waits up to `within` for the call to end; answers whether it
+    /// succeeded, and its JSON answer.
+    #[expect(
+        clippy::panic,
+        reason = "a test helper: a call that does not end fails the test, with what it wrote"
+    )]
+    fn finish(&mut self, within: Duration) -> (bool, Value) {
+        let deadline = Instant::now() + within;
+        let status = loop {
+            if let Ok(Some(status)) = self.child.try_wait() {
+                break status;
+            }
+            if Instant::now() > deadline {
+                self.seen.extend(self.lines.try_iter());
+                panic!(
+                    "the background call did not end in time; its standard error: {:?}",
+                    self.seen
+                );
+            }
+            pause(Duration::from_millis(250));
+        };
+        let out = self
+            .stdout
+            .take()
+            .and_then(|h| h.join().ok())
+            .unwrap_or_default();
+        self.seen.extend(self.lines.try_iter());
+        let answer = match serde_json::from_str::<Value>(&out) {
+            Ok(answer) => answer,
+            Err(_) => json!({ "unparsed": out, "stderr": self.seen }),
+        };
+        (status.success(), answer)
+    }
+}
+
+impl Drop for Background {
+    fn drop(&mut self) {
+        if matches!(self.child.try_wait(), Ok(None)) {
+            let _killed = self.child.kill();
+            let _reaped = self.child.wait();
+        }
+    }
+}
+
 /// The verification panel of `account`.
 fn verification_of<'a>(snapshot: &'a Value, account: &str) -> Option<&'a Value> {
     panels(snapshot)
@@ -3645,7 +3771,7 @@ fn seed_rooms_copy(running: &Fixture, ctl: &Ctl, test: &str) -> (PathBuf, PathBu
 
 /// A `kyubi-ctl peer` call running in the background, killed if the test
 /// fails before it ends, so it does not outlive the test.
-struct PeerCall(Option<std::process::Child>);
+struct PeerCall(Option<Child>);
 
 impl Drop for PeerCall {
     fn drop(&mut self) {
@@ -3660,7 +3786,7 @@ impl PeerCall {
     /// Ends the call, giving it up to 20 seconds to end by itself (a
     /// cancelled flow ends it), and returns what it printed: its answer
     /// and the stderr lines `lines` still holds. For a failure message.
-    fn finish(&mut self, lines: &std::sync::mpsc::Receiver<String>) -> String {
+    fn finish(&mut self, lines: &mpsc::Receiver<String>) -> String {
         let Some(mut child) = self.0.take() else {
             return String::from("(the call had ended)");
         };
@@ -3691,7 +3817,7 @@ fn until_flow<T>(
     ctl: &Ctl,
     what: &str,
     peer: &mut PeerCall,
-    lines: &std::sync::mpsc::Receiver<String>,
+    lines: &mpsc::Receiver<String>,
     check: impl Fn(&Value) -> Option<T>,
 ) -> T {
     let started = Instant::now();
@@ -3759,14 +3885,6 @@ fn select_other_member(ctl: &Ctl, room: &str) {
 #[test]
 #[ignore = "needs the T1b homeserver and the automation build; run it through `just e2e`"]
 fn verification_with_a_peer_user_runs_through_the_panels_named_actions() {
-    if cfg!(windows) {
-        // CI run 49183117027: on Windows the `kyubi-ctl peer ... verify`
-        // process died with "thread 'main' has overflowed its stack" once
-        // kyubi started SAS (TODO.md, "A live run of `kyubi-ctl peer
-        // verify`"). Until kyubi-ctl is fixed the steps run on Linux only.
-        println!("not run on Windows: kyubi-ctl peer verify overflows its main thread's stack");
-        return;
-    }
     let running = fixture();
     let mut ctl = Ctl::new(&running);
     let (dir, copy) = seed_rooms_copy(&running, &ctl, "gui-verify");
@@ -3788,8 +3906,8 @@ fn verification_with_a_peer_user_runs_through_the_panels_named_actions() {
             .arg("--fixture-file")
             .arg(&ctl.fixture_file)
             .args(["peer", "peer-a", "verify", "chat", "--timeout", "600s"])
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
             .spawn()
             .expect("kyubi-ctl peer starts"),
     ));
@@ -3798,13 +3916,10 @@ fn verification_with_a_peer_user_runs_through_the_panels_named_actions() {
         .as_mut()
         .and_then(|c| c.stderr.take())
         .expect("the peer's stderr");
-    let (lines_tx, lines) = std::sync::mpsc::channel::<String>();
+    let (lines_tx, lines) = mpsc::channel::<String>();
     let reader = std::thread::spawn(move || {
         use std::io::BufRead as _;
-        for line in std::io::BufReader::new(stderr)
-            .lines()
-            .map_while(Result::ok)
-        {
+        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
             if lines_tx.send(line).is_err() {
                 break;
             }
@@ -3921,4 +4036,273 @@ fn verification_with_a_peer_user_runs_through_the_panels_named_actions() {
     assert!(out.status.success(), "the peer's call: {answer}");
     assert_eq!(answer["verified"], true, "{answer}");
     let _removed = std::fs::remove_dir_all(dir);
+}
+
+/// The flow `flow` of `account`'s verification panel.
+fn flow_of(snapshot: &Value, account: &str, flow: &str) -> Option<Value> {
+    verification_of(snapshot, account)?["flows"]
+        .as_array()?
+        .iter()
+        .find(|f| f["ref"] == flow)
+        .cloned()
+}
+
+/// Emoji as `(symbol, description)` pairs, from the snapshot's or the
+/// peer's JSON.
+fn emoji_pairs(emoji: &Value) -> Vec<(String, String)> {
+    emoji.as_array().map_or_default(|emoji| {
+        emoji
+            .iter()
+            .map(|e| {
+                (
+                    e["symbol"].as_str().unwrap_or_default().to_owned(),
+                    e["description"].as_str().unwrap_or_default().to_owned(),
+                )
+            })
+            .collect()
+    })
+}
+
+/// The verification panel through the live window accepting a request the
+/// other user sent, with `kyubi-ctl peer verify` as that user (TODO.md,
+/// "Encryption in the UI", R18-A). It is the other direction from
+/// [`verification_with_a_peer_user_runs_through_the_panels_named_actions`],
+/// where the app asks from the members view and starts SAS. `peer-b` asks `kyubi-b` to
+/// verify in the seeded encrypted `cellar`, a room of the two once
+/// `kyubi-b` joined it, and plays its whole side in a background call; the
+/// app's side goes through the panel's named actions alone: `Accept`,
+/// `AcceptSas` once the peer started SAS, `Confirm` once the panel's emoji
+/// equal the ones the peer printed, each sent only once the flow offers it.
+/// Both sides finish, the peer reporting the SAS done.
+///
+/// The setup is the T1a test's
+/// (`e2ee::a_peer_user_asks_kyubi_to_verify_in_the_room_they_share`) in
+/// kyubi-ctl calls. `peer cross-sign` gives `peer-b` its identity before
+/// this instance first fetches its keys. matrix-sdk 0.20.0 hands an in-room
+/// request to its verification machine only if it decrypts when its sync
+/// brings it (Q247), so the account sends into the room first, which fetches
+/// the peer's keys, the peer reads that and sends a message of its own, and
+/// the panel's account shows that message decrypted before the peer asks:
+/// the request then goes out under a room key the app holds.
+///
+/// The panel is opened by `verification::Open` before the request comes:
+/// whether it opens by itself on an arriving request is open (Q251). The
+/// test's name sorts it after every other test of the tier's seed that
+/// uses `peer-b` or `cellar`, since the peer's identity and its
+/// `m.direct` marking of `cellar` last for the seed.
+#[test]
+#[ignore = "needs the T1b homeserver and the automation build; run it through `just e2e`"]
+fn with_the_verification_panel_a_peers_request_is_accepted_and_its_emoji_compared() {
+    const ACCOUNT: &str = "acct:1";
+    const ROOM: &str = "cellar";
+    let fixture = fixture();
+    let mut ctl = Ctl::new(&fixture);
+    ctl.instance = format!("gui-verify-{}", fixture.run_id);
+    let window = window_mode();
+    let launched = ctl.run(&["launch", "--window", &window, "--timeout", "120"]);
+    ctl.root = launched["data_root"].as_str().map(PathBuf::from);
+
+    // The peer's identity first, then `kyubi-b` in the room the two share:
+    // the kyubi-ctl test may have brought it there already.
+    let signed = ctl.run(&["peer", "peer-b", "cross-sign", "--timeout", "120s"]);
+    assert_eq!(signed["cross_signed"], true, "{signed}");
+    let _invited = ctl.try_run(&["peer", "peer-b", "invite", ROOM, "kyubi-b"]);
+    ctl.run(&["peer", "kyubi-b", "join", ROOM]);
+    let b = ctl.run(&["fixture", "login", "kyubi-b", "--timeout", "90s"]);
+    assert_eq!(b["account"], ACCOUNT, "{b}");
+    assert_eq!(b["recovery"], "recovered", "{b}");
+    ctl.run(&["wait", "account", ACCOUNT, "syncing", "--timeout", "60s"]);
+
+    // A message each way, the peer's shown decrypted.
+    open_room(&ctl, 1, ROOM, "navigator::Open");
+    ctl.until("the cellar's timeline", Duration::from_secs(60), |s| {
+        timeline_in(s, ACCOUNT, ROOM).map(|_| ())
+    });
+    let ours = format!("kyubi-b before the verification {}", fixture.run_id);
+    send_in(&ctl, ACCOUNT, ROOM, &ours);
+    ctl.until("kyubi-b's message sent", Duration::from_secs(60), |s| {
+        matches!(
+            row(timeline_in(s, ACCOUNT, ROOM)?, &ours)?["state"].as_str(),
+            Some("sent" | "remote")
+        )
+        .then_some(())
+    });
+    ctl.run(&["peer", "peer-b", "wait", ROOM, &ours, "--timeout", "150s"]);
+    let theirs = format!("peer-b before the verification {}", fixture.run_id);
+    ctl.run(&["peer", "peer-b", "send", ROOM, &theirs]);
+    ctl.until("the peer's message, decrypted", VERIFY_STEP, |s| {
+        row(timeline_in(s, ACCOUNT, ROOM)?, &theirs).map(|_| ())
+    });
+
+    // The panel, opened by its action before the request comes (Q251).
+    ctl.act("verification::Open", Some(json!({ "account": 1 })));
+    ctl.until(
+        "account 1's verification panel focused",
+        Duration::from_secs(30),
+        |s| {
+            focused_model(s)
+                .filter(|m| m["kind"] == "verification" && m["account"] == ACCOUNT)
+                .map(|_| ())
+        },
+    );
+    let mut peer = ctl.spawn(&[
+        "peer",
+        "peer-b",
+        "verify",
+        ROOM,
+        "kyubi-b",
+        "--timeout",
+        "600s",
+    ]);
+    let flow = ctl.until("the peer's request in the panel", VERIFY_STEP, |s| {
+        verification_of(s, ACCOUNT)?["flows"]
+            .as_array()?
+            .iter()
+            .find(|f| f["outgoing"] == false && offers(f, "accept"))
+            .and_then(|f| f["ref"].as_str())
+            .map(str::to_owned)
+    });
+    let started = flow_of(&ctl.snapshot(), ACCOUNT, &flow).expect("the flow");
+    assert_eq!(started["step"], "requested", "{started}");
+    assert_eq!(
+        started["own_user"], false,
+        "another user's request: {started}"
+    );
+    let key: u64 = flow
+        .strip_prefix("flow:")
+        .and_then(|k| k.parse().ok())
+        .expect("a flow key");
+    ctl.act("verification::Select", Some(json!({ "flow": key })));
+    ctl.until("the request selected", Duration::from_secs(10), |s| {
+        (verification_of(s, ACCOUNT)?["selected"] == flow.as_str()).then_some(())
+    });
+    ctl.act("verification::Accept", None);
+
+    // The peer starts SAS once the request is accepted.
+    ctl.until("the peer's SAS start", VERIFY_STEP, |s| {
+        offers(&flow_of(s, ACCOUNT, &flow)?, "accept_sas").then_some(())
+    });
+    ctl.act("verification::AcceptSas", None);
+    let shown = ctl.until("the emoji in the panel", VERIFY_STEP, |s| {
+        let f = flow_of(s, ACCOUNT, &flow)?;
+        (f["step"] == "emoji" && offers(&f, "confirm")).then(|| emoji_pairs(&f["emoji"]))
+    });
+    let peers = peer.line("the peer's emoji", VERIFY_STEP, |v| {
+        v.get("emoji").map(emoji_pairs)
+    });
+    assert_eq!(shown.len(), 7, "seven emoji: {shown:?}");
+    assert_eq!(shown, peers, "the panel shows the emoji the peer saw");
+    ctl.act("verification::Confirm", None);
+
+    // Both sides finish.
+    let (ok, answer) = peer.finish(VERIFY_STEP * 2);
+    assert!(ok, "the peer's side finished: {answer}");
+    assert_eq!(answer["verified"], true, "{answer}");
+    assert_eq!(emoji_pairs(&answer["emoji"]), shown, "{answer}");
+    let ended = ctl.until("the panel's flow finished", VERIFY_STEP, |s| {
+        let f = flow_of(s, ACCOUNT, &flow)?;
+        matches!(f["step"].as_str(), Some("sas_done" | "done")).then_some(f)
+    });
+    assert_eq!(
+        ended["actions"],
+        json!([]),
+        "nothing is offered once it ended: {ended}"
+    );
+    assert_eq!(ended["emoji"], json!([]), "no emoji once it ended: {ended}");
+}
+
+/// The accounts of the rail, as `(ref, acct-id, label)`, once the snapshot
+/// lists `n` of them.
+fn listed_accounts(snapshot: &Value, n: usize) -> Option<Vec<(String, String, String)>> {
+    let accounts: Vec<(String, String, String)> = snapshot["accounts"]
+        .as_array()?
+        .iter()
+        .map(|a| {
+            (
+                a["ref"].as_str().unwrap_or_default().to_owned(),
+                a["id"].as_str().unwrap_or_default().to_owned(),
+                a["label"].as_str().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect();
+    (accounts.len() == n).then_some(accounts)
+}
+
+/// The navigator's rail, as `(ref, label, colour)`, with the navigator
+/// opened by its action.
+fn rail(ctl: &Ctl) -> Vec<(String, String, u64)> {
+    ctl.act("workspace::OpenNavigator", None);
+    ctl.until("the rail of two accounts", Duration::from_secs(30), |s| {
+        let rail: Vec<(String, String, u64)> = model(s, "navigator")?["rail"]
+            .as_array()?
+            .iter()
+            .map(|r| {
+                (
+                    r["ref"].as_str().unwrap_or_default().to_owned(),
+                    r["label"].as_str().unwrap_or_default().to_owned(),
+                    r["colour"].as_u64().unwrap_or(u64::MAX),
+                )
+            })
+            .collect();
+        (rail.len() == 2).then_some(rail)
+    })
+}
+
+/// A relaunch restores the accounts (TODO.md, "Kyubi's state at rest wired
+/// into the app", its live check and T1b test; accounts-and-crypto.md,
+/// Restoring at startup). `kyubi-a` and `kyubi-b` log in and sync; a second
+/// `launch` of the same instance quits the app and starts it again on the
+/// same root, and nothing logs in after it. The new process lists both
+/// accounts with the `acct-id`s and labels they had, the navigator's rail
+/// shows them in the same order with the same marker colours, and each
+/// reaches `syncing` after its start delay (D11:
+/// `privacy.timing.startup_delay_max_secs`, 30 seconds by default, so the
+/// wait allows for it). Each then shows, in its own `general` panel, a
+/// message `peer-a` sent after the relaunch.
+#[test]
+#[ignore = "needs the T1b homeserver and the automation build; run it through `just e2e`"]
+fn with_the_window_relaunched_its_accounts_return_to_the_rail_and_sync() {
+    let fixture = fixture();
+    let mut ctl = Ctl::new(&fixture);
+    ctl.instance = format!("gui-relaunch-{}", fixture.run_id);
+    let window = window_mode();
+    let first = ctl.run(&["launch", "--window", &window, "--timeout", "120"]);
+    ctl.root = first["data_root"].as_str().map(PathBuf::from);
+    let a = ctl.run(&["fixture", "login", "kyubi-a", "--timeout", "90s"]);
+    let b = ctl.run(&["fixture", "login", "kyubi-b", "--timeout", "90s"]);
+    assert_eq!(a["account"], "acct:1", "{a}");
+    assert_eq!(b["account"], "acct:2", "{b}");
+    ctl.run(&["wait", "account", "acct:1", "syncing", "--timeout", "60s"]);
+    ctl.run(&["wait", "account", "acct:2", "syncing", "--timeout", "60s"]);
+    let accounts = ctl.until("two accounts listed", Duration::from_secs(10), |s| {
+        listed_accounts(s, 2)
+    });
+    let rail_before = rail(&ctl);
+
+    // The relaunch: the running app is asked to quit, and a new one starts
+    // on the same root.
+    let second = ctl.run(&["launch", "--window", &window, "--timeout", "120"]);
+    assert_eq!(second["replaced"], first["pid"], "{second}");
+    assert_ne!(second["pid"], first["pid"], "{second}");
+    assert_eq!(second["data_root"], first["data_root"], "{second}");
+    let restored = ctl.until("the accounts restored", Duration::from_secs(60), |s| {
+        listed_accounts(s, 2)
+    });
+    assert_eq!(restored, accounts, "the same accounts, refs and labels");
+    assert_eq!(rail(&ctl), rail_before, "the same rail");
+    ctl.run(&["wait", "account", "acct:1", "syncing", "--timeout", "150s"]);
+    ctl.run(&["wait", "account", "acct:2", "syncing", "--timeout", "150s"]);
+
+    // Both sync: a message sent after the relaunch reaches each panel.
+    let text = format!("after the relaunch {}", fixture.run_id);
+    ctl.run(&["peer", "peer-a", "send", "general", &text]);
+    open_room(&ctl, 1, "general", "navigator::Open");
+    open_room(&ctl, 2, "general", "navigator::OpenRight");
+    for account in ["acct:1", "acct:2"] {
+        ctl.until(
+            &format!("{account}'s general with the new message"),
+            Duration::from_secs(90),
+            |s| row(timeline_in(s, account, "general")?, &text).map(|_| ()),
+        );
+    }
 }

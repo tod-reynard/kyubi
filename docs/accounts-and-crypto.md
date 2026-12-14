@@ -481,7 +481,11 @@ the OS, and `privacy.timing.startup_delay_max_secs` (default 30), which
 until 2026-12-05; a seed for each account is how `startup_schedule` was
 verified ([verification.md](verification.md#11-timing-schedule),
 readings of 2026-12-05). The shell only waits ([D15][dr],
-[Timing linkage](#timing-linkage-d11)).
+[Timing linkage](#timing-linkage-d11)). Tested in the live window since
+2026-12-14 (M6 17A): the T1b test
+`with_the_window_relaunched_its_accounts_return_to_the_rail_and_sync`
+relaunches the automation build on a root with two accounts and finds
+both back on the rail, syncing.
 
 As built, the keys are read when the window opens, before the delays:
 every entry is listed at once, in `order`, in the state `at_restore`
@@ -1210,8 +1214,12 @@ leaves a notice that names the account (TODO.md, Encryption in the UI).
 The view test `a_verification_is_accepted_and_its_emoji_confirmed`
 (`kyubi-ui`, `verification_tests.rs`) accepts a request, starts SAS,
 compares the emoji through the snapshot and confirms, all through the
-named actions, with refused actions sending nothing. The T1b half and
-the live `kyubi-ctl peer verify` run are not done yet.
+named actions, with refused actions sending nothing. The T1b half runs
+in the window since 2026-12-14 (M6 14C and 17A): two gui tests have
+`kyubi-ctl peer verify` as the other user, one asking from the members
+view, one accepting the peer's request in the panel
+([testing-and-automation.md](testing-and-automation.md), E2EE
+scenarios).
 
 *Built, 2026-12-02 (M5): verifying another user.* `RequestVerification`
 fetches the user's identity from the account's homeserver

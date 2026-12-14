@@ -16,7 +16,9 @@
 //! `verify` plays the peer's whole side of an emoji verification in one
 //! call, which an agent starts in the background (with a `--timeout` of a
 //! few minutes: an in-room step has needed up to 150 seconds, Q125) while
-//! it drives the app's side with `do` and `snapshot`.
+//! it drives the app's side with `do` and `snapshot`. `cross-sign`, the
+//! one verb without a room, gives the peer its identity ahead of that, before
+//! the app first fetches the peer's keys.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -29,7 +31,8 @@ use crate::Failure;
 pub(crate) struct Call<'a> {
     pub(crate) role: &'a str,
     pub(crate) verb: &'a str,
-    pub(crate) room: &'a str,
+    /// The fixture room's name; none for `cross-sign`.
+    pub(crate) room: Option<&'a str>,
     pub(crate) text: Option<&'a str>,
     pub(crate) key: &'a str,
     /// The text of the thread's root, for `thread`.
@@ -104,6 +107,55 @@ async fn verify(
     }))
 }
 
+/// `peer <role> cross-sign`: gives the peer's user a cross-signing identity
+/// that signs the peer's device, unless this device already holds the
+/// identity's keys. It lasts for the seed, as `verify`'s does. Run it before
+/// the other side first fetches the peer's keys (before it sends into a room
+/// the two share), so that side never holds the device without the
+/// identity, and an in-room request the peer sends later decrypts the
+/// moment it arrives (Q247; `kyubi_e2e_peer::verify`).
+async fn cross_sign(
+    peer: &kyubi_e2e_peer::Peer,
+    role: &str,
+    password: &str,
+) -> Result<Value, Failure> {
+    let held = peer
+        .client()
+        .encryption()
+        .cross_signing_status()
+        .await
+        .is_some_and(|s| s.has_master);
+    if !held {
+        peer.bootstrap_cross_signing(password)
+            .await
+            .map_err(|e| Failure::new(1, "Failed", e.to_string()))?;
+    }
+    Ok(json!({ "peer": role, "cross_signed": true, "created": !held }))
+}
+
+/// The stack a peer call runs on. On the 1 MiB main thread Windows gives a
+/// process, the debug build's `peer verify` died with a stack overflow once
+/// the other side started SAS (CI run 49183117027), and `peer send` into an
+/// encrypted room did right after `cross-sign` (CI run 49202663666, exit
+/// `STATUS_STACK_OVERFLOW`); on this thread both passed. That matrix-sdk's
+/// futures on those paths are what is deep is inferred, not traced. Rust's
+/// spawned threads, where the T1a tests make the same calls, get 2 MiB by
+/// default; this gives four times that.
+const PEER_STACK: usize = 8 * 1024 * 1024;
+
+/// Runs `work` on a thread of its own with [`PEER_STACK`], and waits for it.
+fn on_peer_thread<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T, Failure> {
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .name("peer".to_owned())
+            .stack_size(PEER_STACK)
+            .spawn_scoped(scope, work)
+            .map_err(|e| Failure::new(1, "Failed", format!("no thread for the peer: {e}")))?
+            .join()
+            .map_err(|_panicked| Failure::new(1, "Failed", "the peer's thread panicked"))
+    })
+}
+
 /// The peer's directory, owner-only, and the lock held on it.
 fn lock(dir: &Path, timeout: Duration) -> Result<std::fs::File, Failure> {
     let failed =
@@ -135,6 +187,144 @@ fn lock(dir: &Path, timeout: Duration) -> Result<std::fs::File, Failure> {
     }
 }
 
+/// One peer call's work, once its directory is locked: opens the peer's
+/// session, syncs once and acts.
+async fn act(
+    seeded: &kyubi_e2e_peer::Fixture,
+    user: &kyubi_e2e_peer::FixtureUser,
+    call: &Call<'_>,
+    target: Option<&kyubi_e2e_peer::FixtureRoom>,
+    dir: &Path,
+    timeout: Duration,
+) -> Result<Value, Failure> {
+    let needs_text = || {
+        call.text
+            .ok_or_else(|| Failure::new(2, "Usage", "this verb takes a text"))
+    };
+    let failed = |e: kyubi_e2e_peer::PeerError| Failure::new(1, "Failed", e.to_string());
+    let timed_out = |e: kyubi_e2e_peer::PeerError| match e {
+        kyubi_e2e_peer::PeerError::Timeout(_) => {
+            Failure::new(1, "Timeout", "the text did not arrive in time")
+        }
+        other => failed(other),
+    };
+    let room = format!("room:{}", call.room.unwrap_or_default());
+    let peer = kyubi_e2e_peer::Peer::open(&seeded.homeserver, &user.localpart, &user.password, dir)
+        .await
+        .map_err(failed)?;
+    peer.sync_once().await.map_err(failed)?;
+    let Some(target) = target else {
+        return cross_sign(&peer, call.role, &user.password).await;
+    };
+    match call.verb {
+        "send" => {
+            peer.send_text(&target.room_id, needs_text()?)
+                .await
+                .map_err(failed)?;
+            Ok(json!({ "peer": call.role, "room": room, "sent": true }))
+        }
+        "wait" => {
+            let (_, sender) = peer
+                .wait_for_text(&target.room_id, needs_text()?, timeout)
+                .await
+                .map_err(timed_out)?;
+            let from = seeded
+                .users
+                .iter()
+                .find(|(_, u)| u.user_id == sender)
+                .map_or_else(|| "user:unknown".to_owned(), |(r, _)| format!("user:{r}"));
+            Ok(json!({ "peer": call.role, "room": room, "found": true, "from": from }))
+        }
+        "pin" => {
+            // The peer pins its room's message with that text
+            // (`m.room.pinned_events`), as a room's moderator would.
+            let (event, _) = peer
+                .wait_for_text(&target.room_id, needs_text()?, timeout)
+                .await
+                .map_err(timed_out)?;
+            let sdk_room = peer
+                .client()
+                .get_room(&target.room_id)
+                .ok_or_else(|| Failure::new(1, "Failed", "the peer is not in the room"))?;
+            sdk_room
+                .pin_event(&event)
+                .await
+                .map_err(|e| Failure::new(1, "Failed", format!("the pin failed: {e}")))?;
+            Ok(json!({ "peer": call.role, "room": room, "pinned": true }))
+        }
+        "thread" => {
+            // A reply in the thread of the message with the root's
+            // text, as a client that supports threads sends one.
+            let root = call.root.unwrap_or_default();
+            let (event, _) = peer
+                .wait_for_text(&target.room_id, root, timeout)
+                .await
+                .map_err(timed_out)?;
+            peer.send_thread_reply(&target.room_id, &event, needs_text()?)
+                .await
+                .map_err(failed)?;
+            Ok(json!({ "peer": call.role, "room": room, "threaded": true }))
+        }
+        "react" => {
+            let (event, _) = peer
+                .wait_for_text(&target.room_id, needs_text()?, timeout)
+                .await
+                .map_err(timed_out)?;
+            peer.react(&target.room_id, &event, call.key)
+                .await
+                .map_err(failed)?;
+            Ok(json!({ "peer": call.role, "room": room, "reacted": true }))
+        }
+        "link" => {
+            // A message whose HTML links another fixture room by its
+            // ID, as a `matrix.to` link; its plain body names the room.
+            let name = needs_text()?;
+            let other = seeded.room(name).ok_or_else(|| {
+                Failure::new(2, "Usage", "the fixture has no room with that name")
+            })?;
+            let body = format!("see {name}");
+            let html = format!(
+                "see <a href=\"https://matrix.to/#/{}\">{name}</a>",
+                other.room_id
+            );
+            peer.send_html(&target.room_id, &body, &html)
+                .await
+                .map_err(failed)?;
+            Ok(json!({ "peer": call.role, "room": room, "linked": true }))
+        }
+        "verify" => verify(&peer, seeded, &user.password, call, target, timeout)
+            .await
+            .map(|mut out| {
+                out["room"] = json!(room);
+                out
+            }),
+        "invite" => {
+            let other = seeded.user(needs_text()?).ok_or_else(|| {
+                Failure::new(2, "Usage", "the fixture has no user with that role")
+            })?;
+            peer.invite(&target.room_id, &other.user_id)
+                .await
+                .map_err(failed)?;
+            Ok(json!({ "peer": call.role, "room": room, "invited": true }))
+        }
+        "leave" => {
+            // The user leaves from this other client, as from another
+            // device, which then logs out as after `join`.
+            peer.leave(&target.room_id).await.map_err(failed)?;
+            peer.logout().await.map_err(failed)?;
+            Ok(json!({ "peer": call.role, "room": room, "left": true, "logged_out": true }))
+        }
+        _ => {
+            peer.join(&target.room_id).await.map_err(failed)?;
+            // The device this peer used goes, so the user keeps only
+            // the devices it had (an app's, for a kyubi role), and so
+            // does its saved state, which named that device.
+            peer.logout().await.map_err(failed)?;
+            Ok(json!({ "peer": call.role, "room": room, "joined": true, "logged_out": true }))
+        }
+    }
+}
+
 pub(crate) fn run(
     root: &Path,
     fixture_file: Option<&Path>,
@@ -142,10 +332,6 @@ pub(crate) fn run(
     call: &Call<'_>,
     timeout: Duration,
 ) -> Result<Value, Failure> {
-    let needs_text = || {
-        call.text
-            .ok_or_else(|| Failure::new(2, "Usage", "this verb takes a text"))
-    };
     if !matches!(
         call.verb,
         "send"
@@ -158,11 +344,12 @@ pub(crate) fn run(
             | "link"
             | "thread"
             | "verify"
+            | "cross-sign"
     ) {
         return Err(Failure::new(
             2,
             "Usage",
-            "peer takes `send`, `wait`, `react`, `pin`, `invite`, `join`, `leave`, `link`, `thread` or `verify`",
+            "peer takes `send`, `wait`, `react`, `pin`, `invite`, `join`, `leave`, `link`, `thread`, `verify` or `cross-sign`",
         ));
     }
     if call.verb == "thread" && call.root.is_none() {
@@ -176,9 +363,16 @@ pub(crate) fn run(
     let user = seeded
         .user(call.role)
         .ok_or_else(|| Failure::new(2, "Usage", "the fixture has no user with that role"))?;
-    let target = seeded
-        .room(call.room)
-        .ok_or_else(|| Failure::new(2, "Usage", "the fixture has no room with that name"))?;
+    // Every verb but `cross-sign` acts in a fixture room.
+    let unknown = || Failure::new(2, "Usage", "the fixture has no room with that name");
+    let target = match (call.verb, call.room) {
+        ("cross-sign", None) => None,
+        ("cross-sign", Some(_)) => {
+            return Err(Failure::new(2, "Usage", "`cross-sign` takes no room"));
+        }
+        (_, Some(name)) => Some(seeded.room(name).ok_or_else(unknown)?),
+        (_, None) => return Err(Failure::new(2, "Usage", "this verb takes a room")),
+    };
     // Roles are letters, digits and '-', as the seeder writes them; anything
     // else never names a directory.
     if !call
@@ -198,128 +392,8 @@ pub(crate) fn run(
         .enable_all()
         .build()
         .map_err(|e| Failure::new(1, "Failed", format!("no async runtime: {e}")))?;
-    let failed = |e: kyubi_e2e_peer::PeerError| Failure::new(1, "Failed", e.to_string());
-    let timed_out = |e: kyubi_e2e_peer::PeerError| match e {
-        kyubi_e2e_peer::PeerError::Timeout(_) => {
-            Failure::new(1, "Timeout", "the text did not arrive in time")
-        }
-        other => failed(other),
-    };
-    let room = format!("room:{}", call.room);
-    let out = runtime.block_on(async {
-        let peer =
-            kyubi_e2e_peer::Peer::open(&seeded.homeserver, &user.localpart, &user.password, &dir)
-                .await
-                .map_err(failed)?;
-        peer.sync_once().await.map_err(failed)?;
-        match call.verb {
-            "send" => {
-                peer.send_text(&target.room_id, needs_text()?)
-                    .await
-                    .map_err(failed)?;
-                Ok(json!({ "peer": call.role, "room": room, "sent": true }))
-            }
-            "wait" => {
-                let (_, sender) = peer
-                    .wait_for_text(&target.room_id, needs_text()?, timeout)
-                    .await
-                    .map_err(timed_out)?;
-                let from = seeded
-                    .users
-                    .iter()
-                    .find(|(_, u)| u.user_id == sender)
-                    .map_or_else(|| "user:unknown".to_owned(), |(r, _)| format!("user:{r}"));
-                Ok(json!({ "peer": call.role, "room": room, "found": true, "from": from }))
-            }
-            "pin" => {
-                // The peer pins its room's message with that text
-                // (`m.room.pinned_events`), as a room's moderator would.
-                let (event, _) = peer
-                    .wait_for_text(&target.room_id, needs_text()?, timeout)
-                    .await
-                    .map_err(timed_out)?;
-                let sdk_room = peer
-                    .client()
-                    .get_room(&target.room_id)
-                    .ok_or_else(|| Failure::new(1, "Failed", "the peer is not in the room"))?;
-                sdk_room
-                    .pin_event(&event)
-                    .await
-                    .map_err(|e| Failure::new(1, "Failed", format!("the pin failed: {e}")))?;
-                Ok(json!({ "peer": call.role, "room": room, "pinned": true }))
-            }
-            "thread" => {
-                // A reply in the thread of the message with the root's
-                // text, as a client that supports threads sends one.
-                let root = call.root.unwrap_or_default();
-                let (event, _) = peer
-                    .wait_for_text(&target.room_id, root, timeout)
-                    .await
-                    .map_err(timed_out)?;
-                peer.send_thread_reply(&target.room_id, &event, needs_text()?)
-                    .await
-                    .map_err(failed)?;
-                Ok(json!({ "peer": call.role, "room": room, "threaded": true }))
-            }
-            "react" => {
-                let (event, _) = peer
-                    .wait_for_text(&target.room_id, needs_text()?, timeout)
-                    .await
-                    .map_err(timed_out)?;
-                peer.react(&target.room_id, &event, call.key)
-                    .await
-                    .map_err(failed)?;
-                Ok(json!({ "peer": call.role, "room": room, "reacted": true }))
-            }
-            "link" => {
-                // A message whose HTML links another fixture room by its
-                // ID, as a `matrix.to` link; its plain body names the room.
-                let name = needs_text()?;
-                let other = seeded.room(name).ok_or_else(|| {
-                    Failure::new(2, "Usage", "the fixture has no room with that name")
-                })?;
-                let body = format!("see {name}");
-                let html = format!(
-                    "see <a href=\"https://matrix.to/#/{}\">{name}</a>",
-                    other.room_id
-                );
-                peer.send_html(&target.room_id, &body, &html)
-                    .await
-                    .map_err(failed)?;
-                Ok(json!({ "peer": call.role, "room": room, "linked": true }))
-            }
-            "verify" => verify(&peer, &seeded, &user.password, call, target, timeout)
-                .await
-                .map(|mut out| {
-                    out["room"] = json!(room);
-                    out
-                }),
-            "invite" => {
-                let other = seeded.user(needs_text()?).ok_or_else(|| {
-                    Failure::new(2, "Usage", "the fixture has no user with that role")
-                })?;
-                peer.invite(&target.room_id, &other.user_id)
-                    .await
-                    .map_err(failed)?;
-                Ok(json!({ "peer": call.role, "room": room, "invited": true }))
-            }
-            "leave" => {
-                // The user leaves from this other client, as from another
-                // device, which then logs out as after `join`.
-                peer.leave(&target.room_id).await.map_err(failed)?;
-                peer.logout().await.map_err(failed)?;
-                Ok(json!({ "peer": call.role, "room": room, "left": true, "logged_out": true }))
-            }
-            _ => {
-                peer.join(&target.room_id).await.map_err(failed)?;
-                // The device this peer used goes, so the user keeps only
-                // the devices it had (an app's, for a kyubi role), and so
-                // does its saved state, which named that device.
-                peer.logout().await.map_err(failed)?;
-                Ok(json!({ "peer": call.role, "room": room, "joined": true, "logged_out": true }))
-            }
-        }
-    });
+    let out = on_peer_thread(|| runtime.block_on(act(&seeded, user, call, target, &dir, timeout)))
+        .and_then(|out| out);
     // The client and its SQLite handles close with the runtime, before
     // anything in the directory is removed.
     drop(runtime);
