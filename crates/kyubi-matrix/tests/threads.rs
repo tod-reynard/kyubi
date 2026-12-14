@@ -22,12 +22,13 @@ use kyubi_matrix::account::threads::{
     Threads,
 };
 use kyubi_matrix::storage::{AcctId, FileStore, StoreKey};
-use matrix_sdk::ruma::events::AnySyncTimelineEvent;
+use matrix_sdk::ruma::events::{AnySyncTimelineEvent, AnyTimelineEvent};
 use matrix_sdk::ruma::serde::Raw;
-use matrix_sdk::ruma::{RoomId, event_id, owned_event_id, room_id};
-use matrix_sdk::test_utils::mocks::MatrixMockServer;
+use matrix_sdk::ruma::{RoomId, event_id, owned_event_id, room_id, user_id};
+use matrix_sdk::test_utils::mocks::{MatrixMockServer, RoomRelationsResponseTemplate};
 use matrix_sdk::{Client, ThreadingSupport};
 use matrix_sdk_test::JoinedRoomBuilder;
+use matrix_sdk_test::event_factory::EventFactory;
 use matrix_sdk_ui::timeline::{TimelineBuilder, TimelineFocus};
 use serde_json::json;
 use tokio::sync::{mpsc, oneshot};
@@ -833,4 +834,157 @@ async fn the_sync_asks_for_thread_subscriptions_exactly_where_they_are_on() {
             "threading {threading:?} with flags {flags:?}"
         );
     }
+}
+
+/// The root an open thread's `ThreadEvent::Info` names, once one does,
+/// or `None` when none came within ten seconds. The other events are
+/// dropped.
+async fn info_root(
+    events: &mut mpsc::UnboundedReceiver<AccountEvent>,
+    thread: ThreadKey,
+) -> Option<(String, String)> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let event = tokio::time::timeout_at(deadline, events.recv())
+            .await
+            .ok()??;
+        if let AccountEvent::Threads(ThreadEvent::Info {
+            thread: t,
+            root: Some(root),
+            ..
+        }) = event
+            && t == thread
+        {
+            return Some(root);
+        }
+    }
+}
+
+/// A thread opened, closed and opened again names its root both times
+/// (TODO.md, "Threads: the rest of the module": a thread panel that the
+/// unread move filled, for a thread that had been open before, showed no
+/// root). The root comes from the thread timeline's items: the first open
+/// pages back through `/relations` to the thread's start, where the SDK
+/// fetches the root (`/event`) into the thread's cache; the second starts
+/// from that cache.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reopened_thread_names_its_root_again() {
+    reopened_root(None).await;
+}
+
+/// As above, with a reply to the thread coming by sync while it is closed,
+/// as `peer-a`'s reply comes in the GUI test the TODO item names: the
+/// reply joins the thread's cache, which the second open starts from.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_thread_reopened_after_a_synced_reply_names_its_root_again() {
+    reopened_root(Some(
+        JoinedRoomBuilder::new(room_id!("!room:hs.test")).add_timeline_event(later_reply()),
+    ))
+    .await;
+}
+
+/// As above, with the sync that brings the reply reporting a gap (a
+/// limited timeline), after which the SDK may hold the thread's cache
+/// anew.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_thread_reopened_after_a_sync_gap_names_its_root_again() {
+    reopened_root(Some(
+        JoinedRoomBuilder::new(room_id!("!room:hs.test"))
+            .add_timeline_event(later_reply())
+            .set_timeline_limited()
+            .set_timeline_prev_batch("gap"),
+    ))
+    .await;
+}
+
+/// As above, with the sync carrying a previous-batch token but no gap: the
+/// thread's cache records a gap before the reply whenever a token comes,
+/// and only a limited timeline unloads all but its last chunk.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_thread_reopened_after_a_sync_with_a_token_names_its_root_again() {
+    reopened_root(Some(
+        JoinedRoomBuilder::new(room_id!("!room:hs.test"))
+            .add_timeline_event(later_reply())
+            .set_timeline_prev_batch("token"),
+    ))
+    .await;
+}
+
+/// A second reply to `$root:hs.test`, for a sync.
+fn later_reply() -> Raw<AnySyncTimelineEvent> {
+    serde_json::from_value(reply(
+        "$later:hs.test",
+        "$root:hs.test",
+        "@other:hs.test",
+        "a later reply",
+    ))
+    .expect("a raw reply")
+}
+
+/// Opens the one listed thread, closes it, syncs `between` if given, opens
+/// it again, and asks that both opens name the root.
+async fn reopened_root(between: Option<JoinedRoomBuilder>) {
+    let mut account = account(
+        ThreadingSupport::Enabled {
+            with_subscriptions: false,
+        },
+        &[],
+        vec![root("$root:hs.test", "@other:hs.test", "their question", 1)],
+    )
+    .await;
+    let mut seen = Seen::default();
+    account.open_list(&mut seen, 1).await;
+    let thread = seen.entries[0].thread;
+    let mut reply_event = reply(
+        "$reply:hs.test",
+        "$root:hs.test",
+        "@other:hs.test",
+        "a reply",
+    );
+    reply_event["room_id"] = json!("!room:hs.test");
+    let reply_raw =
+        serde_json::from_value::<Raw<AnyTimelineEvent>>(reply_event).expect("a raw reply");
+    account
+        .server
+        .mock_room_relations()
+        .match_target_event(owned_event_id!("$root:hs.test"))
+        .ok(RoomRelationsResponseTemplate::default().events(vec![reply_raw]))
+        .mount()
+        .await;
+    account
+        .server
+        .mock_room_event()
+        .match_event_id()
+        .ok(EventFactory::new()
+            .room(room_id!("!room:hs.test"))
+            .sender(user_id!("@other:hs.test"))
+            .text_msg("their question")
+            .event_id(event_id!("$root:hs.test"))
+            .into())
+        .mount()
+        .await;
+    let room = account.room;
+
+    account.command(ThreadCommand::Open { room, thread }).await;
+    let first = info_root(&mut account.events, thread).await;
+    assert_eq!(
+        first.map(|(_, text)| text).as_deref(),
+        Some("their question"),
+        "the first open names the root"
+    );
+
+    account.command(ThreadCommand::Close { room, thread }).await;
+    if let Some(sync) = between {
+        account.server.sync_room(&account.client, sync).await;
+    }
+    account.command(ThreadCommand::Open { room, thread }).await;
+    let again = info_root(&mut account.events, thread).await;
+    let fetched = account.requests("GET", "/event/").await;
+    let pages = account.requests("GET", "/relations/").await;
+    assert_eq!(
+        again.map(|(_, text)| text).as_deref(),
+        Some("their question"),
+        "the second open names the root too ({fetched} root fetches, {pages} relations pages)"
+    );
+    account.threads.stop();
 }

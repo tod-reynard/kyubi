@@ -402,7 +402,17 @@ make kyubi stand out among SDK clients; privacy wins there
   threads module is active for the context. Thread panel:
   `TimelineFocus::Thread { thread_id }`, a panel of view *thread* hosted
   in `kyubi-ui` and placed at the timeline's thread place
-  ([Threads](../features-and-mscs.md#threads)).
+  ([Threads](../features-and-mscs.md#threads)). On a thread focus,
+  `Timeline::paginate_backwards` runs one round of the thread event
+  cache's pagination (matrix-sdk-ui 0.20.0, `timeline/pagination.rs`),
+  and after a limited sync a round can add nothing: the cache then holds
+  only its last chunk, and the round fills the gap before it with events
+  the store already holds, which it drops as duplicates along with the
+  gap. The actor's open therefore pages through
+  `EventCache::thread(..)`'s `ThreadPagination::run_backwards_until`,
+  which runs rounds until the thread's start or the count (checked
+  2026-12-14;
+  `threads::a_thread_reopened_after_a_sync_gap_names_its_root_again`).
 - **Rows.** The UI never sees a `TimelineItem`. The actor converts each
   item into a `TimelineRow` in `kyubi-matrix` (a boundary conversion)
   and forwards `VectorDiff<TimelineRow>`. The row's fields are in

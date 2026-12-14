@@ -114,6 +114,37 @@ impl Respond for History {
     }
 }
 
+/// The sliding-sync endpoint, which both of the SDK's connections share.
+///
+/// `SyncService` runs the room list's connection (`conn_id` `room-list`)
+/// and the encryption sync's (`encryption`) at once, against the same
+/// path. An answer handed to whichever request comes first can go to the
+/// encryption sync, which has no lists or room subscriptions and so
+/// drops the rooms it is given (matrix-sdk 0.20.0,
+/// `SlidingSync::must_process_rooms_response`); the room would then never
+/// be listed. So the room goes, once, to the first request of the room
+/// list's connection, read from the request's body; every other request
+/// is answered with nothing new after a short wait, as a long poll would.
+struct Syncs {
+    first: std::sync::Mutex<Option<Value>>,
+}
+
+impl Respond for Syncs {
+    fn respond(&self, request: &Request) -> ResponseTemplate {
+        let room_list = serde_json::from_slice::<Value>(&request.body)
+            .is_ok_and(|body| body["conn_id"] == "room-list");
+        let first = room_list
+            .then(|| self.first.lock().ok().and_then(|mut first| first.take()))
+            .flatten();
+        match first {
+            Some(body) => ResponseTemplate::new(200).set_body_json(body),
+            None => ResponseTemplate::new(200)
+                .set_body_json(json!({ "pos": "2" }))
+                .set_delay(Duration::from_millis(50)),
+        }
+    }
+}
+
 /// The first sliding-sync answer: the room, with its `m.room.create` and
 /// its last `synced` messages of `history`, limited, and the token of the
 /// rest.
@@ -218,21 +249,13 @@ impl Account {
             .ok()
             .mount()
             .await;
-        // The room once; then answers that hold nothing new, each after a
-        // short wait, as a long poll would.
+        // The room once, to the room list's connection; then answers that
+        // hold nothing new (`Syncs`).
         server
             .mock_sliding_sync()
-            .ok_json(first_sync(history, synced))
-            .mock_once()
-            .mount()
-            .await;
-        server
-            .mock_sliding_sync()
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_json(json!({ "pos": "2" }))
-                    .set_delay(Duration::from_millis(50)),
-            )
+            .respond_with(Syncs {
+                first: std::sync::Mutex::new(Some(first_sync(history, synced))),
+            })
             .mount()
             .await;
         // The prebuilt mock expects the mock server's default access token,

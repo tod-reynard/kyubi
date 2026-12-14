@@ -816,7 +816,23 @@ impl Threads {
             events: self.events.clone(),
         };
         let task = tokio::spawn(forward.run(items, stream).in_current_span());
-        let _filled = timeline.paginate_backwards(30).await;
+        // Up to 30 events of the thread's history, through the thread's
+        // event cache, which the timeline reads. The thread timeline's own
+        // `paginate_backwards` runs one round of it (matrix-sdk-ui 0.20.0):
+        // after a limited sync the cache holds only its last chunk, and a
+        // round that fills the gap before it with events the store holds
+        // already adds none, so the root stayed out of a reopened thread
+        // (TODO.md, "Threads: the rest of the module"). `run_backwards_until`
+        // runs rounds until the start of the thread or 30 events.
+        let thread_cache = match self.client.event_cache() {
+            Some(event_cache) => event_cache.thread(sdk_room.room_id(), &root).await.ok(),
+            None => None,
+        };
+        if let Some((cache, _handles)) = thread_cache {
+            let _filled = cache.pagination().run_backwards_until(30).await;
+        } else {
+            tracing::warn!(name: log_events::ACCOUNT_COMMAND_FAILED, command = "thread_page");
+        }
         self.timelines.insert(
             (room, thread),
             OpenThread {
