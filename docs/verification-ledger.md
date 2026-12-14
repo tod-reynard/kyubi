@@ -24938,3 +24938,285 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   in the proof's hands; how much it reads is, and the hardening narrows
   that. The most expensive function of the module is now
   `lemma_saved_from_wf`, 3.94 million units, unchanged by this work.
+
+### 2026-12-14, The second mutation pass's open mutants run again (D84), not verified
+
+- **Component and properties**: no component of its own and no proof.
+  This is the run that the entries "The second independent mutation pass
+  (D84)" and "Workspace and layout tree (what a save keeps, said again)"
+  of the same day leave to the next independent pass
+  ([D84](architecture.md#decision-records)): the second pass's survivor
+  and its three refused misreadings of LT-53 and LT-54 (component 1),
+  and the planned mutants (16a), (16b) and (27) to (32) of the
+  specifier's answer, against the lemmas of `layout/describe_props.rs`
+  as proved. The survivor is planned (27), and the three refused
+  misreadings are planned (16a), (30) and (31), so they are eight
+  mutants; a ninth, planned (20) of the entry of 2026-12-13 ("the
+  victims are in any order"), was run because the plan line of (30) says
+  the new lemma must now reject it. Nothing was attempted to prove, so
+  the outcome word is "not verified"; what the run found is under
+  *Mutants*: of nine mutants none survived, six are rejected by a run
+  and three by an argument, with Verus's errors inside the public lemmas
+  the plan names. Nothing goes back to the verus-specifier as a
+  survivor.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2` at the effort the harness set
+  for the session (10; the brief names none), in Claude Code, as a
+  delegated T3 Code child task. It is neither the specifier nor the
+  prover of these properties and did not run the second pass. Before the
+  last mutant had run it read the two entries named above, the frozen
+  statements of `describe_props.rs` at the commit that froze them
+  (`2cec9427`, where the bodies are empty), `describe.rs` through a
+  filter that leaves out the bodies of proof functions and `proof`
+  blocks, and each gate log through a summary that prints an error's
+  kind, file, line and enclosing function and, for a failed
+  postcondition or precondition, the clause. A script compared each
+  public lemma's header, `requires` and `ensures` and the two spec
+  functions of `describe_props.rs` at `b1dd4f35` with those of
+  `2cec9427`: the same. One thing it saw before the runs, against the
+  rule: the tail of the unmutated gate's log printed a warning's
+  suggestion that quotes one line of a proof in `layout/trace.rs` (a
+  call of `lemma_outside_trans`), no statement of these properties and
+  no line of `describe.rs` or `describe_props.rs`. After the last run it
+  read the proofs of `describe_props.rs` at the lines the errors name,
+  to say what each failed step proves. Of `describe.rs` between
+  `2cec9427` and `b1dd4f35` the filtered files differ in no public spec
+  function and no public statement: three private items are opened to
+  the sibling modules, and one private lemma is new and another's
+  statement longer. It has not read the prover's entry as a whole; of
+  the prover's account it read, after the runs, the paragraph of TODO.md
+  on the five fragile proofs and the entry's last five lines, on
+  resource use, which a look at the ledger's end printed. The harness's
+  advisor tool (a stronger reviewer model that reads the transcript) was
+  consulted on the plan before a mutant was written, and on the findings
+  after the commit that holds the entry; the second call asked for
+  corrections to this field and to *Effort*, made in a second commit,
+  and changed no result. No other model worked on it.
+
+- **Size**: no exec line and no proof line changed. Nine mutants have a
+  result: eight misreadings and one slip.
+
+- **Effort**: one agent session, from 12:04 UTC on 2026-12-14 by the
+  shell's clock; its last run ended at 12:47 UTC. The mutants ran on one
+  copy of the tree at `c685aa7f` (`git archive`; between it and
+  `b1dd4f35`, the commit that holds the proofs, only TODO.md differs),
+  with a `target` of its own, one run at a time but for two seconds: the
+  first mutant's run was started on the unmutated gate's result line,
+  two seconds before that run wrote its end. The copy's gate without a
+  mutant: 3998 verified, 0 errors, 5.0 minutes with the build of `vstd`.
+  Nine runs of the whole gate with `--no-cheating` count, one for each
+  mutant (29.8 minutes together, 3.0 to 4.2 minutes each, from the runs'
+  own start and end lines). One run counts for nothing: the harness
+  stopped the chain of runs at its 30-minute limit during the ninth,
+  (32), after Verus had printed that run's result (the same as the run
+  that counts) and before the run wrote its end; no process was left,
+  the copy was restored and (32) was run again. After every run the copy
+  was restored from a pristine copy and compared with it: the same each
+  time.
+
+- **Exec bugs a failed proof exposed**: none. The run makes no proof of
+  the code as committed but the gate above.
+
+- **Second statements**: not this entry's to give. What the run shows
+  about the six lemmas of `describe_props.rs`, by the line numbers of
+  that file at `b1dd4f35`:
+  - `lemma_lt53_the_docks_a_save_keeps` rejected three misreadings of
+    `saved_visibility` by its statement, each at another clause: the
+    second (lines 177 and 178), the third (line 179) and the fourth
+    (lines 180 to 185).
+  - `lemma_lt53_previews_leave_and_start_panels_stay` rejected one
+    misreading of `left_out` by its statement (the second clause, lines
+    56 to 58) and one by an argument on its first clause.
+  - `lemma_lt54_no_link_is_described_twice` rejected the misreading of
+    `describes` by its statement (line 538).
+  - `lemma_lt53_the_start_panel_stands_where_the_highest_preview_stood`
+    rejected two misreadings of `leaves_out` by an argument on its first
+    clause; in neither run did Verus report its statement.
+  - `lemma_lt53_every_kept_panel_is_described` failed in a proof step
+    under (16a), and its statement is false of that mutant by the
+    argument given for (16a).
+  - `lemma_lt53_an_emptied_dock_is_described_hidden` had no error in any
+    run, also not under (27), which the plan says it must reject. Its
+    proof reads the dock's visibility from the statement of
+    `lemma_lt53_the_docks_a_save_keeps`, and Verus checks each function
+    against the others' statements, so the error of (27) falls in that
+    lemma alone. Its statement is false of (27) by the same input.
+
+- **Mutants**: nine run, each alone against the whole gate of
+  `kyubi-core` with `--no-cheating`. No survivor. Six are rejected by a
+  run. Three are rejected by an argument: Verus refused each, its errors
+  fall on proof steps inside the public lemmas the plan names and not on
+  their statements, and the line names an input on which the statement
+  is false under the mutant. None is refused for a reason unrelated to a
+  frozen statement. The words are the second pass's: a misreading is one
+  wrong idea applied to the spec function and to the exec body that
+  answers to it, with every lemma statement and every other `ensures`
+  left alone; a slip is a change to an exec body alone. A misreading
+  counts as rejected by a run only on a failed statement of a public
+  lemma or a failed clause of an exec contract that does not name the
+  changed spec function. After each result stand the functions in which
+  Verus reported an error and the kind of each. Line numbers are those
+  of `describe_props.rs` at `b1dd4f35`.
+
+  - LT-53:
+    - a dock the previews emptied keeps its visibility (misreading; the
+      second pass's survivor, and planned (27)): rejected by a run, 3997
+      verified, 1 error, at `lemma_lt53_the_docks_a_save_keeps`
+      (postcondition). The failed statement: its second clause, lines
+      177 and 178,
+      `holds_a_panel(w.now, r) && !holds_a_panel_without_preview_mark(w.now, r) ==> s.dock_visibility[r] is Hidden`,
+      the clause the plan names. No error in
+      `lemma_lt53_an_emptied_dock_is_described_hidden`, which the plan
+      names too (*Second statements*). The survivor no longer passes the
+      gate.
+    - a start panel that carries a preview mark is left out too
+      (misreading; the second pass's finding 2, and planned (16a)): 3995
+      verified, 3 errors, at
+      `lemma_lt53_previews_leave_and_start_panels_stay` (assertion, line
+      69), `lemma_lt53_every_kept_panel_is_described` (assertion, line
+      95) and `lemma_close_cannot_fail` (postcondition), none of them
+      the statement of a public lemma. Rejected by an argument, not
+      by a run: the plan's input, a centre of two tab groups, one
+      holding a start panel that carries a preview mark and the
+      other a timeline. `close_err` refuses the close of a start
+      panel only when it is the centre's last panel, so the mutant
+      closes this one and what it saves does not hold it; the first
+      clause of `lemma_lt53_previews_leave_and_start_panels_stay`
+      (lines 51 to 55, a start panel is in the saved arrangement) is
+      false, and so is the statement of
+      `lemma_lt53_every_kept_panel_is_described` for that panel. The
+      two assertions that failed are `!left_out(..)` of a start
+      panel, the step each proof takes to that conclusion. Before
+      the lemmas no frozen statement was false of this mutant; now
+      two are, and Verus's errors fall inside the two lemmas the
+      plan names. The error in `lemma_close_cannot_fail` is the one
+      the second pass saw.
+    - `left_out` is never true: a preview is kept as an ordinary tab,
+      without its mark (misreading, planned (16b); `saved_mark` drops a
+      preview mark as it stands, so the change is to `left_out` and to
+      `previews`): rejected by a run, 3996 verified, 2 errors, at
+      `lemma_lt53_previews_leave_and_start_panels_stay` (postcondition)
+      and `lemma_lt53_the_docks_a_save_keeps` (assertion, line 234). The
+      failed statement: the second clause of the first, lines 56 to 58,
+      `... is_preview_mark(w.now.info[p].opened_by) && w.now.info[p].facts.role !is Start ==> !s.info.contains_key(p)`,
+      the clause the plan names. The plan's other statement, the first
+      clause of `lemma_lt53_the_docks_a_save_keeps`, failed in a proof
+      step and not in its statement.
+    - `saved_visibility` hides every dock a preview left, also one that
+      keeps a panel (misreading, planned (28); "a preview left the dock"
+      is written as a panel of the dock that the arrangement after the
+      closes does not hold, and the body asks a walk written for the
+      mutant): rejected by a run, 3996 verified, 4 errors, at
+      `lemma_lt53_the_docks_a_save_keeps` (postcondition). The failed
+      statement: its fourth clause, lines 180 to 185,
+      `holds_a_panel_without_preview_mark(w.now, r) ==> s.dock_visibility[r] == (if ... { Visibility::Shown } else { w.now.dock_visibility[r] })`,
+      the clause the plan names. Left out of the list: the errors inside
+      the walk written for the mutant, and a resource limit in the
+      private `lemma_saved_from_wf` (*Notes*).
+    - `saved_visibility` hides every dock without a tree (misreading,
+      planned (29)): rejected by a run, 3996 verified, 2 errors, at
+      `lemma_lt53_the_docks_a_save_keeps` (postcondition) and
+      `lemma_saved_from_itself` (assertion). The failed statement: the
+      third clause of the first, line 179,
+      `!holds_a_panel(w.now, r) ==> s.dock_visibility[r] == w.now.dock_visibility[r]`,
+      the clause the plan names.
+    - the previews leave highest `PanelId` first (misreading; the second
+      pass's finding 3, and planned (30); the body turns the list
+      `previews` made): 3995 verified, 4 errors, at
+      `lemma_lt53_the_start_panel_stands_where_the_highest_preview_stood`
+      (assertion, line 378), its private helper `lemma_centre_frozen`
+      (assertion, line 520), `lemma_lt53_the_saved_arrangement_is_one`
+      (precondition) and `previews` (postcondition), none of them the
+      statement of a public lemma or a literal clause. Rejected by an
+      argument, not by a run: the plan's input, a centre of two tab
+      groups that hold one preview each. Highest first, the higher
+      preview's group goes at the first close and the second close puts
+      the start panel in the lower preview's group (`close_post`), while
+      the lemma's first clause (line 322) says it stands in the group of
+      `last`, the higher one: false. The two assertions that failed are
+      that a victim after `last` in the list has a higher `PanelId`, the
+      steps by which the lemma's proof takes `last` to be the centre's
+      last panel to leave. Before the lemma the order was stated in
+      `leaves_out` alone; now one statement is false of the mutant, and
+      Verus's errors fall inside it and its helper. The other two errors
+      are the ones the second pass saw: the mutant's own body against
+      its own reading, and the step of
+      `lemma_lt53_the_saved_arrangement_is_one` that makes two lists of
+      victims one.
+    - the victims are in any order (misreading, the spec function alone,
+      planned (20) of the entry of 2026-12-13; `leaves_out` asks that no
+      victim is listed twice in place of the order): 3995 verified, 3
+      errors, at
+      `lemma_lt53_the_start_panel_stands_where_the_highest_preview_stood`
+      (assertion, line 378), `lemma_centre_frozen` (assertion, line 520)
+      and `lemma_lt53_the_saved_arrangement_is_one` (precondition), none
+      of them the statement of a public lemma. Rejected by an argument,
+      not by a run, on the input of (30): with the lower preview closed
+      last, an arrangement is `saved` whose start panel stands in the
+      lower preview's group, and the first clause of
+      `lemma_lt53_the_start_panel_stands_where_the_highest_preview_stood`
+      is false of it. The plan line of (30) says this lemma must now
+      reject (20) "by its statement and not only by a proof step": the
+      statement is false of it, and what Verus reports is still a proof
+      step, now one inside that lemma.
+    - `saved_vis` decides "the previews emptied it" from the saved arena
+      alone and hides a dock that never had a tree (slip, planned (32)):
+      rejected, 3997 verified, 1 error, at `saved_vis` (postcondition),
+      its own contract `v == saved_visibility(o@, a@, r)`, as the plan
+      says.
+  - LT-54:
+    - a description may list a link twice (misreading; the second pass's
+      finding 4, and planned (31); `describes` loses the clause and
+      `write_links` does not look for the link): rejected by a run, 3996
+      verified, 2 errors, at `lemma_lt54_no_link_is_described_twice`
+      (postcondition) and `write_links` (precondition). The failed
+      statement: that of the lemma, line 538,
+      `link_of(d, d.links[i]) != link_of(d, d.links[j])`. As the
+      specifier's entry says, the lemma reads the clause and is no
+      statement apart from it; the run shows that the clause is now
+      read. The error in `write_links` is the one the second pass saw.
+
+- **Second check**: none of its own.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none new.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the run is a review of these statements by mutation,
+  by an agent that wrote and proved none of them; no person reviewed
+  them here. It changed no spec and no proof.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: nothing of its own. Left for a later pass: AT-30
+  and AT-31, when they land. What the specifier's entry leaves open
+  stands as it says there: a second statement of "it lists no link
+  twice" apart from `describes`, and of the order among previews that
+  are not the centre's last to leave.
+
+- **Notes**:
+  - Three of the eight misreadings are rejected by an argument because
+    Verus stops inside a public lemma's proof before it reports the
+    lemma's statement: under (16a), (30) and (20) an assertion in the
+    proof fails, and the postcondition is not reported. This is the
+    limit the second pass's *Notes* name, one level up: there the error
+    fell in a private helper, here in the public lemma that states the
+    rule again.
+  - For the prover's item on the five fragile proofs of
+    `layout/describe.rs` (the second pass's finding 6): the ten runs
+    here each changed that file (the nine that count and the one the
+    harness stopped), and in none did `lemma_ex_history`,
+    `lemma_ex_swapped_facts`, `lemma_ex_tabs`, `lemma_ex_weights` or
+    `lemma_renumber_acyclic` exceed the resource limit. One resource
+    limit was met, in `lemma_saved_from_wf` under (28), whose
+    `saved_visibility` holds a quantifier; no other run met one.
+  - A background command of the harness stops after 30 minutes unless it
+    is given a longer limit; a chain of gate runs wants one, or a
+    command for each run.
