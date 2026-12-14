@@ -264,24 +264,29 @@ enum Command {
     /// would, after which the peer's device logs out; or
     /// `<role> link <room> <other-room>` to send a message whose HTML links
     /// the other fixture room by its ID, as a `matrix.to` link, with the
-    /// plain body `see <other-room>`. A peer keeps one device and its keys
-    /// across calls, in the instance root.
+    /// plain body `see <other-room>`; or `<role> thread <room> <text> --root
+    /// <root text>` to reply with the text in the thread of the message
+    /// with the root text. A peer keeps one device and its keys across
+    /// calls, in the instance root.
     Peer {
         /// The peer's role in the fixture, such as `peer-a`.
         role: String,
-        /// `send`, `wait`, `react`, `pin`, `invite`, `join`, `leave`, `link`
-        /// or `verify`.
+        /// `send`, `wait`, `react`, `pin`, `invite`, `join`, `leave`, `link`,
+        /// `thread` or `verify`.
         verb: String,
         /// The room's name in the fixture, such as `general`.
         room: String,
-        /// The text for `send` and `wait`; the text of the message to react
-        /// to, for `react`, or to pin, for `pin`; the invited role for
+        /// The text for `send`, `wait` and `thread`; the text of the message
+        /// to react to, for `react`, or to pin, for `pin`; the invited role for
         /// `invite`; the linked room's name for `link`; for `verify`, the
         /// role the peer asks to verify, or none to answer a request.
         text: Option<String>,
         /// The reaction's key, for `react`.
         #[arg(long, default_value = "\u{1f44d}")]
         key: String,
+        /// The text of the thread's root, for `thread`.
+        #[arg(long)]
+        root: Option<String>,
         /// How long to wait, for the text and for a busy peer, with a unit;
         /// for `verify`, for the whole flow (give minutes: Q125).
         #[arg(long, default_value = "30s")]
@@ -688,6 +693,7 @@ fn run(cli: &Cli) -> Result<Value, Failure> {
             room,
             text,
             key,
+            root: thread_root,
             timeout,
         } => {
             let root = root()?;
@@ -701,6 +707,7 @@ fn run(cli: &Cli) -> Result<Value, Failure> {
                     room,
                     text: text.as_deref(),
                     key,
+                    root: thread_root.as_deref(),
                 },
                 parse_duration(timeout)?,
             )

@@ -34,13 +34,13 @@ use matrix_sdk::ruma::api::client::uiaa::{
 use matrix_sdk::ruma::events::InitialStateEvent;
 use matrix_sdk::ruma::events::key::verification::request::ToDeviceKeyVerificationRequestEvent;
 use matrix_sdk::ruma::events::reaction::ReactionEventContent;
-use matrix_sdk::ruma::events::relation::Annotation;
+use matrix_sdk::ruma::events::relation::{Annotation, Thread};
 use matrix_sdk::ruma::events::room::encryption::RoomEncryptionEventContent;
 use matrix_sdk::ruma::events::room::history_visibility::{
     HistoryVisibility, RoomHistoryVisibilityEventContent,
 };
 use matrix_sdk::ruma::events::room::message::{
-    MessageType, OriginalSyncRoomMessageEvent, RoomMessageEventContent,
+    MessageType, OriginalSyncRoomMessageEvent, Relation, RoomMessageEventContent,
 };
 use matrix_sdk::ruma::events::space::child::SpaceChildEventContent;
 use matrix_sdk::ruma::events::{
@@ -774,6 +774,32 @@ impl Peer {
         let response = self
             .room(room)?
             .send(RoomMessageEventContent::text_html(body, html))
+            .await
+            .map_err(PeerError::at("send"))?;
+        Ok(response.response.event_id)
+    }
+
+    /// Sends a plain-text reply in the thread rooted at `root` (an
+    /// `m.thread` relation, MSC3440, with the reply fallback to the root)
+    /// and returns its event ID.
+    ///
+    /// # Errors
+    ///
+    /// When the room is unknown or the request fails.
+    pub async fn send_thread_reply(
+        &self,
+        room: &RoomId,
+        root: &EventId,
+        body: &str,
+    ) -> Result<OwnedEventId, PeerError> {
+        let mut content = RoomMessageEventContent::text_plain(body);
+        content.relates_to = Some(Relation::Thread(Thread::plain(
+            root.to_owned(),
+            root.to_owned(),
+        )));
+        let response = self
+            .room(room)?
+            .send(content)
             .await
             .map_err(PeerError::at("send"))?;
         Ok(response.response.event_id)

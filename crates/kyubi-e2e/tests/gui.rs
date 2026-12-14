@@ -2750,3 +2750,825 @@ fn with_the_account_manager_a_renamed_device_shows_on_the_server_and_removal_sig
     });
     reader.logout();
 }
+
+/// Launches this test's own instance, logs `kyubi-a` in as account 1 and
+/// waits until it syncs.
+fn launch_with_account_1(fixture: &Fixture, name: &str) -> Ctl {
+    let mut ctl = Ctl::new(fixture);
+    ctl.instance = format!("gui-{name}-{}", fixture.run_id);
+    let window = window_mode();
+    let launched = ctl.run(&["launch", "--window", &window, "--timeout", "120"]);
+    ctl.root = launched["data_root"].as_str().map(PathBuf::from);
+    let a = ctl.run(&["fixture", "login", "kyubi-a", "--timeout", "90s"]);
+    assert_eq!(a["account"], "acct:1", "{a}");
+    ctl.run(&["wait", "account", "acct:1", "syncing", "--timeout", "60s"]);
+    ctl
+}
+
+/// Has `kyubi-a` in `room`, whether or not an earlier test of the run
+/// already brought it there: `peer-a` invites it, which fails for a member,
+/// and `kyubi-a` joins, which a member's server answers as done.
+fn bring_kyubi_a_into(ctl: &Ctl, room: &str) {
+    let _invited = ctl.try_run(&["peer", "peer-a", "invite", room, "kyubi-a"]);
+    ctl.run(&["peer", "kyubi-a", "join", room]);
+}
+
+/// Steps focus through the centre's groups, then the docks', until the
+/// focused panel's model passes `pick`.
+#[expect(
+    clippy::panic,
+    reason = "a test helper: a view that cannot be focused fails the test"
+)]
+fn focus_view(ctl: &Ctl, what: &str, pick: impl Fn(&Value) -> bool) {
+    for step in 0..24 {
+        let snapshot = ctl.snapshot();
+        if focused_model(&snapshot).is_some_and(&pick) {
+            return;
+        }
+        if step % 8 == 7 {
+            ctl.act("tab_group::ToggleDockFocus", None);
+        } else {
+            ctl.act("tab_group::FocusNext", None);
+        }
+    }
+    panic!("{what} could not be focused");
+}
+
+/// Whether a members view lists its members in §38's order (MB-3):
+/// creators first, then by power level from the highest, then by name,
+/// compared by the folded name's characters, a member with no name last.
+/// The view's own `role`, `power` and `name` are read, so the check holds
+/// whichever room version made the creator.
+fn in_member_order(members: &[Value]) -> bool {
+    let creator = |m: &Value| m["role"] == "creator";
+    let named_before = |a: &Value, b: &Value| -> bool {
+        match (a["name"].as_str(), b["name"].as_str()) {
+            (Some(a), Some(b)) => a.to_lowercase() < b.to_lowercase(),
+            (Some(_), None) => true,
+            _ => false,
+        }
+    };
+    let ranks_before = |a: &Value, b: &Value| -> bool {
+        if creator(a) != creator(b) {
+            creator(a)
+        } else if !creator(a) && a["power"] != b["power"] {
+            a["power"].as_i64().unwrap_or_default() > b["power"].as_i64().unwrap_or_default()
+        } else {
+            named_before(a, b)
+        }
+    };
+    members.windows(2).all(|w| !ranks_before(&w[1], &w[0]))
+}
+
+/// The members `view` lists, by display name.
+fn member_names(view: &Value) -> Vec<String> {
+    view["members"].as_array().map_or_default(|members| {
+        members
+            .iter()
+            .filter_map(|m| m["name"].as_str().map(str::to_owned))
+            .collect()
+    })
+}
+
+/// The selected member of `view`.
+fn selected_member(view: &Value) -> Option<&Value> {
+    let selected = view["selected"].as_str()?;
+    view["members"]
+        .as_array()?
+        .iter()
+        .find(|m| m["ref"] == selected)
+}
+
+/// Moves the focused members view's selection with `j`, then `k` once it
+/// stops at the end, until `pick` passes the selected member; returns its
+/// `user:<k>`.
+#[expect(
+    clippy::panic,
+    reason = "a test helper: a member that cannot be selected fails the test"
+)]
+fn select_member_by_keys(
+    ctl: &Ctl,
+    account: &str,
+    room: &str,
+    pick: impl Fn(&Value) -> bool,
+) -> String {
+    let mut down = true;
+    let mut last = Value::Null;
+    for _ in 0..20 {
+        let snapshot = ctl.snapshot();
+        let view = members_of(&snapshot, account, room).unwrap_or(&Value::Null);
+        if let Some(member) = selected_member(view)
+            && pick(member)
+        {
+            return member["ref"].as_str().unwrap_or_default().to_owned();
+        }
+        let selected = view["selected"].clone();
+        if down && !selected.is_null() && selected == last {
+            down = false;
+        }
+        last = selected;
+        ctl.run(&["keys", if down { "j" } else { "k" }]);
+    }
+    panic!("no member of {room} that the test wants could be selected");
+}
+
+/// The members view through the live window (TODO.md, "The members view",
+/// its T1b step). Account 1 is in the seeded `hall` with `peer-a`, who
+/// made it, and `peer-b`, a moderator. From the hall's timeline `space o m`
+/// opens the view, which lists the joined members in §38's order with
+/// their roles; `/` and a typed filter narrow it to `peer-b`, and `escape`
+/// clears it. `peer-a` invites `kyubi-b`, whom `]` shows among the invited;
+/// `[` goes back, and when `kyubi-b` joins from another client the joined
+/// list holds it without `r`, in order. `enter` on `peer-a`, with whom
+/// account 1 has no direct room, asks whether to start one (`AskChat`);
+/// `enter` again (`room::StartDm`) creates it and opens its timeline. Back
+/// in the view, `enter` on `peer-a` opens that same room and asks nothing.
+/// Reporting a member (`j`, `space r u`) is the two-account test's
+/// `report_from_timeline_and_members`. Its name sorts it after the tier's
+/// other tests, whose navigators the new direct room and `kyubi-b` in
+/// `hall` would change.
+#[test]
+#[ignore = "needs the T1b homeserver and the automation build; run it through `just e2e`"]
+fn with_the_members_view_members_are_ordered_filtered_followed_and_chatted_with() {
+    const ACCOUNT: &str = "acct:1";
+    const ROOM: &str = "hall";
+    let fixture = fixture();
+    let ctl = launch_with_account_1(&fixture, "members");
+    bring_kyubi_a_into(&ctl, ROOM);
+    focus_room(&ctl, 1, ROOM);
+    ctl.run(&["keys", "space o m"]);
+    let listed = ctl.until("the hall's joined members", Duration::from_secs(60), |s| {
+        let view = members_of(s, ACCOUNT, ROOM)?;
+        (view["state"] == "shown"
+            && view["membership"] == "joined"
+            && member_names(view).len() >= 3)
+            .then(|| view.clone())
+    });
+    let members = listed["members"].as_array().expect("the members");
+    assert!(in_member_order(members), "§38's order: {listed}");
+    let role_of = |role: &str| {
+        members
+            .iter()
+            .find(|m| m["name"].as_str().is_some_and(|n| n.contains(role)))
+            .map(|m| (m["role"].clone(), m["power"].clone(), m["own"].clone()))
+    };
+    assert_eq!(
+        role_of("peer-b"),
+        Some((json!("moderator"), json!(50), json!(false))),
+        "{listed}"
+    );
+    assert_eq!(
+        role_of("kyubi-a"),
+        Some((json!("user"), json!(0), json!(true))),
+        "{listed}"
+    );
+    let all = members.len();
+    focus_view(&ctl, "the members view", |m| {
+        m["kind"] == "members" && m["room_name"] == ROOM
+    });
+
+    // The filter: `/` focuses its field, the typed text narrows the list
+    // to the members whose names hold it, and `escape` clears it.
+    ctl.run(&["keys", "/"]);
+    ctl.run(&["type", "peer-b"]);
+    ctl.until(
+        "the list filtered to peer-b",
+        Duration::from_secs(10),
+        |s| {
+            let view = members_of(s, ACCOUNT, ROOM)?;
+            let names = member_names(view);
+            (view["filter"] == "peer-b" && names.len() == 1 && names[0].contains("peer-b"))
+                .then_some(())
+        },
+    );
+    ctl.run(&["keys", "escape"]);
+    ctl.until("the filter cleared", Duration::from_secs(10), |s| {
+        let view = members_of(s, ACCOUNT, ROOM)?;
+        (view["filter"] == "" && member_names(view).len() == all).then_some(())
+    });
+
+    // The invited, then a member who joins while the view is open.
+    ctl.run(&["peer", "peer-a", "invite", ROOM, "kyubi-b"]);
+    ctl.run(&["keys", "]"]);
+    ctl.until("kyubi-b among the invited", Duration::from_secs(60), |s| {
+        let view = members_of(s, ACCOUNT, ROOM)?;
+        (view["membership"] == "invited"
+            && member_names(view).iter().any(|n| n.contains("kyubi-b")))
+        .then_some(())
+    });
+    ctl.run(&["keys", "["]);
+    ctl.until("the joined members again", Duration::from_secs(10), |s| {
+        (members_of(s, ACCOUNT, ROOM)?["membership"] == "joined").then_some(())
+    });
+    ctl.run(&["peer", "kyubi-b", "join", ROOM]);
+    let followed = ctl.until(
+        "kyubi-b listed as joined without a refresh",
+        Duration::from_secs(60),
+        |s| {
+            let view = members_of(s, ACCOUNT, ROOM)?;
+            (view["membership"] == "joined"
+                && member_names(view).iter().any(|n| n.contains("kyubi-b")))
+            .then(|| view.clone())
+        },
+    );
+    assert!(
+        in_member_order(followed["members"].as_array().expect("the members")),
+        "§38's order with kyubi-b: {followed}"
+    );
+
+    // A direct chat with peer-a: asked about, started, then opened.
+    let peer_a = select_member_by_keys(&ctl, ACCOUNT, ROOM, |m| {
+        m["name"].as_str().is_some_and(|n| n.contains("peer-a"))
+    });
+    ctl.run(&["keys", "enter"]);
+    let asked = ctl.until(
+        "the question before a direct chat",
+        Duration::from_secs(30),
+        |s| {
+            let chat = &members_of(s, ACCOUNT, ROOM)?["chat"];
+            (!chat.is_null()).then(|| chat.clone())
+        },
+    );
+    assert_eq!(asked["member"], peer_a.as_str(), "{asked}");
+    ctl.run(&["keys", "enter"]);
+    let direct = ctl.until(
+        "the new direct room's timeline focused",
+        Duration::from_secs(60),
+        |s| {
+            let m = focused_model(s)?;
+            (m["kind"] == "timeline" && m["account"] == ACCOUNT && m["room_name"] != ROOM)
+                .then_some(())?;
+            m["room"].as_str().map(str::to_owned)
+        },
+    );
+    assert!(
+        members_of(&ctl.snapshot(), ACCOUNT, ROOM).is_some_and(|v| v["chat"].is_null()),
+        "the question is answered"
+    );
+    // The account learns the room is direct from its own `m.direct`, which
+    // comes back through sync: until then `enter` asks again, and the
+    // question is dropped and asked once more.
+    let started = Instant::now();
+    loop {
+        focus_view(&ctl, "the members view", |m| {
+            m["kind"] == "members" && m["room_name"] == ROOM
+        });
+        let view = members_of(&ctl.snapshot(), ACCOUNT, ROOM)
+            .cloned()
+            .unwrap_or(Value::Null);
+        assert_eq!(view["selected"], peer_a.as_str(), "the selection kept");
+        ctl.run(&["keys", "enter"]);
+        let opened = ctl.until(
+            "the direct room opened, or the question again",
+            Duration::from_secs(30),
+            |s| {
+                if !members_of(s, ACCOUNT, ROOM)?["chat"].is_null() {
+                    return Some(false);
+                }
+                let m = focused_model(s)?;
+                (m["kind"] == "timeline" && m["room"] == direct.as_str()).then_some(true)
+            },
+        );
+        if opened {
+            break;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "the direct room was still not found a minute after it was made"
+        );
+        ctl.run(&["keys", "escape"]);
+        pause(Duration::from_secs(2));
+    }
+    let shown = panels(&ctl.snapshot())
+        .into_iter()
+        .filter(|p| p["model"]["kind"] == "timeline" && p["model"]["room"] == direct.as_str())
+        .count();
+    assert_eq!(shown, 1, "the direct room opened once, no second room");
+}
+
+/// The navigator's entry of `room`, browsing `account`.
+fn nav_entry<'a>(snapshot: &'a Value, account: &str, room: &str) -> Option<&'a Value> {
+    let nav = model(snapshot, "navigator")?;
+    if nav["account"] != account {
+        return None;
+    }
+    nav["entries"]
+        .as_array()?
+        .iter()
+        .find(|e| e["name"] == room)
+}
+
+/// What a room entry's label says of its badge, from the snapshot's
+/// `unread`, `count` and `mentions` (`labels::entry_label`).
+fn badge_text(entry: &Value) -> String {
+    if entry["unread"] == true {
+        format!(
+            "{} unread, {} mentions",
+            entry["count"].as_u64().unwrap_or_default(),
+            entry["mentions"].as_u64().unwrap_or_default()
+        )
+    } else {
+        "nothing unread".to_owned()
+    }
+}
+
+/// Whether `head` is a row label's time, `YYYY-MM-DD HH:MM`, whose minute
+/// agrees with `ms` in some zone: a zone's offset is a whole number of
+/// quarter hours, so the minutes differ by a multiple of 15. The test
+/// reads no time zone itself.
+fn is_row_time(head: &str, ms: u64) -> bool {
+    let shape = "dddd-dd-dd dd:dd";
+    let shaped = head.len() == shape.len()
+        && head.chars().zip(shape.chars()).all(|(c, s)| match s {
+            'd' => c.is_ascii_digit(),
+            other => c == other,
+        });
+    let minute: Option<u64> = head.get(14..16).and_then(|m| m.parse().ok());
+    let utc_minute = (ms / 60_000) % 60;
+    shaped && minute.is_some_and(|m| (m + 60 - utc_minute).is_multiple_of(15))
+}
+
+/// The labels 11B added, read from GPUI's tree (TODO.md, "Labels that need
+/// data the models lack"): account 1's `archive` entry in the navigator
+/// says its unread count as the snapshot's badge gives it, once the room
+/// has something unread, and the row of `text` in the archive's timeline
+/// reads "sender, time, text", its time the snapshot's in the local zone.
+#[expect(
+    clippy::panic,
+    reason = "a T1b step: a label that never matches fails the test with what it found"
+)]
+fn entry_and_row_labels(ctl: &Ctl, sender: &str, text: &str) {
+    use super::a11y;
+    const ACCOUNT: &str = "acct:1";
+    ctl.act("workspace::OpenNavigator", None);
+    ctl.act("navigator::BrowseAccount", Some(json!({ "account": 1 })));
+    ctl.until("the archive's entry unread", Duration::from_secs(60), |s| {
+        (nav_entry(s, ACCOUNT, "archive")?["count"].as_u64()? > 0).then_some(())
+    });
+    let mut matched = None;
+    let mut seen = Vec::new();
+    for _ in 0..20 {
+        ctl.run(&["wait", "idle"]);
+        let before = ctl.snapshot();
+        let dump = ctl.run(&["a11y", "dump", "--unredacted"]);
+        let after = ctl.snapshot();
+        let (Some(entry), Some(again)) = (
+            nav_entry(&before, ACCOUNT, "archive"),
+            nav_entry(&after, ACCOUNT, "archive"),
+        ) else {
+            continue;
+        };
+        if entry != again {
+            continue;
+        }
+        let nodes = a11y::nodes(&dump).expect("the dump has nodes");
+        seen = nodes
+            .values()
+            .filter(|n| a11y::role(n) == "ListBoxOption")
+            .filter(|n| a11y::element_name(n).is_some_and(|e| e.starts_with("entry-")))
+            .map(|n| a11y::label(n).to_owned())
+            .filter(|l| l.starts_with("archive, "))
+            .collect();
+        let wanted = format!("archive, {}, as ", badge_text(entry));
+        if seen.iter().any(|l| l.starts_with(&wanted)) {
+            matched = Some(seen.clone());
+            break;
+        }
+        pause(Duration::from_millis(500));
+    }
+    let Some(matched) = matched else {
+        panic!("the archive entry's label never matched the snapshot's badge: {seen:?}");
+    };
+    assert_eq!(matched.len(), 1, "one archive entry: {matched:?}");
+
+    // The row's label, while the archive's timeline draws the row.
+    let started = Instant::now();
+    loop {
+        let snapshot = ctl.snapshot();
+        let (panel, row_seen) = panels(&snapshot)
+            .into_iter()
+            .find(|p| {
+                p["model"]["kind"] == "timeline"
+                    && p["model"]["account"] == ACCOUNT
+                    && p["model"]["room_name"] == "archive"
+            })
+            .and_then(|p| Some((p["id"].as_u64()?, row(&p["model"], text)?.clone())))
+            .expect("the archive's timeline holds the row");
+        let key = row_seen["ref"]
+            .as_str()
+            .and_then(|r| r.strip_prefix("msg:"))
+            .expect("the row's key")
+            .to_owned();
+        let ms = row_seen["time"].as_u64().expect("the row's time");
+        let element = format!("row-{panel}-{key}");
+        let dump = ctl.run(&["a11y", "dump", "--unredacted"]);
+        let nodes = a11y::nodes(&dump).expect("the dump has nodes");
+        let label = nodes
+            .values()
+            .find(|n| a11y::element_name(n) == Some(element.as_str()))
+            .map(|n| a11y::label(n).to_owned());
+        if let Some(label) = label {
+            let head = format!("{sender}, ");
+            let Some(rest) = label.strip_prefix(&head) else {
+                panic!("the label starts with the sender: {label}");
+            };
+            let time = rest.get(..16).unwrap_or_default();
+            assert!(
+                is_row_time(time, ms),
+                "the label's time agrees with the row's {ms}: {label}"
+            );
+            assert!(
+                rest.get(16..)
+                    .is_some_and(|t| t.starts_with(&format!(", {text}"))),
+                "the label's text follows its time: {label}"
+            );
+            return;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "the archive's timeline never drew the row {element}"
+        );
+        pause(Duration::from_millis(500));
+    }
+}
+
+/// Desktop notifications at the `sender` and `full` levels and under "do
+/// not disturb", and the labels 11B added (TODO.md, "Desktop notifications,
+/// what the closed item left" and "Labels that need data the models
+/// lack"). Account 1 alone is in the seeded `archive`, so each message
+/// `peer-a` sends there is one notification, which the automation session
+/// withholds and counts. The archive's timeline is open but not focused,
+/// so nothing reads its messages. At `notifications.content = sender` the
+/// body is "sender: New message"; at `full` it is "sender: text" (the room
+/// is not encrypted). With do-not-disturb on for one minute a message is
+/// shown in the timeline and not counted; once the minute is over, by the
+/// timer alone, the next message is counted, and only it. The room's part
+/// of the title is not read (Q265).
+#[test]
+#[ignore = "needs the T1b homeserver and the automation build; run it through `just e2e`"]
+fn with_the_notifier_the_content_levels_and_do_not_disturb_hold_and_labels_read() {
+    const ACCOUNT: &str = "acct:1";
+    const ROOM: &str = "archive";
+    let fixture = fixture();
+    let ctl = launch_with_account_1(&fixture, "notifier");
+    bring_kyubi_a_into(&ctl, ROOM);
+    focus_room(&ctl, 1, ROOM);
+    let withheld = |s: &Value| s["notifications"]["withheld"].as_u64().unwrap_or_default();
+    let body = |s: &Value| {
+        s["notifications"]["latest_body"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let set_content = |level: &str| {
+        focus_room(&ctl, 1, ROOM);
+        ctl.act("workspace::OpenSettings", None);
+        ctl.until(
+            "account 1's settings editor",
+            Duration::from_secs(10),
+            |s| editor_of(s, ACCOUNT).map(|_| ()),
+        );
+        ctl.act(
+            "settings_editor::SetTarget",
+            Some(json!({ "scope": "application" })),
+        );
+        let editor = set_in_editor(&ctl, "notifications.content", level);
+        assert_eq!(editor["error"], false, "{editor}");
+        let row = setting(&editor, "notifications.content").expect("a row");
+        assert_eq!(row["value"], format!("\"{level}\""), "{editor}");
+        ctl.act("tab_group::Close", None);
+        // Away from the archive's timeline, so nothing reads its messages.
+        ctl.act("workspace::OpenNavigator", None);
+    };
+
+    // `sender`: the sender's name and no text.
+    set_content("sender");
+    let before = withheld(&ctl.snapshot());
+    let text = format!("at sender {}", fixture.run_id);
+    ctl.run(&["peer", "peer-a", "send", ROOM, &text]);
+    let seen = ctl.until(
+        "the sender-level notification",
+        Duration::from_secs(60),
+        |s| {
+            (withheld(s) > before && body(s).ends_with(": New message"))
+                .then(|| s["notifications"].clone())
+        },
+    );
+    assert_eq!(seen["delivery"], "withheld");
+    assert_eq!(seen["posted"], 0, "nothing reached the OS");
+    let latest = seen["latest_body"].as_str().unwrap_or_default();
+    assert!(
+        !latest.contains(&text),
+        "no message text at `sender`: {seen}"
+    );
+    let sender = latest
+        .strip_suffix(": New message")
+        .expect("sender: New message")
+        .to_owned();
+    assert!(!sender.is_empty(), "the sender is named: {seen}");
+    assert!(
+        seen["latest_title"]
+            .as_str()
+            .is_some_and(|t| t.contains("Account 1")),
+        "the title names the account: {seen}"
+    );
+
+    // `full`: the sender's name and the text, one notification.
+    set_content("full");
+    let before = withheld(&ctl.snapshot());
+    let text = format!("at full {}", fixture.run_id);
+    ctl.run(&["peer", "peer-a", "send", ROOM, &text]);
+    let wanted = format!("{sender}: {text}");
+    let after = ctl.until(
+        "the full-level notification",
+        Duration::from_secs(60),
+        |s| (body(s) == wanted).then(|| withheld(s)),
+    );
+    assert_eq!(after, before + 1, "one notification for one message");
+
+    // Do-not-disturb for one minute: a message while it holds is shown in
+    // the timeline and not counted, and the minute ends by itself.
+    ctl.act("notifications::DoNotDisturb", Some(json!({ "minutes": 1 })));
+    ctl.until("do-not-disturb on", Duration::from_secs(10), |s| {
+        (s["notifications"]["do_not_disturb"] == true).then_some(())
+    });
+    let before = withheld(&ctl.snapshot());
+    let quiet = format!("while not disturbed {}", fixture.run_id);
+    ctl.run(&["peer", "peer-a", "send", ROOM, &quiet]);
+    ctl.until(
+        "the quiet message in the archive",
+        Duration::from_secs(60),
+        |s| row(timeline_in(s, ACCOUNT, ROOM)?, &quiet).map(|_| ()),
+    );
+    assert_eq!(
+        ctl.snapshot()["notifications"]["do_not_disturb"],
+        true,
+        "the message arrived inside the minute"
+    );
+    ctl.until(
+        "do-not-disturb ended by its timer",
+        Duration::from_secs(120),
+        |s| (s["notifications"]["do_not_disturb"] == false).then_some(()),
+    );
+    let loud = format!("after the minute {}", fixture.run_id);
+    ctl.run(&["peer", "peer-a", "send", ROOM, &loud]);
+    let wanted = format!("{sender}: {loud}");
+    let after = ctl.until(
+        "the next message's notification",
+        Duration::from_secs(60),
+        |s| (body(s) == wanted).then(|| withheld(s)),
+    );
+    assert_eq!(
+        after,
+        before + 1,
+        "only the message after the minute was counted"
+    );
+
+    entry_and_row_labels(&ctl, &sender, &loud);
+}
+
+/// The tab group of the centre or a dock that holds panel `panel`, as its
+/// panels.
+fn group_holding(snapshot: &Value, panel: u64) -> Option<Vec<Value>> {
+    fn walk(node: &Value, panel: u64) -> Option<Vec<Value>> {
+        if let Some(panels) = node.get("panels").and_then(Value::as_array)
+            && panels.iter().any(|p| p["id"].as_u64() == Some(panel))
+        {
+            return Some(panels.clone());
+        }
+        node.get("children")
+            .and_then(Value::as_array)?
+            .iter()
+            .find_map(|child| walk(child, panel))
+    }
+    snapshot["regions"]
+        .as_array()?
+        .iter()
+        .find_map(|region| walk(&region["tree"], panel))
+}
+
+/// The focused thread panel's model, once it shows the thread rooted at
+/// the message `root`.
+fn thread_showing<'a>(snapshot: &'a Value, root: &str) -> Option<&'a Value> {
+    focused_model(snapshot).filter(|m| m["kind"] == "thread" && m["root_text"] == root)
+}
+
+/// The status line's text, read from GPUI's tree: the snapshot does not
+/// carry it. Empty when the dump has no status line.
+fn status_line(ctl: &Ctl) -> String {
+    use super::a11y;
+    let dump = ctl.run(&["a11y", "dump", "--unredacted"]);
+    a11y::nodes(&dump)
+        .and_then(|nodes| {
+            nodes
+                .values()
+                .find(|n| a11y::element_name(n) == Some("status-line"))
+        })
+        .map_or_default(|n| a11y::label(n).to_owned())
+}
+
+/// The names of the thread events in the app's log outline after record
+/// `seen`, by name alone (D22).
+fn thread_events_after(ctl: &Ctl, seen: u64) -> Vec<String> {
+    let since = seen.to_string();
+    let logs = ctl.run(&["logs", "--since", &since]);
+    logs["records"].as_array().map_or_default(|records| {
+        records
+            .iter()
+            .filter(|r| r["seq"].as_u64().is_some_and(|q| q > seen))
+            .filter_map(|r| r["name"].as_str().map(str::to_owned))
+            .filter(|n| n.starts_with("account.thread"))
+            .collect()
+    })
+}
+
+/// Waits for `threads::NextUnread`, pressed in a thread panel after log
+/// record `seen`, to show thread `thread` in the focused panel, and
+/// answers that panel's model. The move decides from the room's thread
+/// list, which the first press loads (`account.threads_paged`), not from
+/// the timeline row's mark the step waited on. A notice that ends the
+/// move without it, or a time-out, fails with which way the move went: the
+/// status line before and after, and the thread events since the press.
+#[expect(
+    clippy::panic,
+    reason = "a test helper: a move that ends elsewhere fails the test, with what it showed"
+)]
+fn unread_move(ctl: &Ctl, thread: &Value, seen: u64, status_before: &str) -> Value {
+    const ENDED: [&str; 3] = [
+        "No other unread thread",
+        "The room's threads could not be loaded",
+        "Stayed in this thread: its reply has a draft",
+    ];
+    let started = Instant::now();
+    loop {
+        let snapshot = ctl.snapshot();
+        if let Some(model) =
+            focused_model(&snapshot).filter(|m| m["kind"] == "thread" && m["thread"] == *thread)
+        {
+            return model.clone();
+        }
+        let status = status_line(ctl);
+        // A notice already there before the press is not this move's.
+        let ended = status != status_before && ENDED.iter().any(|e| status.contains(e));
+        if ended || started.elapsed() > Duration::from_secs(60) {
+            let events = thread_events_after(ctl, seen);
+            panic!(
+                "the unread move did not show the first thread ({}); status line before \
+                 the press {status_before:?}, now {status:?}; thread events since the \
+                 press {events:?}; last snapshot: {snapshot}",
+                if ended { "it ended" } else { "timed out" }
+            );
+        }
+        pause(Duration::from_millis(500));
+    }
+}
+
+/// The threads module's tab mode and its unread move through the live
+/// window (TODO.md, "Threads: the rest of the module": `threads.open_in =
+/// "tab"` and `threads::NextUnread`, their T1b checks). With
+/// `threads.open_in = tab`, `t` on a message in account 1's `general` opens
+/// its thread as a tab in the timeline's own group; account 1 replies
+/// there, and subscribes where the server offers subscriptions, so the
+/// thread counts for it (TH-5). `t` on a second message opens its thread in
+/// place of the first's tab (`threads.tab_replaces`). `peer-a` replies in
+/// the first thread, whose root's row then shows it unread, and `n` in the
+/// second thread's panel shows the first thread in the panel's place.
+#[test]
+#[ignore = "needs the T1b homeserver and the automation build; run it through `just e2e`"]
+fn with_the_threads_module_threads_open_as_tabs_and_next_unread_moves() {
+    const ACCOUNT: &str = "acct:1";
+    const ROOM: &str = "general";
+    let fixture = fixture();
+    let ctl = launch_with_account_1(&fixture, "threads");
+    focus_room(&ctl, 1, ROOM);
+    ctl.act("workspace::OpenSettings", None);
+    ctl.until(
+        "account 1's settings editor",
+        Duration::from_secs(10),
+        |s| editor_of(s, ACCOUNT).map(|_| ()),
+    );
+    ctl.act(
+        "settings_editor::SetTarget",
+        Some(json!({ "scope": "application" })),
+    );
+    let editor = set_in_editor(&ctl, "threads.open_in", "tab");
+    assert_eq!(editor["error"], false, "{editor}");
+    assert_eq!(
+        setting(&editor, "threads.open_in").expect("a row")["value"],
+        "\"tab\"",
+        "{editor}"
+    );
+    ctl.act("tab_group::Close", None);
+
+    let first = format!("first root {}", fixture.run_id);
+    let second = format!("second root {}", fixture.run_id);
+    ctl.run(&["peer", "peer-a", "send", ROOM, &first]);
+    ctl.run(&["peer", "peer-a", "send", ROOM, &second]);
+    let timeline = focus_room(&ctl, 1, ROOM);
+    let refs = ctl.until("both roots in general", Duration::from_secs(60), |s| {
+        let general = focused_timeline(s, ACCOUNT, ROOM)?;
+        let a = row(general, &first)?["ref"].as_str()?.to_owned();
+        let b = row(general, &second)?["ref"].as_str()?.to_owned();
+        Some((a, b))
+    });
+
+    // The first thread, as a tab in the timeline's group.
+    select_row(&ctl, ACCOUNT, ROOM, &refs.0);
+    ctl.run(&["keys", "t"]);
+    let opened = ctl.until("the first thread's panel", Duration::from_secs(30), |s| {
+        thread_showing(s, &first)?;
+        s["focus_panel"].as_u64()
+    });
+    let group = group_holding(&ctl.snapshot(), opened).expect("the thread panel's group");
+    assert!(
+        group.iter().any(|p| p["id"].as_u64() == Some(timeline)),
+        "the thread is a tab in its timeline's group: {group:?}"
+    );
+    let answer = format!("account 1 in the first thread {}", fixture.run_id);
+    ctl.act("threads::ReplyInThread", None);
+    ctl.run(&["type", &answer]);
+    let chars = answer.chars().count() as u64;
+    ctl.until("the thread's draft", Duration::from_secs(10), |s| {
+        (thread_showing(s, &first)?["draft_chars"].as_u64()? == chars).then_some(())
+    });
+    ctl.act("composer::Send", None);
+    let replied = ctl.until(
+        "account 1's reply in the thread",
+        Duration::from_secs(30),
+        |s| {
+            let thread = thread_showing(s, &first)?;
+            thread["rows"]
+                .as_array()?
+                .iter()
+                .any(|r| r["text"] == answer.as_str())
+                .then(|| thread.clone())
+        },
+    );
+    if replied["subscription_offered"] == true && replied["subscription"] != "subscribed" {
+        ctl.act("threads::ToggleSubscription", None);
+        ctl.until("the thread subscribed", Duration::from_secs(30), |s| {
+            (thread_showing(s, &first)?["subscription"] == "subscribed").then_some(())
+        });
+    }
+
+    // The second thread takes the first's tab.
+    ctl.act("threads::FocusParent", None);
+    ctl.until("general focused again", Duration::from_secs(10), |s| {
+        focused_timeline(s, ACCOUNT, ROOM).map(|_| ())
+    });
+    select_row(&ctl, ACCOUNT, ROOM, &refs.1);
+    ctl.run(&["keys", "t"]);
+    let second_panel = ctl.until("the second thread's panel", Duration::from_secs(30), |s| {
+        thread_showing(s, &second)?;
+        s["focus_panel"].as_u64()
+    });
+    let snapshot = ctl.snapshot();
+    let group = group_holding(&snapshot, second_panel).expect("the thread panel's group");
+    let threads = group
+        .iter()
+        .filter(|p| p["model"]["kind"] == "thread")
+        .count();
+    assert_eq!(threads, 1, "one thread tab, the second's: {group:?}");
+    assert!(
+        group.iter().any(|p| p["id"].as_u64() == Some(timeline)),
+        "still in the timeline's group: {group:?}"
+    );
+    assert!(
+        !panels(&snapshot)
+            .into_iter()
+            .any(|p| p["model"]["kind"] == "thread" && p["model"]["root_text"] == first.as_str()),
+        "the first thread's tab was replaced"
+    );
+
+    // The peer's reply makes the first thread unread; `n` goes to it.
+    let theirs = format!("peer-a in the first thread {}", fixture.run_id);
+    ctl.run(&["peer", "peer-a", "thread", ROOM, &theirs, "--root", &first]);
+    let root = ctl.until("the first thread unread", Duration::from_secs(60), |s| {
+        let t = row(timeline_in(s, ACCOUNT, ROOM)?, &first)?["thread"].clone();
+        matches!(t["mark"].as_str(), Some("unread" | "mention")).then_some(t)
+    });
+    assert!(
+        thread_showing(&ctl.snapshot(), &second).is_some(),
+        "the second thread's panel still has focus"
+    );
+    let seen = last_log_seq(&ctl);
+    let status_before = status_line(&ctl);
+    ctl.run(&["keys", "n"]);
+    // The panel the move fills is told apart by its thread's key: there
+    // its root is not loaded (`root_text` stays empty; TODO.md, "Threads:
+    // the rest of the module", NextUnread).
+    let moved = unread_move(&ctl, &root["thread"], seen, &status_before);
+    assert!(
+        moved["rows"]
+            .as_array()
+            .is_some_and(|rows| rows.iter().any(|r| r["text"] == theirs.as_str())),
+        "the first thread's rows, with the peer's reply: {moved}"
+    );
+    let snapshot = ctl.snapshot();
+    let panel = snapshot["focus_panel"].as_u64().expect("a focused panel");
+    let group = group_holding(&snapshot, panel).expect("the thread panel's group");
+    assert!(
+        group.iter().any(|p| p["id"].as_u64() == Some(timeline)),
+        "the thread stays in its timeline's group: {group:?}"
+    );
+}

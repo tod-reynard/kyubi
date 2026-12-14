@@ -32,6 +32,8 @@ pub(crate) struct Call<'a> {
     pub(crate) room: &'a str,
     pub(crate) text: Option<&'a str>,
     pub(crate) key: &'a str,
+    /// The text of the thread's root, for `thread`.
+    pub(crate) root: Option<&'a str>,
 }
 
 /// `peer <role> verify <room> [<other role>]`: the peer's whole side of an
@@ -146,12 +148,28 @@ pub(crate) fn run(
     };
     if !matches!(
         call.verb,
-        "send" | "wait" | "react" | "pin" | "invite" | "join" | "leave" | "link" | "verify"
+        "send"
+            | "wait"
+            | "react"
+            | "pin"
+            | "invite"
+            | "join"
+            | "leave"
+            | "link"
+            | "thread"
+            | "verify"
     ) {
         return Err(Failure::new(
             2,
             "Usage",
-            "peer takes `send`, `wait`, `react`, `pin`, `invite`, `join`, `leave`, `link` or `verify`",
+            "peer takes `send`, `wait`, `react`, `pin`, `invite`, `join`, `leave`, `link`, `thread` or `verify`",
+        ));
+    }
+    if call.verb == "thread" && call.root.is_none() {
+        return Err(Failure::new(
+            2,
+            "Usage",
+            "`thread` takes the root's text as `--root`",
         ));
     }
     let seeded = crate::load_fixture(fixture_file, fixture)?;
@@ -229,6 +247,19 @@ pub(crate) fn run(
                     .await
                     .map_err(|e| Failure::new(1, "Failed", format!("the pin failed: {e}")))?;
                 Ok(json!({ "peer": call.role, "room": room, "pinned": true }))
+            }
+            "thread" => {
+                // A reply in the thread of the message with the root's
+                // text, as a client that supports threads sends one.
+                let root = call.root.unwrap_or_default();
+                let (event, _) = peer
+                    .wait_for_text(&target.room_id, root, timeout)
+                    .await
+                    .map_err(timed_out)?;
+                peer.send_thread_reply(&target.room_id, &event, needs_text()?)
+                    .await
+                    .map_err(failed)?;
+                Ok(json!({ "peer": call.role, "room": room, "threaded": true }))
             }
             "react" => {
                 let (event, _) = peer
