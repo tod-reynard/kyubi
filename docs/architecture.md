@@ -850,8 +850,13 @@ fields, recorded inside per-account spans keyed by `acct-id`.
   `kyubi-ctl logs` (D25); a release build's is Q113.
 - **Values by name, with permission.** A value is shown only when asked
   for by field name (`--show FIELD`), and only with the user's
-  permission for the task. The same rule applies to `kyubi-ctl logs`
-  (D25).
+  permission for the task. `kyubi-ctl logs --show` (D25) needs no
+  permission: the endpoint runs only on harness accounts, so its values
+  are synthetic
+  ([testing-and-automation.md](testing-and-automation.md#gating-dev-builds-only)).
+  The same holds for the test harness's own logs. (Clarified 2026-12-15;
+  this record had said that the permission applies there too, against
+  [privacy-and-security.md](privacy-and-security.md#logs-and-the-verified-redactor).)
 
 This follows the pattern of the owner's den repository, where it has
 kept logs useful to agents without exposing their contents.
