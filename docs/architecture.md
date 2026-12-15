@@ -2546,3 +2546,23 @@ rebind and `kyubi-ctl do` dispatches (D25), and one handler can choose
 between sending and accepting a completion, which the event route
 cannot; the event route would not protect a composition either, since
 gpui-base emits `PressEnter` from the same `enter` binding.
+
+### D88. One comparison of a name with a literal may stay in the shell (proposed)
+
+Proposed on 2026-12-15 (M6 task 26S); the owner has not reviewed it. It
+would add one case to D15: a choice that is a single comparison of a
+name with a literal the design or the code writes out needs no function
+in `kyubi-core`. A test pins the literal, and the component's section in
+[verification.md](verification.md#exception-classes) records the reason
+and what is not proved. Once the code chooses by more than the literal,
+or chooses what is done with a value, the choice is the core's.
+
+It covers two cases today: the field names the logging layer drops or
+learns a host from, and the first word by which a status text put as a
+bare string is a refusal
+([Q331](open-questions.md#for-the-user)).
+
+Reason: a contract over such a comparison could only repeat the literal,
+so it would prove nothing a wrong literal would fail. Without this
+record the two cases fall in none of D15's exception classes, and each
+needs a core function.

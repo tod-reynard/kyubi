@@ -2560,6 +2560,20 @@ document in brackets at the end of an entry is the one that raised it.
 
   [TODO.md, whether a plain copy the clipboard refused is tried again]
 
+- **Q331. What a `do` answers of an action that also moved something,
+  and which status texts are refusals.** Both parts describe what
+  `kyubi-ctl do` does today (2026-12-15, plan task 26S). (a) An action
+  that makes an edit that succeeds, or moves the focus, and also leaves
+  a refusal or a failure in the status line answers `dispatched`
+  (AG-11). Keep that, or answer the refusal or failure? (b) A status
+  text put as a bare string is a refusal exactly when it starts with
+  `Refused`, so "Join failed" answers `dispatched`. Is the first word
+  the rule, or does every place that puts a text say what it is, and is
+  a text that says an action failed, without that word, an error for a
+  `do`?
+
+  [TODO.md, what a `do` answers; verification.md §19]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

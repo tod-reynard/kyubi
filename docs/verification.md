@@ -350,15 +350,15 @@ state counts), the choice goes to the core and the conversion passes raw
 facts.
 
 **Left in the shell without a class** (recorded 2026-12-15 by the
-verus-specifier; **proposed**, for the owner's review). A choice that is
-one comparison of a name with a literal falls in none of the classes
-above. A core function for it would hold the same literal, and its
-contract could only repeat it, so no second statement could catch a
-wrong one. Such a choice stays in the shell, a test pins the literal,
-and the component's section records the reason and what is not proved.
-This is no sixth class: once the code chooses by more than the literal,
-or chooses what is done with a value, the choice is the core's. The
-cases:
+verus-specifier; **proposed**, [D88](architecture.md#decision-records),
+for the owner's review). A choice that is one comparison of a name with
+a literal falls in none of the classes above. A core function for it
+would hold the same literal, and its contract could only repeat it, so
+no second statement could catch a wrong one. Such a choice stays in the
+shell, a test pins the literal, and the component's section records the
+reason and what is not proved. This is no sixth class: once the code
+chooses by more than the literal, or chooses what is done with a value,
+the choice is the core's. The cases:
 
 - the names of the fields the logging layer drops, and of the one it
   learns a host from ([6. Log redactor](#6-log-redactor), "What the
