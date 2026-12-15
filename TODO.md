@@ -774,13 +774,13 @@ What M6 built is under Done. What is left of the rules in
       is dropped, the test that pins the dropped names holds it and
       feeds the layer the SDK's shape.
 
-- [ ] What a `do` answers, for the verus-prover and then a shell task:
-      the first of two choices over plain data that the shell makes
-      (D15; found 2026-12-15, M6 task 25B). The two were: which status
-      texts are a refusal, a failure or neither, and which of them
-      answers a `do` (`workspace/status.rs`, `Workspace::action_answer`,
-      and the revision check in `kyubi-automation`); and that the log
-      layer learns a server name from a record's `homeserver_url` field
+- [ ] What a `do` answers, for a shell task: the first of two choices
+      over plain data that the shell makes (D15; found 2026-12-15, M6
+      task 25B). The two were: which status texts are a refusal, a
+      failure or neither, and which of them answers a `do`
+      (`workspace/status.rs`, `Workspace::action_answer`, and the
+      revision check in `kyubi-automation`); and that the log layer
+      learns a server name from a record's `homeserver_url` field
       (`kyubi`'s `logs.rs`); each to get a core function the shell
       calls, or a recorded reason under one of D15's exceptions. The
       second has its recorded reason (2026-12-15, M6 task 26S;
@@ -797,16 +797,15 @@ What M6 built is under Done. What is left of the rules in
       a bare string starts with `Refused`, is a comparison with a
       literal which no design document states as the rule. Whether the
       text in the status line is the dispatched action's, and what the
-      `do` then answers, is specified by the verus-specifier and frozen,
-      not proved: `kyubi_core::action_answer`, with `StatusMark::new`,
+      `do` then answers, is specified by the verus-specifier and proved
+      (below): `kyubi_core::action_answer`, with `StatusMark::new`,
       `StatusMark::before_do`, `do_answer` and `after_edits` (AG-9 to
-      AG-12 in the same section; ledger entry "Data root and the
-      automation gate (what a `do` answers)"). The gate on `kyubi-core`
-      gives 4,167 verified and 4 errors, the four stubs. For the
-      verus-prover, without changing a statement: the bodies of the four
-      functions; the five lemmas pass with empty bodies and stay as they
-      are. Open for the shell, after that proof: `StatusLine` keeps a
-      `StatusMark` beside its text in place of its kind and its
+      AG-12 in the same section; the ledger's two entries "Data root and
+      the automation gate (what a `do` answers)"). Proved 2026-12-15 by
+      the verus-prover (M6 task 26P), without a change to a statement:
+      the bodies of the four functions; the gate on `kyubi-core` gave
+      4,171 verified and 0 errors. Open for the shell: `StatusLine`
+      keeps a `StatusMark` beside its text in place of its kind and its
       `earlier` flag, and makes it with `StatusMark::new` in every
       constructor, with the kind that constructor states;
       `Workspace::before_action` asks `before_do`;
@@ -835,9 +834,9 @@ What M6 built is under Done. What is left of the rules in
       besides: a test that does not come from the specification, by
       neither Verus role ([D77](docs/architecture.md#decision-records)),
       as the row "What a `do` answers" of verification.md's "Property
-      tests in the shell" describes it. Done when the four functions are
-      proved, the shell calls them at those moments, that test and the
-      view tests pass, and the two answers are recorded.
+      tests in the shell" describes it. Done when the shell calls the
+      four functions at those moments, that test and the view tests
+      pass, and the two answers are recorded.
 
 - [ ] Whether a plain copy the clipboard refused is tried again before
       it is reported. `kyubi_ui::clipboard` tries once and says "not
