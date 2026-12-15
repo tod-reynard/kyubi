@@ -50,7 +50,7 @@ use gpui::{
 use gpui_component::Root;
 use kyubi_core::appearance::{AppearanceMode, OsAppearance, ThemeMode};
 
-pub use workspace::{ActionError, Workspace};
+pub use workspace::{ActionAnswer, Workspace};
 
 use thiserror as _;
 use tracing as _;

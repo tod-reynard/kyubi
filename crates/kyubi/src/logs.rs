@@ -41,7 +41,9 @@ pub(crate) const UNNAMED: &str = "(unnamed)";
 /// the device to anyone who can query keys for the account, and the
 /// redactor has no category for them. Matched by name in every event and
 /// span, whatever the target: kyubi's own events never use these names,
-/// since their fields never hold an identifier.
+/// since their fields never hold an identifier. Comparing a field's name
+/// with these literals stays in the shell without a core function under
+/// D88 (proposed), as `HOMESERVER_URL`'s does; the tests pin both.
 pub(crate) const DROPPED: [&str; 3] = ["device_id", "curve25519_key", "ed25519_key"];
 
 /// matrix-sdk 0.20.0's debug record of the homeserver a `.well-known` names
@@ -136,6 +138,8 @@ impl Visit for Collect<'_> {
         if dropped(field) {
             return;
         }
+        // Splitting the URL is EX-5 (docs/verification.md, Exception
+        // classes): the layer takes its host and chooses nothing about it.
         if field.name() == HOMESERVER_URL
             && let Ok(parts) = kyubi_matrix::account::url_parts(value, "homeserver")
         {

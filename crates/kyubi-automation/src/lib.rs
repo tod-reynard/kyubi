@@ -36,9 +36,10 @@ use kyubi_automation_proto::{
     RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot,
     SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, TabSnapshot, ThreadEntrySnapshot,
 };
+use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
 use kyubi_ui::snapshot::{ModelSnap, NodeSnap, WorkspaceSnap};
-use kyubi_ui::{ActionError, Workspace};
+use kyubi_ui::{ActionAnswer, Workspace};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, oneshot};
 
@@ -541,7 +542,7 @@ async fn handle(
                     .update(cx, |_, window, cx| {
                         window.draw(cx).clear(cx);
                         // What the status line holds is an earlier
-                        // action's, or the window's own.
+                        // action's, or the window's own (AG-9).
                         workspace.update(cx, |ws, _| ws.before_action());
                         match handle {
                             None => {
@@ -577,16 +578,18 @@ async fn handle(
                 Ok(before) => {
                     // The action ran as that update ended. Read before any
                     // task runs, so an earlier action's late result is not
-                    // taken for this one's.
-                    let answer = cx.update(|cx| {
+                    // taken for this one's. The core drops the answer of an
+                    // action that moved the edit revision (AG-11; Q331).
+                    let (answer, text) = cx.update(|cx| {
                         let ws = workspace.read(cx);
-                        ws.action_answer().filter(|_| ws.revision() == before)
+                        let ActionAnswer { answer, text } = ws.action_answer();
+                        (after_edits(answer, before, ws.revision()), text)
                     });
                     settle(window, cx).await;
                     match answer {
-                        Some(ActionError::Refused(why)) => error(ErrorCode::Refused, &why),
-                        Some(ActionError::Failed(why)) => error(ErrorCode::Failed, &why),
-                        None => {
+                        DoAnswer::Refused => error(ErrorCode::Refused, &text),
+                        DoAnswer::Failed => error(ErrorCode::Failed, &text),
+                        DoAnswer::Dispatched => {
                             let after = cx.update(|cx| workspace.read(cx).revision());
                             Response::Dispatched {
                                 revision_changed: after != before,
@@ -1712,12 +1715,86 @@ mod tests {
 /// workspace under GPUI's test platform.
 #[cfg(test)]
 mod do_tests {
-    use gpui::{AnyWindowHandle, Entity, TestAppContext};
+    use gpui::{Action, AnyWindowHandle, App, Entity, TestAppContext};
     use kyubi_automation_proto::{ErrorCode, Request, Response};
+    use kyubi_core::action_answer::DoAnswer;
     use kyubi_core::dirs::RootSource;
     use kyubi_ui::Workspace;
+    use kyubi_ui::accounts::CopySource;
+    use kyubi_ui::actions::FocusNext;
 
     use super::{RevealInputs, handle};
+
+    gpui::actions!(
+        do_tests,
+        [
+            /// Puts no text in the status line.
+            Quiet,
+            /// Is refused by a task it starts, not before it returns.
+            RefusedLater,
+            /// Moves the focus, and is then refused.
+            MovesThenRefused,
+            /// Has no handler anywhere.
+            Unhandled,
+        ]
+    );
+
+    /// The text of `timeline::CopySource` with nothing selected, which the
+    /// actions above are refused with.
+    const NO_SOURCE: &str = "Refused: no source to copy";
+
+    /// Dispatches `action` along the focus path once the update that runs
+    /// now lets go of the window.
+    fn then(window: AnyWindowHandle, action: Box<dyn Action>, cx: &mut App) {
+        cx.defer(move |cx| {
+            window
+                .update(cx, |_, window, cx| window.dispatch_action(action, cx))
+                .expect("the window");
+        });
+    }
+
+    /// A window of the default preset, with the test actions' handlers.
+    #[expect(
+        clippy::default_trait_access,
+        reason = "the preset's type is of kyubi-settings, which this crate does not depend on"
+    )]
+    fn open(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Workspace>) {
+        cx.update(|cx| {
+            kyubi_ui::init(cx, kyubi_ui::notify::Delivery::Withheld, Default::default());
+        });
+        let (window, workspace) = cx
+            .update(|cx| kyubi_ui::open_main_window(cx, kyubi_ui::WindowPresence::Shown))
+            .expect("a window");
+        let window: AnyWindowHandle = window.into();
+        cx.update(|cx| {
+            cx.on_action(|_: &Quiet, _| {});
+            cx.on_action(move |_: &RefusedLater, cx| {
+                cx.spawn(async move |cx| {
+                    cx.update(|cx| then(window, CopySource.boxed_clone(), cx));
+                })
+                .detach();
+            });
+            cx.on_action(move |_: &MovesThenRefused, cx| {
+                then(window, FocusNext.boxed_clone(), cx);
+                then(window, CopySource.boxed_clone(), cx);
+            });
+        });
+        cx.run_until_parked();
+        (window, workspace)
+    }
+
+    /// The raw ID of a panel of the preset, as `do --panel` names it.
+    fn drawn(cx: &TestAppContext, workspace: &Entity<Workspace>) -> u64 {
+        (0..8)
+            .find(|id| workspace.read_with(cx, |ws, _| ws.panel_focus_handle(*id).is_some()))
+            .expect("a drawn panel")
+    }
+
+    /// What the line would answer now, without a `do` that passes it.
+    fn line(cx: &TestAppContext, workspace: &Entity<Workspace>) -> (DoAnswer, String) {
+        let now = workspace.read_with(cx, |ws, _| ws.action_answer());
+        (now.answer, now.text)
+    }
 
     /// Sends `do` with `action` and gives the endpoint's answer.
     fn dispatch(
@@ -1753,36 +1830,102 @@ mod do_tests {
     /// A refused action answers `Refused` with its text, each time it is
     /// refused; one that refuses nothing does not answer for the refusal
     /// still in the status line.
-    #[expect(
-        clippy::default_trait_access,
-        reason = "the preset's type is of kyubi-settings, which this crate does not depend on"
-    )]
     #[gpui::test]
     fn do_answers_refused_only_for_its_own_action(cx: &mut TestAppContext) {
-        cx.update(|cx| {
-            kyubi_ui::init(cx, kyubi_ui::notify::Delivery::Withheld, Default::default());
-        });
-        let (window, workspace) = cx
-            .update(|cx| kyubi_ui::open_main_window(cx, kyubi_ui::WindowPresence::Shown))
-            .expect("a window");
-        cx.run_until_parked();
-        // A panel of the preset, named as `do --panel` names it.
-        let drawn = (0..8)
-            .find(|id| workspace.read_with(cx, |ws, _| ws.panel_focus_handle(*id).is_some()))
-            .expect("a drawn panel");
+        let (window, workspace) = open(cx);
+        let drawn = drawn(cx, &workspace);
         for panel in [None, None, Some(drawn), Some(drawn)] {
             let Response::Error { code, message } =
-                dispatch(cx, window.into(), &workspace, "timeline::CopySource", panel)
+                dispatch(cx, window, &workspace, "timeline::CopySource", panel)
             else {
                 panic!("a source copied with nothing selected");
             };
             assert!(matches!(code, ErrorCode::Refused), "{message}");
-            assert_eq!(message, "Refused: no source to copy");
+            assert_eq!(message, NO_SOURCE);
         }
-        let answer = dispatch(cx, window.into(), &workspace, "palette::Open", None);
+        for quiet in ["do_tests::Quiet", "palette::Open"] {
+            let answer = dispatch(cx, window, &workspace, quiet, None);
+            assert!(
+                matches!(answer, Response::Dispatched { .. }),
+                "{quiet} is dispatched, whatever was refused before"
+            );
+            assert_eq!(
+                line(cx, &workspace),
+                (DoAnswer::Dispatched, NO_SOURCE.to_owned()),
+                "{quiet} leaves the text in the line, passed"
+            );
+        }
+    }
+
+    /// A refusal a task brings lands while the endpoint waits for idle,
+    /// after it read the answer: the `do` that started the task is
+    /// dispatched, and so is the next one, which passes it. A read moved
+    /// behind the wait would answer `Refused` for the first.
+    #[gpui::test]
+    fn a_result_that_lands_after_the_read_answers_no_do(cx: &mut TestAppContext) {
+        let (window, workspace) = open(cx);
+        let answer = dispatch(cx, window, &workspace, "do_tests::RefusedLater", None);
+        assert!(matches!(answer, Response::Dispatched { .. }));
+        assert_eq!(
+            line(cx, &workspace),
+            (DoAnswer::Refused, NO_SOURCE.to_owned()),
+            "the refusal landed before the reply, and no `do` has passed it"
+        );
+        let answer = dispatch(cx, window, &workspace, "do_tests::Quiet", None);
+        assert!(matches!(answer, Response::Dispatched { .. }));
+    }
+
+    /// A request refused after the mark: the panel is drawn and does not
+    /// handle the action, so nothing is dispatched. The text that was in
+    /// the line is passed as any later `do` would have passed it.
+    #[gpui::test]
+    fn a_request_refused_after_the_mark_passes_the_line(cx: &mut TestAppContext) {
+        let (window, workspace) = open(cx);
+        cx.update(|cx| then(window, CopySource.boxed_clone(), cx));
+        assert_eq!(
+            line(cx, &workspace),
+            (DoAnswer::Refused, NO_SOURCE.to_owned()),
+            "a refusal no `do` dispatched"
+        );
+        let panel = Some(drawn(cx, &workspace));
+        let Response::Error { code, message } =
+            dispatch(cx, window, &workspace, "do_tests::Unhandled", panel)
+        else {
+            panic!("an action without a handler was dispatched");
+        };
+        assert!(matches!(code, ErrorCode::NotAvailable), "{message}");
+        assert_eq!(
+            message,
+            "the panel's dispatch path does not handle the action"
+        );
+        assert_eq!(
+            line(cx, &workspace),
+            (DoAnswer::Dispatched, NO_SOURCE.to_owned())
+        );
+    }
+
+    /// AG-11 as the endpoint has it today, which Q331 asks the owner about:
+    /// an action that moved the focus and then left a refusal is
+    /// dispatched. The refusal alone is what the line would answer.
+    #[gpui::test]
+    fn an_action_that_moved_the_revision_answers_dispatched(cx: &mut TestAppContext) {
+        let (window, workspace) = open(cx);
+        let before = workspace.read_with(cx, |ws, _| ws.revision());
+        let answer = dispatch(cx, window, &workspace, "do_tests::MovesThenRefused", None);
         assert!(
-            matches!(answer, Response::Dispatched { .. }),
-            "the palette opens, whatever was refused before"
+            matches!(
+                answer,
+                Response::Dispatched {
+                    revision_changed: true
+                }
+            ),
+            "moved, and not answered as refused"
+        );
+        assert_ne!(workspace.read_with(cx, |ws, _| ws.revision()), before);
+        assert_eq!(
+            line(cx, &workspace),
+            (DoAnswer::Refused, NO_SOURCE.to_owned()),
+            "the text came after the move"
         );
     }
 }

@@ -4,12 +4,16 @@
 //! View tests of what the automation endpoint's `do` is told of the action
 //! it dispatched (`Workspace::before_action`, `Workspace::action_answer`):
 //! the refusal or the failure that action left in the status line, never a
-//! success's text and never what an earlier action left there.
+//! success's text and never what an earlier action left there. The runs are
+//! those walked in verification.md §19, "When the endpoint asks"; the one
+//! of a request refused after the mark, and what a read behind an await
+//! would break, are the endpoint's (`kyubi-automation`'s `do_tests`).
 
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{Action, App, Entity, TestAppContext, VisualTestContext};
+use kyubi_core::action_answer::DoAnswer;
 use kyubi_core::gate::{GateReason, Resolution, ServerTier};
 use kyubi_feature_api::actions::ActionCx;
 use kyubi_feature_api::host;
@@ -17,9 +21,10 @@ use kyubi_matrix::account::rows::{RoomKey, RowKey};
 
 use super::super::link_opener::actions::CopyPermalink;
 use super::super::status::StatusLine;
-use super::super::{ActionError, Workspace};
+use super::super::{ActionAnswer, Workspace};
 use super::source::{message, shown, status};
 use crate::accounts::CopySource;
+use crate::actions::palette;
 use crate::clipboard::{Clipboard, ClipboardError, ClipboardGlobal, Copied};
 
 /// Dispatches `action` as the endpoint's `do` does, and reads its answer
@@ -28,10 +33,20 @@ fn answer(
     workspace: &Entity<Workspace>,
     cx: &mut VisualTestContext,
     action: &impl Action,
-) -> Option<ActionError> {
-    workspace.update(cx, |ws, _| ws.before_action());
-    cx.update(|window, cx| window.dispatch_action(action.boxed_clone(), cx));
+) -> ActionAnswer {
+    cx.update(|window, cx| {
+        workspace.update(cx, |ws, _| ws.before_action());
+        window.dispatch_action(action.boxed_clone(), cx);
+    });
     cx.update(|_, cx| workspace.read(cx).action_answer())
+}
+
+/// A refusal with this text.
+fn refused(text: &str) -> ActionAnswer {
+    ActionAnswer {
+        answer: DoAnswer::Refused,
+        text: text.to_owned(),
+    }
 }
 
 /// A clipboard that refuses every copy.
@@ -49,16 +64,18 @@ impl Clipboard for Refusing {
 #[gpui::test]
 fn each_action_answers_for_itself(cx: &mut TestAppContext) {
     let (workspace, cx, panel) = shown(cx, vec![message(5)]);
-    let refused = Some(ActionError::Refused(
-        "Refused: no source to copy".to_owned(),
-    ));
-    assert_eq!(answer(&workspace, cx, &CopySource), refused);
-    assert_eq!(answer(&workspace, cx, &CopySource), refused, "again");
+    let no_source = refused("Refused: no source to copy");
+    assert_eq!(answer(&workspace, cx, &CopySource), no_source);
+    assert_eq!(answer(&workspace, cx, &CopySource), no_source, "again");
 
     workspace.update(cx, |ws, _| {
         ws.timeline_ui.entry(panel).or_default().selected = Some(RowKey(5));
     });
-    assert_eq!(answer(&workspace, cx, &CopySource), None, "a success");
+    assert_eq!(
+        answer(&workspace, cx, &CopySource).answer,
+        DoAnswer::Dispatched,
+        "a success"
+    );
     assert_eq!(
         status(&workspace, cx).as_deref(),
         Some("Source copied"),
@@ -66,21 +83,38 @@ fn each_action_answers_for_itself(cx: &mut TestAppContext) {
     );
 }
 
-/// What an earlier action left in the status line is not the answer of one
-/// that says nothing, and stays on the screen.
+/// A stale text: a refusal of a key the user pressed, which no `do`
+/// dispatched, is not the answer of an action that says nothing, nor of the
+/// one after it, and stays on the screen.
 #[gpui::test]
 fn an_earlier_refusal_is_not_the_next_actions_answer(cx: &mut TestAppContext) {
     let (workspace, cx, _) = shown(cx, vec![message(5)]);
-    assert!(answer(&workspace, cx, &CopySource).is_some(), "refused");
-    workspace.update(cx, |ws, _| ws.before_action());
+    cx.update(|window, cx| window.dispatch_action(CopySource.boxed_clone(), cx));
+    let stale = Some("Refused: no source to copy");
+    assert_eq!(status(&workspace, cx).as_deref(), stale);
+    for quiet in [&palette::Open as &dyn Action, &palette::Close] {
+        cx.update(|window, cx| {
+            workspace.update(cx, |ws, _| ws.before_action());
+            window.dispatch_action(quiet.boxed_clone(), cx);
+        });
+        let answer = cx.update(|_, cx| workspace.read(cx).action_answer());
+        assert_eq!(answer.answer, DoAnswer::Dispatched, "{}", quiet.name());
+        assert_eq!(status(&workspace, cx).as_deref(), stale, "{}", quiet.name());
+        cx.run_until_parked();
+    }
+}
+
+/// An empty line answers nothing, and has no text to answer with.
+#[gpui::test]
+fn an_empty_line_answers_nothing(cx: &mut TestAppContext) {
+    let (workspace, cx, _) = shown(cx, vec![message(5)]);
+    workspace.update(cx, |ws, _| ws.status = None);
     assert_eq!(
-        cx.update(|_, cx| workspace.read(cx).action_answer()),
-        None,
-        "nothing was dispatched since"
-    );
-    assert_eq!(
-        status(&workspace, cx).as_deref(),
-        Some("Refused: no source to copy")
+        answer(&workspace, cx, &palette::Open),
+        ActionAnswer {
+            answer: DoAnswer::Dispatched,
+            text: String::new(),
+        }
     );
 }
 
@@ -95,15 +129,16 @@ fn a_failed_copy_is_a_failure(cx: &mut TestAppContext) {
     });
     assert_eq!(
         answer(&workspace, cx, &CopySource),
-        Some(ActionError::Failed(
-            "Source not copied: the clipboard could not be used".to_owned()
-        ))
+        ActionAnswer {
+            answer: DoAnswer::Failed,
+            text: "Source not copied: the clipboard could not be used".to_owned(),
+        }
     );
 }
 
-/// An answer a task brings is not the action's: `timeline::CopyPermalink`
-/// asks the account first, and when the account's answer lands after
-/// another action was dispatched, that action is not blamed for it.
+/// A late result after the read: `timeline::CopyPermalink` asks the account
+/// first, and when the account's answer lands after another action was
+/// dispatched, that action is not blamed for it.
 #[gpui::test]
 fn a_late_result_is_no_actions_answer(cx: &mut TestAppContext) {
     let (workspace, cx, panel) = shown(cx, vec![message(5)]);
@@ -111,11 +146,43 @@ fn a_late_result_is_no_actions_answer(cx: &mut TestAppContext) {
         ws.timeline_ui.entry(panel).or_default().selected = Some(RowKey(5));
     });
     let asked = answer(&workspace, cx, &CopyPermalink);
-    assert_eq!(asked, None, "asked, with no answer yet");
-    assert_eq!(answer(&workspace, cx, &CopySource), None);
+    assert_eq!(
+        asked.answer,
+        DoAnswer::Dispatched,
+        "asked, with no answer yet"
+    );
+    assert_eq!(
+        answer(&workspace, cx, &CopySource).answer,
+        DoAnswer::Dispatched
+    );
     cx.run_until_parked();
     let said = status(&workspace, cx).expect("the account's answer landed");
     assert!(said.starts_with("Refused"), "{said}");
+}
+
+/// A late result before the mark: the account's refusal is in the line when
+/// the next action is dispatched, which says nothing and does not answer
+/// for it. The refusal carries a new mark until then, so it would answer a
+/// `do` that did not pass it.
+#[gpui::test]
+fn a_late_result_is_passed_by_the_next_action(cx: &mut TestAppContext) {
+    let (workspace, cx, panel) = shown(cx, vec![message(5)]);
+    workspace.update(cx, |ws, _| {
+        ws.timeline_ui.entry(panel).or_default().selected = Some(RowKey(5));
+    });
+    let asked = answer(&workspace, cx, &CopyPermalink);
+    assert_eq!(asked.answer, DoAnswer::Dispatched);
+    cx.run_until_parked();
+    let late = cx.update(|_, cx| workspace.read(cx).action_answer());
+    assert_eq!(late.answer, DoAnswer::Refused, "landed, and not passed yet");
+
+    let next = answer(&workspace, cx, &palette::Open);
+    assert_eq!(next.answer, DoAnswer::Dispatched);
+    assert_eq!(
+        status(&workspace, cx),
+        Some(late.text),
+        "the line keeps the text"
+    );
 }
 
 /// What a feature module tells says why its action did nothing
@@ -141,16 +208,23 @@ fn a_modules_text_is_a_refusal(cx: &mut TestAppContext) {
     assert!(told.is_ok(), "the workspace is the window's host");
     assert_eq!(
         cx.update(|_, cx| workspace.read(cx).action_answer()),
-        Some(ActionError::Refused("Select a poll first".to_owned()))
+        refused("Select a poll first")
     );
 }
 
 /// Which texts are refusals: those that start with "Refused", and the few
-/// that say so themselves.
+/// that say so themselves. It pins the literal the shell compares with
+/// (D88, proposed), no shorter and no longer, and so what Q331 asks about:
+/// "Join failed" is no refusal today.
 #[test]
 fn a_text_is_a_refusal_by_its_first_word() {
     for (line, refusal) in [
         (StatusLine::from("Refused: no row selected"), true),
+        (StatusLine::from("Refused"), true),
+        (StatusLine::from("Refuse: no row selected"), false),
+        (StatusLine::from("refused: no row selected"), false),
+        (StatusLine::from("Not Refused"), false),
+        (StatusLine::from("Join failed"), false),
         (StatusLine::from("Source copied".to_owned()), false),
         (StatusLine::from("Starting the direct chat"), false),
         (

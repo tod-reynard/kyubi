@@ -19,6 +19,8 @@ use proptest::prelude::*;
 
 #[path = "layout/background.rs"]
 mod background;
+#[path = "core/do_answers.rs"]
+mod do_answers;
 #[path = "core/markers.rs"]
 mod markers;
 #[path = "layout/profiles.rs"]

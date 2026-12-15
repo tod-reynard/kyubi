@@ -1,66 +1,59 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The status line's text, with what it says of the action behind it: that
-//! the workspace refused, that the action failed, or neither. The window
-//! shows every text alike. The automation endpoint answers `Refused` or
-//! `Failed` only for a text the action it dispatched left here
-//! ([`Workspace::action_answer`]), so the text an earlier action left, and
-//! one that reports a success ("Source copied"), are never its answer.
+//! The status line's text, with the core's mark beside it
+//! ([`StatusMark`]): what the text says of the action behind it, that the
+//! workspace refused, that the action failed, or neither, and whether a
+//! `do` of the automation endpoint has passed it. The window shows every
+//! text alike. Which text answers a `do` is the core's decision (AG-9 and
+//! AG-10, `kyubi_core::action_answer`): never the text an earlier action
+//! left, nor one that reports a success ("Source copied"). Which kind a
+//! text has is stated here, by the place that puts it.
 
 use std::fmt;
 use std::ops::Deref;
 
 use gpui::SharedString;
+use kyubi_core::action_answer::{DoAnswer, StatusMark, TextKind, do_answer};
 
 use super::Workspace;
 use crate::clipboard::{self, ClipboardError, Copied};
-
-/// What a status text says of the action behind it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
-    /// A result, or a state the window is in.
-    Said,
-    /// The workspace refused the action.
-    Refused,
-    /// The action was taken and did not succeed.
-    Failed,
-}
 
 /// The status line's text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct StatusLine {
     text: SharedString,
-    kind: Kind,
-    /// Whether the text was there before the last action the automation
-    /// endpoint dispatched ([`Workspace::before_action`]).
-    earlier: bool,
+    /// The core's mark of the text: its kind, and whether it was there
+    /// before the last action the automation endpoint dispatched
+    /// ([`Workspace::before_action`]).
+    mark: StatusMark,
 }
 
 impl StatusLine {
-    fn new(text: SharedString, kind: Kind) -> Self {
+    /// A text being put in the line, with a new mark, also when the line
+    /// holds the same words already (AG-9).
+    fn new(text: SharedString, kind: TextKind) -> Self {
         Self {
             text,
-            kind,
-            earlier: false,
+            mark: StatusMark::new(kind),
         }
     }
 
     /// A refusal whose text does not start with "Refused".
     pub(super) fn refused(text: impl Into<SharedString>) -> Self {
-        Self::new(text.into(), Kind::Refused)
+        Self::new(text.into(), TextKind::Refused)
     }
 
     /// The text of an action that did not succeed.
     pub(super) fn failed(text: impl Into<SharedString>) -> Self {
-        Self::new(text.into(), Kind::Failed)
+        Self::new(text.into(), TextKind::Failed)
     }
 
     /// What is said of a copy of `what`: a copy not made is a failure.
     pub(super) fn copied(what: &str, outcome: Result<Copied, ClipboardError>) -> Self {
         let kind = match outcome {
-            Ok(_) => Kind::Said,
-            Err(_) => Kind::Failed,
+            Ok(_) => TextKind::Said,
+            Err(_) => TextKind::Failed,
         };
         Self::new(clipboard::message(what, outcome), kind)
     }
@@ -76,10 +69,13 @@ impl StatusLine {
 /// way: `ViewHost::tell` makes each a refusal.
 impl From<SharedString> for StatusLine {
     fn from(text: SharedString) -> Self {
+        // One comparison with a literal, which stays in the shell without a
+        // core function under D88 (proposed); whether the first word is the
+        // rule is Q331. `a_text_is_a_refusal_by_its_first_word` pins it.
         let kind = if text.starts_with("Refused") {
-            Kind::Refused
+            TextKind::Refused
         } else {
-            Kind::Said
+            TextKind::Said
         };
         Self::new(text, kind)
     }
@@ -111,36 +107,41 @@ impl fmt::Display for StatusLine {
     }
 }
 
-/// Why the action the automation endpoint dispatched did not do what was
-/// asked, with the status line's text.
+/// What the status line answers for the action the automation endpoint
+/// dispatched ([`Workspace::action_answer`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ActionError {
-    /// The workspace refused it.
-    Refused(String),
-    /// It was taken and did not succeed, as a copy the clipboard refused.
-    Failed(String),
+pub struct ActionAnswer {
+    /// The core's answer, before the endpoint looks at the edit revision
+    /// (`kyubi_core::action_answer::after_edits`).
+    pub answer: DoAnswer,
+    /// The text beside the mark the answer was read from, empty when the
+    /// line holds none. It goes into a reply only with a refusal or a
+    /// failure.
+    pub text: String,
 }
 
 impl Workspace {
-    /// Marks the status line's text as older than the action about to be
-    /// dispatched. The text stays on the screen.
+    /// Passes the status line's text: it is an earlier action's from now on
+    /// (AG-9). The endpoint asks in the update that dispatches an action,
+    /// before the dispatch. The text stays on the screen.
     pub fn before_action(&mut self) {
         if let Some(status) = &mut self.status {
-            status.earlier = true;
+            status.mark = status.mark.before_do();
         }
     }
 
-    /// The refusal or failure the status line has been given since
-    /// [`Self::before_action`]. Read once the update that dispatched the
-    /// action has ended and before any task runs, it is that action's own:
-    /// an answer that a task brings later, of this action or an earlier
-    /// one, is not told apart and not reported here.
-    pub fn action_answer(&self) -> Option<ActionError> {
-        let status = self.status.as_ref().filter(|status| !status.earlier)?;
-        match status.kind {
-            Kind::Said => None,
-            Kind::Refused => Some(ActionError::Refused(status.to_string())),
-            Kind::Failed => Some(ActionError::Failed(status.to_string())),
+    /// What the status line answers for the action dispatched after
+    /// [`Self::before_action`] (AG-10). Read once the update that dispatched
+    /// the action has ended and before any task runs, the answer is that
+    /// action's own: an answer that a task brings later, of this action or
+    /// an earlier one, is not told apart and not reported here.
+    pub fn action_answer(&self) -> ActionAnswer {
+        ActionAnswer {
+            answer: do_answer(self.status.as_ref().map(|status| status.mark)),
+            text: self
+                .status
+                .as_ref()
+                .map_or_else(String::new, ToString::to_string),
         }
     }
 }
