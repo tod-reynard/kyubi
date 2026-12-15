@@ -526,7 +526,8 @@ impl ViewHost for Host {
     ) -> Result<(), HostError> {
         let workspace = workspace_of(window, app)?;
         workspace.update(app, |ws, wcx| {
-            ws.status = Some(text.into());
+            // By the host's contract the text says why the action did nothing.
+            ws.status = Some(StatusLine::refused(text));
             ws.data_revision += 1;
             wcx.notify();
         });

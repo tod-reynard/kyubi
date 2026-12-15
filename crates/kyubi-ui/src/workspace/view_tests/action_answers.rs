@@ -7,9 +7,13 @@
 //! success's text and never what an earlier action left there.
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui::{Action, App, Entity, TestAppContext, VisualTestContext};
-use kyubi_matrix::account::rows::RowKey;
+use kyubi_core::gate::{GateReason, Resolution, ServerTier};
+use kyubi_feature_api::actions::ActionCx;
+use kyubi_feature_api::host;
+use kyubi_matrix::account::rows::{RoomKey, RowKey};
 
 use super::super::link_opener::actions::CopyPermalink;
 use super::super::status::StatusLine;
@@ -112,6 +116,33 @@ fn a_late_result_is_no_actions_answer(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let said = status(&workspace, cx).expect("the account's answer landed");
     assert!(said.starts_with("Refused"), "{said}");
+}
+
+/// What a feature module tells says why its action did nothing
+/// (`ViewHost::tell`), so it is a refusal whatever its first word.
+#[gpui::test]
+fn a_modules_text_is_a_refusal(cx: &mut TestAppContext) {
+    let (workspace, cx, panel) = shown(cx, vec![message(5)]);
+    workspace.update(cx, |ws, _| ws.before_action());
+    let told = cx.update(|window, cx| {
+        let account = Arc::clone(&workspace.read(cx).accounts[0].handle);
+        let action = ActionCx {
+            account,
+            room: Some(RoomKey(1)),
+            resolution: Resolution {
+                active: true,
+                tier: ServerTier::Unstable,
+                reason: GateReason::Active(ServerTier::Unstable),
+            },
+            panel,
+        };
+        host::tell("Select a poll first".to_owned(), &action, window, cx)
+    });
+    assert!(told.is_ok(), "the workspace is the window's host");
+    assert_eq!(
+        cx.update(|_, cx| workspace.read(cx).action_answer()),
+        Some(ActionError::Refused("Select a poll first".to_owned()))
+    );
 }
 
 /// Which texts are refusals: those that start with "Refused", and the few

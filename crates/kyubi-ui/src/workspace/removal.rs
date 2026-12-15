@@ -48,6 +48,7 @@ use kyubi_matrix::account::actor::{AccountHandle, Command};
 use kyubi_matrix::account::manager::Manager;
 use kyubi_matrix::account::removal::{self, KeyLossFacts, step_name, ticket_acct};
 
+use super::status::StatusLine;
 use super::{PanelKind, Workspace};
 use crate::accounts::AccountsGlobal;
 use crate::settings::SettingsGlobal;
@@ -458,17 +459,16 @@ impl Workspace {
                 if let Some(dialog) = self.removal.dialogs.get_mut(&panel) {
                     dialog.stage = Stage::Failed(*step);
                 }
-                self.status = Some(
-                    format!(
-                        "Removal stopped at {}; the account is still listed, run it again",
-                        step_name(*step)
-                    )
-                    .into(),
-                );
+                self.status = Some(StatusLine::failed(format!(
+                    "Removal stopped at {}; the account is still listed, run it again",
+                    step_name(*step)
+                )));
             }
             RemovalNext::NotRunning | RemovalNext::Do(_) => {
                 self.removal.dialogs.remove(&panel);
-                self.status = Some("Removal stopped: the run was not the core's".into());
+                self.status = Some(StatusLine::failed(
+                    "Removal stopped: the run was not the core's",
+                ));
             }
         }
         self.data_revision += 1;
@@ -480,7 +480,9 @@ impl Workspace {
     fn removal_lost(&mut self, panel: u64, cx: &mut Context<'_, Self>) {
         self.removal.pending = self.removal.pending.saturating_sub(1);
         self.removal.dialogs.remove(&panel);
-        self.status = Some("Removal stopped: a step did not answer; restart kyubi".into());
+        self.status = Some(StatusLine::failed(
+            "Removal stopped: a step did not answer; restart kyubi",
+        ));
         self.data_revision += 1;
         cx.notify();
     }
