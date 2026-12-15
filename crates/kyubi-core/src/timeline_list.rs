@@ -31,9 +31,21 @@
 //!   first [`PAGE_THRESHOLD`], one request at a time, and never once the
 //!   start of the timeline is reached (TL-11 to TL-13).
 //!
+//! The `event_panel` module holds an event panel's own rules: [`NewerWatch`]
+//! says when it asks for newer rows (TL-20 to TL-22), and [`open_event`]
+//! what opening an event does when a panel may show it already (TL-23,
+//! TL-24).
+//!
 //! Rows are named by the shell's interned keys, never by an event ID.
 use crate::key_pool::{RowKind, selectable};
 use vstd::prelude::*;
+
+mod event_panel;
+
+pub use event_panel::{
+    EventLoad, EventOpen, EventPanel, EventTarget, NewerModel, NewerOutcome, NewerSeen, NewerWatch,
+    open_event,
+};
 
 verus! {
 

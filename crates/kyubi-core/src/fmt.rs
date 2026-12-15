@@ -3459,6 +3459,61 @@ impl fmt::Debug for crate::thread_rules::RoomBadge {
 debug_variants!(crate::thread_rules::ThreadFilter { All, Mine });
 debug_variants!(crate::thread_rules::UnreadMove { Next, Prev });
 
+impl fmt::Debug for crate::thread_rules::ThreadListFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ThreadListFacts")
+            .field("held", &self.held)
+            .field("first_page_ended", &self.first_page_ended)
+            .field("failed", &self.failed)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::thread_rules::WaitingMove {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WaitingMove")
+            .field("thread", &self.thread)
+            .field("step", &self.step)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::thread_rules::UnreadPress {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Show(place) => f.debug_tuple("Show").field(place).finish(),
+            Self::Nothing => f.write_str("Nothing"),
+            Self::Ask => f.write_str("Ask"),
+            Self::Wait => f.write_str("Wait"),
+        }
+    }
+}
+
+debug_variants!(crate::thread_rules::UnreadDrop {
+    Left,
+    NoList,
+    Failed,
+    Draft,
+    NoneUnread
+});
+
+impl fmt::Debug for crate::thread_rules::UnreadLook {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Idle => f.write_str("Idle"),
+            Self::Waits => f.write_str("Waits"),
+            Self::Show(place) => f.debug_tuple("Show").field(place).finish(),
+            Self::Dropped(reason) => f.debug_tuple("Dropped").field(reason).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::thread_rules::UnreadWait {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("UnreadWait").finish_non_exhaustive()
+    }
+}
+
 // Space hierarchy paging (SH-1 to SH-7): interned accounts, interned space
 // keys and the shell's room identities, which name nothing.
 impl fmt::Debug for crate::space::BrowserContext {
@@ -4848,5 +4903,75 @@ impl fmt::Debug for crate::timeline_list::PageOutcome {
 impl fmt::Debug for crate::timeline_list::PageWatch {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("PageWatch").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::timeline_list::NewerSeen {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NewerSeen")
+            .field("len", &self.len)
+            .field("visible_end", &self.visible_end)
+            .field("selected", &self.selected)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::timeline_list::NewerOutcome {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Loaded { reached_end } => f
+                .debug_struct("Loaded")
+                .field("reached_end", reached_end)
+                .finish(),
+            Self::Failed => f.write_str("Failed"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::timeline_list::NewerWatch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NewerWatch").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::timeline_list::EventTarget {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Pinned(key) => f.debug_tuple("Pinned").field(key).finish(),
+            Self::Thread(key) => f.debug_tuple("Thread").field(key).finish(),
+            Self::Link(number) => f.debug_tuple("Link").field(number).finish(),
+        }
+    }
+}
+
+debug_variants!(crate::timeline_list::EventLoad {
+    Asked,
+    Shown,
+    Failed
+});
+
+impl fmt::Debug for crate::timeline_list::EventPanel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EventPanel")
+            .field("account", &self.account)
+            .field("room", &self.room)
+            .field("target", &self.target)
+            .field("number", &self.number)
+            .field("load", &self.load)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::timeline_list::EventOpen {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Held { number, ask } => f
+                .debug_struct("Held")
+                .field("number", number)
+                .field("ask", ask)
+                .finish(),
+            Self::New { number } => f.debug_struct("New").field("number", number).finish(),
+            Self::Refused => f.write_str("Refused"),
+        }
     }
 }

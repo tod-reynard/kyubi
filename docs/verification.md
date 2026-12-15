@@ -129,7 +129,7 @@ attempt, successful or not, is recorded in
 | 24 | Pending invites | `kyubi-core::invite` | IV-1 to IV-10 | An invite goes out without its history share only by the user's choice for an invite that failed and was reported; nothing is sent again on its own; a failed invite keeps its room and user, and a key never names two invites ([D46](architecture.md#decision-records)) |
 | 25 | Verification actions | `kyubi-core::key_verification` | KV-1 to KV-16 | The emoji are confirmed only while they are shown; a flow that has ended on either side takes no action, and every step before that can be cancelled ([D25](architecture.md#decision-records)); one of the user's accounts asks for another's identity only for a pair listed in `accounts.cross_verify`, with a second confirmation when either is routed through Tor, and signs the other's master key only when the key its homeserver returned equals, byte for byte, the key the other account holds for itself; no account asks another of the user's accounts to verify, and a flow with one takes `Cancel` alone, also while the list of the user's accounts cannot be read (KV-13 to KV-16, specified and proved on 2026-12-12; the actor asks `request_permit`, `party` and `permits_with` since 2026-12-12, the panel not yet `allowed_with`) |
 | 26 | Poll tally | `kyubi-core::poll` | PL-1 to PL-28 | Each user counts at most once for an answer, by the latest response sent before the poll closed; a response that names an unknown answer counts for nothing; no user counts for more than `max_selections` answers; only the creator or a user who may redact ends a poll; no count exceeds the number of voters; the ballot a toggle sends names answers of the poll alone, each once and at most `max_selections`, so it is counted as sent; no vote is sent before the poll's related events are back-filled or after the back-fill failed, and a vote starts from the account's own response that is still on its way ([D67](architecture.md#decision-records)); a failed back-fill is asked for again by itself at most five times, each after a seeded wait that doubles from 30 seconds, one at a time, and otherwise only by a vote, or once for each time the account's sync comes back after it was offline, after a seeded wait ([D80](architecture.md#decision-records)); a poll is sent only with a question, 1 to 20 answers and a number of selections it can honour |
-| 27 | Thread rules | `kyubi-core::thread_rules` | TH-1 to TH-13 | A thread that is not subscribed adds nothing but its mentions to a badge and never makes its room unread without one; a thread reply never notifies against the push rules, and without a mention only in a thread `threads.notify` follows; without server subscriptions only threads the user took part in or was mentioned in count as subscribed, for the badges and the thread list alone |
+| 27 | Thread rules | `kyubi-core::thread_rules` | TH-1 to TH-17 | A thread that is not subscribed adds nothing but its mentions to a badge and never makes its room unread without one; a thread reply never notifies against the push rules, and without a mention only in a thread `threads.notify` follows; without server subscriptions only threads the user took part in or was mentioned in count as subscribed, for the badges and the thread list alone; a thread panel's move to an unread thread that waits for the room's thread list is made at most once, only while its panel has focus, shows the thread it was asked from and holds no draft, only from a list whose first page has ended, and it waits no longer than that page (TH-14 to TH-17, specified 2026-12-14, not proved) |
 | 28 | Space hierarchy paging | `kyubi-core::space` | SH-1 to SH-15 | A space's hierarchy is paged only through the space browser's own account, with a `HierarchyPermit`, so one panel never pages it through two accounts; a list is asked for a page only while it has more and none is loading; a join goes through the list that holds the room; collapsing a subspace drops exactly what is shown under it; only a row of the browser's own list is removed from its space ([D11](architecture.md#decision-records)) |
 | 29 | Registry duplicates | `kyubi-core::registry` | RG-1 to RG-12 | Of the feature modules' registrations the first of each key is kept and no two kept ones share a key; every other registration is reported with the one it lost to; a debug build refuses to start on any duplicate, and every build on two renderers for one key; a slash command is a key by its name and a default binding by its keystrokes and context ([D10](architecture.md#decision-records)) |
 | 30 | Timeline filter | `kyubi-core::timeline` | EF-1 to EF-11 | Beside what the SDK shows, a timeline admits an event exactly when an active module claims its type as an item, or it is message-like and its type is neither on the protocol deny table nor declared an aggregation by a compiled module; an inactive module claims nothing; an open timeline is built again exactly when those two terms would answer differently for some event under the new gates ([D10](architecture.md#decision-records)) |
@@ -138,7 +138,7 @@ attempt, successful or not, is recorded in
 | 33 | The idle settle rule | `kyubi-core::settle` | IS-1 to IS-6 | `kyubi-ctl` takes the app as settled only when nothing was busy and neither revision moved between two observations at least the quiet period apart, and with a clock that never goes back whenever that holds ([D25](architecture.md#decision-records)) |
 | 34 | Announcements | `kyubi-core::announce` | AN-1 to AN-10 | The live region announces new messages for the focused panel's room alone, as one announcement and at most once every two seconds; a failed send and a lost Tor connection of the focused panel's account are said at once, assertively; typing is never announced ([ui-and-keyboard.md](ui-and-keyboard.md#accessibility)); a send that fails is heard once, and a row failed already or never seen is not (AN-10, specified and proved 2026-12-14) |
 | 35 | kyubi-ctl's decisions | `kyubi-core::ctl` | CT-1 to CT-14 | A `kyubi-ctl` call takes its data root from a flag before the environment and from the environment before the scan, uses the newest instance of a root (of `--pid`'s process when one is given), and uses a scanned root only when it is the one whose instance answered, never one of several; a `wait` condition holds exactly when the app's answer says so; a snapshot blocks exactly when a panel holds a dialog open; a panel's ref finds the panel of its number, and only when the view it names is that panel's; `fixture login` finds the account an earlier login recorded exactly when the snapshot lists one of that `acct-id` that is not removed, and takes a new login as made exactly when the account at the first new place syncs (CT-13 and CT-14, specified and proved on 2026-12-12; `fixture login` asks them since 2026-12-14) ([D25](architecture.md#decision-records), [D26](architecture.md#decision-records)) |
-| 36 | Timeline list | `kyubi-core::timeline_list` | TL-1 to TL-19 | After every diff of a timeline's rows the panel's list holds the rows eyeball-im leaves in the mirror, and only the rows the diff names are measured again; the selection rests only on a row KS-35 allows, moves to the nearest such row without wrapping, stays on its row wherever a batch moves it, and gives way to the nearest row that is left when its own is gone, never to a row that is new; a paging key moves it half a page or a page of the rows on screen that it may rest on, and stops at the ends (TL-15 to TL-17, specified and proved 2026-12-12); from no selection `j` and `k` select the oldest and the newest row on screen, and a loaded page steps the watch again (TL-18 and TL-19, D82, specified and proved 2026-12-12); older rows are asked for only near the start of the list, one request at a time, and never once the start of the timeline is reached ([ui-and-keyboard.md](ui-and-keyboard.md#the-timeline)) |
+| 36 | Timeline list | `kyubi-core::timeline_list` | TL-1 to TL-25 | After every diff of a timeline's rows the panel's list holds the rows eyeball-im leaves in the mirror, and only the rows the diff names are measured again; the selection rests only on a row KS-35 allows, moves to the nearest such row without wrapping, stays on its row wherever a batch moves it, and gives way to the nearest row that is left when its own is gone, never to a row that is new; a paging key moves it half a page or a page of the rows on screen that it may rest on, and stops at the ends (TL-15 to TL-17, specified and proved 2026-12-12); from no selection `j` and `k` select the oldest and the newest row on screen, and a loaded page steps the watch again (TL-18 and TL-19, D82, specified and proved 2026-12-12); older rows are asked for only near the start of the list, one request at a time, and never once the start of the timeline is reached ([ui-and-keyboard.md](ui-and-keyboard.md#the-timeline)); an event panel asks for newer rows only near the end of its list, one request at a time, and never once the end of the timeline is reached, and an event a panel holds is shown there and asked for again only when its timeline failed, any other event getting a number no panel holds (TL-20 to TL-25, specified 2026-12-14, not proved) |
 | 37 | Theme contrast | `kyubi-core::theme` | BC-1 to BC-5 | A theme's findings are exactly the pairs the design names whose colours lack their contrast: each text token on each surface below 4.5:1, the focus ring, the border, the accent and each account colour beside each surface below 3:1, by WCAG's ratio over the sanitizer's luminance table; each once, in one order ([ui-and-keyboard.md](ui-and-keyboard.md#theme-files-and-tokens)) |
 | 38 | Member order and filter | `kyubi-core::members` | MB-1 to MB-8 | The members view lists exactly the members its filter matches, each once; creators first, then by power level and by name, members the rule does not tell apart in the order given; the rule orders every two members, the list is the only one it allows, and a filter never reorders; the selection stays on its member when the list changes, and is dropped when the member is no longer listed (MB-8, specified and proved on 2026-12-12; the view does not ask it yet) ([ui-and-keyboard.md](ui-and-keyboard.md#views), MSC4289) |
 | 39 | Custom-event edits and reaction rows | `kyubi-core::custom_event` | CE-1 to CE-13 | Only a valid edit of a custom event applies (one of the event's room, sender and type, no state event, with an `m.new_content`, not redacted, and encrypted where the event is), and of the valid ones the most recent, by timestamp and then by the larger event ID, in whatever order they arrived; a reaction row counts each user once for a key, leaves out redacted reactions and those of ignored users, and stands in the order of its earliest reactions, so a later reaction moves no group ([features-and-mscs.md](features-and-mscs.md#limits-of-the-module-path), Matrix v1.19) |
@@ -5317,7 +5317,7 @@ pub fn refresh_due(last: SyncPhase, now: SyncPhase) -> (due: bool)
     ensures due == (now is Syncing && (last is Offline || last is Error));
 
 // Which rooms are dropped once no panel shows them (`gate::rooms`, GT-14;
-// specified and frozen 2026-12-14, the body a stub).
+// specified and proved 2026-12-14).
 pub struct ShownRoom { pub account: u64, pub room: u64 }
 pub struct RoomDrop { pub room: u64, pub unwatch: bool, pub tell_hooks: bool, pub close: bool }
 pub fn rooms_dropped(account: u64, shown: &[ShownRoom], watched: &[u64], claimed: &[u64],
@@ -5429,23 +5429,25 @@ context, where the room check is not made.
   ([features-and-mscs.md](features-and-mscs.md#when-the-gate-is-re-evaluated)).
   A first start, a rejected token and a shutdown ask for nothing.
 - GT-14. A room no panel shows is dropped (added 2026-12-14; specified
-  and frozen, not proved: ledger entry "Gate evaluation (the rooms no
-  panel shows)"). `rooms_dropped` is asked for one account, with the
-  (account, room) pair of every open panel that shows a room and the
-  three lists of rooms the feature state holds for the account: the
-  rooms whose facts its actor was asked to watch, the rooms whose live
-  timeline it opened, and the rooms that have resolutions. It names
-  exactly the rooms that one of the three lists names and that no shown
-  pair of this account names, each once, in ascending order of the
-  room's number. Of each it says what the drop does: the watch of the
-  room's facts ends exactly when the room was watched, the modules'
-  `on_room_dropped` hooks hear exactly when the room had resolutions,
-  and the live timeline is closed exactly when it had been opened; one
-  of the three always holds. A room a panel of the account shows is
-  never named, a pair of another account keeps nothing, and once the
-  shell has forgotten the named rooms a second call with the same panels
-  names none. `rooms_dropped` has no precondition and never panics. The
-  rule is `spec_room_dropped` and `spec_drop_of`; it is stated again in
+  and proved that day: the ledger's two entries "Gate evaluation (the
+  rooms no panel shows)"; three clauses of the contract were restated
+  the same day, under "Three clauses of GT-14's contract restated"
+  below). `rooms_dropped` is asked for one account, with the (account,
+  room) pair of every open panel that shows a room and the three lists
+  of rooms the feature state holds for the account: the rooms whose
+  facts its actor was asked to watch, the rooms whose live timeline it
+  opened, and the rooms that have resolutions. It names exactly the
+  rooms that one of the three lists names and that no shown pair of this
+  account names, each once, in ascending order of the room's number. Of
+  each it says what the drop does: the watch of the room's facts ends
+  exactly when the room was watched, the modules' `on_room_dropped`
+  hooks hear exactly when the room had resolutions, and the live
+  timeline is closed exactly when it had been opened; one of the three
+  always holds. A room a panel of the account shows is never named, a
+  pair of another account keeps nothing, and once the shell has
+  forgotten the named rooms a second call with the same panels names
+  none. `rooms_dropped` has no precondition and never panics. The rule
+  is `spec_room_dropped` and `spec_drop_of`; it is stated again in
   `rooms_dropped`'s contract in literal terms (ascending and so once; no
   shown pair of the account names a dropped room; each of the three
   answers against its list, and one of them holds; every watched room is
@@ -5472,6 +5474,34 @@ room that had resolutions and neither of the other two was never dropped
 and its hooks never heard. Such a room exists when the actor's answer
 for a room arrives after the room's drop. GT-14 drops it at the next
 call.
+
+**Three clauses of GT-14's contract restated (2026-12-14).** The last
+three clauses of `rooms_dropped`'s contract, which say that every room a
+list names is shown by a panel of the account or has the list's part of
+its drop in the answer, were frozen over the places of each list:
+`forall|w| 0 <= w < watched@.len() ==> (exists|s| ..) || (exists|i| ..)`,
+with the room written `watched@[w]` inside the two `exists`. They stand
+now over the rooms the list names:
+`forall|room| watched@.contains(room) ==> (exists|s| ..) || (exists|i| ..)`,
+and the same for `claimed` and `resolved`. The meaning is the same: a
+list names a room exactly when the room stands at one of its places, so
+"every place of the list, of the room there" and "every room the list
+names" speak of the same rooms, and the rest of the clause was not
+touched. `lemma_gt14_by_place_gives_by_room` proves that the clause as
+it was frozen, written out, gives the clause the contract states, for
+each list and any answer. `lemma_gt14_by_room_gives_by_place` proves
+that the clause the contract states gives, at any place of a list, what
+the frozen clause said of that place; holding at every place, that is
+the frozen clause. It is stated a place at a time because of the fault
+the change removes: the frozen clause names its place only inside its
+two `exists`, so the goal to prove it holds no term for the place and no
+fact about the lists can be used on it. The proof of 2026-12-14 closed
+the three goals by one more case per list on its row 0, and so passed or
+failed by the order the solver tried things in (the *Notes* of the
+ledger entry "Gate evaluation (the rooms no panel shows), verified").
+Stated over rooms, each clause follows from one lemma of its list, and
+the three cases are gone from the body. GT-14, its specification
+functions and its other clauses did not change.
 
 Where this section and features-and-mscs.md said different things, they
 were reconciled on 2026-12-03 as follows. features-and-mscs.md gives
@@ -12022,6 +12052,53 @@ asks; and that a dropped watch's return timers are stopped or their
 reports dropped like its other timers, since the core cannot tell a
 later watch of the same poll from the one the wait was given to.
 
+**A missed cancellation has no rule (2026-12-14).** A note whose report
+was missed, the queue's broadcast having lagged, stays until an echo
+carries its transaction, and a cancelled response has no echo (Not
+proved, above). [TODO.md](../TODO.md) asks the core for the rule that
+closes this: the actor reads the room's queue again after a lag, and the
+core says what a note stands for whose transaction the queue no longer
+holds. The verus-specifier stopped on it (M6 task 19B): no design
+document says it, and each way to say it is a choice a user would see.
+What was found, for the owner's answer and the tasks after it:
+
+- A transaction that left the queue unseen was taken by the server or
+  was cancelled, and nothing the actor holds tells the two apart before
+  the echo arrives. matrix-sdk 0.20.0's `RoomSendQueue::subscribe`
+  returns the requests the queue holds now and a receiver of what
+  happens from then on (`send_queue/mod.rs` in the cargo registry, read
+  2026-12-14): a second read names what is still held, and of what left
+  it says nothing.
+- The two properties TODO.md wants pull apart on that note. Kept, a vote
+  may start from a response that was cancelled and can no longer reach
+  the server, and the ballot sent carries an answer the server never
+  had. Dropped, a vote may start from the tally without a response the
+  server took and whose echo is still to come, which is the fault D67
+  was decided against: a quick second toggle loses the first one's
+  answer.
+- D67's words are "the account's own response still in the send queue".
+  The notes reach further already: a response the server took stays
+  noted until its echo is held, which follows D67's reason and not its
+  text. Neither says what a response stands for that is known to have
+  left the queue and not known to have been sent.
+- A third rule keeps the note and refuses a vote on the poll until the
+  note is settled. That is a refusal the user sees that no document
+  describes, beside D67's refusal after a failed back-fill, and what
+  settles a cancelled response is open as well, since only an echo
+  settles a note today.
+- Nothing cancels a queued poll response today (Not proved, above), so
+  the case cannot arise in what is built, and the rule can wait for the
+  owner's answer without leaving a fault behind.
+
+No function is specified. One that only sorted the notes into those the
+queue still holds and those that left it unseen would decide nothing,
+and the shell would choose what the second kind stands for, which is the
+fault D15 names. Nothing here rests on a reading
+[Q286](open-questions.md#for-the-user) keeps open: that question is
+about the back-fill on the return of sync (PL-26 to PL-28), and the stop
+comes before any back-fill is asked. The question for the owner is in
+the specifier's report, without a Q-number.
+
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
 ### 27. Thread rules
@@ -12035,6 +12112,19 @@ and verified 2026-12-03 for milestone M6 (ledger entry "Thread rules");
 no shell code calls it yet. The fallback of TH-2 was widened to mentions
 on the owner's decision of the same day, which also confirmed TH-8 as
 written (ledger entry "Thread rules, the fallback counts mentions").
+
+A thread panel's move to an unread thread goes through the room's thread
+list, and where the list is not loaded the move waits for it
+([ui-and-keyboard.md](ui-and-keyboard.md#threadpanel)). When a press
+waits, what the wait ends on and what becomes of the move then are
+decisions over the focused panel, the thread the panel shows, how the
+list stands and whether the composer holds a draft, so they are the
+core's too (D15): TH-14 to TH-17, in the submodule `thread_rules::wait`,
+specified and frozen on 2026-12-14 for milestone M6 (ledger entry
+"Thread rules (a move that waits for the thread list)"). They are not
+proved, and no shell code calls them: `kyubi-ui` decides the wait itself
+(`ThreadsUi::unread_from`, `Workspace::carry_out_unread`) until its call
+is wired ([TODO.md](../TODO.md)).
 
 The subscription rules are MSC4306's, read on 2026-12-03 from
 [the proposal's text](https://github.com/matrix-org/matrix-spec-proposals/blob/rei/msc_thread_subscriptions/proposals/4306-thread-subscriptions.md)
@@ -12092,6 +12182,44 @@ the user in the thread at any time: a mention the user has read counts
 as much as an unread one. `ThreadNotify` is the resolved
 `threads.notify` of the room. `push_notify` and `mention` say whether
 the push rules notify for a reply and whether they highlight it.
+
+*Sketch of the waiting move (as specified 2026-12-14; the bodies of
+`pressed` and `looked` are stubs):*
+
+```rust
+pub struct ThreadListFacts { pub held: bool, pub first_page_ended: bool, pub failed: bool }
+pub struct WaitingMove { pub thread: u64, pub step: UnreadMove }
+pub enum UnreadPress { Show(usize), Nothing, Ask, Wait }
+pub enum UnreadDrop { Left, NoList, Failed, Draft, NoneUnread }
+pub enum UnreadLook { Idle, Waits, Show(usize), Dropped(UnreadDrop) }
+pub struct UnreadWait { /* private; its view is the move that waits, if one does */ }
+
+impl UnreadWait {
+    pub fn none() -> (wait: UnreadWait) ensures wait@ is None;
+    pub fn waits(&self) -> (waits: bool) ensures waits == self@ is Some;
+    pub fn pressed(&mut self, thread: u64, step: UnreadMove, list: ThreadListFacts,
+                   marks: &[ThreadMark], at: Option<usize>) -> (press: UnreadPress)
+        ensures spec_unread_press(list, marks@, at, step, press),
+                final(self)@ == spec_pressed_wait(list, thread, step);
+    pub fn looked(&mut self, focused: bool, thread: u64, list: ThreadListFacts, draft: bool,
+                  marks: &[ThreadMark], at: Option<usize>) -> (look: UnreadLook)
+        ensures spec_unread_look(old(self)@, focused, thread, list, draft, marks@, at, look),
+                final(self)@ == spec_looked_wait(old(self)@, look);
+}
+```
+
+The shell keeps one `UnreadWait` for each thread panel.
+`ThreadListFacts` says how the room's thread list stands in the shell:
+`held` from the moment the shell has asked the panel's account for the
+list until it drops it; `first_page_ended` once the actor has reported
+the end of that list's first page, loaded or not, and unset for a list
+asked for anew; `failed` while the page the list loaded last could not
+be loaded. `marks` and `at` are TH-13's inputs: the marks of the threads
+the list holds, in its order, and the place of the panel's own thread
+among them. `thread` is the shell's key of the thread the panel shows,
+`focused` whether the panel is the focused one, and `draft` whether its
+composer holds text. A thread to show is named by its place in `marks`,
+and nothing here holds a Matrix identifier.
 
 **Properties.**
 
@@ -12163,6 +12291,149 @@ the push rules notify for a reply and whether they highlight it.
   outgrown, `Next` answers the first such thread and `Prev` the last.
   Two threads are never the same number of steps away, so the nearest is
   one thread. A `Quiet` thread is never a stop (TH-5).
+- TH-14. A press (added 2026-12-14, as are TH-15 to TH-17). On
+  `threads::NextUnread` or `PrevUnread` in a thread panel, a list the
+  shell holds whose first page has ended answers at once, over the
+  threads it holds: the panel shows the nearest unread thread in the
+  key's direction (TH-13), or the shell says that no other thread is
+  unread. Where the shell holds no list of the room, the answer is to
+  ask the panel's own account for one; where it holds one whose first
+  page has not ended, the answer is to wait. In both the move pressed
+  waits in the panel, in place of any that waited before. A press
+  answered at once leaves no move waiting, so that an earlier one is not
+  made later as well. Second statements: the literal clauses of
+  `pressed`'s contract (the list is asked for exactly when none is held;
+  the move waits without asking exactly while a held list's first page
+  has not ended; the thread shown is listed, holds something unread that
+  counts and is not the panel's own; which move waits afterwards),
+  `lemma_th14_cases` and `lemma_th15_one_answer`.
+- TH-15. A look. For a panel whose move waits, the shell asks what
+  becomes of it. The move is made, to the nearest unread thread in its
+  direction (TH-13), only while the panel has focus, shows the thread
+  the move was asked from and holds no draft, and only from a list the
+  shell holds whose first page has ended and whose last page did not
+  fail. It is dropped, in this order where more than one holds: when the
+  panel has lost focus or shows another thread, since the user has moved
+  on (`Left`, and nothing is said); when the shell holds no list of the
+  room (`NoList`, and nothing is said); when the list could not be
+  loaded (`Failed`; the notice says so); when the page has ended and the
+  composer holds a draft, which the move would drop with the panel
+  (`Draft`; the notice says the panel stayed); and when the page has
+  ended and no other listed thread is unread (`NoneUnread`; the notice
+  says so). Otherwise the move goes on waiting. A look at a panel where
+  no move waits finds nothing and changes nothing. Second statements:
+  the literal clauses of `looked`'s contract (what holds of a move that
+  is made; the thread shown; each drop's conditions; `Idle` exactly when
+  no move waited), `lemma_th15_cases` and `lemma_th15_one_answer`.
+- TH-16. Once, and no longer than the first page. After any answer of a
+  look but `Waits` no move waits in the panel, so a move is made or
+  dropped once, and one press shows at most one thread. A move still
+  waits after a look only in a focused panel that shows the thread it
+  was asked from, for a held list that has not failed and whose first
+  page has not ended: the wait ends at the first look after that page
+  ends, and the core sets no timer. Second statements: the literal
+  clauses of `looked`'s contract on what waits after it,
+  `lemma_th16_a_move_is_made_at_most_once` and
+  `lemma_th16_a_move_waits_no_longer_than_the_first_page`.
+- TH-17. Determinism and totality. The four functions of `UnreadWait`
+  have no precondition and never panic. `pressed`'s answer depends only
+  on its arguments, never on the move that waited, and `looked`'s on its
+  arguments and that move.
+
+The design decides most of TH-14 to TH-16:
+[ui-and-keyboard.md](ui-and-keyboard.md#threadpanel) says that the move
+"asks for it through the panel's own account, says so, and waits", that
+it is made "once the list's first page has ended, while the panel still
+has focus and shows the thread it was asked from, and dropped otherwise:
+when the list fails to load, when the page ends with no other unread
+thread, when a later move is answered at once, or when the panel's
+composer holds a draft", and [TODO.md](../TODO.md)'s item gives the
+property: "a move is carried out at most once, only while its panel has
+focus, shows the thread it was asked from and holds no draft, and only
+from a list whose page has ended; and it waits no longer than the first
+page". Where the design is silent the specification chose a reading.
+Each is listed here for the owner; none has a Q-number, since the task
+added none, and the text of a question is in the specifier's report.
+
+1. A press while a move waits and the first page has not ended puts the
+   move pressed in the place of the one that waited, and asks for
+   nothing: the key pressed last is the one made. `kyubi-ui` does this
+   today.
+2. A press on a list whose first page has ended is answered from the
+   threads the list holds, also when its last page could not be loaded.
+   A list that failed on its first page and holds nothing so answers
+   that no other thread is unread, and the press does not ask for the
+   list again. `kyubi-ui` does this today; the design says what a failed
+   list does to a move that waits, and nothing of a press after it.
+3. "The list's first page has ended" is a fact of the list the shell
+   holds, set at the first end of a page the actor reports. `kyubi-ui`
+   reads two other things today: a press waits when the list is empty
+   and a page is loading, and a waiting move goes on waiting while any
+   page is loading. The two part ways from this reading in three
+   corners: a press between the first page's threads and its end waits
+   here and is answered at once there; a press on a list whose first
+   page ended empty, while a later page loads, is answered here ("no
+   other unread thread") and waits there; and a move whose first page
+   ended while a later page was asked for is made here and waits for
+   that page there. The reading follows the design's "once the list's
+   first page has ended" and "waits no longer than the first page".
+4. The order of TH-15's drops, and that the draft is read only once the
+   page has ended, so that a draft typed and deleted while the move
+   waits changes nothing. As `kyubi-ui` orders them today.
+5. A look that finds no list of the room drops the move and says
+   nothing. It arises when the request for the list could not be sent:
+   the press said that the list is loading, and nothing says later that
+   it is not. As `kyubi-ui` does today.
+6. A panel that loses focus drops its move at the first look, and the
+   shell is to look after every change of focus (below). So a user who
+   leaves the panel and comes back before the page ends finds the move
+   dropped. `kyubi-ui` looks only when an event of a thread arrives, so
+   there the move survives leaving and coming back between two such
+   events. The design's words are "dropped when the panel loses focus".
+7. `kyubi-ui` decides when an event arrives and makes the move after the
+   frame, where it reads focus, thread and draft a second time. The
+   specification has one decision: the shell asks `looked` at a moment
+   when it can change the layout, and carries the answer out at once.
+
+`kyubi-ui`'s code was read after the properties were written. Readings
+3, 6 and 7 are where a call of the two functions would change what kyubi
+does; in everything else the code does what TH-14 to TH-16 say.
+
+**When the shell asks (TH-14 to TH-16).** `pressed` on the key, for the
+focused thread panel, with the list as it stands then. The answer is
+carried out at once: for `Ask` the shell asks the panel's own account,
+and no other (D11), for the list and holds it from then on, its first
+page not ended. `looked` for each thread panel where `waits` says a move
+waits, after every change of the focused panel, of the thread the panel
+shows and of the room's list (held or not, a page ended, a page failed,
+its threads and their marks), at a moment when the shell can change the
+layout, with every argument as it stands at that moment. The answer is
+carried out before anything else changes, and none is kept for later.
+The core cannot see that the shell does so. Three runs, walked through
+the rule:
+
+- A list that fails. The actor reports the failed page and then the
+  page's end. A look after the first finds a held list that failed and
+  drops the move with its notice, and a look after the second finds no
+  move. Both in one batch: one look finds the failure first, by TH-15's
+  order. A list that could not be asked for is not held: the press's
+  move waits, the next look drops it without a notice (reading 5), and
+  the next press asks again.
+- A stale answer. `Show(i)` names a place in the `marks` of that call.
+  The shell reads the thread at place `i` of the list it built `marks`
+  from, in the same turn; kept for a later turn, the place may name
+  another thread. A look asked before the frame and carried out after it
+  is stale in the same way, which is why the shell asks when it can act
+  (reading 7).
+- A stale move. A move asked from one thread is dropped at the first
+  look that finds the panel showing another, and a panel that closes
+  takes its `UnreadWait` with it. A list the shell drops while a move
+  waits is no list at the next look, and the move is dropped; a list
+  asked for again starts with `first_page_ended` unset, so no move is
+  made from a page of the list before it.
+
+A look the shell leaves out is not made up for: the move waits until the
+next one, since the core sets no timer.
 
 **Not proved.** The SDK's push-rule evaluation and its unread counts,
 per thread and for the main timeline, and that the main timeline's
@@ -12183,7 +12454,20 @@ because the push rules say none and TH-9 never notifies against them.
 For TH-13: that the thread list gives `next_unread` the marks of the
 threads it shows, in the order it shows them, each from `thread_badge`,
 with the selected thread's place among them, and selects the thread at
-the index it answers.
+the index it answers. For TH-14 to TH-16 (nothing calls them yet): that
+the shell asks `pressed` and `looked` at the moments above, with the
+panel's own `UnreadWait`, and carries each answer out at once; that
+`held`, `first_page_ended` and `failed` say how the list stands, and
+that the actor reports a page's threads before it reports the page's
+end, so that a list whose first page has ended holds that page's threads
+(`kyubi-matrix`'s forwarder sends them in that order since 2026-12-13,
+and matrix-sdk-ui 0.20.0's `ThreadListService` appends a page before its
+`paginate` returns; no actor test checks the order); that `marks` and
+`at` are TH-13's inputs for the threads that list holds; that `draft`
+says whether the composer holds text at that moment; that the panel then
+shows the thread at the place answered, in its own place (LT-31); and
+that the notices say what the answers' comments say. Only the pages the
+list has loaded count, so a thread on a later page is not found.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -13369,7 +13653,7 @@ pub fn new_messages(held: Option<usize>, batch: &[DiffKind], rows: &[CarriedRow]
     -> (heard: Vec<usize>);
 
 // Which rows of a batch are sends that failed in it (`announce::failed`,
-// AN-10; specified and frozen 2026-12-14, the body a stub).
+// AN-10; specified and proved 2026-12-14).
 pub struct SendRow { pub key: u64, pub origin: RowOrigin }
 pub fn newly_failed(held: &[SendRow], carried: &[SendRow]) -> (heard: Vec<usize>);
 ```
@@ -13437,36 +13721,38 @@ private, so no caller sets the time it last spoke.
   timeline's first load, nothing of a batch that replaces the list, and
   no row added at the front or in the middle, where back-pagination puts
   older messages. `new_messages` has no precondition and never panics.
-- AN-10. Failed sends (added 2026-12-14; specified and frozen, not
-  proved: ledger entry "Announcements (failed sends)"). Which rows the
-  shell steps the announcer with as `Heard::SendFailed` is
-  `newly_failed`'s answer over one batch of changes to a room's
-  timeline: the rows the shell held of the timeline before the batch,
-  and every row the batch's diffs carry, in the batch's order, each as
-  its row key and its send state (AN-9's `RowOrigin`). A carried row is
-  heard exactly when it is a failed send, the row of the same key was
-  last seen as something else, and no earlier row of the batch was heard
-  for that key. "Last seen" is the latest row of that key the batch
-  carries before it, or, when it carries none, the rows held; a row
-  never seen was not seen as something else. So a send that fails is
-  heard, once; a row that was failed already and is drawn again is not
-  heard, however often a batch carries it; a row that arrives failed
-  without having been seen is not heard, which is what a first load and
-  a timeline built again under new keys bring; a local echo that one
-  batch brings and then fails is heard; and a failed send that is sent
-  again and fails again is heard again. The answer names the rows heard
-  by their places among the carried rows, each once, in order, and what
-  is heard at a place does not depend on what the batch carries after
-  it. `newly_failed` has no precondition and never panics. The rule is
-  `spec_newly_failed`, over `spec_fails_at` and `spec_was_unfailed`; it
-  is stated again in `newly_failed`'s contract in literal terms (only a
-  failed send is heard; no two rows heard have one key; a row heard was
-  held, or carried earlier, as something else; a row held as something
-  else is heard at the first place the batch carries it as failed; a row
-  the batch carries as something else is heard at the next place that
-  carries it as failed, when it had not failed earlier in the batch; a
-  row carried as failed at every place and held as failed, or not held,
-  is not heard), in values by `lemma_an10_cases`, and by
+- AN-10. Failed sends (added 2026-12-14; specified and proved that day:
+  the ledger's two entries "Announcements (failed sends)"; one clause of
+  the contract was restated the same day, under "AN-10's clause on a
+  local echo restated" below). Which rows the shell steps the announcer
+  with as `Heard::SendFailed` is `newly_failed`'s answer over one batch
+  of changes to a room's timeline: the rows the shell held of the
+  timeline before the batch, and every row the batch's diffs carry, in
+  the batch's order, each as its row key and its send state (AN-9's
+  `RowOrigin`). A carried row is heard exactly when it is a failed send,
+  the row of the same key was last seen as something else, and no
+  earlier row of the batch was heard for that key. "Last seen" is the
+  latest row of that key the batch carries before it, or, when it
+  carries none, the rows held; a row never seen was not seen as
+  something else. So a send that fails is heard, once; a row that was
+  failed already and is drawn again is not heard, however often a batch
+  carries it; a row that arrives failed without having been seen is not
+  heard, which is what a first load and a timeline built again under new
+  keys bring; a local echo that one batch brings and then fails is
+  heard; and a failed send that is sent again and fails again is heard
+  again. The answer names the rows heard by their places among the
+  carried rows, each once, in order, and what is heard at a place does
+  not depend on what the batch carries after it. `newly_failed` has no
+  precondition and never panics. The rule is `spec_newly_failed`, over
+  `spec_fails_at` and `spec_was_unfailed`; it is stated again in
+  `newly_failed`'s contract in literal terms (only a failed send is
+  heard; no two rows heard have one key; a row heard was held, or
+  carried earlier, as something else; a row held as something else is
+  heard at the first place the batch carries it as failed; a row the
+  batch carries earlier, and at no earlier place as failed, is heard at
+  the first place that carries it as failed; a row carried as failed at
+  every place and held as failed, or not held, is not heard), in values
+  by `lemma_an10_cases`, and by
   `lemma_an10_later_rows_change_nothing_earlier` and
   `lemma_an10_no_failure_no_announcement`.
 
@@ -13509,6 +13795,41 @@ sent again and fails again within one batch is heard once (the item's
 "once"), and a row held as failed that one batch carries as sending and
 then as failed is heard (it became failed in that batch), though it was
 failed before the batch.
+
+**AN-10's clause on a local echo restated (2026-12-14).** The clause of
+`newly_failed`'s contract for an echo the batch itself brings was frozen
+over two places: where the batch carries a failed row at `i` and, at a
+place `j` before it, a row of the same key that is no failed send, with
+no row of that key between the two and no failed row of that key before
+`j`, the row at `i` is heard. It stands now over the failed row alone:
+where the batch carries a failed row at `i`, carries a row of its key
+before `i`, and carries none of them as failed, the row at `i` is heard.
+The meaning is the same, because the two ask the same of `i`. Where the
+frozen clause's conditions hold of `i` and `j`, the batch carries the
+key before `i`, at `j`, and an earlier row of the key is the one at `j`,
+or stands before `j`, or would stand between `j` and `i`, where there is
+none: no failed send among them, which is what the clause the contract
+states asks. Where that clause's conditions hold of `i`, take for `j`
+the latest place before `i` that carries the key: no row of the key
+stands between, and the row at `j` and every row of the key before it
+are no failed sends, which is what the frozen clause asked of `i` and
+`j`. Both then say one thing, that the row at `i` is heard.
+`lemma_an10_echo_gives_the_latest_row_clause` proves that the clause the
+contract states gives the clause as it was frozen, written out, for any
+batch and answer. `lemma_an10_latest_row_clause_gives_echo` returns that
+latest place for any `i` and proves that the frozen clause's case at `i`
+and that place gives the contract's at `i`; holding at every place, that
+is the other direction. It is stated a place at a time because of the
+fault the change removes: the frozen clause was triggered on
+`heard@.contains(i)` and `carried@[j]` together, and held as a fact it
+matches every row of the batch, names further rows in its two inner
+`forall`s when a match does not hold, and matches those again without
+end. The exit of `newly_failed` hung Z3 on it on 2026-12-14, and a
+verified caller holding the contract would have met the same (the
+*Notes* of the ledger entry "Announcements (failed sends), verified").
+The clause the contract states is triggered on `heard@.contains(i)`
+alone and is the statement the proof already rested on. AN-10, its
+specification functions and its other clauses did not change.
 
 **A lost Tor connection has no rule (2026-12-14).** The announcer hears
 `Heard::TorLost` (AN-4), and nothing decides when the shell steps it
@@ -14563,6 +14884,241 @@ sent no scroll event and is read the same way, at the press. `None` is
 for a list that is not laid out, and for nothing else. The contract
 cannot say any of this: it takes the range it is given.
 
+**The event panel's newer rows, and opening an event again** (specified
+2026-12-14 by the verus-specifier under
+[D77](architecture.md#decision-records), in the frozen-spec commit
+"Freeze the spec of the event panel's newer rows and its reopening
+(TL-20 to TL-25)"; ledger entry "Timeline list (the event panel)"). Not
+proved, and no shell code calls it. An event the room's timeline has not
+loaded opens in an event panel, with the rows around it
+([D68](architecture.md#decision-records)). Two decisions about that
+panel were the shell's or nobody's, and [TODO.md](../TODO.md)'s item "An
+event that is not loaded opens in a new panel" asks the core for both.
+The panel's rows end where the context the homeserver gave ends, and
+"newer rows than the context brought are never asked for
+(`paginate_forwards`): when to ask is a decision with no core rule";
+wanted is "TL-11 to TL-13 read from the end of the list, so at most one
+request is out, none after the end is reached, and one is asked only
+near the end". And "whether a reopen asks the actor again is decided in
+the shell (`open_focused`)"; wanted is that "a target a shown panel
+holds is never asked for again unless its timeline failed, and keeps its
+number; any other gets a number no shown panel holds". Both rules are in
+the new submodule `timeline_list::event_panel`.
+
+*Sketch (as frozen; every body but `idle`'s is a stub):*
+
+```rust
+pub struct NewerSeen { pub len: usize, pub visible_end: Option<usize>,
+                       pub selected: Option<usize> }
+pub enum NewerOutcome { Loaded { reached_end: bool }, Failed }
+pub struct NewerWatch { .. }   // private: outstanding, end_reached, stale
+impl NewerWatch {
+    pub fn idle() -> (watch: NewerWatch);
+    pub fn step(&mut self, seen: NewerSeen) -> (ask: bool)
+        ensures ask == spec_newer_due(old(self)@, seen),
+                final(self)@ == spec_newer_step(old(self)@, seen);
+    pub fn answered(&mut self, outcome: NewerOutcome)
+        ensures final(self)@ == spec_newer_answered(old(self)@, outcome);
+    pub fn replaced(&mut self)
+        ensures final(self)@ == spec_newer_replaced(old(self)@);
+}
+
+pub enum EventTarget { Pinned(u64), Thread(u64), Link(u64) }
+pub enum EventLoad { Asked, Shown, Failed }
+pub struct EventPanel { pub account: u64, pub room: u64, pub target: EventTarget,
+                        pub number: u64, pub load: EventLoad }
+pub enum EventOpen { Held { number: u64, ask: bool }, New { number: u64 }, Refused }
+pub fn open_event(shown: &[EventPanel], account: u64, room: u64, target: EventTarget,
+                  fresh: u64) -> (open: EventOpen)
+    ensures spec_event_open(shown@, account, room, target, fresh, open);
+```
+
+A `NewerSeen` is what the panel shows, as a `PageSeen` is for the older
+rows: the number of rows its list holds now; the place after the last
+row on screen, as the list's latest scroll event gave it
+(`visible_range.end`), and none before the first such event and once the
+rows have changed since it; and the place of the selected row as it is
+now, which is the event's until a row is selected, as the panel passes
+it for the older rows today. The end of GPUI's range is one past the
+item its cursor stops at and can be one more than the number of rows
+(`gpui-pre` 0.3.14, `StateInner::visible_range`), so the rule takes it
+as it is and finds the last row on screen itself, as `Screen` does for
+the paging keys. A `NewerOutcome` is the actor's answer to a request for
+newer rows, with what matrix-sdk-ui's `paginate_forwards` returned
+("Returns whether we hit the end of the timeline", 0.20.0,
+`timeline/pagination.rs`, read 2026-12-14); no actor command asks for
+newer rows yet. An `EventPanel` is one event panel the shell holds
+(`kyubi-ui`'s `FocusedUi::contexts`): the account as the shell numbers
+it, the room's interned key, the event it was opened on, its number,
+which is its context's key and the number the account's actor keeps its
+timeline under, and where that timeline stands (`Loading`). An
+`EventTarget` is `kyubi-matrix`'s `FocusTarget` with its key as a
+number: two are the same event exactly when they are the same variant
+with the same number. `fresh` is the number the shell would give a new
+panel, its counter of context keys.
+
+- TL-20. The trigger for newer rows. `NewerWatch::step` answers whether
+  the event panel asks its account's actor for newer rows now. It asks
+  exactly when no request for newer rows is outstanding, the end of the
+  timeline is not reached, and the last row on screen or the selected
+  row is among the last `PAGE_THRESHOLD` (10) rows of the list: fewer
+  than ten rows stand after it. The last row on screen is the row before
+  the place the screen ends at, and the list's last row where that place
+  lies past the list. A panel that shows neither asks for nothing, and
+  neither does a screen that ends before the first row, a selected place
+  that is no row of the list, or an empty list. *Second statement:* the
+  literal clauses of `step`'s contract, written over the places and not
+  over `spec_near_end`; `lemma_tl20_cases`, thirty answers in values;
+  and `lemma_tl20_newer_rows_are_asked_near_the_end`.
+- TL-21. One request for newer rows at a time. A step that asks leaves a
+  request outstanding, and while one is outstanding no step asks,
+  whatever the panel shows. Only `answered` ends it, whatever the answer
+  says; `replaced` does not. So of any number of steps between two
+  answers at most one asks, and a failed request is asked for again only
+  by a later step that finds the panel near the end. *Second statement:*
+  the literal clauses of the three contracts on `outstanding`, and
+  `lemma_tl21_one_request_at_a_time`.
+- TL-22. The end of the timeline. Once an answer says the end is
+  reached, no step asks. `replaced`, which the shell calls when the
+  panel's rows arrive whole and when a batch held a clear or a reset,
+  forgets the end: the list then holds the rows around the panel's event
+  again. The end counts as reached only by an answer that says so to a
+  request asked for since the list was last replaced. An answer nobody
+  waits for changes nothing. *Second statement:* the literal clauses of
+  `answered` and `replaced` on `end_reached`, and
+  `lemma_tl22_nothing_is_asked_past_the_end`, which traces a request
+  through each kind of answer and through a replaced list.
+- TL-23. An event a panel holds is shown there. `open_event` answers
+  what opening an event in an event panel does. Where a panel the shell
+  holds was opened on the same event of the same room for the same
+  account, that panel is shown, under its own number, and the account's
+  actor is asked for its timeline again exactly when the timeline
+  failed: a panel that was asked for and has no answer yet, and one that
+  shows its rows, are not asked for again. So an event is asked for
+  once: opening it again right after it was opened, or right after a
+  failed panel was asked for again, asks for nothing.
+  *Second statement:* the contract's two literal clauses for `Held`,
+  written over the panels' fields; `lemma_tl23_cases`, seventeen answers
+  in values; `lemma_tl23_one_answer`; and
+  `lemma_tl23_a_second_open_asks_nothing`, relational, over the panels
+  as they stand once an answer is carried out (`spec_after_open`).
+- TL-24. Any other event gets a number no panel holds. Where no panel
+  holds the event, a new panel is opened under the fresh number and its
+  timeline is asked for, and no panel the shell holds has that number.
+  Where one has it, nothing is opened and nothing is asked for
+  (`Refused`). A panel of another account, of another room or on another
+  kind of target does not hold the event, whatever its numbers are.
+  *Second statement:* the contract's literal clauses for `New` and
+  `Refused`; `lemma_tl23_cases`; and `lemma_tl24_the_panels_stay_apart`:
+  where no two panels hold one number, or one event, none do once an
+  answer is carried out, a new panel is one more panel, and every other
+  answer leaves each panel's account, room, event and number as they
+  were.
+- TL-25. Totality and determinism. Every function of the submodule has
+  no precondition, never panics, and answers from its arguments and, for
+  the watch, its own state alone.
+
+Readings chosen on 2026-12-14 where the design does not decide, for the
+owner. None has a Q-number, since the task added none; the text of a
+question is in the specifier's report.
+
+24. The newer rows' watch is the older rows' watch read from the end,
+    reading for reading: the bound is "fewer than ten rows after it" for
+    the last row on screen and for the selected row alike (8); the core
+    keeps "a request is outstanding" (9); a failed request is asked for
+    again at the next step near the end, with no delay of the core's
+    (10); an answer to a request the list was replaced under does not
+    mark the end reached, and an answer nobody waits for is ignored
+    (11); and the rows the actor loads by itself when it opens the
+    timeline are not the watch's requests (12).
+25. No step follows an answer. For the older rows the owner decided that
+    a loaded page steps the watch again (D82, TL-19), and what that step
+    reads rests on readings 22 and 23, which
+    [Q275](open-questions.md#for-the-user) keeps open. D82 speaks of the
+    timeline's older rows, and TODO.md's item asks for TL-11 to TL-13
+    alone, so `NewerWatch::answered` returns nothing. A page of newer
+    rows whose rows arrive before its answer then asks for the next page
+    only at the next scroll event, move of the selection or batch, as
+    the older rows did before D82.
+26. "At most one request is out" is read for each direction: an event
+    panel has a `PageWatch` and a `NewerWatch`, neither reads the other,
+    and a request for older rows and one for newer rows may be
+    outstanding together. matrix-sdk 0.20.0 runs the two one after the
+    other for one event-focused cache, since each takes the cache's
+    write lock (`event_cache/caches/event_focused/mod.rs`,
+    `paginate_backwards` and `paginate_forwards`, read 2026-12-14).
+27. An empty list asks for nothing, so a panel whose timeline has not
+    arrived, or failed, sends no request for newer rows; and a selected
+    place at or past the list's length is no row.
+28. Which panel holds an event: one of the same account and room whose
+    target is the same variant with the same number. The same event
+    reached once as a pinned entry and once as a thread's root is two
+    targets and opens two panels, as `kyubi-ui` does today.
+29. A panel that was asked for and has no answer yet is not asked for
+    again. One whose request could not be sent, because the account has
+    stopped, stays "asked for", and opening its event again asks for
+    nothing until the panel is closed. As `kyubi-ui` does today; whether
+    the shell is to report such a panel as failed is not decided here,
+    since the rule reads `load` as it is given.
+30. `Refused`. The shell's counter gives no number twice, but the core
+    cannot see that, and "a number no shown panel holds" has to hold
+    whatever number is passed. So a fresh number a panel holds opens
+    nothing. `kyubi-ui` has no such check today. What the shell says
+    when it happens is not decided here.
+31. Where two panels hold one event, the first listed is shown. Carrying
+    out this rule's answers never makes two (TL-24).
+32. What a panel that is asked for again starts from: it keeps its
+    number and its place in the layout, and counts as asked for. Its two
+    watches are not made anew by the opening. When the actor's rows
+    arrive whole the shell steps `replaced` on both, as it does on the
+    older rows' today, so the start and the end are forgotten then and
+    an answer still outstanding marks neither.
+
+`kyubi-ui`'s `open_focused` was read after the properties were written.
+It does what TL-23 and TL-24 say but for reading 30's check, and it
+finds the panel that holds an event in a map, where reading 31 names the
+first listed. Nothing asks for newer rows today.
+
+Walked through, for the rule of when the shell steps. The watch: `step`
+after a scroll event, a move of the selection and a batch that changed
+the rows, and at no other time; `answered` with every request's end, a
+failure, a dropped answer and a command the actor could not take
+included; `replaced` when the rows arrive whole and for every batch
+`refills_first_screen` answers for. A failed page ends the request and
+steps nothing, so the next scroll event, move or batch asks again. A
+stale answer, to a request the list was replaced under, ends the request
+and does not mark the end. A second answer to one request finds nothing
+outstanding and changes nothing. A stale place: the screen's end is none
+once the rows have changed since its scroll event, so a place the rows
+have moved away from asks for nothing, and the selected row's place is
+read anew. For `open_event`: the shell asks whenever an event is to open
+in an event panel, with every event panel it holds at that moment and
+its counter's next number, and carries the answer out at once: the
+layout shows the panel of the answer's number, the actor is asked where
+the answer says so, the panel counts as asked for from then on, and the
+counter moves on exactly when the answer is `New`. A failed timeline is
+reported as `Failed` and the next opening asks again under the same
+number. An answer kept while a panel closes or another opens is stale:
+its number may name no panel, or its fresh number one that is taken.
+
+**Not proved (the event panel).** Nothing calls these functions yet.
+That the panel keeps one `NewerWatch` beside its `PageWatch`, and steps,
+answers and replaces it at the moments above; that it passes its list's
+length, the end of the visible range of the list's latest scroll event
+and none once the rows have changed since, and the selected row's place
+as it is; that the actor has a command for newer rows, sends one request
+for each step that asks, and reports what `paginate_forwards` returned;
+that `paginate_forwards` reports the end truthfully, and that a request
+at the end of the room's history sends nothing to the homeserver
+(matrix-sdk 0.20.0's event-focused cache answers "hit the end" without a
+request where its rows end without a gap; read, not tested). That the
+shell asks `open_event` for every event it opens in an event panel and
+for nothing else, passes every event panel it holds with its account,
+room, target, number and state as they are, and a fresh number no
+context of the workspace holds; that it numbers an account, a room and a
+target so that equal numbers are the same account, room and event; and
+that it carries the answer out as described, at once.
+
 **Not proved.** For the change of 2026-12-12: that the panel passes the
 rows on screen to `move_selection`, read from the list at the press and
 never taken from an earlier scroll event (it passes `None` today, which
@@ -15508,7 +16064,7 @@ island lands.
 | Pending invites | `kyubi-matrix` | Random runs of the four inputs against a naive model written from accounts-and-crypto.md's prose: no send without a user input, without history only after a reported failure, no key for two invites; an actor test with a share made to fail that nothing is sent until a choice, that each choice sends once, and that an unknown key and a second outcome do nothing |
 | Verification actions | `kyubi-matrix`, `kyubi-ui` (the panel) | Every pair of a request state and a SAS state against the table; an actor test that a command its step does not take reaches no SDK call, `Cancel` after a finished SAS included; the SDK's own flow driven to each state, checking that every action the table allows there is one the SDK call acts on. For KV-13 to KV-16, written by neither Verus role ([D77](architecture.md#decision-records)): `kyubi-matrix`'s `own_accounts::` tests, every account and other user of four IDs against every list of up to three and a list not read, and every step, action and party against the table, with an actor test that a request to another account of the profile is refused with no key query sent. `verify_direct_room::` (2026-12-13): a request to a user who shares no direct room makes no room and sends nothing, and one with a direct room is sent into it. Open: an actor test that a flow with such an account takes `Cancel` alone, and the wait of D47 once the core decides it ([TODO.md](../TODO.md)) |
 | Poll tally | `kyubi-feature-polls` | Random end events and responses against ruma's `compile_poll_results`, the function matrix-sdk tallies unstable polls with, leaving out timestamps of 0; the cases MSC3381 names: a changed vote, a vote withdrawn with an empty selection, a spoiled vote, a vote after the end, an end by a user who may not end the poll, a second end; for the ballot a toggle sends, random polls, counted selections and answers against a model written with sets, and against the core's own tally: every answer of the ballot, and no other, counts the voter; toggling twice gives the ballot back; the draft check on each of its bounds, and in `kyubi-matrix` an actor test that a draft the core refuses is not sent; for a vote (2026-12-06), random polls, ends, responses, queued responses and back-fill states against a model of the tally's count for one user written apart, a second toggle before the echo that keeps the first answer, and in `kyubi-matrix` actor tests that a vote after a failed back-fill sends nothing, that a second toggle starts from the response still on its way, and that it starts from the tally again once the echo is held; for the back-fill watch (2026-12-07, in `kyubi-matrix`'s `tests/poll_backfill.rs`), every run of up to six steps from ten (ends under the running number, the one before and the one after, waits for the failure count and its neighbours, a vote) and 4,000 runs of sixty steps from a fixed generator, each step against a record of the run kept apart and against PL-20, PL-21 and PL-24; five retries and then only a vote; every second of the first wait's bounds; and the runs the stepping rule was walked through; in the actor (2026-12-07, `kyubi-matrix`'s `tests/polls.rs`), a failed back-fill asked again only after the core's wait (30 to 60 seconds after the first failure, released by the test) and a vote that then goes through, a vote on a failed poll that asks again at once and the next vote that goes through, a wait of a dropped watch that asks nothing of the next watch of the same poll, and a response the room's send queue held before the actor watched it that the next vote starts from; and in `polls.rs`'s unit tests the store's notes, reports and watches in the orders the tasks can bring them: a report before its note, a cancellation before its note, an echo matched by its transaction alone, an echo before the note, the queue's held responses before later notes, the bound on reports no note matched, and a dropped watch's end, wait and events reaching nothing; for a back-fill on the return of sync (2026-12-13, `kyubi-matrix`'s `tests/poll_return.rs`, by neither Verus role, D77), `sync_returned` over every pair of sync states, the list built through a `match` with no wildcard, a failed poll asked for again once after a return, also with its five retries spent, and 4,000 runs of sixty steps of ends, failure waits, votes, returns and return waits from a fixed generator, counting the back-fills each kind asked for against the answer to Q179 written as code, failing on the frozen spec's stubs and passing on the proved bodies; the cases that rest on a reading of [Q286](open-questions.md#for-the-user) are left out, and the actor test with a mock server waits until the actor steps the watch on a return ([TODO.md](../TODO.md)) |
-| Thread rules | `kyubi-feature-threads` | Tables of subscription state, participation, mention, counts and `threads.notify` written from features-and-mscs.md's prose; random thread sets against a naive sum; a module test that no thread reply notifies when the push rules say none |
+| Thread rules | `kyubi-feature-threads` | Tables of subscription state, participation, mention, counts and `threads.notify` written from features-and-mscs.md's prose; random thread sets against a naive sum; a module test that no thread reply notifies when the push rules say none. Not built for TH-14 to TH-16 (the move that waits for the thread list, 2026-12-14): its test that does not come from the specification is an open paragraph of [TODO.md](../TODO.md)'s "Threads: the rest of the module", under `threads::NextUnread`, by neither Verus role |
 | Space hierarchy paging | `kyubi-feature-spaces` | A module test that no page of a hierarchy is requested without a permit, and that a space two accounts have joined is paged through the panel's account alone, before and after "browse as". For SH-9 to SH-13 (2026-12-06, in `kyubi-matrix`'s `tests/room_list.rs`): every state of a list's paging; every sequence of up to four rows of three rooms in three lists against a search written apart; every way to nest five expansions made one after another, for every target, against a fixed point and against the chain of each expansion's parents; the three cases of a collapse, of a removal and of an expansion. For SH-14 and SH-15 (2026-12-07, the same file): every selection over every number of rows up to eight against a count of the rows after it, and the largest numbers; `Open` and `Join` for every membership and both kinds of row against a table written from the rule's sentence |
 | Registry duplicates | `kyubi-feature-api` | Random lists of keys against a naive first-seen map; the registry test of features-and-mscs.md's "Adding a module" over the linked modules; a renderer key held twice refused under both values of `debug_build`; a slash command and a default binding registered twice, refused in a debug build and dropped in a release build, and one keystroke in two contexts kept |
 | Timeline filter | `kyubi-matrix` (the deny table), `kyubi-feature-api` | The pin test: every message-like type of ruma's enum is classified, and every name of `protocol_deny_list` is one ruma knows; tables of events (claimed, declared by an inactive module, an aggregation, denied, unknown) against the classification in features-and-mscs.md; a timeline test that an unknown message-like event reaches the fallback and a denied one makes no item; for the rebuild rule, a module whose item the fallback admits anyway against one whose state type only its claim admits, under each change of the gates |
@@ -15519,7 +16075,7 @@ island lands.
 | The composer's draft (`enter`) | `kyubi-ui` | In `composer_tests` (`sl12_`, 2026-12-13, by neither Verus role): both keys with no menu and with every menu of up to three entries and every selection, a place past the end included, against the Composer table's rows read from ui-and-keyboard.md: `secondary-enter` always sends and `enter` accepts each selected entry the menu holds. `enter` on a menu with no selected entry or with a place past its end waits on [Q271](open-questions.md#for-the-user) ([TODO.md](../TODO.md), "The composer's `enter`") |
 | Announcements | `kyubi-ui` | Random runs of steps on a clock that never goes back against a model that keeps the waiting senders as a list: what each step says, a wake time exactly while messages wait, polite announcements two seconds apart; the same run without its typing notices says the same; what waits is said at the wake time; the design's example, three messages from one sender. Not built for AN-10 (failed sends, 2026-12-14): its test that does not come from the specification is an open paragraph of [TODO.md](../TODO.md)'s "Which timeline rows are newly failed sends", by neither Verus role |
 | kyubi-ctl's decisions | `kyubi-ctl` | In `tests/decisions.rs`, each against a rule written apart from its specification: every combination of the root flags and the three states of `KYUBI_DATA_ROOT`; every list of up to four discovery files of two processes and three start times, under no `--pid`, each process's and a third's; every list of up to five scanned roots; whole strings against parts and other case for `wait text` and `gone`; the focus cases over two panels and three views; account arguments with and without `acct:`; revisions at both ends of the range; every text of up to five bytes against every pattern of up to three by a search over the text's windows; the action list; and every list of up to three nodes of six roles, under a panel and not; for CT-12 (`ct12_`), every list of up to three panels of two numbers and three views against every ref, by the standard library's search, and its tie to `wait focus`. For CT-13 and CT-14 (`ct13_`, `ct14_`, 2026-12-13, by neither Verus role, [D77](architecture.md#decision-records)): every list of up to three accounts of two `acct-id`s and three states against the recorded id, the other id and no record, and against every count from 0 to 4, by the standard library's search, from testing-and-automation.md and the comparisons `fixture login` makes today |
-| Timeline list | `kyubi-matrix` | In `tests/timeline_list.rs`: every run of up to three `VectorDiff`s, places past the end included, on lists of up to three rows, where the core's call carried out on a plain list must leave what eyeball-im's own `apply` leaves in the mirror, and the core refuses exactly the diffs `apply` panics on; the design's table row by row; the selected row's place and every move on every list of up to five rows against a rule over the places the selection may rest on; the selection after a change, for every list of up to three rows over five keys against a rule written with the standard library's searches, and through eyeball-im's diffs for the cases the panel meets; and every run of up to five events of the back-pagination watch against a history of the run kept apart from the watch. Not written for the paging keys ([TODO.md](../TODO.md), "The timeline's paging keys"): every key on every list of up to six rows, every selection and every range of rows on screen, ranges that are empty or end past the list included, against a rule that walks the rows one press of `j` or `k` at a time, by an agent that has not read `spec_page_move`; it waits on [Q272](open-questions.md#for-the-user), on whose readings every expected value rests but two: an empty list, and a list with one row the selection may rest on, that row selected. Built for the second (`tl15_to_tl17_`, 2026-12-13, by neither Verus role): every list of up to six rows with one such row, under every key and every range of rows on screen or none, where the selection stays on that row. Not written for D82 ([TODO.md](../TODO.md), "The owner's answers to Q158 and Q170"): `j` and `k` from no selection for every list of up to six rows and every range of rows on screen against the owner's sentence, and runs of the watch in which each loaded answer is followed by a step and no failed one is, by an agent that has not read `spec_first_move` or `spec_steps_again`; the tests of 2026-12-07 pass no rows on screen and so still test the rule of that date |
+| Timeline list | `kyubi-matrix` | In `tests/timeline_list.rs`: every run of up to three `VectorDiff`s, places past the end included, on lists of up to three rows, where the core's call carried out on a plain list must leave what eyeball-im's own `apply` leaves in the mirror, and the core refuses exactly the diffs `apply` panics on; the design's table row by row; the selected row's place and every move on every list of up to five rows against a rule over the places the selection may rest on; the selection after a change, for every list of up to three rows over five keys against a rule written with the standard library's searches, and through eyeball-im's diffs for the cases the panel meets; and every run of up to five events of the back-pagination watch against a history of the run kept apart from the watch. Not written for the paging keys ([TODO.md](../TODO.md), "The timeline's paging keys"): every key on every list of up to six rows, every selection and every range of rows on screen, ranges that are empty or end past the list included, against a rule that walks the rows one press of `j` or `k` at a time, by an agent that has not read `spec_page_move`; it waits on [Q272](open-questions.md#for-the-user), on whose readings every expected value rests but two: an empty list, and a list with one row the selection may rest on, that row selected. Built for the second (`tl15_to_tl17_`, 2026-12-13, by neither Verus role): every list of up to six rows with one such row, under every key and every range of rows on screen or none, where the selection stays on that row. Not written for D82 ([TODO.md](../TODO.md), "The owner's answers to Q158 and Q170"): `j` and `k` from no selection for every list of up to six rows and every range of rows on screen against the owner's sentence, and runs of the watch in which each loaded answer is followed by a step and no failed one is, by an agent that has not read `spec_first_move` or `spec_steps_again`; the tests of 2026-12-07 pass no rows on screen and so still test the rule of that date. Not built for TL-20 to TL-24 (the event panel's newer rows and its reopening, 2026-12-14): their tests that do not come from the specification are open paragraphs of [TODO.md](../TODO.md)'s "An event that is not loaded opens in a new panel", by neither Verus role |
 | Theme contrast | `kyubi-ui` | In `contrast_tests`: the answer for both needs against WCAG 2.2's formula in floating point, over every pair of 270 colours and every pair of greys, a pair within a hundredth of a ratio left open; the usual examples at 4.5:1 and 3:1; the design's sentence written as a table, which a theme of one colour fails whole, in order, for 0, 1, 8 and 11 account colours, and a theme of black on white passes; and one foreground, one surface or the hint labels' background changed, which fails exactly the table's pairs for it |
 | Member order and filter | `kyubi-ui` | In `member_order_tests`, against a rule written apart with the standard library, a stable sort by a key and a search over the name's windows: every list of up to two members of forty-eight kinds (both creator flags, four power levels, six names, one empty) and a sample of the lists of three, under six filters; that a filter keeps each member it matches once and no other, and that the list without a filter is a permutation; the rule's cases, the smallest and largest power level included; and that the list under a filter is the list without one with the dropped places taken out. For MB-8 (`mb8_`, 2026-12-13, by neither Verus role, [D77](architecture.md#decision-records)): every list of up to four keys out of three against no selection, each key and a key never listed, by the standard library's search, and the design's cases with the answer to Q250 |
 | Custom-event edits and reaction rows | `kyubi-feature-api` | In `tests/it/custom_event.rs`, against rules written apart with the standard library (for the edit, a filter and the greatest by a key of arrival, timestamp and ID bytes; for the row, a sort, a map of each user's first reaction under a key, and a grouping): every list of up to two edits of forty-eight kinds (six stamps, valid and with each condition failing alone) and a sample of the lists of three, under six kinds of event and both as its sender and as another user; each condition alone; a clear edit of an encrypted event; the timestamp and then the ID, an ID that another starts with included; a redacted edit giving way; an edit still on its way; every arrangement of a list and the list given twice, for CE-6; every list of up to two reactions of a hundred and twenty kinds and 4,000 longer ones from a fixed generator, under four kinds of event; one count for a user and key; the earliest group first; a later reaction added to every such list, for CE-9; the account's own place; and arrangements, a reversal and a doubling of the lists CE-12 speaks of (2026-12-07; nothing calls the module yet) |

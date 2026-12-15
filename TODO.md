@@ -1308,10 +1308,14 @@ What M6 built is under Done. What is left of the rules in
     Proved 2026-12-14 by the verus-prover, without a change to a
     statement (ledger entry "Gate evaluation (the rooms no panel shows),
     verified"): `rooms_dropped`'s body and the three lemmas; the gate on
-    `kyubi-core` gave 4056 verified and 0 errors. Open for the
-    specifier: the contract's three per-list clauses name their place
-    only inside `exists`, so their proof depends on the order the solver
-    tries things in (the entry's *Notes*).
+    `kyubi-core` gave 4056 verified and 0 errors. The entry's note for
+    the specifier, that the contract's three per-list clauses name their
+    place only inside `exists`, so that their proof depended on the
+    order the solver tries things in, is answered: restated 2026-12-14
+    (M6 task 19B) over the rooms each list names, shown equivalent by
+    two lemmas, and proved again without the three row-0 cases (ledger
+    entry "Gate evaluation (three clauses of GT-14's contract restated),
+    verified"; verification.md §8).
 
     Wired 2026-12-14 (M6 task 20A): `FeatureState::keep_rooms` asks
     `rooms_dropped` once for each account, with the (account index,
@@ -2266,10 +2270,14 @@ What M6 built is under Done. What is left of the rules in
       Proved 2026-12-14 by the verus-prover, without a change to a
       statement (ledger entry "Announcements (failed sends), verified"):
       `newly_failed`'s body and the three lemmas; the gate on
-      `kyubi-core` gave 4056 verified and 0 errors. Open for the
-      specifier: the contract's echo clause is a matching loop wherever
-      it stands as a fact, a verified caller's context included (the
-      entry's *Notes*).
+      `kyubi-core` gave 4056 verified and 0 errors. The entry's note
+      for the specifier, that the contract's echo clause is a matching
+      loop wherever it stands as a fact, a verified caller's context
+      included, is answered: restated 2026-12-14 (M6 task 19B) over the
+      failed row alone, triggered on `heard@.contains(i)`, and shown
+      equivalent by two lemmas (ledger entry "Announcements (AN-10's
+      clause on a local echo restated), verified"; verification.md
+      §34).
 
       Open for the shell, after that proof: `kyubi-ui`'s announcer asks
       `newly_failed` for each batch of a room timeline, before the
@@ -4702,6 +4710,71 @@ What is left:
     page is not found until `threads::LoadMore`; and a draft in the old
     thread's composer is dropped with its panel, as `threads::Close`
     drops it.
+
+    Specified 2026-12-14 by the verus-specifier and frozen, not proved
+    (M6 task 19B): `kyubi_core::thread_rules::UnreadWait`
+    ([verification.md §27](docs/verification.md#27-thread-rules), TH-14
+    to TH-17; ledger entry "Thread rules (a move that waits for the
+    thread list)"). `pressed` answers a press: the thread to show or
+    that there is none, from a list whose first page has ended, and
+    otherwise that the list is asked for or waited for, with the move
+    left waiting. `looked` answers what becomes of a waiting move: made
+    only in a focused panel that shows the thread it was asked from and
+    holds no draft, from a held list whose first page has ended and did
+    not fail; dropped for a panel the user left, a list that is gone or
+    failed, a draft, or no other unread thread; and waiting otherwise,
+    no longer than the first page. The bodies are stubs: the gate on
+    `kyubi-core` fails on `pressed`, `looked` and `lemma_th14_cases`,
+    which are the verus-prover's. Done once it is proved, asked and
+    tested.
+
+    Open for the shell, after the proof: each thread panel keeps an
+    `UnreadWait` in place of `PanelUi::unread`; a thread list keeps
+    whether its first page has ended (set at the first `Idle` the actor
+    reports, unset for a list asked for anew); the press asks `pressed`
+    in place of `unread_from`'s four answers; and `looked` is asked for
+    each panel whose move waits, after the frame, where the layout can
+    be changed, after every change of focus, of the shown thread and of
+    the list, in place of `carry_out_unread` and its second check after
+    the frame. A call builds in seven readings no document settles
+    (verification.md §27 lists them; none has a Q-number): the key
+    pressed last replaces a move that waits; a press on a list whose
+    last page failed is answered from what the list holds; "the first
+    page has ended" is a fact of the list, where the code reads an empty
+    list and a loading page; the order of the drops, with the draft read
+    only once the page has ended; a move dropped without a notice where
+    no list is held; a move dropped at the first look after its panel
+    lost focus, with a look after every change of focus; and one
+    decision at a moment when the layout can be changed. The third,
+    sixth and seventh change what kyubi does in corners: a press between
+    the first page's threads and its end waits; a press while a later
+    page loads on an empty list is answered; and a move does not survive
+    leaving its panel and coming back. What rests on no reading: that a
+    move is made at most once, only in a focused panel that shows the
+    thread it was asked from and holds no draft, only from a list whose
+    first page has ended, and that it waits no longer than that page,
+    which are the property this item asked for.
+
+    Open, by neither Verus role
+    ([D77](docs/architecture.md#decision-records)): the independent test
+    in `kyubi-ui`, its expected answers written from
+    [ui-and-keyboard.md](docs/ui-and-keyboard.md#threadpanel)'s text on
+    the two keys in a thread panel and from the property above, not from
+    `spec_unread_press` or `spec_unread_look`. Every press: a list held
+    or not, its first page ended or not, its last page failed or not,
+    both directions, over every list of up to three marks and every
+    place of the panel's own thread or none. Every look: a move waiting
+    or none, the panel focused or not, the thread the same or another,
+    the list as before, a draft or none, over the same lists, each input
+    list built through a `match` with no wildcard. And runs of presses
+    and looks over one panel that count the threads shown: at most one
+    for each press, none after the panel lost focus, none while the
+    first page has not ended, and no move left waiting once it has. Done
+    when it fails on the frozen specification's stubs, passes on the
+    proved bodies, and the row "Thread rules" of
+    [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+    says so.
+
   - Automatic receipts and typing notices. Built 2026-12-05, through the
     core's `kyubi_core::send::receipt_permit(focus, asked, kind)`
     ([verification.md §9](docs/verification.md#9-sending-account-checks),
@@ -4762,6 +4835,7 @@ What is left:
       none for a new row while the window is inactive and one on its
       activation; and the other account's own permit when its panel is
       focused. Run by CI only. Typing notices are not driven by it.
+
   - Not planned for the first release (the owner, 2026-12-06): the room
     list's badge with thread counts (TH-6, TH-7). Since 2026-12-13
     `RoomEntry` carries the room's own counts, and a room entry's label
@@ -4769,6 +4843,7 @@ What is left:
     threads is drawn only in the thread list's header, over the threads
     it has loaded, because the SDK offers no way to list a room's
     threads' counts without the thread list.
+
   - Desktop notifications for thread replies. The decision is built
     (2026-12-04): `kyubi_core::notify::decide_notification` puts an
     event the shell reports as a thread reply to `reply_notifies`, with
@@ -4777,6 +4852,7 @@ What is left:
     facts carry the thread's mode and subscription for a reply while the
     module is active, and the window's notifier asks the core (the item
     "Desktop notifications: what is left").
+
   - The "in thread" link selects its root when the root is among the
     loaded rows, and since 2026-12-07 opens a root that is not in an
     event panel ([D68](docs/architecture.md#decision-records), the item
@@ -4790,6 +4866,7 @@ What is left:
     carries the root's summary), run by CI only; the drawn part has no
     view test of its own, as the message root's has none. The poll's
     return calls stay out ([Q286](docs/open-questions.md#for-the-user)).
+
   - Room timelines open before the module's account-level resolution
     changes keep their focus; a change re-focuses only timelines opened
     after it. Q47 is answered (2026-12-14): rebuilding a room's timeline
@@ -4802,6 +4879,7 @@ What is left:
     and the panel's place after it (the verus-specifier's item "Where a
     timeline panel's list stands"), are not decided by that answer, and
     nothing is built for them.
+
   - `threads.open_in = "tab"` with `threads.tab_replaces`
     ([D60](docs/architecture.md#decision-records)). Built 2026-12-04:
     the setting is registered in `kyubi-feature-threads` (default
@@ -4826,6 +4904,7 @@ What is left:
     default). Passed in CI run 49186555229 (2026-12-14), gui-linux and
     gui-windows, before the test's later NextUnread step failed there,
     and with the whole test in CI run 49189565835 (2026-12-14).
+
   - Pooled decryption in thread timelines (D46). Built 2026-12-06 (M6
     S5c): a thread timeline's forwarder holds the account's seat in the
     key pool, as the room timeline's does: it tells the pool's asker
@@ -4882,6 +4961,7 @@ What is left:
     `composer.confirm_send`'s, so a send arriving while either waits is
     refused; and the dialog's keys are `send_as::Confirm` and
     `send_as::Cancel`, with no `pooled_row::OpenInDecrypter`.
+
   - The client's threading support follows `features.threads` and
     `threads.subscriptions` resolved for the window's profile when the
     account manager is built, while the gate reads the flag at account
@@ -4919,6 +4999,7 @@ What is left:
     not cover: that measured a timeline rebuilt within one client. What
     a client rebuild costs, and what the account's panels and actor do
     while it runs, are not settled.
+
   - MSC4308: tested since 2026-12-06 (M6 S5a). `kyubi-matrix`'s
     `threads::the_sync_asks_for_thread_subscriptions_exactly_where_they_are_on`
     (mock server) runs the room list's sliding sync, the SDK path the
@@ -4930,6 +5011,7 @@ What is left:
     `a_restored_account_builds_its_client_with_its_own_threading` sees
     an actor whose client has threading off sync without the extension,
     and the restored actor whose client has subscriptions ask for it.
+
   - `participated` comes from the root and latest reply being the user's
     own and from replies the user sent through kyubi or saw in an open
     thread timeline; the bundled `current_user_participated` is not
@@ -4995,8 +5077,10 @@ What is left:
     `shown`, its target row the pinned message, and the timeline keeps
     its selection. It passed in CI run 49109140818 (`gui-linux` and
     `gui-windows`, attempt 1) and landed as `9515d031`;
+
   - a thread whose root lies outside the loaded rows comes from a
     reply's row only;
+
   - the panel scrolls, and so pages, by the pointer only: no action or
     binding moves its rows yet (D25). Built 2026-12-13 (M6 task 11B),
     not yet run: `event::SelectNextRow`, `SelectPrevRow`,
@@ -5010,19 +5094,109 @@ What is left:
     `pagedown`), which a timeline panel lacks too until the rows on
     screen are passed ("The owner's answers to Q158 and Q170 in the core
     and the timeline");
+
   - newer rows than the context brought are never asked for
     (`paginate_forwards`): when to ask is a decision with no core rule,
     open for the verus-specifier (inputs: the rows' count, the place of
     the last row on screen and the event's, whether a request is out and
     whether the end was reached; wanted: TL-11 to TL-13 read from the
     end of the list, so at most one request is out, none after the end
-    is reached, and one is asked only near the end);
+    is reached, and one is asked only near the end).
+
+    Specified 2026-12-14 by the verus-specifier and frozen, not proved
+    (M6 task 19B): `kyubi_core::timeline_list::NewerWatch`
+    ([verification.md §36](docs/verification.md#36-timeline-list), TL-20
+    to TL-22 and TL-25; ledger entry "Timeline list (the event panel)").
+    `step` asks for a page of newer rows exactly when none is
+    outstanding, the end is not reached and the last row on screen or
+    the selected row is among the list's last ten rows; `answered` ends
+    the request and notes the end where the answer says so; `replaced`
+    forgets the end. The bodies are stubs, the verus-prover's. Done once
+    it is proved, asked and tested.
+
+    Open for the actor and the shell, after the proof: a `FocusCommand`
+    for newer rows over `Timeline::paginate_forwards`, with its answer;
+    a `NewerWatch` for each event panel beside its `PageWatch`, stepped
+    after a scroll event, a move of the selection and a batch that
+    changed the rows, with the list's length, the end of the scroll
+    event's visible range and the selected row's place; and the egress
+    inventory's note on the event panel, since the request goes to the
+    account's own homeserver as the older rows' does. A call builds in
+    four readings no document settles (verification.md §36, readings 24
+    to 27; none has a Q-number): the older rows' readings 8 to 12 read
+    from the end; no step after an answer, so a page whose rows come
+    before its answer does not ask for the next by itself, until Q275 is
+    answered for the older rows' TL-19; one request for each direction,
+    so one for older and one for newer rows may be out together; and
+    nothing asked for an empty list. What rests on no reading: at most
+    one request for newer rows is out, none after the end is reached,
+    and one is asked only near the end, which is what this bullet asked
+    for.
+
+    Open, by neither Verus role
+    ([D77](docs/architecture.md#decision-records)): the independent test
+    in `kyubi-matrix`'s `tests/timeline_list.rs`, beside the older
+    rows', written from this bullet's wanted property and TL-11 to
+    TL-13's prose by an agent that has not read `spec_newer_due`: the
+    trigger for every list of up to twelve rows, every screen end up to
+    two past the list or none, and every selected place or none, against
+    "fewer than ten rows after it" counted row by row; and every run of
+    up to five events of the watch (a look near the end or away from it,
+    an answer of each kind, a replaced list) against a history of the
+    run kept apart from the watch. Done when it fails on the frozen
+    specification's stubs, passes on the proved bodies, and the row
+    "Timeline list" of
+    [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+    says so;
+
   - whether a reopen asks the actor again is decided in the shell
     (`open_focused`): a core rule for it is open for the verus-specifier
     (inputs: the (account, room, target) and state of each event panel
     shown, and the target asked for; wanted: a target a shown panel
     holds is never asked for again unless its timeline failed, and keeps
     its number; any other gets a number no shown panel holds).
+
+    Specified 2026-12-14 by the verus-specifier and frozen, not proved
+    (M6 task 19B): `kyubi_core::timeline_list::open_event`
+    ([verification.md §36](docs/verification.md#36-timeline-list), TL-23
+    to TL-25; the same ledger entry). Given every event panel the shell
+    holds (account, room, target, number and state), the event asked for
+    and the number a new panel would get, it answers the panel that
+    holds the event, under its number, asked for again exactly when its
+    timeline failed; or a new panel under the fresh number; or nothing,
+    where a panel has that number already. The body is a stub, the
+    verus-prover's. Done once it is proved, asked and tested.
+
+    Open for the shell, after the proof: `open_focused` passes its
+    `contexts` as `EventPanel`s with `next_context`, asks `open_event`
+    in place of its own search, and carries the answer out. A call
+    changes nothing kyubi does today but the refusal of a fresh number
+    that is taken, which its counter never gives. It builds in five
+    readings no document settles (verification.md §36, readings 28 to
+    32; none has a Q-number): the same event is the same account, room
+    and target by kind and number, so a pinned entry and a thread's root
+    of one event are two; a panel asked for and not yet answered is not
+    asked for again, also one whose request could not be sent; the
+    refusal; the first listed of two panels that hold one event; and a
+    panel asked for again keeps its two watches until its rows arrive
+    whole. What rests on no reading: a target a shown panel holds is
+    never asked for again unless its timeline failed, and keeps its
+    number; any other gets a number no shown panel holds.
+
+    Open, by neither Verus role
+    ([D77](docs/architecture.md#decision-records)): the independent
+    test, in `kyubi-matrix` beside the timeline list's, written from
+    this bullet's wanted property with the standard library's `find` and
+    `any` by an agent that has not read `spec_event_open`: every list of
+    up to three panels over two accounts, two rooms, two targets of each
+    kind, three numbers and the three states, every event asked for, and
+    fresh numbers held and free, each input list built through a `match`
+    with no wildcard; and runs of two openings of one event that count
+    the requests (one, and two only across a failure). Done when it
+    fails on the frozen specification's stub, passes on the proved body,
+    and the row "Timeline list" of
+    [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+    says so.
 
   The design:
   - Actor: a `kyubi_matrix::account::focused` module that opens a
@@ -5563,7 +5737,18 @@ What is left:
         vote never starts from a response that can no longer reach the
         server, nor drops one that may still be echoed. Done when the
         core gives that rule and an actor test of a missed cancellation
-        shows the note gone;
+        shows the note gone. Not specified: the verus-specifier stopped
+        on it on 2026-12-14 (M6 task 19B). For a transaction that left
+        the queue unseen the two halves of the wanted property pull
+        apart (kept, a vote may start from a cancelled response;
+        dropped, a vote may lose a sent response whose echo is still to
+        come, D67's fault), nothing the actor holds tells the two apart
+        before the echo, and no design document chooses; a third rule,
+        refusing a vote until the note is settled, is a refusal the user
+        sees that none describes. It waits on the owner, with no
+        Q-number yet, and rests on no reading of Q286. What was found is
+        in [verification.md §26](docs/verification.md#26-poll-tally) ("A
+        missed cancellation has no rule");
       - the echo's transaction is the server's to send (verification.md
         §26, Not proved). Probed 2026-12-13 (M6 9C) with curl against
         the harness's tuwunel v2.1.0: an event sent with a transaction

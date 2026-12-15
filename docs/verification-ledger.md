@@ -25944,3 +25944,612 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `newly_failed` would hold the contract's clause as a fact in its own
   context and meet the same loop; stating it on `heard@.contains(i)`
   alone would remove it. That is the specifier's call.
+
+### 2026-12-14, Gate evaluation (three clauses of GT-14's contract restated), verified
+
+- **Component and properties**:
+  [8. Gate evaluation](verification.md#8-gate-evaluation), in
+  `kyubi-core::gate`, the submodule `gate::rooms`. This entry continues
+  ["Gate evaluation (the rooms no panel shows), verified"](#2026-12-14-gate-evaluation-the-rooms-no-panel-shows-verified)
+  of the same day, and answers the note it left for the specifier. A
+  change to a proved specification, by the verus-specifier: the last
+  three clauses of `rooms_dropped`'s contract, frozen over the places of
+  each list, are stated over the rooms each list names. GT-14, its
+  specification functions and the contract's other clauses are as they
+  were. Proved again under the changed contract: `rooms_dropped`, with
+  its exec code unchanged; proved new:
+  `lemma_gt14_by_place_gives_by_room` and
+  `lemma_gt14_by_room_gives_by_place`, which show the two forms
+  equivalent. Not proved: none. The same session restated one clause of
+  AN-10's contract; its entry follows this one and refers to it for what
+  the two share.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**:
+  - Specification change: `claude-fable-5-2`, as the verus-specifier
+    (D71), in a T3 Code child task (Claude Code harness) in a git
+    worktree of its own (M6 task 19B). The task was delegated, so the
+    agent definition's `xhigh` did not apply: the harness's
+    reasoning-effort setting was 80. No switch of model. The harness's
+    advisor tool, a reviewer model whose ID the session does not show,
+    was called once, before any change: it asked for the restatements to
+    be done first, while the gate was clean; proposed the clause over
+    the rooms a list names and, for AN-10, the form the prover's private
+    lemma already had; said that the frozen echo clause must stand in no
+    `requires` and no asserted fact; and said that a pass with the three
+    row-0 cases still in the body would show nothing, so they were to be
+    deleted first.
+  - Proof change: the same model in the same session, as the change a
+    prover would make, which the task allowed where a restatement breaks
+    a proof. It is the exit of `rooms_dropped` alone.
+- **Size**: by `git diff --numstat` against the proved commit
+  `e5efa0e4`, blank lines and comments included: 196 lines added and 103
+  removed in `gate/rooms.rs`. The contract's three clauses are 19 lines
+  where they were 18. At the exit, three `assert forall` over rooms,
+  each closed by one call of the list's private lemma
+  (`lemma_watched_one`, `lemma_claimed_one`, `lemma_resolved_one`, as
+  they were), stand where three over places and the three cases on row 0
+  stood: 55 lines where there were 120. The two new lemmas, with their
+  comments, are 157 lines. No exec line changed.
+- **Effort**: one agent session for the two restatements, from 19:17Z on
+  2026-12-14 by the worktree's first fetch. Drafted on a copy of the
+  crate with the `verus` binary run on one module (about 35 s a run),
+  each run its own log: b01 (19:30Z), the two untouched modules, 41
+  verified and 1 error, a resource limit in the loop of `newly_failed`
+  that `cargo verus` does not report (see *Notes*); b02 (19:34Z),
+  `gate::rooms` with the three clauses restated and the row-0 cases
+  deleted, 19 verified and 0 errors at the first try; b03 (19:36Z), the
+  equivalence as one lemma with `<==>` between the two written-out
+  clauses, 2 of its 3 postconditions reported failed (see *Notes*); b04
+  (19:38Z), the two one-way lemmas, 21 verified and 0 errors. In the
+  crate: c01, `cargo verus focus` on `gate::rooms` and
+  `announce::failed`, 19:41Z to 19:43Z with the build of `vstd`, 47
+  verified and 0 errors. Four throwaway callers on a second copy (b07,
+  not committed) held each restated clause as a hypothesis: a concrete
+  case was proved from it, and a goal that does not follow failed as
+  "postcondition not satisfied" within the run's 35 to 45 s, most of it
+  the crate's loading, where the frozen echo clause had hung. The gate,
+  in `just quick` (19:47Z to 20:06Z, into a new target directory):
+  `cargo verus verify -p kyubi-core` with `--no-cheating`, 4061 verified
+  and 0 errors, 4 minutes with the build; that is the 4056 of the proved
+  commit and the five new lemmas of the two entries.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: as the entries before list them. The three
+  restated clauses are three of the contract's statements of GT-14 in
+  literal terms; the two new lemmas state nothing of GT-14 but that the
+  restated and the frozen clauses say the same.
+- **Mutants**: planned, not run by the prover (D84). The plan of the
+  entry "Gate evaluation (the rooms no panel shows), not verified"
+  stands: the restated clauses hold of exactly the answers the frozen
+  ones held of, so they refuse what those refused.
+- **Second check**: none yet, as before; the item of
+  [TODO.md](../TODO.md) says what is open.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: this entry is the change of a specification, by its
+  author. What changed is three `ensures` clauses of `rooms_dropped`,
+  from `forall|w| 0 <= w < watched@.len() ==> ..` with the room written
+  `watched@[w]` to `forall|room| watched@.contains(room) ==> ..`, and
+  the same for `claimed` and `resolved`. That the meaning is the same is
+  argued in verification.md §8 ("Three clauses of GT-14's contract
+  restated") and proved by the two lemmas, of which the first holds the
+  frozen clauses written out. `git diff e5efa0e4` on the file shows
+  those three clauses, the exit's proof and the two lemmas, and nothing
+  else. Not reviewed by a person.
+- **Upgrade breakage**: none.
+- **Left unverified**: as in the entries before. Nothing calls
+  `rooms_dropped` yet.
+- **Notes**: why the equivalence is two lemmas and not one `<==>`. In
+  b03 the lemma proved each direction in a branch, with an
+  `assert forall .. by` for the clause over places that names the place
+  in its body, and ended with `<==>` between the two written-out clauses
+  as its postcondition. The postcondition failed for the direction that
+  concludes the clause over places: at the exit that clause is a goal
+  again, the solver denies it at a place of its own choosing, and the
+  `forall` the branch proved, the same text, has no term for that place
+  to be used at. That is the fault the prover reported, met in the
+  smallest setting, and it is why `lemma_gt14_by_room_gives_by_place`
+  takes the place as a parameter. The run named two of the three
+  postconditions and said that not all errors may have been reported, so
+  the third was not shown to pass. A proof that named some row of
+  `shown` would have closed the three goals by the order of
+  instantiation, as the proved body's row-0 cases did; it was not
+  written.
+
+### 2026-12-14, Announcements (AN-10's clause on a local echo restated), verified
+
+- **Component and properties**:
+  [34. Announcements](verification.md#34-announcements), in
+  `kyubi-core::announce`, the submodule `announce::failed`. This entry
+  continues
+  ["Announcements (failed sends), verified"](#2026-12-14-announcements-failed-sends-verified)
+  of the same day, and answers the note it left for the specifier. A
+  change to a proved specification, by the verus-specifier: the clause
+  of `newly_failed`'s contract on a local echo, frozen over a failed row
+  and the latest earlier row of its key, is stated over the failed row
+  alone. AN-10, its specification functions and the contract's other
+  clauses are as they were. Proved again under the changed contract:
+  `newly_failed`, with its body unchanged, exec and proof; proved new:
+  `lemma_an10_echo_gives_the_latest_row_clause` and
+  `lemma_an10_latest_row_clause_gives_echo`, which show the two forms
+  equivalent, over the private `lemma_latest_before`. Not proved: none.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: as in the entry
+  ["Gate evaluation (three clauses of GT-14's contract restated), verified"](#2026-12-14-gate-evaluation-three-clauses-of-gt-14s-contract-restated-verified).
+- **Model and effort**: as in that entry, in the same session: the
+  specification change and the three lemmas by `claude-fable-5-2` as the
+  verus-specifier, effort setting 80.
+- **Size**: by `git diff --numstat` against the proved commit
+  `e5efa0e4`: 97 lines added and 10 removed in `announce/failed.rs`. The
+  contract's clause and its comment are 12 lines as before, 10 of them
+  changed, and the three lemmas, with their comments, are 87 lines. No
+  line of `newly_failed`'s body changed: its exit already called the
+  private `lemma_heard_echo_flat`, whose conclusion is the restated
+  clause word for word.
+- **Effort**: in the session of the entry before. One run on the copy,
+  b05 (19:40Z): `announce::failed` with the clause restated and the
+  three lemmas, 25 verified and 1 error, the error the loop's resource
+  limit of b01, which is not in the crate's own run; the three lemmas
+  and the exit of `newly_failed` passed at the first try. In the crate,
+  c01 and the gate, as in the entry before.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: as the entries before list them. The restated
+  clause is one of the contract's statements of AN-10 in literal terms;
+  the two new lemmas state nothing of AN-10 but that the restated and
+  the frozen clause say the same.
+- **Mutants**: planned, not run by the prover (D84). The plan of the
+  entry "Announcements (failed sends), not verified" stands: the
+  restated clause holds of exactly the answers the frozen one held of.
+- **Second check**: none yet, as before; the item of
+  [TODO.md](../TODO.md) says what is open.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: this entry is the change of a specification, by its
+  author. What changed is one `ensures` clause of `newly_failed`: from
+  `forall|i, j|`, triggered on `heard@.contains(i)` and `carried@[j]`
+  together, with two inner `forall|k|` over the rows between `j` and `i`
+  and before `j`, to `forall|i|`, triggered on `heard@.contains(i)`
+  alone, with one `exists|j|` and one `forall|j|` over the rows of the
+  key before `i`. That the meaning is the same is argued in
+  verification.md §34 ("AN-10's clause on a local echo restated") and
+  proved by the two lemmas: the first concludes the frozen clause,
+  written out, from the restated one, and its body is empty; the second
+  returns, for any place, the place at which the frozen clause's case
+  gives the restated clause's. The frozen clause stands in no `requires`
+  and in no asserted fact. `git diff e5efa0e4` on the file shows that
+  clause and the three lemmas, and nothing else. Not reviewed by a
+  person.
+- **Upgrade breakage**: none.
+- **Left unverified**: as in the entries before. The announcer does not
+  call `newly_failed` yet.
+- **Notes**: two things were left as they were, and are the prover's.
+  The exit of `newly_failed` still calls `lemma_seen_rows`, which with
+  the private `spec_seen` holds up another clause of the contract, the
+  one on a row held as something else; the restatement did not need it
+  and did not touch it. And the `verus` binary run by hand on a copy of
+  the crate reports that the `while` loop of `newly_failed` exceeds the
+  resource limit, on the proved commit's sources as on these (b01, b05),
+  where `cargo verus` passes it every time it was run (the prover's r15
+  and gate, c01 and the gate here). The two were run with different
+  module flags (`--verify-module` by hand, `--verify-only-module`
+  through `cargo verus focus`) and the cause was not looked for. If the
+  loop's proof is close to its limit, a change to the module may tip it
+  in the gate.
+
+### 2026-12-14, Poll tally (a missed cancellation), not verified
+
+- **Component and properties**:
+  [26. Poll tally](verification.md#26-poll-tally), in
+  `kyubi-core::poll`. Attempted: the rule [TODO.md](../TODO.md)'s polls
+  item asks for, what a noted response stands for whose transaction left
+  the room's send queue while the actor missed the queue's report. Not
+  specified: the verus-specifier stopped before writing a property. No
+  code, no specification function and no PL number was added, and PL-1
+  to PL-28 are as they were.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0; matrix-sdk 0.20.0 for
+  what was read of the send queue.
+- **Model and effort**: `claude-fable-5-2`, as the verus-specifier
+  (D71), in the session of the entry
+  ["Gate evaluation (three clauses of GT-14's contract restated), verified"](#2026-12-14-gate-evaluation-three-clauses-of-gt-14s-contract-restated-verified)
+  (M6 task 19B, effort setting 80). The advisor tool was not called
+  again for this item; that entry says what its one call asked for.
+- **Size**: none. Documentation alone: a paragraph of verification.md
+  §26 and a note in TODO.md's item.
+- **Effort**: reading, in that session; no run of Verus. Read: TODO.md's
+  item, D67, Q286, §26's "Not proved", the actor's notes in
+  `kyubi-matrix`, and `send_queue/mod.rs` of matrix-sdk 0.20.0 in the
+  cargo registry.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: none; nothing is stated.
+- **Mutants**: none planned; there is no rule to change.
+- **Second check**: none.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: none to review. Why no specification was written is
+  in verification.md §26 ("A missed cancellation has no rule"): the two
+  halves of the property TODO.md wants cannot both hold of a note whose
+  transaction left the queue unseen, since nothing the actor holds tells
+  a response the server took from a cancelled one before the echo; D67
+  speaks of a response "still in the send queue" and does not choose;
+  and the third rule, refusing a vote until the note is settled, is a
+  refusal the user sees that no document describes.
+- **Upgrade breakage**: none.
+- **Left unverified**: the whole rule, which waits on the owner. Nothing
+  in kyubi cancels a queued poll response today, so the case cannot
+  arise in what is built.
+- **Notes**: the task held Q286 open and asked for what rests on no
+  reading of it. Q286 is about the back-fill on the return of sync
+  (PL-26 to PL-28); the stop rests on no reading of it, and on no other
+  open question. A function that only sorted the notes into those still
+  queued and those that left unseen was considered and not written: it
+  would decide nothing, and the shell would choose what the second kind
+  stands for (D15). The text of a question for the owner is in the
+  specifier's report, not in open-questions.md: the task added no
+  Q-number.
+
+### 2026-12-14, Thread rules (a move that waits for the thread list), not verified
+
+- **Component and properties**:
+  [27. Thread rules](verification.md#27-thread-rules), in
+  `kyubi-core::thread_rules`, the new submodule `thread_rules::wait`.
+  Attempted: TH-14 (what a press of `threads::NextUnread` or
+  `PrevUnread` in a thread panel answers, and which move it leaves
+  waiting), TH-15 (what becomes of a waiting move at a look), TH-16 (a
+  move is made or dropped once, and waits no longer than the list's
+  first page) and TH-17 (totality). Specified and frozen; not proved.
+  The change is additive: `ThreadListFacts`, `WaitingMove`,
+  `UnreadPress`, `UnreadDrop`, `UnreadLook`, `UnreadWait` with `none`,
+  `waits`, `pressed` and `looked`, five specification functions
+  (`spec_list_answers`, `spec_unread_press`, `spec_pressed_wait`,
+  `spec_unread_look`, `spec_looked_wait`) and five lemmas are new, and
+  TH-1 to TH-13 keep their statements and their proofs. TH-14 and TH-15
+  name TH-13's `spec_nearest_unread` and `spec_unread_target` and do not
+  restate them.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-fable-5-2`, as the verus-specifier
+  (D71), in the session of the entry
+  ["Gate evaluation (three clauses of GT-14's contract restated), verified"](#2026-12-14-gate-evaluation-three-clauses-of-gt-14s-contract-restated-verified)
+  (M6 task 19B, a delegated T3 Code child task; the harness's
+  reasoning-effort setting was 80, not the agent definition's `xhigh`).
+  No switch of model. The advisor tool was not called again before this
+  entry was written; that entry says what its one call asked for.
+- **Size**: 85 spec lines, 341 proof lines and 74 exec lines in
+  `thread_rules/wait.rs`, counted by a script over the formatted source
+  as the lines that are neither blank nor comments: a line is spec
+  inside a `spec fn`, proof inside a `proof fn` or in the contract of an
+  exec function, and exec otherwise (the script is not committed). The
+  proof lines are the clauses of `none`, `waits`, `pressed` and `looked`
+  and the five lemmas' statements, whose bodies are empty. By
+  `git diff --numstat`, 55 lines added to `fmt.rs` (six `Debug` impls)
+  and 8 to `thread_rules.rs` (the module, its re-export and four lines
+  of its documentation).
+- **Effort**: in the session of the entry named above. Drafted on a copy
+  of the crate with the `verus` binary run on the one module: e01
+  (19:59Z), 11 verified and 3 errors, which are the two stubs and
+  `lemma_th14_cases`; e02 (20:00Z), that lemma alone with
+  `--expand-errors`, which marked every one of its conjuncts as proved
+  and the conjunction as failed, so its cases hold and its proof is a
+  matter of splitting it. In the crate: `cargo verus focus` on
+  `thread_rules::wait`, 20:17Z to 20:19Z, 11 verified and 3 errors, the
+  same three; the erasure build of `kyubi-core` with warnings denied,
+  20:19Z to 20:20Z, passed. `just fmt`, 20:23Z to 20:26Z. `just quick`
+  twice: 20:26Z to 20:27Z, stopped by clippy (*Notes*), and 20:28Z to
+  20:37Z, up to the gate on the frozen specification; the stages it
+  chose and did not reach, apiece in the same target directory, 20:37Z
+  to 20:39Z (*Notes*).
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: TH-14 is defined by `spec_unread_press` and
+  `spec_pressed_wait`, which the first two clauses of `pressed`'s
+  contract name. It is stated again in that contract in literal terms
+  (the list is asked for exactly when none is held; the move waits
+  without asking exactly while a held list's first page has not ended; a
+  thread shown is a listed thread whose mark is `Unread` or `Mention`
+  and is not the panel's own; a press that waits leaves its own move
+  waiting, and one answered at once leaves none), by `lemma_th14_cases`
+  (twenty answers in values over a list of three threads, an empty one
+  and one with no unread thread) and by `lemma_th15_one_answer` (two
+  answers the rule allows for one press are one). TH-15 is defined by
+  `spec_unread_look`, and stated again in `looked`'s contract in literal
+  terms (a move is made only in a focused panel without a draft, from a
+  held list whose first page has ended and did not fail, and only when
+  the panel shows the thread the move was asked from; the thread shown,
+  as for a press; a panel that lost focus or shows another thread drops
+  its move whatever the list says; what holds of each of the three drops
+  that say something; `Idle` exactly when no move waited), by
+  `lemma_th15_cases` (thirty answers in values) and by
+  `lemma_th15_one_answer`. TH-16 is defined by `spec_looked_wait` and
+  `spec_pressed_wait`, and stated again in `looked`'s contract (what
+  holds while a move still waits; no move waits after any other answer;
+  none once the first page has ended), by
+  `lemma_th16_a_move_is_made_at_most_once`, relational (a second look
+  after any answer but `Waits`, and a look after a press answered at
+  once, find no move), and by
+  `lemma_th16_a_move_waits_no_longer_than_the_first_page`.
+- **Mutants**: planned by the specifier, for the independent mutation
+  pass (D84); the specifier ran none but the first of each function,
+  which is its stub. Slips, each a change to a body once it is written:
+  (1) `pressed` answers `Nothing` and leaves what waited, which is the
+  body as it stands; (2) `looked` answers `Idle` and leaves what waited,
+  the body as it stands; (3) `pressed` keeps an earlier waiting move
+  when it answers at once; (4) `pressed` answers `Ask` for a held list
+  whose first page has not ended; (5) `pressed` stores the direction
+  reversed; (6) `looked` answers `Show` and leaves the move waiting; (7)
+  `looked` passes the key's direction and not the waiting move's to
+  TH-13; (8) `looked` tests `failed` after `first_page_ended`; (9)
+  `looked` compares the thread with `!=` turned to `==`; (10) `looked`
+  answers `Waits` with no move waiting. Misreadings, each applied to the
+  specification functions and the body together: (11) a press waits only
+  while the list holds no thread and a page is loading (the built code's
+  test), which `lemma_th14_cases`' press on a loading list that holds
+  threads and the literal clause for `Wait` must reject; (12) a press on
+  a held list whose last page failed asks again, which the literal
+  clause for `Ask` and the last case of `lemma_th14_cases` must reject;
+  (13) a move goes on waiting while its panel is out of focus and is
+  made when focus comes back, which the literal clause for a panel that
+  lost focus, `lemma_th15_cases` and the first clause of
+  `lemma_th16_a_move_waits_no_longer_than_the_first_page` must reject;
+  (14) a draft is read before the page has ended, so a move is dropped
+  while the list still loads, which the cases of a draft on a loading
+  list and the literal clause for `Draft` must reject; (15) a list that
+  failed drops the move only once its page has ended, which the case
+  `failing` must reject; (16) a move that finds no other unread thread
+  goes on waiting for a later page, which the clause "none once the
+  first page has ended" and the second lemma of TH-16 must reject; (17)
+  a look that finds no list goes on waiting, which the same lemma's
+  second clause and the case of no list must reject; (18) a press
+  answered at once while a move waits makes both, which the literal
+  clause "a press answered at once leaves none" and the second clause of
+  `lemma_th16_a_move_is_made_at_most_once` must reject; (19) the move is
+  made from the thread the panel shows now and not the one it was asked
+  from, which the literal clause on `asked.thread` and the case of
+  thread 8 must reject; (20) with a draft and no other unread thread the
+  answer is `NoneUnread`, which the case of a draft on the quiet list
+  must reject.
+- **Second check**: none yet for TH-14 to TH-16. The row "Thread rules"
+  of verification.md's *Property tests in the shell* says so, and the
+  test that does not come from this specification is an open paragraph
+  of [TODO.md](../TODO.md)'s "Threads: the rest of the module", for
+  neither Verus role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: not reviewed by a person. Component 27 is not on the
+  high-stakes list. The properties were written from
+  ui-and-keyboard.md's text on the two keys in a thread panel and from
+  the property TODO.md's item asks for, which verification.md quotes;
+  `kyubi-ui`'s `ThreadsUi::unread_from`, the press's arm of
+  `host_request` and `Workspace::carry_out_unread` were read after that,
+  with the list's forwarder in `kyubi-matrix` (`ForwardList::page`: a
+  page's threads, then `Failed` where it failed, then the `Idle` that
+  ends it). Seven readings are the specification's and are listed in
+  verification.md for the owner, without a Q-number; three of them
+  differ from what the code does. Walked through the rule for when the
+  shell asks: a list that fails, an answer kept for a later turn, and a
+  move left over from another thread or another list. The stubs fail
+  their contracts: `pressed` on five clauses, `looked` on six. No shell
+  code calls the functions; the caller is `kyubi-ui`'s thread panel,
+  after the proof.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the bodies of `pressed` and `looked` and the
+  proof of `lemma_th14_cases`, the verus-prover's (the other four lemmas
+  are accepted by Verus as committed, with empty bodies); and the
+  shell's part: the calls, the list's `first_page_ended`, the look after
+  every change at a moment when the layout can be changed. All open in
+  [TODO.md](../TODO.md).
+- **Notes**: the frozen-spec commit fails `just verify` on purpose. The
+  gate on `kyubi-core` gives 4072 verified and 3 errors: `pressed`,
+  `looked` and `lemma_th14_cases`. Before it in that run of
+  `just quick`, `just fast` and clippy on the root workspace with
+  warnings denied passed (no warning in its log); after it, apiece, the
+  gates of `kyubi-settings` and `kyubi-media` (each prints 0 verified, 0
+  errors) and the erasure build of `kyubi-core` with warnings denied
+  passed; `tor/` and `kyubi-socks` were skipped, as nothing changed
+  reads them. The first run of `just quick` stopped in clippy:
+  `unused_self` on the two stubs, which read their arguments and no
+  field of the watch. They now read `self.waiting` as well, as the stubs
+  of earlier frozen specifications read a field, and no contract
+  changed. ui-and-keyboard.md is unchanged: it changes with the window's
+  call. The text of a question for the owner on the seven readings is in
+  the specifier's report, not in open-questions.md: the task added no
+  Q-number.
+
+### 2026-12-14, Timeline list (the event panel), not verified
+
+- **Component and properties**:
+  [36. Timeline list](verification.md#36-timeline-list), in
+  `kyubi-core::timeline_list`, the new submodule
+  `timeline_list::event_panel`. Attempted: TL-20 (when an event panel
+  asks for newer rows), TL-21 (one such request at a time), TL-22 (none
+  once the end of the timeline is reached), TL-23 (an event a panel
+  holds is shown there, and asked for again only when its timeline
+  failed), TL-24 (any other event gets a number no panel holds) and
+  TL-25 (totality). Specified and frozen; not proved. The change is
+  additive: `NewerSeen`, `NewerOutcome`, `NewerModel`, `NewerWatch` with
+  `idle`, `step`, `answered` and `replaced`, `EventTarget`, `EventLoad`,
+  `EventPanel`, `EventOpen`, `open_event`, ten specification functions
+  (`spec_among_last`, `spec_screen_at_end`, `spec_near_end`,
+  `spec_newer_due`, `spec_newer_step`, `spec_newer_answered`,
+  `spec_newer_replaced`, `spec_holds_target`, `spec_event_open`,
+  `spec_after_open`) and eight lemmas are new, and TL-1 to TL-19 keep
+  their statements and their proofs. The module reads `PAGE_THRESHOLD`
+  and nothing else of its parent.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0; `gpui-pre` 0.3.14 and
+  matrix-sdk and matrix-sdk-ui 0.20.0 for what was read of the inputs.
+- **Model and effort**: `claude-fable-5-2`, as the verus-specifier
+  (D71), in the session of the entry
+  ["Gate evaluation (three clauses of GT-14's contract restated), verified"](#2026-12-14-gate-evaluation-three-clauses-of-gt-14s-contract-restated-verified)
+  (M6 task 19B, a delegated T3 Code child task; the harness's
+  reasoning-effort setting was 80, not the agent definition's `xhigh`).
+  No switch of model. The advisor tool was not called again before this
+  entry was written; that entry says what its one call asked for.
+- **Size**: 130 spec lines, 370 proof lines and 92 exec lines in
+  `timeline_list/event_panel.rs`, counted as in the entry "Thread rules
+  (a move that waits for the thread list)". The proof lines are the
+  clauses of `idle`, `step`, `answered`, `replaced` and `open_event` and
+  the eight lemmas' statements, whose bodies are empty. By
+  `git diff --numstat`, 70 lines added to `fmt.rs` (seven `Debug` impls)
+  and 12 to `timeline_list.rs` (the module, its re-export and five lines
+  of its documentation).
+- **Effort**: in the session of the entry named above. Drafted on a copy
+  of the crate with the `verus` binary run on the one module: at 20:04Z,
+  14 verified and 5 errors, which are the four stubs and
+  `lemma_tl23_a_second_open_asks_nothing`; at 20:07Z, a throwaway proof
+  of that lemma on a second copy, not committed, which Verus accepted,
+  so the lemma holds and its proof is the prover's to write. The trigger
+  was then changed to take the end of the list's visible range in place
+  of the last row's place (*Notes*), and the revised module was checked
+  in the crate, not on the copy again. In the crate: `cargo verus focus`
+  on the module, 20:43:39Z to 20:45:27Z, 14 verified and 5 errors, the
+  same five, and the erasure build after it, to 20:45:55Z, which failed
+  on two warnings (*Notes*); after their fix the focused run again,
+  20:48:01Z to 20:49:33Z, with the same counts, and the erasure build,
+  to 20:49:56Z, which passed. `just fmt`, 20:51:24Z to 20:53:41Z.
+  `just quick`, 20:53:43Z to 21:00:38Z, up to the gate on the frozen
+  specification (*Notes*); the stages it chose and did not reach, apiece
+  in the same target directory, 21:00:39Z to 21:01:59Z (*Notes*).
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: TL-20 is defined by `spec_newer_due` (over
+  `spec_near_end`, `spec_screen_at_end` and `spec_among_last`) and
+  `spec_newer_step`, which the first two clauses of `step`'s contract
+  name. It is stated again in that contract over the places (a step asks
+  only where the screen ends at a place after the first row, in a list
+  that is not empty and has fewer than ten rows from that place's row
+  on, or where the selected place is a row with fewer than ten rows
+  after it; never once the end is reached), by `lemma_tl20_cases`
+  (thirty answers in values, on lists of 30, 0, 5, 10 and 11 rows) and
+  by `lemma_tl20_newer_rows_are_asked_near_the_end`, which writes the
+  bound as `len < end + 10` where the specification function has
+  `end >= len || len - end < PAGE_THRESHOLD`. TL-21 is in the three
+  contracts' clauses on `outstanding` and in
+  `lemma_tl21_one_request_at_a_time`, relational (of two steps with no
+  answer between them at most one asks, also across a replaced list; a
+  failed request may be asked for again). TL-22 is defined by
+  `spec_newer_answered` and `spec_newer_replaced`, stated again in the
+  clauses of `answered` and `replaced` on `end_reached`, and in
+  `lemma_tl22_nothing_is_asked_past_the_end`, which traces one request
+  through each kind of answer and through a replaced list. TL-23 and
+  TL-24 are defined by `spec_event_open`, which `open_event`'s first
+  clause names, and stated again in its literal clauses (`Held` exactly
+  when a panel has the account, the room and the target; its number and
+  `ask` read from such a panel; `New` under the fresh number, which no
+  panel has; `Refused` only where one has it), by `lemma_tl23_cases`
+  (seventeen answers in values, sixteen over three panels and one over
+  none), `lemma_tl23_one_answer`,
+  `lemma_tl23_a_second_open_asks_nothing` (relational, over
+  `spec_after_open`) and `lemma_tl24_the_panels_stay_apart`.
+- **Mutants**: planned by the specifier, for the independent mutation
+  pass (D84); the specifier ran none but the first of each function,
+  which is its stub. Slips, each a change to a body once it is written:
+  (1) `step` answers `false` and leaves the watch, the body as it
+  stands; (2) `answered` notes nothing, as it stands; (3) `replaced`
+  notes nothing, as it stands; (4) `open_event` answers `Refused`, as it
+  stands; (5) `step` compares with `<` where `<=` is meant, so the tenth
+  row from the end does not ask; (6) `step` reads the screen's end as
+  the last row's place, off by one; (7) `step` leaves `stale` set when
+  it asks; (8) `answered` marks the end reached on a stale answer; (9)
+  `answered` clears `end_reached` on a failed answer; (10) `replaced`
+  clears `outstanding`; (11) `open_event` answers the last panel that
+  holds the event, not the first; (12) `open_event` sets `ask` for a
+  panel that is `Asked`; (13) `open_event` compares the target's number
+  and not its variant; (14) `open_event` does not compare the account.
+  Misreadings, each applied to the specification functions and the body
+  together: (15) "near the end" counts from the first row on screen, as
+  the older rows' trigger does, which `lemma_tl20_cases`' screens and
+  the literal clause over `end` must reject; (16) a screen that ends
+  past the list shows no row, which the cases of ends 31 and 45 must
+  reject; (17) an empty list asks, to load a timeline that has not
+  arrived, which the three cases of an empty list and the last clause of
+  `lemma_tl20_newer_rows_are_asked_near_the_end` must reject; (18) the
+  ten rows are counted as "ten or fewer after it", which the cases of
+  ends 20 and 21 and of lists of 10 and 11 rows must reject; (19) a
+  request for older rows that is outstanding holds back one for newer
+  rows, which cannot be written without `PageWatch`'s state, which the
+  contract does not take; (20) a failed request is asked for again by
+  its own answer, which `answered`'s lack of a result and the last
+  clause of `lemma_tl21_one_request_at_a_time` (the later step asks)
+  must reject; (21) an answer that says the end is reached counts
+  although the list was replaced under it, which the fourth and fifth
+  conjuncts of the last clause of
+  `lemma_tl22_nothing_is_asked_past_the_end` must reject; (22) a panel
+  that failed is given a new number, which the case of number 11 and
+  `Held`'s literal clause must reject; (23) a panel that is `Asked` is
+  asked for again, which the case of number 12 and
+  `lemma_tl23_a_second_open_asks_nothing` must reject; (24) a panel of
+  another account that shows the same room and target holds the event,
+  which the cases of account 2 must reject; (25) a pinned entry and a
+  thread of one number are one event, which the case of `Link(5)` and of
+  the thread must reject; (26) a fresh number a panel holds is used all
+  the same, which the case of fresh number 11 and
+  `lemma_tl24_the_panels_stay_apart` must reject; (27) a held event is
+  refused when the fresh number is taken, which the case of the pinned
+  entry with fresh number 11 must reject.
+- **Second check**: none yet for TL-20 to TL-24. The row "Timeline list"
+  of verification.md's *Property tests in the shell* says so, and the
+  tests that do not come from this specification are open paragraphs of
+  [TODO.md](../TODO.md)'s "An event that is not loaded opens in a new
+  panel", for neither Verus role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: not reviewed by a person. Component 36 is not on the
+  high-stakes list. The properties were written from the two bullets of
+  TODO.md's item, which verification.md quotes, from TL-11 to TL-13 and
+  their readings, and from D68; `kyubi-ui`'s `open_focused`, its
+  `FocusedUi::apply` and its stepping of the older rows' watch were read
+  after that. Inputs read at the pinned versions: `gpui-pre` 0.3.14's
+  `StateInner::visible_range` (the range's end is one past the item its
+  cursor stops at), matrix-sdk-ui 0.20.0's `Timeline::paginate_forwards`
+  and matrix-sdk 0.20.0's event-focused cache (both directions take its
+  write lock; no gap at its end answers "hit the end" without a
+  request). Nine readings are the specification's and are listed in
+  verification.md (24 to 32) for the owner, without a Q-number. Walked
+  through the rule for when the shell steps: a failed page, a stale
+  answer, a second answer, a stale place, a failed timeline and an
+  answer kept across another opening. The stubs fail their contracts. No
+  shell code calls the functions, and no actor command asks for newer
+  rows; the callers are `kyubi-ui`'s event panel and `kyubi-matrix`'s
+  focused timeline, after the proof.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the bodies of `step`, `answered`, `replaced` and
+  `open_event` and the proof of `lemma_tl23_a_second_open_asks_nothing`,
+  the verus-prover's (the other seven lemmas are accepted by Verus as
+  committed, with empty bodies); and the shell's and the actor's part.
+  All open in [TODO.md](../TODO.md).
+- **Notes**: the frozen-spec commit fails `just verify` on purpose. The
+  gate on `kyubi-core` gives 4086 verified and 8 errors: the five of
+  this entry and the three the commit before left in
+  `thread_rules/wait.rs`. Before it in that run of `just quick`,
+  `just fast` and clippy on the root workspace with warnings denied
+  passed; after it, apiece, the gates of `kyubi-settings` and
+  `kyubi-media` (each prints 0 verified, 0 errors) and the erasure build
+  of `kyubi-core` with warnings denied passed; `tor/` and `kyubi-socks`
+  were skipped, as nothing changed reads them. The first erasure build
+  failed on two warnings that the build with Verus does not give: the
+  import of `PAGE_THRESHOLD`, which only specification code reads while
+  `step` has no body, and the field `stale`, which no stub read. The
+  import is now under `cfg(verus_only)`, the documentation links the
+  constant through `super::` so that rustdoc resolves it without the
+  import, and `answered`'s stub reads the field. The prover drops the
+  `cfg` once `step`'s body reads the constant. The trigger's input
+  changed once before the freeze. As first drafted the watch took the
+  place of the last row on screen, which the shell would have worked out
+  from GPUI's range; that range's end can be one more than the number of
+  rows, so a shell that subtracted one would have passed a place that is
+  no row for a list shorter than its panel. The watch now takes the
+  range's end as GPUI gives it and finds the row itself, as `Screen`
+  does. TL-19's rule, a step after a loaded page, is not taken over: it
+  rests on readings Q275 keeps open. ui-and-keyboard.md is unchanged:
+  its sentence "Newer rows than the context brought are not asked for:
+  the core has no rule for when" changes with the panel's call. The text
+  of a question for the owner on the nine readings is in the specifier's
+  report, not in open-questions.md: the task added no Q-number.

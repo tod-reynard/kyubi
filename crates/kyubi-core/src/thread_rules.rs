@@ -23,9 +23,17 @@
 //!   say so and, besides, it mentions the user or the resolved
 //!   `threads.notify` follows the thread.
 //!
+//! [`UnreadWait`], in the `wait` module, says what becomes of a thread
+//! panel's move to an unread thread that waits for the room's thread list
+//! (TH-14 to TH-17).
+//!
 //! Counts are numbers and the rest are flags: nothing here holds a Matrix
 //! identifier.
 use vstd::prelude::*;
+
+mod wait;
+
+pub use wait::{ThreadListFacts, UnreadDrop, UnreadLook, UnreadPress, UnreadWait, WaitingMove};
 
 verus! {
 
