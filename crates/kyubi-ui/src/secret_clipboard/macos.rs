@@ -57,6 +57,18 @@ pub(super) fn copy(text: &str) -> Result<u64, ClipboardError> {
     count(&pasteboard)
 }
 
+/// The plain copy: the text alone, with no marker.
+pub(super) fn copy_unmarked(text: &str) -> Result<(), ClipboardError> {
+    let pasteboard = NSPasteboard::generalPasteboard();
+    pasteboard.clearContents();
+    let data = NSData::with_bytes(text.as_bytes());
+    if pasteboard.setData_forType(Some(&data), &NSString::from_str(TEXT)) {
+        Ok(())
+    } else {
+        Err(ClipboardError::Os)
+    }
+}
+
 pub(super) fn clear_if_current(sequence: u64) -> Result<bool, ClipboardError> {
     let pasteboard = NSPasteboard::generalPasteboard();
     // Unlike the Windows clipboard, the pasteboard cannot be held while the

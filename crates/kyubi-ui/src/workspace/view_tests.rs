@@ -1706,6 +1706,10 @@ mod members;
 /// The link opener's tests (`view_tests/links.rs`).
 mod links;
 
+/// What the status line says of a copy that was made, refused or never
+/// answered for (`view_tests/copies.rs`).
+mod copies;
+
 /// A row's rich text: the background parse and the spoilers
 /// (`view_tests/rich.rs`).
 mod rich;

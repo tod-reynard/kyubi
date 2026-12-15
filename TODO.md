@@ -748,13 +748,19 @@ What M6 built is under Done. What is left of the rules in
       ([privacy-and-security.md, Clipboard](docs/privacy-and-security.md#clipboard)).
       The setting is registered (room scope, safe end `true`,
       2026-12-12) and read by nothing: `row_actions.rs`'s copy of a
-      message's source goes through GPUI's clipboard unmarked, and the
-      setting's description says it is not applied yet. Done when a copy
-      of message text resolves the setting in its room's context and,
-      when it is `true`, places the platform marking of the Clipboard
-      table (on every platform where "Secret copies on macOS and Linux"
-      has built it), a view test shows both values, and the
-      description's "not applied yet" sentence is gone.
+      message's source copies it unmarked, and the setting's description
+      says it is not applied yet. Done when a copy of message text
+      resolves the setting in its room's context and, when it is `true`,
+      places the platform marking of the Clipboard table (on every
+      platform where "Secret copies on macOS and Linux" has built it), a
+      view test shows both values, and the description's "not applied
+      yet" sentence is gone. Held 2026-12-15 (M6 task 25B): a marked
+      copy is refused where marking is not possible (a Wayland
+      compositor without a data-control protocol, which GNOME's is
+      inferred to be, or no display), and no document says whether a
+      message's copy is then refused too or made unmarked; nor which of
+      the three plain copies (source, permalink, link) are message text.
+      Both are the owner's to say.
 
 - [ ] A copy that failed is reported as made. `timeline::CopySource`
       (`workspace/source.rs`), `timeline::CopyPermalink` and the copy of
@@ -781,7 +787,14 @@ What M6 built is under Done. What is left of the rules in
       shows the success, and a live session on Windows with the
       clipboard held open by a window of another process says the copy
       was not made (a process that opens it without a window did not
-      make GPUI's copy fail, 2026-12-15).
+      make GPUI's copy fail, 2026-12-15). Built 2026-12-15 (M6 task
+      25B), without the item above, which is held: `kyubi_ui::clipboard`
+      answers whether the copy was made, what each platform can tell is
+      in
+      [privacy-and-security.md, Clipboard](docs/privacy-and-security.md#clipboard)
+      (on Wayland nothing, and the status line then claims nothing), and
+      `view_tests::copies` shows the three answers for each of the three
+      copies. A refused copy is not tried again. Left: the live session.
 
 - [ ] Masked inputs for login and the account manager. Password,
       passphrase and recovery-key fields are masked and publish no value

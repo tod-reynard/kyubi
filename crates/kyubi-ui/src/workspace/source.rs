@@ -34,14 +34,15 @@ use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, ClipboardItem, Context, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, Role, ScrollHandle, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div, point, px,
+    AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, point,
+    px,
 };
 use kyubi_core::layout::{AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelRole};
 use kyubi_matrix::account::rows::{RoomKey, RowKey, RowSource, Shield, TimelineRow};
 
 use super::{PanelKind, Workspace};
+use crate::clipboard;
 use crate::snapshot::ModelSnap;
 
 /// The source panel's view name, in snapshots and accessibility IDs.
@@ -337,8 +338,10 @@ impl Workspace {
             self.refuse("Refused: no source to copy", cx);
             return;
         };
-        cx.write_to_clipboard(ClipboardItem::new_string(source_text(&source)));
-        self.status = Some("Source copied".into());
+        self.status = Some(clipboard::message(
+            "Source",
+            clipboard::copy(&source_text(&source), cx),
+        ));
         cx.notify();
     }
 

@@ -1838,7 +1838,9 @@ which the panel's account writes through the core's `of_event` and
 `format_matrix_to` (ID-13, ID-14) from the room ID, the event ID and the
 SDK's `Room::route` servers, read from the store alone, each identifier
 read first by the core's parser. The status line says "Permalink copied"
-and never shows the link. `y` (copy the plain text) is not built.
+only when the clipboard took it
+([privacy-and-security.md](privacy-and-security.md#clipboard)), and
+never shows the link. `y` (copy the plain text) is not built.
 `link::OpenUri` (an argument, no binding; `kyubi-ctl do`) opens a
 `matrix:` URI given as text in the focused timeline's account, read with
 the core's `MatrixUri::parse` and sent as a link in a message is, never

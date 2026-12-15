@@ -157,6 +157,14 @@ fn readback_macos() {
     assert_eq!(text(), "");
     assert_eq!(types().trim(), "", "types left after the clear");
 
+    // The plain copy carries the text and none of the markers.
+    super::copy_unmarked(OTHER).expect("the plain text copied");
+    assert_eq!(text(), OTHER);
+    assert!(
+        !types().contains("org.nspasteboard"),
+        "a plain copy is marked"
+    );
+
     let copy = clipboard.copy(SECRET).expect("the secret copied again");
     copy_with("pbcopy", &[], OTHER);
     assert_eq!(clipboard.clear_if_current(copy), Ok(false));
