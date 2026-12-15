@@ -460,6 +460,29 @@ impl fmt::Debug for crate::dirs::RevealPermit {
 }
 
 // The idle settle rule (IS-1 to IS-6): times, a counter and two revisions.
+// What a `do` answers (AG-9 to AG-12): a kind, a flag and an answer, which
+// hold no text.
+debug_variants!(crate::action_answer::TextKind {
+    Said,
+    Refused,
+    Failed
+});
+
+impl fmt::Debug for crate::action_answer::StatusMark {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StatusMark")
+            .field("kind", &self.kind)
+            .field("earlier", &self.earlier)
+            .finish()
+    }
+}
+
+debug_variants!(crate::action_answer::DoAnswer {
+    Dispatched,
+    Refused,
+    Failed
+});
+
 impl fmt::Debug for crate::settle::Observation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Observation")

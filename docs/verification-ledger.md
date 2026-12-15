@@ -30813,3 +30813,251 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   place of each list is enough, and what each list does not contain and
   that no panel is shown need no step. No gap in the specification was
   noticed while proving.
+
+### 2026-12-15, Data root and the automation gate (what a `do` answers), not verified
+
+- **Component and properties**:
+  [19. Data root and the automation gate](verification.md#19-data-root-and-the-automation-gate),
+  the new module `kyubi-core::action_answer`. Specified by the
+  verus-specifier and frozen: AG-9 (a text is new until a `do` passes
+  it), AG-10 (what a `do` answers), AG-11 (an action that moved the edit
+  revision, a reading kept apart as a function of its own) and AG-12
+  (totality). Four exec functions, `StatusMark::new`,
+  `StatusMark::before_do`, `do_answer` and `after_edits`, with stub
+  bodies; four specification functions; five lemmas. Not proved, and
+  left failing for the verus-prover: the four bodies. The five lemmas
+  are accepted with empty bodies. This is the first of the two choices
+  of [TODO.md](../TODO.md)'s item from M6 task 25B. Two parts of the
+  item got no core function and so no entry: which text is of which kind
+  (section 19, "Not proved for what a `do` answers") and what the
+  logging layer does by a field's name (section 6); both are listed
+  under "Left in the shell without a class" in verification.md's
+  "Exception classes", proposed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2` as the verus-specifier, in a
+  delegated T3 Code task (Claude Code harness) in a git worktree of its
+  own, at the harness's reasoning-effort setting of 80; the brief asked
+  for the specifier's role and named no effort. No switch of model. The
+  harness's advisor tool, a reviewer model whose ID the session does not
+  show, was called twice before this commit. The first call, after the
+  reading and before any statement was written, said: leave the test for
+  a text's first word out of the core, since no document states it as
+  the rule; choose on purpose whether the mark is the core's or the
+  shell's (it is the core's, so that "never an earlier action's text" is
+  a lemma); give the endpoint's comparison of revisions an argument and
+  a clause of its own; say when the shell asks and walk the runs; fold
+  the functions into an existing component, with no new prefix; and
+  write no entry for the part that is not specified. The second call,
+  with the module written, the documents drafted and eighteen mutants
+  run on a copy, asked for no change to a contract. It asked for two
+  checks before the freeze, both made: that no shell code reads the kind
+  or the flag back (none does outside `status.rs`'s two functions, so
+  the mark has no exec accessor), and what moves the revision (an edit
+  that succeeds and a focus move, so the documents and the comments now
+  say "the edit revision" and not "a count of edits"). It also asked
+  that the gate's count be taken from `just quick` on the final tree and
+  not from the first hand-run stage, which had overlapped `just fmt`;
+  that step 1 of "When the endpoint asks" name the outermost update; and
+  that the two choices left in the shell be said plainly to fall in no
+  exception class. All of it was taken up.
+
+- **Size**: by `git diff --numstat` against the commit before it and
+  `wc -l`: `action_answer.rs` is new, 309 lines, of which 128 are
+  comments, 20 blank and 161 code; `fmt.rs` 23 lines added (the three
+  `Debug` impls, outside `verus!` as D30 has them); `lib.rs` 4 added and
+  1 removed (the module line and its sentence). Of the code lines, 61
+  are the five lemmas' statements, and the four stub bodies are 7 lines.
+  No exec line of a rule is written, so there is no ratio to give. The
+  documents are not counted.
+
+- **Effort**: one session, 2026-12-15, from about 12:58Z; times are the
+  clock's and the logs'. Reading until about 13:10Z: the brief, the
+  memory notes, the specifier's instructions, the Verus skill and its
+  companion, sections 6, 19 and 35 and the placement rules of
+  verification.md, the two `do` rows, the shell's `status.rs`, the
+  endpoint's handler and the commit that built them, and `logs.rs`; the
+  advisor's first call there. The module was written by 13:14Z. Runs of
+  the `verus` binary on a copy of the module alone, outside the tree,
+  one at a time: at 13:14Z the file as first written, 8 verified and 4
+  errors, the four stubs' postconditions, so the statements are well
+  formed and no stub meets its contract; from 13:28:03Z to 13:28:57Z
+  nineteen runs, the copy with the four bodies written out (12 verified
+  and 0 errors, so the statements hold together) and eighteen mutants of
+  it (*Mutants*). In the tree, apiece and by hand in the worktree's
+  `target/quick`, which was built from nothing since the main checkout
+  held no directory to seed it from: the plain build of `kyubi-core`
+  with warnings denied, 13:16:45Z to 13:17:35Z, passed; the gate on
+  `kyubi-core`, 13:17:57Z to 13:23:12Z, 4167 verified and 4 errors (this
+  run overlapped a `just fmt` that changed no Rust file, and is not the
+  count reported); clippy on the root workspace, to 13:29:06Z, failed on
+  one lint, `return_self_not_must_use` on `before_do`, which got
+  `#[must_use]` as `SessionFetch::answered` has it; the gates on
+  `kyubi-settings` and `kyubi-media`, to 13:34:01Z, each 0 verified and
+  0 errors; and clippy again with the lint answered, 13:35:23Z to
+  13:42:34Z, passed, most of it the first check build of the root
+  workspace's dependencies. The commit before this one (the logging
+  layer's record, documents alone) ran `just fmt` and `just fast`. For
+  this commit: `just fmt`, 13:39:59Z to 13:42:23Z, reflowed the
+  documents and changed no Rust file. `just quick`, 13:42:49Z to
+  13:47:08Z: `just fast` passed; clippy on the root workspace with
+  warnings denied passed, with `kyubi-core` and each crate that depends
+  on it checked again; and the gate on `kyubi-core` gave 4167 verified
+  and 4 errors, where the ledger's last entry gives 4159 and 0 for the
+  tree before this session (not run again here). The four errors are the
+  postconditions of the four stubs, all in `action_answer.rs`, of which
+  the gate prints two refused clauses apiece; the eight more verified
+  are the five lemmas and three items more that Verus counts in the
+  module, the twelve items of the run on the copy. The stages
+  `just quick` chose and did not reach, apiece in the same directory,
+  13:47:25Z to 13:49:47Z: the gates on `kyubi-settings` and
+  `kyubi-media` passed, each with 0 verified and 0 errors, and the plain
+  build of `kyubi-core` with warnings denied passed. `just fast` again
+  on the documents before the commit. Nothing was run beyond that: no
+  test, no rustdoc and no end-to-end job, so the module's documentation
+  links are unchecked until CI. The session pushed nothing.
+
+- **Exec bugs a failed proof exposed**: none. No exec line of a rule is
+  written and no proof was tried.
+
+- **Second statements**: each rule is stated by its specification
+  function, named in the first clause of a contract, and again:
+  - AG-9: by the clauses of `new` (`mark.text_kind() == kind`,
+    `!mark.is_earlier()`) and of `before_do`
+    (`passed.text_kind() == self.text_kind()`, `passed.is_earlier()`);
+    by `lemma_ag9_an_earlier_text_never_answers`, for every mark: a
+    passed mark is earlier, keeps its kind, is unchanged by a second
+    pass and answers `Dispatched`; and by
+    `lemma_ag9_a_text_set_again_answers_again`, for every kind: a new
+    mark is not earlier, has its kind, answers by its kind alone, and
+    answers otherwise once passed exactly when its kind is not `Said`.
+  - AG-10: by five clauses of `do_answer`: `Refused` exactly when there
+    is a mark that is not earlier and of the kind `Refused`; `Failed`
+    likewise; an earlier mark, a mark of the kind `Said` and no mark
+    each give `Dispatched`. And by `lemma_ag10_cases`, in values: a new
+    mark of each kind, a passed mark of each kind and no mark.
+  - AG-11: by two clauses of `after_edits` (equal revisions keep the
+    answer, unequal ones give `Dispatched`); by `lemma_ag11_cases`, ten
+    cases in numbers, among them a failure dropped, a revision that went
+    down, and AG-10's answer for a new refusal carried through with the
+    revision where it was and moved; and by
+    `lemma_ag11_an_edit_only_takes_an_answer_away`, a relation: the
+    result is the answer given or `Dispatched`, `Dispatched` stays, and
+    equal revisions change nothing.
+  - AG-12: none. It is what a function without `requires` that Verus
+    accepts gives.
+
+- **Mutants**: planned by the specifier for the independent mutation
+  pass (D84), which runs them against the gate once the bodies are
+  proved. The specifier ran all eighteen once, on a copy of the module
+  outside the tree whose four bodies it wrote itself, with the `verus`
+  binary and `--multiple-errors 20`; the copy and its bodies are in no
+  commit, and such a run is no verdict of the gate. A misreading changes
+  a specification function and its body alike, so the contract's first
+  clause still holds and only a second statement can refuse it. Each was
+  refused, by the clauses named:
+  - (1) AG-9, misreading: a `do` toggles the mark, so a second `do`
+    makes the text new. Refused by `passed.is_earlier()` and by three
+    clauses of `lemma_ag9_an_earlier_text_never_answers`.
+  - (2) AG-9, misreading: a text that only says something is never new.
+    Refused by `!mark.is_earlier()` and by the lemma's
+    `!spec_new(kind).is_earlier()`.
+  - (3) AG-9, misreading: a passed text is of the kind `Said`. Refused
+    by `passed.text_kind() == self.text_kind()` and by the same clause
+    of the lemma.
+  - (4) AG-10, misreading: any text the action left is a refusal, which
+    is what the endpoint answered before M6 task 25B. Refused by the two
+    "exactly when" clauses and the clause for `Said`, by two cases of
+    `lemma_ag10_cases` and four clauses of
+    `lemma_ag9_a_text_set_again_answers_again`.
+  - (5) AG-10, misreading: the answer goes by the kind alone, earlier or
+    not. Refused by the two "exactly when" clauses and the clause for an
+    earlier mark, by the cases of a passed refusal and a passed failure,
+    and by both lemmas of AG-9.
+  - (6) AG-10, misreading: a failure is answered as a refusal. Refused
+    by the two "exactly when" clauses, the case of a new failure, and
+    two clauses of the second lemma of AG-9.
+  - (7) AG-10, misreading: an earlier failure still answers and only a
+    refusal grows old. Refused by the "exactly when" clause for
+    `Failed`, the clause for an earlier mark, the case of a passed
+    failure, and both lemmas of AG-9.
+  - (8) AG-10, misreading: a refusal answers `Failed` and a failure
+    `Refused`. Refused by the two "exactly when" clauses, two cases of
+    `lemma_ag10_cases`, two clauses of the second lemma of AG-9, and a
+    case of `lemma_ag11_cases`.
+  - (9) AG-10, misreading: only a refusal makes the request an error.
+    Refused by the "exactly when" clause for `Failed`, the case of a new
+    failure, and three clauses of the second lemma of AG-9.
+  - (10) AG-11, misreading: a moved revision drops a refusal and keeps a
+    failure. Refused by the clause for unequal revisions and the case
+    `(Failed, 4, 5)`.
+  - (11) AG-11, misreading: the answer stands only when the revision
+    moved. Refused by both clauses, eight cases and the relation.
+  - (12) AG-11, misreading: only a revision that grew has moved. Refused
+    by the clause for unequal revisions and the case `(Refused, 5, 4)`,
+    and by nothing else: that case is there for it.
+  - (13) AG-11, misreading: the answer stands whatever the revisions.
+    Refused by the clause for unequal revisions and four cases.
+  - Slips, a body alone, each refused by the contract's first clause and
+    by a literal clause beside it: (14) `new` gives `Said` whatever the
+    kind; (15) `before_do` returns the mark as it was, the frozen stub;
+    (16) `do_answer` goes by the kind alone; (17) `after_edits` compares
+    with `<`; (18) `after_edits` returns the answer unchanged.
+  - Planned and not run: the frozen stubs of `new`, `do_answer` and
+    `after_edits`, which the gate refuses in this commit; `new` with
+    `Refused` and `Failed` swapped; and `before_do` that makes every
+    kind `Said` in the body alone.
+
+- **Second check**: none yet. The row "What a `do` answers (AG-9 to
+  AG-12)" of verification.md's *Property tests in the shell* says what
+  it is to be, and the item of [TODO.md](../TODO.md) keeps it open, by
+  neither Verus role (D77). The view tests of `kyubi-ui` and the
+  endpoint's `do_tests` check the shell's own code, which decides until
+  it calls these functions.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none. Nothing in `trusted.rs`.
+
+- **Spec review**: by the model that wrote it, and by the advisor's two
+  calls. The shell's code (`status.rs` and the endpoint's handler) was
+  read before the properties were written, for the placement decision
+  the brief asked for first; the properties were then written from the
+  two `do` rows of testing-and-automation.md and kyubi-ctl.md, dated
+  2026-12-15, and each difference from the code or silence of the
+  documents is listed as a reading in section 19. Component 19 is on the
+  high-stakes list, and the owner has not read the top-level statements;
+  the session's report quotes the four `ensures`. Not reviewed by a
+  person.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: for the verus-prover, on this frozen spec: the
+  bodies of the four functions. For the shell, afterwards: the calls, at
+  the moments "When the endpoint asks" gives, and the view tests of the
+  runs walked there. Left in the shell with a recorded reason and no
+  exception class: which text is of which kind. Not proved: that GPUI
+  has run the action when the dispatching update returns, and the rest
+  of section 19's "Not proved for what a `do` answers".
+
+- **Notes**:
+  - Three readings wait for the owner and have no Q-number: the session
+    was told to propose the question and not to file it. They are in
+    section 19 and in the TODO item: that an action which moved the
+    revision answers `dispatched` (AG-11); that of two texts one action
+    puts the last decides (AG-10); and, in the shell's own code, that a
+    bare string is a refusal by its first word. A shell that calls
+    `do_answer` and not `after_edits` builds in the second alone.
+  - The mark is `Copy` and holds no text. Nothing in a type keeps the
+    shell from putting back a copy of a mark it made earlier, or from
+    making a new mark for a text it did not put; both are in "Not
+    proved".
+  - The module answers nothing for `keys` and `type`: the endpoint
+    answers a refusal or a failure for `do` alone, and the documents ask
+    for no more.

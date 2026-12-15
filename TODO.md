@@ -774,14 +774,70 @@ What M6 built is under Done. What is left of the rules in
       is dropped, the test that pins the dropped names holds it and
       feeds the layer the SDK's shape.
 
-- [ ] Two choices over plain data that the shell makes, for the
-      verus-specifier (D15; 2026-12-15, M6 task 25B). Which status texts
-      are a refusal, a failure or neither, and which of them answers a
-      `do` (`workspace/status.rs`, `Workspace::action_answer`, and the
-      revision check in `kyubi-automation`); and that the log layer
-      learns a server name from a record's `homeserver_url` field
-      (`kyubi`'s `logs.rs`). Done when each has a core function the
-      shell calls, or a recorded reason under one of D15's exceptions.
+- [ ] What a `do` answers, for the verus-prover and then a shell task:
+      the first of two choices over plain data that the shell makes
+      (D15; found 2026-12-15, M6 task 25B). The two were: which status
+      texts are a refusal, a failure or neither, and which of them
+      answers a `do` (`workspace/status.rs`, `Workspace::action_answer`,
+      and the revision check in `kyubi-automation`); and that the log
+      layer learns a server name from a record's `homeserver_url` field
+      (`kyubi`'s `logs.rs`); each to get a core function the shell
+      calls, or a recorded reason under one of D15's exceptions. The
+      second has its recorded reason (2026-12-15, M6 task 26S;
+      [verification.md §6](docs/verification.md#6-log-redactor), "What
+      the logging layer does by a field's name"): it is one comparison
+      of a field's name with a name the design writes out, the URL is
+      split under EX-5, what is done with the host is LR-8's, and a
+      contract over the dropped names would answer
+      [Q329](docs/open-questions.md#for-the-user). The first was split
+      the same day (M6 task 26S). Which text is of which kind stays with
+      the place that puts it, with a recorded reason
+      ([verification.md §19](docs/verification.md#19-data-root-and-the-automation-gate),
+      "Not proved for what a `do` answers"): the one test there is, that
+      a bare string starts with `Refused`, is a comparison with a
+      literal which no design document states as the rule. Whether the
+      text in the status line is the dispatched action's, and what the
+      `do` then answers, is specified by the verus-specifier and frozen,
+      not proved: `kyubi_core::action_answer`, with `StatusMark::new`,
+      `StatusMark::before_do`, `do_answer` and `after_edits` (AG-9 to
+      AG-12 in the same section; ledger entry "Data root and the
+      automation gate (what a `do` answers)"). The gate on `kyubi-core`
+      gives 4,167 verified and 4 errors, the four stubs. For the
+      verus-prover, without changing a statement: the bodies of the four
+      functions; the five lemmas pass with empty bodies and stay as they
+      are. Open for the shell, after that proof: `StatusLine` keeps a
+      `StatusMark` beside its text in place of its kind and its
+      `earlier` flag, and makes it with `StatusMark::new` in every
+      constructor, with the kind that constructor states;
+      `Workspace::before_action` asks `before_do`;
+      `Workspace::action_answer` asks `do_answer`; and the endpoint's
+      handler asks `after_edits` in place of its own comparison of
+      revisions, all at the moments the section's "When the endpoint
+      asks" gives, with a view test of each run walked there. Readings a
+      shell call builds in, not confirmed by the owner, with no Q-number
+      yet (the two questions below are the owner's to file): by calling
+      `after_edits`, that an action which made an edit or moved the
+      focus answers `dispatched` whatever text it left, a failure as
+      much as a refusal, which is what the endpoint does today; by
+      calling `do_answer`, that of two texts one action puts the last
+      decides; and, in the shell's own code, that a bare string is a
+      refusal by its first word, so that "Join failed" or "The file
+      could not be read" is neither a refusal nor a failure. What rests
+      on none: an earlier action's text never answers, a text that
+      reports a success never answers, and the same refusal put twice
+      answers twice (AG-9 and AG-10). The two questions: when an action
+      makes an edit that succeeds, or moves the focus, and also leaves a
+      refusal or a failure in the status line, does `do` answer
+      `dispatched`, as now, or the refusal or failure; and is a status
+      text a refusal because it starts with `Refused`, or because the
+      place that puts it says so, and is a text that says an action did
+      nothing, or failed, without that word an error for a `do`? Open
+      besides: a test that does not come from the specification, by
+      neither Verus role ([D77](docs/architecture.md#decision-records)),
+      as the row "What a `do` answers" of verification.md's "Property
+      tests in the shell" describes it. Done when the four functions are
+      proved, the shell calls them at those moments, that test and the
+      view tests pass, and the two answers are recorded.
 
 - [ ] Whether a plain copy the clipboard refused is tried again before
       it is reported. `kyubi_ui::clipboard` tries once and says "not
