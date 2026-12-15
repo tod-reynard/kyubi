@@ -3069,6 +3069,34 @@ What M6 built is under Done. What is left of the rules in
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
       says so.
 
+      The part that rests on no reading of Q266, built 2026-12-14 by
+      neither Verus role, in the `kyubi` binary's
+      `src/logs/opaque_span_tests.rs`, beside the logging layer's tests:
+      `lr9_the_text_of_q114_is_kept` (the answer's example and the same
+      words with a `$`, through `find` and `apply`),
+      `lr9_a_span_ends_at_each_space_and_control_byte` (each sigil before
+      the space and each of the 33 control bytes, after a word, at the
+      end of the value and before a letter or a digit),
+      `lr9_ids_of_every_length` (IDs of 1 to 300 letters and digits after
+      each sigil, ended by a space, a tab, `0x7F` and the end of the
+      value) and `lr9_random_values` (2,000 values of words, IDs and lone
+      sigils between spaces and control bytes), each against the spans
+      worked out with the standard library's searches, with each span's
+      text and kind and `apply`'s output; and, in `logs.rs`'s tests,
+      `an_opaque_ids_span_ends_at_a_space`, through the layer's
+      `Redactor`. The four tests of the new file pass on the proved
+      `find` and fail on the frozen spec's, which spans
+      `failed! retrying in 5s` from its `!` to the end: checked
+      2026-12-14 by including the file in a scratch crate on `kyubi-core`
+      alone, built once as the frozen-spec commit "Freeze the specs of
+      hint rows, ..." (5849157e) left it and once as origin/master
+      (87c1a5cf). The `Redactor` test runs only where the binary's tests
+      run, in CI. Left out on Q266: a room ID with a domain, and with it
+      one whose localpart holds a space (no value holds a `:`); bytes
+      from `0x80` up after a sigil (1); and punctuation after a sigil or
+      inside a span (2). The row in Property tests in the shell says so.
+      Left: those cases once Q266 is answered.
+
 - [ ] The owner's answers to Q145 and Q195 in the core and the shell
       ([D79](docs/architecture.md#decision-records)). Spec changes for
       the verus-specifier, then the verus-prover (D71, D77): KT-5 orders
@@ -3140,6 +3168,31 @@ What M6 built is under Done. What is left of the rules in
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
       says so.
 
+      The part that rests on no reading of Q263, built 2026-12-14 by
+      neither Verus role, in `hint_tests`:
+      `kt19_random_rows_read_top_to_bottom_and_left_to_right` (500 random
+      lists of up to 30 targets in up to five rows, given in a random
+      order, against the rows grouped by sorting the targets by top edge
+      and merging overlapping extents, then by left edge; in more than
+      300 of them that order is not the order by top and left edge) and
+      `kt19_overlapping_targets_read_left_to_right` (the two targets of
+      Q145 whose tops differ by a pixel, given in either order; a tall
+      target and a short one inside its extent; two rows of two, with
+      their labels). Both pass on the proved `hint_labels` and fail on
+      the frozen spec's, which reads by top and left edge (the Q145 pair
+      came out the higher one first): checked 2026-12-14 as for LR-9, by
+      including `hint_tests.rs` in a scratch crate on `kyubi-core` alone
+      at 5849157e and at origin/master (87c1a5cf). Left out on Q263: a
+      chain of targets each overlapping the next but not all one another
+      (1), the staircase and the tall target beside two stacked ones
+      among them; edges that touch (2); a target of no height (3); and
+      two targets of one row with one left edge (4). So the random rows
+      are built with every target of a row crossing one line, at least a
+      pixel between rows and different left edges in a row. The order by
+      left edge alone (5) is the only one `HintTarget` allows, as it
+      holds no right edge. The row in Property tests in the shell says
+      so. Left: those cases once Q263 is answered.
+
 - [ ] Tests of the checked edits and loaders of the layout that do not
       come from the specification (LT-48 to LT-51,
       [D77](docs/architecture.md#decision-records)), by neither Verus
@@ -3159,6 +3212,50 @@ What M6 built is under Done. What is left of the rules in
       pass on the proved functions, and the row in
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
       says so.
+
+      The part that rests on no reading of Q267, built 2026-12-14 by
+      neither Verus role, in `tests/layout/profiles.rs`:
+      `lt49_each_checked_edit_follows_the_table` (each of
+      `insert_within`, `split_within`, `replace_context_within` and
+      `open_thread_tab_within` with a new context of every kind of panel
+      at a live target: a panel the table admits is made as the plain
+      edit makes it on a twin window, any other is refused with
+      `OtherProfile` and nothing changed),
+      `lt49_checked_edits_pass_the_plain_edits_refusals_on` (a closed
+      panel and its group, an index past the end, a thread tab from a
+      navigator), `lt51_checked_edits_keep_every_window_within_its_profile`
+      (40 random runs of 150 steps of the five checked edits, closes,
+      undos, redos, reopens, jumps and `close_account` over two windows
+      of one profile and one of another: an admitted panel is never
+      refused for the profile, any other is refused with nothing
+      changed, no window holds a panel of another profile's account and
+      each keeps its profile), `lt50_a_loader_of_admitted_panels_is_the_plain_loader`
+      (each checked loader over descriptions built by hand whose panels
+      are admitted: the plain loader's workspace and report, of the
+      profile asked for, and the loader's own refusal passed on) and
+      `lt50_no_loader_gives_a_window_another_profiles_panel` (a panel of
+      another profile's account, of one listed twice and of one not
+      listed, as a centre tab, in the dock, among the pruned panels, in a
+      session's dock that `restore_session` replaces, in a fallback used
+      and unused, and as the panel `apply_layout_within` carries: no
+      window a checked loader gives holds it, and the admitted twin loads
+      as the plain loader loads it). All five pass on the proved bodies
+      and fail on the frozen spec's stubs, which refuse everything:
+      checked 2026-12-14 as for LR-9, by including `profiles.rs` in a
+      scratch crate on `kyubi-core` alone at 5849157e and at
+      origin/master (87c1a5cf). That each workspace keeps its profile
+      (LT-48) is asserted inside them and not shown to fail on its own.
+      Left out on Q267: whether a loader refuses such a description
+      whole or drops the panel (1), so no test asks a loader for
+      `OtherProfile`; whether a pruned panel, a replaced region or an
+      unused fallback is asked about (2), and whether the four edits
+      beside `open_within` ask the profile before their own refusals, so
+      at a closed target a panel of another profile is only checked to
+      be refused; and `replace_context_within` and
+      `open_thread_tab_within` with a context open already (5). The
+      comparisons call the plain forms, which Q267 (4) asks whether to
+      make private. The row in Property tests in the shell says so. Left:
+      those cases once Q267 is answered.
 
 - [ ] The owner's answers to Q138, Q140, Q161, Q162, Q179, Q186 and Q187
       in the core and the shell

@@ -347,6 +347,9 @@ pub(crate) fn outline_file(path: &Path, show: &[String]) -> anyhow::Result<Vec<S
 }
 
 #[cfg(test)]
+mod opaque_span_tests;
+
+#[cfg(test)]
 mod tests {
     use kyubi_matrix::log_events;
     use tracing_subscriber::layer::SubscriberExt as _;
@@ -405,6 +408,23 @@ mod tests {
                 FieldValue::Str("acct-00000000-0000-4000-8000-000000000000".to_owned())
             )]
         );
+    }
+
+    /// LR-9 (Q114, D78): through the layer's redactor, a `!` or a `$`
+    /// before a space keeps the text after it, and an opaque ID's span
+    /// ends at the space after it (`opaque_span_tests` has the table).
+    #[test]
+    fn an_opaque_ids_span_ends_at_a_space() {
+        let redactor = Redactor::new().expect("a key");
+        redactor.know("hs.example.org");
+        for value in ["failed! retrying in 5s", "cost $ 5"] {
+            assert_eq!(redactor.redact(value), value);
+        }
+        let text = redactor.redact("sent $qzEvent9 then !qzRoom7\tok");
+        assert!(text.starts_with("sent <event::"), "{text}");
+        assert!(text.contains("> then <room::"), "{text}");
+        assert!(text.ends_with(">\tok"), "{text}");
+        assert!(!text.contains("qz"), "{text}");
     }
 
     /// D78, Q115: the layer drops exactly the SDK's `device_id`,
