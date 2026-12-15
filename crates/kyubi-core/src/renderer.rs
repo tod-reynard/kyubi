@@ -5,7 +5,9 @@
 //! generic fallback's table draws it otherwise.
 //!
 //! Component 31 of [verification.md](../../../docs/verification.md),
-//! properties RN-1 to RN-11. The renderer registry in `kyubi-feature-api`
+//! properties RN-1 to RN-11, RN-12, RN-14 and RN-15 in its `text`
+//! submodule and RN-13 in its `source` submodule. The renderer registry in
+//! `kyubi-feature-api`
 //! maps keys to renderers
 //! ([features-and-mscs.md](../../../docs/features-and-mscs.md#renderer-registry)).
 //! For each row it asks here (D15):
@@ -30,6 +32,15 @@
 use crate::key_pool::RowKind;
 use crate::registry::RendererSlot;
 use vstd::prelude::*;
+
+mod source;
+mod text;
+
+pub use source::{MirrorRow, SourceShown, source_shown};
+pub use text::{
+    FormattedText, ParsedText, RowDrawer, SpoilerText, TextKind, formatted_text, spoiler_text,
+    toggle_taken,
+};
 
 verus! {
 

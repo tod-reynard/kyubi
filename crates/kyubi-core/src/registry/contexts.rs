@@ -1,0 +1,505 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Key contexts and key groups: what the startup check finds wrong among the
+//! key-context identifiers and key-group prefixes the feature modules
+//! declare, and the identifiers their binding fragments name.
+//!
+//! Component 29 of [verification.md](../../../../docs/verification.md),
+//! properties RG-13 to RG-16. A module "names its key prefixes for the
+//! which-key overlay" and "declares the key-context identifiers it adds", and
+//! a fragment's predicate "uses the key contexts that ui-and-keyboard.md
+//! defines"
+//! ([features-and-mscs.md](../../../../docs/features-and-mscs.md#key-binding-fragments)).
+//! Beside the duplicate check ([`check_registry`](super::check_registry)) the
+//! startup check asks here (D15):
+//!
+//! - [`check_contexts`]: which declared contexts and which group prefixes
+//!   are given a second time, which declared contexts the core defines
+//!   already, and which identifiers a fragment names that neither the core
+//!   nor the fragment's own module defines;
+//! - [`contexts_outcome`]: what startup does with that report: nothing when
+//!   it is empty, a refusal to start in a debug build, and otherwise a
+//!   diagnostic.
+//!
+//! Reading a predicate's identifiers is parsing, and spelling a prefix's
+//! keystrokes is GPUI's; both stay in the shell. The names are ones kyubi's
+//! own code declares. None is a Matrix identifier of a user, a room or a
+//! server.
+use vstd::prelude::*;
+
+verus! {
+
+/// RG-13. Whether entry `i` is the first of `names` with its text: no
+/// earlier entry has the same text, whichever module gave it.
+pub closed spec fn spec_first_named(names: Seq<ModuleName>, i: int) -> bool {
+    0 <= i < names.len() && forall|j: int|
+        0 <= j < i ==> (#[trigger] names[j]).name@ != names[i].name@
+}
+
+/// RG-13. What a reported second naming says: `at` is an entry that is not
+/// the first with its text, and `first` is the first entry with that text.
+pub closed spec fn spec_named_twice(names: Seq<ModuleName>, twice: Twice) -> bool {
+    &&& twice.first < twice.at < names.len()
+    &&& spec_first_named(names, twice.first as int)
+    &&& names[twice.first as int].name@ == names[twice.at as int].name@
+}
+
+/// RG-14. Whether the core defines the key-context identifier `name`.
+pub closed spec fn spec_core_defines(core: Seq<String>, name: Seq<char>) -> bool {
+    exists|c: int| 0 <= c < core.len() && (#[trigger] core[c])@ == name
+}
+
+/// RG-14. What a reported declaration of a core context says: `at` is a
+/// declared context, and `core` is the first of the core's identifiers with
+/// its text.
+pub closed spec fn spec_core_defined(
+    core: Seq<String>,
+    declared: Seq<ModuleName>,
+    found: CoreDefined,
+) -> bool {
+    &&& found.at < declared.len()
+    &&& found.core < core.len()
+    &&& core[found.core as int]@ == declared[found.at as int].name@
+    &&& forall|c: int|
+        0 <= c < found.core ==> (#[trigger] core[c])@ != declared[found.at as int].name@
+}
+
+/// RG-15. Whether module `module` declares the key-context identifier
+/// `name`.
+pub closed spec fn spec_module_declares(
+    declared: Seq<ModuleName>,
+    module: usize,
+    name: Seq<char>,
+) -> bool {
+    exists|d: int|
+        0 <= d < declared.len() && (#[trigger] declared[d]).module == module && declared[d].name@
+            == name
+}
+
+/// RG-15. Whether entry `n` of `named` is unknown: an identifier a fragment's
+/// predicate names that the core does not define and the fragment's own
+/// module does not declare.
+pub closed spec fn spec_unknown(
+    core: Seq<String>,
+    declared: Seq<ModuleName>,
+    named: Seq<ModuleName>,
+    n: int,
+) -> bool {
+    &&& 0 <= n < named.len()
+    &&& !spec_core_defines(core, named[n].name@)
+    &&& !spec_module_declares(declared, named[n].module, named[n].name@)
+}
+
+/// RG-16. Whether a report names nothing.
+pub closed spec fn spec_contexts_clean(check: ContextCheck) -> bool {
+    &&& check.declared_twice@.len() == 0
+    &&& check.core_defined@.len() == 0
+    &&& check.groups_twice@.len() == 0
+    &&& check.unknown@.len() == 0
+}
+
+/// RG-16. What startup does with a report: nothing when it names nothing; a
+/// refusal to start in a debug build; otherwise a diagnostic.
+pub closed spec fn spec_contexts_outcome(check: ContextCheck, debug_build: bool) -> ContextOutcome {
+    if spec_contexts_clean(check) {
+        ContextOutcome::Clean
+    } else if debug_build {
+        ContextOutcome::Refuse
+    } else {
+        ContextOutcome::Diagnostic
+    }
+}
+
+/// A name a module gave: a key-context identifier it declares, a key-group
+/// prefix it names, or an identifier one of its fragments' predicates names.
+pub struct ModuleName {
+    /// The module, by its position among the registered modules.
+    pub module: usize,
+    /// The name, as text.
+    pub name: String,
+}
+
+/// A name given a second time.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Twice {
+    /// The position of the entry that is not the first with its text.
+    pub at: usize,
+    /// The position of the first entry with that text.
+    pub first: usize,
+}
+
+/// A context a module declares that the core defines.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct CoreDefined {
+    /// The position of the declared context.
+    pub at: usize,
+    /// The position of the first of the core's identifiers with its text.
+    pub core: usize,
+}
+
+/// What the check of the modules' key contexts and key groups found. Each
+/// list is in ascending order of the position it reports.
+pub struct ContextCheck {
+    /// The declared contexts that are not the first declaration of their
+    /// identifier.
+    pub declared_twice: Vec<Twice>,
+    /// The declared contexts the core defines.
+    pub core_defined: Vec<CoreDefined>,
+    /// The key groups that are not the first of their prefix.
+    pub groups_twice: Vec<Twice>,
+    /// The positions of the named identifiers that neither the core nor the
+    /// fragment's own module defines.
+    pub unknown: Vec<usize>,
+}
+
+/// What startup does with a [`ContextCheck`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ContextOutcome {
+    /// Nothing is reported.
+    Clean,
+    /// A release build: write a diagnostic for what is reported, and start
+    /// with every declaration, group and fragment as given.
+    Diagnostic,
+    /// A debug build: refuse to start.
+    Refuse,
+}
+
+/// Checks the key-context identifiers and key-group prefixes the modules
+/// declare. `core` lists the key-context identifiers the core defines.
+/// `declared` lists every module's declared key-context identifiers, `groups`
+/// every module's key-group prefixes and `named` every identifier that a
+/// binding fragment's predicate names, each in registration order and with
+/// the module that gave it; a fragment that names several identifiers has an
+/// entry for each. Texts are compared as they are given.
+///
+/// - RG-13: a declared context is reported when an earlier entry declares
+///   the same identifier, and a key group when an earlier one names the same
+///   prefix, whichever module gave either; each with the first entry of its
+///   text.
+/// - RG-14: a declared context is reported when the core defines its
+///   identifier, with the first of the core's identifiers of that text.
+/// - RG-15: a named identifier is reported when the core does not define it
+///   and the module of its fragment does not declare it.
+/// - Each list reports every such entry once, in registration order, and
+///   nothing else. The function has no precondition and never panics.
+pub fn check_contexts(
+    core: &[String],
+    declared: &[ModuleName],
+    groups: &[ModuleName],
+    named: &[ModuleName],
+) -> (r: ContextCheck)
+    ensures
+        forall|k: int|
+            0 <= k < r.declared_twice@.len() ==> spec_named_twice(
+                declared@,
+                #[trigger] r.declared_twice@[k],
+            ),
+        forall|i: int|
+            #![trigger spec_first_named(declared@, i)]
+            0 <= i < declared@.len() && !spec_first_named(declared@, i) ==> exists|k: int|
+                0 <= k < r.declared_twice@.len() && (#[trigger] r.declared_twice@[k]).at == i,
+        forall|a: int, b: int|
+            #![trigger r.declared_twice@[a], r.declared_twice@[b]]
+            0 <= a < b < r.declared_twice@.len() ==> r.declared_twice@[a].at
+                < r.declared_twice@[b].at,
+        // RG-13. The three clauses above: declared contexts given a second
+        // time, each once, in order, with the first declaration of its
+        // identifier. The next three: key groups whose prefix is given a
+        // second time, likewise.
+        forall|k: int|
+            0 <= k < r.groups_twice@.len() ==> spec_named_twice(
+                groups@,
+                #[trigger] r.groups_twice@[k],
+            ),
+        forall|i: int|
+            #![trigger spec_first_named(groups@, i)]
+            0 <= i < groups@.len() && !spec_first_named(groups@, i) ==> exists|k: int|
+                0 <= k < r.groups_twice@.len() && (#[trigger] r.groups_twice@[k]).at == i,
+        forall|a: int, b: int|
+            #![trigger r.groups_twice@[a], r.groups_twice@[b]]
+            0 <= a < b < r.groups_twice@.len() ==> r.groups_twice@[a].at < r.groups_twice@[b].at,
+        // RG-14. Declared contexts the core defines: each once, in order,
+        // with the first of the core's identifiers of its text.
+        forall|k: int|
+            0 <= k < r.core_defined@.len() ==> spec_core_defined(
+                core@,
+                declared@,
+                #[trigger] r.core_defined@[k],
+            ),
+        forall|i: int|
+            #![trigger declared@[i]]
+            0 <= i < declared@.len() && spec_core_defines(core@, declared@[i].name@) ==> exists|
+                k: int,
+            |
+                0 <= k < r.core_defined@.len() && (#[trigger] r.core_defined@[k]).at == i,
+        forall|a: int, b: int|
+            #![trigger r.core_defined@[a], r.core_defined@[b]]
+            0 <= a < b < r.core_defined@.len() ==> r.core_defined@[a].at < r.core_defined@[b].at,
+        // RG-15. Named identifiers nobody the fragment may name defines:
+        // each once, in order.
+        forall|k: int|
+            0 <= k < r.unknown@.len() ==> spec_unknown(
+                core@,
+                declared@,
+                named@,
+                (#[trigger] r.unknown@[k]) as int,
+            ),
+        forall|n: int|
+            #![trigger spec_unknown(core@, declared@, named@, n)]
+            spec_unknown(core@, declared@, named@, n) ==> exists|k: int|
+                0 <= k < r.unknown@.len() && #[trigger] r.unknown@[k] == n,
+        forall|a: int, b: int|
+            #![trigger r.unknown@[a], r.unknown@[b]]
+            0 <= a < b < r.unknown@.len() ==> r.unknown@[a] < r.unknown@[b],
+        // The same in literal terms. A reported second naming names two
+        // entries of one text, the earlier of which no entry precedes with
+        // that text.
+        forall|k: int|
+            #![trigger r.declared_twice@[k]]
+            0 <= k < r.declared_twice@.len() ==> {
+                let t = r.declared_twice@[k];
+                &&& t.first < t.at < declared@.len()
+                &&& declared@[t.first as int].name@ == declared@[t.at as int].name@
+            },
+        forall|k: int|
+            #![trigger r.groups_twice@[k]]
+            0 <= k < r.groups_twice@.len() ==> {
+                let t = r.groups_twice@[k];
+                &&& t.first < t.at < groups@.len()
+                &&& groups@[t.first as int].name@ == groups@[t.at as int].name@
+            },
+        // And every later entry of a text is reported, whichever module
+        // gave either entry.
+        forall|i: int, j: int|
+            #![trigger declared@[i], declared@[j]]
+            0 <= j < i < declared@.len() && declared@[j].name@ == declared@[i].name@ ==> exists|
+                k: int,
+            |
+                0 <= k < r.declared_twice@.len() && (#[trigger] r.declared_twice@[k]).at == i,
+        forall|i: int, j: int|
+            #![trigger groups@[i], groups@[j]]
+            0 <= j < i < groups@.len() && groups@[j].name@ == groups@[i].name@ ==> exists|k: int|
+                0 <= k < r.groups_twice@.len() && (#[trigger] r.groups_twice@[k]).at == i,
+        // Nothing is reported twice exactly when no two entries have one
+        // text.
+        r.declared_twice@.len() == 0 <==> forall|i: int, j: int|
+            #![trigger declared@[i], declared@[j]]
+            0 <= i < j < declared@.len() ==> declared@[i].name@ != declared@[j].name@,
+        r.groups_twice@.len() == 0 <==> forall|i: int, j: int|
+            #![trigger groups@[i], groups@[j]]
+            0 <= i < j < groups@.len() ==> groups@[i].name@ != groups@[j].name@,
+        // A reported declaration has the text of the core's identifier it
+        // names.
+        forall|k: int|
+            #![trigger r.core_defined@[k]]
+            0 <= k < r.core_defined@.len() ==> {
+                let found = r.core_defined@[k];
+                &&& found.at < declared@.len()
+                &&& found.core < core@.len()
+                &&& core@[found.core as int]@ == declared@[found.at as int].name@
+            },
+        // And every declaration with the text of one of the core's
+        // identifiers is reported.
+        forall|i: int, c: int|
+            #![trigger declared@[i], core@[c]]
+            0 <= i < declared@.len() && 0 <= c < core@.len() && core@[c]@ == declared@[i].name@
+                ==> exists|k: int|
+                0 <= k < r.core_defined@.len() && (#[trigger] r.core_defined@[k]).at == i,
+        // No identifier of the core, and no declaration of the fragment's
+        // own module, has the text of a reported named identifier; a
+        // declaration of another module does not make it known.
+        forall|k: int, c: int|
+            #![trigger r.unknown@[k], core@[c]]
+            0 <= k < r.unknown@.len() && 0 <= c < core@.len() ==> r.unknown@[k] < named@.len()
+                && core@[c]@ != named@[r.unknown@[k] as int].name@,
+        forall|k: int, d: int|
+            #![trigger r.unknown@[k], declared@[d]]
+            0 <= k < r.unknown@.len() && 0 <= d < declared@.len() && declared@[d].module
+                == named@[r.unknown@[k] as int].module ==> declared@[d].name@
+                != named@[r.unknown@[k] as int].name@,
+        // And every named identifier whose text no identifier of the core
+        // has, and no declaration of its own module, is reported, whatever
+        // another module declares (a reading).
+        forall|n: int|
+            #![trigger named@[n]]
+            0 <= n < named@.len() && (forall|c: int|
+                0 <= c < core@.len() ==> (#[trigger] core@[c])@ != named@[n].name@) && (forall|
+                d: int,
+            |
+                0 <= d < declared@.len() && (#[trigger] declared@[d]).module == named@[n].module
+                    ==> declared@[d].name@ != named@[n].name@) ==> exists|k: int|
+                0 <= k < r.unknown@.len() && #[trigger] r.unknown@[k] == n,
+        // With no fragment naming anything, nothing is unknown.
+        named@.len() == 0 ==> r.unknown@.len() == 0,
+{
+    let _ = (core, declared, groups, named);
+    ContextCheck {
+        declared_twice: Vec::new(),
+        core_defined: Vec::new(),
+        groups_twice: Vec::new(),
+        unknown: Vec::new(),
+    }
+}
+
+/// Decides what startup does with the report of [`check_contexts`].
+/// `debug_build` says whether the build has debug assertions on.
+///
+/// RG-16: with nothing reported, nothing. With something reported, a debug
+/// build refuses to start, and a release build writes a diagnostic and
+/// starts with every declaration, group and fragment as given. The function
+/// has no precondition and never panics.
+pub fn contexts_outcome(check: &ContextCheck, debug_build: bool) -> (o: ContextOutcome)
+    ensures
+        o == spec_contexts_outcome(*check, debug_build),
+        o is Clean <==> check.declared_twice@.len() == 0 && check.core_defined@.len() == 0
+            && check.groups_twice@.len() == 0 && check.unknown@.len() == 0,
+        o is Refuse <==> debug_build && (check.declared_twice@.len() > 0
+            || check.core_defined@.len() > 0 || check.groups_twice@.len() > 0
+            || check.unknown@.len() > 0),
+        o is Diagnostic <==> !debug_build && (check.declared_twice@.len() > 0
+            || check.core_defined@.len() > 0 || check.groups_twice@.len() > 0
+            || check.unknown@.len() > 0),
+{
+    let _ = (check, debug_build);
+    ContextOutcome::Clean
+}
+
+/// RG-13, in values. Of three names where the second has the first's text
+/// and the third another, only the second is given twice, and it is reported
+/// against the first; a module that gives one name twice is reported like
+/// two modules that give it once each.
+pub proof fn lemma_rg13_cases(a: ModuleName, b: ModuleName, c: ModuleName)
+    requires
+        a.name@ == b.name@,
+        a.name@ != c.name@,
+    ensures
+        spec_first_named(seq![a, b, c], 0),
+        !spec_first_named(seq![a, b, c], 1),
+        spec_first_named(seq![a, b, c], 2),
+        spec_named_twice(seq![a, b, c], Twice { at: 1, first: 0 }),
+        !spec_named_twice(seq![a, b, c], Twice { at: 2, first: 0 }),
+        !spec_named_twice(seq![a, b, c], Twice { at: 0, first: 0 }),
+        // The same entry twice.
+        !spec_first_named(seq![a, a], 1),
+        spec_named_twice(seq![a, a], Twice { at: 1, first: 0 }),
+        // A third naming is reported against the first, not the second.
+        spec_named_twice(seq![a, c, b, a], Twice { at: 3, first: 0 }),
+        !spec_named_twice(seq![a, c, b, a], Twice { at: 3, first: 2 }),
+{
+}
+
+/// RG-13. The module plays no part in a second naming: an entry is the first
+/// of its text exactly when no earlier entry has that text, and a reported
+/// second naming always names an earlier entry of the same text, which is
+/// itself not reported.
+pub proof fn lemma_rg13_one_first_naming(names: Seq<ModuleName>, i: int, twice: Twice)
+    ensures
+        spec_first_named(names, i) <==> 0 <= i < names.len() && forall|j: int|
+            0 <= j < i ==> (#[trigger] names[j]).name@ != names[i].name@,
+        spec_named_twice(names, twice) ==> !spec_first_named(names, twice.at as int)
+            && spec_first_named(names, twice.first as int) && names[twice.first as int].name@
+            == names[twice.at as int].name@,
+        names.len() > 0 ==> spec_first_named(names, 0),
+{
+}
+
+/// RG-14 and RG-15, in values. With the core defining the first name and one
+/// module declaring the second: a module that declares the first name
+/// declares a context of the core; a fragment of the declaring module that
+/// names either is known; a fragment of another module that names the second
+/// is unknown, since another module's declaration does not count; and a
+/// fragment that names a third name is unknown for every module.
+pub proof fn lemma_rg15_cases(
+    core_name: String,
+    own: ModuleName,
+    clash: ModuleName,
+    names_core: ModuleName,
+    names_own: ModuleName,
+    names_other: ModuleName,
+    names_third: ModuleName,
+)
+    requires
+        own.module == 1,
+        own.name@ != core_name@,
+        clash.module == 2,
+        clash.name@ == core_name@,
+        names_core.module == 1,
+        names_core.name@ == core_name@,
+        names_own.module == 1,
+        names_own.name@ == own.name@,
+        names_other.module == 2,
+        names_other.name@ == own.name@,
+        names_third.name@ != core_name@,
+        names_third.name@ != own.name@,
+    ensures
+        ({
+            let core = seq![core_name];
+            let declared = seq![own, clash];
+            let named = seq![names_core, names_own, names_other, names_third];
+            &&& spec_core_defines(core, clash.name@)
+            &&& !spec_core_defines(core, own.name@)
+            &&& spec_core_defined(core, declared, CoreDefined { at: 1, core: 0 })
+            &&& !spec_core_defined(core, declared, CoreDefined { at: 0, core: 0 })
+            &&& !spec_unknown(core, declared, named, 0)
+            &&& !spec_unknown(core, declared, named, 1)
+            &&& spec_unknown(core, declared, named, 2)
+            &&& spec_unknown(core, declared, named, 3)
+        }),
+{
+}
+
+/// RG-15. An identifier is known by the core or by its own module alone: one
+/// the core defines is never unknown; one its fragment's module declares is
+/// never unknown; with no core identifier and no declaration every named
+/// identifier is unknown; and one that the core does not define and only
+/// other modules declare is unknown.
+pub proof fn lemma_rg15_known_by_the_core_or_its_own_module(
+    core: Seq<String>,
+    declared: Seq<ModuleName>,
+    named: Seq<ModuleName>,
+    n: int,
+    c: int,
+    d: int,
+)
+    requires
+        0 <= n < named.len(),
+    ensures
+        0 <= c < core.len() && core[c]@ == named[n].name@ ==> !spec_unknown(
+            core,
+            declared,
+            named,
+            n,
+        ),
+        0 <= d < declared.len() && declared[d].module == named[n].module && declared[d].name@
+            == named[n].name@ ==> !spec_unknown(core, declared, named, n),
+        spec_unknown(Seq::<String>::empty(), Seq::<ModuleName>::empty(), named, n),
+        // Another module's declaration does not make it known (a reading).
+        (forall|c: int| 0 <= c < core.len() ==> (#[trigger] core[c])@ != named[n].name@) && (forall|
+            d: int,
+        |
+            0 <= d < declared.len() && (#[trigger] declared[d]).name@ == named[n].name@
+                ==> declared[d].module != named[n].module) ==> spec_unknown(
+            core,
+            declared,
+            named,
+            n,
+        ),
+{
+}
+
+/// RG-16. The outcome: nothing reported is clean in every build; anything
+/// reported refuses a debug build and leaves a release build with a
+/// diagnostic; and no report refuses a release build.
+pub proof fn lemma_rg16_outcome(check: ContextCheck, debug_build: bool)
+    ensures
+        spec_contexts_clean(check) <==> check.declared_twice@.len() == 0
+            && check.core_defined@.len() == 0 && check.groups_twice@.len() == 0
+            && check.unknown@.len() == 0,
+        spec_contexts_clean(check) ==> spec_contexts_outcome(check, debug_build) is Clean,
+        !spec_contexts_clean(check) ==> spec_contexts_outcome(check, true) is Refuse,
+        !spec_contexts_clean(check) ==> spec_contexts_outcome(check, false) is Diagnostic,
+        !(spec_contexts_outcome(check, false) is Refuse),
+{
+}
+
+} // verus!
