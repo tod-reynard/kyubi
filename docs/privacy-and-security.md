@@ -3488,9 +3488,26 @@ only bound so far ([Q268](open-questions.md#for-the-user)), as for
 at each copy of the recovery key, for its timer and its notice, and
 takes the default of 45 when the settings cannot be read.
 `privacy.clipboard.mark_messages` is registered with its scope and
-safety order and read by nothing yet: copying a message's source still
-goes through GPUI's clipboard unmarked, and the setting's description
-says so (TODO.md).
+safety order and read by nothing yet: a message's source is still copied
+unmarked, and the setting's description says so (TODO.md).
+
+*Plain copies, built 2026-12-15 (M6).* A message's source, a permalink
+and a link are no secrets and are copied unmarked through
+`kyubi_ui::clipboard`. GPUI's `write_to_clipboard` returns nothing, so
+the status line used to say "copied" whatever happened. It now says so
+only when the copy is known to be made, and otherwise "not copied". A
+refused copy is not tried again. What each platform can tell (gpui-pre
+0.3.14's sources, read 2026-12-15):
+
+| Platform | How the copy is made | What kyubi knows of it |
+|---|---|---|
+| Windows | The Win32 calls of `kyubi_ui::secret_clipboard`, without the three marking formats | Each call answers. The copy is refused while a window of another program holds the clipboard open |
+| macOS | That module's `NSPasteboard` calls, without the two markers | `setData:forType:` answers |
+| Linux, X11 | GPUI's copy, then a read of the clipboard | GPUI asks the X server who owns the selection before it answers the read, so the copy is made when the same text comes back. Missed: GPUI's serving thread gone while its window still owns the selection |
+| Linux, Wayland | GPUI's copy | Nothing. `wl_data_device.set_selection` has no answer, and GPUI returns in silence when no window of kyubi has the focus or no key or button press has reached it. The status line says the text was sent to the clipboard, which does not say whether it took it |
+
+The macOS and Linux rows rest on reading the sources; no copy there has
+been made to fail.
 
 ## Defaults
 

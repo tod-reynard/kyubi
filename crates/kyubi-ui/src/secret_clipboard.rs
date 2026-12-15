@@ -42,7 +42,9 @@
 //!
 //! Views reach the clipboard through [`SecretClipboardGlobal`] when a test
 //! installs one, and through the platform otherwise, so a view test never
-//! touches the real clipboard. The read-back tests (`readback_tests.rs`)
+//! touches the real clipboard. The plain copy ([`crate::clipboard`]) uses the
+//! same Windows and macOS calls without the markers (`copy_unmarked`), since
+//! GPUI's own copy does not say whether it was made. The read-back tests (`readback_tests.rs`)
 //! do, and run only where CI starts them by name.
 
 use std::rc::Rc;
@@ -175,10 +177,17 @@ pub fn current(cx: &gpui::App) -> Rc<dyn SecretClipboard> {
     )
 }
 
+/// Places `text` on the clipboard with no marker: the plain copy of
+/// [`crate::clipboard`], never a secret's.
+#[cfg(any(windows, target_os = "macos"))]
+pub(crate) fn copy_unmarked(text: &str) -> Result<(), ClipboardError> {
+    platform::copy_unmarked(text)
+}
+
 #[cfg(windows)]
 #[expect(
     unsafe_code,
-    reason = "Win32 clipboard calls that mark a secret copy (D35; privacy-and-security.md, Clipboard)"
+    reason = "Win32 clipboard calls that mark a secret copy and say whether a copy was made (D35; privacy-and-security.md, Clipboard)"
 )]
 mod platform {
     use windows::Win32::Foundation::HANDLE;
@@ -254,14 +263,16 @@ mod platform {
         Ok(())
     }
 
-    pub(super) fn copy(text: &str) -> Result<u64, ClipboardError> {
+    /// Replaces the clipboard's content with `text` and the formats of
+    /// `marks`.
+    fn write(text: &str, marks: &[PCWSTR]) -> Result<(), ClipboardError> {
         let mut wide: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
         let put_all = (|| {
             let _open = Open::new()?;
             // SAFETY: this thread holds the clipboard open.
             unsafe { EmptyClipboard() }.map_err(|_os| ClipboardError::Os)?;
             put(u32::from(CF_UNICODETEXT.0), &wide)?;
-            for name in MARKS {
+            for &name in marks {
                 // SAFETY: `name` is a static NUL-terminated wide string.
                 let format = unsafe { RegisterClipboardFormatW(name) };
                 if format == 0 {
@@ -274,7 +285,15 @@ mod platform {
         // Best effort: the text's own copy here does not outlive the call.
         wide.fill(0);
         std::hint::black_box(&wide);
-        put_all?;
+        put_all
+    }
+
+    pub(super) fn copy_unmarked(text: &str) -> Result<(), ClipboardError> {
+        write(text, &[])
+    }
+
+    pub(super) fn copy(text: &str) -> Result<u64, ClipboardError> {
+        write(text, &MARKS)?;
         // Read once the clipboard is closed, so it counts every change this
         // copy made. A copy by another program in the moment between the
         // close and this read would be taken for kyubi's, and cleared later.

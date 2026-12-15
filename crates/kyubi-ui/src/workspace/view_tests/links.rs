@@ -123,7 +123,7 @@ fn linked_row(key: u64, href: &str) -> TimelineRow {
 
 /// A workspace whose account, under `policy`, shows room 1 with one
 /// message linking to `href`, selected; and the timeline panel's ID.
-fn shown<'a>(
+pub(super) fn shown<'a>(
     cx: &'a mut TestAppContext,
     name: &str,
     policy: Option<(NetworkPolicy, bool)>,
@@ -428,7 +428,15 @@ impl AccountHandle for Permalinking {
 }
 
 /// The permalink the fake writes.
-const PERMALINK: &str = "https://matrix.to/#/!room:example.org/$event?via=example.org";
+pub(super) const PERMALINK: &str = "https://matrix.to/#/!room:example.org/$event?via=example.org";
+
+/// An account handle that writes the permalink of row 5 of room 1.
+pub(super) fn permalinking() -> Arc<dyn AccountHandle> {
+    Arc::new(Permalinking {
+        acct: AcctId::new_random(),
+        asked: Arc::default(),
+    })
+}
 
 /// `timeline::CopyPermalink` (`shift-y`) asks the panel's account for the
 /// selected row's permalink and copies what it writes; the status line

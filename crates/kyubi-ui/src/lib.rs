@@ -13,6 +13,7 @@ pub mod actions;
 #[cfg(test)]
 mod announce_tests;
 pub mod capture;
+pub mod clipboard;
 #[cfg(test)]
 mod composer_tests;
 #[cfg(test)]

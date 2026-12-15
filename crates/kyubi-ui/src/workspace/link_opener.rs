@@ -53,9 +53,8 @@
 //! the clipboard alone, never to the status line, a snapshot or a log.
 
 use gpui::{
-    AnyElement, App, ClipboardItem, Context, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    div,
+    AnyElement, App, Context, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 use kyubi_core::egress::{LinkAction, LinkFacts, PanelPolicy, link_action_for};
 use kyubi_core::ids::MatrixUri;
@@ -63,6 +62,7 @@ use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::links::{LinkCommand, permalink_reply};
 
 use super::{PanelKind, Workspace};
+use crate::clipboard;
 use crate::settings::SettingsGlobal;
 use crate::snapshot::LinkAskSnap;
 
@@ -332,7 +332,7 @@ impl Workspace {
                     Err(why) => why.into(),
                 });
             }
-            LinkAsk::Copy { href } => self.copy_link(href, cx),
+            LinkAsk::Copy { href } => self.copy_link(&href, cx),
             LinkAsk::Join { href } | LinkAsk::Chat { href } => {
                 self.send_link(panel, account, href, true, window, cx);
             }
@@ -346,7 +346,7 @@ impl Workspace {
         let Some((_, _, ask)) = self.take_link() else {
             return;
         };
-        self.copy_link(ask.href().to_owned(), cx);
+        self.copy_link(ask.href(), cx);
         self.data_revision += 1;
         cx.notify();
     }
@@ -412,10 +412,7 @@ impl Workspace {
             let outcome = answer.await;
             let _updated = this.update(cx, |this, cx| {
                 this.status = Some(match outcome {
-                    Ok(Ok(link)) => {
-                        cx.write_to_clipboard(ClipboardItem::new_string(link));
-                        "Permalink copied".into()
-                    }
+                    Ok(Ok(link)) => clipboard::message("Permalink", clipboard::copy(&link, cx)),
                     Ok(Err(e)) => format!("Refused: {e}").into(),
                     Err(_gone) => "Refused: the account has stopped".into(),
                 });
@@ -426,10 +423,9 @@ impl Workspace {
     }
 
     /// Puts `href` on the clipboard, as `timeline::CopySource` puts a
-    /// row's source.
-    fn copy_link(&mut self, href: String, cx: &mut Context<'_, Self>) {
-        cx.write_to_clipboard(ClipboardItem::new_string(href));
-        self.status = Some("Link copied".into());
+    /// row's source, and says whether it got there.
+    fn copy_link(&mut self, href: &str, cx: &mut Context<'_, Self>) {
+        self.status = Some(clipboard::message("Link", clipboard::copy(href, cx)));
     }
 
     /// Whether timeline panel `panel` waits for an answer to a link's
