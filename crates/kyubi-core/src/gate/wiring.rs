@@ -399,8 +399,11 @@ pub fn status_counts(account_level: Option<Resolution>, has_services: bool) -> (
         account_level is None ==> !counts,
         !has_services ==> !counts,
 {
-    let _ = (account_level, has_services);
-    false
+    let active = match account_level {
+        Some(r) => r.active,
+        None => false,
+    };
+    has_services && active
 }
 
 /// Decides one step of an account's readiness: `ready` says whether the

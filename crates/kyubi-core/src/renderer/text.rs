@@ -125,8 +125,20 @@ pub fn formatted_text(kind: TextKind, parse: ParsedText, revealed: bool) -> (tex
         // Reading: any other `mimetype` is read as HTML is.
         kind is Other ==> text == spec_formatted_text(TextKind::Html, parse, revealed),
 {
-    let _ = (kind, parse, revealed);
-    FormattedText::Pending
+    match kind {
+        TextKind::Plain => FormattedText::AsIs,
+        TextKind::Html | TextKind::Other => match parse {
+            ParsedText::NotIn => FormattedText::Pending,
+            ParsedText::Nothing => FormattedText::Empty,
+            ParsedText::Text { spoiler } => {
+                if spoiler && !revealed {
+                    FormattedText::Masked
+                } else {
+                    FormattedText::Clear
+                }
+            },
+        },
+    }
 }
 
 /// RN-12, in values: a plain representation whatever else holds, and each
@@ -287,8 +299,31 @@ pub fn spoiler_text(
         (drawer matches RowDrawer::Fallback { reason, .. } && reason is ParseFailed)
             ==> text is None,
 {
-    let _ = (timeline_panel, drawer, formatted_body, kind);
-    SpoilerText::None
+    if !timeline_panel {
+        return SpoilerText::None;
+    }
+    match drawer {
+        RowDrawer::Timeline => {
+            if formatted_body {
+                SpoilerText::FormattedBody
+            } else {
+                SpoilerText::None
+            }
+        },
+        RowDrawer::Renderer => SpoilerText::None,
+        RowDrawer::Fallback { reason, row } => {
+            if let FallbackRow::Text(at) = row {
+                if matches!(reason, FallbackReason::ParseFailed)
+                    || matches!(kind, TextKind::Plain) {
+                    SpoilerText::None
+                } else {
+                    SpoilerText::Representation(at)
+                }
+            } else {
+                SpoilerText::None
+            }
+        },
+    }
 }
 
 /// Decides whether a row takes `timeline::ToggleSpoilers`, from the text
@@ -308,8 +343,8 @@ pub fn toggle_taken(text: SpoilerText, parse: ParsedText) -> (taken: bool)
         parse is NotIn || parse is Nothing || parse == (ParsedText::Text { spoiler: false })
             ==> !taken,
 {
-    let _ = (text, parse);
-    false
+    let has_text = !matches!(text, SpoilerText::None);
+    has_text && matches!(parse, ParsedText::Text { spoiler: true })
 }
 
 /// RN-14, in values: a message, a renderer's row, and each row of the

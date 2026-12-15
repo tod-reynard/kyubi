@@ -1353,9 +1353,14 @@ What M6 built is under Done. What is left of the rules in
     room is not evaluated. A call builds in no unconfirmed reading. A
     room that is dropped and shown again keeps a late answer of its
     first watch until the second watch's own answer replaces it, since
-    an answer names no watch. Open: the proof, the verus-prover's; the
-    call in `FeatureState::before_event`; and a test that does not come
-    from the specification, by neither Verus role
+    an answer names no watch. Proved 2026-12-15 by the verus-prover (M6
+    task 22B), without a change to a statement (ledger entry "Gate
+    evaluation (the answers kept for a room), verified"): the body of
+    `answer_kept` and the proof of
+    `lemma_gt17_nothing_is_kept_for_an_unwatched_room`; the gate on
+    `kyubi-core` gave 4,152 verified and 0 errors. Open: the call in
+    `FeatureState::before_event`; and a test that does not come from the
+    specification, by neither Verus role
     ([D77](docs/architecture.md#decision-records)): a run with an answer
     that arrives after its room's drop, one for a room never watched and
     one for a room shown again, checked against what the feature state
@@ -4456,9 +4461,11 @@ What is left:
       `AccountEvent::ServiceStatus` names no run, so a word of an
       earlier run that arrives after the services were stopped and
       started again counts; a run number in the event, which is
-      `kyubi-matrix`'s, would tell them apart. Open for the
-      verus-prover: the body of `status_counts`; the two lemmas are
-      accepted as they stand. Open for the shell, after the proof:
+      `kyubi-matrix`'s, would tell them apart. Proved 2026-12-15 by the
+      verus-prover (M6 task 22B), without a change to a statement
+      (ledger entry "Gate evaluation (the status words that count),
+      verified"): the body of `status_counts`; the gate on `kyubi-core`
+      gave 4,152 verified and 0 errors. Open for the shell:
       `FeatureState::before_event` asks `status_counts` before it keeps
       a `ServiceStatus` word, with the module's resolution in the
       account-level list at that moment and the `has_services` it gives
@@ -4512,13 +4519,17 @@ What is left:
       is forgotten when its row's text changes, and what a message the
       core timeline draws shows of a formatted body that names a spoiler
       (`rich_rows::masked` and `shown_body`), which is still the
-      shell's. Open: the proof, the verus-prover's; the shell's call;
-      and a test that does not come from the specification, by neither
-      Verus role ([D77](docs/architecture.md#decision-records)), which
-      the view test below is if its expected rows are written from the
-      design. Done when the rule is a proved core function, the shell
-      asks it, and a view test checks a refused and an accepted row of
-      each kind.
+      shell's. Proved 2026-12-15 by the verus-prover (M6 task 22B),
+      without a change to a statement (ledger entry "Renderer choice and
+      fallback row (the rows that take the spoiler toggle), verified"):
+      the bodies of `spoiler_text` and `toggle_taken`; the gate on
+      `kyubi-core` gave 4,152 verified and 0 errors. Open: the shell's
+      call; and a test that does not come from the specification, by
+      neither Verus role ([D77](docs/architecture.md#decision-records)),
+      which the view test below is if its expected rows are written from
+      the design. Done when the rule is a proved core function, the
+      shell asks it, and a view test checks a refused and an accepted
+      row of each kind.
 
 - [ ] Module key contexts and key groups in the startup check, for the
       verus-specifier and then a shell task. Since 2026-12-13 (M6 task
@@ -4563,9 +4574,14 @@ What is left:
       in code, so it adds one and a test that the list holds what the
       views set; it passes each identifier a predicate tests and the key
       of each comparison; and it passes group prefixes as `kyubi-ui`
-      spells them for the which-key overlay. Open: the proof, the
-      verus-prover's; the shell's call; and a test that does not come
-      from the specification, by neither Verus role
+      spells them for the which-key overlay. Proved 2026-12-15 by the
+      verus-prover (M6 task 22B), without a change to a statement
+      (ledger entry "Registry duplicates (the modules' key contexts and
+      key groups), verified"): the bodies of `check_contexts` and
+      `contexts_outcome` and the proof of `lemma_rg15_cases`; the gate
+      on `kyubi-core` gave 4,152 verified and 0 errors. Open: the
+      shell's call; and a test that does not come from the
+      specification, by neither Verus role
       ([D77](docs/architecture.md#decision-records)). Done when the
       startup check calls it and a test with a module that declares each
       case passes.
@@ -4581,10 +4597,16 @@ What is left:
   from the owner ([Q323](docs/open-questions.md#for-the-user) to
   [Q325](docs/open-questions.md#for-the-user)) changes a clause and not
   the rule. A shell call builds those readings in, as the shell's own
-  code does today. Open for each: the proof, the verus-prover's; the
-  shell's call; and a test that does not come from the specification, by
-  neither Verus role ([D77](docs/architecture.md#decision-records)),
-  which verification.md's "Property tests in the shell" names.
+  code does today. All three were proved on 2026-12-15 by the
+  verus-prover (M6 task 22B), without a change to a statement (ledger
+  entries "Gate evaluation (the actions a space browser installs),
+  verified" and "Renderer choice and fallback row (formatted text and
+  the source panel), verified"): the bodies of `browser_installs`,
+  `source_shown` and `formatted_text`; the gate on `kyubi-core` gave
+  4,152 verified and 0 errors. Open for each: the shell's call; and a
+  test that does not come from the specification, by neither Verus role
+  ([D77](docs/architecture.md#decision-records)), which
+  verification.md's "Property tests in the shell" names.
   - Which module actions a space browser installs
     (`space_browser::browser_keeps`). Inputs: the entry's module, the
     browser's own module (`spaces`), whether the entry's `when`

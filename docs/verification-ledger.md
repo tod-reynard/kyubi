@@ -26779,6 +26779,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   drops the words; and to walk a word that arrives late through the rule
   for when the shell asks. All of it was taken up: the second rule is
   GT-11's `stop_services`, which the relational lemma joins to this one.
+  Corrected on 2026-12-15 by the verus-prover's session (M6 task 22B),
+  for the slip the specifier reported in the last of its entries: the
+  session wrote six entries for the five items of task 21C, its second
+  item spanning two components, so this is the first of six entries, not
+  of five specifications.
 
 - **Size**: 6 spec lines, 87 proof lines and 5 exec lines in
   `gate/wiring.rs`, and 1 exec line in `gate.rs` (the re-export),
@@ -26813,6 +26818,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     again: `just fmt`, 00:36 to 00:37; `just quick`, 00:37 to 00:43, the
     same stages with the same outcomes (Notes); the remaining stages
     apiece, 00:43 to 00:45, passed.
+
+  Corrected on 2026-12-15, as under *Model and effort*: the session was
+  for the five items of task 21C, written as six entries.
 
 - **Exec bugs a failed proof exposed**: none. No body is written.
 
@@ -26907,6 +26915,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   every other module, so it is in `gate::wiring`, beside GT-11.
   features-and-mscs.md and ui-and-keyboard.md are unchanged: they change
   with the shell's call. The four entries below are the same session's.
+  Corrected on 2026-12-15, as under *Model and effort*: five entries
+  below are the same session's.
 
 ### 2026-12-15, Gate evaluation (the actions a space browser installs), not verified
 
@@ -26934,7 +26944,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   clause of its own in the contract, so that an answer changes one
   clause; and to name the navigator's and a room panel's filters as
   decisions still in the shell without specifying them. All of it was
-  taken up.
+  taken up. Corrected on 2026-12-15 by the verus-prover's session (M6
+  task 22B), for the slip the specifier reported in the last of its
+  entries: this is the second of the session's six entries, not of five
+  specifications.
 
 - **Size**: 7 spec lines, 75 proof lines and 15 exec lines in the new
   `gate/install.rs`, and 2 exec lines in `gate.rs` (the module and its
@@ -27057,7 +27070,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   said: to answer the source panel's question as an enum of three, with
   "the mirror holds the row and the row has no source" a case of its
   own; and to answer the formatted text as an enum the shell maps to
-  what it draws, not as text. Both were taken up.
+  what it draws, not as text. Both were taken up. Corrected on
+  2026-12-15 by the verus-prover's session (M6 task 22B), for the slip
+  the specifier reported in the last of its entries: this is the third
+  of the session's six entries, not of five specifications.
 
 - **Size**: 19 spec lines, 44 proof lines and 20 exec lines in the new
   `renderer/source.rs`; 18, 50 and 30 in the new `renderer/text.rs`; 4
@@ -27537,7 +27553,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   places, and the restatement touched three other clauses); to take each
   commit's failing set from its own gate log (done); to fetch
   `origin/master` and rebase while the tree was clean; and to count the
-  session's entries, which are six.
+  session's entries, which are six. Corrected on 2026-12-15 by the
+  verus-prover's session (M6 task 22B), for two slips the specifier
+  reported after this entry was committed: when the advisor was called
+  the second time, two commits had been made and the third was in its
+  checks, not three made; and the advisor was called a third time, after
+  the session's last commit, a call this entry does not record. What
+  that call said is not recorded here.
 
 - **Size**: 10 spec lines, 62 proof lines and 10 exec lines in the new
   `gate/answers.rs`, and 2 exec lines in `gate.rs` (the module and its
@@ -27650,3 +27672,429 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   nothing changed reads them. features-and-mscs.md is unchanged: it
   changes with the shell's call. This is the last entry of the session's
   six.
+
+### 2026-12-15, Gate evaluation (the status words that count), verified
+
+- **Component and properties**:
+  [8. Gate evaluation](verification.md#8-gate-evaluation), in
+  `kyubi-core::gate`, its submodule `gate::wiring`. This entry continues
+  ["Gate evaluation (the status words that count), not verified"](#2026-12-15-gate-evaluation-the-status-words-that-count-not-verified)
+  of the same day. Proved, on the frozen spec and without changing it:
+  GT-15, the body of `status_counts`; its two lemmas verify as they did.
+  Not proved: none. The same session proved the other five entries of
+  batch S3 (M6 task 21C's specifications); their entries follow this one
+  and refer to it for the model and the effort setting, and the last of
+  them gives the advisor's calls, the gate and the checks of all six.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**:
+  - Specification: `claude-fable-5-2`, as the verus-specifier (D71), as
+    the entry "Gate evaluation (the status words that count), not
+    verified" says.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in a T3 Code
+    child task (Claude Code harness) in a git worktree of its own (M6
+    task 22B), for the six entries of batch S3 at once. The task was
+    delegated, so the agent definition's `xhigh` did not apply: the
+    harness's reasoning-effort setting was 40. No switch of model and no
+    escalation to the specifier during the work; what is for the
+    specifier is in the *Notes* of the entry "Registry duplicates (the
+    modules' key contexts and key groups), verified". The advisor's
+    calls are in the last entry of the six.
+- **Size**: by `git diff --numstat` against the frozen spec (1cd9e0d4),
+  blank lines and comments included: 5 lines added and 2 removed in
+  `gate/wiring.rs`, the body of `status_counts`: the word counts when
+  the module has services and the account level's resolution is active.
+  No proof was written: the postconditions follow from the body.
+- **Effort**: one agent session for the six entries. The first recorded
+  action was the fast-forward onto the frozen spec at 01:56:08Z on
+  2026-12-15 by git's reflog. A focused run on the six modules of batch
+  S3 (`gate::wiring`, `gate::install`, `gate::answers`,
+  `renderer::text`, `renderer::source` and `registry::contexts`), in the
+  worktree's own `target/quick` and built from nothing there, 02:01:50Z
+  to 02:04:46Z: 75 verified and 1 error, in `registry::contexts` (that
+  entry's *Effort*). `status_counts` verified in it at the first try.
+  The later runs, the checks and the gate are in the entries below.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: as the specifier's entry lists them; all are
+  now proved.
+- **Mutants**: planned, not run by the prover (D84). The specifier's
+  plan in the entry "Gate evaluation (the status words that count), not
+  verified" stands as it is.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none. No `assume`, `admit` or
+  `external_body`, and nothing in `trusted.rs`.
+- **Spec review**: no specification function, `requires`, `ensures` or
+  lemma statement of the frozen spec changed; `git diff` against
+  1cd9e0d4 removes only the stub's two lines. Not reviewed by a person.
+- **Upgrade breakage**: none.
+- **Second check**: none yet; the row of verification.md's
+  *Property tests in the shell* and the item of [TODO.md](../TODO.md)
+  say what is open.
+- **Left unverified**: the shell's part, as the specifier's entry lists
+  it. Nothing calls `status_counts` yet.
+- **Notes**: none for the specifier. No gap in the specification was
+  noticed while proving.
+
+### 2026-12-15, Gate evaluation (the actions a space browser installs), verified
+
+- **Component and properties**:
+  [8. Gate evaluation](verification.md#8-gate-evaluation), in
+  `kyubi-core::gate`, its submodule `gate::install`. This entry
+  continues
+  ["Gate evaluation (the actions a space browser installs), not verified"](#2026-12-15-gate-evaluation-the-actions-a-space-browser-installs-not-verified)
+  of the same day. Proved, on the frozen spec and without changing it:
+  GT-16, the body of `browser_installs`; its two lemmas verify as they
+  did. Not proved: none.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**:
+  - Specification: `claude-fable-5-2`, as the verus-specifier (D71), as
+    the entry "Gate evaluation (the actions a space browser installs),
+    not verified" says.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in the session
+    of the entry
+    ["Gate evaluation (the status words that count), verified"](#2026-12-15-gate-evaluation-the-status-words-that-count-verified),
+    which gives the effort setting.
+- **Size**: by `git diff --numstat` against the frozen spec (1cd9e0d4):
+  5 lines added and 2 removed in `gate/install.rs`, the body of
+  `browser_installs`: the action is installed when it is the module's
+  own or meant for the browser and the account level's resolution is
+  active. No proof was written.
+- **Effort**: in the session of the entry named above. The body verified
+  at the first try in the focused run that entry gives.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: as the specifier's entry lists them; all are
+  now proved.
+- **Mutants**: planned, not run by the prover (D84). The specifier's
+  plan in the entry "Gate evaluation (the actions a space browser
+  installs), not verified" stands as it is.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none. No `assume`, `admit` or
+  `external_body`, and nothing in `trusted.rs`.
+- **Spec review**: no specification function, `requires`, `ensures` or
+  lemma statement of the frozen spec changed; `git diff` against
+  1cd9e0d4 removes only the stub's two lines. Not reviewed by a person.
+- **Upgrade breakage**: none.
+- **Second check**: none yet; the row of verification.md's
+  *Property tests in the shell* and the item of [TODO.md](../TODO.md)
+  say what is open.
+- **Left unverified**: the shell's part, as the specifier's entry lists
+  it. Nothing calls `browser_installs` yet.
+- **Notes**: none for the specifier. No gap in the specification was
+  noticed while proving.
+
+### 2026-12-15, Renderer choice and fallback row (formatted text and the source panel), verified
+
+- **Component and properties**:
+  [31. Renderer choice and fallback row](verification.md#31-renderer-choice-and-fallback-row),
+  in `kyubi-core::renderer`, its submodules `renderer::text` and
+  `renderer::source`. This entry continues
+  ["Renderer choice and fallback row (formatted text and the source panel), not verified"](#2026-12-15-renderer-choice-and-fallback-row-formatted-text-and-the-source-panel-not-verified)
+  of the same day. Proved, on the frozen spec and without changing it:
+  RN-12 and RN-13, the bodies of `formatted_text` and `source_shown`;
+  their four lemmas verify as they did. Not proved: none.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**:
+  - Specification: `claude-fable-5-2`, as the verus-specifier (D71), as
+    the entry "Renderer choice and fallback row (formatted text and the
+    source panel), not verified" says.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in the session
+    of the entry
+    ["Gate evaluation (the status words that count), verified"](#2026-12-15-gate-evaluation-the-status-words-that-count-verified),
+    which gives the effort setting.
+- **Size**: by `git diff --numstat` against the frozen spec (1cd9e0d4):
+  14 lines added and 2 removed in `renderer/source.rs`, the body of
+  `source_shown` (nothing without the account; otherwise the mirror
+  row's source when it has one, and with no mirror row the source a take
+  holds); and of the 41 lines added and 6 removed in `renderer/text.rs`,
+  14 and 2, the body of `formatted_text` (a plain body as it is,
+  otherwise what the parse gives, a spoiler masked until it is
+  revealed). The other lines of `renderer/text.rs` are the next entry's.
+  No proof was written.
+- **Effort**: in the session of the entry named above. Both bodies
+  verified at the first try in the focused run that entry gives.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: as the specifier's entry lists them; all are
+  now proved.
+- **Mutants**: planned, not run by the prover (D84). The specifier's
+  plan in the entry "Renderer choice and fallback row (formatted text
+  and the source panel), not verified" stands as it is.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none. No `assume`, `admit` or
+  `external_body`, and nothing in `trusted.rs`.
+- **Spec review**: no specification function, `requires`, `ensures` or
+  lemma statement of the frozen spec changed; `git diff` against
+  1cd9e0d4 removes only the two stubs' lines. Not reviewed by a person.
+- **Upgrade breakage**: none.
+- **Second check**: none yet; the rows of verification.md's
+  *Property tests in the shell* and the item of [TODO.md](../TODO.md)
+  say what is open.
+- **Left unverified**: the shell's part, as the specifier's entry lists
+  it. Nothing calls `formatted_text` or `source_shown` yet.
+- **Notes**: none for the specifier. No gap in the specification was
+  noticed while proving.
+
+### 2026-12-15, Renderer choice and fallback row (the rows that take the spoiler toggle), verified
+
+- **Component and properties**:
+  [31. Renderer choice and fallback row](verification.md#31-renderer-choice-and-fallback-row),
+  in `kyubi-core::renderer`, its submodule `renderer::text`. This entry
+  continues
+  ["Renderer choice and fallback row (the rows that take the spoiler toggle), not verified"](#2026-12-15-renderer-choice-and-fallback-row-the-rows-that-take-the-spoiler-toggle-not-verified)
+  of the same day. Proved, on the frozen spec and without changing it:
+  RN-14 and RN-15, the bodies of `spoiler_text` and `toggle_taken`;
+  their two lemmas verify as they did. Not proved: none.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**:
+  - Specification: `claude-fable-5-2`, as the verus-specifier (D71), as
+    the entry "Renderer choice and fallback row (the rows that take the
+    spoiler toggle), not verified" says.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in the session
+    of the entry
+    ["Gate evaluation (the status words that count), verified"](#2026-12-15-gate-evaluation-the-status-words-that-count-verified),
+    which gives the effort setting.
+- **Size**: by `git diff --numstat` against the frozen spec (1cd9e0d4):
+  of the 41 lines added and 6 removed in `renderer/text.rs`, 27 and 4.
+  `spoiler_text`: no text outside a timeline panel; the formatted body
+  of a row the timeline draws when it has one; none of a row a renderer
+  draws; and of a fallback row, the representation it names when that
+  row shows text, unless the parse failed or the body is plain.
+  `toggle_taken`: a row takes the toggle when it has a text and its
+  parse holds a spoiler. No proof was written.
+- **Effort**: in the session of the entry named above. Both bodies
+  verified at the first try in the focused run that entry gives.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: as the specifier's entry lists them; all are
+  now proved.
+- **Mutants**: planned, not run by the prover (D84). The specifier's
+  plan in the entry "Renderer choice and fallback row (the rows that
+  take the spoiler toggle), not verified" stands as it is.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none. No `assume`, `admit` or
+  `external_body`, and nothing in `trusted.rs`.
+- **Spec review**: no specification function, `requires`, `ensures` or
+  lemma statement of the frozen spec changed; `git diff` against
+  1cd9e0d4 removes only the two stubs' lines. Not reviewed by a person.
+- **Upgrade breakage**: none.
+- **Second check**: none yet; the row of verification.md's
+  *Property tests in the shell* and the item of [TODO.md](../TODO.md)
+  say what is open.
+- **Left unverified**: the shell's part, as the specifier's entry lists
+  it. Nothing calls `spoiler_text` or `toggle_taken` yet.
+- **Notes**: none for the specifier. No gap in the specification was
+  noticed while proving.
+
+### 2026-12-15, Registry duplicates (the modules' key contexts and key groups), verified
+
+- **Component and properties**:
+  [29. Registry duplicates](verification.md#29-registry-duplicates), in
+  `kyubi-core::registry`, its submodule `registry::contexts`. This entry
+  continues
+  ["Registry duplicates (the modules' key contexts and key groups), not verified"](#2026-12-15-registry-duplicates-the-modules-key-contexts-and-key-groups-not-verified)
+  of the same day. Proved, on the frozen spec and without changing it:
+  RG-13 to RG-16, the bodies of `check_contexts` and `contexts_outcome`
+  and the proof of `lemma_rg15_cases`; the other four lemmas verify as
+  they did. Not proved: none. `check_contexts`'s contract states each
+  list twice, by its predicate and over the texts themselves (the
+  specifier's *Second statements*); the second follows from the first,
+  and three private lemmas prove that it does.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**:
+  - Specification: `claude-fable-5-2`, as the verus-specifier (D71), as
+    the entry "Registry duplicates (the modules' key contexts and key
+    groups), not verified" says.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in the session
+    of the entry
+    ["Gate evaluation (the status words that count), verified"](#2026-12-15-gate-evaluation-the-status-words-that-count-verified),
+    which gives the effort setting.
+- **Size**: by `git diff --numstat` against the frozen spec (1cd9e0d4):
+  430 lines added and 8 removed in `registry/contexts.rs`. Exec: the two
+  bodies (`check_contexts` builds the four lists, then calls the three
+  lemmas below; `contexts_outcome` is clean when the four lists are
+  empty, and otherwise refuses in a debug build and reports a diagnostic
+  in a release build), six private helpers with their loop invariants
+  (`first_named_of`, the first entry with the text of a given one;
+  `named_twice`, the later namings of a list; `core_place`, where the
+  core defines a text; `defined_by_core`, the declarations the core
+  defines; `module_declares`, whether a module declares a text;
+  `unknown_named`, the named identifiers that neither defines) and an
+  import of the registry's `same_text`. Proof: one assert, the core's
+  identifier as the witness, in `lemma_rg15_cases`; and three private
+  lemmas, `lemma_twice_in_literal_terms`,
+  `lemma_core_defined_in_literal_terms` and
+  `lemma_unknown_in_literal_terms`, each of which requires a list's
+  predicate clauses and ensures its clauses over the texts.
+- **Effort**: in the session of the entry named above. The focused run
+  that entry gives ended with 1 error, in
+  `lemma_unknown_in_literal_terms`: two of its postconditions, the
+  clause that reports every named identifier neither the core nor its
+  module defines, and the clause that nothing is unknown when nothing is
+  named. Focused runs on `registry::contexts`, each its own log:
+  02:06:23Z to 02:07:19Z, 24 verified and 1 error, the first clause,
+  after the second had `unknown[0]` as its witness; at 02:08:30Z a run
+  Verus refused (`--verify-function` takes `--verify-only-module`, not
+  `--verify-module`); 02:08:51Z to 02:09:49Z, the lemma alone, 0
+  verified and 1 error, with the clause as an implication and a case
+  split inside. Six versions of the lemma in a standalone file, each run
+  by the pinned release's `verus` binary and not by the gate, 02:11:24Z
+  to 02:11:51Z, found the change (*Notes*); 02:12:11Z to 02:13:36Z, 25
+  verified and 0 errors. Asserts were then trimmed in a standalone copy
+  of the module, twelve runs from 02:13:25Z to 02:15:41Z, the last 27
+  verified and 0 errors: one assert in the loops of `named_twice`,
+  `defined_by_core` and `unknown_named` each, the whole body of
+  `lemma_core_defined_in_literal_terms` and two of the three asserts of
+  `lemma_rg15_cases` were not needed. The trimmed module was first
+  verified under cargo by the gate, in the last entry of the six.
+- **Exec bugs a failed proof exposed**: none. Every failure was a
+  proof's.
+- **Second statements**: as the specifier's entry lists them; all are
+  now proved, the clauses over the texts from the clauses by predicate.
+- **Mutants**: planned, not run by the prover (D84). The specifier's
+  plan in the entry "Registry duplicates (the modules' key contexts and
+  key groups), not verified" stands as it is.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none. No `assume`, `admit` or
+  `external_body`, and nothing in `trusted.rs`.
+- **Spec review**: no specification function, `requires`, `ensures` or
+  lemma statement of the frozen spec changed; `git diff` against
+  1cd9e0d4 removes only the two stubs' lines. The `requires` and
+  `ensures` it adds are those of private helpers and lemmas. Not
+  reviewed by a person.
+- **Upgrade breakage**: none.
+- **Second check**: none yet; the row "The modules' key contexts and key
+  groups (RG-13 to RG-16)" of verification.md's
+  *Property tests in the shell* and the item of [TODO.md](../TODO.md)
+  say what is open.
+- **Left unverified**: the shell's part, as the specifier's entry lists
+  it. Nothing calls `check_contexts` or `contexts_outcome` yet.
+- **Notes**: for the specifier, a trigger of `check_contexts`'s frozen
+  contract. The clause that reports every named identifier neither the
+  core nor its module defines,
+  `forall|n| #![trigger named@[n]] 0 <= n < named@.len() && (forall|c| ...) && (forall|d| ...) ==> exists|k| ...`,
+  has `named@[n]` as its trigger, and that term occurs in its antecedent
+  only inside the two nested `forall`s. Proving it gives the solver an
+  `n` but no ground term `named[n]`, so no fact stated over `named[n]`
+  (`spec_unknown`'s among them) is instantiated there; asserts of those
+  facts inside the `assert forall` block failed. A ground term of the
+  core, `let _core_first = core[0];` in the lemma, lets the solver
+  instantiate the first nested `forall`, whose instance names
+  `named[n]`, and the clause then verifies. The cause is inferred from
+  the six versions in the standalone file; Verus gave no message about
+  the trigger. The statement stays as frozen. A caller that uses the
+  clause is not affected: it has a term `named@[n]` of its own wherever
+  it uses it. Another body that has to prove the clause, or a lemma that
+  restates it, meets the same gap, which a trigger on a term at the
+  antecedent's own level would avoid. No other gap in the specification
+  was noticed while proving.
+
+### 2026-12-15, Gate evaluation (the answers kept for a room), verified
+
+- **Component and properties**:
+  [8. Gate evaluation](verification.md#8-gate-evaluation), in
+  `kyubi-core::gate`, its submodule `gate::answers`. This entry
+  continues
+  ["Gate evaluation (the answers kept for a room), not verified"](#2026-12-15-gate-evaluation-the-answers-kept-for-a-room-not-verified)
+  of the same day. Proved, on the frozen spec and without changing it:
+  GT-17, the body of `answer_kept` and the proof of
+  `lemma_gt17_nothing_is_kept_for_an_unwatched_room`; the other two
+  lemmas verify as they did. Not proved: none. This is the last of the
+  session's six entries, and it gives the advisor's calls, the gate and
+  the checks of all six.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**:
+  - Specification: `claude-fable-5-2`, as the verus-specifier (D71), as
+    the entry "Gate evaluation (the answers kept for a room), not
+    verified" says.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in the session
+    of the entry
+    ["Gate evaluation (the status words that count), verified"](#2026-12-15-gate-evaluation-the-status-words-that-count-verified),
+    which gives the effort setting. The harness's advisor tool, a
+    reviewer model whose ID the session does not show, was called twice.
+    The first call, at about 02:02Z while the first focused run went,
+    asked for the corrections of the specifier's entries to be added
+    with their date and the original words kept; for one entry here for
+    each of the specifier's, with the advisor's calls and the gate in
+    the last; for the effort to be the harness's setting; for only the
+    words "not proved" of the rows of *Property tests in the shell* to
+    change; for a rebase onto a fresh `origin/master` to check first
+    whether the spec commits had landed there under other SHAs; and for
+    the worktree's `target/quick` to be deleted at the end. The second,
+    at about 02:42Z, after the gate of `just quick` and before the last
+    formatting and the commit, found nothing to redo in the proofs. It
+    asked for both calls to be recorded here and for none after the
+    commit; for a sentence of the *Notes* of the entry "Registry
+    duplicates (the modules' key contexts and key groups), verified" to
+    be corrected, since a caller that uses the clause is not affected;
+    for `just quick` to run again on the formatted bytes; for the gate's
+    count to be reconciled with the spec tip's; and for stale status
+    words, intra-doc links and personal paths to be looked for, of which
+    none were found. It was not called after that.
+- **Size**: by `git diff --numstat` against the frozen spec (1cd9e0d4):
+  15 lines added and 1 removed in `gate/answers.rs`. Exec: the body of
+  `answer_kept`, one pass over the watched rooms with its loop
+  invariant. Proof: the body of
+  `lemma_gt17_nothing_is_kept_for_an_unwatched_room`, one
+  `broadcast use` of vstd's `lemma_seq_contains_after_push` (what a
+  sequence grown by one holds).
+- **Effort**: in the session of the entry named above. The body and the
+  lemma verified in the focused run that entry gives. In a standalone
+  copy of the module run by the pinned release's `verus` binary at
+  02:15:30Z, the lemma verified with the `broadcast use` (5 verified and
+  0 errors) and failed without it (4 verified and 1 error). For the six
+  entries: `just fmt` 02:15:51Z to 02:17:17Z; clippy on `kyubi-core`
+  with all targets and features and warnings denied 02:17:32Z to
+  02:18:28Z, no warning; the erasure build of `kyubi-core` with warnings
+  denied 02:18:29Z to 02:18:51Z, no warning. `just quick` after a touch
+  of `kyubi-core`'s `lib.rs`, in the worktree's `target/quick`, from
+  02:21:05Z to 02:40:32Z: `just fast` (`scripts/verus-api-check.py`: 364
+  files, 0 findings), clippy on the root workspace with warnings denied
+  (12 min 32 s), no warning; the gate on `kyubi-core` (as `just verus`,
+  with `--no-cheating`, 4 min 9 s): 4,152 verified and 0 errors; the
+  gates of `kyubi-settings` and `kyubi-media` (each 0 verified, 0
+  errors) and the erasure build of `kyubi-core`; `tor/` and
+  `kyubi-socks` were skipped, as nothing changed reads them. The spec
+  tip's gate gave 4,125 verified and 11 errors; the 16 more items are
+  the nine private functions this proof adds and their seven loops, if
+  Verus counts each loop as an item, as the figures suggest. After
+  `just fmt`, which left the Rust sources as they were, `just quick` ran
+  again from 02:45:29Z to 02:50:29Z with the same results, and once more
+  on the committed bytes; the commit message names the stages and
+  results.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: as the specifier's entry lists them; all are
+  now proved.
+- **Mutants**: planned, not run by the prover (D84). The specifier's
+  plan in the entry "Gate evaluation (the answers kept for a room), not
+  verified" stands as it is.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none. No `assume`, `admit` or
+  `external_body`, and nothing in `trusted.rs`.
+- **Spec review**: no specification function, `requires`, `ensures` or
+  lemma statement of the frozen spec changed; `git diff` against
+  1cd9e0d4 removes only the stub's line. Not reviewed by a person.
+- **Upgrade breakage**: none.
+- **Second check**: none yet; the row of verification.md's
+  *Property tests in the shell* and the item of [TODO.md](../TODO.md)
+  say what is open.
+- **Left unverified**: the shell's part, as the specifier's entry lists
+  it. Nothing calls `answer_kept` yet.
+- **Notes**: none for the specifier. No gap in the specification was
+  noticed while proving. The corrections dated 2026-12-15 in the
+  specifier's entries of batch S3 are this session's, for slips the
+  specifier reported.

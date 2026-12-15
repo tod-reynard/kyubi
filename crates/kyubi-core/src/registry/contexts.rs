@@ -25,6 +25,7 @@
 //! keystrokes is GPUI's; both stay in the shell. The names are ones kyubi's
 //! own code declares. None is a Matrix identifier of a user, a room or a
 //! server.
+use super::same_text;
 use vstd::prelude::*;
 
 verus! {
@@ -162,6 +163,278 @@ pub enum ContextOutcome {
     Diagnostic,
     /// A debug build: refuse to start.
     Refuse,
+}
+
+/// The position of the first entry of `names` with the text of entry `at`
+/// (RG-13).
+fn first_named_of(names: &[ModuleName], at: usize) -> (first: usize)
+    requires
+        at < names@.len(),
+    ensures
+        first <= at,
+        spec_first_named(names@, first as int),
+        names@[first as int].name@ == names@[at as int].name@,
+        first == at <==> spec_first_named(names@, at as int),
+{
+    let mut j: usize = 0;
+    while j < at
+        invariant
+            j <= at,
+            at < names@.len(),
+            forall|t: int| 0 <= t < j ==> (#[trigger] names@[t]).name@ != names@[at as int].name@,
+        decreases at - j,
+    {
+        if same_text(names[j].name.as_str(), names[at].name.as_str()) {
+            return j;
+        }
+        j += 1;
+    }
+    at
+}
+
+/// The entries of `names` that are not the first of their text, each with
+/// the first entry of that text, in order (RG-13).
+fn named_twice(names: &[ModuleName]) -> (twice: Vec<Twice>)
+    ensures
+        forall|k: int| 0 <= k < twice@.len() ==> spec_named_twice(names@, #[trigger] twice@[k]),
+        forall|i: int|
+            #![trigger spec_first_named(names@, i)]
+            0 <= i < names@.len() && !spec_first_named(names@, i) ==> exists|k: int|
+                0 <= k < twice@.len() && (#[trigger] twice@[k]).at == i,
+        forall|a: int, b: int|
+            #![trigger twice@[a], twice@[b]]
+            0 <= a < b < twice@.len() ==> twice@[a].at < twice@[b].at,
+{
+    let mut twice: Vec<Twice> = Vec::new();
+    let mut at: usize = 0;
+    while at < names.len()
+        invariant
+            at <= names@.len(),
+            forall|k: int|
+                0 <= k < twice@.len() ==> (#[trigger] twice@[k]).at < at && spec_named_twice(
+                    names@,
+                    twice@[k],
+                ),
+            forall|i: int|
+                #![trigger spec_first_named(names@, i)]
+                0 <= i < at && !spec_first_named(names@, i) ==> exists|k: int|
+                    0 <= k < twice@.len() && (#[trigger] twice@[k]).at == i,
+            forall|a: int, b: int|
+                #![trigger twice@[a], twice@[b]]
+                0 <= a < b < twice@.len() ==> twice@[a].at < twice@[b].at,
+        decreases names@.len() - at,
+    {
+        let first = first_named_of(names, at);
+        let ghost old_twice = twice@;
+        if first < at {
+            twice.push(Twice { at, first });
+        }
+        proof {
+            if first < at {
+                // Every entry so far that is not the first of its text is
+                // still reported.
+                assert forall|i: int|
+                    #![trigger spec_first_named(names@, i)]
+                    0 <= i < at + 1 && !spec_first_named(names@, i) implies exists|k: int|
+                    0 <= k < twice@.len() && (#[trigger] twice@[k]).at == i by {
+                    if i < at {
+                        let k = choose|k: int|
+                            0 <= k < old_twice.len() && (#[trigger] old_twice[k]).at == i;
+                        assert(twice@[k].at == i);
+                    } else {
+                        assert(twice@[old_twice.len() as int].at == i);
+                    }
+                }
+            }
+        }
+        at += 1;
+    }
+    twice
+}
+
+/// The position of the first of the core's identifiers with the text
+/// `name`, if one has it (RG-14).
+fn core_place(core: &[String], name: &str) -> (place: Option<usize>)
+    ensures
+        match place {
+            Some(c) => c < core@.len() && core@[c as int]@ == name@ && forall|t: int|
+                0 <= t < c ==> (#[trigger] core@[t])@ != name@,
+            None => forall|t: int| 0 <= t < core@.len() ==> (#[trigger] core@[t])@ != name@,
+        },
+{
+    let mut c: usize = 0;
+    while c < core.len()
+        invariant
+            c <= core@.len(),
+            forall|t: int| 0 <= t < c ==> (#[trigger] core@[t])@ != name@,
+        decreases core@.len() - c,
+    {
+        if same_text(core[c].as_str(), name) {
+            return Some(c);
+        }
+        c += 1;
+    }
+    None
+}
+
+/// The declared contexts whose text one of the core's identifiers has, each
+/// with the first such identifier, in order (RG-14).
+fn defined_by_core(core: &[String], declared: &[ModuleName]) -> (found: Vec<CoreDefined>)
+    ensures
+        forall|k: int|
+            0 <= k < found@.len() ==> spec_core_defined(core@, declared@, #[trigger] found@[k]),
+        forall|i: int|
+            #![trigger declared@[i]]
+            0 <= i < declared@.len() && spec_core_defines(core@, declared@[i].name@) ==> exists|
+                k: int,
+            |
+                0 <= k < found@.len() && (#[trigger] found@[k]).at == i,
+        forall|a: int, b: int|
+            #![trigger found@[a], found@[b]]
+            0 <= a < b < found@.len() ==> found@[a].at < found@[b].at,
+{
+    let mut found: Vec<CoreDefined> = Vec::new();
+    let mut at: usize = 0;
+    while at < declared.len()
+        invariant
+            at <= declared@.len(),
+            forall|k: int|
+                0 <= k < found@.len() ==> (#[trigger] found@[k]).at < at && spec_core_defined(
+                    core@,
+                    declared@,
+                    found@[k],
+                ),
+            forall|i: int|
+                #![trigger declared@[i]]
+                0 <= i < at && spec_core_defines(core@, declared@[i].name@) ==> exists|k: int|
+                    0 <= k < found@.len() && (#[trigger] found@[k]).at == i,
+            forall|a: int, b: int|
+                #![trigger found@[a], found@[b]]
+                0 <= a < b < found@.len() ==> found@[a].at < found@[b].at,
+        decreases declared@.len() - at,
+    {
+        let place = core_place(core, declared[at].name.as_str());
+        let ghost old_found = found@;
+        if let Some(c) = place {
+            found.push(CoreDefined { at, core: c });
+        }
+        proof {
+            if let Some(c) = place {
+                // Every declaration so far with a core identifier's text is
+                // still reported.
+                assert forall|i: int|
+                    #![trigger declared@[i]]
+                    0 <= i < at + 1 && spec_core_defines(core@, declared@[i].name@) implies exists|
+                    k: int,
+                |
+                    0 <= k < found@.len() && (#[trigger] found@[k]).at == i by {
+                    if i < at {
+                        let k = choose|k: int|
+                            0 <= k < old_found.len() && (#[trigger] old_found[k]).at == i;
+                        assert(found@[k].at == i);
+                    } else {
+                        assert(found@[old_found.len() as int].at == i);
+                    }
+                }
+            }
+        }
+        at += 1;
+    }
+    found
+}
+
+/// Whether module `module` declares a key-context identifier with the text
+/// `name` (RG-15).
+fn module_declares(declared: &[ModuleName], module: usize, name: &str) -> (declares: bool)
+    ensures
+        declares == spec_module_declares(declared@, module, name@),
+{
+    let mut d: usize = 0;
+    while d < declared.len()
+        invariant
+            d <= declared@.len(),
+            forall|t: int|
+                0 <= t < d ==> !((#[trigger] declared@[t]).module == module && declared@[t].name@
+                    == name@),
+        decreases declared@.len() - d,
+    {
+        if declared[d].module == module && same_text(declared[d].name.as_str(), name) {
+            return true;
+        }
+        d += 1;
+    }
+    false
+}
+
+/// The positions of the named identifiers that neither the core nor the
+/// fragment's own module defines, in order (RG-15).
+fn unknown_named(core: &[String], declared: &[ModuleName], named: &[ModuleName]) -> (unknown: Vec<
+    usize,
+>)
+    ensures
+        forall|k: int|
+            0 <= k < unknown@.len() ==> spec_unknown(
+                core@,
+                declared@,
+                named@,
+                (#[trigger] unknown@[k]) as int,
+            ),
+        forall|n: int|
+            #![trigger spec_unknown(core@, declared@, named@, n)]
+            spec_unknown(core@, declared@, named@, n) ==> exists|k: int|
+                0 <= k < unknown@.len() && #[trigger] unknown@[k] == n,
+        forall|a: int, b: int|
+            #![trigger unknown@[a], unknown@[b]]
+            0 <= a < b < unknown@.len() ==> unknown@[a] < unknown@[b],
+{
+    let mut unknown: Vec<usize> = Vec::new();
+    let mut n: usize = 0;
+    while n < named.len()
+        invariant
+            n <= named@.len(),
+            forall|k: int|
+                0 <= k < unknown@.len() ==> (#[trigger] unknown@[k]) < n && spec_unknown(
+                    core@,
+                    declared@,
+                    named@,
+                    unknown@[k] as int,
+                ),
+            forall|m: int|
+                #![trigger spec_unknown(core@, declared@, named@, m)]
+                m < n && spec_unknown(core@, declared@, named@, m) ==> exists|k: int|
+                    0 <= k < unknown@.len() && #[trigger] unknown@[k] == m,
+            forall|a: int, b: int|
+                #![trigger unknown@[a], unknown@[b]]
+                0 <= a < b < unknown@.len() ==> unknown@[a] < unknown@[b],
+        decreases named@.len() - n,
+    {
+        let name = named[n].name.as_str();
+        let in_core = core_place(core, name).is_some();
+        let in_module = module_declares(declared, named[n].module, name);
+        let ghost old_unknown = unknown@;
+        if !in_core && !in_module {
+            unknown.push(n);
+        }
+        proof {
+            if !in_core && !in_module {
+                // Every unknown identifier so far is still reported.
+                assert forall|m: int|
+                    #![trigger spec_unknown(core@, declared@, named@, m)]
+                    m < n + 1 && spec_unknown(core@, declared@, named@, m) implies exists|k: int|
+                    0 <= k < unknown@.len() && #[trigger] unknown@[k] == m by {
+                    if m < n {
+                        let k = choose|k: int|
+                            0 <= k < old_unknown.len() && #[trigger] old_unknown[k] == m;
+                        assert(unknown@[k] == m);
+                    } else {
+                        assert(unknown@[old_unknown.len() as int] == m);
+                    }
+                }
+            }
+        }
+        n += 1;
+    }
+    unknown
 }
 
 /// Checks the key-context identifiers and key-group prefixes the modules
@@ -332,13 +605,19 @@ pub fn check_contexts(
         // With no fragment naming anything, nothing is unknown.
         named@.len() == 0 ==> r.unknown@.len() == 0,
 {
-    let _ = (core, declared, groups, named);
-    ContextCheck {
-        declared_twice: Vec::new(),
-        core_defined: Vec::new(),
-        groups_twice: Vec::new(),
-        unknown: Vec::new(),
+    let r = ContextCheck {
+        declared_twice: named_twice(declared),
+        core_defined: defined_by_core(core, declared),
+        groups_twice: named_twice(groups),
+        unknown: unknown_named(core, declared, named),
+    };
+    proof {
+        lemma_twice_in_literal_terms(declared@, r.declared_twice@);
+        lemma_twice_in_literal_terms(groups@, r.groups_twice@);
+        lemma_core_defined_in_literal_terms(core@, declared@, r.core_defined@);
+        lemma_unknown_in_literal_terms(core@, declared@, named@, r.unknown@);
     }
+    r
 }
 
 /// Decides what startup does with the report of [`check_contexts`].
@@ -360,8 +639,14 @@ pub fn contexts_outcome(check: &ContextCheck, debug_build: bool) -> (o: ContextO
             || check.core_defined@.len() > 0 || check.groups_twice@.len() > 0
             || check.unknown@.len() > 0),
 {
-    let _ = (check, debug_build);
-    ContextOutcome::Clean
+    if check.declared_twice.is_empty() && check.core_defined.is_empty()
+        && check.groups_twice.is_empty() && check.unknown.is_empty() {
+        ContextOutcome::Clean
+    } else if debug_build {
+        ContextOutcome::Refuse
+    } else {
+        ContextOutcome::Diagnostic
+    }
 }
 
 /// RG-13, in values. Of three names where the second has the first's text
@@ -446,6 +731,8 @@ pub proof fn lemma_rg15_cases(
             &&& spec_unknown(core, declared, named, 3)
         }),
 {
+    // The core's one identifier, the witness of what the core defines.
+    assert(seq![core_name][0] == core_name);
 }
 
 /// RG-15. An identifier is known by the core or by its own module alone: one
@@ -500,6 +787,141 @@ pub proof fn lemma_rg16_outcome(check: ContextCheck, debug_build: bool)
         !spec_contexts_clean(check) ==> spec_contexts_outcome(check, false) is Diagnostic,
         !(spec_contexts_outcome(check, false) is Refuse),
 {
+}
+
+/// RG-13 in literal terms: a list of second namings that `check_contexts`'s
+/// predicate clauses describe names two entries of one text in each, names
+/// every later entry of a text, and is empty exactly when no two entries
+/// have one text.
+proof fn lemma_twice_in_literal_terms(names: Seq<ModuleName>, twice: Seq<Twice>)
+    requires
+        forall|k: int| 0 <= k < twice.len() ==> spec_named_twice(names, #[trigger] twice[k]),
+        forall|i: int|
+            #![trigger spec_first_named(names, i)]
+            0 <= i < names.len() && !spec_first_named(names, i) ==> exists|k: int|
+                0 <= k < twice.len() && (#[trigger] twice[k]).at == i,
+    ensures
+        forall|k: int|
+            #![trigger twice[k]]
+            0 <= k < twice.len() ==> {
+                let t = twice[k];
+                &&& t.first < t.at < names.len()
+                &&& names[t.first as int].name@ == names[t.at as int].name@
+            },
+        forall|i: int, j: int|
+            #![trigger names[i], names[j]]
+            0 <= j < i < names.len() && names[j].name@ == names[i].name@ ==> exists|k: int|
+                0 <= k < twice.len() && (#[trigger] twice[k]).at == i,
+        twice.len() == 0 <==> forall|i: int, j: int|
+            #![trigger names[i], names[j]]
+            0 <= i < j < names.len() ==> names[i].name@ != names[j].name@,
+{
+    assert forall|i: int, j: int|
+        #![trigger names[i], names[j]]
+        0 <= j < i < names.len() && names[j].name@ == names[i].name@ implies exists|k: int|
+        0 <= k < twice.len() && (#[trigger] twice[k]).at == i by {
+        // Entry `j` comes before entry `i` with its text.
+        assert(!spec_first_named(names, i));
+    }
+    if twice.len() > 0 {
+        // The first report names two entries of one text.
+        assert(spec_named_twice(names, twice[0]));
+    }
+}
+
+/// RG-14 in literal terms: a list of declarations of core contexts that
+/// `check_contexts`'s predicate clauses describe gives each the text of the
+/// core identifier it names, and names every declaration with the text of
+/// one of the core's identifiers.
+proof fn lemma_core_defined_in_literal_terms(
+    core: Seq<String>,
+    declared: Seq<ModuleName>,
+    found: Seq<CoreDefined>,
+)
+    requires
+        forall|k: int|
+            0 <= k < found.len() ==> spec_core_defined(core, declared, #[trigger] found[k]),
+        forall|i: int|
+            #![trigger declared[i]]
+            0 <= i < declared.len() && spec_core_defines(core, declared[i].name@) ==> exists|k: int|
+
+                0 <= k < found.len() && (#[trigger] found[k]).at == i,
+    ensures
+        forall|k: int|
+            #![trigger found[k]]
+            0 <= k < found.len() ==> {
+                let f = found[k];
+                &&& f.at < declared.len()
+                &&& f.core < core.len()
+                &&& core[f.core as int]@ == declared[f.at as int].name@
+            },
+        forall|i: int, c: int|
+            #![trigger declared[i], core[c]]
+            0 <= i < declared.len() && 0 <= c < core.len() && core[c]@ == declared[i].name@
+                ==> exists|k: int| 0 <= k < found.len() && (#[trigger] found[k]).at == i,
+{
+}
+
+/// RG-15 in literal terms: a list of unknown identifiers that
+/// `check_contexts`'s predicate clauses describe names identifiers whose
+/// text no core identifier and no declaration of their own module has, and
+/// names every such identifier.
+proof fn lemma_unknown_in_literal_terms(
+    core: Seq<String>,
+    declared: Seq<ModuleName>,
+    named: Seq<ModuleName>,
+    unknown: Seq<usize>,
+)
+    requires
+        forall|k: int|
+            0 <= k < unknown.len() ==> spec_unknown(
+                core,
+                declared,
+                named,
+                (#[trigger] unknown[k]) as int,
+            ),
+        forall|n: int|
+            #![trigger spec_unknown(core, declared, named, n)]
+            spec_unknown(core, declared, named, n) ==> exists|k: int|
+                0 <= k < unknown.len() && #[trigger] unknown[k] == n,
+    ensures
+        forall|k: int, c: int|
+            #![trigger unknown[k], core[c]]
+            0 <= k < unknown.len() && 0 <= c < core.len() ==> unknown[k] < named.len() && core[c]@
+                != named[unknown[k] as int].name@,
+        forall|k: int, d: int|
+            #![trigger unknown[k], declared[d]]
+            0 <= k < unknown.len() && 0 <= d < declared.len() && declared[d].module
+                == named[unknown[k] as int].module ==> declared[d].name@
+                != named[unknown[k] as int].name@,
+        forall|n: int|
+            #![trigger named[n]]
+            0 <= n < named.len() && (forall|c: int|
+                0 <= c < core.len() ==> (#[trigger] core[c])@ != named[n].name@) && (forall|d: int|
+                0 <= d < declared.len() && (#[trigger] declared[d]).module == named[n].module
+                    ==> declared[d].name@ != named[n].name@) ==> exists|k: int|
+                0 <= k < unknown.len() && #[trigger] unknown[k] == n,
+        named.len() == 0 ==> unknown.len() == 0,
+{
+    // The negated postcondition names `named[n]` only inside its two nested
+    // `forall`s, so no fact over `named[n]` can be instantiated at its
+    // place. A term of `core` lets the solver instantiate the first nested
+    // `forall`, whose instance names `named[n]`.
+    let _core_first = core[0];
+    assert forall|n: int|
+        #![trigger named[n]]
+        0 <= n < named.len() && (forall|c: int|
+            0 <= c < core.len() ==> (#[trigger] core[c])@ != named[n].name@) && (forall|d: int|
+            0 <= d < declared.len() && (#[trigger] declared[d]).module == named[n].module
+                ==> declared[d].name@ != named[n].name@) implies exists|k: int|
+        0 <= k < unknown.len() && #[trigger] unknown[k] == n by {
+        // Neither the core nor the identifier's own module defines it.
+        assert(spec_unknown(core, declared, named, n));
+    }
+    if unknown.len() > 0 {
+        // A reported identifier is one of the named ones.
+        assert(spec_unknown(core, declared, named, unknown[0] as int));
+    }
 }
 
 } // verus!

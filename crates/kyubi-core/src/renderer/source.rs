@@ -92,8 +92,20 @@ pub fn source_shown(account_held: bool, mirror: MirrorRow, taken: bool) -> (show
         account_held && mirror is WithoutSource ==> shown is Nothing,
         account_held && mirror is Absent && !taken ==> shown is Nothing,
 {
-    let _ = (account_held, mirror, taken);
-    SourceShown::Nothing
+    if !account_held {
+        return SourceShown::Nothing;
+    }
+    match mirror {
+        MirrorRow::WithSource => SourceShown::Mirror,
+        MirrorRow::WithoutSource => SourceShown::Nothing,
+        MirrorRow::Absent => {
+            if taken {
+                SourceShown::Taken
+            } else {
+                SourceShown::Nothing
+            }
+        },
+    }
 }
 
 /// RN-13, in values: every case of a held account, and of one that is gone.

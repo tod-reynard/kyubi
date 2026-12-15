@@ -110,7 +110,7 @@ attempt, successful or not, is recorded in
 | 5 | Device-name generator and typed-name checker | `kyubi-core::device_name` | DN-1 to DN-13 | Used only when the user asks for a name: generated names come only from fixed word lists and alphabet; a typed name containing a listed local string is flagged ([D23](architecture.md#decision-records)); a typed name is sent only with the core's permit: never an empty name, a name of white space alone or one of more than 64 bytes, and a flagged name only when the user confirmed that very name (DN-9 to DN-13, specified and proved on 2026-12-12, not yet asked by the shell, which waits on [Q261](open-questions.md#for-the-user); `kyubi-matrix`'s `typed_name::` tests them, by neither Verus role) |
 | 6 | Log redactor span finder | `kyubi-core::redact` | LR-1 to LR-9 | In every log value, every identifier or secret the grammar matches is replaced by its kind and a caller-supplied tag; bounded output per value ([D22](architecture.md#decision-records)) |
 | 7 | SOCKS5 subset parser and credential map | `kyubi-socks` | SX-1 to SX-11 | Reads no more than declared lengths; only authorised credentials map to an account ([D6](architecture.md#decision-records)) |
-| 8 | Gate evaluation | `kyubi-core::gate` | GT-1 to GT-17 | A feature module is active only when all four checks pass, never with a transport beyond HTTP on a Tor account, and sends the identifiers of its server tier ([D10](architecture.md#decision-records)); a room no panel of its account shows is dropped, with its watch, its hooks and its timeline (GT-14, specified and proved 2026-12-14); a status word a module's service reported counts only while the module's account-level resolution is active (GT-15, specified 2026-12-15, not proved); a space browser installs an action only under its module's active account-level resolution (GT-16, specified 2026-12-15, not proved); an actor's answer for a room is kept only while the account watches the room (GT-17, specified 2026-12-15, not proved) |
+| 8 | Gate evaluation | `kyubi-core::gate` | GT-1 to GT-17 | A feature module is active only when all four checks pass, never with a transport beyond HTTP on a Tor account, and sends the identifiers of its server tier ([D10](architecture.md#decision-records)); a room no panel of its account shows is dropped, with its watch, its hooks and its timeline (GT-14, specified and proved 2026-12-14); a status word a module's service reported counts only while the module's account-level resolution is active (GT-15, specified and proved 2026-12-15); a space browser installs an action only under its module's active account-level resolution (GT-16, specified and proved 2026-12-15); an actor's answer for a room is kept only while the account watches the room (GT-17, specified and proved 2026-12-15) |
 | 9 | Sending-account checks | `kyubi-core::send` | SA-1 to SA-15 | Receipts and typing notices come only from the focused panel's account, and a read receipt names the thread on screen; a message is sent only by the account bound to its context, and never without a confirmation that is due; a privacy setting that cannot be read gives the private receipt and no typing notice, and an unread `composer.confirm_send` sends nothing; one send waits behind a panel's confirmation, and a send that arrives while it waits is refused and never takes its place ([D11](architecture.md#decision-records), [D61](architecture.md#decision-records), [D70](architecture.md#decision-records)) |
 | 10 | Notification decision | `kyubi-core::notify` | NT-1 to NT-24 | Nothing an account's first sync of a session delivers is reported, nothing more than five minutes older than the session's start ([D65](architecture.md#decision-records), [D69](architecture.md#decision-records)), and nothing under a setting that could not be read; a timed "do not disturb" holds exactly until its end; only a process that chose to post hands a notification to the operating system ([D64](architecture.md#decision-records)); a notification is shown only when the push rules and the resolved settings allow it, reveals no more than the content level of every account it names allows, and is shown once for an event several accounts receive; a thread reply is put to the thread rules first |
 | 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-10 | Every delay stays within its bounds and is fixed by its seed, and an explicit multi-account action never puts two accounts in the same instant ([D11](architecture.md#decision-records)) |
@@ -131,9 +131,9 @@ attempt, successful or not, is recorded in
 | 26 | Poll tally | `kyubi-core::poll` | PL-1 to PL-28 | Each user counts at most once for an answer, by the latest response sent before the poll closed; a response that names an unknown answer counts for nothing; no user counts for more than `max_selections` answers; only the creator or a user who may redact ends a poll; no count exceeds the number of voters; the ballot a toggle sends names answers of the poll alone, each once and at most `max_selections`, so it is counted as sent; no vote is sent before the poll's related events are back-filled or after the back-fill failed, and a vote starts from the account's own response that is still on its way ([D67](architecture.md#decision-records)); a failed back-fill is asked for again by itself at most five times, each after a seeded wait that doubles from 30 seconds, one at a time, and otherwise only by a vote, or once for each time the account's sync comes back after it was offline, after a seeded wait ([D80](architecture.md#decision-records)); a poll is sent only with a question, 1 to 20 answers and a number of selections it can honour |
 | 27 | Thread rules | `kyubi-core::thread_rules` | TH-1 to TH-17 | A thread that is not subscribed adds nothing but its mentions to a badge and never makes its room unread without one; a thread reply never notifies against the push rules, and without a mention only in a thread `threads.notify` follows; without server subscriptions only threads the user took part in or was mentioned in count as subscribed, for the badges and the thread list alone; a thread panel's move to an unread thread that waits for the room's thread list is made at most once, only while its panel has focus, shows the thread it was asked from and holds no draft, only from a list whose first page has ended, and it waits no longer than that page (TH-14 to TH-17, specified and proved 2026-12-14) |
 | 28 | Space hierarchy paging | `kyubi-core::space` | SH-1 to SH-15 | A space's hierarchy is paged only through the space browser's own account, with a `HierarchyPermit`, so one panel never pages it through two accounts; a list is asked for a page only while it has more and none is loading; a join goes through the list that holds the room; collapsing a subspace drops exactly what is shown under it; only a row of the browser's own list is removed from its space ([D11](architecture.md#decision-records)) |
-| 29 | Registry duplicates | `kyubi-core::registry` | RG-1 to RG-16 | Of the feature modules' registrations the first of each key is kept and no two kept ones share a key; every other registration is reported with the one it lost to; a debug build refuses to start on any duplicate, and every build on two renderers for one key; a slash command is a key by its name and a default binding by its keystrokes and context ([D10](architecture.md#decision-records)); a key context or key group given twice, a declared context the core defines and a fragment's context that neither the core nor its module defines are each reported (RG-13 to RG-16, specified 2026-12-15, not proved) |
+| 29 | Registry duplicates | `kyubi-core::registry` | RG-1 to RG-16 | Of the feature modules' registrations the first of each key is kept and no two kept ones share a key; every other registration is reported with the one it lost to; a debug build refuses to start on any duplicate, and every build on two renderers for one key; a slash command is a key by its name and a default binding by its keystrokes and context ([D10](architecture.md#decision-records)); a key context or key group given twice, a declared context the core defines and a fragment's context that neither the core nor its module defines are each reported (RG-13 to RG-16, specified and proved 2026-12-15) |
 | 30 | Timeline filter | `kyubi-core::timeline` | EF-1 to EF-11 | Beside what the SDK shows, a timeline admits an event exactly when an active module claims its type as an item, or it is message-like and its type is neither on the protocol deny table nor declared an aggregation by a compiled module; an inactive module claims nothing; an open timeline is built again exactly when those two terms would answer differently for some event under the new gates ([D10](architecture.md#decision-records)) |
-| 31 | Renderer choice and fallback row | `kyubi-core::renderer` | RN-1 to RN-15 | A row is looked up by the key its content's shape gives; an inactive module's renderer never draws, and a row no renderer draws goes to the generic fallback, where one row of its table applies and `timeline.unsupported_events` governs only the rows the design gives it ([D10](architecture.md#decision-records)); a formatted representation shows a spoiler in the clear only by its panel's reveal, a source panel shows a source only where one is held, and a row takes the spoiler toggle exactly when the text the toggle reads of it holds a spoiler (RN-12 to RN-15, specified 2026-12-15, not proved) |
+| 31 | Renderer choice and fallback row | `kyubi-core::renderer` | RN-1 to RN-15 | A row is looked up by the key its content's shape gives; an inactive module's renderer never draws, and a row no renderer draws goes to the generic fallback, where one row of its table applies and `timeline.unsupported_events` governs only the rows the design gives it ([D10](architecture.md#decision-records)); a formatted representation shows a spoiler in the clear only by its panel's reveal, a source panel shows a source only where one is held, and a row takes the spoiler toggle exactly when the text the toggle reads of it holds a spoiler (RN-12 to RN-15, specified and proved 2026-12-15) |
 | 32 | The composer's draft | `kyubi-core::composer` | SL-1 to SL-13 | A draft is a message, an escaped message or a slash command, exactly one of them, and a command's name and arguments are found at fixed offsets ([features-and-mscs.md](features-and-mscs.md#composer-slash-commands)); no edit cuts a mention, a mention an edit does not take keeps its text, and `escape` closes the menu, cancels the edit and the reply and leaves the composer in that order, within four presses; `enter` accepts the selected completion and every other press of `enter` or `secondary-enter` sends (SL-12 and SL-13, specified and proved 2026-12-12) ([ui-and-keyboard.md](ui-and-keyboard.md#the-composer)) |
 | 33 | The idle settle rule | `kyubi-core::settle` | IS-1 to IS-6 | `kyubi-ctl` takes the app as settled only when nothing was busy and neither revision moved between two observations at least the quiet period apart, and with a clock that never goes back whenever that holds ([D25](architecture.md#decision-records)) |
 | 34 | Announcements | `kyubi-core::announce` | AN-1 to AN-10 | The live region announces new messages for the focused panel's room alone, as one announcement and at most once every two seconds; a failed send and a lost Tor connection of the focused panel's account are said at once, assertively; typing is never announced ([ui-and-keyboard.md](ui-and-keyboard.md#accessibility)); a send that fails is heard once, and a row failed already or never seen is not (AN-10, specified and proved 2026-12-14) |
@@ -5326,19 +5326,19 @@ pub fn rooms_dropped(account: u64, shown: &[ShownRoom], watched: &[u64], claimed
                      resolved: &[u64]) -> (drops: Vec<RoomDrop>);
 
 // Which status words of a module's services count (`gate::wiring`, GT-15;
-// specified and frozen 2026-12-15, the body a stub).
+// specified and proved 2026-12-15).
 pub fn status_counts(account_level: Option<Resolution>, has_services: bool) -> (counts: bool)
     ensures counts == (has_services && (account_level matches Some(r) && r.active));
 
 // Which module actions a space browser installs (`gate::install`, GT-16;
-// specified and frozen 2026-12-15, the body a stub).
+// specified and proved 2026-12-15).
 pub fn browser_installs(own_module: bool, meant_for: bool, account_level: Option<Resolution>)
     -> (installs: bool)
     ensures installs == ((own_module || meant_for)
                          && (account_level matches Some(r) && r.active));
 
 // Which of an actor's answers for a room are kept (`gate::answers`, GT-17;
-// specified and frozen 2026-12-15, the body a stub).
+// specified and proved 2026-12-15).
 pub fn answer_kept(room: u64, watched: &[u64]) -> (kept: bool)
     ensures kept <==> exists|i: int| 0 <= i < watched@.len() && watched@[i] == room;
 ```
@@ -5476,51 +5476,52 @@ context, where the room check is not made.
   `lemma_gt14_shown_rooms_are_kept_and_no_other` and
   `lemma_gt14_a_second_call_drops_nothing`.
 - GT-15. A status word counts while the services run (added 2026-12-15;
-  specified and frozen, not proved: ledger entry "Gate evaluation (the
-  status words that count)"). `status_counts` is asked when a word one
-  of a module's services reported arrives, with the module's resolution
-  in the account-level list as the feature state holds it then, or none,
-  and whether the module has services. The word counts exactly when the
-  module has services and that resolution is there and active, which by
-  GT-11 is exactly while its services run. A word that does not count is
-  neither kept nor shown. So a word a service sent before it was told to
-  stop, and that arrives after the module's words were dropped, is not
-  shown again. `status_counts` has no precondition and never panics. The
-  rule is `spec_status_counts`; it is stated again in `status_counts`'s
-  contract in literal terms, in values by `lemma_gt15_cases`, and beside
-  GT-11 by `lemma_gt15_a_word_counts_exactly_while_the_services_run`: if
-  the services ran exactly while the earlier resolution was active and a
+  specified and proved that day: the ledger's two entries "Gate
+  evaluation (the status words that count)"). `status_counts` is asked
+  when a word one of a module's services reported arrives, with the
+  module's resolution in the account-level list as the feature state
+  holds it then, or none, and whether the module has services. The word
+  counts exactly when the module has services and that resolution is
+  there and active, which by GT-11 is exactly while its services run. A
+  word that does not count is neither kept nor shown. So a word a
+  service sent before it was told to stop, and that arrives after the
+  module's words were dropped, is not shown again. `status_counts` has
+  no precondition and never panics. The rule is `spec_status_counts`; it
+  is stated again in `status_counts`'s contract in literal terms, in
+  values by `lemma_gt15_cases`, and beside GT-11 by
+  `lemma_gt15_a_word_counts_exactly_while_the_services_run`: if the
+  services ran exactly while the earlier resolution was active and a
   word was held only while they ran, then after a change of the
   resolution a word counts exactly while they run, a word is still held
   only while they run once the shell has dropped the module's words on
   `stop_services`, and a word that arrives after a stop does not count.
 - GT-16. The actions a space browser installs (added 2026-12-15;
-  specified and frozen, not proved: ledger entry "Gate evaluation (the
-  actions a space browser installs)"). `browser_installs` is asked for
-  each registered action when a space browser builds its element, with
-  whether the action is registered by the browser's own module
-  (`spaces`), whether its `when` predicate matches the browser's key
-  context, and its module's resolution in the account-level list of the
-  browser's account, or none. The handler is installed exactly when that
-  resolution is there and active, and the action is the browser's own
-  module's or is meant for the browser. So nothing of a module that is
-  inactive for the account, or not resolved yet, is installed, and under
-  an active resolution an action is left out only when it is another
-  module's and not meant for the browser. `browser_installs` has no
-  precondition and never panics. The rule is `spec_browser_installs`; it
-  is stated again in the contract in literal terms, in values by
-  `lemma_gt16_cases` (the four kinds of action under an active, an
-  inactive and a missing resolution), and by
+  specified and proved that day: the ledger's two entries "Gate
+  evaluation (the actions a space browser installs)").
+  `browser_installs` is asked for each registered action when a space
+  browser builds its element, with whether the action is registered by
+  the browser's own module (`spaces`), whether its `when` predicate
+  matches the browser's key context, and its module's resolution in the
+  account-level list of the browser's account, or none. The handler is
+  installed exactly when that resolution is there and active, and the
+  action is the browser's own module's or is meant for the browser. So
+  nothing of a module that is inactive for the account, or not resolved
+  yet, is installed, and under an active resolution an action is left
+  out only when it is another module's and not meant for the browser.
+  `browser_installs` has no precondition and never panics. The rule is
+  `spec_browser_installs`; it is stated again in the contract in literal
+  terms, in values by `lemma_gt16_cases` (the four kinds of action under
+  an active, an inactive and a missing resolution), and by
   `lemma_gt16_the_account_level_resolution_decides`.
 - GT-17. The answers kept for a room (added 2026-12-15; specified and
-  frozen, not proved: ledger entry "Gate evaluation (the answers kept
-  for a room)"). An account's actor answers a watch with the room's
-  facts and its resolved room-scope settings, and again when either
-  changes. `answer_kept` is asked when such an answer arrives, with the
-  answer's room and the rooms the account watches then, in any order.
-  The answer is kept exactly when a watched room is the answer's. One
-  that is not kept is dropped whole: nothing is stored for its room and
-  the room is not evaluated. So nothing is ever kept for a room the
+  proved that day: the ledger's two entries "Gate evaluation (the
+  answers kept for a room)"). An account's actor answers a watch with
+  the room's facts and its resolved room-scope settings, and again when
+  either changes. `answer_kept` is asked when such an answer arrives,
+  with the answer's room and the rooms the account watches then, in any
+  order. The answer is kept exactly when a watched room is the answer's.
+  One that is not kept is dropped whole: nothing is stored for its room
+  and the room is not evaluated. So nothing is ever kept for a room the
   account does not watch, an answer that arrives after its room's drop
   (GT-14) is dropped, and a drop changes nothing for another room's
   answers. `answer_kept` has no precondition and never panics. The rule
@@ -12937,9 +12938,10 @@ the window opens.
 
 Since 2026-12-15 the section also holds the check of the key-context
 identifiers and key-group prefixes the modules declare
-(`registry::contexts`, RG-13 to RG-16; ledger entry "Registry duplicates
-(the modules' key contexts and key groups)"), specified and frozen, not
-proved. `Modules::check` does not call it yet.
+(`registry::contexts`, RG-13 to RG-16; the ledger's two entries
+"Registry duplicates (the modules' key contexts and key groups)"),
+specified and proved the same day. `Modules::check` does not call it
+yet.
 
 *Sketch (as verified):*
 
@@ -12979,7 +12981,7 @@ pub fn flag_as_read(flag: FlagRead) -> (fields: FlagFields)
     ensures fields == spec_flag_as_read(flag);
 
 // The modules' key contexts and key groups (`registry::contexts`, RG-13 to
-// RG-16; specified and frozen 2026-12-15, the bodies stubs).
+// RG-16; specified and proved 2026-12-15).
 pub struct ModuleName { pub module: usize, pub name: String }
 pub struct Twice { pub at: usize, pub first: usize }
 pub struct CoreDefined { pub at: usize, pub core: usize }
@@ -13083,7 +13085,7 @@ entry for each. The answer gives positions in those lists.
   default reads as `false`, and for the first two one that is
   tighten-only.
 - RG-13. A name given twice (added 2026-12-15, with RG-14 to RG-16;
-  specified and frozen, not proved). `check_contexts` reports a declared
+  specified and proved that day). `check_contexts` reports a declared
   key-context identifier that an earlier entry of `declared` has, and a
   key-group prefix that an earlier entry of `groups` has, whichever
   modules gave the two. A report names the entry and the first entry
@@ -13392,16 +13394,16 @@ and fallback row"). Called since 2026-12-03 by
 row a module or the fallback draws.
 
 Two more decisions of the same rows joined on 2026-12-15, specified and
-frozen, not proved (ledger entry "Renderer choice and fallback row
-(formatted text and the source panel)"): what a fallback row shows of
-the representation it names (`renderer::text`, RN-12) and which source a
-source panel shows (`renderer::source`, RN-13). No shell code calls
-either yet.
+proved the same day (the ledger's two entries "Renderer choice and
+fallback row (formatted text and the source panel)"): what a fallback
+row shows of the representation it names (`renderer::text`, RN-12) and
+which source a source panel shows (`renderer::source`, RN-13). No shell
+code calls either yet.
 
 Which rows take `timeline::ToggleSpoilers` joined on 2026-12-15 too
-(`renderer::text`, RN-14 and RN-15; ledger entry "Renderer choice and
-fallback row (the rows that take the spoiler toggle)"), specified and
-frozen, not proved, and not called by the shell yet.
+(`renderer::text`, RN-14 and RN-15; the ledger's two entries "Renderer
+choice and fallback row (the rows that take the spoiler toggle)"),
+specified and proved the same day, and not called by the shell yet.
 
 *Sketch (as verified):*
 
@@ -13427,7 +13429,7 @@ pub fn unsupported_events(room: UnsupportedRead, account: UnsupportedRead)
     -> (setting: UnsupportedEvents);
 
 // What a fallback row shows of its representation (`renderer::text`, RN-12;
-// specified and frozen 2026-12-15, the body a stub).
+// specified and proved 2026-12-15).
 pub enum TextKind { Plain, Html, Other }                 // by the representation's `mimetype`
 pub enum ParsedText { NotIn, Nothing, Text { spoiler: bool } }
 pub enum FormattedText { AsIs, Pending, Empty, Masked, Clear }
@@ -13435,14 +13437,14 @@ pub fn formatted_text(kind: TextKind, parse: ParsedText, revealed: bool) -> (tex
     ensures text == spec_formatted_text(kind, parse, revealed);
 
 // Which source a source panel shows (`renderer::source`, RN-13; specified and
-// frozen 2026-12-15, the body a stub).
+// proved 2026-12-15).
 pub enum MirrorRow { Absent, WithoutSource, WithSource }
 pub enum SourceShown { Nothing, Mirror, Taken }
 pub fn source_shown(account_held: bool, mirror: MirrorRow, taken: bool) -> (shown: SourceShown)
     ensures shown == spec_source_shown(account_held, mirror, taken);
 
 // Which rows take `timeline::ToggleSpoilers` (`renderer::text`, RN-14 and
-// RN-15; specified and frozen 2026-12-15, the bodies stubs).
+// RN-15; specified and proved 2026-12-15).
 pub enum RowDrawer { Timeline, Renderer, Fallback { reason: FallbackReason, row: FallbackRow } }
 pub enum SpoilerText { None, FormattedBody, Representation(usize) }
 pub fn spoiler_text(timeline_panel: bool, drawer: RowDrawer, formatted_body: bool, kind: TextKind)
@@ -13537,7 +13539,7 @@ representation by its place among the event's.
   the setting governs only how an unsupported event looks, so a failed
   read never hides one.
 - RN-12. A fallback row's formatted text (added 2026-12-15; specified
-  and frozen, not proved). `formatted_text` says what a row the fallback
+  and proved that day). `formatted_text` says what a row the fallback
   draws by a representation of its `m.text` (`FallbackRow::Text`, RN-6)
   shows of that representation. A `text/plain` representation is shown
   as it is, and no other is. Any other is read as HTML: it shows the
@@ -13553,12 +13555,12 @@ representation by its place among the event's.
   `lemma_rn12_cases`, and by
   `lemma_rn12_a_spoiler_is_clear_only_when_revealed`.
 - RN-13. The source a source panel shows (added 2026-12-15; specified
-  and frozen, not proved). `source_shown` is asked whenever a source
-  panel draws, copies or describes itself. Nothing is shown once the
-  panel's account is no longer held. While the account's mirror of the
-  room's timeline holds the panel's row, the mirror's source is shown,
-  and nothing when that row has none. Once the mirror no longer holds
-  the row, the source the panel took when it opened is shown, if it took
+  and proved that day). `source_shown` is asked whenever a source panel
+  draws, copies or describes itself. Nothing is shown once the panel's
+  account is no longer held. While the account's mirror of the room's
+  timeline holds the panel's row, the mirror's source is shown, and
+  nothing when that row has none. Once the mirror no longer holds the
+  row, the source the panel took when it opened is shown, if it took
   one. So a source is shown only where one is held, and whether the
   panel took one changes nothing while the mirror holds the row.
   `source_shown` has no precondition and never panics. The rule is
@@ -13566,7 +13568,7 @@ representation by its place among the event's.
   clauses, in values by `lemma_rn13_cases` (all twelve cases), and by
   `lemma_rn13_a_source_is_shown_only_where_one_is_held`.
 - RN-14. The text the spoiler toggle reads (added 2026-12-15; specified
-  and frozen, not proved). `spoiler_text` says which text of a row
+  and proved that day). `spoiler_text` says which text of a row
   `timeline::ToggleSpoilers` reads. Only a row of a timeline panel has
   one. A message the core timeline draws has its formatted body, when it
   has one. A row the fallback draws has the representation it shows,
@@ -13579,7 +13581,7 @@ representation by its place among the event's.
   condition for each answer and a clause for each refusal, and in values
   by `lemma_rn14_cases`.
 - RN-15. The rows that take the toggle (added 2026-12-15; specified and
-  frozen, not proved). `toggle_taken` is asked with RN-14's answer for a
+  proved that day). `toggle_taken` is asked with RN-14's answer for a
   row and what the parse of that text gave. The row takes
   `timeline::ToggleSpoilers` exactly when the toggle reads a text of it
   and the sanitizer kept a spoiler of that text. A text whose parse is
@@ -16548,13 +16550,13 @@ island lands.
 | Registry duplicates | `kyubi-feature-api` | Random lists of keys against a naive first-seen map; the registry test of features-and-mscs.md's "Adding a module" over the linked modules; a renderer key held twice refused under both values of `debug_build`; a slash command and a default binding registered twice, refused in a debug build and dropped in a release build, and one keystroke in two contexts kept |
 | Timeline filter | `kyubi-matrix` (the deny table), `kyubi-feature-api` | The pin test: every message-like type of ruma's enum is classified, and every name of `protocol_deny_list` is one ruma knows; tables of events (claimed, declared by an inactive module, an aggregation, denied, unknown) against the classification in features-and-mscs.md; a timeline test that an unknown message-like event reaches the fallback and a denied one makes no item; for the rebuild rule, a module whose item the fallback admits anyway against one whose state type only its claim admits, under each change of the gates |
 | Renderer choice and fallback row | `kyubi-feature-api`, `kyubi-ui` | Every shape and holder against the matching order in features-and-mscs.md; every row of the fallback's table under each value of `timeline.unsupported_events`, with mixed lists of representations |
-| Status words of a module's services (GT-15) | `kyubi-ui` | Not built: `status_counts` is specified and frozen (2026-12-15), not proved, and the feature state does not call it. Its test that does not come from the specification is an open part of [TODO.md](../TODO.md)'s "The rest of the module UI", by neither Verus role ([D77](architecture.md#decision-records)): every resolution kind (none, inactive by each failed check, active at each tier) with and without services, as a `match` with no wildcard arm, and a run in which a word arrives after its module's stop |
-| The actions a space browser installs (GT-16) | `kyubi-ui` | Not built: `browser_installs` is specified and frozen (2026-12-15), not proved, and the space browser does not call it. Its test that does not come from the specification is an open part of [TODO.md](../TODO.md)'s "Three choices M6 task 12A left in the shell", by neither Verus role ([D77](architecture.md#decision-records)): the four kinds of action under no resolution, an inactive one and an active one, as a `match` with no wildcard arm, against the two sentences of features-and-mscs.md and the two readings listed in [8. Gate evaluation](#8-gate-evaluation) |
-| A fallback row's formatted text (RN-12) | `kyubi-ui` | Not built: `formatted_text` is specified and frozen (2026-12-15), not proved, and `rich_rows` does not call it. Its test that does not come from the specification is an open part of [TODO.md](../TODO.md)'s "Three choices M6 task 12A left in the shell", by neither Verus role ([D77](architecture.md#decision-records)): every kind of representation against every state of its parse, masked and revealed, as a `match` with no wildcard arm, against the "Built" sentences of features-and-mscs.md's "The generic fallback and view source" and the readings listed in [31. Renderer choice and fallback row](#31-renderer-choice-and-fallback-row) |
-| The source a source panel shows (RN-13) | `kyubi-ui` | Not built: `source_shown` is specified and frozen (2026-12-15), not proved, and the source panel does not call it. Its test that does not come from the specification is an open part of the same TODO item, by neither Verus role: the twelve cases of a held and a removed account, the mirror's three answers and a taken source or none, as a `match` with no wildcard arm, against the sentence of features-and-mscs.md and the three readings listed in section 31 |
-| The rows that take the spoiler toggle (RN-14 and RN-15) | `kyubi-ui` | Not built: `spoiler_text` and `toggle_taken` are specified and frozen (2026-12-15), not proved, and `Workspace::find_spoilers` does not call them. Their test that does not come from the specification is an open part of [TODO.md](../TODO.md)'s "Which rows take `timeline::ToggleSpoilers`", by neither Verus role ([D77](architecture.md#decision-records)): a message with and without a formatted body, a row a renderer holds, and each row of the fallback's table under each reason, on a timeline panel and on another, each against a parse that is not in, kept nothing, kept text without a spoiler and kept one with, as a `match` with no wildcard arm written from the design's sentence on the toggle and the readings listed in [31. Renderer choice and fallback row](#31-renderer-choice-and-fallback-row) |
-| The modules' key contexts and key groups (RG-13 to RG-16) | `kyubi-feature-api` | Not built: `check_contexts` and `contexts_outcome` are specified and frozen (2026-12-15), not proved, and `Modules::check` does not call them. Their test that does not come from the specification is an open part of [TODO.md](../TODO.md)'s "Module key contexts and key groups in the startup check", by neither Verus role ([D77](architecture.md#decision-records)): a rule over sets of names written from that item's three cases and the readings listed in [29. Registry duplicates](#29-registry-duplicates), against every choice of declarations, groups and named identifiers of two modules over three names and a core list of one, and the outcome of each report in both builds as a `match` with no wildcard arm |
-| The answers kept for a room (GT-17) | `kyubi-ui` | Not built: `answer_kept` is specified and frozen (2026-12-15), not proved, and `FeatureState::before_event` does not call it. Its test that does not come from the specification is an open part of the [TODO.md](../TODO.md) item on GT-14's wiring (M6 task 20A), by neither Verus role ([D77](architecture.md#decision-records)): a run in which a room's facts and settings arrive while it is watched, after its drop and after it is shown again, and for a room never watched, checked against what the feature state holds and what the hooks heard |
+| Status words of a module's services (GT-15) | `kyubi-ui` | Not built: `status_counts` is specified and frozen (2026-12-15) and proved the same day, and the feature state does not call it. Its test that does not come from the specification is an open part of [TODO.md](../TODO.md)'s "The rest of the module UI", by neither Verus role ([D77](architecture.md#decision-records)): every resolution kind (none, inactive by each failed check, active at each tier) with and without services, as a `match` with no wildcard arm, and a run in which a word arrives after its module's stop |
+| The actions a space browser installs (GT-16) | `kyubi-ui` | Not built: `browser_installs` is specified and frozen (2026-12-15) and proved the same day, and the space browser does not call it. Its test that does not come from the specification is an open part of [TODO.md](../TODO.md)'s "Three choices M6 task 12A left in the shell", by neither Verus role ([D77](architecture.md#decision-records)): the four kinds of action under no resolution, an inactive one and an active one, as a `match` with no wildcard arm, against the two sentences of features-and-mscs.md and the two readings listed in [8. Gate evaluation](#8-gate-evaluation) |
+| A fallback row's formatted text (RN-12) | `kyubi-ui` | Not built: `formatted_text` is specified and frozen (2026-12-15) and proved the same day, and `rich_rows` does not call it. Its test that does not come from the specification is an open part of [TODO.md](../TODO.md)'s "Three choices M6 task 12A left in the shell", by neither Verus role ([D77](architecture.md#decision-records)): every kind of representation against every state of its parse, masked and revealed, as a `match` with no wildcard arm, against the "Built" sentences of features-and-mscs.md's "The generic fallback and view source" and the readings listed in [31. Renderer choice and fallback row](#31-renderer-choice-and-fallback-row) |
+| The source a source panel shows (RN-13) | `kyubi-ui` | Not built: `source_shown` is specified and frozen (2026-12-15) and proved the same day, and the source panel does not call it. Its test that does not come from the specification is an open part of the same TODO item, by neither Verus role: the twelve cases of a held and a removed account, the mirror's three answers and a taken source or none, as a `match` with no wildcard arm, against the sentence of features-and-mscs.md and the three readings listed in section 31 |
+| The rows that take the spoiler toggle (RN-14 and RN-15) | `kyubi-ui` | Not built: `spoiler_text` and `toggle_taken` are specified and frozen (2026-12-15) and proved the same day, and `Workspace::find_spoilers` does not call them. Their test that does not come from the specification is an open part of [TODO.md](../TODO.md)'s "Which rows take `timeline::ToggleSpoilers`", by neither Verus role ([D77](architecture.md#decision-records)): a message with and without a formatted body, a row a renderer holds, and each row of the fallback's table under each reason, on a timeline panel and on another, each against a parse that is not in, kept nothing, kept text without a spoiler and kept one with, as a `match` with no wildcard arm written from the design's sentence on the toggle and the readings listed in [31. Renderer choice and fallback row](#31-renderer-choice-and-fallback-row) |
+| The modules' key contexts and key groups (RG-13 to RG-16) | `kyubi-feature-api` | Not built: `check_contexts` and `contexts_outcome` are specified and frozen (2026-12-15) and proved the same day, and `Modules::check` does not call them. Their test that does not come from the specification is an open part of [TODO.md](../TODO.md)'s "Module key contexts and key groups in the startup check", by neither Verus role ([D77](architecture.md#decision-records)): a rule over sets of names written from that item's three cases and the readings listed in [29. Registry duplicates](#29-registry-duplicates), against every choice of declarations, groups and named identifiers of two modules over three names and a core list of one, and the outcome of each report in both builds as a `match` with no wildcard arm |
+| The answers kept for a room (GT-17) | `kyubi-ui` | Not built: `answer_kept` is specified and frozen (2026-12-15) and proved the same day, and `FeatureState::before_event` does not call it. Its test that does not come from the specification is an open part of the [TODO.md](../TODO.md) item on GT-14's wiring (M6 task 20A), by neither Verus role ([D77](architecture.md#decision-records)): a run in which a room's facts and settings arrive while it is watched, after its drop and after it is shown again, and for a room never watched, checked against what the feature state holds and what the hooks heard |
 | Data root and the automation gate (the reveal decision) | `kyubi-automation` | A permit only when every held homeserver is on the allowlist, none for one account outside it, an empty allowlist or the platform's own directories; text shown only under a permit for text and a log value only under one for log fields, with a permit for another thing showing neither |
 | The idle settle rule | `kyubi-ctl` | Fixed runs of observations: one observation never settles; a revision bump and a busy observation restart the quiet period; a quiet period of zero still takes two observations that agree; a clock set back counts as no time |
 | The composer's draft (mentions and `escape`) | `kyubi-ui` | In `composer_tests`: every edit of up to two new bytes, as text and as a mention, on every mention list of every draft of up to six bytes, against a draft written as cells marked with their mention, where the rule is a splice of the cells; that no mention is cut and an edit around mentions is carried out as given; the design's cases; each fault, the first first; every composer state against the Composer table's order; and over every state a step can leave, that the fourth press of `escape` at the latest leaves the composer |
