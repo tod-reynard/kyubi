@@ -67,7 +67,7 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
     ),
     (
         "crates/kyubi-matrix/src/account.rs",
-        "build_client",
+        "build_client_telling",
         Class::ShippingConstructor,
     ),
     (

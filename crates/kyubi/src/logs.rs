@@ -44,6 +44,12 @@ pub(crate) const UNNAMED: &str = "(unnamed)";
 /// since their fields never hold an identifier.
 pub(crate) const DROPPED: [&str; 3] = ["device_id", "curve25519_key", "ed25519_key"];
 
+/// matrix-sdk 0.20.0's debug record of the homeserver a `.well-known` names
+/// carries it under this name (`client/builder/homeserver_config.rs`,
+/// "Discovered the homeserver"). The SDK writes it before kyubi can read
+/// the answer, so the layer takes the host from the record itself (D33).
+const HOMESERVER_URL: &str = "homeserver_url";
+
 /// Whether the layer drops `field` ([`DROPPED`]).
 fn dropped(field: &Field) -> bool {
     DROPPED.contains(&field.name())
@@ -129,6 +135,11 @@ impl Visit for Collect<'_> {
     fn record_str(&mut self, field: &Field, value: &str) {
         if dropped(field) {
             return;
+        }
+        if field.name() == HOMESERVER_URL
+            && let Ok(parts) = kyubi_matrix::account::url_parts(value, "homeserver")
+        {
+            self.redactor.know(&parts.host);
         }
         let value = FieldValue::Str(self.redactor.redact(value));
         self.keep(field, value);
@@ -484,6 +495,46 @@ mod tests {
             records[1].fields,
             vec![("count".to_owned(), FieldValue::Uint(1))]
         );
+    }
+
+    /// D33, LR-8: a known homeserver's host is redacted inside the URL of a
+    /// request's record, in the shapes matrix-sdk and reqwest give it: a
+    /// span's `uri` and an error's debug text. An address with dots is a
+    /// server name like another.
+    #[test]
+    fn a_known_host_is_redacted_inside_a_request_url() {
+        let redactor = Redactor::new().expect("a key");
+        redactor.know("127.0.0.1");
+        redactor.know("qz.example.org");
+        for (value, host) in [
+            ("http://127.0.0.1:8008/_matrix/client/versions", "127.0.0.1"),
+            (
+                "Reqwest(reqwest::Error { kind: Request, url: \"https://qz.example.org/_matrix/client/v3/login\" })",
+                "qz.example.org",
+            ),
+        ] {
+            let text = redactor.redact(value);
+            assert!(!text.contains(host), "{text}");
+            assert!(text.contains("://<server::"), "{text}");
+        }
+    }
+
+    /// D33: the SDK's record of a discovered homeserver comes before kyubi
+    /// can name the host, so the layer learns it from the record: the host
+    /// is redacted there and in every record after it.
+    #[test]
+    fn a_discovered_homeserver_is_redacted_from_its_own_record_on() {
+        let records = capture(|| {
+            let discovered = String::from("https://qzdelegated.example.net:8448");
+            tracing::debug!(homeserver_url = discovered, "Discovered the homeserver");
+            tracing::debug!(uri = "https://qzdelegated.example.net:8448/_matrix/client/versions");
+        });
+        assert_eq!(records.len(), 2);
+        for record in &records {
+            let line = to_json(record).to_string();
+            assert!(!line.contains("qzdelegated"), "{line}");
+            assert!(line.contains("<server::"), "{line}");
+        }
     }
 
     /// A dependency's event without a written-out name is stored without

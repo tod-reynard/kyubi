@@ -11,7 +11,9 @@ use std::time::Duration;
 
 use kyubi_core::egress::Stage;
 use kyubi_core::network::{Environment, UrlParts};
-use kyubi_matrix::account::{AccountDirs, BuildError, ClientSpec, build_client, url_parts};
+use kyubi_matrix::account::{
+    AccountDirs, BuildError, ClientSpec, LoginError, build_client, login_password, url_parts,
+};
 use kyubi_matrix::storage::{AcctId, FileStore, NetworkPolicy, StoreKey};
 use matrix_sdk::authentication::matrix::MatrixSession;
 use matrix_sdk::config::RequestConfig;
@@ -448,6 +450,103 @@ async fn onboarding_refuses_a_discovered_homeserver_the_core_refuses() {
     assert!(
         paths(&homeserver).await.is_empty(),
         "nothing reached the refused homeserver"
+    );
+}
+
+/// D33, LR-8: the log redactor replaces only the names it knows, and a
+/// request's own log records hold its URL, so a login tells each host
+/// before the first request to it reaches a server: the host typed, then
+/// the homeserver its `.well-known` names. The server part of a user ID
+/// typed whole is told too, without its port, which no known name may hold.
+#[tokio::test]
+async fn a_login_tells_each_host_before_its_first_request() {
+    use std::sync::{Arc, Mutex};
+
+    use matrix_sdk::test_utils::wiremock::matchers::{method, path};
+    use matrix_sdk::test_utils::wiremock::{Mock, Request, ResponseTemplate};
+
+    let told: Arc<Mutex<Vec<String>>> = Arc::default();
+    // Each request's path, with whether its host was told when it arrived.
+    let seen: Arc<Mutex<Vec<(String, bool)>>> = Arc::default();
+    let answer = |host: &'static str, template: ResponseTemplate| {
+        let (told, seen) = (Arc::clone(&told), Arc::clone(&seen));
+        move |request: &Request| {
+            let known = told.lock().expect("told").iter().any(|t| t == host);
+            seen.lock()
+                .expect("seen")
+                .push((request.url.path().to_owned(), known));
+            template.clone()
+        }
+    };
+    let homeserver = MatrixMockServer::new().await;
+    let name = MatrixMockServer::new().await;
+    // The same loopback server under another name, so the two hosts differ.
+    let typed = name.uri().replace("127.0.0.1", "localhost");
+    Mock::given(method("GET"))
+        .and(path("/.well-known/matrix/client"))
+        .respond_with(answer(
+            "localhost",
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "m.homeserver": { "base_url": homeserver.uri() }
+            })),
+        ))
+        .mount(name.server())
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/_matrix/client/versions"))
+        .respond_with(answer(
+            "127.0.0.1",
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "versions": ["v1.11"],
+                "unstable_features": { "org.matrix.simplified_msc3575": true }
+            })),
+        ))
+        .mount(homeserver.server())
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/_matrix/client/v3/login"))
+        .respond_with(answer(
+            "127.0.0.1",
+            ResponseTemplate::new(403).set_body_json(serde_json::json!({
+                "errcode": "M_FORBIDDEN",
+                "error": "synthetic"
+            })),
+        ))
+        .mount(homeserver.server())
+        .await;
+
+    let account = Account::new("tell", &typed, &[&typed, &homeserver.uri()]);
+    let hook = Arc::clone(&told);
+    let refused = login_password(
+        &account.spec(),
+        "@alice:typed.example.org:8448",
+        "synthetic",
+        &move |host: &str| hook.lock().expect("told").push(host.to_owned()),
+    )
+    .await;
+    assert!(
+        matches!(refused, Err(LoginError::Rejected(_))),
+        "the mock refuses the login"
+    );
+    let seen = seen.lock().expect("seen").clone();
+    for wanted in [
+        "/.well-known/matrix/client",
+        "/_matrix/client/versions",
+        "/_matrix/client/v3/login",
+    ] {
+        assert!(
+            seen.iter().any(|(path, _)| path == wanted),
+            "{wanted} was asked for: {seen:?}"
+        );
+    }
+    assert!(
+        seen.iter().all(|(_, known)| *known),
+        "every request's host was told before it: {seen:?}"
+    );
+    assert_eq!(
+        *told.lock().expect("told"),
+        ["typed.example.org", "localhost", "127.0.0.1"],
+        "each host once, without a port"
     );
 }
 

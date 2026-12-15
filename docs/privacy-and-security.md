@@ -1927,7 +1927,7 @@ it.
 
 | Row | Code path |
 |---|---|
-| 1 | `kyubi_matrix::account::build_client`, `kyubi_net::make_http_client`, `kyubi_matrix::account::actor::start`; and `kyubi_matrix::account::removal::sign_out` (since 2026-12-07: the actor's `SignOut` command calls the SDK's logout on the account's own client, which is the matrix-auth `/logout` or, for an OAuth session, token revocation at the account's OAuth issuer, row 1's account-management destination) |
+| 1 | `kyubi_matrix::account::build_client` and the private `kyubi_matrix::account::build_client_telling` it shares with `login_password`, `kyubi_net::make_http_client`, `kyubi_matrix::account::actor::start`; and `kyubi_matrix::account::removal::sign_out` (since 2026-12-07: the actor's `SignOut` command calls the SDK's logout on the account's own client, which is the matrix-auth `/logout` or, for an OAuth session, token revocation at the account's OAuth issuer, row 1's account-management destination) |
 | 2 | `kyubi_matrix::account::login_password`, `kyubi_matrix::account::build_client` |
 | 3 | `kyubi_matrix::account::build_client` (media travels on the account's client) |
 | 29 | `kyubi_matrix::account::spaces::page` (`/hierarchy`, which the homeserver fetches over federation for a remote space) and `kyubi_matrix::account::spaces::join` (a join over a space child's `via` servers) and `kyubi_matrix::account::spaces::preview` (the room summary of a child the account has not joined, over its `via` servers), and `kyubi_matrix::account::links::join` (since 2026-12-07: a join over the `via` servers a Matrix link names, or of the room an alias resolves to, only after the user confirms the link's question), on the account's own client |
@@ -3319,6 +3319,22 @@ the no-residue property are decided by
   matched only at hostname boundaries. A name without a `.` (and not a
   bracketed IPv6 literal) is not used, so no known name can match inside
   a placeholder (D33). Other server names are not redacted.
+
+A name is redacted only once it is known, and a request's own records
+hold its URL, so the account layer names each host before the first
+request to it (*built 2026-12-15*): a login names the server part of a
+user ID typed whole, the host it contacts first and the homeserver
+`.well-known` answers with, then the server part of the user ID the
+server gives; a restore names every account's homeserver host, and the
+server part of its user ID where its session is read, before any of them
+builds a client. The SDK writes its debug record of the discovered
+homeserver before kyubi has the answer, so the logging layer takes that
+host from the record's `homeserver_url` field. Until that date a login
+named its hosts only after it had succeeded, so the records of its
+requests, and of a login that failed, held the homeserver's host in
+clear, and a user ID's server name with a port was never known. That was
+true of every account and not only of the test harness's, whose host
+`127.0.0.1` is a name like another.
 
 A user ID then appears as, for example, `<user::3f9a>`. Lines stay
 correlatable within one run and not across runs. The properties to

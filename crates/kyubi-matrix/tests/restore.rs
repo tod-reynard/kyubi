@@ -333,6 +333,52 @@ fn as9_entries_start_paused_locked_or_starting_and_only_starting_ones_wait() {
     });
 }
 
+/// D33, LR-8: a restore tells the log redactor's hook each account's
+/// homeserver host and the server part of its user ID before it lists the
+/// accounts, so before any of them builds a client whose requests would be
+/// logged. An account whose session is not read has only its homeserver.
+#[test]
+fn a_restore_tells_the_server_names_before_any_account_starts() {
+    run(async {
+        let temp = Temp::new("names");
+        let store = Arc::new(MemoryStore::default());
+        let book = AccountBook::open(store.as_ref(), &temp.data()).expect("book");
+        let started = account(&store, &book, NetworkPolicy::Tor, true);
+        let paused = AcctId::new_random();
+        book.add(
+            paused,
+            "https://paused.test:8448",
+            NetworkPolicy::Direct,
+            DEFAULT_PROFILE,
+        )
+        .expect("entry");
+        drop(book);
+        pause_entry(&store, &temp, paused);
+        let told: Arc<Mutex<Vec<String>>> = Arc::default();
+        let hook = Arc::clone(&told);
+        let manager = manager(&temp, &store, &[])
+            .with_known_servers(Arc::new(move |name: &str| {
+                hook.lock().expect("told").push(name.to_owned());
+            }))
+            .with_restore(RestoreInputs {
+                max_secs: 0,
+                accounts: HashMap::new(),
+            });
+        let mut listed = step("the restore lists", manager.restore_with(seeds(vec![1, 2])))
+            .await
+            .expect("the list");
+        assert_eq!(
+            *told.lock().expect("told"),
+            ["hs.test", "hs.test", "paused.test"],
+            "the homeserver and the user ID's server, then the paused one's homeserver"
+        );
+        // The started account is stopped at its bridge before the test ends.
+        let restored = listed.first_mut().expect("the started account");
+        assert_eq!(restored.acct, started);
+        while next_state(&mut restored.events, STEP).await != Some(AccountState::WaitingForTor) {}
+    });
+}
+
 /// D11, TM-1 to TM-4: two accounts of one start get their waits from one
 /// `startup_schedule` call over one seed each, and each account's first
 /// step after the listing comes when its wait has passed, counted from the

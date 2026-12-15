@@ -633,7 +633,9 @@ Each sanctioned function carries
 - **Client constructors** (the rule is decided, architecture boundary 3;
   the two sites are proposed details): in shipping crates, exactly
   `kyubi_net::make_http_client` and
-  `kyubi_matrix::account::build_client`. `kyubi-net` also puts
+  `kyubi_matrix::account::build_client` (its attribute sits on the
+  private `build_client_telling`, which it and `login_password` share
+  and which names each host to the log redactor). `kyubi-net` also puts
   `#![expect(clippy::disallowed_types, reason = "...")]` at its root. A
   third shipping site is a design change. The dev-only scripted-peer
   constructor in `kyubi-e2e-peer` and the automation endpoint's socket

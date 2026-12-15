@@ -344,7 +344,7 @@ async fn account(
         threading: kyubi_matrix::account::Threading::Off,
         versions: kyubi_matrix::account::Versions::Discover,
     };
-    let client = match login_password(&spec, &args.user, &args.password).await {
+    let client = match login_password(&spec, &args.user, &args.password, &|_host| {}).await {
         Ok((client, _session)) => client,
         Err(e) => {
             if refused_downgrade(&e) {
