@@ -27,7 +27,11 @@
 //! `RoomKey` ([`AccountEvent::RoomSettings`]), now, when the room's inputs
 //! change and after a settings write. Until a room's values arrive the
 //! room has no resolutions, as before its facts arrive: no module is
-//! active there on the strength of another scope's value.
+//! active there on the strength of another scope's value. An answer for a
+//! room the account does not watch, such as one the actor sent before it
+//! heard that no panel shows the room any more, is dropped whole, as the
+//! core's `answer_kept` says (GT-17): nothing is kept for an unwatched
+//! room.
 //!
 //! Each open timeline is built with the claim set of the modules active
 //! for its (account, room) (`kyubi_core::timeline::claim_set`, through
@@ -39,7 +43,9 @@
 //! The Features view ([`diagnostics`]) shows, for each account, every
 //! module with its account-level resolution and the last status word each
 //! of its services reported (`AccountEvent::ServiceStatus`), which this
-//! module keeps until the services stop.
+//! module keeps until the services stop. Whether a word counts when it
+//! arrives is the core's `status_counts` (GT-15): a word that was on its
+//! way when the services stopped is dropped.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
@@ -48,8 +54,8 @@ use std::sync::Arc;
 use gpui::{App, Div, Global, KeyBinding, Stateful, Window};
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::gate::{
-    Arrivals, FlagRead, GateScope, Resolution, ShownRoom, flag_value, gate_change, ready_step,
-    room_ready, rooms_dropped,
+    Arrivals, FlagRead, GateScope, Resolution, ShownRoom, answer_kept, flag_value, gate_change,
+    ready_step, room_ready, rooms_dropped, status_counts,
 };
 use kyubi_core::renderer::{UnsupportedEvents, UnsupportedRead};
 use kyubi_feature_api::ModuleId;
@@ -220,10 +226,21 @@ struct AccountGate {
     claims: HashMap<RoomKey, (Vec<bool>, TimelineClaims)>,
     /// The status word each running service reported last, by (module,
     /// service): what the Features view shows. A module's are dropped when
-    /// its services are stopped.
+    /// its services are stopped, and one that arrives while they do not run
+    /// is not kept (GT-15).
     services: BTreeMap<(&'static str, &'static str), &'static str>,
     /// Whether `on_ready` has run.
     ready: bool,
+}
+
+impl AccountGate {
+    /// Whether an answer of the account's actor for `room`, its facts or
+    /// its room-scope settings, is kept. The core decides from the rooms
+    /// watched now (GT-17); asked before anything of the answer is stored.
+    fn keeps_answer(&self, room: RoomKey) -> bool {
+        let watched: Vec<u64> = self.watched.iter().map(|r| r.0).collect();
+        answer_kept(room.0, &watched)
+    }
 }
 
 /// One module's line in the Features view, for one account.
@@ -299,9 +316,15 @@ fn account_number(index: usize) -> u64 {
     u64::try_from(index).unwrap_or(u64::MAX)
 }
 
-/// A module's resolution in an earlier answer, if it had one.
+/// A module's resolution in an answer the account holds, if it has one.
 fn previous(before: &[(ModuleId, Resolution)], id: ModuleId) -> Option<Resolution> {
     before.iter().find(|(m, _)| *m == id).map(|(_, r)| *r)
+}
+
+/// Whether a module has background services: what the core's `gate_change`
+/// (GT-11) and `status_counts` (GT-15) both ask of it.
+fn has_services(entry: &ModuleEntry) -> bool {
+    !entry.module.services().is_empty()
 }
 
 impl FeatureState {
@@ -532,7 +555,8 @@ impl FeatureState {
     }
 
     /// Takes what the gate needs from an actor event before the account's
-    /// model applies it, and evaluates the gate again when it changed.
+    /// model applies it, and evaluates the gate again when it changed. A
+    /// room's facts and settings are taken only while the room is watched.
     pub fn before_event(
         &mut self,
         index: usize,
@@ -553,26 +577,39 @@ impl FeatureState {
                 }
             }
             AccountEvent::RoomFacts { room, facts } => {
-                self.gate(index).rooms.insert(*room, facts.clone());
-                self.resolve_room(index, handle, *room, cx);
+                let gate = self.gate(index);
+                if gate.keeps_answer(*room) {
+                    gate.rooms.insert(*room, facts.clone());
+                    self.resolve_room(index, handle, *room, cx);
+                }
             }
             AccountEvent::RoomSettings { room, values } => {
-                self.gate(index).room_settings.insert(*room, values.clone());
-                self.resolve_room(index, handle, *room, cx);
+                let gate = self.gate(index);
+                if gate.keeps_answer(*room) {
+                    gate.room_settings.insert(*room, values.clone());
+                    self.resolve_room(index, handle, *room, cx);
+                }
             }
             AccountEvent::State(new) => {
                 self.maybe_ready(index, handle, *new, cx);
             }
             // A written-out word, never data (`ServiceCtx::report`): kept
-            // for the Features view.
+            // for the Features view while it counts, which is the core's to
+            // say (GT-15) from the module's account-level resolution now. A
+            // module the registry does not hold has neither a resolution
+            // nor services.
             AccountEvent::ServiceStatus {
                 module,
                 service,
                 status,
             } => {
-                self.gate(index)
-                    .services
-                    .insert((*module, *service), *status);
+                let modules = modules(cx);
+                let entry = modules.as_ref().and_then(|m| m.get(module));
+                let gate = self.gate(index);
+                let resolution = entry.and_then(|e| previous(&gate.account, e.id));
+                if status_counts(resolution, entry.is_some_and(has_services)) {
+                    gate.services.insert((*module, *service), *status);
+                }
             }
             _ => {}
         }
@@ -702,7 +739,7 @@ impl FeatureState {
                 GateScope::Account,
                 previous(&before, *id),
                 *resolution,
-                !entry.module.services().is_empty(),
+                has_services(entry),
             );
             if change.start_services {
                 let _sent = handle.command(Command::StartServices {

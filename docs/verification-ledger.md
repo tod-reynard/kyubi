@@ -26865,11 +26865,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `Flag`), which the cases of `Server` and `NetworkPolicy` and the
   literal clause must reject.
 
-- **Second check**: none yet for GT-15. The row "Status words of a
-  module's services (GT-15)" of verification.md's
-  *Property tests in the shell* says so, and the test that does not come
-  from this specification is an open part of [TODO.md](../TODO.md)'s
-  "The rest of the module UI", for neither Verus role (D77).
+- **Second check**: built later on 2026-12-15 (M6 task 23A), by an agent
+  that is neither Verus role but had read the functions' bodies, so only
+  partly independent; the row "Status words of a module's services
+  (GT-15)" of verification.md's *Property tests in the shell* says what
+  it covers (D77).
 
 - **Human help**: none.
 
@@ -27624,11 +27624,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   which `spec_kept_after` and the third clause of
   `lemma_gt17_nothing_is_kept_for_an_unwatched_room` must reject.
 
-- **Second check**: none yet for GT-17. The row "The answers kept for a
-  room (GT-17)" of verification.md's *Property tests in the shell* says
-  so, and the test that does not come from this specification is an open
-  part of [TODO.md](../TODO.md)'s item on GT-14's wiring, for neither
-  Verus role (D77).
+- **Second check**: built later on 2026-12-15 (M6 task 23A), by an agent
+  that is neither Verus role but had read the functions' bodies, so only
+  partly independent; the row "The answers kept for a room (GT-17)" of
+  verification.md's *Property tests in the shell* says what it covers
+  (D77).
 
 - **Human help**: none.
 
@@ -27729,11 +27729,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   lemma statement of the frozen spec changed; `git diff` against
   1cd9e0d4 removes only the stub's two lines. Not reviewed by a person.
 - **Upgrade breakage**: none.
-- **Second check**: none yet; the row of verification.md's
-  *Property tests in the shell* and the item of [TODO.md](../TODO.md)
-  say what is open.
+- **Second check**: built later on 2026-12-15 (M6 task 23A), by an agent
+  that is neither Verus role but had read the functions' bodies, so only
+  partly independent; the row "Status words of a module's services
+  (GT-15)" of verification.md's *Property tests in the shell* says what
+  it covers.
 - **Left unverified**: the shell's part, as the specifier's entry lists
-  it. Nothing calls `status_counts` yet.
+  it. The shell asks `status_counts` since 2026-12-15 (M6 task 23A).
 - **Notes**: none for the specifier. No gap in the specification was
   noticed while proving.
 
@@ -28089,11 +28091,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   lemma statement of the frozen spec changed; `git diff` against
   1cd9e0d4 removes only the stub's line. Not reviewed by a person.
 - **Upgrade breakage**: none.
-- **Second check**: none yet; the row of verification.md's
-  *Property tests in the shell* and the item of [TODO.md](../TODO.md)
-  say what is open.
+- **Second check**: built later on 2026-12-15 (M6 task 23A), by an agent
+  that is neither Verus role but had read the functions' bodies, so only
+  partly independent; the row "The answers kept for a room (GT-17)" of
+  verification.md's *Property tests in the shell* says what it covers.
 - **Left unverified**: the shell's part, as the specifier's entry lists
-  it. Nothing calls `answer_kept` yet.
+  it. The shell asks `answer_kept` since 2026-12-15 (M6 task 23A).
 - **Notes**: none for the specifier. No gap in the specification was
   noticed while proving. The corrections dated 2026-12-15 in the
   specifier's entries of batch S3 are this session's, for slips the
