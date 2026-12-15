@@ -756,6 +756,33 @@ What M6 built is under Done. What is left of the rules in
       has built it), a view test shows both values, and the
       description's "not applied yet" sentence is gone.
 
+- [ ] A copy that failed is reported as made. `timeline::CopySource`
+      (`workspace/source.rs`), `timeline::CopyPermalink` and the copy of
+      a link (`workspace/link_opener.rs`) call GPUI's
+      `write_to_clipboard`, which returns nothing, and then say "Source
+      copied", "Permalink copied" or "Link copied" whatever happened. On
+      Windows the call fails while a window of another program holds the
+      clipboard open: GPUI logs "Failed to open clipboard" and leaves
+      the clipboard as it was, so the user pastes what was there before.
+      Seen 2026-12-15 (M6 task 25A) in a live session with the clipboard
+      held by another process, and the likely cause of the `log`-bridge
+      error of 2026-12-14 ("The rest of the module UI"). Intended
+      outcome: each of the three says a copy was made only when it was,
+      and otherwise that it was not, as the verification panel does for
+      the recovery key ("Not copied: ..."). Not a change of the three
+      call sites alone: kyubi needs a plain copy that answers a result,
+      which `secret_clipboard`'s Win32 code already does for a marked
+      one (`ClipboardError::Os`), behind a clipboard a view test can
+      replace. Proposed, not decided: build it with the item above,
+      which moves the copy of message text to the same code. Whether a
+      refused copy is tried again before it is reported is not decided
+      either. Done when a view test whose clipboard refuses shows the
+      failure for each of the three, one whose clipboard takes the text
+      shows the success, and a live session on Windows with the
+      clipboard held open by a window of another process says the copy
+      was not made (a process that opens it without a window did not
+      make GPUI's copy fail, 2026-12-15).
+
 - [ ] Masked inputs for login and the account manager. Password,
       passphrase and recovery-key fields are masked and publish no value
       ([ui-and-keyboard.md, Accessibility](docs/ui-and-keyboard.md#accessibility),
@@ -4576,8 +4603,45 @@ What is left:
       it (the message's source was shorter than the panel). The log
       outline (D22, names only) held the account events of a login and
       open, warnings from matrix-sdk's crypto, room-info and timeline
-      targets, one error from `matrix_sdk::http_client` at startup and
-      one `log`-bridge error record whose values were not read. Renderers and
+      targets, one error from `matrix_sdk::http_client` and one
+      `log`-bridge error record. Their values went with the session, so
+      it was repeated on 2026-12-15 (M6 task 25A; CI's automation build
+      of 2070208b) and the log read with `logs --show`: the first record
+      came back, and one like the second only once another process held
+      the clipboard.
+      The `http_client` error is a library's noise and harmless: the
+      404 (`M_NOT_FOUND`) to the first request of `fixture login`, the
+      `GET` of `/.well-known/matrix/client` that
+      `server_name_or_homeserver_url` makes. matrix-sdk 0.20.0 logs
+      every failed request as an error (`src/http_client/mod.rs:237`)
+      and then falls back to `/versions`
+      (`src/client/builder/homeserver_config.rs`), so any homeserver
+      without that file writes it, not the harness's alone.
+      The `matrix_sdk_ui::timeline::tasks` warning is "No avatar changes
+      to update", written as the peer's message arrived, and harmless
+      too: matrix-sdk-ui 0.20.0 writes it (`src/timeline/tasks.rs:313`)
+      when a sync changes who uses a display name and no avatar, and
+      updates the senders' profiles all the same. The first member event
+      the store sees of a user counts as such a change
+      (matrix-sdk-base's `store/ambiguity_map.rs`); that the sender's
+      came with their first message is inferred.
+      The `log`-bridge error is most likely a failed copy, which is
+      inferred, since its values are lost: it is stamped about 0.35
+      seconds before the command returned whose last call was the
+      session's one `g c`, four scroll actions by `do` coming just
+      before that. Its `log.module_path` says a direct `log::error!`
+      wrote it, since GPUI's `log_err` sets none for a crate from the
+      registry (gpui-pre-util 0.3.14, `src/lib.rs`). In the repeat, 27
+      copies with the clipboard free wrote no error; the two made while
+      a window of another process held the clipboard each wrote a record
+      of the same target and fields, "Failed to open clipboard: Access
+      is denied", from gpui-pre-windows 0.3.14 (`src/clipboard.rs:352`).
+      Two other lines of that file (88, 362) would write the same
+      fields, and what held the clipboard on 2026-12-14 is not known.
+      That kyubi says "Source copied" all the same is a fault of
+      kyubi's, an item of its own under Accessibility ("A copy that
+      failed is reported as made").
+      Renderers and
       the fallback read the event's JSON from `original_json()`, so in
       an encrypted room what they see is
       [Q48](docs/open-questions.md#settled-by-a-test-or-prototype).
